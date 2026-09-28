@@ -60,6 +60,7 @@ import IgaRequestFormOps, {
 import IgaRequestTypeOps, {
   RequestType,
 } from '../ops/cloud/iga/IgaRequestTypeOps';
+import IgaScopeOps, { Scope } from '../ops/cloud/iga/IgaScopeOps';
 import IgaWorkflowOps, { Workflow } from '../ops/cloud/iga/IgaWorkflowOps';
 import LogOps, { Log } from '../ops/cloud/LogOps';
 import SecretsOps, { Secret } from '../ops/cloud/SecretsOps';
@@ -205,6 +206,7 @@ export type Frodo = {
       glossary: Glossary;
       requestForm: RequestForm;
       requestType: RequestType;
+      scope: Scope;
       workflow: Workflow;
     };
     log: Log;
@@ -569,6 +571,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
         glossary: IgaGlossaryOps(state),
         requestForm: IgaRequestFormOps(state),
         requestType: IgaRequestTypeOps(state),
+        scope: IgaScopeOps(state),
         workflow: IgaWorkflowOps(state),
       },
       log: LogOps(state),

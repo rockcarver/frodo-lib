@@ -408,6 +408,11 @@ const ROWS: Row[] = [
     call: (f, id) => f.cloud.iga.requestType.deleteRequestType(id),
   },
   {
+    method: 'cloud.iga.scope.deleteScope',
+    idRule: 'segment',
+    call: (f, id) => f.cloud.iga.scope.deleteScope(id),
+  },
+  {
     method: 'cloud.iga.workflow.deleteDraftWorkflow',
     idRule: 'segment',
     call: (f, id) => f.cloud.iga.workflow.deleteDraftWorkflow(id),

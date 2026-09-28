@@ -451,7 +451,7 @@ describe('importFullConfiguration', () => {
 
     // the realm's progress bar: one update per step, the profiles last, and the
     // bar was created with as many steps as there are updates
-    const realmBar = output.created.find((c) => c.total > 1 && c.total !== 22);
+    const realmBar = output.created.find((c) => c.total > 1 && c.total !== 23);
     expect(realmBar).toBeDefined();
     const steps = output.updates
       .filter((u) => u.id === realmBar.id)
