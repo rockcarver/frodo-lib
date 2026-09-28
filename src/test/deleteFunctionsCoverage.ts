@@ -35,6 +35,8 @@ export const BULK_ITEM_METHODS: string[] = [
   'cloud.iga.requestForm.deleteRequestForms',
   'cloud.iga.requestType.deleteRequestTypeByName',
   'cloud.iga.requestType.deleteRequestTypes',
+  'cloud.iga.scope.deleteScopeByName',
+  'cloud.iga.scope.deleteScopes',
   'cloud.iga.workflow.deleteWorkflows',
   'cloud.log.deleteLogApiKeys',
   'cloud.telemetry.deleteTelemetry',

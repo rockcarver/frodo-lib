@@ -188,6 +188,8 @@ export type {
   WorkflowExpression,
 } from './api/cloud/iga/IgaWorkflowApi';
 
+export type { ScopeSkeleton } from './api/cloud/iga/IgaScopeApi';
+
 export type { McpProfileName } from './mcp/ProfileRegistry';
 
 export type {
@@ -380,6 +382,8 @@ export type {
   WorkflowGroup,
   WorkflowImportOptions,
 } from './ops/cloud/iga/IgaWorkflowOps';
+
+export type { ScopeExportInterface } from './ops/cloud/iga/IgaScopeOps';
 
 export type {
   ProgressIndicatorStatusType,
