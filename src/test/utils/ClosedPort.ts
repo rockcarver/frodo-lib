@@ -14,14 +14,15 @@ import net, { AddressInfo } from 'net';
  * - a server that a test started later got the closed port, and answered where
  *   the test expected a refusal.
  *
- * So a port is handed out as a closed port once per process, the test checks that
- * it refuses a connection before it returns it, and `listen` asks again when the
- * system gives it a port that was handed out. A port that the system refuses to
- * hand out stays open until the next one is chosen, so that the system cannot
- * hand out the same one again.
+ * So a port is handed out as a closed port once per test file (a test runner
+ * loads this module again for each test file), the helper checks that a
+ * connection to it is refused before it returns it, and `listen` asks again when
+ * the system gives it a port that was handed out. A port that the system gives
+ * again stays open until the next one is chosen, so that the system cannot give
+ * it a third time.
  */
 
-/** The ports that `closedPort` handed out in this process. */
+/** The ports that `closedPort` handed out through this module instance (in a test runner: in this test file). */
 const handedOut = new Set<number>();
 
 /** How often the system is asked for a port before the helper gives up. */
@@ -84,7 +85,7 @@ async function freePort(held: net.Server[]): Promise<net.Server> {
 
 /**
  * A port on which nothing listens: it is not one that was handed out before in
- * this process, and a connection to it was refused when it was handed out.
+ * this test file, and a connection to it was refused when it was handed out.
  * @returns {Promise<number>} the port
  */
 export async function closedPort(): Promise<number> {

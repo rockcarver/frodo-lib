@@ -40,6 +40,9 @@ function scriptListen(...ports: number[]): number[] {
     this: net.Server,
     ...args: unknown[]
   ) {
+    // every server that is started while a test script is on is closed after the test, also one
+    // that the code under test forgot to close (a leak is an assertion, not an open handle)
+    servers.push(this);
     if (args[0] === 0) {
       if (queue.length > 0) args[0] = queue.shift();
       const callback = args[args.length - 1];
@@ -91,6 +94,8 @@ describe('closedPort', () => {
     expect(given[0]).toBe(first);
     expect(second).not.toBe(first);
     expect(await connectOutcome(second)).toBe('ECONNREFUSED');
+    // the server that held the first port while the system was asked again is closed: nothing listens on it
+    expect(await connectOutcome(first)).toBe('ECONNREFUSED');
   });
 
   test('4: a port that a connection reaches when it is checked is not handed out', async () => {
