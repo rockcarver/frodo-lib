@@ -77,6 +77,6 @@ A decision that binds more than one repository is a core record: the same file i
 | 0016 | [Files shared by processes are written safely and reading never writes](0016-files-shared-by-processes-are-written-safely-and-reading-never-writes.md) | accepted |
 | 0017 | [Proxy support is guarded by a short named set of tests, not by running the suite through a proxy](0017-proxy-support-is-guarded-by-a-short-named-set-of-tests.md) | accepted |
 | 0018 | [The access profile and the pre-flight scope check share one set of rules](0018-the-access-profile-and-the-preflight-check-share-one-set-of-rules.md) | accepted |
-| 0019 | [Facade methods follow the CRUDQ naming convention, with pull and push for file sets](0019-crudq-naming-for-facade-methods-with-pull-and-push.md) | accepted |
+| 0019 | [Facade methods follow the CRUDQ naming convention, with pull and push for file sets](0019-crudq-naming-for-facade-methods-with-pull-and-push.md) | superseded by 0021 |
 | 0020 | [frodo-lib ships one ES module build, and CommonJS programs load it with require](0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md) | accepted |
-| 0021 | [Facade methods follow the CRUDQ naming convention, and pull and push are the verbs of file sets](0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md) | proposed |
+| 0021 | [Facade methods follow the CRUDQ naming convention, and pull and push are the verbs of file sets](0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md) | accepted |

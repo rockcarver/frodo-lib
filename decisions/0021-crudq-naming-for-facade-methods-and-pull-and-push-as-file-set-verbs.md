@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-27
 decision-makers:
   - maintainers
@@ -13,6 +13,7 @@ issues:
   - rockcarver/frodo-lib#1162
 supersedes:
   - 0019
+seal: sha256-g1:f6c81a5215aa42b408001269ff2d5c1d469e4eabe974a64e141689abcb473ca2
 ---
 
 # Facade methods follow the CRUDQ naming convention, and pull and push are the verbs of file sets
@@ -52,8 +53,7 @@ The names of methods on the `frodo` facade (the public type of every ops and uti
 
 - Kept in sync with this record: `inferOperationType` and the prefix list of `inferObjectType` in `src/mcp/CapabilityRegistry.ts`, which know `pull` and `push` and are pinned by `src/mcp/CapabilityRegistry.test.ts`; the CRUDQ table and the paragraph on inferred prefixes in `CONTRIBUTE.md`; the naming bullet in `.github/instructions/ops-modules.instructions.md`; and the skills that list the verbs (for example `.claude/skills/build-the-lib/SKILL.md`).
 - A consumer can write as it reads and set its exit code from data alone. The price: a result type with findings on every pull, a `volume` and an id shape on each list type, and two ways to read a collection, whole for a bounded type and by pages for data.
-- Records that cite 0006 or 0019 keep doing so and are read through their status, which points here.
-- A pull is classed as an export for what it does to the tenant (nothing is written). It carries no secret in the clear: a file set holds none ([core 0013](core/0013-secrets-are-never-exported-in-the-clear.md)).
+- Records that cite 0006 or 0019 keep doing so and are read through their status, which points here. A pull is classed as an export for what it does to the tenant (nothing is written). It carries no secret in the clear: a file set holds none ([core 0013](core/0013-secrets-are-never-exported-in-the-clear.md)).
 
 ## Known deviations
 
