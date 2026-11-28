@@ -24,7 +24,11 @@ import { inspect } from 'util';
 import { jest } from '@jest/globals';
 import { isolatedChildEnv } from '../../test/support/runWorkers';
 import { FrodoError } from '../ops/FrodoError';
-import { leastCpuMilliseconds } from '../test/utils/CpuTime';
+import {
+  cpuMilliseconds,
+  hardLimit,
+  leastCpuMilliseconds,
+} from '../test/utils/CpuTime';
 import { failure } from '../test/utils/SerializationForms';
 import {
   attachSafeSerialization,
@@ -141,6 +145,21 @@ const QUADRATIC = [
 const READ_LIMIT = 2 * (MAX_BODY_LENGTH + CUT_MARGIN);
 
 /**
+ * How long a counted call may run before it is interrupted and the test fails (wall time, 5 seconds: the calls
+ * take milliseconds). A count tells what a function read, not how long it ran, so a function that reads a text in
+ * a way that the counts do not see (a loop over its characters, a read again and again) would run for minutes, or
+ * until the memory is used up, and would take the whole test run with it. `cpuMilliseconds` runs the call with a
+ * limit and fails the test with an error instead; the spies and the counters work as before, the call runs in
+ * the same realm. The time that it returns is not asserted.
+ */
+const CUTOFF_MS = hardLimit(1000);
+
+/** Runs a counted call with the cutoff: it either returns or the test fails with "did not return in 5000 ms". */
+const counted = (run: () => unknown): void => {
+  cpuMilliseconds(run, CUTOFF_MS);
+};
+
+/**
  * What a function reads of the texts that it is given: the longest text that a regular expression was given, and the
  * texts that `JSON.parse` was given and that are longer than `READ_LIMIT`. A regular expression that is given a
  * text longer than a hundred times the limit makes the call fail at once, before it reads the text.
@@ -170,7 +189,7 @@ function readsOf(run: () => unknown) {
     return parse.call(JSON, text, reviver);
   }) as typeof JSON.parse);
   try {
-    run();
+    counted(run);
   } finally {
     execSpy.mockRestore();
     parseSpy.mockRestore();
@@ -345,7 +364,7 @@ describe('writing an error that holds the same error many times', () => {
       const levels: FrodoError[] = [];
       const error = shared(8, 8, 'x', levels);
       const writes = countWrites(levels);
-      write(error);
+      counted(() => write(error));
       // written at least once (the error that is counted is not skipped), and not once for each way to it
       expect(writes.reads).toBeGreaterThan(0);
       expect(writes.reads).toBeLessThanOrEqual(WRITES_ALLOWED);
@@ -467,12 +486,18 @@ describe('redacting a text that is many megabytes long', () => {
     expect(redacted).toContain('<redacted>');
   });
 
-  // The engine compiles a regular expression without optimization once the process holds a lot of
-  // compiled expression code (a test runner that has run many files does), and then an expression that
-  // keeps an entry per character runs the stack out on a text of many MiB: the text is withheld as a
-  // whole, which is the safe answer. So this test asks for what is safe (no exception, none of the
-  // value, the text it should be or the text that is withheld), and the exact text is asked of a
-  // process of its own in the next test.
+  // KNOWN WEAKNESS of the redaction, tracked in https://github.com/rockcarver/frodo-lib/issues/1189:
+  // the engine compiles a regular expression without optimization once the process holds a lot of
+  // compiled expression code (a test runner that has run many files does, and so does a long-lived
+  // process), and then an expression that keeps an entry per character runs the stack out on an
+  // unbroken run of about 6 MiB or more, and the text is withheld as a whole. That is the safe answer
+  // (nothing leaks), but a text that could be redacted is lost.
+  //
+  // WHAT THIS TEST ACCEPTS: the safe property, and no more. No exception, none of the value in the
+  // result, and the result is either the exact text that it should be OR the withheld text. So it
+  // passes when the engine withholds, and it does not tell that it did. The exact text is asked of a
+  // process of its own in the next test, which holds little compiled expression code.
+  // WHEN #1189 IS FIXED: ask for the exact text here too, and remove the `withheld` answer below.
   test.each(LARGE)('1: $name', ({ text: recipe, expected: expectedRecipe }) => {
     const text = build(recipe);
     const expected = expectedRecipe ? build(expectedRecipe) : text;
@@ -486,7 +511,7 @@ describe('redacting a text that is many megabytes long', () => {
         : redacted === WITHHELD
           ? 'withheld'
           : `neither the expected text nor the withheld one: ${outline(redacted)}`;
-    expect(['as expected', 'withheld']).toContain(verdict);
+    expect(verdict).toMatch(/^(as expected|withheld)$/);
     if (expectedRecipe) {
       // the value is gone (the secrets are long runs of a letter, or of the four letters of its Base64 text)
       expect(/(.{1,4})\1{15}/.test(redacted)).toBe(false);
@@ -520,22 +545,36 @@ describe('redacting a text that is many megabytes long', () => {
         cwd: resolve('.'),
         stdio: ['ignore', 'pipe', 'pipe'],
         env: isolatedChildEnv(),
+        // the process takes a second or two: one that runs longer is killed, and the test fails
+        timeout: 120_000,
       }
     );
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    const code = await new Promise((done, fail) => {
-      child.on('error', fail);
-      child.on('close', done);
-    });
-    expect([code, stderr]).toEqual([0, '']);
-    const results = JSON.parse(stdout) as { name: string; same: boolean }[];
-    expect(results).toHaveLength(LARGE.length);
-    expect(results.filter(({ same }) => !same).map(({ name }) => name)).toEqual(
-      []
-    );
+    try {
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => (stdout += chunk));
+      child.stderr.on('data', (chunk) => (stderr += chunk));
+      const [code, signal] = await new Promise<
+        [number | null, NodeJS.Signals | null]
+      >((done, fail) => {
+        child.on('error', fail);
+        child.on('close', (exitCode, killedBy) => done([exitCode, killedBy]));
+      });
+      // what the process prints to stderr is not checked (a newer Node may print a warning), but an
+      // exit that is not 0, or a process that was killed, fails the test and says what it printed
+      if (code !== 0) {
+        throw new Error(
+          `the process of its own ended with ${code ?? signal}: ${stderr.slice(0, 2000)}`
+        );
+      }
+      const results = JSON.parse(stdout) as { name: string; same: boolean }[];
+      expect(results).toHaveLength(LARGE.length);
+      expect(
+        results.filter(({ same }) => !same).map(({ name }) => name)
+      ).toEqual([]);
+    } finally {
+      child.kill();
+    }
   });
 });
 
@@ -636,6 +675,25 @@ describe('writing an answer that holds a JSON text of megabytes inside a string'
       const inObject = readsOf(() => describeBody({ echo: text }));
       expect(inObject.longestSubject).toBeLessThanOrEqual(READ_LIMIT);
       expect(inObject.longParses.length).toBeLessThanOrEqual(1);
+    }
+  );
+
+  /**
+   * The CPU time that a text of 64 MiB may take: the head of it is written, which takes about a millisecond (the
+   * least of ten runs under load: 0.2 to 0.8 ms), so this is a hundred times that. A read of the whole text takes
+   * more: a loop over its characters costs more than a nanosecond and a half for each, which is over the bound.
+   * The counts above do not see such a read, this row does.
+   */
+  const HEAD_ONLY_MS = 100;
+
+  test.each(PLAIN_TEXTS)(
+    '3c: %s, 64 MiB long, is written in the time of its head: no read of the whole text meets this bound',
+    (_name, piece) => {
+      const text = piece.repeat(Math.ceil((64 * MEBIBYTE) / piece.length));
+      expect(text.length).toBeGreaterThanOrEqual(64 * MEBIBYTE);
+      expect(
+        leastCpuMilliseconds(() => describeBody(text), HEAD_ONLY_MS)
+      ).toBeLessThan(HEAD_ONLY_MS);
     }
   );
 
