@@ -687,7 +687,7 @@ describe('writing an answer that holds a JSON text of megabytes inside a string'
   const HEAD_ONLY_MS = 100;
 
   test.each(PLAIN_TEXTS)(
-    '3c: %s, 64 MiB long, is written in the time of its head: no read of the whole text meets this bound',
+    '3b, 64 MiB: %s, 64 MiB long, is written in the time of its head: no read of the whole text meets this bound',
     (_name, piece) => {
       const text = piece.repeat(Math.ceil((64 * MEBIBYTE) / piece.length));
       expect(text.length).toBeGreaterThanOrEqual(64 * MEBIBYTE);
