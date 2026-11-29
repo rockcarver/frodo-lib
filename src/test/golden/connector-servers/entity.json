@@ -1,0 +1,75 @@
+{
+  "_id": "provisioner.openicf.connectorinfoprovider",
+  "_rev": "3d7a91c4-6e08-4b2f-8c15-a2f0b9e47d63-58",
+  "lastChanged": {
+    "date": "2026-11-22T11:15:00.000Z"
+  },
+  "connectorsLocation": "connectors",
+  "remoteConnectorServersGroups": [
+    {
+      "name": "Groupe Matrix 東京",
+      "algorithm": "roundrobin",
+      "description": "Type \\u00e9 as it is, keep ${notAPlaceholder} as text",
+      "serversList": [
+        {
+          "name": "rcs-two"
+        },
+        {
+          "name": "Connecteur Matrix – 東京"
+        }
+      ]
+    }
+  ],
+  "remoteConnectorServers": [
+    {
+      "name": "Connecteur Matrix – 東京",
+      "host": "rcs-one.example.com",
+      "port": 8759,
+      "protocol": "websocket",
+      "timeout": 0,
+      "useSSL": true,
+      "modifiedDate": "2026-11-19T08:00:00.000Z",
+      "key": {
+        "$crypto": {
+          "type": "x-simple-encryption",
+          "value": {
+            "stableId": "openidm-sym-default",
+            "salt": "fake-salt-not-a-real-value",
+            "purpose": "idm.config.encryption",
+            "mac": "fake-mac-not-a-real-value",
+            "keySize": 16,
+            "iv": "fake-iv-not-a-real-value",
+            "data": "fake-data-not-a-real-value",
+            "cipher": "AES/CBC/PKCS5Padding"
+          }
+        }
+      }
+    },
+    {
+      "name": "rcs-two",
+      "host": "rcs-two.example.com",
+      "port": 8759,
+      "protocol": "websocket",
+      "timeout": 0,
+      "useSSL": true,
+      "key": "&{esv.rcs.two.key}"
+    },
+    {
+      "name": "rcs-three",
+      "host": "rcs-three.example.com",
+      "port": 8760,
+      "protocol": "websocket",
+      "timeout": 30,
+      "useSSL": false
+    }
+  ],
+  "remoteConnectorClients": [
+    {
+      "name": "rcs-matrix",
+      "clientId": "rcs-matrix-client",
+      "enabled": true,
+      "useSSL": true
+    }
+  ],
+  "remoteConnectorClientsGroups": []
+}

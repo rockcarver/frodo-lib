@@ -84,10 +84,11 @@ export type ConfigType = string;
  * text that came from the tenant (it can hold characters that change what a terminal shows) and the caller shows it in the
  * form that is safe for its output.
  * - `kind`: why the entry is not in the file set. `collision`: another object has the same file name (`firstId` is the id that
- *   keeps the name). `refused`: the id is not an id of the type, or leaves no file name, or holds a placeholder. `unreadable`:
- *   the entry is not an object that holds an id that is a text (it has no `id`). `not-of-type`: the id does not start with the
- *   prefix of the type, so the entry is not an object of this type, which a query for the prefix can return; it is a notice and
- *   not a failure.
+ *   keeps the name). `refused`: the entity or the entry is not written, for a reason that the message names: an id that the
+ *   engine refuses (it is not an id of the type, leaves no file name or holds a placeholder), or a secret that is in the clear.
+ *   `unreadable`: the entry is not an object that holds an id that is a text (it has no `id`). `not-of-type`: the id does not
+ *   start with the prefix of the type, so the entry is not an object of this type, which a query for the prefix can return; it
+ *   is a notice and not a failure.
  * - `id`: the id of the entry, as the tenant gave it; not there for an entry that holds none.
  * - `firstId`: only for a `collision`, the id of the object that has the file name.
  * - `message`: the reason, without the id.
