@@ -790,6 +790,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.config.pushConnectorServersConfig': { excluded: true },
   'idm.config.pullIdmAuthenticationConfig': { excluded: true },
   'idm.config.pushIdmAuthenticationConfig': { excluded: true },
+  'cloud.env.pullCookieDomainsConfig': { excluded: true },
+  'cloud.env.pushCookieDomainsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

@@ -32,10 +32,11 @@
  * - `pullRequests` and `pushRequests`: the requests that a pull and a push make, one line each (`GET <url>`). The body of
  *   the push is not in the row: it is the golden file with its placeholders filled, for every row.
  *
- * Two rows are not types of the library; they are shapes that the first rows do not have, made with the functions of the
- * engine and an api that exists: an object that holds no id in a file in a folder, read and written through the api of the
- * Cloud environment, which checks another scope than the IDM (the shape of the cookie domains of Cloud), and a file at the
- * root of the set. They show what a type of that shape passes to the engine; no module of the library is written for them.
+ * One row is not a type of the library: a shape that the first rows do not have, made with the functions of the engine and an
+ * api that exists, a file at the root of the set. It shows what a type of that shape passes to the engine; no module of the
+ * library is written for it. The cookie domains of Cloud are the first row that is not an IDM config entity: an object that
+ * holds no id, in a file in a folder, read and written through the api of the Cloud environment, which checks another scope
+ * than the IDM, and the owner of the type is a module outside `IdmConfigOps`.
  *
  * Hermetic: made-up data, no tenant, no recording; the golden folders are read, nothing is written.
  */
@@ -46,7 +47,6 @@ import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { jest } from '@jest/globals';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
-import { type CookieDomains } from '../api/cloud/EnvCookieDomainsApi';
 import { type State } from '../shared/State';
 import {
   importSpecifiersOf,
@@ -73,8 +73,10 @@ import {
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
 import {
-  readCookieDomains,
-  updateCookieDomains,
+  mergeCookieDomainsConfig,
+  pullCookieDomainsConfig,
+  pushCookieDomainsConfig,
+  splitCookieDomainsConfig,
 } from './cloud/EnvCookieDomainsOps';
 import { FrodoError } from './FrodoError';
 import {
@@ -369,28 +371,27 @@ const ROWS: Row[] = [
       `PUT ${CONFIG_URL}/provisioner.openicf.connectorinfoprovider`,
     ],
   },
-  // the shape of the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the
-  // api of the Cloud environment, whose scope is not the one of the IDM
+  // the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the api of the Cloud
+  // environment, whose scope is not the one of the IDM; the owner is a module outside `IdmConfigOps`, and the write is an
+  // update that does not fill a `${NAME}` that the state holds once more
   {
-    key: 'shape-no-id',
-    source: 'src/ops/internal/FileSetEngine.ts',
-    golden: 'shape-no-id',
+    key: 'cookie-domains',
+    source: 'src/ops/cloud/EnvCookieDomainsOps.ts',
+    golden: 'cookie-domains',
     path: 'cookie-domains/cookie-domains.json',
     ownedFolders: ['cookie-domains'],
     keepsRev: false,
     id: 'cookie-domains',
     hasId: false,
     scope: 'fr:idc:cookie-domain:*',
-    pushTakesCallback: true,
+    pushTakesCallback: false,
     writeFillsPlaceholders: false,
-    functions: shapeFunctions({
-      path: 'cookie-domains/cookie-domains.json',
-      id: 'cookie-domains',
-      idKey: null,
-      read: (state) => readCookieDomains({ state }),
-      write: (domains, state) =>
-        updateCookieDomains({ domains: domains as CookieDomains, state }),
-    }),
+    functions: {
+      split: splitCookieDomainsConfig as Functions['split'],
+      merge: mergeCookieDomainsConfig,
+      pull: pullCookieDomainsConfig,
+      push: pushCookieDomainsConfig as Functions['push'],
+    },
     entityOf: (merged) => merged as object,
     pullRequests: [`GET ${ENVIRONMENT_URL}/cookie-domains`],
     pushRequests: [`PUT ${ENVIRONMENT_URL}/cookie-domains`],

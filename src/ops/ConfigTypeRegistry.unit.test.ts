@@ -23,6 +23,11 @@ import {
 import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
 import {
+  cookieDomainsConfigType,
+  pullCookieDomainsConfig,
+  pushCookieDomainsConfig,
+} from './cloud/EnvCookieDomainsOps';
+import {
   ConfigTypeRegistry,
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
@@ -271,7 +276,7 @@ describe('the registry of configuration types', () => {
 
     expect(volume.type.getText()).toBe("'bounded' | 'unbounded'");
     expect(member?.getText()).toContain('volume?: Volume;');
-    // the types that name no volume (the five that have one object, and the locales, a handful of them) are bounded: the default
+    // the types that name no volume (the types that have one object, and the locales, a handful of them) are bounded: the default
     for (const type of [
       accessConfigType,
       kbaConfigType,
@@ -281,6 +286,7 @@ describe('the registry of configuration types', () => {
       uiConfigType,
       connectorServersConfigType,
       idmAuthenticationConfigType,
+      cookieDomainsConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -387,6 +393,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the cookie domains, once, with the fields that its owner gave it: Cloud only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === cookieDomainsConfigType)
+    ).toHaveLength(1);
+    expect(cookieDomainsConfigType).toEqual({
+      key: 'cookie-domains',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud'],
+      exportOrder: 50,
+      importOrder: 60,
+      pull: pullCookieDomainsConfig,
+      push: pushCookieDomainsConfig,
+    });
+  });
+
   it('lists the IDM authentication configuration, once, with the fields that its owner gave it: ForgeOps only', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === idmAuthenticationConfigType)
@@ -451,7 +473,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations and the connector servers', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains and the connector servers', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -461,6 +483,7 @@ describe('the registry of configuration types', () => {
     ).toEqual([
       ['access-config', 10, 10],
       ['audit', 20, 20],
+      ['cookie-domains', 50, 60],
       ['email-provider', 90, 100],
       ['idm-authentication', 115, 125],
       ['kba', 140, 130],
@@ -508,6 +531,8 @@ describe('the registry of configuration types', () => {
         'pushConnectorServersConfig',
         'pullIdmAuthenticationConfig',
         'pushIdmAuthenticationConfig',
+        'pullCookieDomainsConfig',
+        'pushCookieDomainsConfig',
       ])
     );
   });
@@ -616,11 +641,12 @@ describe('the module stays pure', () => {
   it('imports only the owner modules of the types: one of the modules named here, and nothing else', () => {
     // a type that is added with a module of its own adds that module to this list; a sibling that is not an owner (the
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
-    const OWNER_MODULES = ['./IdmConfigOps'];
+    const OWNER_MODULES = ['./IdmConfigOps', './cloud/EnvCookieDomainsOps'];
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./IdmConfigOps');
+    expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(
       imports.filter((s) => !OWNER_MODULES.includes(s) && s !== TYPES_MODULE)
     ).toEqual([]);

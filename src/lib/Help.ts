@@ -7117,6 +7117,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<CookieDomains>} a promise that resolves to a CookieDomains object.",
   },
   {
+    typeName: "EnvCookieDomains",
+    methodName: "pullCookieDomainsConfig",
+    signature: "pullCookieDomainsConfig(): Promise<PullResult>",
+    description: "Pull the cookie domains of the environment (`{ \"domains\": [...] }`, which the environment API of Cloud answers with) as a file set. The file set holds one file, `cookie-domains/cookie-domains.json`, and owns the folder `cookie-domains`. The pull reads the cookie domains with `readCookieDomains`, one request, as the tenant has them, and splits them. The file is the JSON of the object with the keys in order, the order of the list of domains kept and every `${` escaped, so that a push reads it as text. The object holds no `_id`, so the file holds none. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object",
+  },
+  {
+    typeName: "EnvCookieDomains",
+    methodName: "pushCookieDomainsConfig",
+    signature: "pushCookieDomainsConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the cookie domains of the environment from a file set: read the file `cookie-domains/cookie-domains.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the object with `updateCookieDomains`, one request (a PUT). The object holds no id, so none is compared: the file is sent as it is when it holds a JSON object, with the keys that it holds, and a file that holds anything else (a list, a text, `null`, text that is not JSON) is refused and nothing is sent. A `${NAME}` that the file holds escaped is sent as the text `${NAME}`. The name of the file is never read, and no other file of the reader is read or listed. The push changes the domains that the cookies of the tenant are set for. Whatever fails (a file that is not there or does not hold a JSON object, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the type, `cookie-domains` (the path of the file when the file could not be used), and the error, if there was one",
+  },
+  {
     typeName: "EnvCustomDomains",
     methodName: "verifyCNAME",
     signature: "verifyCNAME(name: string): Promise<boolean>",
