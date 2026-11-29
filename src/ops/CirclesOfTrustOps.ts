@@ -67,7 +67,7 @@ export type CirclesOfTrust = {
   /**
    * Delete circles of trust
    * @param {string[]} entityProviders filter by entity providers
-   * @throws {FrodoError} A listed circle of trust that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A circle of trust that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCirclesOfTrust(
     entityProviders?: string[]

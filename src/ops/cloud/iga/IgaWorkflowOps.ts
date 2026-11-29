@@ -179,7 +179,7 @@ export type Workflow = {
    * @param {WorkflowDeleteOptions} options workflow delete options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<WorkflowSkeleton[]>} promise that resolves to an array of workflow objects
-   * @throws {FrodoError} A listed workflow that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A workflow that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteWorkflows(
     deleteDraft?: boolean,

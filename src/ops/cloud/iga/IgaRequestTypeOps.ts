@@ -124,7 +124,7 @@ export type RequestType = {
    * Delete request types
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestTypeSkeleton[]>} promise that resolves to an array of request type objects
-   * @throws {FrodoError} A listed request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestTypes(
     resultCallback?: ResultCallback<RequestTypeSkeleton>

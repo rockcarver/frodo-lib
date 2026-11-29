@@ -90,7 +90,7 @@ export type InternalRole = {
   /**
    * Delete all internal roles
    * @returns {Promise<InternalRoleSkeleton[]>} a promise that resolves to an array of internal role objects
-   * @throws {FrodoError} A listed role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoles(): Promise<InternalRoleSkeleton[]>;
   /**

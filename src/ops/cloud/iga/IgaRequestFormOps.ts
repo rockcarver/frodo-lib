@@ -125,7 +125,7 @@ export type RequestForm = {
    * Delete request forms
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestFormSkeleton[]>} promise that resolves to an array of request form objects
-   * @throws {FrodoError} A listed request form that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A request form that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestForms(
     resultCallback?: ResultCallback<RequestFormSkeleton>

@@ -71,7 +71,7 @@ export type ResourceType = {
    * Delete resource type by name
    * @param {string} resourceTypeName resource type name
    * @returns {Promise<ResourceTypeSkeleton>} Promise resolvig to a resource type object
-   * @throws {FrodoError} A listed resource type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A resource type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteResourceTypeByName(
     resourceTypeName: string

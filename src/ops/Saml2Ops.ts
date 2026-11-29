@@ -81,13 +81,13 @@ export type Saml2 = {
    * Delete an entity provider. The response can be saved to file as is.
    * @param {string} entityId Provider entity id
    * @returns {Promise<Saml2ProviderSkeleton>} Promise resolving to a Saml2ExportInterface object.
-   * @throws {FrodoError} The entity id is a URL and is not checked. A provider that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} The entity id is a URL and is not checked. A provider that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteSaml2Provider(entityId: string): Promise<Saml2ProviderSkeleton>;
   /**
    * Delete all entity providers. Every provider is tried: a provider that cannot be deleted does not stop the others.
    * @returns {Promise<Saml2ProviderSkeleton[]>} Promise resolving to an array of Saml2ProviderSkeleton objects.
-   * @throws {FrodoError} If the providers cannot be read, or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it. A listed provider that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If the providers cannot be read, or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it. A provider that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteSaml2Providers(): Promise<Saml2ProviderSkeleton[]>;
   /**

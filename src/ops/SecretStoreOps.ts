@@ -184,7 +184,7 @@ export type SecretStore = {
    * @param {boolean} globalConfig true if the secret store mappings are global, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
-   * @throws {FrodoError} A listed store that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A store that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteSecretStores(
     globalConfig: boolean,
@@ -212,7 +212,7 @@ export type SecretStore = {
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreMappingSkeleton[]>} a promise that resolves to a secret store mapping object
-   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id) or its type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then. A listed mapping that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id) or its type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then. A mapping that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteSecretStoreMappings(
     secretStoreId: string,

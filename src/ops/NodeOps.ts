@@ -254,7 +254,7 @@ export type Node = {
    * Delete custom nodes
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<CustomNodeSkeleton[]>} promise that resolves to an array of custom node objects
-   * @throws {FrodoError} A listed custom node that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A custom node that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCustomNodes(
     resultCallback?: ResultCallback<CustomNodeSkeleton>

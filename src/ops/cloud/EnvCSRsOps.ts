@@ -85,7 +85,7 @@ export type EnvCSR = {
   /**
    * Delete all CSRs
    * @returns {Promise<CSRResponse[]>} a promise that resolves to an array of CSRResponse objects
-   * @throws {FrodoError} A listed CSR that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A CSR that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCSRs(): Promise<CSRResponse[]>;
 };

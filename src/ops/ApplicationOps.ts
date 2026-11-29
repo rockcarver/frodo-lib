@@ -177,7 +177,7 @@ export type Application = {
    * @param {string} applicationName application name
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton>} a promise that resolves to an application object
-   * @throws {FrodoError} A listed application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteApplicationByName(
     applicationName: string,
@@ -187,7 +187,7 @@ export type Application = {
    * Delete all applications
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton[]>} a promise that resolves to an array of application objects
-   * @throws {FrodoError} A listed application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteApplications(deep?: boolean): Promise<ApplicationGlossarySkeleton[]>;
   /**

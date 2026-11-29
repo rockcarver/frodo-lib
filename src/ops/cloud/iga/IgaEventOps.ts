@@ -120,14 +120,14 @@ export type IgaEvent = {
    * Delete event by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} eventName The event name
    * @returns {Promise<EventSkeleton>} A promise that resolves to a event object
-   * @throws {FrodoError} A event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteEventByName(eventName: string): Promise<EventSkeleton>;
   /**
    * Delete events
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<EventSkeleton[]>} A promise that resolves to an array of event objects
-   * @throws {FrodoError} A listed event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteEvents(
     resultCallback?: ResultCallback<EventSkeleton>

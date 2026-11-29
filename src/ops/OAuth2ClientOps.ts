@@ -67,7 +67,7 @@ export type OAuth2Client = {
   /**
    * Delete all OAuth2 clients
    * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an array of oauth2client objects
-   * @throws {FrodoError} A listed client that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A client that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteOAuth2Clients(): Promise<OAuth2ClientSkeleton[]>;
   /**

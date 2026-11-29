@@ -71,13 +71,13 @@ export type Agent = {
   /**
    * Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not deleted; see `frodo.oauth2oidc`.
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} A listed agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
    * Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`.
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteAgent(agentId: string): Promise<void>;
   /**
@@ -155,7 +155,7 @@ export type Agent = {
   /**
    * Delete all identity gateway agents
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} A listed agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteIdentityGatewayAgents(
     resultCallback?: ResultCallback<AgentSkeleton>
@@ -163,7 +163,7 @@ export type Agent = {
   /**
    * Delete identity gateway agent
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteIdentityGatewayAgent(agentId: string): Promise<void>;
   /**
@@ -231,7 +231,7 @@ export type Agent = {
   /**
    * Delete all java agents
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} A listed agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteJavaAgents(
     resultCallback?: ResultCallback<AgentSkeleton>
@@ -239,7 +239,7 @@ export type Agent = {
   /**
    * Delete java agent
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteJavaAgent(agentId: string): Promise<void>;
   /**
@@ -307,7 +307,7 @@ export type Agent = {
   /**
    * Delete all web agents
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} A listed agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteWebAgents(
     resultCallback?: ResultCallback<AgentSkeleton>
@@ -315,7 +315,7 @@ export type Agent = {
   /**
    * Delete web agent
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteWebAgent(agentId: string): Promise<void>;
   /**
@@ -392,13 +392,13 @@ export type Agent = {
   /**
    * Delete all AI agents and their agent identity and privileges
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} A listed agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteAIAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
    * Delete AI agent and agent identity and privileges
    * @param {string} agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteAIAgent(agentId: string): Promise<void>;
   /**

@@ -462,7 +462,7 @@ export type Journey = {
    * Delete all journeys
    * @param {Object} options deep=true also delete all the nodes and inner nodes, verbose=true print verbose info
    * @param {ResultCallback} resultCallback Optional callback to process individual results
-   * @throws {FrodoError} A listed journey that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it. It is reported in the status of that journey.
+   * @throws {FrodoError} A journey that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it. It is reported in the status of that journey.
    */
   deleteJourneys(
     options: {

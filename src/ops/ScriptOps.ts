@@ -130,7 +130,7 @@ export type Script = {
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @param {ScriptFilter} filter Optional script filter
    * @returns {Promise<ScriptSkeleton[]>} a promise that resolves to an array of script objects
-   * @throws {FrodoError} A listed script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteScripts(
     resultCallback?: ResultCallback<ScriptSkeleton>,

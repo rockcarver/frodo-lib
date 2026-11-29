@@ -122,7 +122,7 @@ export type Log = {
   /**
    * Delete all log api keys
    * @returns {Promise<LogApiKey>} a promise resolving to an array of log api key objects
-   * @throws {FrodoError} A listed key that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A key that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteLogApiKeys(): Promise<LogApiKey[]>;
   /**

@@ -91,8 +91,10 @@ export function assertServiceId(
 }
 
 /**
- * The types of secret store that have one store and no id: the request for it names the type and ends there, so the id of such a
- * store is not sent. (`secretTypesThatIgnoreId` of `src/api/SecretStoreApi.ts`: a test sends the request, so the two cannot differ.)
+ * The type of secret store that has one store and no id: the request for it names the type and ends there, so the id of such a
+ * store is not sent. The api layer keeps its own list of these types (`secretTypesThatIgnoreId` in `src/api/SecretStoreApi.ts`,
+ * which is not exported), so the type is named here too; a test sends the delete for this type and shows that the request ends in
+ * the type. A type that the api layer added to its list would need a line here.
  */
 const SECRET_STORE_TYPES_WITHOUT_ID = [
   'EnvironmentAndSystemPropertySecretStore',

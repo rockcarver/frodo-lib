@@ -143,7 +143,7 @@ export type CertificationTemplate = {
    * @param {CertificationTemplateDeleteOptions} options delete options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<CertificationTemplateDeleteSkeleton[]>} promise that resolves to an array of certification template objects
-   * @throws {FrodoError} A listed certification template that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A certification template that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCertificationTemplates(
     options?: CertificationTemplateDeleteOptions,
