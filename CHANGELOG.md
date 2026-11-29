@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-60] - 2026-11-29
+
+### Added
+- Introduced support for pulling and pushing UI locales as a file set. Each locale is represented by a separate file in the `locales` directory, facilitating easier management of user interface languages (#1214).
+- Enabled pulling and pushing of access, audit, UI, and e-mail provider configurations as file sets. This enhancement allows for streamlined management of these configurations, following the pattern established in previous updates (#1213).
+
+### Fixed
+- Corrected an issue where a pull of locales would be rejected if the tenant's response contained no list. This ensures that locale pulls handle empty responses gracefully (commit f67a98c77).
+
 ## [v5.0.0-59] - 2026-11-29
 
 ### Added
@@ -3165,6 +3174,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-60]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-59...v5.0.0-60
 [v5.0.0-59]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-58...v5.0.0-59
 [v5.0.0-58]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-57...v5.0.0-58
 [v5.0.0-57]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-56...v5.0.0-57
