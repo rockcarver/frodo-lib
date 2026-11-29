@@ -1,0 +1,19 @@
+{
+  "_id": "uilocale/en-US",
+  "_rev": "0b9f3c64-1d2e-4a58-8e07-6c3d5a9b7e21-3",
+  "banner": null,
+  "login": {
+    "overrides": {
+      "UserName": "Sample user name"
+    }
+  },
+  "retries": 3,
+  "showHelp": true,
+  "tips": [
+    "second tip",
+    {
+      "level": 1,
+      "text": "first tip"
+    }
+  ]
+}

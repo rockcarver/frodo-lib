@@ -2216,6 +2216,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
   },
   {
+    typeName: "IdmConfig",
+    methodName: "pullLocalesConfig",
+    signature: "pullLocalesConfig(): Promise<PullResult>",
+    description: "Pull the UI locales (the config entities whose id is `uilocale/` and a name, one for each language of the user interfaces) as a file set. The file set holds one file for each locale, `locales/<name>.json`, and owns the folder `locales`, also when the tenant has no locale. The pull reads the locales with `readConfigEntitiesByType`, one request, as the tenant has them, and splits them; it does not go through the export, which would put `${NAME}` back for a value that the state holds. Each file is the JSON of the entity with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The name of a file is the part of the id after `uilocale/`; a name that does not fit in a file name is shortened and ends with a checksum. The ids are taken in order, so the same locales give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry whose id is not `uilocale/` and one name (the query is a prefix match, so `uilocale` alone, or `uilocale/a/b`, can come back) or holds `${`, an entry that has no id, and a locale whose file name another locale has (the id that sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: the entries that are not in the file set, and why",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushLocalesConfig",
+    signature: "pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the UI locales from a file set: list the folder `locales` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import each locale with `importConfigEntities`, one request for each, in the order of the ids. The id of a locale is the `_id` that its file holds and never the name of the file. The id has to be `uilocale/` and one name and must not hold `${`: a file that holds another id (`access`, `uilocale/a/b`, `../managed/x`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another entity. The refusal never repeats the id. Whatever fails for a locale (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other locales are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the locale (the path of the file when it could not be used) and the error, if there was one",
+  },
+  {
     typeName: "IdmCrypto",
     methodName: "isEncrypted",
     signature: "isEncrypted(value: any): boolean",
