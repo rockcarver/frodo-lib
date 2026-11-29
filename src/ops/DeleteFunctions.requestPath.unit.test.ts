@@ -498,6 +498,25 @@ const ROWS: Row[] = [
       ),
   },
   {
+    method: 'idm.managed.deleteManagedObjects',
+    idRule: 'segment',
+    label: 'type',
+    call: (f, id) => f.idm.managed.deleteManagedObjects(id, 'true'),
+  },
+  {
+    method: 'idm.managedSystem.deleteManagedSystemObjects',
+    idRule: 'segment',
+    label: 'type',
+    call: (f, id) => f.idm.managedSystem.deleteManagedSystemObjects(id, 'true'),
+  },
+  {
+    method: 'idm.managedSystem.deleteManagedSystemObject',
+    idRule: 'segment',
+    label: 'type',
+    call: (f, id) =>
+      f.idm.managedSystem.deleteManagedSystemObject(id, 'an-object'),
+  },
+  {
     method: 'idm.system.deleteSystemObject',
     idRule: 'segment',
     label: 'system',

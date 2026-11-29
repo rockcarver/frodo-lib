@@ -114,7 +114,7 @@ export type ManagedSystemObject = {
    * @param {string} type managed system object type, e.g. alpha_user or user
    * @param {string} id managed system object id
    * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an IdObjectSkeletonInterface
-   * @throws {FrodoError} If the managed system object id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the managed system object type or id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteManagedSystemObject(
     type: string,
@@ -125,7 +125,7 @@ export type ManagedSystemObject = {
    * @param {string} type managed system object type, e.g. alpha_user or user
    * @param {string} filter filter
    * @returns {Promise<number>} a promise that resolves the number of deleted objects
-   * @throws {FrodoError} A matching object that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If the type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is requested then. A matching object that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteManagedSystemObjects(type: string, filter: string): Promise<number>;
   /**
@@ -591,7 +591,7 @@ export async function deleteManagedSystemObject({
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  // the type is one of the two that the api layer accepts, which are names; the id goes into the path
+  assertRequestSegment(type, 'managed system object type');
   assertRequestSegment(id, 'managed system object id');
   try {
     return await _deleteManagedSystemObject({ type, id, state });
@@ -612,6 +612,8 @@ export async function deleteManagedSystemObjects({
   filter: string;
   state: State;
 }): Promise<number> {
+  // the type goes into the path of the query that reads the objects, and of each delete: it is checked before the first request
+  assertRequestSegment(type, 'managed system object type');
   let count = 0;
   const errors = [];
   let result: PagedResult<IdObjectSkeletonInterface> = {

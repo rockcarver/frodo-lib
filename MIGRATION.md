@@ -866,7 +866,10 @@ releases missed):
   `deleteSaml2Provider` takes is a URL and is not checked: the id that the
   tenant lists for the provider is. The id of a secret store of the type that has
   one store and no id (`EnvironmentAndSystemPropertySecretStore`) is not sent and
-  is not checked; the id of a store of any other type, and the type, are.
+  is not checked; the id of a store of any other type, and the type, are. The
+  type that `deleteManagedObject`, `deleteManagedObjects`,
+  `deleteManagedSystemObject` and `deleteManagedSystemObjects` take is checked
+  too, before the query or the delete that holds it.
   `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` refuses a
   workflow id that is not one name, because it goes into the path of two reads;
   the other ids that it takes select which assignments are looked at, and the
