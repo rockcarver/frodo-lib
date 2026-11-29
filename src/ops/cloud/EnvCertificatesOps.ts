@@ -9,6 +9,7 @@ import {
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { sleep } from '../../utils/FrodoUtils';
+import { isRequestSegment } from '../../utils/RequestPathUtils';
 import { FrodoError } from '../FrodoError';
 import { assertRequestSegment } from '../internal/RequestPathIds';
 
@@ -117,7 +118,7 @@ export type EnvCertificate = {
    * @param {number} interval Only applies when force=true: Time (in milliseconds) to wait between retries (default: 5000)
    * @param {number} retries Only applies when force=true: How many times to retry (default: 24)
    * @returns {Promise<CertificateResponse>} a promise that resolves to a certificate object
-   * @throws {FrodoError} A listed certificate that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A certificate that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it, a deactivation with `force` included.
    */
   deleteCertificates(
     force?: boolean,
@@ -578,8 +579,11 @@ export async function deleteCertificates({
       });
       if (!inactiveAndOffline(certs)) {
         const deactivate: Promise<CertificateResponse>[] = [];
-        // deactivate active certs
-        for (const cert of certs.filter((cert) => cert.active)) {
+        // deactivate active certs; a certificate that the tenant lists with an id that is not one name is not touched: nothing is
+        // requested for it, and the delete of it that follows refuses it
+        for (const cert of certs.filter(
+          (cert) => cert.active && isRequestSegment(cert.id)
+        )) {
           deactivate.push(
             deactivateCertificate({
               certificateId: cert.id,

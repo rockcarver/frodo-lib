@@ -364,11 +364,8 @@ SCENARIOS.push(
     'agent.deleteIdentityGatewayAgents',
     (f, _ids, onError) => f.agent.deleteIdentityGatewayAgents(onError)
   ),
-  agentsOfType(
-    'AIAgent',
-    'agent.deleteAIAgents',
-    (f, _ids, onError) => f.agent.deleteAIAgents(onError),
-    true
+  agentsOfType('AIAgent', 'agent.deleteAIAgents', (f, _ids, onError) =>
+    f.agent.deleteAIAgents(onError)
   ),
   {
     method: 'agent.deleteAgent',

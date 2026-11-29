@@ -4710,6 +4710,20 @@ export async function deleteJourney({
       )) {
         // delete inner nodes (nodes inside container nodes)
         if (JOURNEY_CONTAINER_NODE_TYPES.includes(nodeObject['nodeType'])) {
+          // a container node is read by its id before it is deleted: an id that is not one name is refused before the read and
+          // is one failed node, and the other nodes are still deleted
+          try {
+            assertRequestSegment(nodeId, 'node id');
+          } catch (error) {
+            status.nodes[nodeId] = { status: 'error', error };
+            if (verbose)
+              printMessage({
+                message: `Error getting container node: ${error.message}`,
+                type: 'error',
+                state,
+              });
+            continue;
+          }
           try {
             const containerNode = await readNode({
               nodeId,

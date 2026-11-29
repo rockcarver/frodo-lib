@@ -3305,7 +3305,11 @@ export async function deleteAIAgents({
     errors = await _deleteEachAgent({
       agents,
       debugName: 'deleteAIAgents',
-      deleteOne: (agent) => deleteAIAgent({ agentId: agent['_id'], state }),
+      deleteOne: (agent) => {
+        // deleteAIAgent finds the agent by this id before it deletes it: the id that the tenant listed is checked before that read
+        assertRequestSegment(agent['_id'], 'agent id');
+        return deleteAIAgent({ agentId: agent['_id'], state });
+      },
       errorMessage: (agent) =>
         `Error deleting ${getCurrentRealmName(state) + ' realm'} AI agent ${agent['_id']}`,
       resultCallback,

@@ -1591,6 +1591,46 @@ describe('what the facade cannot pass: the ops functions that the facade does no
   });
 });
 
+describe('deleteJourney reads a container node by its id before it deletes it', () => {
+  test('a container node whose id is not one name is not read, is reported as a failed node, and the other nodes are deleted', async () => {
+    const TREES = `${AM}/realm-config/authentication/authenticationtrees/trees`;
+    script = (call) => {
+      if (call.method === 'DELETE' && call.url === `${TREES}/a-journey`) {
+        return {
+          data: {
+            nodes: {
+              [`${MARK}/x`]: { nodeType: 'PageNode' },
+              'node-three': { nodeType: 'ScriptedDecisionNode' },
+            },
+          },
+        };
+      }
+      if (call.method === 'GET' && call.url === `${TREES}/a-journey`) {
+        throw Object.assign(new Error('Request failed with status code 404'), {
+          isAxiosError: true,
+          response: { status: 404, data: { code: 404 } },
+        });
+      }
+      return undefined;
+    };
+
+    const status = (await frodo.authn.journey.deleteJourney('a-journey', {
+      deep: true,
+      verbose: false,
+      progress: false,
+    })) as {
+      status: string;
+      nodes: Record<string, { status: string; error?: Error }>;
+    };
+
+    expect(status.nodes[`${MARK}/x`].status).toBe('error');
+    expect(status.nodes[`${MARK}/x`].error.message).toMatch(REFUSAL);
+    expect(status.nodes['node-three'].status).toBe('success');
+    // no request names the refused id, the read of the container node included
+    expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+  });
+});
+
 describe('the adapter of the AI agent feature deletes a secret mapping through the api layer, so it checks the ids itself', () => {
   const makeTenant = async () => {
     const { createAIAgentFeatureRepairTenant } =
@@ -1632,6 +1672,63 @@ describe('the adapter of the AI agent feature deletes a secret mapping through t
       `${AM}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/am.test.one`,
     ]);
   });
+});
+
+describe('a refused id of a listed certificate is not touched, with force or without', () => {
+  const certificates = (ids: string[]) => {
+    const active = new Map(ids.map((id) => [id, true]));
+    return (call: Call) => {
+      if (call.method === 'GET' && call.url === `${ENV}/certificates`) {
+        return {
+          data: ids.map((id) => ({ id, active: active.get(id), live: false })),
+        };
+      }
+      if (call.method === 'PATCH') {
+        active.set(decodeURIComponent(call.url.split('/').pop()), false);
+        return {
+          data: { id: call.url.split('/').pop(), active: false, live: false },
+        };
+      }
+      if (
+        call.method === 'GET' &&
+        call.url.startsWith(`${ENV}/certificates/`)
+      ) {
+        const id = decodeURIComponent(call.url.split('/').pop());
+        return { data: { id, active: active.get(id), live: false } };
+      }
+      return undefined;
+    };
+  };
+
+  test.each([true, false])(
+    'deleteCertificates(force: %s) sends nothing for the certificate, and handles the others as before',
+    async (force) => {
+      script = certificates(['good-one', `${MARK}/x`, 'good-three']);
+
+      const error = (await frodo.cloud.env.cert
+        .deleteCertificates(force, 1, 3)
+        .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
+
+      // not one request names the refused id: no read, no deactivation (a PATCH), no delete
+      expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+      expect(deletedUrls()).toEqual([
+        `${ENV}/certificates/good-one`,
+        `${ENV}/certificates/good-three`,
+      ]);
+      // an active certificate is deactivated first with force, and the good ones are, as before
+      expect(
+        calls.filter(({ method }) => method === 'PATCH').map(({ url }) => url)
+      ).toEqual(
+        force
+          ? [`${ENV}/certificates/good-one`, `${ENV}/certificates/good-three`]
+          : []
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.originalErrors).toHaveLength(1);
+      expect(error.originalErrors[0].message).toMatch(REFUSAL);
+      expect(error.originalErrors[0].message).not.toContain(MARK);
+    }
+  );
 });
 
 describe('every delete function of the facade is accounted for', () => {

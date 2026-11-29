@@ -829,17 +829,21 @@ releases missed):
   journey is the entry of its id in the object that `deleteJourneys` returns,
   with `status: 'error'` and an `error`, as `deleteJourney` returns it, and a
   result callback is given that entry and no error; a node of a deleted journey
-  whose id is not one name is a failed node in the status of the journey. The
-  functions that call `getResult` (`deleteConfigEntities`,
-  `deleteConfigEntitiesByType`, `deleteScripts`, `deleteCustomNodes`,
-  `deleteSecretStores`, `deleteSecretStoreMappings`, `pruneVersionsOfSecret`,
-  and the IGA functions that delete all certification templates, events,
-  glossary schemas, request forms, request types and workflows) do the same with
-  a result callback, but without one they stop at the first failed item;
-  `deleteTelemetry` stops at the first failed exporter, and
-  `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
-  failed object of a page: all of them always did that for a request that
-  failed. The descendents that `deleteServiceNextDescendents` and
+  whose id is not one name is a failed node in the status of the journey, and a
+  container node with such an id is not read. The functions that call
+  `getResult` (`deleteConfigEntities`, `deleteConfigEntitiesByType`,
+  `deleteScripts`, `deleteCustomNodes`, `deleteSecretStores`,
+  `deleteSecretStoreMappings`, `pruneVersionsOfSecret`, and the IGA functions
+  that delete all certification templates, events, glossary schemas, request
+  forms, request types and workflows) do the same with a result callback, but
+  without one they stop at the first failed item; `deleteTelemetry` stops at the
+  first failed exporter, and `deleteManagedObjects` and
+  `deleteManagedSystemObjects` stop at the first failed object of a page: all of
+  them always did that for a request that failed. `deleteCertificates` with
+  `force` does not deactivate a certificate that the tenant lists with an id
+  that is not one name either: nothing at all is sent for it. `deleteAIAgents`
+  checks the id of each agent that it lists before it looks the agent up. The
+  descendents that `deleteServiceNextDescendents` and
   `deleteFullService` list keep the check they had: a descendent id or type that
   is empty, blank, `.` or `..` is refused, and any other (`a/b` included) is
   encoded into one segment, not refused. A blank inside a name (`My Schedule`,
