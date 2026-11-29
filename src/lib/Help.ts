@@ -1708,7 +1708,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Connector",
     methodName: "deleteConnectors",
     signature: "deleteConnectors(deep?: boolean): Promise<ConnectorSkeleton[]>",
-    description: "Delete all connectors",
+    description: "Delete all connectors. With a deep delete, the mappings of each connector (the ones whose source or target is a resource of it) are deleted before the connector.",
     params: [
       { name: "deep", type: "boolean", description: "deep delete (remove dependencies)", required: false },
     ],

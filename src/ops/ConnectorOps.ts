@@ -86,7 +86,7 @@ export type Connector = {
     connectorData: ConnectorSkeleton
   ): Promise<ConnectorSkeleton>;
   /**
-   * Delete all connectors
+   * Delete all connectors. With a deep delete, the mappings of each connector (the ones whose source or target is a resource of it) are deleted before the connector.
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ConnectorSkeleton[]>} a promise that resolves to an array of connector objects
    * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted. A listed connector whose id is not the prefix `provisioner.openicf/` followed by one name is not deleted, and no request is sent for it.
@@ -617,7 +617,7 @@ export async function updateConnector({
 }
 
 /**
- * Delete all connectors
+ * Delete all connectors. With a deep delete, the mappings of each connector (the ones whose source or target is a resource of it) are deleted before the connector: they are looked up by the name of the connector, without the prefix `provisioner.openicf/`. A connector whose mappings cannot be deleted is not deleted.
  * @param {boolean} deep deep delete (remove dependencies)
  * @returns {Promise<ConnectorSkeleton[]>} a promise that resolves to an array of connector objects
  * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted. A listed connector whose id is not the prefix `provisioner.openicf/` followed by one name is not deleted, and no request is sent for it.
@@ -646,12 +646,17 @@ export async function deleteConnectors({
           'connector id'
         );
         const connectorId = connector._id;
+        // the mappings name the connector without the prefix (`system/<name>/...`)
+        const connectorName = connectorId.slice(`${CONNECTOR_TYPE}/`.length);
         debugMessage({
           message: `ConnectorOps.deleteConnectors: '${connectorId}'`,
           state,
         });
         if (deep) {
-          const mappings = await readMappings({ connectorId, state });
+          const mappings = await readMappings({
+            connectorId: connectorName,
+            state,
+          });
           for (const mapping of mappings) {
             await deleteMapping({
               mappingId: mapping._id,
