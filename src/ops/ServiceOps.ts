@@ -83,7 +83,7 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Deletes all services. A listed service whose id is not one name is not deleted and counts as one that failed.
+   * Deletes all services, one after the other in the order of the list. A listed service whose id is not one name is not deleted and counts as one that failed.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns Promise resolving to an array of deleted services
    * @throws {FrodoError} After all services are attempted, names each failed service. Successful deletes are reported, and services unavailable in PingOne Advanced Identity Cloud are skipped.
@@ -217,7 +217,7 @@ export default (state: State): Service => {
     },
 
     /**
-     * Deletes all services
+     * Deletes all services, one after the other in the order of the list.
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      */
     async deleteFullServices(
@@ -945,7 +945,7 @@ export async function deleteFullService({
 }
 
 /**
- * Deletes all services. A listed service whose id is not one name is not deleted (and nothing is requested for it): it counts as one service that could not be deleted, and the others are still tried.
+ * Deletes all services, one after the other in the order of the list. A listed service whose id is not one name is not deleted (and nothing is requested for it): it counts as one service that could not be deleted, and the others are still tried.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @return {Promise<AmServiceSkeleton[]>} a promise resolving to an array of deleted service objects
  */
@@ -957,7 +957,7 @@ export async function deleteFullServices({
   state: State;
 }): Promise<AmServiceSkeleton[]> {
   const errors: FrodoError[] = [];
-  let deleted: AmServiceSkeleton[];
+  const deleted: AmServiceSkeleton[] = [];
   debugMessage({
     message: `ServiceOps.deleteFullServices: start, globalConfig=${globalConfig}`,
     state,
@@ -965,31 +965,32 @@ export async function deleteFullServices({
   try {
     const serviceList = await getListOfServices({ globalConfig, state });
 
-    deleted = await Promise.all(
-      serviceList.map(async (serviceListItem) => {
-        try {
-          const service = await deleteFullService({
-            serviceId: serviceListItem._id,
-            globalConfig,
-            state,
-          });
-          printMessage({
-            message: `Deleted service '${serviceListItem._id}'.`,
-            state,
-          });
-          return service;
-        } catch (error) {
-          if (!isUnavailableServiceError(error)) {
-            errors.push(
-              new FrodoError(
-                `Error deleting service '${serviceListItem._id}'`,
-                error
-              )
-            );
-          }
+    // one after the other, in the order of the list: the requests, the messages and the errors come in that order, and no delete
+    // runs while another one is still on its way (a service may depend on the configuration of another)
+    for (const serviceListItem of serviceList) {
+      try {
+        // refuses an id that is not one name before it sends a request: a refused service is one failed service
+        const service = await deleteFullService({
+          serviceId: serviceListItem._id,
+          globalConfig,
+          state,
+        });
+        printMessage({
+          message: `Deleted service '${serviceListItem._id}'.`,
+          state,
+        });
+        deleted.push(service);
+      } catch (error) {
+        if (!isUnavailableServiceError(error)) {
+          errors.push(
+            new FrodoError(
+              `Error deleting service '${serviceListItem._id}'`,
+              error
+            )
+          );
         }
-      })
-    );
+      }
+    }
   } catch (error) {
     throw new FrodoError(
       `Error deleting ${
