@@ -28,6 +28,10 @@ import {
   type ReferenceSource,
 } from './internal/ReferenceLookup';
 import {
+  assertPrefixedSegment,
+  assertRequestSegment,
+} from './internal/RequestPathIds';
+import {
   deleteMapping,
   MappingSkeleton,
   readMappings,
@@ -85,6 +89,7 @@ export type Connector = {
    * Delete all connectors
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ConnectorSkeleton[]>} a promise that resolves to an array of connector objects
+   * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted. A listed connector whose id is not the prefix `provisioner.openicf/` followed by one name is not deleted, and no request is sent for it.
    */
   deleteConnectors(deep?: boolean): Promise<ConnectorSkeleton[]>;
   /**
@@ -92,6 +97,7 @@ export type Connector = {
    * @param {string} connectorId id/name of the connector without the type prefix
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ConnectorSkeleton>} a promise that resolves an connector object
+   * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is read or deleted then.
    */
   deleteConnector(
     connectorId: string,
@@ -614,6 +620,7 @@ export async function updateConnector({
  * Delete all connectors
  * @param {boolean} deep deep delete (remove dependencies)
  * @returns {Promise<ConnectorSkeleton[]>} a promise that resolves to an array of connector objects
+ * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted. A listed connector whose id is not the prefix `provisioner.openicf/` followed by one name is not deleted, and no request is sent for it.
  */
 export async function deleteConnectors({
   deep = false,
@@ -632,6 +639,12 @@ export async function deleteConnectors({
     const connectors = await readConnectors({ state });
     for (const connector of connectors) {
       try {
+        // the id of a listed connector is `provisioner.openicf/<name>`: a refused id is one failed connector, the others are tried
+        assertPrefixedSegment(
+          connector._id,
+          `${CONNECTOR_TYPE}/`,
+          'connector id'
+        );
         const connectorId = connector._id;
         debugMessage({
           message: `ConnectorOps.deleteConnectors: '${connectorId}'`,
@@ -678,6 +691,7 @@ export async function deleteConnectors({
  * @param {string} connectorId id/name of the connector without the type prefix
  * @param {boolean} deep deep delete (remove dependencies)
  * @returns {Promise<ConnectorSkeleton>} a promise that resolves an connector object
+ * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is read or deleted then.
  */
 export async function deleteConnector({
   connectorId,
@@ -688,6 +702,7 @@ export async function deleteConnector({
   deep?: boolean;
   state: State;
 }): Promise<ConnectorSkeleton> {
+  assertRequestSegment(connectorId, 'connector id');
   try {
     if (deep) {
       const mappings = await readMappings({ connectorId, state });

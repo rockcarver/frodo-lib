@@ -18,6 +18,10 @@ import {
   AIC_PROTECTED_ENTITIES,
   readConfigEntitiesByType,
 } from './IdmConfigOps';
+import {
+  assertPrefixedSegment,
+  assertRequestSegment,
+} from './internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 
 export type EmailTemplate = {
@@ -86,12 +90,14 @@ export type EmailTemplate = {
   /**
    * Delete all email templates
    * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects
+   * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id is not the prefix `emailTemplate/` followed by one name is not deleted, and no request is sent for it.
    */
   deleteEmailTemplates(): Promise<EmailTemplateSkeleton[]>;
   /**
    * Delete email template
    * @param {string} templateId id/name of the email template without the type prefix 'emailTemplate/'
    * @returns {Promise<EmailTemplateSkeleton>} a promise that resolves an email template object
+   * @throws {FrodoError} If the template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is deleted then.
    */
   deleteEmailTemplate(templateId: string): Promise<EmailTemplateSkeleton>;
 };
@@ -431,6 +437,7 @@ export async function importEmailTemplates({
 /**
  * Delete all email templates
  * @returns {Promise<EmailTemplateSkeleton[]>} a promise that resolves to an array of email template objects
+ * @throws {FrodoError} After every template was tried, naming each one that could not be deleted. A listed template whose id is not the prefix `emailTemplate/` followed by one name is not deleted, and no request is sent for it.
  */
 export async function deleteEmailTemplates({
   state,
@@ -447,6 +454,12 @@ export async function deleteEmailTemplates({
     const templates = await readEmailTemplates({ state });
     for (const template of templates) {
       try {
+        // a refused id is one failed template, the others are tried
+        assertPrefixedSegment(
+          template['_id'],
+          `${EMAIL_TEMPLATE_TYPE}/`,
+          'email template id'
+        );
         debugMessage({
           message: `EmailTemplateOps.deleteEmailTemplates: '${template['_id']}'`,
           state,
@@ -482,6 +495,7 @@ export async function deleteEmailTemplates({
  * Delete email template
  * @param {string} templateId id/name of the email template without the type prefix 'emailTemplate/'
  * @returns {Promise<EmailTemplateSkeleton>} a promise that resolves an email template object
+ * @throws {FrodoError} If the template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is deleted then.
  */
 export async function deleteEmailTemplate({
   templateId,
@@ -490,6 +504,7 @@ export async function deleteEmailTemplate({
   templateId: string;
   state: State;
 }): Promise<EmailTemplateSkeleton> {
+  assertRequestSegment(templateId, 'email template id');
   try {
     const template = await deleteConfigEntity({
       entityId: `${EMAIL_TEMPLATE_TYPE}/${templateId}`,
