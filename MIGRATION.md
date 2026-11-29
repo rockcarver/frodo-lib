@@ -802,46 +802,69 @@ releases missed):
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
   not on the `frodo` facade) now returns the organizations that it reads. It
   read every page and returned an empty array.
-- A `delete*` function that puts an id or a name into the path of a request
-  refuses an id that is not one name before it sends any request. The functions
-  of `frodo.service` (`deleteFullService`, `deleteFullServices`,
-  `deleteServiceNextDescendent`, `deleteServiceNextDescendents`), of
-  `frodo.idm.config` (`deleteConfigEntity`, `deleteConfigEntities`,
-  `deleteConfigEntitiesByType`), of `frodo.idm.connector` (`deleteConnector`,
-  `deleteConnectors`), of `frodo.idm.mapping` (`deleteMapping`,
-  `deleteMappings`) and of `frodo.email.template` (`deleteEmailTemplate`,
-  `deleteEmailTemplates`) do it from this release on; the other `delete*`
-  functions that send an id follow the same rule in a later change. An id that
-  is not one name is empty, `.` or `..`, starts with `;`, holds `/`, `\`, `?`,
-  `#`, `%`, a control character or a lone surrogate, or starts or ends with a
-  blank. Before, such an id was put into the path as it was given, so
-  `deleteConfigEntity('../managed/alpha_user')` could reach another object
-  than the one it named. A single delete throws a `FrodoError`
-  and sends nothing, not even a read; its message says what an id has to be and
-  does not hold the id. A function that deletes a list of ids that the tenant
-  gave counts a refused id as one failed item, as it does for a request that
-  fails. `deleteFullServices`, `deleteConnectors`, `deleteEmailTemplates` and
-  `deleteMappings` try every item and throw one error after the last one (or,
-  for `deleteMappings` with a result callback, tell the callback of each).
-  `deleteConfigEntities` and `deleteConfigEntitiesByType` do the same with a
-  result callback, but without one they stop at the first failed item, as they
-  always did for a request that failed. The descendents that
-  `deleteServiceNextDescendents` and `deleteFullService` list keep the check
-  they had: a descendent id or type that is empty, blank, `.` or `..` is
-  refused, and any other (`a/b` included) is encoded into one segment, not
-  refused. A blank inside a name (`My Schedule`), a colon
-  and a dot stay allowed. The id of a config entity may be one name or two names
-  joined by one `/` (`ui/configuration`, `emailTemplate/welcome`), and the id of
-  a mapping that `deleteMapping` takes is `mapping/<name>` or `sync/<name>`: a
-  legacy `sync/<name>` id is compared with the entries of the `sync`
-  configuration in memory and never reaches a path. The id of a service of a
-  realm is one name, and the id of a global service is one name or `federation/`
-  followed by one name (`federation/common`, `federation/multi` and
-  `federation/saml2soapbinding`, the federation services of the global
-  configuration, are listed with an id that holds one `/`). The email template
+- Every `delete*` function of the `frodo` facade that puts an id or a name into
+  the path of a request refuses an id that is not one name before it sends any
+  request, and so does `frodo.cloud.secret.pruneVersionsOfSecret` for the secret
+  and the versions that it deletes. An id that is not one name is empty, `.` or
+  `..`, starts with `;`, holds `/`, `\`, `?`, `#`, `%`, a control character or a
+  lone surrogate, or starts or ends with a blank. Before, such an id was put
+  into the path as it was given, so `deleteConfigEntity('../managed/alpha_user')`
+  could reach another object than the one it named. A single delete throws a
+  `FrodoError` and sends nothing, not even a read; its message says what an id
+  has to be and does not hold the id. `frodo.authn.journey.deleteJourney` never
+  throws: the status that it returns is `error`, with the same message, and it
+  starts no progress indicator. `frodo.cloud.iga.workflow.deleteWorkflow`
+  refuses once, before the draft and the published workflow, and does not call
+  the result callback. A function that deletes a list of ids that the tenant
+  gave, or an object that it finds by a name, counts a refused id as one failed
+  item, as it does for a request that fails: the functions that collect their
+  failures (`deleteFullServices`, `deleteConnectors`, `deleteEmailTemplates`,
+  `deleteMappings`, `deleteAgents` and the four other agent lists,
+  `deleteJourneys`, `deleteApplications`, `deleteCertificates`, `deleteCSRs`,
+  `deleteLogApiKeys`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
+  `deleteSocialIdentityProviders`, `deleteSaml2Providers`,
+  `deleteCirclesOfTrust` and `deleteInternalRoles`) try every item and throw one
+  error after the last one, or, where they take a result callback, tell it of
+  each. The functions that call `getResult` (`deleteConfigEntities`,
+  `deleteConfigEntitiesByType`, `deleteScripts`, `deleteCustomNodes`,
+  `deleteSecretStores`, `deleteSecretStoreMappings`,
+  `pruneVersionsOfSecret`, and the IGA functions that delete all certification
+  templates, events, glossary schemas, request forms, request types and
+  workflows) do the same with a result callback, but without one they stop at
+  the first failed item; `deleteTelemetry` stops at the first failed exporter,
+  and `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
+  failed object of a page: all of them always did that for a request that
+  failed. The descendents that `deleteServiceNextDescendents` and
+  `deleteFullService` list keep the check they had: a descendent id or type that
+  is empty, blank, `.` or `..` is refused, and any other (`a/b` included) is
+  encoded into one segment, not refused. A blank inside a name (`My Schedule`,
+  `Test Policy`), a colon and a dot stay allowed. The id of a config entity may
+  be one name or two names joined by one `/` (`ui/configuration`,
+  `emailTemplate/welcome`), and the id of a mapping that `deleteMapping` takes
+  is `mapping/<name>` or `sync/<name>`: a legacy `sync/<name>` id is compared
+  with the entries of the `sync` configuration in memory and never reaches a
+  path. The id of a service of a realm is one name, and the id of a global
+  service is one name or `federation/` followed by one name
+  (`federation/common`, `federation/multi` and `federation/saml2soapbinding`,
+  the federation services of the global configuration, are listed with an id
+  that holds one `/`). `frodo.service.importService` and `importServices` with
+  the option that cleans first (`clean`) delete through `deleteFullService`, so a
+  service id that is not one name (or, for a global service,
+  `federation/<name>`) is refused before any request. The email template
   functions take the name after the prefix, so
   `deleteEmailTemplate('emailTemplate/welcome')` is refused now (it was sent as
-  `emailTemplate/emailTemplate/welcome`); give it `welcome`.
+  `emailTemplate/emailTemplate/welcome`); give it `welcome`. The entity id that
+  `deleteSaml2Provider` takes is a URL and is not checked: the id that the
+  tenant lists for the provider is. The id of a secret store of the type that has
+  one store and no id (`EnvironmentAndSystemPropertySecretStore`) is not sent and
+  is not checked; the id of a store of any other type, and the type, are. The
+  functions that have no id in the path of a request, the functions of
+  `frodo.theme`, `frodo.idm.staticUserMapping.deleteStaticUserMapping`,
+  `frodo.oauth2oidc.provider.deleteOAuth2Provider` and
+  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments`, are not
+  changed, and neither are `frodo.idm.remoteProxy.deleteRemoteProxy` and
+  `deleteRemoteProxies` and `frodo.oauth2oidc.cimd.deleteCIMDProfile` and
+  `deleteCIMDProfiles`, which have a check of their own.
 - `frodo.service.deleteFullServices` deletes the services one after the other,
   in the order of the list that the tenant gives. It deleted them all at once,
   so the order of the requests, of the messages and of the errors followed which
