@@ -846,6 +846,58 @@ describe('pullLocalesConfig', () => {
     });
   });
 
+  it('gives an `unreadable` finding for each element of the answer that is not an object that holds a text id, and the file of the others', async () => {
+    answerWith([
+      { _id: 'uilocale/fr', text: 'kept' },
+      'uilocale/ko',
+      null,
+      5,
+      [{ _id: 'uilocale/en' }],
+      { _id: 7 },
+      { text: 'no id' },
+    ]);
+
+    const result = await pullLocalesConfig({ state: newState() });
+
+    expect(result.fileSet.files.map((file) => file.path)).toEqual([
+      'locales/fr.json',
+    ]);
+    expect(result.findings).toHaveLength(6);
+    for (const finding of result.findings) {
+      expect(finding).toEqual({
+        kind: 'unreadable',
+        message: expect.any(String),
+      });
+    }
+  });
+
+  it.each([1500, 3000])(
+    'has no cap: an answer of %i locales is split completely, one file for each, sorted, with no finding',
+    async (count) => {
+      const named = (index: number) => `l${String(index).padStart(4, '0')}`;
+      // the tenant answers in the reverse of the order of the ids
+      const answered = Array.from({ length: count }, (_, index) => ({
+        _id: `uilocale/${named(count - 1 - index)}`,
+        text: `text ${count - 1 - index}`,
+      }));
+      const requests = answerWith(answered);
+
+      const result = await pullLocalesConfig({ state: newState() });
+
+      expect(seen(requests)).toHaveLength(1);
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.ownedFolders).toEqual(['locales']);
+      expect(result.fileSet.files).toHaveLength(count);
+      expect(result.fileSet.files[0].path).toBe(`locales/${named(0)}.json`);
+      expect(result.fileSet.files[count - 1].path).toBe(
+        `locales/${named(count - 1)}.json`
+      );
+      expect(JSON.parse(result.fileSet.files[count - 1].content).text).toBe(
+        `text ${count - 1}`
+      );
+    }
+  );
+
   it('reads the entities as they are: a value that the state holds is not put back as a placeholder', async () => {
     const state = newState();
     state.setEnv('SAMPLE_WORD', 'Intitulé');
@@ -1216,6 +1268,44 @@ describe('pushLocalesConfig', () => {
     // the message names the locale that failed
     expect(messagesOf(outcomes[1].error)).toContain('uilocale/fr');
   });
+
+  it.each([1500, 3000])(
+    'has no cap: %i files are read, and one PUT for each is sent, in the order of the ids, with one outcome for each',
+    async (count) => {
+      const named = (index: number) => `l${String(index).padStart(4, '0')}`;
+      answerWith(
+        Array.from({ length: count }, (_, index) => ({
+          _id: `uilocale/${named(index)}`,
+          text: `text ${index}`,
+        }))
+      );
+      const { fileSet: set } = await pullLocalesConfig({ state: newState() });
+      expect(set.files).toHaveLength(count);
+      const requests = answer({ data: {} });
+
+      const outcomes = await pushLocalesConfig({
+        reader: createMemoryFileSetReader(set),
+        state: newState(),
+      });
+
+      expect(outcomes).toHaveLength(count);
+      expect(outcomes.every((outcome) => outcome.error === undefined)).toBe(
+        true
+      );
+      expect(outcomes[0].id).toBe(`uilocale/${named(0)}`);
+      expect(outcomes[count - 1].id).toBe(`uilocale/${named(count - 1)}`);
+      const urls = seen(requests).map(({ url }) => url);
+      expect(urls).toHaveLength(count);
+      expect(new Set(urls).size).toBe(count);
+      expect(urls[0]).toBe(`${CONFIG_URL}/uilocale/${named(0)}`);
+      expect(urls[count - 1]).toBe(
+        `${CONFIG_URL}/uilocale/${named(count - 1)}`
+      );
+      expect(JSON.parse(String(seen(requests)[count - 1].data)).text).toBe(
+        `text ${count - 1}`
+      );
+    }
+  );
 
   it('gives no outcome and sends nothing for a folder that is not there, or one that is empty', async () => {
     const requests = answer({ data: {} });
