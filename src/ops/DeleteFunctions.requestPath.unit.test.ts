@@ -773,9 +773,9 @@ describe('a refusal is an argument error, not an outcome', () => {
 
   test('a mapping id that is neither `mapping/` nor `sync/` is refused as it was, and sends no request', async () => {
     for (const id of ['managed', '../managed', '', 'x/y']) {
-      const error = await frodo.idm.mapping
+      const error = (await frodo.idm.mapping
         .deleteMapping(id)
-        .catch((e: unknown) => e as InstanceType<typeof FrodoError>);
+        .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
       expect(error).toBeInstanceOf(FrodoError);
       expect(calls).toEqual([]);
     }
@@ -807,9 +807,9 @@ describe('a refusal is an argument error, not an outcome', () => {
         : undefined;
 
     // `sync/..` is looked up in the entries of the document: there is none of that name, so nothing is deleted
-    const error = await frodo.idm.mapping
+    const error = (await frodo.idm.mapping
       .deleteMapping('sync/..')
-      .catch((e: unknown) => e as InstanceType<typeof FrodoError>);
+      .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
 
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.getCombinedMessage()).toContain('not found in sync.json');
@@ -1430,9 +1430,9 @@ describe('ids that are one name are sent, in the families of the second half', (
     ]);
 
     // its own check refuses what it refuses, in its own words, and not in those of the rule of one name
-    const error = await frodo.oauth2oidc.cimd
+    const error = (await frodo.oauth2oidc.cimd
       .deleteCIMDProfile('a/b')
-      .catch((e: unknown) => e as InstanceType<typeof FrodoError>);
+      .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.message).not.toMatch(REFUSAL);
   });
@@ -1469,7 +1469,9 @@ describe('deleteJourney reports a refused id like any other failure, and shows n
     const started = jest.fn(() => 'indicator');
     const printed: string[] = [];
     frodo.state.setCreateProgressHandler(started as never);
-    frodo.state.setPrintHandler((message: string) => printed.push(message));
+    frodo.state.setPrintHandler((message: string | object) => {
+      printed.push(String(message));
+    });
     try {
       const status = await frodo.authn.journey.deleteJourney(`${MARK}/x`, {
         deep: true,
@@ -1560,9 +1562,9 @@ describe('what the facade cannot pass: the ops functions that the facade does no
   test.each(hostileSegments)(
     'pruneVersionsOfSecret refuses the secret id %j before any request',
     async (id) => {
-      const error = await frodo.cloud.secret
+      const error = (await frodo.cloud.secret
         .pruneVersionsOfSecret(id)
-        .catch((e: unknown) => e as InstanceType<typeof FrodoError>);
+        .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(calls).toEqual([]);
