@@ -10,7 +10,9 @@
  * - is a method of the `frodo` facade, found exactly once, so that it is not hidden and not ambiguous,
  * - has an entry in the generated help (`src/lib/Help.ts`), which is what the capability registry and the shell read, and
  * - belongs to a type that has a golden folder `src/test/golden/<key>` with `files/` and `owned-folders.json`.
- * The key and the two order numbers of a type are used once, and a type that names a volume names `bounded` or `unbounded`.
+ * The key and the two order numbers of a type are used once, a type that names a volume names `bounded` or `unbounded`, and
+ * every function of the facade that is named like a pull or a push is named by a descriptor, so that none is left out of the
+ * list (the walk of the other direction is the one above, and the unit test of the registry reads the sources).
  *
  * Hermetic: it reads the facade object, the generated help and the folder of the golden file sets.
  */
@@ -113,6 +115,18 @@ function violationsOf(
       );
     }
   }
+  // a pull or a push on the facade that no descriptor names is a type that is left out of the list
+  const named = new Set(
+    registry.flatMap((type) => [type.pull?.name, type.push?.name])
+  );
+  for (const path of world.facade) {
+    const name = path.split('.').pop() as string;
+    if (/^(pull|push)[A-Z]/.test(name) && !named.has(name)) {
+      violations.push(
+        `${path}: a pull or push on the facade that no descriptor names`
+      );
+    }
+  }
   for (const [key, n] of used.key) {
     if (n > 1) violations.push(`${key}: the key is used ${n} times`);
   }
@@ -175,9 +189,12 @@ describe('the types on the registry', () => {
   it('are found where the rules look: the facade and the help are read, and the list is not empty', () => {
     expect(realWorld.facade).toContain('idm.config.readConfigEntity');
     expect(realWorld.facade).toContain('idm.config.pullKbaConfig');
+    expect(realWorld.facade).toContain('idm.config.pullAuditConfig');
     expect(realWorld.facade).not.toContain('state.getHost');
     expect(realWorld.help).toContain('pullKbaConfig');
+    expect(realWorld.help).toContain('pullAuditConfig');
     expect(realWorld.hasGolden('kba')).toBe(true);
+    expect(realWorld.hasGolden('audit')).toBe(true);
     expect(realWorld.hasGolden('no-such-type')).toBe(false);
   });
 });
@@ -199,6 +216,33 @@ describe('the rules of the walk', () => {
         })
       )
     ).toEqual(['toys: pullToys is on the facade 2 times, not once']);
+  });
+
+  it('fail for a pull or a push on the facade that no descriptor names', () => {
+    expect(
+      violationsOf(
+        [toy()],
+        toyWorld({
+          facade: [
+            'toy.pullToys',
+            'toy.pushToys',
+            'toy.pullStray',
+            'toy.pushStray',
+          ],
+          help: ['pullToys', 'pushToys'],
+        })
+      )
+    ).toEqual([
+      'toy.pullStray: a pull or push on the facade that no descriptor names',
+      'toy.pushStray: a pull or push on the facade that no descriptor names',
+    ]);
+    // a name that only starts with the verb in lower case is not one
+    expect(
+      violationsOf(
+        [toy()],
+        toyWorld({ facade: ['toy.pullToys', 'toy.pushToys', 'toy.pulled'] })
+      )
+    ).toEqual([]);
   });
 
   it('fail for a push that has no entry in the generated help', () => {
@@ -277,7 +321,10 @@ describe('the rules of the walk', () => {
 
   it('fail for a type that can neither be pulled nor pushed', () => {
     expect(
-      violationsOf([toy({ pull: undefined, push: undefined })], toyWorld())
+      violationsOf(
+        [toy({ pull: undefined, push: undefined })],
+        toyWorld({ facade: [], help: [] })
+      )
     ).toEqual(['toys: neither a pull nor a push']);
   });
 });

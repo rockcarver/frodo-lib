@@ -6,7 +6,7 @@
  * The registry of configuration types (`src/ops/ConfigTypeRegistry.ts`) is one list that a person keeps by hand. These
  * tests keep it honest: a module of `src/ops` that exports a function whose name starts with `pull` or `push` (a pull
  * to a file set, a push from one) must have a descriptor in the list that names that function, or the test fails and says
- * which function it is. The list holds the KBA configuration today and the real source passes; a fixture source stands in
+ * which function it is. The list holds the types that the modules own and the real source passes; a fixture source stands in
  * for a module that has no descriptor.
  *
  * A module counts as listed when the `pull` or the `push` function of a descriptor has the name of one of its exported pull
@@ -26,7 +26,14 @@ import {
   ConfigTypeRegistry,
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
-import { kbaConfigType, pullKbaConfig, pushKbaConfig } from './IdmConfigOps';
+import {
+  auditConfigType,
+  kbaConfigType,
+  pullAuditConfig,
+  pullKbaConfig,
+  pushAuditConfig,
+  pushKbaConfig,
+} from './IdmConfigOps';
 import {
   type FileSetPull,
   type PullResult,
@@ -246,8 +253,10 @@ describe('the registry of configuration types', () => {
 
     expect(volume.type.getText()).toBe("'bounded' | 'unbounded'");
     expect(member?.getText()).toContain('volume?: Volume;');
-    // the KBA configuration has one object and names no volume
-    expect(Object.keys(kbaConfigType)).not.toContain('volume');
+    // the types that have one object name no volume: the default, bounded, is what they are
+    for (const type of [kbaConfigType, auditConfigType]) {
+      expect(Object.keys(type)).not.toContain('volume');
+    }
   });
 
   describe('what the compiler refuses (read by tsc over the test files, which a test run does not do)', () => {
@@ -303,6 +312,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the audit configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === auditConfigType)
+    ).toHaveLength(1);
+    expect(auditConfigType).toEqual({
+      key: 'audit',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 20,
+      importOrder: 20,
+      pull: pullAuditConfig,
+      push: pushAuditConfig,
+    });
+  });
+
   it('lists every pull and push function that a module of src/ops exports', () => {
     const sources = opsSources();
 
@@ -322,9 +347,14 @@ describe('the registry of configuration types', () => {
     expect(
       names.filter((name) => /^read[A-Z]/.test(name)).length
     ).toBeGreaterThan(100);
-    // the scan finds the two functions of the KBA configuration, in the module that owns the type
+    // the scan finds the functions of the types that the module owns
     expect(names).toEqual(
-      expect.arrayContaining(['pullKbaConfig', 'pushKbaConfig'])
+      expect.arrayContaining([
+        'pullKbaConfig',
+        'pushKbaConfig',
+        'pullAuditConfig',
+        'pushAuditConfig',
+      ])
     );
   });
 

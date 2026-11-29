@@ -228,6 +228,18 @@ export type IdmConfig = {
     reader: FileSetReader,
     resultCallback?: ResultCallback<IdObjectSkeletonInterface>
   ): Promise<PushOutcome[]>;
+  /**
+   * Pull the audit configuration (the config entity `audit`) as a file set. The file set holds one file, `audit/audit.json`, and owns the folder `audit`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The references that the server of the tenant reads, `&{name|default}` and `{ "$bool": "&{...}" }`, are text and are written as they are. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullAuditConfig(): Promise<PullResult>;
+  /**
+   * Push the audit configuration from a file set: read the file `audit/audit.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The file has to hold the id `audit`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
+   */
+  pushAuditConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -354,6 +366,12 @@ export default (state: State): IdmConfig => {
       resultCallback: ResultCallback<IdObjectSkeletonInterface> = void 0
     ): Promise<PushOutcome[]> {
       return pushKbaConfig({ reader, resultCallback, state });
+    },
+    async pullAuditConfig(): Promise<PullResult> {
+      return pullAuditConfig({ state });
+    },
+    async pushAuditConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushAuditConfig({ reader, state });
     },
   };
 };
@@ -1319,6 +1337,31 @@ async function pushConfigEntity({
   });
 }
 
+/**
+ * Pull a config entity: read it with `readConfigEntity`, one request, as the tenant has it (no value of the state is put back
+ * as a placeholder, which an export would do), and split it. The type has one object, so there is nothing that the pull
+ * could find and leave out: the findings are empty.
+ * @param {string} entityId the id of the config entity
+ * @param {(entity: IdObjectSkeletonInterface) => VirtualFileSet} split splits the entity into the file set of the type
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if the entity cannot be read
+ */
+async function pullConfigEntity({
+  entityId,
+  split,
+  state,
+}: {
+  entityId: string;
+  split: (entity: IdObjectSkeletonInterface) => VirtualFileSet;
+  state: State;
+}): Promise<PullResult> {
+  return {
+    fileSet: split(await readConfigEntity({ entityId, state })),
+    findings: [],
+  };
+}
+
 // ── The KBA configuration ───────────────────────────────────────────────────────────────────────────────────────────
 
 /** The config entity of the KBA configuration. */
@@ -1376,12 +1419,11 @@ export async function pullKbaConfig({
 }: {
   state: State;
 }): Promise<PullResult> {
-  return {
-    fileSet: splitKbaConfig(
-      await readConfigEntity({ entityId: KBA_ENTITY_ID, state })
-    ),
-    findings: [],
-  };
+  return pullConfigEntity({
+    entityId: KBA_ENTITY_ID,
+    split: splitKbaConfig,
+    state,
+  });
 }
 
 /**
@@ -1424,4 +1466,106 @@ export const kbaConfigType: ConfigTypeDescriptor = {
   importOrder: 130,
   pull: pullKbaConfig,
   push: pushKbaConfig,
+};
+
+// ── The audit configuration ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** The config entity of the audit configuration. */
+const AUDIT_ENTITY_ID = 'audit';
+
+/** The path of the file of the audit configuration in a file set. */
+const AUDIT_PATH = 'audit/audit.json';
+
+/**
+ * Split the audit configuration into a file set: one file, `audit/audit.json`, and the folder `audit` owned by the set.
+ * Pure: it reads no tenant and no file.
+ * @param {IdObjectSkeletonInterface} entity the config entity `audit`, as the tenant has it; it is not changed
+ * @returns {VirtualFileSet} the file set
+ */
+export function splitAuditConfig(
+  entity: IdObjectSkeletonInterface
+): VirtualFileSet {
+  return splitSingleton({ object: entity, path: AUDIT_PATH });
+}
+
+/**
+ * Merge a file set back into the audit configuration, in the shape that an import takes. Pure but for what the reader reads:
+ * only the file `audit/audit.json` is asked for. The file has to hold the id `audit`: another id is refused, so that a file
+ * set cannot point a push at another config entity.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file holds no `_id` that is `audit`
+ */
+export async function mergeAuditConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  return mergeConfigEntity({
+    reader,
+    path: AUDIT_PATH,
+    entityId: AUDIT_ENTITY_ID,
+    state,
+  });
+}
+
+/**
+ * Pull the audit configuration: read the config entity `audit` with `readConfigEntity`, one request, as the tenant has it,
+ * and split it. The findings are empty: the type has one object.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullAuditConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return pullConfigEntity({
+    entityId: AUDIT_ENTITY_ID,
+    split: splitAuditConfig,
+    state,
+  });
+}
+
+/**
+ * Push the audit configuration: merge the file `audit/audit.json` and import the entity with `importConfigEntities`, one
+ * request. The push takes no result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
+ */
+export async function pushAuditConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return pushConfigEntity({
+    entityId: AUDIT_ENTITY_ID,
+    path: AUDIT_PATH,
+    merge: () => mergeAuditConfig({ reader, state }),
+    state,
+  });
+}
+
+/**
+ * The audit configuration in the registry of the configuration types. The type is exported inside the config entities of a
+ * full export (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the type in the
+ * Cloud list of the full pull (the 2nd) and in the list of static types that the full static pull and push share (the 2nd),
+ * in tens.
+ */
+export const auditConfigType: ConfigTypeDescriptor = {
+  key: 'audit',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 20,
+  importOrder: 20,
+  pull: pullAuditConfig,
+  push: pushAuditConfig,
 };
