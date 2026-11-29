@@ -819,8 +819,17 @@ releases missed):
   than the one it named. A single delete throws a `FrodoError`
   and sends nothing, not even a read; its message says what an id has to be and
   does not hold the id. A function that deletes a list of ids that the tenant
-  gave counts a refused id as one failed item and goes on with the others, as it
-  does for a request that fails. A blank inside a name (`My Schedule`), a colon
+  gave counts a refused id as one failed item, as it does for a request that
+  fails. `deleteFullServices`, `deleteConnectors`, `deleteEmailTemplates` and
+  `deleteMappings` try every item and throw one error after the last one (or,
+  for `deleteMappings` with a result callback, tell the callback of each).
+  `deleteConfigEntities` and `deleteConfigEntitiesByType` do the same with a
+  result callback, but without one they stop at the first failed item, as they
+  always did for a request that failed. The descendents that
+  `deleteServiceNextDescendents` and `deleteFullService` list keep the check
+  they had: a descendent id or type that is empty, blank, `.` or `..` is
+  refused, and any other (`a/b` included) is encoded into one segment, not
+  refused. A blank inside a name (`My Schedule`), a colon
   and a dot stay allowed. The id of a config entity may be one name or two names
   joined by one `/` (`ui/configuration`, `emailTemplate/welcome`), and the id of
   a mapping that `deleteMapping` takes is `mapping/<name>` or `sync/<name>`: a
