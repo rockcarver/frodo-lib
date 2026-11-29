@@ -107,6 +107,27 @@ describe('assertRequestSegment', () => {
     }
   });
 
+  it('the message names every kind of value that the rule refuses, the lone surrogate included, for every check', () => {
+    const messages = [
+      thrownBy(() => assertRequestSegment('', 'test id')).message,
+      thrownBy(() => assertPrefixedSegment('', 'a/', 'test id')).message,
+      thrownBy(() => assertConfigEntityId('', 'test id')).message,
+      thrownBy(() => assertServiceId('', true, 'test id')).message,
+      thrownBy(() => assertServiceId('', false, 'test id')).message,
+    ];
+    for (const message of messages) {
+      for (const part of [
+        'not empty',
+        '"." or ".."',
+        'slash, backslash',
+        'control character or lone surrogate',
+        'no blank at either end',
+      ]) {
+        expect(message).toContain(part);
+      }
+    }
+  });
+
   it('the message does not name an option, a command or an environment variable', () => {
     const error = thrownBy(() => assertRequestSegment('', 'test id'));
     expect(error.message).not.toMatch(/--|\bfrodo\b|\bFRODO_/i);

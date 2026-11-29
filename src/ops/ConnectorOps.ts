@@ -97,7 +97,7 @@ export type Connector = {
    * @param {string} connectorId id/name of the connector without the type prefix
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ConnectorSkeleton>} a promise that resolves an connector object
-   * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is read or deleted then.
+   * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is read or deleted then.
    */
   deleteConnector(
     connectorId: string,
@@ -696,7 +696,7 @@ export async function deleteConnectors({
  * @param {string} connectorId id/name of the connector without the type prefix
  * @param {boolean} deep deep delete (remove dependencies)
  * @returns {Promise<ConnectorSkeleton>} a promise that resolves an connector object
- * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is read or deleted then.
+ * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is read or deleted then.
  */
 export async function deleteConnector({
   connectorId,

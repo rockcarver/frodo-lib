@@ -97,7 +97,7 @@ export type EmailTemplate = {
    * Delete email template
    * @param {string} templateId id/name of the email template without the type prefix 'emailTemplate/'
    * @returns {Promise<EmailTemplateSkeleton>} a promise that resolves an email template object
-   * @throws {FrodoError} If the template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is deleted then.
+   * @throws {FrodoError} If the template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is deleted then.
    */
   deleteEmailTemplate(templateId: string): Promise<EmailTemplateSkeleton>;
 };
@@ -495,7 +495,7 @@ export async function deleteEmailTemplates({
  * Delete email template
  * @param {string} templateId id/name of the email template without the type prefix 'emailTemplate/'
  * @returns {Promise<EmailTemplateSkeleton>} a promise that resolves an email template object
- * @throws {FrodoError} If the template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank). Nothing is deleted then.
+ * @throws {FrodoError} If the template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is deleted then.
  */
 export async function deleteEmailTemplate({
   templateId,

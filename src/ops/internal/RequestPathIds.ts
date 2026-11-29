@@ -14,7 +14,7 @@ import { FrodoError } from '../FrodoError';
 
 /** What one name is, in the words of a message: what `isRequestSegment` accepts. */
 const NAME_RULES =
-  'not empty, not "." or "..", not starting with ";", ".;" or "..;", with or without blanks before the ";", no slash, backslash, "?", "#", "%" or control character, and no blank at either end';
+  'not empty, not "." or "..", not starting with ";", ".;" or "..;", with or without blanks before the ";", no slash, backslash, "?", "#", "%", control character or lone surrogate, and no blank at either end';
 
 /**
  * Refuses a value that is not one segment of the path of a request.

@@ -50,7 +50,7 @@ export type Service = {
    * @param {string} serviceId The service to delete
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AmServiceSkeleton>} The deleted service
-   * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name). Nothing is read or deleted then.
+   * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name). Nothing is read or deleted then.
    */
   deleteFullService(
     serviceId: string,
@@ -62,7 +62,7 @@ export type Service = {
    * @param {string} nextDescendentName The id (the name) of the next descendent to delete
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
-   * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted then. If the service has no next descendent of that name, or the listed descendent has an id (or a type) that is blank, `.` or `..`, which cannot be used in a request path: nothing is deleted then.
+   * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted then. If the service has no next descendent of that name, or the listed descendent has an id (or a type) that is blank, `.` or `..`, which cannot be used in a request path: nothing is deleted then.
    */
   deleteServiceNextDescendent(
     serviceId: string,
@@ -75,7 +75,7 @@ export type Service = {
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
-   * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is blank, `.` or `..` cannot be used in a request path: it is not deleted and counts as one that could not be.
+   * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is blank, `.` or `..` cannot be used in a request path: it is not deleted and counts as one that could not be.
    */
   deleteServiceNextDescendents(
     serviceId: string,
@@ -180,7 +180,7 @@ export default (state: State): Service => {
      * @param {string} nextDescendentName The id (the name) of the next descendent to delete
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
-     * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted then. If the service has no next descendent of that name, or the listed descendent has an id (or a type) that is blank, `.` or `..`, which cannot be used in a request path: nothing is deleted then.
+     * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted then. If the service has no next descendent of that name, or the listed descendent has an id (or a type) that is blank, `.` or `..`, which cannot be used in a request path: nothing is deleted then.
      */
     async deleteServiceNextDescendent(
       serviceId: string,
@@ -201,7 +201,7 @@ export default (state: State): Service => {
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
      * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
-     * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is blank, `.` or `..` cannot be used in a request path: it is not deleted and counts as one that could not be.
+     * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is blank, `.` or `..` cannot be used in a request path: it is not deleted and counts as one that could not be.
      */
     async deleteServiceNextDescendents(
       serviceId: string,
@@ -777,7 +777,7 @@ export async function putFullServices({
  * @param {string} nextDescendentName The id (the name) of the next descendent to delete
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
- * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted then. If the service has no next descendent of that name, or the listed descendent has an id (or a type) that is blank, `.` or `..`, which cannot be used in a request path: nothing is deleted then.
+ * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted then. If the service has no next descendent of that name, or the listed descendent has an id (or a type) that is blank, `.` or `..`, which cannot be used in a request path: nothing is deleted then.
  */
 export async function deleteServiceNextDescendent({
   serviceId,
@@ -834,7 +834,7 @@ export async function deleteServiceNextDescendent({
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
- * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is blank, `.` or `..` cannot be used in a request path: it is not deleted and counts as one that could not be.
+ * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name): nothing is read or deleted, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is blank, `.` or `..` cannot be used in a request path: it is not deleted and counts as one that could not be.
  */
 export async function deleteServiceNextDescendents({
   serviceId,
@@ -914,7 +914,7 @@ export async function deleteServiceNextDescendents({
  * @param {string} serviceId The service to delete
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AmServiceSkeleton>} The deleted service
- * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%` or a control character, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name). Nothing is read or deleted then.
+ * @throws {FrodoError} If the service id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank; the id of a global service may also be `federation/` followed by one name). Nothing is read or deleted then.
  */
 export async function deleteFullService({
   serviceId,

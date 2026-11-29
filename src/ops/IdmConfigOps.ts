@@ -163,7 +163,7 @@ export type IdmConfig = {
    * Delete config entity. The id is one name, or two names joined by one `/` (`ui/configuration`).
    * @param {string} entityId config entity id/name
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
-   * @throws {FrodoError} If the id is not one name or two names joined by one `/` (a name is not empty, not `.` or `..`, and holds no backslash, `?`, `#`, `%` or control character and no blank at either end). No request is sent then.
+   * @throws {FrodoError} If the id is not one name or two names joined by one `/` (a name is not empty, not `.` or `..`, and holds no backslash, `?`, `#`, `%`, control character or lone surrogate and no blank at either end). No request is sent then.
    */
   deleteConfigEntity(entityId: string): Promise<IdObjectSkeletonInterface>;
   /**
