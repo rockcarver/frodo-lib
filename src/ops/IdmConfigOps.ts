@@ -307,6 +307,18 @@ export type IdmConfig = {
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullIdmAuthenticationConfig(): Promise<PullResult>;
+  /**
+   * Push the IDM authentication configuration from a file set: read the file `idm-authentication-config/authentication.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the entity with `updateConfigEntity`, one request (a PUT with no query, which does not wait for the tenant to apply it). The write is the update and not the import of a config entity: a `${NAME}` that the file holds escaped is sent as the text `${NAME}` also when the state holds a value for `NAME`, and the script hooks of the entity are not validated. The file has to hold the id `authentication`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. A wrong file can lock the callers of the IDM out of the tenant. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
+   */
+  pushIdmAuthenticationConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -473,6 +485,14 @@ export default (state: State): IdmConfig => {
       reader: FileSetReader
     ): Promise<PushOutcome[]> {
       return pushConnectorServersConfig({ reader, state });
+    },
+    async pullIdmAuthenticationConfig(): Promise<PullResult> {
+      return pullIdmAuthenticationConfig({ state });
+    },
+    async pushIdmAuthenticationConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushIdmAuthenticationConfig({ reader, state });
     },
   };
 };
@@ -2365,4 +2385,114 @@ export const connectorServersConfigType: ConfigTypeDescriptor = {
   importOrder: 190,
   pull: pullConnectorServersConfig,
   push: pushConnectorServersConfig,
+};
+
+// ── The IDM authentication configuration ────────────────────────────────────────────────────────────────────────────
+
+/** The config entity of the IDM authentication configuration. */
+const IDM_AUTHENTICATION_ENTITY_ID = 'authentication';
+
+/** The path of the file of the IDM authentication configuration in a file set. */
+const IDM_AUTHENTICATION_PATH = 'idm-authentication-config/authentication.json';
+
+/**
+ * Split the IDM authentication configuration into a file set: one file, `idm-authentication-config/authentication.json`, and
+ * the folder `idm-authentication-config` owned by the set. Pure: it reads no tenant and no file.
+ * @param {IdObjectSkeletonInterface} entity the config entity `authentication`, as the tenant has it; it is not changed
+ * @returns {VirtualFileSet} the file set
+ */
+export function splitIdmAuthenticationConfig(
+  entity: IdObjectSkeletonInterface
+): VirtualFileSet {
+  return splitSingleton({ object: entity, path: IDM_AUTHENTICATION_PATH });
+}
+
+/**
+ * Merge a file set back into the IDM authentication configuration, in the shape that an import takes. Pure but for what the
+ * reader reads: only the file `idm-authentication-config/authentication.json` is asked for. The file has to hold the id
+ * `authentication`: another id is refused, so that a file set cannot point a push at another config entity.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file holds no `_id` that is `authentication`
+ */
+export async function mergeIdmAuthenticationConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  return mergeConfigEntity({
+    reader,
+    path: IDM_AUTHENTICATION_PATH,
+    entityId: IDM_AUTHENTICATION_ENTITY_ID,
+    state,
+  });
+}
+
+/**
+ * Pull the IDM authentication configuration: read the config entity `authentication` with `readConfigEntity`, one request, as
+ * the tenant has it, and split it. The findings are empty: the type has one object.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullIdmAuthenticationConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return pullConfigEntity({
+    entityId: IDM_AUTHENTICATION_ENTITY_ID,
+    split: splitIdmAuthenticationConfig,
+    state,
+  });
+}
+
+/**
+ * Push the IDM authentication configuration: merge the file `idm-authentication-config/authentication.json` and write the
+ * entity with `updateConfigEntity`, one PUT with no query. The write is the update, as this type has always been written, and
+ * not the import of the other config entities, which fills a `${NAME}` that the state holds once more, wraps a failure once
+ * more and skips a protected entity: the request is the same, the three differences are not wanted here. The push takes no
+ * result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
+ */
+export async function pushIdmAuthenticationConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteSingleton({
+    id: IDM_AUTHENTICATION_ENTITY_ID,
+    path: IDM_AUTHENTICATION_PATH,
+    merge: () => mergeIdmAuthenticationConfig({ reader, state }),
+    write: (importData) =>
+      updateConfigEntity({
+        entityId: IDM_AUTHENTICATION_ENTITY_ID,
+        entityData: importData.idm[IDM_AUTHENTICATION_ENTITY_ID],
+        state,
+      }),
+  });
+}
+
+/**
+ * The IDM authentication configuration in the registry of the configuration types. The type is exported inside the config
+ * entities of a full export (`idm`), so it has no `export` and no `import` of its own. It is offered by ForgeOps only: it is in
+ * no list of Cloud, so its two order numbers have no position in a Cloud list. They put the type where the list of static types
+ * that the full static pull and push share has it, after the endpoints and before the internal roles (115 and 125), in tens.
+ */
+export const idmAuthenticationConfigType: ConfigTypeDescriptor = {
+  key: 'idm-authentication',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['forgeops'],
+  exportOrder: 115,
+  importOrder: 125,
+  pull: pullIdmAuthenticationConfig,
+  push: pushIdmAuthenticationConfig,
 };

@@ -31,12 +31,14 @@ import {
   auditConfigType,
   connectorServersConfigType,
   emailProviderConfigType,
+  idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
   pullAccessConfig,
   pullAuditConfig,
   pullConnectorServersConfig,
   pullEmailProviderConfig,
+  pullIdmAuthenticationConfig,
   pullKbaConfig,
   pullLocalesConfig,
   pullUiConfig,
@@ -44,6 +46,7 @@ import {
   pushAuditConfig,
   pushConnectorServersConfig,
   pushEmailProviderConfig,
+  pushIdmAuthenticationConfig,
   pushKbaConfig,
   pushLocalesConfig,
   pushUiConfig,
@@ -277,6 +280,7 @@ describe('the registry of configuration types', () => {
       localesConfigType,
       uiConfigType,
       connectorServersConfigType,
+      idmAuthenticationConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -383,6 +387,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the IDM authentication configuration, once, with the fields that its owner gave it: ForgeOps only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === idmAuthenticationConfigType)
+    ).toHaveLength(1);
+    expect(idmAuthenticationConfigType).toEqual({
+      key: 'idm-authentication',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['forgeops'],
+      exportOrder: 115,
+      importOrder: 125,
+      pull: pullIdmAuthenticationConfig,
+      push: pushIdmAuthenticationConfig,
+    });
+  });
+
   it('lists the UI locales, once, with the fields that its owner gave it, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === localesConfigType)
@@ -431,7 +451,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, KBA, locales and UI configurations and the connector servers', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations and the connector servers', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -442,6 +462,7 @@ describe('the registry of configuration types', () => {
       ['access-config', 10, 10],
       ['audit', 20, 20],
       ['email-provider', 90, 100],
+      ['idm-authentication', 115, 125],
       ['kba', 140, 130],
       ['locales', 150, 140],
       ['connector-servers', 210, 190],
@@ -485,6 +506,8 @@ describe('the registry of configuration types', () => {
         'pushUiConfig',
         'pullConnectorServersConfig',
         'pushConnectorServersConfig',
+        'pullIdmAuthenticationConfig',
+        'pushIdmAuthenticationConfig',
       ])
     );
   });

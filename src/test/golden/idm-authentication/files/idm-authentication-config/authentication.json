@@ -1,0 +1,59 @@
+{
+  "_id": "authentication",
+  "description": "Résumé de l'authentification, 認証, type \\u00e9 as it is",
+  "executeAugmentationScript": false,
+  "rsFilter": {
+    "anonymousUserMapping": {
+      "localUser": "internal/user/anonymous",
+      "roles": [
+        "internal/role/openidm-reg"
+      ]
+    },
+    "augmentSecurityContext": {
+      "source": "if (/^a\\\\b$/.test(properties.name)) { logger.info('keep \\${notAPlaceholder} as text'); }",
+      "type": "text/javascript"
+    },
+    "cache": {
+      "maxTimeout": "300 seconds"
+    },
+    "clientId": "idm-resource-server",
+    "clientSecret": "&{idm.rs.client.secret}",
+    "scopes": [
+      "fr:idm:*"
+    ],
+    "staticUserMapping": [
+      {
+        "localUser": "internal/user/openidm-admin",
+        "roles": [
+          "internal/role/openidm-authorized",
+          "internal/role/openidm-admin"
+        ],
+        "subject": "amadmin"
+      },
+      {
+        "localUser": "internal/user/idm-provisioning",
+        "roles": [
+          "internal/role/openidm-admin"
+        ],
+        "subject": "idm-provisioning"
+      }
+    ],
+    "subjectMapping": [
+      {
+        "additionalUserFields": [
+          "adminOfOrg",
+          "ownerOfOrg"
+        ],
+        "defaultRoles": [
+          "internal/role/openidm-authorized"
+        ],
+        "propertyMapping": {
+          "sub": "_id"
+        },
+        "queryOnResource": "managed/user",
+        "userRoles": "authzRoles/*"
+      }
+    ],
+    "tokenIntrospectUrl": "https://openam-matrix.example.com/am/oauth2/realms/root/introspect"
+  }
+}
