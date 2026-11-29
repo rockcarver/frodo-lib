@@ -33,9 +33,12 @@ import {
   pullAuditConfig,
   pullEmailProviderConfig,
   pullKbaConfig,
+  pullUiConfig,
   pushAuditConfig,
   pushEmailProviderConfig,
   pushKbaConfig,
+  pushUiConfig,
+  uiConfigType,
 } from './IdmConfigOps';
 import {
   type FileSetPull,
@@ -261,6 +264,7 @@ describe('the registry of configuration types', () => {
       kbaConfigType,
       auditConfigType,
       emailProviderConfigType,
+      uiConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -351,6 +355,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the UI configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === uiConfigType)
+    ).toHaveLength(1);
+    expect(uiConfigType).toEqual({
+      key: 'ui-config',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 300,
+      importOrder: 230,
+      pull: pullUiConfig,
+      push: pushUiConfig,
+    });
+  });
+
   it('lists every pull and push function that a module of src/ops exports', () => {
     const sources = opsSources();
 
@@ -379,6 +399,8 @@ describe('the registry of configuration types', () => {
         'pushAuditConfig',
         'pullEmailProviderConfig',
         'pushEmailProviderConfig',
+        'pullUiConfig',
+        'pushUiConfig',
       ])
     );
   });

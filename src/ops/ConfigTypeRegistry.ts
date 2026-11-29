@@ -12,6 +12,7 @@ import {
   auditConfigType,
   emailProviderConfigType,
   kbaConfigType,
+  uiConfigType,
 } from './IdmConfigOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
 
@@ -24,4 +25,5 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   auditConfigType,
   emailProviderConfigType,
   kbaConfigType,
+  uiConfigType,
 ];

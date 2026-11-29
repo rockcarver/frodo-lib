@@ -82,16 +82,20 @@ import {
   mergeAuditConfig,
   mergeEmailProviderConfig,
   mergeKbaConfig,
+  mergeUiConfig,
   pullAuditConfig,
   pullEmailProviderConfig,
   pullKbaConfig,
+  pullUiConfig,
   pushAuditConfig,
   pushEmailProviderConfig,
   pushKbaConfig,
+  pushUiConfig,
   readConfigEntity,
   splitAuditConfig,
   splitEmailProviderConfig,
   splitKbaConfig,
+  splitUiConfig,
   type ConfigEntityExportInterface,
 } from './IdmConfigOps';
 import {
@@ -251,6 +255,29 @@ const ROWS: Row[] = [
       (merged as ConfigEntityExportInterface).idm['external.email'],
     pullRequests: [`GET ${CONFIG_URL}/external.email`],
     pushRequests: [`PUT ${CONFIG_URL}/external.email`],
+  },
+  {
+    key: 'ui-config',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'ui-config',
+    path: 'ui/ui-configuration.json',
+    ownedFolders: ['ui'],
+    keepsRev: false,
+    id: 'ui/configuration',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitUiConfig,
+      merge: mergeUiConfig,
+      pull: pullUiConfig,
+      push: pushUiConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm['ui/configuration'],
+    // the id holds a slash, which the url carries as it is
+    pullRequests: [`GET ${CONFIG_URL}/ui/configuration`],
+    pushRequests: [`PUT ${CONFIG_URL}/ui/configuration`],
   },
   // the shape of the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the
   // api of the Cloud environment, whose scope is not the one of the IDM

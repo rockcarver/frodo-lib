@@ -252,6 +252,18 @@ export type IdmConfig = {
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
   pushEmailProviderConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the UI configuration (the config entity `ui/configuration`) as a file set. The file set holds one file, `ui/ui-configuration.json`, and owns the folder `ui`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The id of the entity holds a slash and the name of the file is not the id; the id is in the file. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullUiConfig(): Promise<PullResult>;
+  /**
+   * Push the UI configuration from a file set: read the file `ui/ui-configuration.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The file has to hold the id `ui/configuration`, compared as it is: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
+   */
+  pushUiConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -392,6 +404,12 @@ export default (state: State): IdmConfig => {
       reader: FileSetReader
     ): Promise<PushOutcome[]> {
       return pushEmailProviderConfig({ reader, state });
+    },
+    async pullUiConfig(): Promise<PullResult> {
+      return pullUiConfig({ state });
+    },
+    async pushUiConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushUiConfig({ reader, state });
     },
   };
 };
@@ -1695,4 +1713,109 @@ export const emailProviderConfigType: ConfigTypeDescriptor = {
   importOrder: 100,
   pull: pullEmailProviderConfig,
   push: pushEmailProviderConfig,
+};
+
+// ── The UI configuration ────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The config entity of the UI configuration. The id holds a slash, so it is not one segment of a path and the check of a
+ * segment (`isRequestSegment`) does not apply to it: it is a constant of the type, which a file is compared with exactly.
+ */
+const UI_CONFIG_ENTITY_ID = 'ui/configuration';
+
+/** The path of the file of the UI configuration in a file set: the name of the file is not the id. */
+const UI_CONFIG_PATH = 'ui/ui-configuration.json';
+
+/**
+ * Split the UI configuration into a file set: one file, `ui/ui-configuration.json`, and the folder `ui` owned by the set.
+ * Pure: it reads no tenant and no file.
+ * @param {IdObjectSkeletonInterface} entity the config entity `ui/configuration`, as the tenant has it; it is not changed
+ * @returns {VirtualFileSet} the file set
+ */
+export function splitUiConfig(
+  entity: IdObjectSkeletonInterface
+): VirtualFileSet {
+  return splitSingleton({ object: entity, path: UI_CONFIG_PATH });
+}
+
+/**
+ * Merge a file set back into the UI configuration, in the shape that an import takes. Pure but for what the reader reads:
+ * only the file `ui/ui-configuration.json` is asked for. The file has to hold the id `ui/configuration`: another id is
+ * refused, so that a file set cannot point a push at another config entity.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file holds no `_id` that is `ui/configuration`
+ */
+export async function mergeUiConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  return mergeConfigEntity({
+    reader,
+    path: UI_CONFIG_PATH,
+    entityId: UI_CONFIG_ENTITY_ID,
+    state,
+  });
+}
+
+/**
+ * Pull the UI configuration: read the config entity `ui/configuration` with `readConfigEntity`, one request, as the tenant
+ * has it, and split it. The findings are empty: the type has one object.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullUiConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return pullConfigEntity({
+    entityId: UI_CONFIG_ENTITY_ID,
+    split: splitUiConfig,
+    state,
+  });
+}
+
+/**
+ * Push the UI configuration: merge the file `ui/ui-configuration.json` and import the entity with `importConfigEntities`,
+ * one request. The push takes no result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
+ */
+export async function pushUiConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return pushConfigEntity({
+    entityId: UI_CONFIG_ENTITY_ID,
+    path: UI_CONFIG_PATH,
+    merge: () => mergeUiConfig({ reader, state }),
+    state,
+  });
+}
+
+/**
+ * The UI configuration in the registry of the configuration types. The type is exported inside the config entities of a full
+ * export (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the type in the Cloud
+ * list of the full pull (the 30th) and in the list of static types that the full static pull and push share (the 23rd), in
+ * tens.
+ */
+export const uiConfigType: ConfigTypeDescriptor = {
+  key: 'ui-config',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 300,
+  importOrder: 230,
+  pull: pullUiConfig,
+  push: pushUiConfig,
 };
