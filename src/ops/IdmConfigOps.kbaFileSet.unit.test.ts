@@ -521,12 +521,14 @@ describe('the methods of the facade', () => {
     ).resolves.toEqual([{ id: 'selfservice.kba' }]);
   });
 
-  it('has the two methods, and nothing else that starts with pull or push', () => {
+  it('has the two methods (the list of every pull and push of the facade is the walk of the registry, which names them all)', () => {
+    // the other types of the registry have their own methods, so the list is not this type's alone: the walk in
+    // `ConfigTypeRegistry.types.unit.test.ts` says that each of them belongs to a descriptor
     expect(
       Object.keys(instance().idm.config).filter((name) =>
         /^(pull|push)[A-Z]/.test(name)
       )
-    ).toEqual(['pullKbaConfig', 'pushKbaConfig']);
+    ).toEqual(expect.arrayContaining(['pullKbaConfig', 'pushKbaConfig']));
   });
 });
 

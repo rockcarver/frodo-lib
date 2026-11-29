@@ -177,6 +177,18 @@ describe('what MCP offers', () => {
     expect(ids).not.toContain(PUSH);
   });
 
+  it('has none of the pulls and pushes of the facade in the inventory', () => {
+    const ids = buildCapabilityInventory(frodo, { includeUtils: false }).map(
+      (capability) => capability.id
+    );
+    const paths = facadePaths(frodo).filter((path) =>
+      /^(pull|push)[A-Z]/.test(path.split('.').pop() as string)
+    );
+
+    expect(paths.length).toBeGreaterThan(1);
+    expect(ids.filter((id) => paths.includes(id))).toEqual([]);
+  });
+
   it.each([PULL, PUSH])('has an entry that excludes %s', (id) => {
     expect(resolveCapabilityMeta(id)?.excluded).toBe(true);
   });
