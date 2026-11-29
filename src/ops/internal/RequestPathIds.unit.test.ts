@@ -20,6 +20,7 @@ import {
   assertConfigEntityId,
   assertPrefixedSegment,
   assertRequestSegment,
+  assertServiceId,
 } from './RequestPathIds';
 
 /** What a check throws for a value, or undefined when it accepts it. */
@@ -277,6 +278,151 @@ describe('assertConfigEntityId', () => {
   });
 });
 
+describe('assertServiceId', () => {
+  const FEDERATION = [
+    'federation/common',
+    'federation/multi',
+    'federation/saml2soapbinding',
+  ];
+  /** What a service id is not, whichever kind of service it is: the values of the rule of one name, and the ones with a slash that are not the federation form. */
+  const NOT_A_SERVICE = [
+    ['federation/..', 'the parent folder after the prefix'],
+    ['federation/.', 'the current folder after the prefix'],
+    ['federation/', 'no name after the prefix'],
+    ['federation//x', 'an empty segment after the prefix'],
+    ['federation/a/b', 'a third segment'],
+    ['federation/common/', 'a trailing slash'],
+    ['federation/../x', 'a path that goes up'],
+    ['federation/ x', 'a blank at the start of the name'],
+    ['federation/x ', 'a blank at the end of the name'],
+    ['federation/;x', 'a path parameter and no name'],
+    ['federation/a?b', 'a query'],
+    ['federation/a#b', 'a fragment'],
+    ['federation/%2e%2e', 'an escape of the parent folder'],
+    ['federation/a\\b', 'a backslash'],
+    ['federation/a\u0000b', 'a control character'],
+    ['federation/\ud800', 'a lone surrogate'],
+    ['federation\\common', 'a backslash for the slash'],
+    ['other/x', 'another prefix'],
+    ['Federation/common', 'the prefix in other case'],
+    ['/federation/common', 'a leading slash'],
+    ['/x', 'a leading slash'],
+    [' federation/common', 'a blank at the start'],
+    ['federation/common ', 'a blank at the end'],
+    ['x/federation/common', 'the prefix not at the start'],
+    ['federation/federation/common', 'the prefix twice'],
+  ] as const;
+
+  describe('a service of a realm', () => {
+    it.each(REQUEST_SEGMENT_ACCEPTED)('accepts %j', (value) => {
+      expect(thrownBy(() => assertServiceId(value, false, 'service id'))).toBe(
+        undefined
+      );
+    });
+
+    it.each(REQUEST_SEGMENT_REFUSED)('refuses %j (%s)', (value) => {
+      const error = thrownBy(() => assertServiceId(value, false, 'service id'));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toMatch(/^The service id is not one name \(/);
+    });
+
+    it.each(FEDERATION)(
+      'refuses %j: a realm has no federation service',
+      (value) => {
+        expect(
+          thrownBy(() => assertServiceId(value, false, 'service id'))
+        ).toBeInstanceOf(FrodoError);
+      }
+    );
+
+    it.each(NOT_A_SERVICE)('refuses %j (%s)', (value) => {
+      expect(
+        thrownBy(() => assertServiceId(value, false, 'service id'))
+      ).toBeInstanceOf(FrodoError);
+    });
+  });
+
+  describe('a global service', () => {
+    it.each(REQUEST_SEGMENT_ACCEPTED)('accepts the name %j', (value) => {
+      expect(thrownBy(() => assertServiceId(value, true, 'service id'))).toBe(
+        undefined
+      );
+    });
+
+    it.each(FEDERATION)('accepts the federation service %j', (value) => {
+      expect(thrownBy(() => assertServiceId(value, true, 'service id'))).toBe(
+        undefined
+      );
+    });
+
+    it.each([
+      'federation/My Service',
+      'federation/a;b',
+      'federation/a:b',
+      'federation/é',
+    ])('accepts %j: after the prefix a name is a name', (value) => {
+      expect(thrownBy(() => assertServiceId(value, true, 'service id'))).toBe(
+        undefined
+      );
+    });
+
+    it('accepts the name federation, which is not the prefix', () => {
+      expect(
+        thrownBy(() => assertServiceId('federation', true, 'service id'))
+      ).toBe(undefined);
+    });
+
+    it.each(REQUEST_SEGMENT_REFUSED)('refuses %j (%s)', (value) => {
+      const error = thrownBy(() => assertServiceId(value, true, 'service id'));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toMatch(
+        /^The service id is not one name, or "federation\/" followed by one name \(/
+      );
+    });
+
+    it.each(NOT_A_SERVICE)('refuses %j (%s)', (value) => {
+      expect(
+        thrownBy(() => assertServiceId(value, true, 'service id'))
+      ).toBeInstanceOf(FrodoError);
+    });
+  });
+
+  it.each([undefined, null, 7, {}, ['federation/common']])(
+    'refuses a value that is not text, for either kind of service: %j',
+    (value) => {
+      for (const globalConfig of [true, false]) {
+        expect(
+          thrownBy(() => assertServiceId(value, globalConfig, 'service id'))
+        ).toBeInstanceOf(FrodoError);
+      }
+    }
+  );
+
+  it('throws an error with no code whose message never holds the id', () => {
+    for (const globalConfig of [true, false]) {
+      for (const value of [
+        `${PAYLOAD}/x`,
+        `federation/${PAYLOAD}/x`,
+        `federation/${PAYLOAD}\u0000`,
+        `federation/..${PAYLOAD}/..`,
+        `${PAYLOAD}\u0085`,
+        ` ${PAYLOAD}`,
+        `federation/${PAYLOAD} `,
+        `${PAYLOAD}\ud800`,
+      ]) {
+        const error = thrownBy(() =>
+          assertServiceId(value, globalConfig, 'service id')
+        );
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).not.toContain(PAYLOAD);
+        expect(error.getCombinedMessage()).not.toContain(PAYLOAD);
+        expect(error.code).toBeUndefined();
+        expect(error.originalErrors).toEqual([]);
+      }
+    }
+  });
+});
+
 describe('the module of the checks', () => {
   it('imports the segment rule and the error, and nothing else', () => {
     expect(
@@ -284,12 +430,13 @@ describe('the module of the checks', () => {
     ).toEqual(['../../utils/RequestPathUtils', '../FrodoError']);
   });
 
-  it('is not on the facade or the package root: it exports three functions and no value of another kind', async () => {
+  it('is not on the facade or the package root: it exports four functions and no value of another kind', async () => {
     const module = await import('./RequestPathIds');
     expect(Object.keys(module).sort()).toEqual([
       'assertConfigEntityId',
       'assertPrefixedSegment',
       'assertRequestSegment',
+      'assertServiceId',
     ]);
   });
 });

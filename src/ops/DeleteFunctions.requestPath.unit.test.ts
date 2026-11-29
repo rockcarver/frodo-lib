@@ -81,7 +81,8 @@ jest.unstable_mockModule('../api/BaseApi', () => ({
 
 const { default: FrodoLib } = await import('../lib/FrodoLib');
 const { FrodoError } = await import('./FrodoError');
-const { assertConfigEntityId } = await import('./internal/RequestPathIds');
+const { assertConfigEntityId, assertServiceId } =
+  await import('./internal/RequestPathIds');
 
 type Frodo = ReturnType<typeof FrodoLib>;
 
@@ -168,30 +169,87 @@ type Row = {
   kind: 'segment' | 'configEntity';
   /** when a function has several rows: what is different */
   label?: string;
+  /** ids of this function only that are refused too, each built around the marker (a message is searched for it) */
+  extraHostile?: string[];
+  /** ids of this function only that are refused too and cannot hold the marker */
+  extraBare?: string[];
   call: (frodo: Frodo, id: string) => Promise<unknown>;
 };
+
+/** A service of a realm has no id with a slash, and a global service has only the form `federation/<name>`. */
+const hostileRealmServices = [`federation/${MARK}`, `federation/common`];
+const hostileGlobalServices = [
+  `federation/${MARK}/b`,
+  `federation/${MARK}/`,
+  `federation//${MARK}`,
+  `federation/../${MARK}`,
+  `federation/${MARK}?x`,
+  `federation/${MARK}#f`,
+  `federation/${MARK}%2f`,
+  `federation/${MARK}\u0000`,
+  `federation/ ${MARK}`,
+  `federation/${MARK} `,
+  `federation/;${MARK}`,
+  `federation\\${MARK}`,
+  `other/${MARK}`,
+  `Federation/${MARK}`,
+  `/federation/${MARK}`,
+  ` federation/${MARK}`,
+  `federation/federation/${MARK}`,
+];
+const hostileGlobalServicesBare = [
+  'federation/..',
+  'federation/.',
+  'federation/',
+  'federation//',
+  'federation/ ',
+];
 
 const ROWS: Row[] = [
   {
     method: 'service.deleteFullService',
     kind: 'segment',
+    extraHostile: hostileRealmServices.filter((id) => id.includes(MARK)),
+    extraBare: hostileRealmServices.filter((id) => !id.includes(MARK)),
     call: (f, id) => f.service.deleteFullService(id),
   },
   {
     method: 'service.deleteFullService',
     kind: 'segment',
     label: 'global',
+    extraHostile: hostileGlobalServices,
+    extraBare: hostileGlobalServicesBare,
     call: (f, id) => f.service.deleteFullService(id, true),
   },
   {
     method: 'service.deleteServiceNextDescendent',
     kind: 'segment',
+    extraHostile: hostileRealmServices.filter((id) => id.includes(MARK)),
+    extraBare: hostileRealmServices.filter((id) => !id.includes(MARK)),
     call: (f, id) => f.service.deleteServiceNextDescendent(id, 'child'),
+  },
+  {
+    method: 'service.deleteServiceNextDescendent',
+    kind: 'segment',
+    label: 'global',
+    extraHostile: hostileGlobalServices,
+    extraBare: hostileGlobalServicesBare,
+    call: (f, id) => f.service.deleteServiceNextDescendent(id, 'child', true),
   },
   {
     method: 'service.deleteServiceNextDescendents',
     kind: 'segment',
+    extraHostile: hostileRealmServices.filter((id) => id.includes(MARK)),
+    extraBare: hostileRealmServices.filter((id) => !id.includes(MARK)),
     call: (f, id) => f.service.deleteServiceNextDescendents(id),
+  },
+  {
+    method: 'service.deleteServiceNextDescendents',
+    kind: 'segment',
+    label: 'global',
+    extraHostile: hostileGlobalServices,
+    extraBare: hostileGlobalServicesBare,
+    call: (f, id) => f.service.deleteServiceNextDescendents(id, true),
   },
   {
     method: 'idm.connector.deleteConnector',
@@ -383,20 +441,33 @@ describe('the ids of the tests', () => {
     for (const id of [...hostileConfigEntities, ...hostileBareConfigEntities]) {
       expect(() => assertConfigEntityId(id, 'id')).toThrow();
     }
+    // the ids of one kind of service only: refused as the id of that kind of service
+    for (const id of hostileRealmServices) {
+      expect(() => assertServiceId(id, false, 'id')).toThrow();
+    }
+    for (const id of [...hostileGlobalServices, ...hostileGlobalServicesBare]) {
+      expect(() => assertServiceId(id, true, 'id')).toThrow();
+    }
   });
 });
 
 describe.each(ROWS.map((row) => [rowName(row), row] as const))(
   '%s refuses an id that is not one name, before any request',
   (_name, row) => {
-    const ids = {
-      segment: hostileSegments,
-      configEntity: hostileConfigEntities,
-    }[row.kind];
-    const bare = {
-      segment: hostileBare,
-      configEntity: hostileBareConfigEntities,
-    }[row.kind];
+    const ids = [
+      ...{
+        segment: hostileSegments,
+        configEntity: hostileConfigEntities,
+      }[row.kind],
+      ...(row.extraHostile ?? []),
+    ];
+    const bare = [
+      ...{
+        segment: hostileBare,
+        configEntity: hostileBareConfigEntities,
+      }[row.kind],
+      ...(row.extraBare ?? []),
+    ];
 
     test.each(ids)('%j', async (id) => {
       const error = await row.call(frodo, id).then(
@@ -555,6 +626,105 @@ describe('ids that are one name are sent, as they were', () => {
       'DELETE',
     ]);
     expect(calls.every(({ url }) => url.includes('/CorsService'))).toBe(true);
+  });
+});
+
+describe('the federation services of the global configuration have an id with one slash, and it is sent', () => {
+  const GLOBAL = `${HOST}/json/global-config/services`;
+  const FEDERATION = [
+    'federation/common',
+    'federation/multi',
+    'federation/saml2soapbinding',
+  ];
+
+  test.each(FEDERATION)(
+    'deleteFullService(%j, true) reads the descendents, then deletes the service',
+    async (id) => {
+      await frodo.service.deleteFullService(id, true);
+
+      expect(calls).toEqual([
+        { method: 'POST', url: `${GLOBAL}/${id}?_action=nextdescendents` },
+        { method: 'DELETE', url: `${GLOBAL}/${id}` },
+      ]);
+    }
+  );
+
+  test('deleteServiceNextDescendent and deleteServiceNextDescendents read the descendents of a federation service', async () => {
+    script = (call) =>
+      call.method === 'POST'
+        ? {
+            data: {
+              result: [{ _id: 'saml2', _type: { _id: 'type' } }],
+            },
+          }
+        : undefined;
+
+    await frodo.service.deleteServiceNextDescendent(
+      'federation/common',
+      'saml2',
+      true
+    );
+    await frodo.service.deleteServiceNextDescendents('federation/multi', true);
+
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      `POST ${GLOBAL}/federation/common?_action=nextdescendents`,
+      `DELETE ${GLOBAL}/federation/common/type/saml2`,
+      `POST ${GLOBAL}/federation/multi?_action=nextdescendents`,
+      `DELETE ${GLOBAL}/federation/multi/type/saml2`,
+    ]);
+  });
+
+  test.each(FEDERATION)(
+    'a service of a realm has no such id: %j is refused when it is not global, and nothing is requested',
+    async (id) => {
+      for (const run of [
+        () => frodo.service.deleteFullService(id),
+        () => frodo.service.deleteFullService(id, false),
+        () => frodo.service.deleteServiceNextDescendent(id, 'child'),
+        () => frodo.service.deleteServiceNextDescendents(id),
+      ]) {
+        await expect(run()).rejects.toBeInstanceOf(FrodoError);
+      }
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test('deleteFullServices on the global configuration deletes the federation services in the order of the list, and a listed id that is neither a name nor a federation id is one failed service', async () => {
+    script = (call) =>
+      call.method === 'POST' && call.url === `${GLOBAL}?_action=nextdescendents`
+        ? {
+            data: {
+              result: [
+                'logging',
+                ...FEDERATION,
+                `federation/${MARK}/x`,
+                `${MARK}/x`,
+                'baseurl',
+              ].map((_id) => ({
+                _id,
+                _type: { _id, name: 'Service', collection: false },
+              })),
+            },
+          }
+        : undefined;
+
+    const { error } = await outcome(() =>
+      frodo.service.deleteFullServices(true)
+    );
+
+    expect(deletedUrls()).toEqual(
+      ['logging', ...FEDERATION, 'baseurl'].map((id) => `${GLOBAL}/${id}`)
+    );
+    expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+    expect(error).toBeInstanceOf(FrodoError);
+    // the two refused ones are two failed services, each with the refusal under it
+    expect(error.originalErrors).toHaveLength(2);
+    for (const failure of error.originalErrors as InstanceType<
+      typeof FrodoError
+    >[]) {
+      expect(failure.originalErrors[0].message).toMatch(REFUSAL);
+      expect(failure.originalErrors[0].message).not.toContain(MARK);
+    }
   });
 });
 

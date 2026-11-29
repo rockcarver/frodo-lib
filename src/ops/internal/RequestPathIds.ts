@@ -55,6 +55,41 @@ export function assertPrefixedSegment(
   }
 }
 
+/** The prefix of the ids of the federation services of the global configuration (`federation/common`, `federation/multi`, `federation/saml2soapbinding`). */
+const FEDERATION_SERVICE_PREFIX = 'federation/';
+
+/**
+ * Refuses a value that is not the id of a service of Access Management. The id of a service is one name. The one exception are
+ * the federation services of the global configuration, whose ids hold one `/` by design (`federation/common`,
+ * `federation/multi`, `federation/saml2soapbinding`): for a global service the id may also be `federation/` followed by one
+ * name. Nothing else with a slash is an id, and a realm has no such service, so for a realm the id is one name.
+ * @param {unknown} value the id that is about to be put into a request path
+ * @param {boolean} globalConfig true if the service is a global service, false if it is a service of a realm
+ * @param {string} what what the id is, in words (for example `service id`); a fixed text, never the id
+ * @throws {FrodoError} if the value is not an id of a service; the message does not hold the value
+ */
+export function assertServiceId(
+  value: unknown,
+  globalConfig: boolean,
+  what: string
+): asserts value is string {
+  if (typeof value === 'string') {
+    if (isRequestSegment(value)) return;
+    if (
+      globalConfig &&
+      value.startsWith(FEDERATION_SERVICE_PREFIX) &&
+      isRequestSegment(value.slice(FEDERATION_SERVICE_PREFIX.length))
+    ) {
+      return;
+    }
+  }
+  throw new FrodoError(
+    globalConfig
+      ? `The ${what} is not one name, or ${JSON.stringify(FEDERATION_SERVICE_PREFIX)} followed by one name (a name is: ${NAME_RULES}).`
+      : `The ${what} is not one name (${NAME_RULES}).`
+  );
+}
+
 /**
  * Refuses a value that is not the id of an IDM configuration entity: one name, or two names joined by one `/`. A configuration
  * entity is one document of the IDM `config` endpoint, and the ids of the ones that the platform keeps hold one slash by design
