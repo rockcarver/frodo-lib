@@ -31,9 +31,14 @@ import { stringify } from '../utils/JsonUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
+  mergeAndWriteList,
   mergeAndWriteSingleton,
+  mergeList,
   mergeSingleton,
+  splitList,
   splitSingleton,
+  type ListRead,
+  type ListSpec,
 } from './internal/FileSetEngine';
 import {
   ConfigTypeDescriptor,
@@ -276,6 +281,19 @@ export type IdmConfig = {
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
   pushAccessConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the UI locales (the config entities whose id is `uilocale/` and a name, one for each language of the user interfaces) as a file set. The file set holds one file for each locale, `locales/<name>.json`, and owns the folder `locales`, also when the tenant has no locale. The pull reads the locales with `readConfigEntitiesByType`, one request, as the tenant has them, and splits them; it does not go through the export, which would put `${NAME}` back for a value that the state holds. Each file is the JSON of the entity with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The name of a file is the part of the id after `uilocale/`; a name that does not fit in a file name is shortened and ends with a checksum. The ids are taken in order, so the same locales give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry whose id is not `uilocale/` and one name (the query is a prefix match, so `uilocale` alone, or `uilocale/a/b`, can come back) or holds `${`, an entry that has no id, and a locale whose file name another locale has (the id that sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: the entries that are not in the file set, and why
+   * @throws {FrodoError} if the locales cannot be read
+   */
+  pullLocalesConfig(): Promise<PullResult>;
+  /**
+   * Push the UI locales from a file set: list the folder `locales` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import each locale with `importConfigEntities`, one request for each, in the order of the ids. The id of a locale is the `_id` that its file holds and never the name of the file. The id has to be `uilocale/` and one name and must not hold `${`: a file that holds another id (`access`, `uilocale/a/b`, `../managed/x`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another entity. The refusal never repeats the id. Whatever fails for a locale (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other locales are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the locale (the path of the file when it could not be used) and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `locales`
+   */
+  pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -428,6 +446,12 @@ export default (state: State): IdmConfig => {
     },
     async pushAccessConfig(reader: FileSetReader): Promise<PushOutcome[]> {
       return pushAccessConfig({ reader, state });
+    },
+    async pullLocalesConfig(): Promise<PullResult> {
+      return pullLocalesConfig({ state });
+    },
+    async pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushLocalesConfig({ reader, state });
     },
   };
 };
@@ -1354,6 +1378,31 @@ async function mergeConfigEntity({
 }
 
 /**
+ * Import the one config entity that an import takes in `importData`, with one request, and give what the tenant answered with.
+ * The script hooks of the entity are not validated, as the import of the command line does not: a type whose entity holds hooks
+ * decides it for itself. A failure is thrown as `importConfigEntities` throws it, with the error of the entity and its cause
+ * below. An entity that is protected in PingOne Advanced Identity Cloud is skipped there, and nothing is given back for it.
+ * @param {ConfigEntityExportInterface} importData the entity under its id
+ * @param {State} state the state
+ * @returns {Promise<IdObjectSkeletonInterface>} what the tenant answered with, if it answered
+ * @throws {FrodoError} if the entity cannot be imported
+ */
+async function importOneConfigEntity({
+  importData,
+  state,
+}: {
+  importData: ConfigEntityExportInterface;
+  state: State;
+}): Promise<IdObjectSkeletonInterface> {
+  const [imported] = await importConfigEntities({
+    importData,
+    options: { validate: false },
+    state,
+  });
+  return imported;
+}
+
+/**
  * Push a config entity: the merge of its file, then one import. Whatever fails for the entity is the error of its outcome.
  * @param {string} entityId the id of the config entity
  * @param {string} path the path of the file in the file set
@@ -1379,16 +1428,7 @@ async function pushConfigEntity({
     id: entityId,
     path,
     merge,
-    write: async (importData) => {
-      // the script hooks of the entity are not validated, as the import of the command line does not: a type whose entity
-      // holds hooks decides it for itself
-      const [imported] = await importConfigEntities({
-        importData,
-        options: { validate: false },
-        state,
-      });
-      return imported;
-    },
+    write: (importData) => importOneConfigEntity({ importData, state }),
     resultCallback,
   });
 }
@@ -1939,3 +1979,134 @@ export const accessConfigType: ConfigTypeDescriptor = {
   pull: pullAccessConfig,
   push: pushAccessConfig,
 };
+
+// ── The UI locales ──────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// The first configuration type that holds a list of objects: one config entity for each language, `uilocale/<name>`, and one
+// file for each of them in the folder `locales`. The functions for a list are the engine's (`splitList`, `mergeList` and
+// `mergeAndWriteList`), which check every id before it reaches a request; what this type tells them is where the files are,
+// what an id looks like (the prefix `uilocale/` and one name), what the files keep (`_rev`, not the modified properties), and
+// how the locales are read and written.
+
+/** The config entities that are locales, as the query of the read names them: the entities whose id starts with this. */
+const LOCALES_QUERY_TYPE = 'uilocale';
+
+/** What the id of a locale starts with, and one name follows it: `uilocale/fr`. */
+const LOCALE_ID_PREFIX = 'uilocale/';
+
+/**
+ * The UI locales in the registry of the configuration types. The type is exported inside the config entities of a full export
+ * (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the type in the Cloud list of
+ * the full pull (the 15th) and in the list of static types that the full static pull and push share (the 14th), in tens. The
+ * type names no volume: a handful of locales is bounded, which is what a type that names none is.
+ *
+ * It is declared before the spec below, which holds it as its `type`, so that the flag that makes the engine refuse an unbounded
+ * type has one source; the pull and the push are functions of the module, which are known before any line runs.
+ */
+export const localesConfigType: ConfigTypeDescriptor = {
+  key: 'locales',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 150,
+  importOrder: 140,
+  pull: pullLocalesConfig,
+  push: pushLocalesConfig,
+};
+
+/**
+ * What the list functions of the engine need to know about the locales, in one constant for the split, the merge and the push:
+ * the folder, what an id looks like, and the type. The names of the files are the engine's default, which keeps a name as it
+ * is when it is one name of a file and writes any other with `%XX` for the characters of a path, and shortens one that does
+ * not fit.
+ */
+const LOCALES_SPEC: ListSpec = {
+  folder: 'locales',
+  idPrefix: LOCALE_ID_PREFIX,
+  type: localesConfigType,
+};
+
+/**
+ * Split the UI locales into a file set: one file for each locale, `locales/<name>.json`, and the folder `locales` owned by the
+ * set, also when there is no locale. A file keeps `_rev` and leaves out the modified properties. Pure: it reads no tenant and no
+ * file. What could not be written is a finding and not thrown: an entry that is not an object that holds an id that is a text,
+ * an entry whose id does not start with `uilocale/` (a notice, as the query is a prefix match), an id that is not the prefix and
+ * one name or holds `${`, and a locale whose file name another one has (the id that sorts first keeps it).
+ * @param {unknown[]} entities what the tenant answered, one entry for each config entity; they are not changed
+ * @returns {PullResult} the file set, and the findings
+ */
+export function splitLocalesConfig(entities: unknown[]): PullResult {
+  return splitList({
+    ...LOCALES_SPEC,
+    objects: entities,
+    keepRev: true,
+    keepModifiedProperties: false,
+  });
+}
+
+/**
+ * Merge a file set back into the UI locales. Pure but for what the reader reads: the `.json` files of the folder `locales` are
+ * read, in the order of their paths, and nothing else is listed or read. The id of a locale is the `_id` that its file holds,
+ * never the name of the file, and it has to be `uilocale/` and one name. A file that cannot be used is a result of its own with
+ * its path for an id and the error, which never holds the id that the file holds: the reader cannot read it, it is not JSON, a
+ * placeholder has no value, it holds no `_id` that is a text, the id is not one of a locale or holds `${`, or an earlier file
+ * holds the same id.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function mergeLocalesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ListRead[]> {
+  return mergeList({ ...LOCALES_SPEC, reader, state });
+}
+
+/**
+ * Pull the UI locales: read the config entities whose id starts with `uilocale` with `readConfigEntitiesByType`, one request,
+ * as the tenant has them (no value of the state is put back as a placeholder, which an export would do), and split them.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
+ * @throws {FrodoError} if the locales cannot be read
+ */
+export async function pullLocalesConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitLocalesConfig(
+    await readConfigEntitiesByType({ type: LOCALES_QUERY_TYPE, state })
+  );
+}
+
+/**
+ * Push the UI locales: merge the files of the folder `locales` and import each locale with `importConfigEntities`, one request
+ * for each, in the order of the ids. A file that cannot be used, and a locale that the tenant refuses, are the error of their
+ * outcome, and the other locales are pushed. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the locale, or the path of the file when it could not be used, and the error
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function pushLocalesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteList({
+    ...LOCALES_SPEC,
+    reader,
+    state,
+    write: (locale, id) =>
+      importOneConfigEntity({
+        importData: { idm: { [id]: locale as IdObjectSkeletonInterface } },
+        state,
+      }),
+  });
+}

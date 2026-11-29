@@ -1,0 +1,14 @@
+{
+  "_id": "uilocale/ko",
+  "login": {
+    "overrides": {
+      "Passcode": "예시 암호",
+      "UserName": "예시 계정 이름"
+    }
+  },
+  "shared": {
+    "sideMenu": {
+      "dashboard": "예시 현황판"
+    }
+  }
+}

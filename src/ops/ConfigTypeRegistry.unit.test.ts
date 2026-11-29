@@ -31,15 +31,18 @@ import {
   auditConfigType,
   emailProviderConfigType,
   kbaConfigType,
+  localesConfigType,
   pullAccessConfig,
   pullAuditConfig,
   pullEmailProviderConfig,
   pullKbaConfig,
+  pullLocalesConfig,
   pullUiConfig,
   pushAccessConfig,
   pushAuditConfig,
   pushEmailProviderConfig,
   pushKbaConfig,
+  pushLocalesConfig,
   pushUiConfig,
   uiConfigType,
 } from './IdmConfigOps';
@@ -262,12 +265,13 @@ describe('the registry of configuration types', () => {
 
     expect(volume.type.getText()).toBe("'bounded' | 'unbounded'");
     expect(member?.getText()).toContain('volume?: Volume;');
-    // the types that have one object name no volume: the default, bounded, is what they are
+    // the types that name no volume (the five that have one object, and the locales, a handful of them) are bounded: the default
     for (const type of [
       accessConfigType,
       kbaConfigType,
       auditConfigType,
       emailProviderConfigType,
+      localesConfigType,
       uiConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
@@ -375,6 +379,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the UI locales, once, with the fields that its owner gave it, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === localesConfigType)
+    ).toHaveLength(1);
+    expect(localesConfigType).toEqual({
+      key: 'locales',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 150,
+      importOrder: 140,
+      pull: pullLocalesConfig,
+      push: pushLocalesConfig,
+    });
+  });
+
   it('lists the UI configuration, once, with the fields that its owner gave it', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === uiConfigType)
@@ -391,7 +411,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, KBA and UI configurations', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, KBA, locales and UI configurations', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -403,6 +423,7 @@ describe('the registry of configuration types', () => {
       ['audit', 20, 20],
       ['email-provider', 90, 100],
       ['kba', 140, 130],
+      ['locales', 150, 140],
       ['ui-config', 300, 230],
     ]);
   });
@@ -431,6 +452,8 @@ describe('the registry of configuration types', () => {
       expect.arrayContaining([
         'pullKbaConfig',
         'pushKbaConfig',
+        'pullLocalesConfig',
+        'pushLocalesConfig',
         'pullAccessConfig',
         'pushAccessConfig',
         'pullAuditConfig',
