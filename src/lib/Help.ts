@@ -2234,6 +2234,42 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the locale (the path of the file when it could not be used) and the error, if there was one",
   },
   {
+    typeName: "IdmConfig",
+    methodName: "pullConnectorServersConfig",
+    signature: "pullConnectorServersConfig(): Promise<PullResult>",
+    description: "Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The key of a remote connector server (the `key` of an entry of `remoteConnectorServers`, the shared secret of the server) is never written in the clear, as secrets are never exported in the clear: an entry without a key, with a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or with an encrypted value in the shape that IDM writes (`{ \"$crypto\": { \"type\": ..., \"value\": { ... } } }`, with `$crypto` as the only key) is written as the tenant has it. Any other value of a key (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, a reference with a default, with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the entry by its `name`; the finding, an error, a message and every output never hold the value. A second entry with such a key does not give a second finding. Only the `key` of an entry of `remoteConnectorServers` is looked at: every other field of the entity, a `key` in another list of the entity and any other name that looks like a secret are written as the tenant has them. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a key of a connector server is in the clear",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushConnectorServersConfig",
+    signature: "pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the connector servers from a file set: read the file `sync/rcs/provisioner.openicf.connectorinfoprovider.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The file has to hold the id `provisioner.openicf.connectorinfoprovider`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The entity is sent as the file holds it: the push does not look at the keys of the connector servers, so that a file that a person wrote can set one. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pullIdmAuthenticationConfig",
+    signature: "pullIdmAuthenticationConfig(): Promise<PullResult>",
+    description: "Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. The file holds what the tenant answers for the fields that look like secrets, such as `rsFilter.clientSecret` (the sample entity of the tests holds a reference for it): nothing is checked, masked or left out for them, and the refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an entry of `remoteConnectorServers`. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushIdmAuthenticationConfig",
+    signature: "pushIdmAuthenticationConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the IDM authentication configuration from a file set: read the file `idm-authentication-config/authentication.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the entity with `updateConfigEntity`, one request (a PUT with no query, which does not wait for the tenant to apply it). The write is the update and not the import of a config entity: a `${NAME}` that the file holds escaped is sent as the text `${NAME}` also when the state holds a value for `NAME`, and the script hooks of the entity are not validated. The file has to hold the id `authentication`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. A wrong file can lock the callers of the IDM out of the tenant. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
+  },
+  {
     typeName: "IdmCrypto",
     methodName: "isEncrypted",
     signature: "isEncrypted(value: any): boolean",
@@ -7079,6 +7115,24 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "domains", type: "CookieDomains", description: "CookieDomains object", required: true },
     ],
     returns: "{Promise<CookieDomains>} a promise that resolves to a CookieDomains object.",
+  },
+  {
+    typeName: "EnvCookieDomains",
+    methodName: "pullCookieDomainsConfig",
+    signature: "pullCookieDomainsConfig(): Promise<PullResult>",
+    description: "Pull the cookie domains of the environment (`{ \"domains\": [...] }`, which the environment API of Cloud answers with) as a file set. The file set holds one file, `cookie-domains/cookie-domains.json`, and owns the folder `cookie-domains`. The pull reads the cookie domains with `readCookieDomains`, one request, as the tenant has them, and splits them. The file is the JSON of the object with the keys in order, the order of the list of domains kept and every `${` escaped, so that a push reads it as text. The object holds no `_id`, so the file holds none. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object",
+  },
+  {
+    typeName: "EnvCookieDomains",
+    methodName: "pushCookieDomainsConfig",
+    signature: "pushCookieDomainsConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the cookie domains of the environment from a file set: read the file `cookie-domains/cookie-domains.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the object with `updateCookieDomains`, one request (a PUT). The object holds no id, so none is compared: the file is sent as it is when it holds a JSON object, with the keys that it holds, and a file that holds anything else (a list, a text, `null`, text that is not JSON) is refused and nothing is sent. A `${NAME}` that the file holds escaped is sent as the text `${NAME}`. The name of the file is never read, and no other file of the reader is read or listed. The push changes the domains that the cookies of the tenant are set for. Whatever fails (a file that is not there or does not hold a JSON object, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the type, `cookie-domains` (the path of the file when the file could not be used), and the error, if there was one",
   },
   {
     typeName: "EnvCustomDomains",
