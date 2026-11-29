@@ -825,7 +825,14 @@ releases missed):
   joined by one `/` (`ui/configuration`, `emailTemplate/welcome`), and the id of
   a mapping that `deleteMapping` takes is `mapping/<name>` or `sync/<name>`: a
   legacy `sync/<name>` id is compared with the entries of the `sync`
-  configuration in memory and never reaches a path.
+  configuration in memory and never reaches a path. The id of a service of a
+  realm is one name, and the id of a global service is one name or `federation/`
+  followed by one name (`federation/common`, `federation/multi` and
+  `federation/saml2soapbinding`, the federation services of the global
+  configuration, are listed with an id that holds one `/`). The email template
+  functions take the name after the prefix, so
+  `deleteEmailTemplate('emailTemplate/welcome')` is refused now (it was sent as
+  `emailTemplate/emailTemplate/welcome`); give it `welcome`.
 - `frodo.service.deleteFullServices` deletes the services one after the other,
   in the order of the list that the tenant gives. It deleted them all at once,
   so the order of the requests, of the messages and of the errors followed which
