@@ -1708,7 +1708,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Connector",
     methodName: "deleteConnectors",
     signature: "deleteConnectors(deep?: boolean): Promise<ConnectorSkeleton[]>",
-    description: "Delete all connectors",
+    description: "Delete all connectors. With a deep delete, the mappings of each connector (the ones whose source or target is a resource of it) are deleted before the connector.",
     params: [
       { name: "deep", type: "boolean", description: "deep delete (remove dependencies)", required: false },
     ],
@@ -2083,7 +2083,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "IdmConfig",
     methodName: "deleteConfigEntity",
     signature: "deleteConfigEntity(entityId: string): Promise<IdObjectSkeletonInterface>",
-    description: "Delete config entity",
+    description: "Delete config entity. The id is one name, or two names joined by one `/` (`ui/configuration`).",
     params: [
       { name: "entityId", type: "string", description: "config entity id/name", required: true },
     ],
@@ -5971,7 +5971,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "deleteFullServices",
     signature: "deleteFullServices(globalConfig?: boolean): Promise<AmServiceSkeleton[]>",
-    description: "Deletes all services",
+    description: "Deletes all services, one after the other in the order of the list. A listed service whose id is not one name (or, for a global service, `federation/` followed by one name) is not deleted and counts as one that failed.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the global service is the target of the operation, false otherwise. Default: false.", required: false },
     ],
