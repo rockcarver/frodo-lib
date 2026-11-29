@@ -2068,19 +2068,31 @@ export async function mergeLocalesConfig({
 
 /**
  * Pull the UI locales: read the config entities whose id starts with `uilocale` with `readConfigEntitiesByType`, one request,
- * as the tenant has them (no value of the state is put back as a placeholder, which an export would do), and split them.
+ * as the tenant has them (no value of the state is put back as a placeholder, which an export would do), and split them. An
+ * answer that holds no list (a page without `result`, or a `result` that is not a list) is an error and gives no file set, as
+ * a failed read does: an empty file set would own the folder `locales`, and a consumer that cleans an owned folder would remove
+ * every locale that it holds. A single entry of the list that is no object is a finding, as for any list.
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
- * @throws {FrodoError} if the locales cannot be read
+ * @throws {FrodoError} if the locales cannot be read, or the answer of the tenant holds no list
  */
 export async function pullLocalesConfig({
   state,
 }: {
   state: State;
 }): Promise<PullResult> {
-  return splitLocalesConfig(
-    await readConfigEntitiesByType({ type: LOCALES_QUERY_TYPE, state })
-  );
+  const entities = await readConfigEntitiesByType({
+    type: LOCALES_QUERY_TYPE,
+    state,
+  });
+  // an answer that holds no list is not an empty list: a consumer that cleans the folders that a set owns would remove every
+  // locale that it holds
+  if (!Array.isArray(entities)) {
+    throw new FrodoError(
+      'Error reading the locales: the answer of the tenant holds no list'
+    );
+  }
+  return splitLocalesConfig(entities);
 }
 
 /**

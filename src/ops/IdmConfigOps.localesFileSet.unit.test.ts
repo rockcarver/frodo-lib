@@ -846,6 +846,27 @@ describe('pullLocalesConfig', () => {
     });
   });
 
+  it.each([
+    ['no `result`', {}],
+    ['`result` null', { result: null }],
+    ['`result` a text', { result: 'a text' }],
+    ['`result` an object', { result: { _id: 'uilocale/fr' } }],
+    ['a text instead of the page', '<html>sample</html>'],
+  ])(
+    'rejects with a FrodoError and gives no file set when the answer holds no list: %s',
+    async (_name, data) => {
+      const requests = answer({ data });
+
+      const error = await pullLocalesConfig({ state: newState() }).catch(
+        (e) => e
+      );
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(messagesOf(error)).toContain('holds no list');
+      expect(seen(requests)).toHaveLength(1);
+    }
+  );
+
   it('gives an `unreadable` finding for each element of the answer that is not an object that holds a text id, and the file of the others', async () => {
     answerWith([
       { _id: 'uilocale/fr', text: 'kept' },
