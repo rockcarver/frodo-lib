@@ -820,19 +820,24 @@ releases missed):
   item, as it does for a request that fails: the functions that collect their
   failures (`deleteFullServices`, `deleteConnectors`, `deleteEmailTemplates`,
   `deleteMappings`, `deleteAgents` and the four other agent lists,
-  `deleteJourneys`, `deleteApplications`, `deleteCertificates`, `deleteCSRs`,
+  `deleteApplications`, `deleteCertificates`, `deleteCSRs`,
   `deleteLogApiKeys`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
   `deleteSocialIdentityProviders`, `deleteSaml2Providers`,
   `deleteCirclesOfTrust` and `deleteInternalRoles`) try every item and throw one
   error after the last one, or, where they take a result callback, tell it of
-  each. The functions that call `getResult` (`deleteConfigEntities`,
+  each. `deleteJourneys` throws no error for a journey: a refused or failed
+  journey is the entry of its id in the object that `deleteJourneys` returns,
+  with `status: 'error'` and an `error`, as `deleteJourney` returns it, and a
+  result callback is given that entry and no error; a node of a deleted journey
+  whose id is not one name is a failed node in the status of the journey. The
+  functions that call `getResult` (`deleteConfigEntities`,
   `deleteConfigEntitiesByType`, `deleteScripts`, `deleteCustomNodes`,
-  `deleteSecretStores`, `deleteSecretStoreMappings`,
-  `pruneVersionsOfSecret`, and the IGA functions that delete all certification
-  templates, events, glossary schemas, request forms, request types and
-  workflows) do the same with a result callback, but without one they stop at
-  the first failed item; `deleteTelemetry` stops at the first failed exporter,
-  and `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
+  `deleteSecretStores`, `deleteSecretStoreMappings`, `pruneVersionsOfSecret`,
+  and the IGA functions that delete all certification templates, events,
+  glossary schemas, request forms, request types and workflows) do the same with
+  a result callback, but without one they stop at the first failed item;
+  `deleteTelemetry` stops at the first failed exporter, and
+  `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
   failed object of a page: all of them always did that for a request that
   failed. The descendents that `deleteServiceNextDescendents` and
   `deleteFullService` list keep the check they had: a descendent id or type that
