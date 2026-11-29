@@ -1,0 +1,44 @@
+{
+  "_id": "access",
+  "_rev": "e90b5a7c-2d41-4c18-a3f6-5d8c0b1e7942-311",
+  "lastChanged": {
+    "date": "2026-11-23T16:40:00.000Z"
+  },
+  "configs": [
+    {
+      "roles": "*",
+      "pattern": "health",
+      "methods": "read",
+      "actions": ""
+    },
+    {
+      "roles": "internal/role/openidm-authorized",
+      "pattern": "selfservice/kba",
+      "methods": "read",
+      "customAuthz": "checkIfAnyFeatureEnabled('kba')",
+      "actions": "*"
+    },
+    {
+      "roles": "internal/role/openidm-admin",
+      "pattern": "*",
+      "methods": "*",
+      "excludePatterns": "repo,repo/*,file/iwa/*",
+      "actions": "*"
+    },
+    {
+      "roles": "internal/role/openidm-authorized",
+      "pattern": "managed/alpha_user/*",
+      "methods": "read,query",
+      "customAuthz": "/^managed\\/alpha_user\\/(\\d+)\\.\\w+$/.test(request.resourcePath) && context.security.authorization.id !== 'a\\\\b'",
+      "actions": "",
+      "modifiedDate": "2026-11-19T08:00:00.000Z"
+    },
+    {
+      "roles": "internal/role/openidm-authorized",
+      "pattern": "info/bienvenue",
+      "methods": "read",
+      "description": "Accès en lecture, 読み取り専用, keep ${notAPlaceholder} as text, type \\u00e9 as it is",
+      "actions": "*"
+    }
+  ]
+}

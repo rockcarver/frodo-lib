@@ -1,0 +1,37 @@
+{
+  "_id": "ui/configuration",
+  "configuration": {
+    "defaultNotificationType": "info",
+    "forgotUsername": false,
+    "lang": "en",
+    "notificationTypes": {
+      "info": {
+        "iconPath": "images/notifications/info.png",
+        "name": "common.notification.types.info"
+      },
+      "warning": {
+        "iconPath": "images/notifications/warning.png",
+        "name": "common.notification.types.warning"
+      }
+    },
+    "passwordReset": false,
+    "passwordResetLink": "",
+    "pattern": "Type \\u00e9 as it is",
+    "platformSettings": {
+      "adminOauthClient": "idm-admin-ui",
+      "adminOauthClientScopes": "fr:idm:*",
+      "amUrl": "/am",
+      "loginUrl": ""
+    },
+    "roles": {
+      "internal/role/openidm-admin": "ui-admin",
+      "internal/role/openidm-authorized": "ui-user"
+    },
+    "selfRegistration": false,
+    "welcome": {
+      "en": "Welcome to Zion, keep \\${notAPlaceholder} as text",
+      "fr": "Bienvenue à Zion",
+      "ja": "ザイオンへようこそ"
+    }
+  }
+}

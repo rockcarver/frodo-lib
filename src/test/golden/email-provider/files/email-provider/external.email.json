@@ -1,0 +1,38 @@
+{
+  "_id": "external.email",
+  "_rev": "8b21c0aa-3f6e-4d57-b1c9-70a4e9d2c5f1-96",
+  "auth": {
+    "enable": true,
+    "password": {
+      "$crypto": {
+        "type": "x-simple-encryption",
+        "value": {
+          "cipher": "AES/CBC/PKCS5Padding",
+          "data": "fake-data-not-a-real-value",
+          "iv": "fake-iv-not-a-real-value",
+          "keySize": 16,
+          "mac": "fake-mac-not-a-real-value",
+          "purpose": "idm.config.encryption",
+          "salt": "fake-salt-not-a-real-value",
+          "stableId": "openidm-sym-default"
+        }
+      }
+    },
+    "username": "mailer-matrix"
+  },
+  "connectiontimeout": 30000,
+  "from": "&{email.from}",
+  "host": "&{email.host}",
+  "pattern": "Type \\u00e9 as it is",
+  "port": "&{email.port}",
+  "smtpProperties": [],
+  "ssl": {
+    "enable": false
+  },
+  "starttls": {
+    "enable": true
+  },
+  "subjectPrefix": "[Matrix] Réinitialisation, パスワード, keep \\${notAPlaceholder} as text",
+  "timeout": 30000,
+  "writetimeout": 30000
+}
