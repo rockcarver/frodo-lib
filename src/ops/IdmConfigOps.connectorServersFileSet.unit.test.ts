@@ -12,8 +12,7 @@
  *   so a consumer that cleans what a file set owns must never be told it owns `sync`. The merge asks for the one file.
  * - The entity is one object whose lists (`remoteConnectorServers`, `remoteConnectorClients` and their groups) are arrays
  *   inside it: the order of an array is kept, and the keys of an entry are sorted.
- * - A pull never writes the key of a connector server in the clear (the shared secret of the remote connector server;
- *   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md, secrets
+ * - A pull never writes the key of a connector server in the clear (the shared secret of the remote connector server; secrets
  *   are never exported in the clear): a key that is absent, a reference to a secret (`&{...}`) or an encrypted value (`{ "$crypto": ... }`) is written as
  *   the tenant has it; any other value makes the pull write no file for the entity and give one refused finding that names
  *   the entry and never holds the value. The split reports the same, so that the pull can turn it into the finding. The value
