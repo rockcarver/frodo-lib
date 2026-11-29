@@ -1731,6 +1731,110 @@ describe('a refused id of a listed certificate is not touched, with force or wit
   );
 });
 
+describe('the optional arguments that a facade call can leave out', () => {
+  const STORES = `${AM}/realm-config/secrets/stores`;
+  const stores = (call: Call) => {
+    if (
+      call.method === 'POST' &&
+      call.url === `${STORES}?_action=nextdescendents`
+    ) {
+      return {
+        data: {
+          result: [{ _id: 'a-store', _type: { _id: 'KeyStoreSecretStore' } }],
+        },
+      };
+    }
+    if (call.method === 'GET' && call.url.includes('/mappings?')) {
+      return { data: { result: [{ _id: 'a-mapping' }] } };
+    }
+    return undefined;
+  };
+
+  test('deleteSecretStore without a type finds the type of the store, then deletes it', async () => {
+    script = stores;
+
+    await classic.secretStore.deleteSecretStore('a-store', undefined, false);
+
+    expect(deletedUrls()).toEqual([`${STORES}/KeyStoreSecretStore/a-store`]);
+  });
+
+  test('deleteSecretStoreMapping without a type finds the type of the store, then deletes the mapping', async () => {
+    script = stores;
+
+    await classic.secretStore.deleteSecretStoreMapping(
+      'a-store',
+      undefined,
+      'a-mapping',
+      false
+    );
+
+    expect(deletedUrls()).toEqual([
+      `${STORES}/KeyStoreSecretStore/a-store/mappings/a-mapping`,
+    ]);
+  });
+
+  test('deleteSecretStoreMappings without a type finds the type of the store, then deletes every mapping', async () => {
+    script = stores;
+
+    await classic.secretStore.deleteSecretStoreMappings(
+      'a-store',
+      undefined,
+      false
+    );
+
+    expect(deletedUrls()).toEqual([
+      `${STORES}/KeyStoreSecretStore/a-store/mappings/a-mapping`,
+    ]);
+  });
+
+  test.each(['x ', '..', '.', `${MARK} `])(
+    'deleteCustomNode(%j) checks and sends the id with -1 that it adds: an id that is only refused for its end is a name then',
+    async (id) => {
+      expect(isRequestSegment(id)).toBe(false);
+      expect(isRequestSegment(`${id}-1`)).toBe(true);
+
+      await frodo.authn.node.deleteCustomNode(id);
+
+      expect(deletedUrls()).toEqual([
+        `${HOST}/json/node-designer/node-type/${id}-1`,
+      ]);
+    }
+  );
+
+  test.each(['x/', '../', `${MARK}?`, `;${MARK}`])(
+    'deleteCustomNode(%j) is still refused with the -1 that it adds',
+    async (id) => {
+      expect(isRequestSegment(`${id}-1`)).toBe(false);
+
+      await expect(
+        frodo.authn.node.deleteCustomNode(id)
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test('deleteScriptByName for a name that no script has fails with the text that the api function had, and deletes nothing', async () => {
+    script = (call) =>
+      call.method === 'GET' && call.url.includes('/scripts?_queryFilter=name')
+        ? { data: { result: [], resultCount: 0 } }
+        : undefined;
+
+    const error = (await frodo.script
+      .deleteScriptByName('no such script')
+      .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
+
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.message).toBe(
+      'Error deleting alpha realm script no such script'
+    );
+    expect(error.getCombinedMessage()).toContain(
+      'Script with name no such script does not exist.'
+    );
+    expect(deletedUrls()).toEqual([]);
+  });
+});
+
 describe('every delete function of the facade is accounted for', () => {
   const rowMethods = [...new Set(ROWS.map(({ method }) => method))];
   const lists = {
