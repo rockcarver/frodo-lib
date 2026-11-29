@@ -784,6 +784,27 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       expect(tenant.bodies()).toEqual([goldenBody(row)]);
     });
 
+    it('does not validate the script hooks of the entity: a hook whose source is not JavaScript is sent as it is, in the one request, as the import that the old push called does', async () => {
+      const { fns, tenant } = make();
+      tenant.answer({ data: { answered: true } });
+      const source = 'this is ((( not javascript';
+      const hook = { type: 'text/javascript', source };
+      // the golden file with one more key at its end: the file is read as text, so its escaped `${` stay as they are
+      const withHook = goldenText(row).replace(
+        /\n}\n$/,
+        `,\n  "scriptHook": ${JSON.stringify(hook)}\n}\n`
+      );
+
+      const outcomes = await fns.push({
+        reader: readerOf({ [row.path]: withHook }),
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: row.id }]);
+      expect(tenant.seen()).toEqual(row.pushRequests);
+      expect(JSON.parse(String(tenant.bodies()[0])).scriptHook).toEqual(hook);
+    });
+
     if (!row.pushTakesCallback) {
       it('takes no callback: the outcomes alone say how the push ended, for a success and for a refusal, and a callback that is handed to it is never told', async () => {
         const { fns, tenant } = make();

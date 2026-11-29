@@ -10,7 +10,8 @@
  * - is a method of the `frodo` facade, found exactly once, so that it is not hidden and not ambiguous,
  * - has an entry in the generated help (`src/lib/Help.ts`), which is what the capability registry and the shell read, and
  * - belongs to a type that has a golden folder `src/test/golden/<key>` with `files/` and `owned-folders.json`.
- * The key and the two order numbers of a type are used once, a type that names a volume names `bounded` or `unbounded`, and
+ * The key and the two order numbers of a type are used once, the list is in ascending order of the export order (the order of
+ * a pull), a type that names a volume names `bounded` or `unbounded`, and
  * every function of the facade that is named like a pull or a push is named by a descriptor, so that none is left out of the
  * list (the walk of the other direction is the one above, and the unit test of the registry reads the sources).
  *
@@ -124,6 +125,14 @@ function violationsOf(
     if (/^(pull|push)[A-Z]/.test(name) && !named.has(name)) {
       violations.push(
         `${path}: a pull or push on the facade that no descriptor names`
+      );
+    }
+  }
+  // the list is the order of a pull: a type that is listed after one with a higher export order is out of place
+  for (let i = 1; i < registry.length; i++) {
+    if (registry[i].exportOrder < registry[i - 1].exportOrder) {
+      violations.push(
+        `${registry[i].key}: listed after ${registry[i - 1].key}, whose exportOrder ${registry[i - 1].exportOrder} is higher than ${registry[i].exportOrder}`
       );
     }
   }
@@ -255,6 +264,30 @@ describe('the rules of the walk', () => {
     expect(violationsOf([toy()], toyWorld({ hasGolden: () => false }))).toEqual(
       ['toys: no golden folder src/test/golden/toys']
     );
+  });
+
+  it('fail for a list that is not in ascending order of the export order, and name the type that is out of place', () => {
+    expect(
+      violationsOf(
+        [
+          toy({ key: 'alpha', exportOrder: 20, importOrder: 10 }),
+          toy({ key: 'bravo', exportOrder: 10, importOrder: 20 }),
+        ],
+        toyWorld()
+      )
+    ).toEqual([
+      'bravo: listed after alpha, whose exportOrder 20 is higher than 10',
+    ]);
+    // the import order is not part of the rule: the list is the order of a pull
+    expect(
+      violationsOf(
+        [
+          toy({ key: 'alpha', exportOrder: 10, importOrder: 20 }),
+          toy({ key: 'bravo', exportOrder: 20, importOrder: 10 }),
+        ],
+        toyWorld()
+      )
+    ).toEqual([]);
   });
 
   it('fail for a key that two types use', () => {

@@ -391,6 +391,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, KBA and UI configurations', () => {
+    expect(
+      ConfigTypeRegistry.map((type) => [
+        type.key,
+        type.exportOrder,
+        type.importOrder,
+      ])
+    ).toEqual([
+      ['access-config', 10, 10],
+      ['audit', 20, 20],
+      ['email-provider', 90, 100],
+      ['kba', 140, 130],
+      ['ui-config', 300, 230],
+    ]);
+  });
+
   it('lists every pull and push function that a module of src/ops exports', () => {
     const sources = opsSources();
 
