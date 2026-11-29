@@ -979,7 +979,7 @@ SCENARIOS.push(
   }
 );
 
-// ---- the objects that an application owns: the record names them, and each goes through the delete function of its kind
+// ---- the objects that an application owns: the record names them, and each goes through the delete function of its own type
 const SYNC = `${IDM}/config/sync`;
 /** the routes of the tenant that holds the mappings that an application record names */
 const mappingsOfRecordRoutes = (names: string[]): Route[] => [

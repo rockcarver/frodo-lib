@@ -176,7 +176,7 @@ type Row = {
   /** the path of the function on the facade */
   method: string;
   /** what makes the id refused: one name, or the id of a config entity */
-  kind: 'segment' | 'configEntity';
+  idRule: 'segment' | 'configEntity';
   /** when a function has several rows: what is different */
   label?: string;
   /** the deployment that the function is called on: the one of Cloud (default) or a classic one */
@@ -224,14 +224,14 @@ const hostileGlobalServicesBare = [
 const ROWS: Row[] = [
   {
     method: 'service.deleteFullService',
-    kind: 'segment',
+    idRule: 'segment',
     extraHostile: hostileRealmServices.filter((id) => id.includes(MARK)),
     extraBare: hostileRealmServices.filter((id) => !id.includes(MARK)),
     call: (f, id) => f.service.deleteFullService(id),
   },
   {
     method: 'service.deleteFullService',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'global',
     extraHostile: hostileGlobalServices,
     extraBare: hostileGlobalServicesBare,
@@ -239,14 +239,14 @@ const ROWS: Row[] = [
   },
   {
     method: 'service.deleteServiceNextDescendent',
-    kind: 'segment',
+    idRule: 'segment',
     extraHostile: hostileRealmServices.filter((id) => id.includes(MARK)),
     extraBare: hostileRealmServices.filter((id) => !id.includes(MARK)),
     call: (f, id) => f.service.deleteServiceNextDescendent(id, 'child'),
   },
   {
     method: 'service.deleteServiceNextDescendent',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'global',
     extraHostile: hostileGlobalServices,
     extraBare: hostileGlobalServicesBare,
@@ -254,14 +254,14 @@ const ROWS: Row[] = [
   },
   {
     method: 'service.deleteServiceNextDescendents',
-    kind: 'segment',
+    idRule: 'segment',
     extraHostile: hostileRealmServices.filter((id) => id.includes(MARK)),
     extraBare: hostileRealmServices.filter((id) => !id.includes(MARK)),
     call: (f, id) => f.service.deleteServiceNextDescendents(id),
   },
   {
     method: 'service.deleteServiceNextDescendents',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'global',
     extraHostile: hostileGlobalServices,
     extraBare: hostileGlobalServicesBare,
@@ -269,41 +269,41 @@ const ROWS: Row[] = [
   },
   {
     method: 'idm.connector.deleteConnector',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.idm.connector.deleteConnector(id),
   },
   {
     method: 'idm.connector.deleteConnector',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'deep',
     call: (f, id) => f.idm.connector.deleteConnector(id, true),
   },
   {
     method: 'email.template.deleteEmailTemplate',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.email.template.deleteEmailTemplate(id),
   },
   {
     // the id of a new-style mapping is the prefix and the name
     method: 'idm.mapping.deleteMapping',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.idm.mapping.deleteMapping(`mapping/${id}`),
   },
   {
     method: 'idm.config.deleteConfigEntity',
-    kind: 'configEntity',
+    idRule: 'configEntity',
     call: (f, id) => f.idm.config.deleteConfigEntity(id),
   },
   // ---- the ids that the caller gives, in the families of the second half
   {
     method: 'app.deleteApplication',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.app.deleteApplication(id, false),
   },
   {
     // on an IGA tenant the glossary of the application is deleted first: nothing is requested for the refused id
     method: 'app.deleteApplication',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'IGA',
     call: async (f, id) => {
       f.state.setIsIGA(true);
@@ -316,12 +316,12 @@ const ROWS: Row[] = [
   },
   {
     method: 'app.deleteApplicationOwnedObjectsById',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.app.deleteApplicationOwnedObjectsById(id),
   },
   {
     method: 'authn.journey.deleteJourney',
-    kind: 'segment',
+    idRule: 'segment',
     // a journey that is not deleted is reported in the status that it returns
     fromValue: (value) => {
       const status = value as { status?: string; error?: unknown };
@@ -334,214 +334,214 @@ const ROWS: Row[] = [
   },
   {
     method: 'authn.node.deleteNode',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'node id',
     call: (f, id) => f.authn.node.deleteNode(id, 'ScriptedDecisionNode'),
   },
   {
     method: 'authn.node.deleteNode',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'node type',
     call: (f, id) => f.authn.node.deleteNode('a-node', id),
   },
   {
     method: 'authn.node.deleteCustomNode',
-    kind: 'segment',
+    idRule: 'segment',
     // the id that is sent is the one that the caller gave and `-1`: an id that is only refused for its end (a blank, a dot) is a name then
     exclude: (id) => isRequestSegment(`${id}-1`),
     call: (f, id) => f.authn.node.deleteCustomNode(id),
   },
   {
     method: 'authz.policy.deletePolicy',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.authz.policy.deletePolicy(id),
   },
   {
     method: 'authz.policySet.deletePolicySet',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.authz.policySet.deletePolicySet(id),
   },
   {
     method: 'authz.resourceType.deleteResourceType',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.authz.resourceType.deleteResourceType(id),
   },
   {
     method: 'cloud.adminFed.deleteAdminFederationProvider',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.adminFed.deleteAdminFederationProvider(id),
   },
   {
     method: 'cloud.env.cert.deleteCertificate',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.env.cert.deleteCertificate(id),
   },
   {
     method: 'cloud.env.csr.deleteCSR',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.env.csr.deleteCSR(id),
   },
   {
     method: 'cloud.iga.certificationTemplate.deleteCertificationTemplate',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) =>
       f.cloud.iga.certificationTemplate.deleteCertificationTemplate(id),
   },
   {
     method: 'cloud.iga.event.deleteEvent',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.event.deleteEvent(id),
   },
   {
     method: 'cloud.iga.glossary.deleteGlossarySchema',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.glossary.deleteGlossarySchema(id),
   },
   {
     method: 'cloud.iga.requestForm.deleteRequestForm',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.requestForm.deleteRequestForm(id),
   },
   {
     method: 'cloud.iga.requestType.deleteRequestType',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.requestType.deleteRequestType(id),
   },
   {
     method: 'cloud.iga.workflow.deleteDraftWorkflow',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.workflow.deleteDraftWorkflow(id),
   },
   {
     method: 'cloud.iga.workflow.deletePublishedWorkflow',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.workflow.deletePublishedWorkflow(id),
   },
   {
     // one refusal, before the draft and before the published workflow: the result callback is not called
     method: 'cloud.iga.workflow.deleteWorkflow',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.iga.workflow.deleteWorkflow(id),
   },
   {
     method: 'cloud.log.deleteLogApiKey',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.log.deleteLogApiKey(id),
   },
   {
     method: 'cloud.secret.deleteSecret',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.secret.deleteSecret(id),
   },
   {
     method: 'cloud.secret.deleteVersionOfSecret',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'secret id',
     call: (f, id) => f.cloud.secret.deleteVersionOfSecret(id, '1'),
   },
   {
     method: 'cloud.secret.deleteVersionOfSecret',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'version',
     call: (f, id) => f.cloud.secret.deleteVersionOfSecret('a-secret', id),
   },
   {
     method: 'cloud.variable.deleteVariable',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.variable.deleteVariable(id),
   },
   {
     method: 'cloud.wsfed.deleteSigningKeyPairById',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.wsfed.deleteSigningKeyPairById(id),
   },
   {
     method: 'cloud.wsfed.deleteSigningKeyPairCertificate',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.wsfed.deleteSigningKeyPairCertificate(id),
   },
   {
     method: 'cloud.wsfed.deleteIdpAdapterById',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.cloud.wsfed.deleteIdpAdapterById(id),
   },
   {
     method: 'idm.managed.deleteManagedObject',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'id',
     call: (f, id) => f.idm.managed.deleteManagedObject('alpha_user', id),
   },
   {
     method: 'idm.managed.deleteManagedObject',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'type',
     call: (f, id) => f.idm.managed.deleteManagedObject(id, 'an-object'),
   },
   {
     method: 'idm.managedSystem.deleteManagedSystemObject',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'id',
     call: (f, id) =>
       f.idm.managedSystem.deleteManagedSystemObject('svcacct', id),
   },
   {
     method: 'idm.system.deleteSystemObject',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'system',
     call: (f, id) =>
       f.idm.system.deleteSystemObject(id, '__ACCOUNT__', 'an-object'),
   },
   {
     method: 'idm.system.deleteSystemObject',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'type',
     call: (f, id) => f.idm.system.deleteSystemObject('OUD', id, 'an-object'),
   },
   {
     // the id of an object of an external system: it goes into the path, so it is one name too
     method: 'idm.system.deleteSystemObject',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'id',
     call: (f, id) => f.idm.system.deleteSystemObject('OUD', '__ACCOUNT__', id),
   },
   {
     method: 'oauth2oidc.client.deleteOAuth2Client',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.oauth2oidc.client.deleteOAuth2Client(id),
   },
   {
     method: 'oauth2oidc.external.deleteSocialIdentityProvider',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.oauth2oidc.external.deleteSocialIdentityProvider(id),
   },
   {
     method: 'oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer(id),
   },
   {
     method: 'realm.deleteRealm',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.realm.deleteRealm(id),
   },
   {
     method: 'role.deleteInternalRole',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.role.deleteInternalRole(id),
   },
   {
     method: 'saml2.circlesOfTrust.deleteCircleOfTrust',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.saml2.circlesOfTrust.deleteCircleOfTrust(id),
   },
   {
     method: 'script.deleteScript',
-    kind: 'segment',
+    idRule: 'segment',
     call: (f, id) => f.script.deleteScript(id),
   },
   {
     method: 'secretStore.deleteSecretStore',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'id, type known',
     on: 'classic',
     call: (f, id) =>
@@ -549,14 +549,14 @@ const ROWS: Row[] = [
   },
   {
     method: 'secretStore.deleteSecretStore',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'id, type not known',
     on: 'classic',
     call: (f, id) => f.secretStore.deleteSecretStore(id, undefined, false),
   },
   {
     method: 'secretStore.deleteSecretStore',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'type',
     on: 'classic',
     // an empty type is no type: the function finds the type of the store
@@ -566,7 +566,7 @@ const ROWS: Row[] = [
   {
     // the mappings of a store that the caller names: the store is found, and its mappings listed, with these ids
     method: 'secretStore.deleteSecretStoreMappings',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'store id',
     on: 'classic',
     call: (f, id) =>
@@ -574,7 +574,7 @@ const ROWS: Row[] = [
   },
   {
     method: 'secretStore.deleteSecretStoreMappings',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'type',
     on: 'classic',
     exclude: (id) => id === '',
@@ -583,7 +583,7 @@ const ROWS: Row[] = [
   },
   {
     method: 'secretStore.deleteSecretStoreMapping',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'store id',
     on: 'classic',
     call: (f, id) =>
@@ -596,7 +596,7 @@ const ROWS: Row[] = [
   },
   {
     method: 'secretStore.deleteSecretStoreMapping',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'type',
     on: 'classic',
     exclude: (id) => id === '',
@@ -605,7 +605,7 @@ const ROWS: Row[] = [
   },
   {
     method: 'secretStore.deleteSecretStoreMapping',
-    kind: 'segment',
+    idRule: 'segment',
     label: 'mapping id',
     on: 'classic',
     call: (f, id) =>
@@ -711,14 +711,14 @@ describe.each(ROWS.map((row) => [rowName(row), row] as const))(
       ...{
         segment: hostileSegments,
         configEntity: hostileConfigEntities,
-      }[row.kind],
+      }[row.idRule],
       ...(row.extraHostile ?? []),
     ].filter((id) => !row.exclude?.(id));
     const bare = [
       ...{
         segment: hostileBare,
         configEntity: hostileBareConfigEntities,
-      }[row.kind],
+      }[row.idRule],
       ...(row.extraBare ?? []),
     ].filter((id) => !row.exclude?.(id));
 

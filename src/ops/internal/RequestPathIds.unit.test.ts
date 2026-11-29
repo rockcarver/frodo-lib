@@ -522,7 +522,7 @@ describe('the module of the checks', () => {
     ).toEqual(['../../utils/RequestPathUtils', '../FrodoError']);
   });
 
-  it('is not on the facade or the package root: it exports five functions and no value of another kind', async () => {
+  it('is not on the facade or the package root: it exports five functions and nothing else', async () => {
     const module = await import('./RequestPathIds');
     expect(Object.keys(module).sort()).toEqual([
       'assertConfigEntityId',
