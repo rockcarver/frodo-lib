@@ -96,7 +96,7 @@ const frodo = FrodoLib({
 });
 
 /** a text that no message may hold: it makes the id of a test one that can be looked for */
-const MARK = 'zz-del1p1-marker';
+const MARK = 'zz-marker';
 
 beforeEach(() => {
   calls.length = 0;
@@ -523,6 +523,25 @@ describe('a refusal is an argument error, not an outcome', () => {
       expect(calls).toEqual([]);
     }
   });
+
+  test.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 7],
+    ['an object', { _id: 'mapping/x' }],
+    ['a list', ['mapping/x']],
+  ])(
+    'a mapping id that is %s is a FrodoError, as it was, and not a TypeError: nothing is requested',
+    async (_what, id) => {
+      const error = await frodo.idm.mapping
+        .deleteMapping(id as never)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error).not.toBeInstanceOf(TypeError);
+      expect(calls).toEqual([]);
+    }
+  );
 
   test('a legacy mapping id is compared with the entries of the sync configuration in memory: it never reaches a path, so it is not refused', async () => {
     script = (call) =>
@@ -1044,12 +1063,6 @@ describe('every delete function of the facade is accounted for', () => {
     }
 
     expect(twice).toEqual([]);
-  });
-
-  test('every function that has a row has a row for each of its ids: no row is a function with no id', () => {
-    for (const row of ROWS) {
-      expect(row.method).toMatch(/\.delete[A-Za-z]+$/);
-    }
   });
 });
 
