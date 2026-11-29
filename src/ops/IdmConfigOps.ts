@@ -308,7 +308,7 @@ export type IdmConfig = {
    */
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. The file holds what the tenant answers for the fields that look like secrets, such as `rsFilter.clientSecret` (the sample entity of the tests holds a reference for it): nothing is checked, masked or left out for them, and the refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an entry of `remoteConnectorServers`. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
    * @throws {FrodoError} if the entity cannot be read
    */
@@ -2449,7 +2449,10 @@ export async function mergeIdmAuthenticationConfig({
 
 /**
  * Pull the IDM authentication configuration: read the config entity `authentication` with `readConfigEntity`, one request, as
- * the tenant has it, and split it. The findings are empty: the type has one object.
+ * the tenant has it, and split it. The findings are empty: the type has one object. The file holds what the tenant answers for
+ * the fields that look like secrets, such as `rsFilter.clientSecret`: nothing is checked, masked or left out for them, and the
+ * refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an entry of
+ * `remoteConnectorServers`.
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and no findings
  * @throws {FrodoError} if the entity cannot be read

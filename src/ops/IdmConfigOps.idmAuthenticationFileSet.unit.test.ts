@@ -14,6 +14,10 @@
  *   import wraps a failure once more (`Error importing config entity`), and the import skips a protected entity (never this one).
  * - The entity holds references that are not placeholders of the library (`&{name}`), a script whose text holds a backslash and
  *   a `${`, and the switch `executeAugmentationScript`: none is touched by a pull, a merge or a push.
+ *   The entity also holds a field that looks like a secret, `rsFilter.clientSecret`, and the golden entity holds a reference
+ *   (`&{idm.rs.client.secret}`) for it: the pull writes what the tenant answers for it and for every other field, and checks
+ *   nothing, because the refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an
+ *   entry of `remoteConnectorServers`.
  * - The pull sends the one request of the recorded run and of `readConfigEntity`, and reads the entity as it is (an export would
  *   put `${NAME}` back for a value of the state). The push sends the one PUT of `updateConfigEntity` after the command line has
  *   read the file with `readJsonFile`.
