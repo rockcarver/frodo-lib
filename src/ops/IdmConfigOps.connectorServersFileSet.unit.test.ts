@@ -101,14 +101,19 @@ const serverWith = (name: unknown, key?: unknown) => ({
  */
 function listen(state: State) {
   const heard: string[] = [];
-  const keep = (...parts: unknown[]) =>
+  const keep = (...parts: unknown[]): void => {
     heard.push(parts.map((part) => inspect(part, { depth: null })).join(' '));
+  };
   state.setPrintHandler(keep);
   state.setErrorHandler(keep);
   state.setVerboseHandler(keep);
   state.setDebugHandler(keep);
   state.setCurlirizeHandler(keep);
-  state.setCreateProgressHandler(keep);
+  // the handler that creates an indicator gives back the id of the indicator, a text
+  state.setCreateProgressHandler((...parts) => {
+    keep(...parts);
+    return 'progress-id';
+  });
   state.setUpdateProgressHandler(keep);
   state.setStopProgressHandler(keep);
   const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
@@ -457,6 +462,88 @@ describe('the key of a connector server', () => {
       expect(message).not.toContain('\u2028');
       expect(message).not.toContain('\u2029');
       expect(message).toContain('"a\\u{2028}b\\u{2029}c"');
+    });
+
+    describe('and writes the name of the entry, as the message has it', () => {
+      /** The words that name an entry in the message of a refusal, for an entity whose one entry has this name and a clear key. */
+      const entryOf = (name: unknown, others: unknown[] = []): string => {
+        const { findings } = splitConnectorServersConfig(
+          entityWith([...others, serverWith(name, CLEAR_KEY)])
+        );
+        const { message } = findings[0];
+        // the name is told, the key never
+        expect(message).not.toContain(CLEAR_KEY);
+        const start = 'The entry ';
+        const end = ' of remoteConnectorServers';
+        return message.slice(
+          message.indexOf(start) + start.length,
+          message.indexOf(end)
+        );
+      };
+
+      it.each([
+        ['a plain name', 'rcs-one', '"rcs-one"'],
+        ['text that is not ASCII', 'Connecteur – 東京', '"Connecteur – 東京"'],
+        ['a letter outside the first plane', 'a😀b', '"a😀b"'],
+        ['a quote, which is escaped', 'a"b', '"a\\"b"'],
+        ['a backslash, which is escaped', 'a\\b', '"a\\\\b"'],
+        ['a control character', 'a\u0007b', '"a\\u{7}b"'],
+        ['a lone high surrogate', 'a\ud800b', '"a\\u{d800}b"'],
+        ['a lone low surrogate', 'a\udc00b', '"a\\u{dc00}b"'],
+        ['a character of the private use area', 'a\ue000b', '"a\\u{e000}b"'],
+        ['a zero-width space', 'a\u200bb', '"a\\u{200b}b"'],
+      ])('%s', (_what, name, expected) => {
+        expect(entryOf(name)).toBe(expected);
+      });
+
+      it.each([
+        ['63 characters', 'x'.repeat(63), `"${'x'.repeat(63)}"`],
+        [
+          'exactly 64 characters, which are not cut',
+          'x'.repeat(64),
+          `"${'x'.repeat(64)}"`,
+        ],
+        [
+          '65 characters, cut at 64 with the mark inside the quotes',
+          'x'.repeat(65),
+          `"${'x'.repeat(64)}..."`,
+        ],
+        [
+          '200 characters, cut at 64',
+          'x'.repeat(200),
+          `"${'x'.repeat(64)}..."`,
+        ],
+        [
+          '64 letters outside the first plane, which are counted as letters and not cut',
+          '😀'.repeat(64),
+          `"${'😀'.repeat(64)}"`,
+        ],
+        [
+          '65 letters outside the first plane, cut at 64 letters',
+          '😀'.repeat(65),
+          `"${'😀'.repeat(64)}..."`,
+        ],
+      ])('is cut at 64 characters: %s', (_what, name, expected) => {
+        expect(entryOf(name)).toBe(expected);
+      });
+
+      it.each([
+        ['an empty name', '', 'number 1'],
+        ['a name that is a number', 42, 'number 1'],
+        ['a name that is `null`', null, 'number 1'],
+        ['a name that is an object', { clear: CLEAR_KEY }, 'number 1'],
+      ])(
+        'tells an entry by its position when it has %s',
+        (_what, name, expected) => {
+          expect(entryOf(name)).toBe(expected);
+        }
+      );
+
+      it('counts the position of an entry that has no name from 1 in the list', () => {
+        expect(entryOf('', [serverWith('rcs-a'), serverWith('rcs-b')])).toBe(
+          'number 3'
+        );
+      });
     });
 
     it('and names an entry that has no name by its position, not by anything it holds', () => {
