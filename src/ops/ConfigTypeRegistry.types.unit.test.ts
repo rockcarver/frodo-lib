@@ -199,11 +199,16 @@ describe('the types on the registry', () => {
     expect(realWorld.facade).toContain('idm.config.readConfigEntity');
     expect(realWorld.facade).toContain('idm.config.pullKbaConfig');
     expect(realWorld.facade).toContain('idm.config.pullAuditConfig');
+    expect(realWorld.facade).toContain('idm.config.pullLocalesConfig');
+    expect(realWorld.facade).toContain('idm.config.pushLocalesConfig');
     expect(realWorld.facade).not.toContain('state.getHost');
     expect(realWorld.help).toContain('pullKbaConfig');
     expect(realWorld.help).toContain('pullAuditConfig');
+    expect(realWorld.help).toContain('pullLocalesConfig');
+    expect(realWorld.help).toContain('pushLocalesConfig');
     expect(realWorld.hasGolden('kba')).toBe(true);
     expect(realWorld.hasGolden('audit')).toBe(true);
+    expect(realWorld.hasGolden('locales')).toBe(true);
     expect(realWorld.hasGolden('no-such-type')).toBe(false);
   });
 });

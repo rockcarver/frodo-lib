@@ -1,0 +1,38 @@
+{
+  "_id": "uilocale/fr",
+  "_rev": "5d0c7e21-8a3b-4f6e-9c14-2b7a1e0d6f38-77",
+  "admin": {
+    "overrides": {
+      "Name": "Intitulé"
+    }
+  },
+  "enduser": {
+    "overrides": {
+      "FirstName": "Petit nom d’exemple",
+      "LastName": "Patronyme d’exemple"
+    },
+    "pages": {
+      "dashboard": {
+        "widgets": {
+          "welcome": {
+            "greeting": "Salut \\${sampleUser}, soyez le bienvenu"
+          }
+        }
+      }
+    }
+  },
+  "login": {
+    "login": {
+      "next": "Poursuivre"
+    },
+    "overrides": {
+      "Passcode": "Code secret d’exemple",
+      "UserName": "Identifiant d’exemple"
+    }
+  },
+  "shared": {
+    "sideMenu": {
+      "dashboard": "Tableau d’essai"
+    }
+  }
+}
