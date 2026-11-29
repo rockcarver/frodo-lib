@@ -1,7 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import {
   deleteScript as _deleteScript,
-  deleteScriptByName as _deleteScriptByName,
   getScript as _getScript,
   getScriptByName as _getScriptByName,
   getScripts as _getScripts,
@@ -32,6 +31,7 @@ import {
 } from '../utils/ForgeRockUtils';
 import { isScriptValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 
 export type Script = {
   /**
@@ -115,12 +115,14 @@ export type Script = {
    * Delete script
    * @param {string} scriptId script id
    * @returns {Promise<ScriptSkeleton>} promise that resolves to a script object
+   * @throws {FrodoError} If the script id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteScript(scriptId: string): Promise<ScriptSkeleton>;
   /**
    * Delete script by name
    * @param {String} scriptName script name
    * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
+   * @throws {FrodoError} A script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteScriptByName(scriptName: string): Promise<ScriptSkeleton>;
   /**
@@ -128,6 +130,7 @@ export type Script = {
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @param {ScriptFilter} filter Optional script filter
    * @returns {Promise<ScriptSkeleton[]>} a promise that resolves to an array of script objects
+   * @throws {FrodoError} A listed script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteScripts(
     resultCallback?: ResultCallback<ScriptSkeleton>,
@@ -768,6 +771,7 @@ export async function deleteScript({
   scriptId: string;
   state: State;
 }): Promise<ScriptSkeleton> {
+  assertRequestSegment(scriptId, 'script id');
   try {
     return await _deleteScript({ scriptId, state });
   } catch (error) {
@@ -791,7 +795,13 @@ export async function deleteScriptByName({
   state: State;
 }): Promise<ScriptSkeleton> {
   try {
-    return await _deleteScriptByName({ scriptName, state });
+    // the script is looked up by its name and deleted by the id that the tenant lists for it: the id is checked before it is sent
+    const { result } = await _getScriptByName({ scriptName, state });
+    if (!result[0]) {
+      throw new Error(`Script with name ${scriptName} does not exist.`);
+    }
+    assertRequestSegment(result[0]._id, 'script id');
+    return await _deleteScript({ scriptId: result[0]._id, state });
   } catch (error) {
     throw new FrodoError(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} script ${scriptName}`,

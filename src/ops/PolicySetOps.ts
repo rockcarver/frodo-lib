@@ -26,6 +26,7 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 import {
   findScriptUuids,
@@ -77,6 +78,7 @@ export type PolicySet = {
    * Delete policy set
    * @param {string} policySetName policy set name
    * @returns {Promise<PolicySetSkeleton>} a promise that resolves to the deleted policy set object
+   * @throws {FrodoError} If the policy set name is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deletePolicySet(policySetName: string): Promise<PolicySetSkeleton>;
   /**
@@ -367,6 +369,7 @@ export async function deletePolicySet({
   policySetName: string;
   state: State;
 }) {
+  assertRequestSegment(policySetName, 'policy set name');
   try {
     const response = await _deletePolicySet({ policySetName, state });
     return response;

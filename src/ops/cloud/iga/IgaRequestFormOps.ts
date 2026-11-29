@@ -28,6 +28,7 @@ import {
 } from '../../../utils/ExportImportUtils';
 import { queryApplications } from '../../ApplicationOps';
 import { FrodoError } from '../../FrodoError';
+import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { exportRequestType, importRequestTypes } from './IgaRequestTypeOps';
 import { readGroupedWorkflows, WorkflowGroups } from './IgaWorkflowOps';
@@ -110,18 +111,21 @@ export type RequestForm = {
    * Delete request form
    * @param {string} formId the request form id
    * @returns {Promise<RequestFormSkeleton>} a promise that resolves to a request form object
+   * @throws {FrodoError} If the request form id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteRequestForm(formId: string): Promise<RequestFormSkeleton>;
   /**
    * Delete request form by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} formName the request form name
    * @returns {Promise<RequestFormSkeleton>} a promise that resolves to a request form object
+   * @throws {FrodoError} A request form that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestFormByName(formName: string): Promise<RequestFormSkeleton>;
   /**
    * Delete request forms
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestFormSkeleton[]>} promise that resolves to an array of request form objects
+   * @throws {FrodoError} A listed request form that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestForms(
     resultCallback?: ResultCallback<RequestFormSkeleton>
@@ -660,6 +664,8 @@ export async function deleteRequestForm({
   formId: string;
   state: State;
 }): Promise<RequestFormSkeleton> {
+  // the id goes into the path of the delete, after the assignments are read and removed: it is checked before either is sent
+  assertRequestSegment(formId, 'request form id');
   try {
     // Must delete request form assignments first before you can delete the request form
     const assignments = await getRequestFormAssignments({ formId, state });

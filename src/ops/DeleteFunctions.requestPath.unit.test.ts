@@ -20,6 +20,7 @@
  * four fails the walk.
  */
 import { jest } from '@jest/globals';
+import { BULK_ITEM_METHODS } from '../test/deleteFunctionsCoverage';
 import {
   REQUEST_SEGMENT_ACCEPTED,
   REQUEST_SEGMENT_REFUSED,
@@ -87,11 +88,20 @@ const { assertConfigEntityId, assertServiceId } =
 type Frodo = ReturnType<typeof FrodoLib>;
 
 const HOST = 'https://openam-matrix.example.com/am';
+const AM = `${HOST}/json/realms/root/realms/alpha`;
+const ENV = 'https://openam-matrix.example.com/environment';
 const IDM = 'https://openam-matrix.example.com/openidm';
+const IGA = 'https://openam-matrix.example.com/iga';
 const AM_SERVICES = `${HOST}/json/realms/root/realms/alpha/realm-config/services`;
 const frodo = FrodoLib({
   host: HOST,
   deploymentType: 'cloud',
+  realm: 'alpha',
+});
+/** a deployment that has secret stores to delete (a Cloud deployment refuses to delete one) */
+const classic = FrodoLib({
+  host: HOST,
+  deploymentType: 'classic',
   realm: 'alpha',
 });
 
@@ -169,6 +179,12 @@ type Row = {
   kind: 'segment' | 'configEntity';
   /** when a function has several rows: what is different */
   label?: string;
+  /** the deployment that the function is called on: the one of Cloud (default) or a classic one */
+  on?: 'classic';
+  /** ids that this function does not refuse because what it sends is another id (a function that adds to the id, or that reads an empty one as none) */
+  exclude?: (id: string) => boolean;
+  /** the error of a function that reports a refusal in what it returns, as `deleteJourney` does */
+  fromValue?: (value: unknown) => InstanceType<typeof FrodoError> | undefined;
   /** ids of this function only that are refused too, each built around the marker (a message is searched for it) */
   extraHostile?: string[];
   /** ids of this function only that are refused too and cannot hold the marker */
@@ -278,6 +294,310 @@ const ROWS: Row[] = [
     kind: 'configEntity',
     call: (f, id) => f.idm.config.deleteConfigEntity(id),
   },
+  // ---- the ids that the caller gives, in the families of the second half
+  {
+    method: 'app.deleteApplication',
+    kind: 'segment',
+    call: (f, id) => f.app.deleteApplication(id, false),
+  },
+  {
+    // on an IGA tenant the glossary of the application is deleted first: nothing is requested for the refused id
+    method: 'app.deleteApplication',
+    kind: 'segment',
+    label: 'IGA',
+    call: async (f, id) => {
+      f.state.setIsIGA(true);
+      try {
+        return await f.app.deleteApplication(id, true);
+      } finally {
+        f.state.setIsIGA(false);
+      }
+    },
+  },
+  {
+    method: 'app.deleteApplicationOwnedObjectsById',
+    kind: 'segment',
+    call: (f, id) => f.app.deleteApplicationOwnedObjectsById(id),
+  },
+  {
+    method: 'authn.journey.deleteJourney',
+    kind: 'segment',
+    // a journey that is not deleted is reported in the status that it returns
+    fromValue: (value) => {
+      const status = value as { status?: string; error?: unknown };
+      return status?.status === 'error'
+        ? (status.error as InstanceType<typeof FrodoError>)
+        : undefined;
+    },
+    call: (f, id) =>
+      f.authn.journey.deleteJourney(id, { deep: true, verbose: false }),
+  },
+  {
+    method: 'authn.node.deleteNode',
+    kind: 'segment',
+    label: 'node id',
+    call: (f, id) => f.authn.node.deleteNode(id, 'ScriptedDecisionNode'),
+  },
+  {
+    method: 'authn.node.deleteNode',
+    kind: 'segment',
+    label: 'node type',
+    call: (f, id) => f.authn.node.deleteNode('a-node', id),
+  },
+  {
+    method: 'authn.node.deleteCustomNode',
+    kind: 'segment',
+    // the id that is sent is the one that the caller gave and `-1`: an id that is only refused for its end (a blank, a dot) is a name then
+    exclude: (id) => isRequestSegment(`${id}-1`),
+    call: (f, id) => f.authn.node.deleteCustomNode(id),
+  },
+  {
+    method: 'authz.policy.deletePolicy',
+    kind: 'segment',
+    call: (f, id) => f.authz.policy.deletePolicy(id),
+  },
+  {
+    method: 'authz.policySet.deletePolicySet',
+    kind: 'segment',
+    call: (f, id) => f.authz.policySet.deletePolicySet(id),
+  },
+  {
+    method: 'authz.resourceType.deleteResourceType',
+    kind: 'segment',
+    call: (f, id) => f.authz.resourceType.deleteResourceType(id),
+  },
+  {
+    method: 'cloud.adminFed.deleteAdminFederationProvider',
+    kind: 'segment',
+    call: (f, id) => f.cloud.adminFed.deleteAdminFederationProvider(id),
+  },
+  {
+    method: 'cloud.env.cert.deleteCertificate',
+    kind: 'segment',
+    call: (f, id) => f.cloud.env.cert.deleteCertificate(id),
+  },
+  {
+    method: 'cloud.env.csr.deleteCSR',
+    kind: 'segment',
+    call: (f, id) => f.cloud.env.csr.deleteCSR(id),
+  },
+  {
+    method: 'cloud.iga.certificationTemplate.deleteCertificationTemplate',
+    kind: 'segment',
+    call: (f, id) =>
+      f.cloud.iga.certificationTemplate.deleteCertificationTemplate(id),
+  },
+  {
+    method: 'cloud.iga.event.deleteEvent',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.event.deleteEvent(id),
+  },
+  {
+    method: 'cloud.iga.glossary.deleteGlossarySchema',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.glossary.deleteGlossarySchema(id),
+  },
+  {
+    method: 'cloud.iga.requestForm.deleteRequestForm',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.requestForm.deleteRequestForm(id),
+  },
+  {
+    method: 'cloud.iga.requestType.deleteRequestType',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.requestType.deleteRequestType(id),
+  },
+  {
+    method: 'cloud.iga.workflow.deleteDraftWorkflow',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.workflow.deleteDraftWorkflow(id),
+  },
+  {
+    method: 'cloud.iga.workflow.deletePublishedWorkflow',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.workflow.deletePublishedWorkflow(id),
+  },
+  {
+    // one refusal, before the draft and before the published workflow: the result callback is not called
+    method: 'cloud.iga.workflow.deleteWorkflow',
+    kind: 'segment',
+    call: (f, id) => f.cloud.iga.workflow.deleteWorkflow(id),
+  },
+  {
+    method: 'cloud.log.deleteLogApiKey',
+    kind: 'segment',
+    call: (f, id) => f.cloud.log.deleteLogApiKey(id),
+  },
+  {
+    method: 'cloud.secret.deleteSecret',
+    kind: 'segment',
+    call: (f, id) => f.cloud.secret.deleteSecret(id),
+  },
+  {
+    method: 'cloud.secret.deleteVersionOfSecret',
+    kind: 'segment',
+    label: 'secret id',
+    call: (f, id) => f.cloud.secret.deleteVersionOfSecret(id, '1'),
+  },
+  {
+    method: 'cloud.secret.deleteVersionOfSecret',
+    kind: 'segment',
+    label: 'version',
+    call: (f, id) => f.cloud.secret.deleteVersionOfSecret('a-secret', id),
+  },
+  {
+    method: 'cloud.variable.deleteVariable',
+    kind: 'segment',
+    call: (f, id) => f.cloud.variable.deleteVariable(id),
+  },
+  {
+    method: 'cloud.wsfed.deleteSigningKeyPairById',
+    kind: 'segment',
+    call: (f, id) => f.cloud.wsfed.deleteSigningKeyPairById(id),
+  },
+  {
+    method: 'cloud.wsfed.deleteSigningKeyPairCertificate',
+    kind: 'segment',
+    call: (f, id) => f.cloud.wsfed.deleteSigningKeyPairCertificate(id),
+  },
+  {
+    method: 'cloud.wsfed.deleteIdpAdapterById',
+    kind: 'segment',
+    call: (f, id) => f.cloud.wsfed.deleteIdpAdapterById(id),
+  },
+  {
+    method: 'idm.managed.deleteManagedObject',
+    kind: 'segment',
+    label: 'id',
+    call: (f, id) => f.idm.managed.deleteManagedObject('alpha_user', id),
+  },
+  {
+    method: 'idm.managed.deleteManagedObject',
+    kind: 'segment',
+    label: 'type',
+    call: (f, id) => f.idm.managed.deleteManagedObject(id, 'an-object'),
+  },
+  {
+    method: 'idm.managedSystem.deleteManagedSystemObject',
+    kind: 'segment',
+    label: 'id',
+    call: (f, id) =>
+      f.idm.managedSystem.deleteManagedSystemObject('svcacct', id),
+  },
+  {
+    method: 'idm.system.deleteSystemObject',
+    kind: 'segment',
+    label: 'system',
+    call: (f, id) =>
+      f.idm.system.deleteSystemObject(id, '__ACCOUNT__', 'an-object'),
+  },
+  {
+    method: 'idm.system.deleteSystemObject',
+    kind: 'segment',
+    label: 'type',
+    call: (f, id) => f.idm.system.deleteSystemObject('OUD', id, 'an-object'),
+  },
+  {
+    // the id of an object of an external system: it goes into the path, so it is one name too
+    method: 'idm.system.deleteSystemObject',
+    kind: 'segment',
+    label: 'id',
+    call: (f, id) => f.idm.system.deleteSystemObject('OUD', '__ACCOUNT__', id),
+  },
+  {
+    method: 'oauth2oidc.client.deleteOAuth2Client',
+    kind: 'segment',
+    call: (f, id) => f.oauth2oidc.client.deleteOAuth2Client(id),
+  },
+  {
+    method: 'oauth2oidc.external.deleteSocialIdentityProvider',
+    kind: 'segment',
+    call: (f, id) => f.oauth2oidc.external.deleteSocialIdentityProvider(id),
+  },
+  {
+    method: 'oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer',
+    kind: 'segment',
+    call: (f, id) => f.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer(id),
+  },
+  {
+    method: 'realm.deleteRealm',
+    kind: 'segment',
+    call: (f, id) => f.realm.deleteRealm(id),
+  },
+  {
+    method: 'role.deleteInternalRole',
+    kind: 'segment',
+    call: (f, id) => f.role.deleteInternalRole(id),
+  },
+  {
+    method: 'saml2.circlesOfTrust.deleteCircleOfTrust',
+    kind: 'segment',
+    call: (f, id) => f.saml2.circlesOfTrust.deleteCircleOfTrust(id),
+  },
+  {
+    method: 'script.deleteScript',
+    kind: 'segment',
+    call: (f, id) => f.script.deleteScript(id),
+  },
+  {
+    method: 'secretStore.deleteSecretStore',
+    kind: 'segment',
+    label: 'id, type known',
+    on: 'classic',
+    call: (f, id) =>
+      f.secretStore.deleteSecretStore(id, 'KeyStoreSecretStore', false),
+  },
+  {
+    method: 'secretStore.deleteSecretStore',
+    kind: 'segment',
+    label: 'id, type not known',
+    on: 'classic',
+    call: (f, id) => f.secretStore.deleteSecretStore(id, undefined, false),
+  },
+  {
+    method: 'secretStore.deleteSecretStore',
+    kind: 'segment',
+    label: 'type',
+    on: 'classic',
+    // an empty type is no type: the function finds the type of the store
+    exclude: (id) => id === '',
+    call: (f, id) => f.secretStore.deleteSecretStore('a-store', id, false),
+  },
+  {
+    method: 'secretStore.deleteSecretStoreMapping',
+    kind: 'segment',
+    label: 'store id',
+    on: 'classic',
+    call: (f, id) =>
+      f.secretStore.deleteSecretStoreMapping(
+        id,
+        'KeyStoreSecretStore',
+        'a-mapping',
+        false
+      ),
+  },
+  {
+    method: 'secretStore.deleteSecretStoreMapping',
+    kind: 'segment',
+    label: 'type',
+    on: 'classic',
+    exclude: (id) => id === '',
+    call: (f, id) =>
+      f.secretStore.deleteSecretStoreMapping('a-store', id, 'a-mapping', false),
+  },
+  {
+    method: 'secretStore.deleteSecretStoreMapping',
+    kind: 'segment',
+    label: 'mapping id',
+    on: 'classic',
+    call: (f, id) =>
+      f.secretStore.deleteSecretStoreMapping(
+        'a-store',
+        'KeyStoreSecretStore',
+        id,
+        false
+      ),
+  },
 ];
 
 const rowName = (row: Row) =>
@@ -311,108 +631,23 @@ const EXEMPT: Record<string, string> = {
   'idm.remoteProxy.deleteRemoteProxies':
     'a remote proxy name has a stricter whitelist of its own (validateRemoteProxyName)',
   'oauth2oidc.cimd.deleteCIMDProfile':
-    'the id of a CIMD profile is a URL, which has its own check and which the api layer encodes',
+    'a CIMD profile id has a check of its own (checkCIMDProfileId) and the api layer encodes it',
   'oauth2oidc.cimd.deleteCIMDProfiles':
-    'the id of a CIMD profile is a URL, which has its own check and which the api layer encodes',
+    'a CIMD profile id has a check of its own (checkCIMDProfileId) and the api layer encodes it',
   'conn.deleteConnectionProfile': 'a connection profile is a local file entry',
   'conn.deleteConnectionProfileAlias':
     'a connection profile is a local file entry',
   'cache.deleteHost': 'the token cache is a local file',
+  'cloud.iga.requestForm.deleteOrphanedRequestFormAssignments':
+    'the assignments are found with a query and removed with the body of a POST: no id goes into a path',
   'utils.json.deleteDeepByKey': 'a helper of an object, no request',
 };
 
 /** Facade functions that this test does not cover yet. A function leaves this list when it gets a row, a test of its list, or an exemption. */
-const PENDING: string[] = [
-  'agent.deleteAgents',
-  'agent.deleteAgent',
-  'agent.deleteIdentityGatewayAgents',
-  'agent.deleteIdentityGatewayAgent',
-  'agent.deleteJavaAgents',
-  'agent.deleteJavaAgent',
-  'agent.deleteWebAgents',
-  'agent.deleteWebAgent',
-  'agent.deleteAIAgents',
-  'agent.deleteAIAgent',
-  'app.deleteApplication',
-  'app.deleteApplicationByName',
-  'app.deleteApplications',
-  'app.deleteApplicationOwnedObjects',
-  'app.deleteApplicationOwnedObjectsById',
-  'app.deleteApplicationOwnedObjectsByName',
-  'authn.journey.deleteJourney',
-  'authn.journey.deleteJourneys',
-  'authn.node.deleteNode',
-  'authn.node.deleteCustomNode',
-  'authn.node.deleteCustomNodes',
-  'authz.policy.deletePolicy',
-  'authz.policySet.deletePolicySet',
-  'authz.resourceType.deleteResourceType',
-  'authz.resourceType.deleteResourceTypeByName',
-  'cloud.adminFed.deleteAdminFederationProvider',
-  'cloud.env.cert.deleteCertificate',
-  'cloud.env.cert.deleteCertificates',
-  'cloud.env.csr.deleteCSR',
-  'cloud.env.csr.deleteCSRs',
-  'cloud.iga.certificationTemplate.deleteCertificationTemplate',
-  'cloud.iga.certificationTemplate.deleteCertificationTemplateByName',
-  'cloud.iga.certificationTemplate.deleteCertificationTemplates',
-  'cloud.iga.event.deleteEvent',
-  'cloud.iga.event.deleteEventByName',
-  'cloud.iga.event.deleteEvents',
-  'cloud.iga.glossary.deleteGlossarySchema',
-  'cloud.iga.glossary.deleteGlossarySchemaByNameAndObjectType',
-  'cloud.iga.glossary.deleteGlossarySchemas',
-  'cloud.iga.requestForm.deleteRequestForm',
-  'cloud.iga.requestForm.deleteRequestFormByName',
-  'cloud.iga.requestForm.deleteRequestForms',
-  'cloud.iga.requestForm.deleteOrphanedRequestFormAssignments',
-  'cloud.iga.requestType.deleteRequestType',
-  'cloud.iga.requestType.deleteRequestTypeByName',
-  'cloud.iga.requestType.deleteRequestTypes',
-  'cloud.iga.workflow.deleteDraftWorkflow',
-  'cloud.iga.workflow.deletePublishedWorkflow',
-  'cloud.iga.workflow.deleteWorkflow',
-  'cloud.iga.workflow.deleteWorkflows',
-  'cloud.log.deleteLogApiKey',
-  'cloud.log.deleteLogApiKeys',
-  'cloud.secret.deleteSecret',
-  'cloud.secret.deleteVersionOfSecret',
-  'cloud.telemetry.deleteTelemetry',
-  'cloud.variable.deleteVariable',
-  'cloud.wsfed.deleteSigningKeyPairById',
-  'cloud.wsfed.deleteSigningKeyPairCertificate',
-  'cloud.wsfed.deleteIdpAdapterById',
-  'idm.managed.deleteManagedObject',
-  'idm.managed.deleteManagedObjects',
-  'idm.managedSystem.deleteManagedSystemObject',
-  'idm.managedSystem.deleteManagedSystemObjects',
-  'idm.system.deleteSystemObject',
-  'oauth2oidc.client.deleteOAuth2Clients',
-  'oauth2oidc.client.deleteOAuth2Client',
-  'oauth2oidc.external.deleteSocialIdentityProviders',
-  'oauth2oidc.external.deleteSocialIdentityProvider',
-  'oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuers',
-  'oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer',
-  'realm.deleteRealm',
-  'realm.deleteRealmByName',
-  'role.deleteInternalRole',
-  'role.deleteInternalRoleByName',
-  'role.deleteInternalRoles',
-  'saml2.circlesOfTrust.deleteCircleOfTrust',
-  'saml2.circlesOfTrust.deleteCirclesOfTrust',
-  'saml2.entityProvider.deleteSaml2Provider',
-  'saml2.entityProvider.deleteSaml2Providers',
-  'script.deleteScript',
-  'script.deleteScriptByName',
-  'script.deleteScripts',
-  'secretStore.deleteSecretStore',
-  'secretStore.deleteSecretStores',
-  'secretStore.deleteSecretStoreMapping',
-  'secretStore.deleteSecretStoreMappings',
-];
+const PENDING: string[] = [];
 
 /** What the id of a refusal looks like: the fixed sentence of the helper, which says what the id is and never holds it. */
-const REFUSAL = /^The [a-z ]+ is not /;
+const REFUSAL = /^The [A-Za-z0-9 ]+ is not /;
 
 /** The paths of the functions of the facade whose name starts with `delete`. */
 function facadeDeletes(instance: unknown): string[] {
@@ -460,20 +695,22 @@ describe.each(ROWS.map((row) => [rowName(row), row] as const))(
         configEntity: hostileConfigEntities,
       }[row.kind],
       ...(row.extraHostile ?? []),
-    ];
+    ].filter((id) => !row.exclude?.(id));
     const bare = [
       ...{
         segment: hostileBare,
         configEntity: hostileBareConfigEntities,
       }[row.kind],
       ...(row.extraBare ?? []),
-    ];
+    ].filter((id) => !row.exclude?.(id));
 
     test.each(ids)('%j', async (id) => {
-      const error = await row.call(frodo, id).then(
-        () => undefined,
-        (e: unknown) => e as InstanceType<typeof FrodoError>
-      );
+      const error = await row
+        .call(row.on === 'classic' ? classic : frodo, id)
+        .then(
+          (value) => row.fromValue?.(value),
+          (e: unknown) => e as InstanceType<typeof FrodoError>
+        );
 
       expect(error).toBeInstanceOf(FrodoError);
       // not one request: no read of the object, no delete
@@ -486,10 +723,12 @@ describe.each(ROWS.map((row) => [rowName(row), row] as const))(
     });
 
     test.each(bare)('%j', async (id) => {
-      const error = await row.call(frodo, id).then(
-        () => undefined,
-        (e: unknown) => e as InstanceType<typeof FrodoError>
-      );
+      const error = await row
+        .call(row.on === 'classic' ? classic : frodo, id)
+        .then(
+          (value) => row.fromValue?.(value),
+          (e: unknown) => e as InstanceType<typeof FrodoError>
+        );
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(calls).toEqual([]);
@@ -1024,11 +1263,298 @@ describe('the values that the rule accepts are sent', () => {
   );
 });
 
+describe('ids that are one name are sent, in the families of the second half', () => {
+  test.each([
+    [
+      'deleteScript',
+      () => frodo.script.deleteScript('d2a2f1ae-0c1b-4f60-8f0e-6a9a4d7f2c11'),
+      `${AM}/scripts/d2a2f1ae-0c1b-4f60-8f0e-6a9a4d7f2c11`,
+    ],
+    [
+      'deleteSecret',
+      () => frodo.cloud.secret.deleteSecret('esv-test-secret'),
+      `${ENV}/secrets/esv-test-secret`,
+    ],
+    [
+      'deleteVersionOfSecret',
+      () => frodo.cloud.secret.deleteVersionOfSecret('esv-test-secret', '3'),
+      `${ENV}/secrets/esv-test-secret/versions/3`,
+    ],
+    [
+      'deleteVariable',
+      () => frodo.cloud.variable.deleteVariable('esv-test-variable'),
+      `${ENV}/variables/esv-test-variable`,
+    ],
+    [
+      'deletePolicy, a blank inside the name',
+      () => frodo.authz.policy.deletePolicy('Test Policy'),
+      `${AM}/policies/Test Policy`,
+    ],
+    [
+      'deletePolicySet',
+      () => frodo.authz.policySet.deletePolicySet('a-policy-set'),
+      `${AM}/applications/a-policy-set`,
+    ],
+    [
+      'deleteResourceType',
+      () => frodo.authz.resourceType.deleteResourceType('b4a1d3e4'),
+      `${AM}/resourcetypes/b4a1d3e4`,
+    ],
+    [
+      'deleteOAuth2Client',
+      () => frodo.oauth2oidc.client.deleteOAuth2Client('a-client'),
+      `${AM}/realm-config/agents/OAuth2Client/a-client`,
+    ],
+    [
+      'deleteCircleOfTrust',
+      () => frodo.saml2.circlesOfTrust.deleteCircleOfTrust('a-cot'),
+      `${AM}/realm-config/federation/circlesoftrust/a-cot`,
+    ],
+    [
+      'deleteInternalRole',
+      () => frodo.role.deleteInternalRole('a-role'),
+      `${IDM}/internal/role/a-role`,
+    ],
+    [
+      'deleteManagedObject',
+      () => frodo.idm.managed.deleteManagedObject('alpha_user', 'a-user'),
+      `${IDM}/managed/alpha_user/a-user`,
+    ],
+    [
+      'deleteSystemObject, the id of an object of an external system',
+      () =>
+        frodo.idm.system.deleteSystemObject(
+          'OUD',
+          '__ACCOUNT__',
+          'uid=a user,ou=people'
+        ),
+      `${IDM}/system/OUD/__ACCOUNT__/uid=a user,ou=people`,
+    ],
+    [
+      'deleteCertificate',
+      () => frodo.cloud.env.cert.deleteCertificate('a-cert'),
+      `${ENV}/certificates/a-cert`,
+    ],
+    [
+      'deleteCSR',
+      () => frodo.cloud.env.csr.deleteCSR('a-csr'),
+      `${ENV}/csrs/a-csr`,
+    ],
+    [
+      'deleteLogApiKey',
+      () => frodo.cloud.log.deleteLogApiKey('a-key'),
+      `https://openam-matrix.example.com/keys/a-key`,
+    ],
+    [
+      'deleteEvent',
+      () => frodo.cloud.iga.event.deleteEvent('an-event'),
+      `${IGA}/governance/event/an-event`,
+    ],
+    [
+      'deleteGlossarySchema',
+      () => frodo.cloud.iga.glossary.deleteGlossarySchema('a-schema'),
+      `${IGA}/commons/glossary/schema/a-schema`,
+    ],
+    [
+      'deleteRealm',
+      () => frodo.realm.deleteRealm('a-realm'),
+      'https://openam-matrix.example.com/json/global-config/realms/a-realm',
+    ],
+  ])(
+    '%s sends the delete for the id that it was given',
+    async (_name, run, url) => {
+      await run();
+
+      expect(deletedUrls()).toEqual([url]);
+    }
+  );
+
+  test('a store of the type that has one store and no id is deleted without an id: the request names the type and ends there', async () => {
+    await classic.secretStore.deleteSecretStore(
+      '',
+      'EnvironmentAndSystemPropertySecretStore',
+      false
+    );
+    await classic.secretStore.deleteSecretStoreMapping(
+      '',
+      'EnvironmentAndSystemPropertySecretStore',
+      'a-mapping',
+      false
+    );
+
+    expect(deletedUrls()).toEqual([
+      `${AM}/realm-config/secrets/stores/EnvironmentAndSystemPropertySecretStore/`,
+      `${AM}/realm-config/secrets/stores/EnvironmentAndSystemPropertySecretStore//mappings/a-mapping`,
+    ]);
+  });
+
+  test('a store of any other type needs an id that is one name', async () => {
+    await classic.secretStore.deleteSecretStore(
+      'default-keystore',
+      'KeyStoreSecretStore',
+      false
+    );
+
+    expect(deletedUrls()).toEqual([
+      `${AM}/realm-config/secrets/stores/KeyStoreSecretStore/default-keystore`,
+    ]);
+  });
+
+  test('a CIMD profile has a check of its own, and the rule of one name does not apply to it', async () => {
+    script = (call) =>
+      call.method === 'POST' && call.url.endsWith('?_action=getAllTypes')
+        ? { data: { result: [{ _id: 'CIMDProfile', name: 'CIMD profile' }] } }
+        : undefined;
+
+    await frodo.oauth2oidc.cimd.deleteCIMDProfile('a-cimd-profile');
+    expect(deletedUrls()).toEqual([
+      `${AM}/realm-config/agents/CIMDProfile/a-cimd-profile`,
+    ]);
+
+    // its own check refuses what it refuses, in its own words, and not in those of the rule of one name
+    const error = await frodo.oauth2oidc.cimd
+      .deleteCIMDProfile('a/b')
+      .catch((e: unknown) => e as InstanceType<typeof FrodoError>);
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.message).not.toMatch(REFUSAL);
+  });
+
+  test("the entity id of a SAML2 provider is a URL: it is the caller's and it is not checked, the id that the tenant lists for it is", async () => {
+    script = (call) =>
+      call.method === 'GET' && call.url.includes('saml2?_queryFilter=entityId')
+        ? {
+            data: {
+              result: [
+                {
+                  _id: 'aHR0cHM6Ly9zcC5leGFtcGxl',
+                  entityId: 'https://sp.example.com/saml',
+                  location: 'hosted',
+                },
+              ],
+              resultCount: 1,
+            },
+          }
+        : undefined;
+
+    await frodo.saml2.entityProvider.deleteSaml2Provider(
+      'https://sp.example.com/saml'
+    );
+
+    expect(deletedUrls()).toEqual([
+      `${AM}/realm-config/saml2/hosted/aHR0cHM6Ly9zcC5leGFtcGxl`,
+    ]);
+  });
+});
+
+describe('deleteJourney reports a refused id like any other failure, and shows nothing', () => {
+  test('the status is an error, no progress is started and the verbose text does not hold the id', async () => {
+    const started = jest.fn(() => 'indicator');
+    const printed: string[] = [];
+    frodo.state.setCreateProgressHandler(started as never);
+    frodo.state.setPrintHandler((message: string) => printed.push(message));
+    try {
+      const status = await frodo.authn.journey.deleteJourney(`${MARK}/x`, {
+        deep: true,
+        verbose: true,
+      });
+
+      expect(status.status).toBe('error');
+      expect(status.nodes).toEqual({});
+      expect(started).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+      expect(printed.join('\n')).toMatch(/is not one name/);
+      expect(printed.join('\n')).not.toContain(MARK);
+    } finally {
+      frodo.state.setCreateProgressHandler(undefined);
+      frodo.state.setPrintHandler(undefined);
+    }
+  });
+
+  test('a node of the deleted journey whose id is not one name is one failed node: the others are deleted and the journey is deleted', async () => {
+    const TREES = `${AM}/realm-config/authentication/authenticationtrees/trees`;
+    script = (call) => {
+      if (call.method === 'DELETE' && call.url === `${TREES}/a-journey`) {
+        return {
+          data: {
+            nodes: {
+              'node-one': { nodeType: 'ScriptedDecisionNode' },
+              [`${MARK}/x`]: { nodeType: 'ScriptedDecisionNode' },
+              'node-three': { nodeType: 'ScriptedDecisionNode' },
+            },
+          },
+        };
+      }
+      if (call.method === 'GET' && call.url === `${TREES}/a-journey`) {
+        throw Object.assign(new Error('Request failed with status code 404'), {
+          isAxiosError: true,
+          response: { status: 404, data: { code: 404 } },
+        });
+      }
+      return undefined;
+    };
+
+    const status = (await frodo.authn.journey.deleteJourney('a-journey', {
+      deep: true,
+      verbose: false,
+      progress: false,
+    })) as { status: string; nodes: Record<string, { status: string }> };
+
+    expect(status.status).toBe('success');
+    expect(status.nodes['node-one'].status).toBe('success');
+    expect(status.nodes['node-three'].status).toBe('success');
+    expect(status.nodes[`${MARK}/x`].status).toBe('error');
+    expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+  });
+});
+
+describe('the adapter of the AI agent feature deletes a secret mapping through the api layer, so it checks the ids itself', () => {
+  const makeTenant = async () => {
+    const { createAIAgentFeatureRepairTenant } =
+      await import('./cloud/idmFeature/AIAgentFeatureTenant');
+    return createAIAgentFeatureRepairTenant(frodo.state);
+  };
+
+  test.each([
+    [
+      'store',
+      [`${MARK}/x`, 'GoogleSecretManagerSecretStoreProvider', 'a-mapping'],
+    ],
+    ['type', ['ESV', `${MARK}/x`, 'a-mapping']],
+    ['mapping', ['ESV', 'GoogleSecretManagerSecretStoreProvider', `${MARK}/x`]],
+  ])(
+    'refuses a %s id that is not one name, before any request',
+    async (_what, [store, type, mapping]) => {
+      const tenant = await makeTenant();
+
+      await expect(
+        tenant.deleteSecretMapping('alpha', store, type, mapping)
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test('sends the delete for ids that are one name', async () => {
+    const tenant = await makeTenant();
+
+    await tenant.deleteSecretMapping(
+      'alpha',
+      'ESV',
+      'GoogleSecretManagerSecretStoreProvider',
+      'am.test.one'
+    );
+
+    expect(deletedUrls()).toEqual([
+      `${AM}/realm-config/secrets/stores/GoogleSecretManagerSecretStoreProvider/ESV/mappings/am.test.one`,
+    ]);
+  });
+});
+
 describe('every delete function of the facade is accounted for', () => {
   const rowMethods = [...new Set(ROWS.map(({ method }) => method))];
   const lists = {
     'a row': rowMethods,
-    'a test of its list': BULK,
+    'a test of its list': [...BULK, ...BULK_ITEM_METHODS],
     'an exemption': Object.keys(EXEMPT),
     'the list of functions not covered yet': PENDING,
   };

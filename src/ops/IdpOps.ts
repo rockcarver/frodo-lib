@@ -21,6 +21,7 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readScript, updateScript } from './ScriptOps';
 
@@ -63,12 +64,14 @@ export type Idp = {
   /**
    * Delete all social identity providers
    * @returns {Promise<SocialIdpSkeleton[]>} a promise that resolves to an array of social identity provider objects
+   * @throws {FrodoError} A listed provider that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteSocialIdentityProviders(): Promise<SocialIdpSkeleton[]>;
   /**
    * Delete social identity provider
    * @param {string} providerId social identity provider id/name
    * @returns {Promise<SocialIdpSkeleton>} a promise that resolves a social identity provider object
+   * @throws {FrodoError} If the provider id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteSocialIdentityProvider(providerId: string): Promise<SocialIdpSkeleton>;
   /**
@@ -529,6 +532,8 @@ export async function deleteSocialIdentityProvider({
   providerId: string;
   state: State;
 }): Promise<SocialIdpSkeleton> {
+  // the provider is found by this id among the listed ones, and the id of the one found goes into the path of the delete
+  assertRequestSegment(providerId, 'provider id');
   try {
     const response = await readSocialIdentityProviders({ state });
     const foundProviders = response.filter(

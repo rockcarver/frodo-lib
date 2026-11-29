@@ -22,6 +22,7 @@ import {
   getResult,
 } from '../../../utils/ExportImportUtils';
 import { FrodoError } from '../../FrodoError';
+import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { deleteOrphanedRequestFormAssignments } from './IgaRequestFormOps';
 
@@ -109,18 +110,21 @@ export type RequestType = {
    * Delete request type
    * @param {string} typeId the request type id
    * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
+   * @throws {FrodoError} If the request type id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteRequestType(typeId: string): Promise<RequestTypeSkeleton>;
   /**
    * Delete request type by its display name
    * @param {string} typeName the request type display name
    * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
+   * @throws {FrodoError} A request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestTypeByName(typeName: string): Promise<RequestTypeSkeleton>;
   /**
    * Delete request types
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestTypeSkeleton[]>} promise that resolves to an array of request type objects
+   * @throws {FrodoError} A listed request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestTypes(
     resultCallback?: ResultCallback<RequestTypeSkeleton>
@@ -679,6 +683,7 @@ export async function deleteRequestType({
   typeId: string;
   state: State;
 }): Promise<RequestTypeSkeleton> {
+  assertRequestSegment(typeId, 'request type id');
   try {
     const deletedRequestType = await _deleteRequestType({ typeId, state });
     await deleteOrphanedRequestFormAssignments({

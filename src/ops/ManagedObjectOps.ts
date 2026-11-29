@@ -26,6 +26,7 @@ import {
   replaceRelationshipImpl,
   type RelationshipTarget,
 } from './internal/RelationshipHelpers';
+import { assertRequestSegment } from './internal/RequestPathIds';
 
 export type { RelationshipTarget } from './internal/RelationshipHelpers';
 
@@ -152,6 +153,7 @@ export type ManagedObject = {
    * @param {string} type managed object type, e.g. alpha_user or user
    * @param {string} id managed object id
    * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an IdObjectSkeletonInterface
+   * @throws {FrodoError} If the managed object type or id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteManagedObject(
     type: string,
@@ -162,6 +164,7 @@ export type ManagedObject = {
    * @param {string} type managed object type, e.g. alpha_user or user
    * @param {string} filter filter
    * @returns {Promise<number>} a promise that resolves the number of deleted objects
+   * @throws {FrodoError} A matching object that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteManagedObjects(type: string, filter: string): Promise<number>;
   /**
@@ -710,6 +713,8 @@ export async function deleteManagedObject({
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  assertRequestSegment(type, 'managed object type');
+  assertRequestSegment(id, 'managed object id');
   try {
     return await _deleteManagedObject({ type, id, state });
   } catch (error) {

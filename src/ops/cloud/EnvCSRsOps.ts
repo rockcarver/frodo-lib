@@ -10,6 +10,7 @@ import {
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { FrodoError } from '../FrodoError';
+import { assertRequestSegment } from '../internal/RequestPathIds';
 
 export type EnvCSR = {
   /**
@@ -78,11 +79,13 @@ export type EnvCSR = {
    * Delete CSR
    * @param {string} csrId ID of the CSR
    * @returns {Promise<CSRResponse>} a promise that resolves to a CSRResponse object
+   * @throws {FrodoError} If the CSR id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteCSR(csrId: string): Promise<CSRResponse>;
   /**
    * Delete all CSRs
    * @returns {Promise<CSRResponse[]>} a promise that resolves to an array of CSRResponse objects
+   * @throws {FrodoError} A listed CSR that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCSRs(): Promise<CSRResponse[]>;
 };
@@ -239,6 +242,7 @@ export async function deleteCSR({
   csrId: string;
   state: State;
 }): Promise<CSRResponse> {
+  assertRequestSegment(csrId, 'CSR id');
   try {
     const result = await _deleteCSR({ csrId, state });
     return result;
@@ -258,6 +262,8 @@ export async function deleteCSRs({
     const csrs = await _getCSRs({ state });
     for (const csr of csrs) {
       try {
+        // a listed id that is not one name is one failed CSR, and the others are still tried
+        assertRequestSegment(csr.id, 'CSR id');
         await _deleteCSR({ csrId: csr.id, state });
         deleted.push(csr);
       } catch (error) {

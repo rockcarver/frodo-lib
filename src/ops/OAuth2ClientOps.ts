@@ -22,6 +22,7 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { readOAuth2Provider } from './OAuth2ProviderOps';
 import { ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readScript, updateScript } from './ScriptOps';
@@ -66,12 +67,14 @@ export type OAuth2Client = {
   /**
    * Delete all OAuth2 clients
    * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an array of oauth2client objects
+   * @throws {FrodoError} A listed client that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteOAuth2Clients(): Promise<OAuth2ClientSkeleton[]>;
   /**
    * Delete OAuth2 client
    * @param {string} clientId client id
    * @returns {Promise<OAuth2ClientSkeleton>} a promise that resolves to an oauth2client object
+   * @throws {FrodoError} If the client id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteOAuth2Client(clientId: string): Promise<OAuth2ClientSkeleton>;
   /**
@@ -503,6 +506,7 @@ export async function deleteOAuth2Client({
   clientId: string;
   state: State;
 }): Promise<OAuth2ClientSkeleton> {
+  assertRequestSegment(clientId, 'OAuth2 client id');
   try {
     return await _deleteOAuth2Client({ id: clientId, state });
   } catch (error) {
