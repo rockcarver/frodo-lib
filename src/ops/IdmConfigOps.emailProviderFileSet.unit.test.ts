@@ -8,8 +8,8 @@
  * the requests, the outcomes, a file that names another id, the round trip of the texts that hold `${`) is in the shared
  * suite, `ConfigTypeRegistry.singletons.unit.test.ts`, which has a row for this type. Here:
  *
- * - The file keeps `_rev`, as the command line always wrote it for this type (the one type of its shape that does), and the
- *   push sends it back in the body, as the command line did.
+ * - The file keeps `_rev` (the format of this type has always held it; it is the one type of its shape that does), and the
+ *   push sends it back in the body.
  * - The password of the provider is an object, `{ "$crypto": ... }`, that the tenant encrypted. A pull writes it as the tenant
  *   has it, a push sends it as the file has it, and nothing clear is added or taken away; the other values are references,
  *   `&{name}`, which are text.
@@ -73,7 +73,7 @@ const encryptedPassword = (): unknown =>
 const goldenText = (): string => readFileSync(GOLDEN_FILE, 'utf8');
 
 describe('splitEmailProviderConfig', () => {
-  it('keeps `_rev`, which the command line wrote for this type, and leaves the modified properties out', () => {
+  it('keeps `_rev` and leaves the modified properties out', () => {
     const written = JSON.parse(
       splitEmailProviderConfig(entity()).files[0].content
     );
