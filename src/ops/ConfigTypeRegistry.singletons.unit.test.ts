@@ -81,22 +81,26 @@ import {
   importConfigEntities,
   mergeAccessConfig,
   mergeAuditConfig,
+  mergeConnectorServersConfig,
   mergeEmailProviderConfig,
   mergeKbaConfig,
   mergeUiConfig,
   pullAccessConfig,
   pullAuditConfig,
+  pullConnectorServersConfig,
   pullEmailProviderConfig,
   pullKbaConfig,
   pullUiConfig,
   pushAccessConfig,
   pushAuditConfig,
+  pushConnectorServersConfig,
   pushEmailProviderConfig,
   pushKbaConfig,
   pushUiConfig,
   readConfigEntity,
   splitAccessConfig,
   splitAuditConfig,
+  splitConnectorServersConfig,
   splitEmailProviderConfig,
   splitKbaConfig,
   splitUiConfig,
@@ -303,6 +307,38 @@ const ROWS: Row[] = [
     // the id holds a slash, which the url carries as it is
     pullRequests: [`GET ${CONFIG_URL}/ui/configuration`],
     pushRequests: [`PUT ${CONFIG_URL}/ui/configuration`],
+  },
+  // the connector servers: one entity, whose lists are arrays inside it, in a folder below `sync` that no other type owns; the
+  // split reports a key in the clear, so the row takes the file set of it
+  {
+    key: 'connector-servers',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'connector-servers',
+    path: 'sync/rcs/provisioner.openicf.connectorinfoprovider.json',
+    ownedFolders: ['sync/rcs'],
+    keepsRev: false,
+    id: 'provisioner.openicf.connectorinfoprovider',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: (entity) =>
+        splitConnectorServersConfig(entity as IdObjectSkeletonInterface)
+          .fileSet,
+      merge: mergeConnectorServersConfig,
+      pull: pullConnectorServersConfig,
+      push: pushConnectorServersConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm[
+        'provisioner.openicf.connectorinfoprovider'
+      ],
+    pullRequests: [
+      `GET ${CONFIG_URL}/provisioner.openicf.connectorinfoprovider`,
+    ],
+    pushRequests: [
+      `PUT ${CONFIG_URL}/provisioner.openicf.connectorinfoprovider`,
+    ],
   },
   // the shape of the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the
   // api of the Cloud environment, whose scope is not the one of the IDM

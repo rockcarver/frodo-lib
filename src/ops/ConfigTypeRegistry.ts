@@ -11,6 +11,7 @@
 import {
   accessConfigType,
   auditConfigType,
+  connectorServersConfigType,
   emailProviderConfigType,
   kbaConfigType,
   localesConfigType,
@@ -29,5 +30,6 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   emailProviderConfigType,
   kbaConfigType,
   localesConfigType,
+  connectorServersConfigType,
   uiConfigType,
 ];

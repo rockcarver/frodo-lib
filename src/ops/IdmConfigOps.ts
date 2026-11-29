@@ -43,6 +43,7 @@ import {
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
+  PullFinding,
   PullResult,
   PushOutcome,
   ResultCallback,
@@ -294,6 +295,18 @@ export type IdmConfig = {
    * @throws {FrodoError} if the reader cannot list the folder `locales`
    */
   pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The key of a remote connector server (the `key` of an entry of `remoteConnectorServers`, the shared secret of the server) is never written in the clear, in keeping with the record that secrets are never exported in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md): an entry without a key, with a reference to a secret (`&{name}`) or with an encrypted value (`{ "$crypto": ... }`) is written as the tenant has it. Any other value of a key (a text, a number, a list, an object that is not an encrypted value, a reference with a default, a reference with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the entry by its `name`; the finding, an error, a message and every output never hold the value. A second entry with such a key does not give a second finding. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a key of a connector server is in the clear
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullConnectorServersConfig(): Promise<PullResult>;
+  /**
+   * Push the connector servers from a file set: read the file `sync/rcs/provisioner.openicf.connectorinfoprovider.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The file has to hold the id `provisioner.openicf.connectorinfoprovider`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The entity is sent as the file holds it: the push does not look at the keys of the connector servers, so that a file that a person wrote can set one. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
+   */
+  pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -452,6 +465,14 @@ export default (state: State): IdmConfig => {
     },
     async pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
       return pushLocalesConfig({ reader, state });
+    },
+    async pullConnectorServersConfig(): Promise<PullResult> {
+      return pullConnectorServersConfig({ state });
+    },
+    async pushConnectorServersConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushConnectorServersConfig({ reader, state });
     },
   };
 };
@@ -2122,3 +2143,226 @@ export async function pushLocalesConfig({
       }),
   });
 }
+
+// ── The connector servers ───────────────────────────────────────────────────────────────────────────────────────────
+//
+// One config entity, `provisioner.openicf.connectorinfoprovider`, in one file. What a person calls the list of the connector
+// servers is arrays inside the entity (`remoteConnectorServers`, `remoteConnectorClients` and their two groups), so this is a
+// type with one object and not a type with a list of objects. The file lies in the folder `sync/rcs`, which the type owns;
+// `sync/connectors` and `sync/mappings` belong to other types, so a consumer that cleans what a file set owns must never be
+// told that this type owns `sync`.
+
+/** The config entity that holds the connector servers. */
+const CONNECTOR_SERVERS_ENTITY_ID = 'provisioner.openicf.connectorinfoprovider';
+
+/** The path of the file of the connector servers in a file set. */
+const CONNECTOR_SERVERS_PATH =
+  'sync/rcs/provisioner.openicf.connectorinfoprovider.json';
+
+/**
+ * What a key of a connector server may be when it is a text: a reference to a secret, `&{` and a name and `}`, and nothing
+ * else. A default (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
+ */
+const SECRET_REFERENCE = /^&\{[^{}|]+\}$/;
+
+/** The longest name of an entry that a message gives, in characters. */
+const NAME_IN_MESSAGE = 64;
+
+/**
+ * Whether the key of an entry of `remoteConnectorServers` is one that may be written to a file: it is not there, or it is a
+ * reference to a secret (`&{name}`), or it is an encrypted value, the object `{ "$crypto": { ... } }` and nothing else.
+ * Anything else is a secret that is in the clear, or cannot be told from one.
+ * @param {unknown} key the value of the key of an entry
+ * @returns {boolean} true if the key may be written
+ */
+function isKeyThatMayBeWritten(key: unknown): boolean {
+  if (key === undefined) return true;
+  if (typeof key === 'string') return SECRET_REFERENCE.test(key);
+  if (key === null || typeof key !== 'object' || Array.isArray(key)) {
+    return false;
+  }
+  const encrypted = (key as Record<string, unknown>).$crypto;
+  return (
+    Object.keys(key).length === 1 &&
+    encrypted !== null &&
+    typeof encrypted === 'object' &&
+    !Array.isArray(encrypted)
+  );
+}
+
+/**
+ * Say which entry of `remoteConnectorServers` a message is about, by its name, and in a form that a terminal shows safely:
+ * the name is text that came from the tenant, so a control character, a bidirectional control, a zero-width character or a lone
+ * surrogate is written as `\u{...}`, a quote and a backslash are escaped, and a long name is cut. An entry without a name
+ * is told by its position. Nothing else of the entry is in the text, and never its key.
+ * @param {Record<string, unknown>} entry the entry
+ * @param {number} index the position of the entry in the list, from 0
+ * @returns {string} the words that name the entry
+ */
+function describeServerEntry(
+  entry: Record<string, unknown>,
+  index: number
+): string {
+  const { name } = entry;
+  if (typeof name !== 'string' || name === '') return `number ${index + 1}`;
+  const characters = [...name];
+  const shown = characters
+    .slice(0, NAME_IN_MESSAGE)
+    .map((character) =>
+      character === '"' || character === '\\'
+        ? `\\${character}`
+        : /[\p{C}\p{Zl}\p{Zp}]/u.test(character)
+          ? `\\u{${character.codePointAt(0)?.toString(16)}}`
+          : character
+    )
+    .join('');
+  return `"${shown}${characters.length > NAME_IN_MESSAGE ? '...' : ''}"`;
+}
+
+/**
+ * Find the entries of `remoteConnectorServers` whose key is in the clear, and say it as one finding for the entity. Nothing
+ * of the key is read into the finding: it names the entity and, by their names, the first of the entries (the others are
+ * counted). An answer that is not an object, one that has no list of servers and an entry that is not an object have no key to
+ * look at.
+ * @param {unknown} entity the config entity, as the tenant has it
+ * @returns {PullFinding | undefined} the finding, or undefined when no key is in the clear
+ */
+function clearKeyFinding(entity: unknown): PullFinding | undefined {
+  const servers =
+    entity !== null && typeof entity === 'object'
+      ? (entity as { remoteConnectorServers?: unknown }).remoteConnectorServers
+      : undefined;
+  if (!Array.isArray(servers)) return undefined;
+  const clear: string[] = [];
+  servers.forEach((server: unknown, index) => {
+    if (
+      server !== null &&
+      typeof server === 'object' &&
+      !Array.isArray(server) &&
+      !isKeyThatMayBeWritten((server as Record<string, unknown>).key)
+    ) {
+      clear.push(describeServerEntry(server as Record<string, unknown>, index));
+    }
+  });
+  if (clear.length === 0) return undefined;
+  const others = clear.length - 1;
+  const subject =
+    others === 0
+      ? `The entry ${clear[0]} of remoteConnectorServers holds`
+      : `The entry ${clear[0]} of remoteConnectorServers, and ${others} more ${others === 1 ? 'entry' : 'entries'}, hold`;
+  return {
+    kind: 'refused',
+    id: CONNECTOR_SERVERS_ENTITY_ID,
+    message: `${subject} a key that is neither a reference to a secret (&{name}) nor an encrypted value ({ "$crypto": ... }), so no file was written for the connector servers: a key is never written in the clear.`,
+  };
+}
+
+/**
+ * Split the connector servers into a file set: one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and the
+ * folder `sync/rcs` owned by the set. Pure: it reads no tenant and no file.
+ *
+ * The key of a remote connector server, the `key` of an entry of `remoteConnectorServers`, is a shared secret, and a file never
+ * holds it in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+ * secrets are never exported in the clear). A key that is not there, a reference to a secret (`&{name}`) or an encrypted value
+ * (`{ "$crypto": ... }`) is written as it is. If any entry has another key, there is no file set for the entity: the result
+ * holds no file and no owned folder, so that a consumer that removes what a file set owns removes nothing, and one finding of
+ * the kind `refused`, which holds the id of the entity and names the first entry by its name and never the value of a key.
+ * @param {IdObjectSkeletonInterface} entity the config entity `provisioner.openicf.connectorinfoprovider`, as the tenant has it; it is not changed
+ * @returns {PullResult} the file set and no findings, or no file and the finding that a key is in the clear
+ */
+export function splitConnectorServersConfig(
+  entity: IdObjectSkeletonInterface
+): PullResult {
+  const finding = clearKeyFinding(entity);
+  if (finding) {
+    return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
+  }
+  return {
+    fileSet: splitSingleton({ object: entity, path: CONNECTOR_SERVERS_PATH }),
+    findings: [],
+  };
+}
+
+/**
+ * Merge a file set back into the connector servers, in the shape that an import takes. Pure but for what the reader reads:
+ * only the file `sync/rcs/provisioner.openicf.connectorinfoprovider.json` is asked for. The file has to hold the id
+ * `provisioner.openicf.connectorinfoprovider`: another id is refused, so that a file set cannot point a push at another config
+ * entity. The keys of the connector servers are not looked at: a file that a person wrote can hold a key to be set.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file holds no `_id` that is `provisioner.openicf.connectorinfoprovider`
+ */
+export async function mergeConnectorServersConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  return mergeConfigEntity({
+    reader,
+    path: CONNECTOR_SERVERS_PATH,
+    entityId: CONNECTOR_SERVERS_ENTITY_ID,
+    state,
+  });
+}
+
+/**
+ * Pull the connector servers: read the config entity `provisioner.openicf.connectorinfoprovider` with `readConfigEntity`, one
+ * request, as the tenant has it (no value of the state is put back as a placeholder, which an export would do), and split it.
+ * A key of a connector server that is in the clear is not written: the result holds no file and one finding of the kind
+ * `refused` (see {@link splitConnectorServersConfig}), and nothing is thrown or printed, so that no error and no output can
+ * carry the value.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that a key is in the clear
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullConnectorServersConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitConnectorServersConfig(
+    await readConfigEntity({ entityId: CONNECTOR_SERVERS_ENTITY_ID, state })
+  );
+}
+
+/**
+ * Push the connector servers: merge the file `sync/rcs/provisioner.openicf.connectorinfoprovider.json` and import the entity
+ * with `importConfigEntities`, one request. The push takes no result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
+ */
+export async function pushConnectorServersConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return pushConfigEntity({
+    entityId: CONNECTOR_SERVERS_ENTITY_ID,
+    path: CONNECTOR_SERVERS_PATH,
+    merge: () => mergeConnectorServersConfig({ reader, state }),
+    state,
+  });
+}
+
+/**
+ * The connector servers in the registry of the configuration types. The type is exported inside the config entities of a
+ * full export (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the type in the
+ * Cloud list of the full pull (the 21st) and in the list of static types that the full static pull and push share (the
+ * 19th), in tens.
+ */
+export const connectorServersConfigType: ConfigTypeDescriptor = {
+  key: 'connector-servers',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 210,
+  importOrder: 190,
+  pull: pullConnectorServersConfig,
+  push: pushConnectorServersConfig,
+};

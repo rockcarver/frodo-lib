@@ -2234,6 +2234,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the locale (the path of the file when it could not be used) and the error, if there was one",
   },
   {
+    typeName: "IdmConfig",
+    methodName: "pullConnectorServersConfig",
+    signature: "pullConnectorServersConfig(): Promise<PullResult>",
+    description: "Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The key of a remote connector server (the `key` of an entry of `remoteConnectorServers`, the shared secret of the server) is never written in the clear, in keeping with the record that secrets are never exported in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md): an entry without a key, with a reference to a secret (`&{name}`) or with an encrypted value (`{ \"$crypto\": ... }`) is written as the tenant has it. Any other value of a key (a text, a number, a list, an object that is not an encrypted value, a reference with a default, a reference with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the entry by its `name`; the finding, an error, a message and every output never hold the value. A second entry with such a key does not give a second finding. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a key of a connector server is in the clear",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushConnectorServersConfig",
+    signature: "pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the connector servers from a file set: read the file `sync/rcs/provisioner.openicf.connectorinfoprovider.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The file has to hold the id `provisioner.openicf.connectorinfoprovider`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The entity is sent as the file holds it: the push does not look at the keys of the connector servers, so that a file that a person wrote can set one. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
+  },
+  {
     typeName: "IdmCrypto",
     methodName: "isEncrypted",
     signature: "isEncrypted(value: any): boolean",

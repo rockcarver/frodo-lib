@@ -29,17 +29,20 @@ import {
 import {
   accessConfigType,
   auditConfigType,
+  connectorServersConfigType,
   emailProviderConfigType,
   kbaConfigType,
   localesConfigType,
   pullAccessConfig,
   pullAuditConfig,
+  pullConnectorServersConfig,
   pullEmailProviderConfig,
   pullKbaConfig,
   pullLocalesConfig,
   pullUiConfig,
   pushAccessConfig,
   pushAuditConfig,
+  pushConnectorServersConfig,
   pushEmailProviderConfig,
   pushKbaConfig,
   pushLocalesConfig,
@@ -273,6 +276,7 @@ describe('the registry of configuration types', () => {
       emailProviderConfigType,
       localesConfigType,
       uiConfigType,
+      connectorServersConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -395,6 +399,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the connector servers, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === connectorServersConfigType)
+    ).toHaveLength(1);
+    expect(connectorServersConfigType).toEqual({
+      key: 'connector-servers',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 210,
+      importOrder: 190,
+      pull: pullConnectorServersConfig,
+      push: pushConnectorServersConfig,
+    });
+  });
+
   it('lists the UI configuration, once, with the fields that its owner gave it', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === uiConfigType)
@@ -411,7 +431,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, KBA, locales and UI configurations', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, KBA, locales and UI configurations and the connector servers', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -424,6 +444,7 @@ describe('the registry of configuration types', () => {
       ['email-provider', 90, 100],
       ['kba', 140, 130],
       ['locales', 150, 140],
+      ['connector-servers', 210, 190],
       ['ui-config', 300, 230],
     ]);
   });
@@ -462,6 +483,8 @@ describe('the registry of configuration types', () => {
         'pushEmailProviderConfig',
         'pullUiConfig',
         'pushUiConfig',
+        'pullConnectorServersConfig',
+        'pushConnectorServersConfig',
       ])
     );
   });
