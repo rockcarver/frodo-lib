@@ -9,6 +9,7 @@
  * no api module, no state and no utility. The checklist for a new type is in `CONTRIBUTE.md`.
  */
 import {
+  accessConfigType,
   auditConfigType,
   emailProviderConfigType,
   kbaConfigType,
@@ -22,6 +23,7 @@ export type { ConfigType, ConfigTypeDescriptor } from './OpsTypes';
 
 /** The configuration types, in the order of a pull and a push. */
 export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
+  accessConfigType,
   auditConfigType,
   emailProviderConfigType,
   kbaConfigType,

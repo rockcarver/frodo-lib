@@ -1,0 +1,39 @@
+{
+  "_id": "access",
+  "configs": [
+    {
+      "actions": "",
+      "methods": "read",
+      "pattern": "health",
+      "roles": "*"
+    },
+    {
+      "actions": "*",
+      "customAuthz": "checkIfAnyFeatureEnabled('kba')",
+      "methods": "read",
+      "pattern": "selfservice/kba",
+      "roles": "internal/role/openidm-authorized"
+    },
+    {
+      "actions": "*",
+      "excludePatterns": "repo,repo/*,file/iwa/*",
+      "methods": "*",
+      "pattern": "*",
+      "roles": "internal/role/openidm-admin"
+    },
+    {
+      "actions": "",
+      "customAuthz": "/^managed\\/alpha_user\\/(\\d+)\\.\\w+$/.test(request.resourcePath) && context.security.authorization.id !== 'a\\\\b'",
+      "methods": "read,query",
+      "pattern": "managed/alpha_user/*",
+      "roles": "internal/role/openidm-authorized"
+    },
+    {
+      "actions": "*",
+      "description": "Accès en lecture, 読み取り専用, keep \\${notAPlaceholder} as text, type \\u00e9 as it is",
+      "methods": "read",
+      "pattern": "info/bienvenue",
+      "roles": "internal/role/openidm-authorized"
+    }
+  ]
+}

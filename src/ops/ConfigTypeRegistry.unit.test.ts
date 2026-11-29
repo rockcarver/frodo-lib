@@ -27,13 +27,16 @@ import {
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
 import {
+  accessConfigType,
   auditConfigType,
   emailProviderConfigType,
   kbaConfigType,
+  pullAccessConfig,
   pullAuditConfig,
   pullEmailProviderConfig,
   pullKbaConfig,
   pullUiConfig,
+  pushAccessConfig,
   pushAuditConfig,
   pushEmailProviderConfig,
   pushKbaConfig,
@@ -261,6 +264,7 @@ describe('the registry of configuration types', () => {
     expect(member?.getText()).toContain('volume?: Volume;');
     // the types that have one object name no volume: the default, bounded, is what they are
     for (const type of [
+      accessConfigType,
       kbaConfigType,
       auditConfigType,
       emailProviderConfigType,
@@ -320,6 +324,22 @@ describe('the registry of configuration types', () => {
       importOrder: 130,
       pull: pullKbaConfig,
       push: pushKbaConfig,
+    });
+  });
+
+  it('lists the access configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === accessConfigType)
+    ).toHaveLength(1);
+    expect(accessConfigType).toEqual({
+      key: 'access-config',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 10,
+      importOrder: 10,
+      pull: pullAccessConfig,
+      push: pushAccessConfig,
     });
   });
 
@@ -395,6 +415,8 @@ describe('the registry of configuration types', () => {
       expect.arrayContaining([
         'pullKbaConfig',
         'pushKbaConfig',
+        'pullAccessConfig',
+        'pushAccessConfig',
         'pullAuditConfig',
         'pushAuditConfig',
         'pullEmailProviderConfig',

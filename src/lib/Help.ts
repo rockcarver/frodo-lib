@@ -2198,6 +2198,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
   },
   {
+    typeName: "IdmConfig",
+    methodName: "pullAccessConfig",
+    signature: "pullAccessConfig(): Promise<PullResult>",
+    description: "Pull the access configuration (the config entity `access`, the rules that say who may do what on which resource) as a file set. The file set holds one file, `access-config/access.json`, and owns the folder `access-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The rules are a list, and the order of the list is kept. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushAccessConfig",
+    signature: "pushAccessConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the access configuration from a file set: read the file `access-config/access.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The rules decide who may do what, so a push of a wrong file can lock callers out: the entity is sent as the file holds it, the rules in the order of the file. The file has to hold the id `access`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
+  },
+  {
     typeName: "IdmCrypto",
     methodName: "isEncrypted",
     signature: "isEncrypted(value: any): boolean",

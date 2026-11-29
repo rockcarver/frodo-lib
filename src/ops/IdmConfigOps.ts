@@ -264,6 +264,18 @@ export type IdmConfig = {
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
   pushUiConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the access configuration (the config entity `access`, the rules that say who may do what on which resource) as a file set. The file set holds one file, `access-config/access.json`, and owns the folder `access-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The rules are a list, and the order of the list is kept. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullAccessConfig(): Promise<PullResult>;
+  /**
+   * Push the access configuration from a file set: read the file `access-config/access.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The rules decide who may do what, so a push of a wrong file can lock callers out: the entity is sent as the file holds it, the rules in the order of the file. The file has to hold the id `access`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
+   */
+  pushAccessConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -410,6 +422,12 @@ export default (state: State): IdmConfig => {
     },
     async pushUiConfig(reader: FileSetReader): Promise<PushOutcome[]> {
       return pushUiConfig({ reader, state });
+    },
+    async pullAccessConfig(): Promise<PullResult> {
+      return pullAccessConfig({ state });
+    },
+    async pushAccessConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushAccessConfig({ reader, state });
     },
   };
 };
@@ -1818,4 +1836,106 @@ export const uiConfigType: ConfigTypeDescriptor = {
   importOrder: 230,
   pull: pullUiConfig,
   push: pushUiConfig,
+};
+
+// ── The access configuration ────────────────────────────────────────────────────────────────────────────────────────
+
+/** The config entity of the access configuration. */
+const ACCESS_ENTITY_ID = 'access';
+
+/** The path of the file of the access configuration in a file set. */
+const ACCESS_PATH = 'access-config/access.json';
+
+/**
+ * Split the access configuration into a file set: one file, `access-config/access.json`, and the folder `access-config`
+ * owned by the set. Pure: it reads no tenant and no file.
+ * @param {IdObjectSkeletonInterface} entity the config entity `access`, as the tenant has it; it is not changed
+ * @returns {VirtualFileSet} the file set
+ */
+export function splitAccessConfig(
+  entity: IdObjectSkeletonInterface
+): VirtualFileSet {
+  return splitSingleton({ object: entity, path: ACCESS_PATH });
+}
+
+/**
+ * Merge a file set back into the access configuration, in the shape that an import takes. Pure but for what the reader
+ * reads: only the file `access-config/access.json` is asked for. The file has to hold the id `access`: another id is
+ * refused, so that a file set cannot point a push at another config entity.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file holds no `_id` that is `access`
+ */
+export async function mergeAccessConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  return mergeConfigEntity({
+    reader,
+    path: ACCESS_PATH,
+    entityId: ACCESS_ENTITY_ID,
+    state,
+  });
+}
+
+/**
+ * Pull the access configuration: read the config entity `access` with `readConfigEntity`, one request, as the tenant has it,
+ * and split it. The findings are empty: the type has one object.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullAccessConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return pullConfigEntity({
+    entityId: ACCESS_ENTITY_ID,
+    split: splitAccessConfig,
+    state,
+  });
+}
+
+/**
+ * Push the access configuration: merge the file `access-config/access.json` and import the entity with
+ * `importConfigEntities`, one request. The push takes no result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
+ */
+export async function pushAccessConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return pushConfigEntity({
+    entityId: ACCESS_ENTITY_ID,
+    path: ACCESS_PATH,
+    merge: () => mergeAccessConfig({ reader, state }),
+    state,
+  });
+}
+
+/**
+ * The access configuration in the registry of the configuration types. The type is exported inside the config entities of a
+ * full export (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the type in the
+ * Cloud list of the full pull (the 1st) and in the list of static types that the full static pull and push share (the 1st),
+ * in tens.
+ */
+export const accessConfigType: ConfigTypeDescriptor = {
+  key: 'access-config',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 10,
+  importOrder: 10,
+  pull: pullAccessConfig,
+  push: pushAccessConfig,
 };
