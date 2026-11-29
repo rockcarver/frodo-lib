@@ -91,6 +91,36 @@ export function assertServiceId(
 }
 
 /**
+ * The types of secret store that have one store and no id: the request for it names the type and ends there, so the id of such a
+ * store is not sent. (`secretTypesThatIgnoreId` of `src/api/SecretStoreApi.ts`: a test sends the request, so the two cannot differ.)
+ */
+const SECRET_STORE_TYPES_WITHOUT_ID = [
+  'EnvironmentAndSystemPropertySecretStore',
+];
+
+/**
+ * Refuses a value that is not the id of a secret store, unless the store is of a type that has one store and no id: the request for
+ * such a store does not hold the id, so it is not checked. The type of the store is checked by `assertRequestSegment`.
+ * @param {unknown} value the id of the store that is about to be put into a request path
+ * @param {unknown} secretStoreTypeId the type of the store, if it is known; a store of an unknown type has its id checked
+ * @param {string} what what the id is, in words (for example `secret store id`); a fixed text, never the id
+ * @throws {FrodoError} if the id is sent and is not one name; the message does not hold the value
+ */
+export function assertSecretStoreId(
+  value: unknown,
+  secretStoreTypeId: unknown,
+  what: string
+): void {
+  if (
+    typeof secretStoreTypeId === 'string' &&
+    SECRET_STORE_TYPES_WITHOUT_ID.includes(secretStoreTypeId)
+  ) {
+    return;
+  }
+  assertRequestSegment(value, what);
+}
+
+/**
  * Refuses a value that is not the id of an IDM configuration entity: one name, or two names joined by one `/`. A configuration
  * entity is one document of the IDM `config` endpoint, and the ids of the ones that the platform keeps hold one slash by design
  * (`ui/configuration`, `ui.context/admin`, `servletfilter/cors`, `emailTemplate/welcome`, `schedule/x`). A third segment, an empty
