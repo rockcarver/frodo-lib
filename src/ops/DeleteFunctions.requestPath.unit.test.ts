@@ -485,6 +485,19 @@ const ROWS: Row[] = [
       f.idm.managedSystem.deleteManagedSystemObject('svcacct', id),
   },
   {
+    // the workflow id goes into the path of two reads; the other ids that the function takes select which assignments are looked at
+    method: 'cloud.iga.requestForm.deleteOrphanedRequestFormAssignments',
+    idRule: 'segment',
+    label: 'workflow id',
+    // an empty id is no id: the function looks at the assignments of every workflow
+    exclude: (id) => id === '',
+    call: (f, id) =>
+      f.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments(
+        undefined,
+        id
+      ),
+  },
+  {
     method: 'idm.system.deleteSystemObject',
     idRule: 'segment',
     label: 'system',
@@ -656,8 +669,6 @@ const EXEMPT: Record<string, string> = {
   'conn.deleteConnectionProfileAlias':
     'a connection profile is a local file entry',
   'cache.deleteHost': 'the token cache is a local file',
-  'cloud.iga.requestForm.deleteOrphanedRequestFormAssignments':
-    'the assignments are found with a query and removed with the body of a POST: no id goes into a path',
   'utils.json.deleteDeepByKey': 'a helper of an object, no request',
 };
 
@@ -1833,6 +1844,27 @@ describe('the optional arguments that a facade call can leave out', () => {
     );
     expect(deletedUrls()).toEqual([]);
   });
+});
+
+describe('deleteOrphanedRequestFormAssignments takes a workflow id as an option, and does not need one', () => {
+  test.each([
+    ['without any id', [undefined, undefined]],
+    ['with a workflow id that is one name', [undefined, 'a-workflow']],
+  ])(
+    '%s it reads the assignments and finds none to remove',
+    async (_what, [formId, workflowId]) => {
+      script = () => ({ data: { result: [], resultCount: 0, totalHits: 0 } });
+      const removed =
+        await frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments(
+          formId,
+          workflowId
+        );
+
+      expect(removed).toEqual([]);
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.every(({ method }) => method !== 'DELETE')).toBe(true);
+    }
+  );
 });
 
 describe('every delete function of the facade is accounted for', () => {

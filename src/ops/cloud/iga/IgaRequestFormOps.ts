@@ -139,6 +139,7 @@ export type RequestForm = {
    * @param {boolean} onlyWorkflow Optional flag to return only workflow related assignments. Default: false
    * @param {ResultCallback<RequestFormAssignment>} resultCallback Optional callback to process individual results
    * @returns {RequestFormAssignment[]} the deleted orphaned form assignments
+   * @throws {FrodoError} If the workflow id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then. The other ids select which assignments are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed.
    */
   deleteOrphanedRequestFormAssignments(
     formId?: string,
@@ -765,6 +766,9 @@ export async function deleteOrphanedRequestFormAssignments({
   resultCallback?: ResultCallback<RequestFormAssignment>;
   state: State;
 }): Promise<RequestFormAssignment[]> {
+  // the workflow id goes into the path of the reads that follow (the draft and the published workflow); the other ids select
+  // the assignments that are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed
+  if (workflowId) assertRequestSegment(workflowId, 'workflow id');
   const assignments = await getRequestFormAssignments({
     formId,
     workflowId,

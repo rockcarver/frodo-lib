@@ -866,14 +866,17 @@ releases missed):
   `deleteSaml2Provider` takes is a URL and is not checked: the id that the
   tenant lists for the provider is. The id of a secret store of the type that has
   one store and no id (`EnvironmentAndSystemPropertySecretStore`) is not sent and
-  is not checked; the id of a store of any other type, and the type, are. The
-  functions that have no id in the path of a request, the functions of
-  `frodo.theme`, `frodo.idm.staticUserMapping.deleteStaticUserMapping`,
-  `frodo.oauth2oidc.provider.deleteOAuth2Provider` and
-  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments`, are not
-  changed, and neither are `frodo.idm.remoteProxy.deleteRemoteProxy` and
-  `deleteRemoteProxies` and `frodo.oauth2oidc.cimd.deleteCIMDProfile` and
-  `deleteCIMDProfiles`, which have a check of their own.
+  is not checked; the id of a store of any other type, and the type, are.
+  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` refuses a
+  workflow id that is not one name, because it goes into the path of two reads;
+  the other ids that it takes select which assignments are looked at, and the
+  assignments are removed with the body of a POST that holds what the tenant
+  listed. The functions that have no id in the path of a request, the functions
+  of `frodo.theme`, `frodo.idm.staticUserMapping.deleteStaticUserMapping` and
+  `frodo.oauth2oidc.provider.deleteOAuth2Provider`, are not changed, and neither
+  are `frodo.idm.remoteProxy.deleteRemoteProxy` and `deleteRemoteProxies` and
+  `frodo.oauth2oidc.cimd.deleteCIMDProfile` and `deleteCIMDProfiles`, which have
+  a check of their own.
 - `frodo.service.deleteFullServices` deletes the services one after the other,
   in the order of the list that the tenant gives. It deleted them all at once,
   so the order of the requests, of the messages and of the errors followed which
