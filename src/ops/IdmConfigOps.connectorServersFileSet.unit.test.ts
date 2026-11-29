@@ -220,8 +220,20 @@ describe('the key of a connector server', () => {
         serverWith('rcs-one', '&{esv.Rcs-one_key.v2}'),
       ],
       [
-        'an encrypted value',
-        serverWith('rcs-one', { $crypto: { type: 'x-simple-encryption' } }),
+        'a reference with every character that a name may have',
+        serverWith('rcs-one', '&{a.b-c_d.Z9}'),
+      ],
+      [
+        'an encrypted value, as IDM writes it: the sole key `$crypto`, a type and an object that is the value',
+        serverWith('rcs-one', {
+          $crypto: {
+            type: 'x-simple-encryption',
+            value: {
+              cipher: 'AES/CBC/PKCS5Padding',
+              data: 'fake-data-not-a-real-value',
+            },
+          },
+        }),
       ],
     ])('%s', (_what, server) => {
       const { fileSet, findings } = splitConnectorServersConfig(
@@ -247,7 +259,62 @@ describe('the key of a connector server', () => {
       ],
       [
         'an encrypted value with another key beside it',
-        { $crypto: { type: 'x' }, clear: CLEAR_KEY },
+        { $crypto: { type: 'x', value: {} }, clear: CLEAR_KEY },
+        CLEAR_KEY,
+      ],
+      ['`$crypto` that holds a text', { $crypto: CLEAR_KEY }, CLEAR_KEY],
+      ['`$crypto` that holds `null`', { $crypto: null }, ''],
+      ['`$crypto` that holds a list', { $crypto: [CLEAR_KEY] }, CLEAR_KEY],
+      ['`$crypto` that holds a number', { $crypto: 40291377 }, '40291377'],
+      [
+        '`$crypto` with a value that is a text and no type',
+        { $crypto: { value: CLEAR_KEY } },
+        CLEAR_KEY,
+      ],
+      [
+        '`$crypto` that is a list that has the members of an envelope (not what a tenant answers, but a list is not an object of the shape)',
+        {
+          $crypto: Object.assign([], {
+            type: 'x-simple-encryption',
+            value: { data: CLEAR_KEY },
+          }),
+        },
+        CLEAR_KEY,
+      ],
+      ['`$crypto` that holds nothing', { $crypto: {} }, ''],
+      [
+        '`$crypto` with a type and no value',
+        { $crypto: { type: 'x-simple-encryption' } },
+        '',
+      ],
+      [
+        '`$crypto` with a type and a value that is a text',
+        { $crypto: { type: 'x-simple-encryption', value: CLEAR_KEY } },
+        CLEAR_KEY,
+      ],
+      [
+        '`$crypto` with a type and a value that is a list',
+        { $crypto: { type: 'x-simple-encryption', value: [CLEAR_KEY] } },
+        CLEAR_KEY,
+      ],
+      [
+        '`$crypto` with a type and a value that is `null`',
+        { $crypto: { type: 'x-simple-encryption', value: null } },
+        '',
+      ],
+      [
+        '`$crypto` with an empty type',
+        { $crypto: { type: '', value: { data: CLEAR_KEY } } },
+        CLEAR_KEY,
+      ],
+      [
+        '`$crypto` with a type that is not a text',
+        { $crypto: { type: 5, value: { data: CLEAR_KEY } } },
+        CLEAR_KEY,
+      ],
+      [
+        '`$crypto` with a value and no type',
+        { $crypto: { value: { data: CLEAR_KEY } } },
         CLEAR_KEY,
       ],
       [
@@ -266,6 +333,19 @@ describe('the key of a connector server', () => {
         CLEAR_KEY,
       ],
       ['a placeholder of a file (`${NAME}`)', `\${${CLEAR_KEY}}`, CLEAR_KEY],
+      ['an empty reference', '&{}', ''],
+      [
+        'a reference with a newline in its name',
+        `&{esv.\n${CLEAR_KEY}}`,
+        CLEAR_KEY,
+      ],
+      ['a reference with a space in its name', `&{my ${CLEAR_KEY}}`, CLEAR_KEY],
+      ['a reference with a bar in its name', `&{a|${CLEAR_KEY}}`, CLEAR_KEY],
+      ['a reference with a brace in its name', `&{a{${CLEAR_KEY}}}`, CLEAR_KEY],
+      ['a reference with a space before it', ` &{a-${CLEAR_KEY}}x`, CLEAR_KEY],
+      ['a reference with a space before it and nothing else', ' &{a}', ''],
+      ['a reference with a newline after it', '&{a}\n', ''],
+      ['a reference with a letter that is not ASCII', '&{esv.é}', ''],
       ['an empty text', '', ''],
       ['`null`', null, ''],
       ['`false`', false, ''],
@@ -337,6 +417,46 @@ describe('the key of a connector server', () => {
       expect(findings[0].message).toContain('2 more');
       expect(findings[0].message).not.toContain('rcs-clear-b');
       expect(findings[0].message).not.toContain('another clear key');
+    });
+
+    it.each([
+      [
+        'one more entry',
+        [serverWith('rcs-a', CLEAR_KEY), serverWith('rcs-b', CLEAR_KEY)],
+        'The entry "rcs-a" of remoteConnectorServers, and 1 more entry, hold a key',
+      ],
+      [
+        'two more entries',
+        [
+          serverWith('rcs-a', CLEAR_KEY),
+          serverWith('rcs-b', CLEAR_KEY),
+          serverWith('rcs-c', CLEAR_KEY),
+        ],
+        'The entry "rcs-a" of remoteConnectorServers, and 2 more entries, hold a key',
+      ],
+      [
+        'no other entry',
+        [serverWith('rcs-a', CLEAR_KEY)],
+        'The entry "rcs-a" of remoteConnectorServers holds a key',
+      ],
+    ])(
+      'and says it with the right words for %s',
+      (_what, servers, expected) => {
+        const { findings } = splitConnectorServersConfig(entityWith(servers));
+
+        expect(findings[0].message.startsWith(expected)).toBe(true);
+      }
+    );
+
+    it('and writes the line and paragraph separators of a name as escapes: they end a line in a log and are not in the message as they are', () => {
+      const { findings } = splitConnectorServersConfig(
+        entityWith([serverWith('a\u2028b\u2029c', CLEAR_KEY)])
+      );
+
+      const { message } = findings[0];
+      expect(message).not.toContain('\u2028');
+      expect(message).not.toContain('\u2029');
+      expect(message).toContain('"a\\u{2028}b\\u{2029}c"');
     });
 
     it('and names an entry that has no name by its position, not by anything it holds', () => {

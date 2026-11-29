@@ -296,7 +296,7 @@ export type IdmConfig = {
    */
   pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The key of a remote connector server (the `key` of an entry of `remoteConnectorServers`, the shared secret of the server) is never written in the clear, as secrets are never exported in the clear: an entry without a key, with a reference to a secret (`&{name}`) or with an encrypted value (`{ "$crypto": ... }`) is written as the tenant has it. Any other value of a key (a text, a number, a list, an object that is not an encrypted value, a reference with a default, a reference with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the entry by its `name`; the finding, an error, a message and every output never hold the value. A second entry with such a key does not give a second finding. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The key of a remote connector server (the `key` of an entry of `remoteConnectorServers`, the shared secret of the server) is never written in the clear, as secrets are never exported in the clear: an entry without a key, with a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or with an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only key) is written as the tenant has it. Any other value of a key (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, a reference with a default, with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the entry by its `name`; the finding, an error, a message and every output never hold the value. A second entry with such a key does not give a second finding. Only the `key` of an entry of `remoteConnectorServers` is looked at: every other field of the entity, a `key` in another list of the entity and any other name that looks like a secret are written as the tenant has them. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a key of a connector server is in the clear
    * @throws {FrodoError} if the entity cannot be read
    */
@@ -2180,33 +2180,46 @@ const CONNECTOR_SERVERS_PATH =
   'sync/rcs/provisioner.openicf.connectorinfoprovider.json';
 
 /**
- * What a key of a connector server may be when it is a text: a reference to a secret, `&{` and a name and `}`, and nothing
- * else. A default (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
+ * What a key of a connector server may be when it is a text: a reference to a secret, `&{`, a name of one or more letters,
+ * digits, dots, hyphens and underscores, and `}`, and nothing else (no space, no newline, no bar, no brace, nothing before or
+ * after). A default (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
  */
-const SECRET_REFERENCE = /^&\{[^{}|]+\}$/;
+const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
 /** The longest name of an entry that a message gives, in characters. */
 const NAME_IN_MESSAGE = 64;
 
 /**
+ * Whether a value is an object that is neither `null` nor a list.
+ * @param {unknown} value the value
+ * @returns {boolean} true for an object
+ */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
  * Whether the key of an entry of `remoteConnectorServers` is one that may be written to a file: it is not there, or it is a
- * reference to a secret (`&{name}`), or it is an encrypted value, the object `{ "$crypto": { ... } }` and nothing else.
- * Anything else is a secret that is in the clear, or cannot be told from one.
+ * reference to a secret (`&{name}`, see `SECRET_REFERENCE`), or it is an encrypted value in the shape that IDM writes, the
+ * object `{ "$crypto": { "type": "<text>", "value": { ... } } }` with `$crypto` as its only key, a type that is a text that is
+ * not empty and a value that is an object. Anything else is a secret that is in the clear, or cannot be told from one. What
+ * is inside the value of an encrypted value is not looked at.
  * @param {unknown} key the value of the key of an entry
  * @returns {boolean} true if the key may be written
  */
 function isKeyThatMayBeWritten(key: unknown): boolean {
   if (key === undefined) return true;
   if (typeof key === 'string') return SECRET_REFERENCE.test(key);
-  if (key === null || typeof key !== 'object' || Array.isArray(key)) {
-    return false;
-  }
-  const encrypted = (key as Record<string, unknown>).$crypto;
+  if (!isObject(key)) return false;
+  const names = Object.keys(key);
+  const envelope = key.$crypto;
   return (
-    Object.keys(key).length === 1 &&
-    encrypted !== null &&
-    typeof encrypted === 'object' &&
-    !Array.isArray(encrypted)
+    names.length === 1 &&
+    names[0] === '$crypto' &&
+    isObject(envelope) &&
+    typeof envelope.type === 'string' &&
+    envelope.type !== '' &&
+    isObject(envelope.value)
   );
 }
 
@@ -2283,10 +2296,13 @@ function clearKeyFinding(entity: unknown): PullFinding | undefined {
  *
  * The key of a remote connector server, the `key` of an entry of `remoteConnectorServers`, is a shared secret, and a file never
  * holds it in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
- * secrets are never exported in the clear). A key that is not there, a reference to a secret (`&{name}`) or an encrypted value
- * (`{ "$crypto": ... }`) is written as it is. If any entry has another key, there is no file set for the entity: the result
- * holds no file and no owned folder, so that a consumer that removes what a file set owns removes nothing, and one finding of
- * the kind `refused`, which holds the id of the entity and names the first entry by its name and never the value of a key.
+ * secrets are never exported in the clear). A key that is not there, a reference to a secret (`&{name}`, a name of letters,
+ * digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ...,
+ * "value": { ... } } }`, `$crypto` the only key, a type that is a text and a value that is an object) is written as it is. If
+ * any entry has another key, there is no file set for the entity: the result holds no file and no owned folder, so that a
+ * consumer that removes what a file set owns removes nothing, and one finding of the kind `refused`, which holds the id of the
+ * entity and names the first entry by its name and never the value of a key. Nothing else is looked at: another field, a `key`
+ * of another list of the entity and any other name that looks like a secret are written as the tenant has them.
  * @param {IdObjectSkeletonInterface} entity the config entity `provisioner.openicf.connectorinfoprovider`, as the tenant has it; it is not changed
  * @returns {PullResult} the file set and no findings, or no file and the finding that a key is in the clear
  */
