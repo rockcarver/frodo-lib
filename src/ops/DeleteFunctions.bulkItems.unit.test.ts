@@ -160,6 +160,8 @@ type Scenario = {
     ids: string[],
     onError: (error?: Failure) => void
   ) => Promise<unknown>;
+  /** a scenario of a function that has a row in the walk for the ids that the caller gives: it is not counted in the list of the functions that this file covers */
+  extra?: boolean;
   /** the id that the caller gives goes into a query that a read sends (it does not go into a path): such a request may hold it */
   markInReads?: boolean;
   /** which request fails for the item that fails: default is the delete that names it */
@@ -1066,6 +1068,22 @@ SCENARIOS.push(
   }
 );
 
+// ---- a function that has a row in the walk for the ids that the caller gives also finds objects by a name
+SCENARIOS.push({
+  method: 'authn.node.deleteCustomNode (by the display name)',
+  extra: true,
+  items: 1,
+  tenant: (ids) =>
+    tenant([
+      [
+        'GET',
+        `${HOST}/json/node-designer/node-type?_queryFilter=true`,
+        { result: [{ _id: `${ids[0]}-1`, displayName: 'a custom node' }] },
+      ],
+    ]),
+  run: (f) => f.authn.node.deleteCustomNode(undefined, 'a custom node'),
+});
+
 describe.each(SCENARIOS.filter((s) => s.items === 3))(
   '$method: a listed id that is not one name is one failed item',
   (scenario) => {
@@ -1104,7 +1122,7 @@ describe.each(SCENARIOS.filter((s) => s.items === 3))(
       expect(refused.deletes.some((url) => url.includes(GOOD_FIRST))).toBe(
         true
       );
-      exercised.add(scenario.method);
+      if (!scenario.extra) exercised.add(scenario.method);
     });
   }
 );
@@ -1129,7 +1147,7 @@ describe.each(SCENARIOS.filter((s) => s.items === 1))(
       expect(failureCount(scenario, refused)).toBe(
         failureCount(scenario, failed)
       );
-      exercised.add(scenario.method);
+      if (!scenario.extra) exercised.add(scenario.method);
     });
   }
 );

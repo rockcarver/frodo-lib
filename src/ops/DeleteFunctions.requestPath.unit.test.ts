@@ -564,6 +564,24 @@ const ROWS: Row[] = [
     call: (f, id) => f.secretStore.deleteSecretStore('a-store', id, false),
   },
   {
+    // the mappings of a store that the caller names: the store is found, and its mappings listed, with these ids
+    method: 'secretStore.deleteSecretStoreMappings',
+    kind: 'segment',
+    label: 'store id',
+    on: 'classic',
+    call: (f, id) =>
+      f.secretStore.deleteSecretStoreMappings(id, 'KeyStoreSecretStore', false),
+  },
+  {
+    method: 'secretStore.deleteSecretStoreMappings',
+    kind: 'segment',
+    label: 'type',
+    on: 'classic',
+    exclude: (id) => id === '',
+    call: (f, id) =>
+      f.secretStore.deleteSecretStoreMappings('a-store', id, false),
+  },
+  {
     method: 'secretStore.deleteSecretStoreMapping',
     kind: 'segment',
     label: 'store id',
@@ -1507,6 +1525,70 @@ describe('deleteJourney reports a refused id like any other failure, and shows n
   });
 });
 
+describe('what the facade cannot pass: the ops functions that the facade does not reach with every argument', () => {
+  test.each(hostileSegments)(
+    'deleteNode refuses the version of the node type %j before any request',
+    async (version) => {
+      const { deleteNode } = await import('./NodeOps');
+
+      await expect(
+        deleteNode({
+          nodeId: 'a-node',
+          nodeType: 'ScriptedDecisionNode',
+          nodeTypeVersion: version,
+          state: frodo.state,
+        })
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(hostileSegments)(
+    'the ops function deleteSecret refuses %j before any request (the facade method checks it itself and does not call it)',
+    async (id) => {
+      const { deleteSecret } = await import('./cloud/SecretsOps');
+
+      await expect(
+        deleteSecret({ secretId: id, state: frodo.state })
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(hostileSegments)(
+    'pruneVersionsOfSecret refuses the secret id %j before any request',
+    async (id) => {
+      const error = await frodo.cloud.secret
+        .pruneVersionsOfSecret(id)
+        .catch((e: unknown) => e as InstanceType<typeof FrodoError>);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(calls).toEqual([]);
+      expect(error.message).toMatch(REFUSAL);
+      expect(error.getCombinedMessage()).not.toContain(MARK);
+    }
+  );
+
+  test('deleteWorkflow refuses an id that is not one name once, and does not call the result callback for the draft or the published workflow', async () => {
+    const resultCallback = jest.fn();
+
+    await expect(
+      frodo.cloud.iga.workflow.deleteWorkflow(
+        `${MARK}/x`,
+        true,
+        true,
+        { force: false },
+        resultCallback
+      )
+    ).rejects.toBeInstanceOf(FrodoError);
+
+    expect(resultCallback).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('the adapter of the AI agent feature deletes a secret mapping through the api layer, so it checks the ids itself', () => {
   const makeTenant = async () => {
     const { createAIAgentFeatureRepairTenant } =
@@ -1582,7 +1664,11 @@ describe('every delete function of the facade is accounted for', () => {
     const twice: string[] = [];
     for (const [list, names] of Object.entries(lists)) {
       for (const name of names) {
-        if (seen.has(name))
+        // a function may have a row (the ids that the caller gives) and a test of its list (the ids that the tenant gives)
+        const rowAndList =
+          (list === 'a row' && seen.get(name) === 'a test of its list') ||
+          (list === 'a test of its list' && seen.get(name) === 'a row');
+        if (seen.has(name) && !rowAndList)
           twice.push(`${name}: ${seen.get(name)} and ${list}`);
         seen.set(name, list);
       }

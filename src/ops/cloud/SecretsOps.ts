@@ -1496,7 +1496,7 @@ async function deleteListedVersionOfSecret({
   version: string;
   state: State;
 }): Promise<VersionOfSecretSkeleton> {
-  assertRequestSegment(secretId, 'secret id');
+  // the secret id was checked when the prune began
   assertRequestSegment(version, 'secret version');
   return _deleteVersionOfSecret({ secretId, version, state });
 }
