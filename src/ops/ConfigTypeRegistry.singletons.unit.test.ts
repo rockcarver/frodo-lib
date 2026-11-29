@@ -80,13 +80,17 @@ import { FrodoError } from './FrodoError';
 import {
   importConfigEntities,
   mergeAuditConfig,
+  mergeEmailProviderConfig,
   mergeKbaConfig,
   pullAuditConfig,
+  pullEmailProviderConfig,
   pullKbaConfig,
   pushAuditConfig,
+  pushEmailProviderConfig,
   pushKbaConfig,
   readConfigEntity,
   splitAuditConfig,
+  splitEmailProviderConfig,
   splitKbaConfig,
   type ConfigEntityExportInterface,
 } from './IdmConfigOps';
@@ -225,6 +229,28 @@ const ROWS: Row[] = [
     entityOf: (merged) => (merged as ConfigEntityExportInterface).idm['audit'],
     pullRequests: [`GET ${CONFIG_URL}/audit`],
     pushRequests: [`PUT ${CONFIG_URL}/audit`],
+  },
+  {
+    key: 'email-provider',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'email-provider',
+    path: 'email-provider/external.email.json',
+    ownedFolders: ['email-provider'],
+    keepsRev: true,
+    id: 'external.email',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitEmailProviderConfig,
+      merge: mergeEmailProviderConfig,
+      pull: pullEmailProviderConfig,
+      push: pushEmailProviderConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm['external.email'],
+    pullRequests: [`GET ${CONFIG_URL}/external.email`],
+    pushRequests: [`PUT ${CONFIG_URL}/external.email`],
   },
   // the shape of the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the
   // api of the Cloud environment, whose scope is not the one of the IDM

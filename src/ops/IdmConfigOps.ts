@@ -240,6 +240,18 @@ export type IdmConfig = {
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
   pushAuditConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the e-mail provider configuration (the config entity `external.email`) as a file set. The file set holds one file, `email-provider/external.email.json`, and owns the folder `email-provider`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). Unlike the other configuration types of one file, the file keeps `_rev`, as the command line always wrote it for this type. The password of the provider stays what the tenant answers with, the encrypted object `{ "$crypto": ... }`, and nothing clear is added or taken away. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullEmailProviderConfig(): Promise<PullResult>;
+  /**
+   * Push the e-mail provider configuration from a file set: read the file `email-provider/external.email.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with `importConfigEntities`, one request. The `_rev` of the file is sent with the entity, as the command line did. The file has to hold the id `external.email`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
+   */
+  pushEmailProviderConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -372,6 +384,14 @@ export default (state: State): IdmConfig => {
     },
     async pushAuditConfig(reader: FileSetReader): Promise<PushOutcome[]> {
       return pushAuditConfig({ reader, state });
+    },
+    async pullEmailProviderConfig(): Promise<PullResult> {
+      return pullEmailProviderConfig({ state });
+    },
+    async pushEmailProviderConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushEmailProviderConfig({ reader, state });
     },
   };
 };
@@ -1568,4 +1588,111 @@ export const auditConfigType: ConfigTypeDescriptor = {
   importOrder: 20,
   pull: pullAuditConfig,
   push: pushAuditConfig,
+};
+
+// ── The e-mail provider configuration ───────────────────────────────────────────────────────────────────────────────
+
+/** The config entity of the e-mail provider configuration. */
+const EMAIL_PROVIDER_ENTITY_ID = 'external.email';
+
+/** The path of the file of the e-mail provider configuration in a file set. */
+const EMAIL_PROVIDER_PATH = 'email-provider/external.email.json';
+
+/**
+ * Split the e-mail provider configuration into a file set: one file, `email-provider/external.email.json`, and the folder
+ * `email-provider` owned by the set. The file keeps `_rev`, as the command line wrote it for this type. Pure: it reads no
+ * tenant and no file.
+ * @param {IdObjectSkeletonInterface} entity the config entity `external.email`, as the tenant has it; it is not changed
+ * @returns {VirtualFileSet} the file set
+ */
+export function splitEmailProviderConfig(
+  entity: IdObjectSkeletonInterface
+): VirtualFileSet {
+  return splitSingleton({
+    object: entity,
+    path: EMAIL_PROVIDER_PATH,
+    keepRev: true,
+  });
+}
+
+/**
+ * Merge a file set back into the e-mail provider configuration, in the shape that an import takes. Pure but for what the
+ * reader reads: only the file `email-provider/external.email.json` is asked for. The file has to hold the id
+ * `external.email`: another id is refused, so that a file set cannot point a push at another config entity.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file holds no `_id` that is `external.email`
+ */
+export async function mergeEmailProviderConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  return mergeConfigEntity({
+    reader,
+    path: EMAIL_PROVIDER_PATH,
+    entityId: EMAIL_PROVIDER_ENTITY_ID,
+    state,
+  });
+}
+
+/**
+ * Pull the e-mail provider configuration: read the config entity `external.email` with `readConfigEntity`, one request, as
+ * the tenant has it, and split it. The findings are empty: the type has one object.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullEmailProviderConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return pullConfigEntity({
+    entityId: EMAIL_PROVIDER_ENTITY_ID,
+    split: splitEmailProviderConfig,
+    state,
+  });
+}
+
+/**
+ * Push the e-mail provider configuration: merge the file `email-provider/external.email.json` and import the entity with
+ * `importConfigEntities`, one request. The push takes no result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
+ */
+export async function pushEmailProviderConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return pushConfigEntity({
+    entityId: EMAIL_PROVIDER_ENTITY_ID,
+    path: EMAIL_PROVIDER_PATH,
+    merge: () => mergeEmailProviderConfig({ reader, state }),
+    state,
+  });
+}
+
+/**
+ * The e-mail provider configuration in the registry of the configuration types. The type is exported inside the config
+ * entities of a full export (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the
+ * type in the Cloud list of the full pull (the 9th) and in the list of static types that the full static pull and push share
+ * (the 10th), in tens.
+ */
+export const emailProviderConfigType: ConfigTypeDescriptor = {
+  key: 'email-provider',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 90,
+  importOrder: 100,
+  pull: pullEmailProviderConfig,
+  push: pushEmailProviderConfig,
 };

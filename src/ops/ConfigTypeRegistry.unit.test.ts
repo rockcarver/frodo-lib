@@ -28,10 +28,13 @@ import {
 } from './ConfigTypeRegistry';
 import {
   auditConfigType,
+  emailProviderConfigType,
   kbaConfigType,
   pullAuditConfig,
+  pullEmailProviderConfig,
   pullKbaConfig,
   pushAuditConfig,
+  pushEmailProviderConfig,
   pushKbaConfig,
 } from './IdmConfigOps';
 import {
@@ -254,7 +257,11 @@ describe('the registry of configuration types', () => {
     expect(volume.type.getText()).toBe("'bounded' | 'unbounded'");
     expect(member?.getText()).toContain('volume?: Volume;');
     // the types that have one object name no volume: the default, bounded, is what they are
-    for (const type of [kbaConfigType, auditConfigType]) {
+    for (const type of [
+      kbaConfigType,
+      auditConfigType,
+      emailProviderConfigType,
+    ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
   });
@@ -328,6 +335,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the e-mail provider configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === emailProviderConfigType)
+    ).toHaveLength(1);
+    expect(emailProviderConfigType).toEqual({
+      key: 'email-provider',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 90,
+      importOrder: 100,
+      pull: pullEmailProviderConfig,
+      push: pushEmailProviderConfig,
+    });
+  });
+
   it('lists every pull and push function that a module of src/ops exports', () => {
     const sources = opsSources();
 
@@ -354,6 +377,8 @@ describe('the registry of configuration types', () => {
         'pushKbaConfig',
         'pullAuditConfig',
         'pushAuditConfig',
+        'pullEmailProviderConfig',
+        'pushEmailProviderConfig',
       ])
     );
   });

@@ -1,0 +1,42 @@
+{
+  "_id": "external.email",
+  "_rev": "8b21c0aa-3f6e-4d57-b1c9-70a4e9d2c5f1-96",
+  "lastChanged": {
+    "date": "2026-11-21T14:05:00.000Z"
+  },
+  "writetimeout": 30000,
+  "timeout": 30000,
+  "connectiontimeout": 30000,
+  "host": "&{email.host}",
+  "port": "&{email.port}",
+  "from": "&{email.from}",
+  "starttls": {
+    "enable": true,
+    "modifiedDate": "2026-11-19T08:00:00.000Z"
+  },
+  "ssl": {
+    "enable": false
+  },
+  "smtpProperties": [],
+  "auth": {
+    "enable": true,
+    "username": "mailer-matrix",
+    "password": {
+      "$crypto": {
+        "type": "x-simple-encryption",
+        "value": {
+          "stableId": "openidm-sym-default",
+          "salt": "fake-salt-not-a-real-value",
+          "purpose": "idm.config.encryption",
+          "mac": "fake-mac-not-a-real-value",
+          "keySize": 16,
+          "iv": "fake-iv-not-a-real-value",
+          "data": "fake-data-not-a-real-value",
+          "cipher": "AES/CBC/PKCS5Padding"
+        }
+      }
+    }
+  },
+  "subjectPrefix": "[Matrix] Réinitialisation, パスワード, keep ${notAPlaceholder} as text",
+  "pattern": "Type \\u00e9 as it is"
+}

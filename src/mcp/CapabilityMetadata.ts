@@ -778,6 +778,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.config.pushKbaConfig': { excluded: true },
   'idm.config.pullAuditConfig': { excluded: true },
   'idm.config.pushAuditConfig': { excluded: true },
+  'idm.config.pullEmailProviderConfig': { excluded: true },
+  'idm.config.pushEmailProviderConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',
