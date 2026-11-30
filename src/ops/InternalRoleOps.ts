@@ -19,7 +19,8 @@ import {
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
-import { type FileSetReader } from '../utils/FileSetUtils';
+import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
+import { isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
@@ -33,6 +34,7 @@ import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
+  type PullFinding,
   type PullResult,
   type PushOutcome,
   type ResultCallback,
@@ -1018,7 +1020,7 @@ const INTERNAL_ROLES_FOLDER = 'internal-roles';
 /**
  * The internal roles in the registry of the configuration types. The type is dynamic, so it has no place in the list of static
  * types that the full static pull and push share, and no place in a promotion. Its `exportOrder` is the place in the Cloud list
- * of the full pull (the 12th), in tens (120). Its `importOrder` is 1000 and the `exportOrder` (1120), which keeps it after every
+ * of the full pull (the 12th), in tens (120). Its `importOrder` is 1000 plus its `exportOrder` (1120), which keeps it after every
  * static type and apart from their places. It is the first type that is not static, so this is the rule that the types after it
  * follow, and the number is internal to the library. The type names no volume: the roles that a tenant defines are few, which is
  * what a type that names none is.
@@ -1080,30 +1082,70 @@ export function splitInternalRolesConfig(roles: unknown[]): PullResult {
         !(Array.isArray(role.privileges) && role.privileges.length > 0)
       )
   );
-  // the file of a role is named after its name; the first of two entries with one id is the one that is kept
-  const names = new Map<string, unknown>();
+  // The file of a role is named after its name. The engine says "its id leaves no file name" for a name that fails, which sends a
+  // person to the wrong field, so a role whose id is fine and whose name is no name that a file can have is told for its name here,
+  // and the engine is given the others. A role whose id is not fine is the engine's, with the reason about the id.
+  const unnamed: PullFinding[] = [];
+  const named: unknown[] = [];
+  const names = new Map<string, string>();
   for (const role of written) {
+    const id = isRoleObject(role) ? role._id : undefined;
     if (
-      isRoleObject(role) &&
-      typeof role._id === 'string' &&
-      !names.has(role._id)
+      !isRoleObject(role) ||
+      typeof id !== 'string' ||
+      id === '' ||
+      !isRequestSegment(id) ||
+      id.includes('${')
     ) {
-      names.set(role._id, role.name);
+      named.push(role);
+      continue;
+    }
+    try {
+      const file = fileNameOfRole(role.name);
+      // the first of two entries with one id is the one that is kept
+      if (!names.has(id)) names.set(id, file);
+      named.push(role);
+    } catch {
+      unnamed.push({
+        kind: 'refused',
+        id,
+        message:
+          'its name is missing, is not a text or is not a name that a file can have: the file of a role is named after its name',
+      });
     }
   }
-  return splitList({
+  const result = splitList({
     ...INTERNAL_ROLES_SPEC,
-    objects: written,
-    nameOf: (id) => {
-      const name = names.get(id);
-      if (typeof name !== 'string' || name === '') {
-        throw new Error('the role has no name');
-      }
-      return nameInFolder(name);
-    },
+    objects: named,
+    nameOf: (id) => names.get(id) as string,
     keepRev: true,
     keepModifiedProperties: false,
   });
+  if (unnamed.length === 0) return result;
+  // the findings are in the order that the engine gives them: the entries that have no id as they came, then the others by id
+  return {
+    fileSet: result.fileSet,
+    findings: [
+      ...result.findings.filter((finding) => finding.kind === 'unreadable'),
+      ...[
+        ...result.findings.filter((finding) => finding.kind !== 'unreadable'),
+        ...unnamed,
+      ].sort((a, b) => compareOrdinal(a.id as string, b.id as string)),
+    ],
+  };
+}
+
+/**
+ * The name of the file of a role, without the extension: the name of the role, as one name of a file.
+ * @param {unknown} name the `name` of the role
+ * @returns {string} the name of the file
+ * @throws {Error} if the name is not a text, is empty, or leaves no name (`.`, `..`)
+ */
+function fileNameOfRole(name: unknown): string {
+  if (typeof name !== 'string' || name === '') {
+    throw new Error('the role has no name');
+  }
+  return nameInFolder(name);
 }
 
 /**

@@ -257,8 +257,43 @@ describe('splitInternalRolesConfig', () => {
         expect(result.findings).toEqual([
           { kind: 'refused', id: 'bad-id', message: expect.any(String) },
         ]);
+        // the finding is about the name, which is what is wrong, and not about the id, which is fine
+        expect(result.findings[0].message).toContain('its name');
+        expect(result.findings[0].message).not.toContain('its id');
       }
     );
+
+    it.each(['a/b', '${x}', '..', 'x?y'])(
+      'says the reason about the id %j, and not the one about the name, when both are wrong',
+      (id) => {
+        const result = splitInternalRolesConfig([role(id, '..')]);
+
+        expect(result.findings).toHaveLength(1);
+        expect(result.findings[0].message).toContain('its id');
+        expect(result.findings[0].message).not.toContain('its name');
+      }
+    );
+
+    it('keeps the findings in the order of the engine when a name is wrong too: the entries without an id first, then the others by id', () => {
+      const result = splitInternalRolesConfig([
+        role('m-id', ''),
+        {},
+        role('a-id', 'x'),
+        role('z/id', 'z'),
+        role('b-id', '..'),
+        role('a-id', 'x2'),
+      ]);
+
+      expect(
+        result.findings.map((finding) => [finding.kind, finding.id])
+      ).toEqual([
+        ['unreadable', undefined],
+        ['collision', 'a-id'],
+        ['refused', 'b-id'],
+        ['refused', 'm-id'],
+        ['refused', 'z/id'],
+      ]);
+    });
 
     it('is a `collision` for two roles with one name, whatever order the tenant answers in: the role whose id sorts first keeps the name', () => {
       for (const answered of [
