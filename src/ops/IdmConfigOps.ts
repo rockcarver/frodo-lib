@@ -300,8 +300,8 @@ export type IdmConfig = {
    */
   pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The key of a remote connector server (the `key` of an entry of `remoteConnectorServers`, the shared secret of the server) is never written in the clear, as secrets are never exported in the clear: an entry without a key, with a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or with an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only key) is written as the tenant has it. Any other value of a key (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, a reference with a default, with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the entry by its `name`; the finding, an error, a message and every output never hold the value. A second entry with such a key does not give a second finding. Only the `key` of an entry of `remoteConnectorServers` is looked at: every other field of the entity, a `key` in another list of the entity and any other name that looks like a secret are written as the tenant has them. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a key of a connector server is in the clear
+   * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) has to be absent, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. The lists `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and `remoteConnectorClientsGroups` have to be lists of objects when they are there, because a secret cannot be looked for in anything else. Anything else (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, a reference with a default, with a space in it or with text around it, a list that is not a list, an entry that is not an object) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the first place, in the order of the entity, and how many more there are; the key of an entry of `remoteConnectorServers` is named by the `name` of the entry, any other place by its path. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. Not looked at: every other name (`privateKey`, `token` and the like), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
    * @throws {FrodoError} if the entity cannot be read
    */
   pullConnectorServersConfig(): Promise<PullResult>;
@@ -2221,14 +2221,57 @@ const CONNECTOR_SERVERS_PATH =
   'sync/rcs/provisioner.openicf.connectorinfoprovider.json';
 
 /**
- * What a key of a connector server may be when it is a text: a reference to a secret, `&{`, a name of one or more letters,
- * digits, dots, hyphens and underscores, and `}`, and nothing else (no space, no newline, no bar, no brace, nothing before or
- * after). A default (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
+ * What a secret may be when it is a text: a reference to a secret, `&{`, a name of one or more letters, digits, dots, hyphens
+ * and underscores, and `}`, and nothing else (no space, no newline, no bar, no brace, nothing before or after). A default
+ * (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
  */
 const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
-/** The longest name of an entry that a message gives, in characters. */
+/**
+ * The reference with a default that a stock deployment of ForgeOps has for the secret of the resource server of the IDM
+ * (`rsFilter.clientSecret` of the IDM authentication configuration). The default is the word `password`, which every
+ * installation of the product has and which is not a secret of anyone, so the configuration that holds it is not a secret in
+ * the clear; any other default is. Only the text as it stands is one: another default, another name, another case and any
+ * text around it are not.
+ */
+const STOCK_REFERENCES: readonly string[] = ['&{rs.client.secret|password}'];
+
+/**
+ * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
+ * `key`, `Key`, `KEY` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. Other names that look
+ * like a secret (`privateKey`, `token`, `apiKey`, a name that only holds one of these) are not in the list: a member is looked
+ * at by its whole name.
+ */
+const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
+  'key',
+  'secret',
+  'password',
+  'sharedkey',
+  'clientsecret',
+]);
+
+/** The characters of the type of an encrypted value. */
+const ENCRYPTION_TYPE = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * The members of the config entity of the connector servers that hold a list of objects: the remote connector servers, the
+ * remote connector clients and the two lists of groups.
+ */
+const CONNECTOR_LISTS: readonly string[] = [
+  'remoteConnectorServers',
+  'remoteConnectorClients',
+  'remoteConnectorServersGroups',
+  'remoteConnectorClientsGroups',
+];
+
+/** The list of the connector servers whose entries are told by their `name` when their `key` is refused. */
+const CONNECTOR_SERVERS_LIST = 'remoteConnectorServers';
+
+/** The longest name of an entry or of a member that a message gives, in characters. */
 const NAME_IN_MESSAGE = 64;
+
+/** The longest place that a message gives, in characters. */
+const PLACE_IN_MESSAGE = 128;
 
 /**
  * Whether a value is an object that is neither `null` nor a list.
@@ -2240,35 +2283,91 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Whether the key of an entry of `remoteConnectorServers` is one that may be written to a file: it is not there, or it is a
- * reference to a secret (`&{name}`, see `SECRET_REFERENCE`), or it is an encrypted value in the shape that IDM writes, the
- * object `{ "$crypto": { "type": "<text>", "value": { ... } } }` with `$crypto` as its only key, a type that is a text that is
- * not empty and a value that is an object. Anything else is a secret that is in the clear, or cannot be told from one. What
- * is inside the value of an encrypted value is not looked at.
- * @param {unknown} key the value of the key of an entry
- * @returns {boolean} true if the key may be written
+ * Whether a value is an encrypted value in the closed shape that IDM writes: an object with `$crypto` as its only member,
+ * which holds exactly a `type` and a `value`; the type is a text of letters, digits, dots, hyphens and underscores, and the
+ * value is an object that holds a text `data` that is not empty and nothing but texts and numbers. This is the shape of
+ * every encrypted value that was recorded (the type `x-simple-encryption` and a `value` of eight members) and of a hash. It is
+ * a shape and not a proof: what is in `data` and in the other members is not looked at, and a clear text there cannot be
+ * told from a cipher.
+ * @param {unknown} value the value of a member
+ * @returns {boolean} true for an encrypted value of that shape
  */
-function isKeyThatMayBeWritten(key: unknown): boolean {
-  if (key === undefined) return true;
-  if (typeof key === 'string') return SECRET_REFERENCE.test(key);
-  if (!isObject(key)) return false;
-  const names = Object.keys(key);
-  const envelope = key.$crypto;
+function isEncryptedValue(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  const names = Object.keys(value);
+  const envelope = value.$crypto;
+  if (names.length !== 1 || names[0] !== '$crypto' || !isObject(envelope)) {
+    return false;
+  }
+  const parts = Object.keys(envelope);
+  if (
+    parts.length !== 2 ||
+    !parts.includes('type') ||
+    !parts.includes('value')
+  ) {
+    return false;
+  }
+  const { type, value: inner } = envelope;
+  if (typeof type !== 'string' || !ENCRYPTION_TYPE.test(type)) return false;
+  if (!isObject(inner)) return false;
+  const { data } = inner;
   return (
-    names.length === 1 &&
-    names[0] === '$crypto' &&
-    isObject(envelope) &&
-    typeof envelope.type === 'string' &&
-    envelope.type !== '' &&
-    isObject(envelope.value)
+    typeof data === 'string' &&
+    data !== '' &&
+    Object.keys(inner).includes('data') &&
+    Object.values(inner).every(
+      (member) => typeof member === 'string' || typeof member === 'number'
+    )
   );
 }
 
 /**
+ * Whether the value of a member that holds a secret may be written to a file: it is not there, or it is a reference to a
+ * secret (`&{name}`, see `SECRET_REFERENCE`), or the stock reference of ForgeOps when the entity may have it, or it is an
+ * encrypted value in the shape that IDM writes (see `isEncryptedValue`). Anything else is a secret that is in the clear, or
+ * cannot be told from one.
+ * @param {unknown} value the value of the member
+ * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
+ * @returns {boolean} true if the value may be written
+ */
+function isKeyThatMayBeWritten(value: unknown, allowStock: boolean): boolean {
+  if (value === undefined) return true;
+  if (typeof value === 'string') {
+    return (
+      SECRET_REFERENCE.test(value) ||
+      (allowStock && STOCK_REFERENCES.includes(value))
+    );
+  }
+  return isEncryptedValue(value);
+}
+
+/**
+ * Whether the name of a member is one that holds a secret: one of the five names, in any case and with or without `_` and `-`.
+ * @param {string} name the name of the member
+ * @returns {boolean} true for a name that holds a secret
+ */
+function isSecretMemberName(name: string): boolean {
+  return SECRET_MEMBER_NAMES.has(name.toLowerCase().replace(/[_-]/g, ''));
+}
+
+/**
+ * Write a character of a name that came from the tenant in a form that a terminal shows safely: a control character, a
+ * bidirectional control, a zero-width character, a separator of lines or paragraphs and a lone surrogate are written as
+ * `\u{...}`, and a quote and a backslash are escaped.
+ * @param {string} character one character, which can be a letter outside the first plane
+ * @returns {string} the character, or what stands for it
+ */
+function showCharacter(character: string): string {
+  if (character === '"' || character === '\\') return `\\${character}`;
+  return /[\p{C}\p{Zl}\p{Zp}]/u.test(character)
+    ? `\\u{${character.codePointAt(0)?.toString(16)}}`
+    : character;
+}
+
+/**
  * Say which entry of `remoteConnectorServers` a message is about, by its name, and in a form that a terminal shows safely:
- * the name is text that came from the tenant, so a control character, a bidirectional control, a zero-width character or a lone
- * surrogate is written as `\u{...}`, a quote and a backslash are escaped, and a long name is cut. An entry without a name
- * is told by its position. Nothing else of the entry is in the text, and never its key.
+ * the name is text that came from the tenant, so it is written with `showCharacter`, and a long name is cut. An entry without
+ * a name is told by its position. Nothing else of the entry is in the text, and never its key.
  * @param {Record<string, unknown>} entry the entry
  * @param {number} index the position of the entry in the list, from 0
  * @returns {string} the words that name the entry
@@ -2282,75 +2381,241 @@ function describeServerEntry(
   const characters = [...name];
   const shown = characters
     .slice(0, NAME_IN_MESSAGE)
-    .map((character) =>
-      character === '"' || character === '\\'
-        ? `\\${character}`
-        : /[\p{C}\p{Zl}\p{Zp}]/u.test(character)
-          ? `\\u{${character.codePointAt(0)?.toString(16)}}`
-          : character
-    )
+    .map((character) => showCharacter(character))
     .join('');
   return `"${shown}${characters.length > NAME_IN_MESSAGE ? '...' : ''}"`;
 }
 
 /**
- * Find the entries of `remoteConnectorServers` whose key is in the clear, and say it as one finding for the entity. Nothing
- * of the key is read into the finding: it names the entity and, by their names, the first of the entries (the others are
- * counted). An answer that is not an object, one that has no list of servers and an entry that is not an object have no key to
- * look at.
- * @param {unknown} entity the config entity, as the tenant has it
- * @returns {PullFinding | undefined} the finding, or undefined when no key is in the clear
+ * A place in an entity: the member or the position that a value has in the value above it. The places of a value make a
+ * chain to the entity, so that the words of a place are made only for the one place that a message names.
  */
-function clearKeyFinding(entity: unknown): PullFinding | undefined {
-  const servers =
-    entity !== null && typeof entity === 'object'
-      ? (entity as { remoteConnectorServers?: unknown }).remoteConnectorServers
-      : undefined;
-  if (!Array.isArray(servers)) return undefined;
-  const clear: string[] = [];
-  servers.forEach((server: unknown, index) => {
-    if (
-      server !== null &&
-      typeof server === 'object' &&
-      !Array.isArray(server) &&
-      !isKeyThatMayBeWritten((server as Record<string, unknown>).key)
-    ) {
-      clear.push(describeServerEntry(server as Record<string, unknown>, index));
+type Place = { above?: Place; member: string | number };
+
+/** What the walk found that may not be written, for the first place that it found and for how many there were. */
+type Offence =
+  | {
+      kind: 'secret';
+      place: Place;
+      /** the entry of `remoteConnectorServers` whose `key` it is, if it is one */
+      server?: { entry: Record<string, unknown>; index: number };
     }
-  });
-  if (clear.length === 0) return undefined;
-  const others = clear.length - 1;
-  const subject =
-    others === 0
-      ? `The entry ${clear[0]} of remoteConnectorServers holds`
-      : `The entry ${clear[0]} of remoteConnectorServers, and ${others} more ${others === 1 ? 'entry' : 'entries'}, hold`;
-  return {
-    kind: 'refused',
-    id: CONNECTOR_SERVERS_ENTITY_ID,
-    message: `${subject} a key that is neither a reference to a secret (&{name}) nor an encrypted value ({ "$crypto": ... }), so no file was written for the connector servers: a key is never written in the clear.`,
+  | { kind: 'shape'; place: Place; expected: 'a list' | 'an object' };
+
+/** One value that the walk has still to look at. */
+type Step = {
+  value: unknown;
+  place?: Place;
+  /** what the value is in the connector servers: a list that is to be a list, an entry that is to be an object */
+  role: 'root' | 'list' | 'entry' | 'member';
+  /** the entry of `remoteConnectorServers` that holds the value as a member, when it is one */
+  server?: { entry: Record<string, unknown>; index: number };
+};
+
+/**
+ * Say a place in the words of a message: the members and positions from the top of the entity, `a.b[0].c`, in quotes. The name
+ * of a member is text that came from the tenant, so it is written with `showCharacter` and cut at 64 characters, and the whole
+ * place is cut at 128 characters, each with a mark `...` before the closing quote.
+ * @param {Place} place the place
+ * @returns {string} the words that tell the place
+ */
+function describePlace(place: Place): string {
+  const members: (string | number)[] = [];
+  for (let above: Place | undefined = place; above; above = above.above) {
+    members.push(above.member);
+  }
+  members.reverse();
+  const characters: string[] = [];
+  for (const member of members) {
+    if (characters.length > PLACE_IN_MESSAGE) break;
+    if (typeof member === 'number') {
+      characters.push(...`[${member}]`);
+      continue;
+    }
+    if (characters.length > 0) characters.push('.');
+    const letters = [...member];
+    characters.push(
+      ...letters
+        .slice(0, NAME_IN_MESSAGE)
+        .map((character) => showCharacter(character))
+    );
+    if (letters.length > NAME_IN_MESSAGE) characters.push('...');
+  }
+  return `"${characters.slice(0, PLACE_IN_MESSAGE).join('')}${characters.length > PLACE_IN_MESSAGE ? '...' : ''}"`;
+}
+
+/**
+ * Walk the whole entity, the lists and the objects in it, and find what may not be written to a file because a secret may be
+ * in it in the clear: a member that holds a secret by its name (see `SECRET_MEMBER_NAMES`) whose value is not one that may
+ * be written (see `isKeyThatMayBeWritten`), and, for the connector servers, a list of the four that is not a list and an
+ * entry of one that is not an object. The walk goes by the own members of an object, in the order that they have, and is
+ * done with a list of what is left to look at and not with calls, so that no depth makes it fail; it looks at an object once,
+ * so that an entity that holds itself ends it. It does not go into a member that holds a secret, whether the member is
+ * accepted or refused, or into a `$crypto` member, or into a list that is not a list and an entry that is not an object: what
+ * is in them is not looked at, and the entity is refused or the value is a shape that is not looked into.
+ * @param {unknown} entity the entity, as the tenant has it
+ * @param {boolean} connector true for the connector servers, whose four lists are looked at
+ * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
+ * @returns {{ first?: Offence; count: number; onlyServerKeys: boolean }} the first place, in the order of the walk, how many places there are, and whether every one is the `key` of an entry of `remoteConnectorServers`
+ */
+function findClearSecrets(
+  entity: unknown,
+  connector: boolean,
+  allowStock: boolean
+): { first?: Offence; count: number; onlyServerKeys: boolean } {
+  let first: Offence | undefined;
+  let count = 0;
+  let onlyServerKeys = true;
+  const found = (offence: Offence): void => {
+    count += 1;
+    first ??= offence;
+    if (offence.kind !== 'secret' || offence.server === undefined) {
+      onlyServerKeys = false;
+    }
   };
+  const seen = new Set<object>();
+  const stack: Step[] = [{ value: entity, role: 'root' }];
+  for (let step = stack.pop(); step; step = stack.pop()) {
+    const { value, place, role, server } = step;
+    const name = typeof place?.member === 'string' ? place.member : undefined;
+    if (role === 'list') {
+      if (value === undefined) continue;
+      if (!Array.isArray(value)) {
+        found({ kind: 'shape', place: place as Place, expected: 'a list' });
+        continue;
+      }
+    } else if (role === 'entry') {
+      if (!isObject(value)) {
+        found({ kind: 'shape', place: place as Place, expected: 'an object' });
+        continue;
+      }
+    } else if (name !== undefined && isSecretMemberName(name)) {
+      if (!isKeyThatMayBeWritten(value, allowStock)) {
+        found({
+          kind: 'secret',
+          place: place as Place,
+          server: name === 'key' ? server : undefined,
+        });
+      }
+      continue;
+    } else if (name === '$crypto') {
+      continue;
+    }
+    if (value === null || typeof value !== 'object' || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    const members = Object.keys(value);
+    const holder = value as Record<string, unknown>;
+    const inList = Array.isArray(value);
+    const serverEntry =
+      role === 'entry' && place?.above?.member === CONNECTOR_SERVERS_LIST
+        ? { entry: holder, index: place.member as number }
+        : undefined;
+    for (let position = members.length - 1; position >= 0; position -= 1) {
+      const member = members[position];
+      const isIndex = inList && /^(0|[1-9]\d*)$/.test(member);
+      stack.push({
+        value: holder[member],
+        place: { above: place, member: isIndex ? Number(member) : member },
+        role:
+          role === 'root' &&
+          connector &&
+          !inList &&
+          CONNECTOR_LISTS.includes(member)
+            ? 'list'
+            : role === 'list' && isIndex
+              ? 'entry'
+              : 'member',
+        server: serverEntry,
+      });
+    }
+  }
+  return { first, count, onlyServerKeys };
+}
+
+/**
+ * Find what may not be written to the file of an entity, and say it as one finding for the entity. Nothing of a value is read
+ * into the finding: it names the entity and the first place, in the order of the walk, and counts the others. The key of an
+ * entry of `remoteConnectorServers`, when every place is one, is told by the name of the entry, as the first rule of this kind
+ * told it; any other place is told by its path. An entity that is not an object (an answer that is `null`, a text) has
+ * nothing to look at.
+ * @param {unknown} entity the config entity, as the tenant has it
+ * @param {string} id the id of the entity
+ * @param {string} subject the words that name what is not written, `the connector servers`
+ * @param {boolean} connector true for the connector servers, whose four lists are looked at
+ * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
+ * @returns {PullFinding | undefined} the finding, or undefined when nothing in the entity may not be written
+ */
+function clearSecretFinding(
+  entity: unknown,
+  id: string,
+  subject: string,
+  connector: boolean,
+  allowStock: boolean
+): PullFinding | undefined {
+  const { first, count, onlyServerKeys } = findClearSecrets(
+    entity,
+    connector,
+    allowStock
+  );
+  if (first === undefined) return undefined;
+  const others = count - 1;
+  if (onlyServerKeys && first.kind === 'secret' && first.server) {
+    const entry = describeServerEntry(first.server.entry, first.server.index);
+    const who =
+      others === 0
+        ? `The entry ${entry} of ${CONNECTOR_SERVERS_LIST} holds`
+        : `The entry ${entry} of ${CONNECTOR_SERVERS_LIST}, and ${others} more ${others === 1 ? 'entry' : 'entries'}, hold`;
+    return {
+      kind: 'refused',
+      id,
+      message: `${who} a key that is neither a reference to a secret (&{name}) nor an encrypted value ({ "$crypto": ... }), so no file was written for ${subject}: a key is never written in the clear.`,
+    };
+  }
+  const more =
+    others === 0
+      ? ''
+      : ` ${others} more ${others === 1 ? 'place is' : 'places are'} refused as well.`;
+  const place = describePlace(first.place);
+  const message =
+    first.kind === 'shape'
+      ? `The member ${place} is not ${first.expected}, so no file was written for ${subject}: a secret in the clear cannot be ruled out.${more}`
+      : `The member ${place} holds a value that is neither a reference to a secret (&{name}) nor an encrypted value ({ "$crypto": ... }), so no file was written for ${subject}: a secret is never written in the clear.${more}`;
+  return { kind: 'refused', id, message };
 }
 
 /**
  * Split the connector servers into a file set: one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and the
  * folder `sync/rcs` owned by the set. Pure: it reads no tenant and no file.
  *
- * The key of a remote connector server, the `key` of an entry of `remoteConnectorServers`, is a shared secret, and a file never
- * holds it in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
- * secrets are never exported in the clear). A key that is not there, a reference to a secret (`&{name}`, a name of letters,
- * digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ...,
- * "value": { ... } } }`, `$crypto` the only key, a type that is a text and a value that is an object) is written as it is. If
- * any entry has another key, there is no file set for the entity: the result holds no file and no owned folder, so that a
- * consumer that removes what a file set owns removes nothing, and one finding of the kind `refused`, which holds the id of the
- * entity and names the first entry by its name and never the value of a key. Nothing else is looked at: another field, a `key`
- * of another list of the entity and any other name that looks like a secret are written as the tenant has them.
+ * A secret of the entity, such as the key of a remote connector server, never goes into the file in the clear
+ * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+ * secrets are never exported in the clear). The whole entity is looked at, at any depth and not only the entries of
+ * `remoteConnectorServers`: a member named `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or
+ * without `_` and `-`) has to be absent, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and
+ * underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ... } } }`,
+ * `$crypto` the only member, `type` a name and `value` an object of texts and numbers with a `data`). A reference with a
+ * default (`&{name|default}`) is not a reference, because the default is in the clear. An encrypted value is not looked into
+ * beyond its shape. The four lists `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and
+ * `remoteConnectorClientsGroups` have to be lists, and their entries objects, when they are there, because a secret cannot be
+ * looked for in anything else. If anything is not as that, there is no file set for the entity: the result holds no file and
+ * no owned folder, so that a consumer that removes what a file set owns removes nothing, and one finding of the kind
+ * `refused`, which holds the id of the entity and names the first place, in the order of the walk, and counts the others, and
+ * never a value. Nothing else is looked at: every other member name, the content of an encrypted value and every other type.
  * @param {IdObjectSkeletonInterface} entity the config entity `provisioner.openicf.connectorinfoprovider`, as the tenant has it; it is not changed
- * @returns {PullResult} the file set and no findings, or no file and the finding that a key is in the clear
+ * @returns {PullResult} the file set and no findings, or no file and the finding that says where a secret may be in the clear
  */
 export function splitConnectorServersConfig(
   entity: IdObjectSkeletonInterface
 ): PullResult {
-  const finding = clearKeyFinding(entity);
+  const finding = clearSecretFinding(
+    entity,
+    CONNECTOR_SERVERS_ENTITY_ID,
+    'the connector servers',
+    true,
+    false
+  );
   if (finding) {
     return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
   }
@@ -2388,11 +2653,11 @@ export async function mergeConnectorServersConfig({
 /**
  * Pull the connector servers: read the config entity `provisioner.openicf.connectorinfoprovider` with `readConfigEntity`, one
  * request, as the tenant has it (no value of the state is put back as a placeholder, which an export would do), and split it.
- * A key of a connector server that is in the clear is not written: the result holds no file and one finding of the kind
+ * A secret of the entity that may be in the clear is not written: the result holds no file and one finding of the kind
  * `refused` (see {@link splitConnectorServersConfig}), and nothing is thrown or printed, so that no error and no output can
  * carry the value.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that a key is in the clear
+ * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that says where a secret may be in the clear
  * @throws {FrodoError} if the entity cannot be read
  */
 export async function pullConnectorServersConfig({

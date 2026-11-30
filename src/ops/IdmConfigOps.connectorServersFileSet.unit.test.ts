@@ -16,7 +16,10 @@
  *   are never exported in the clear): a key that is absent, a reference to a secret (`&{...}`) or an encrypted value (`{ "$crypto": ... }`) is written as
  *   the tenant has it; any other value makes the pull write no file for the entity and give one refused finding that names
  *   the entry and never holds the value. The split reports the same, so that the pull can turn it into the finding. The value
- *   is in no result, error, message or output, and the proofs look for it everywhere.
+ *   is in no result, error, message or output, and the proofs look for it everywhere. The rows here are the key of an entry
+ *   of `remoteConnectorServers` and the words that the message has for it; the same rule looks at the whole entity, at every
+ *   depth and for four more names, and at the shape of the four lists, and the rows for that are in
+ *   `IdmConfigOps.clearSecrets.unit.test.ts`.
  * - The pull sends the one request of `readConfigEntity`, and reads the entity as it is (an export would put `${NAME}` back for
  *   a value of the state). The push sends the one PUT of `importConfigEntities` after the command line has read the file with
  *   `readJsonFile`; it does not look at the key: a file that a person wrote can hold a clear key to be set.
@@ -196,11 +199,6 @@ describe('splitConnectorServersConfig', () => {
     ['a text', 'text'],
     ['a list', []],
     ['an entity without servers', { _id: ID }],
-    ['servers that are not a list', { _id: ID, remoteConnectorServers: 'x' }],
-    [
-      'entries that are not objects',
-      { _id: ID, remoteConnectorServers: [null, 5, 'x', ['key']] },
-    ],
   ])(
     'splits what the tenant answered as it is when it is %s: there is no key to look at, and nothing is refused',
     (_what, answered) => {
@@ -211,6 +209,26 @@ describe('splitConnectorServersConfig', () => {
       expect(findings).toEqual([]);
       expect(fileSet.files).toHaveLength(1);
       expect(fileSet.ownedFolders).toEqual(['sync/rcs']);
+    }
+  );
+
+  it.each([
+    ['servers that are not a list', { _id: ID, remoteConnectorServers: 'x' }],
+    [
+      'entries that are not objects',
+      { _id: ID, remoteConnectorServers: [null, 5, 'x', ['key']] },
+    ],
+  ])(
+    'refuses what the tenant answered when it is %s: a key cannot be looked for in it, so nothing is written',
+    (_what, answered) => {
+      const { fileSet, findings } = splitConnectorServersConfig(
+        answered as never
+      );
+
+      expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+      expect(findings).toHaveLength(1);
+      expect(findings[0].kind).toBe('refused');
+      expect(findings[0].id).toBe(ID);
     }
   );
 });
