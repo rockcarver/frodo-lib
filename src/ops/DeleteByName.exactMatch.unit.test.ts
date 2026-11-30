@@ -492,6 +492,10 @@ describe('deleteOrphanedRequestFormAssignments', () => {
     assignment('workflow/wx/node/n'),
     assignment('requestType/t'),
     assignment('requestType/tx'),
+    // the id of another kind of object that is the id that was given for the kind: it is not looked at
+    assignment('workflow/a/node/n'),
+    assignment('requestType/a'),
+    assignment('application/w/User/create'),
   ];
   beforeEach(() => {
     script = ({ method, url }) => {
