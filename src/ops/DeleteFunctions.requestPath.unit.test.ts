@@ -1661,6 +1661,52 @@ describe('deleteJourney reads a container node by its id before it deletes it', 
   });
 });
 
+describe('deleteJourney with verbose output and a container node with an id that is not one name', () => {
+  test('no printed text holds the id, and the refusal is printed once for the node', async () => {
+    const TREES = `${AM}/realm-config/authentication/authenticationtrees/trees`;
+    script = (call) => {
+      if (call.method === 'DELETE' && call.url === `${TREES}/a-journey`) {
+        return {
+          data: {
+            nodes: {
+              [`${MARK}/x`]: { nodeType: 'PageNode' },
+              'node-three': { nodeType: 'ScriptedDecisionNode' },
+            },
+          },
+        };
+      }
+      if (call.method === 'GET' && call.url === `${TREES}/a-journey`) {
+        throw Object.assign(new Error('Request failed with status code 404'), {
+          isAxiosError: true,
+          response: { status: 404, data: { code: 404 } },
+        });
+      }
+      return undefined;
+    };
+    const printed: string[] = [];
+    frodo.state.setPrintHandler((message: string | object) => {
+      printed.push(String(message));
+    });
+    try {
+      const status = await frodo.authn.journey.deleteJourney('a-journey', {
+        deep: true,
+        verbose: true,
+        progress: false,
+      });
+
+      expect(status.nodes[`${MARK}/x`].status).toBe('error');
+      // the refusal of the container node is printed, in words, and no printed text holds the id
+      expect(
+        printed.filter((text) => /container node/.test(text))
+      ).toHaveLength(1);
+      expect(printed.join('\n')).toMatch(/is not one name/);
+      expect(printed.join('\n')).not.toContain(MARK);
+    } finally {
+      frodo.state.setPrintHandler(undefined);
+    }
+  });
+});
+
 describe('the adapter of the AI agent feature deletes a secret mapping through the api layer, so it checks the ids itself', () => {
   const makeTenant = async () => {
     const { createAIAgentFeatureRepairTenant } =
@@ -1705,8 +1751,8 @@ describe('the adapter of the AI agent feature deletes a secret mapping through t
 });
 
 describe('a refused id of a listed certificate is not touched, with force or without', () => {
-  const certificates = (ids: string[]) => {
-    const active = new Map(ids.map((id) => [id, true]));
+  const certificates = (ids: string[], inactive: string[] = []) => {
+    const active = new Map(ids.map((id) => [id, !inactive.includes(id)]));
     return (call: Call) => {
       if (call.method === 'GET' && call.url === `${ENV}/certificates`) {
         return {
@@ -1759,6 +1805,50 @@ describe('a refused id of a listed certificate is not touched, with force or wit
       expect(error.originalErrors[0].message).not.toContain(MARK);
     }
   );
+
+  test('with force on a list of active, inactive and refused certificates, only the active good ones are deactivated, every good one is deleted, and nothing at all is sent for a refused one', async () => {
+    const refusedActive = `${MARK}/x`;
+    const refusedInactive = `${MARK}/y`;
+    script = certificates(
+      [
+        'active-one',
+        'inactive-two',
+        refusedActive,
+        refusedInactive,
+        'active-five',
+      ],
+      ['inactive-two', refusedInactive]
+    );
+
+    const error = (await frodo.cloud.env.cert
+      .deleteCertificates(true, 1, 3)
+      .catch((e: unknown) => e)) as InstanceType<typeof FrodoError>;
+
+    // a request that deactivates is a PATCH: only the active certificates with a good id get one
+    expect(
+      calls
+        .filter(({ method }) => method === 'PATCH')
+        .map(({ url }) => url)
+        .sort()
+    ).toEqual([
+      `${ENV}/certificates/active-five`,
+      `${ENV}/certificates/active-one`,
+    ]);
+    // every certificate with a good id is deleted, the inactive one without a PATCH
+    expect([...deletedUrls()].sort()).toEqual([
+      `${ENV}/certificates/active-five`,
+      `${ENV}/certificates/active-one`,
+      `${ENV}/certificates/inactive-two`,
+    ]);
+    // nothing at all is sent for the two refused ones, the active one and the inactive one: they are two failed items
+    expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.originalErrors).toHaveLength(2);
+    for (const failure of error.originalErrors) {
+      expect(failure.message).toMatch(REFUSAL);
+      expect(failure.message).not.toContain(MARK);
+    }
+  });
 });
 
 describe('the optional arguments that a facade call can leave out', () => {
@@ -1884,6 +1974,25 @@ describe('deleteOrphanedRequestFormAssignments takes a workflow id as an option,
       expect(calls.every(({ method }) => method !== 'DELETE')).toBe(true);
     }
   );
+});
+
+describe('deleteOrphanedRequestFormAssignments with an empty workflow id', () => {
+  test('an empty workflow id is none: it is not refused, and it sends what a call without a workflow id sends', async () => {
+    script = () => ({ data: { result: [], resultCount: 0, totalHits: 0 } });
+
+    await frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments(
+      undefined,
+      undefined
+    );
+    const without = calls.splice(0);
+    await frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments(
+      undefined,
+      ''
+    );
+
+    expect(without.length).toBeGreaterThan(0);
+    expect(calls).toEqual(without);
+  });
 });
 
 describe('every delete function of the facade is accounted for', () => {
