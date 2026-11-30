@@ -346,7 +346,7 @@ export type IdmConfig = {
    */
   pullTermsAndConditionsConfig(): Promise<PullResult>;
   /**
-   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that holds a placeholder is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one
    */
@@ -3080,10 +3080,14 @@ export function splitTermsAndConditionsConfig(
  *
  * A reference is never made by a placeholder. The JSON was filled before this runs, so a `file` of `${TOKEN}` holds the value
  * of the name by now, and a path or a message made of it would carry a value of the state, or of the environment of the process,
- * into a request of the reader and into an error. A pull writes every `${` escaped, so a reference that a pull wrote never holds
- * a placeholder, and one that does was written by a person: it is checked against the text of the file as the reader gave it,
- * before the fill, and refused. No message holds the reference or the path it names: they name the text by the version and the
- * language, which are written as they stand in the file, never as the fill made them.
+ * into a request of the reader and into an error. A pull writes every `${` escaped (`\\${` in the text of the file), so the
+ * reference that a pull wrote is the same after the fill as it is in the file, but for that escape, which the fill takes off. Any
+ * other difference between the reference as the file writes it and the reference after the fill means that a placeholder acted
+ * on it, however it was written, and the reference is refused: a `${` that stands bare in it, but also a backslash or a `$` that
+ * the file writes as a JSON escape (`\u005c`, `\u0024`), which the text of the file does not show to the fill as it shows it to a
+ * person who parses it, and a name of a text that the fill turned into another one. The check is made on the text of the file as
+ * the reader gave it, before the fill. No message holds the reference or the path it names: they name the text by the version
+ * and the language, which are written as they stand in the file, never as the fill made them.
  * @param {FileSetReader} reader the reader of the file set
  * @param {unknown} translation what the JSON holds for the translation, with its placeholders filled
  * @param {unknown} unfilled what the file holds for the same translation, before the placeholders were filled
@@ -3112,6 +3116,13 @@ async function textOfTranslation(
   if (/(?<!\\)\$\{/.test(written)) {
     throw new FrodoError(
       `${where} refers to a file by a name that holds a placeholder, and a reference never does: a pull writes every \`\${\` escaped.`
+    );
+  }
+  // what the fill may do to a reference is to take the escape off a `\\${` that a pull wrote, and nothing else: a reference that is
+  // not that text any more was acted on by a placeholder that the check above does not see in the parsed text of the file
+  if (translation.file !== written.replaceAll('\\${', '${')) {
+    throw new FrodoError(
+      `${where} refers to a file by a name that the placeholders changed, and a reference is never made by a placeholder.`
     );
   }
   let path: string;
@@ -3212,7 +3223,15 @@ export async function mergeTermsAndConditionsConfig({
         isObject(before) && typeof before.version === 'string'
           ? shownName(before.version)
           : `number ${at + 1}`;
-      if (written.length !== languages.length) {
+      // the texts are paired with what the file wrote by their place, and a name that a placeholder changed is not the name that the file
+      // wrote, so it is refused; a number as a name (`8080`) goes first in an object, so a placeholder that makes one moves the others
+      if (
+        written.length !== languages.length ||
+        languages.some(
+          (language, place) =>
+            language !== written[place].replaceAll('\\${', '${')
+        )
+      ) {
         throw new FrodoError(
           `The texts of the version ${versionWords} are not the same after the placeholders are filled, so their references cannot be checked.`
         );

@@ -796,7 +796,7 @@ describe('mergeTermsAndConditionsConfig', () => {
         versions: [
           {
             version: '${TOKEN}',
-            termsTranslations: { '${TOKEN}': { file: '2.0/en.html' } },
+            termsTranslations: { en: { file: '2.0/en.html' } },
           },
         ],
       });
@@ -808,7 +808,7 @@ describe('mergeTermsAndConditionsConfig', () => {
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(messagesOf(error)).toContain(
-        'The file of the text "${TOKEN}" of the version "${TOKEN}" does not exist.'
+        'The file of the text "en" of the version "${TOKEN}" does not exist.'
       );
       expect(everythingOf(error)).not.toContain(TOKEN);
     });
@@ -816,9 +816,7 @@ describe('mergeTermsAndConditionsConfig', () => {
     it('names a text that is neither a text nor a reference by the file, not by the filled name', async () => {
       const file = JSON.stringify({
         _id: ID,
-        versions: [
-          { version: '${TOKEN}', termsTranslations: { '${TOKEN}': 5 } },
-        ],
+        versions: [{ version: '${TOKEN}', termsTranslations: { en: 5 } }],
       });
 
       const error = await mergeTermsAndConditionsConfig({
@@ -827,7 +825,7 @@ describe('mergeTermsAndConditionsConfig', () => {
       }).catch((e) => e);
 
       expect(messagesOf(error)).toContain(
-        'the text "${TOKEN}" of the version "${TOKEN}" is neither a text nor a reference'
+        'the text "en" of the version "${TOKEN}" is neither a text nor a reference'
       );
       expect(everythingOf(error)).not.toContain(TOKEN);
     });
@@ -857,6 +855,181 @@ describe('mergeTermsAndConditionsConfig', () => {
         'are not the same after the placeholders are filled'
       );
     });
+
+    describe.each(['state', 'env'] as const)(
+      'the ways that a parsed text hides a placeholder from the check, with the values in the %s',
+      (mode) => {
+        // the fill works on the text of the file and the check on what the text parses to: a JSON escape of a backslash or of a
+        // dollar is one character to the check and six to the fill, and a name that the state makes a number moves in the object
+        const SECRET = 'zz-sentinel-terms-routes-77c1';
+        const BS = String.fromCharCode(92);
+        const NAMES = ['TOKEN', 'PORT', 'LANG'];
+        afterEach(() => {
+          for (const name of NAMES) Reflect.deleteProperty(process.env, name);
+        });
+
+        /** A state that holds the values, in the state or in the environment of the process as the mode says. */
+        const stateOf = (values: Record<string, string>) => {
+          const state = newState();
+          if (mode === 'state') {
+            for (const [name, value] of Object.entries(values)) {
+              state.setEnv(name, value);
+            }
+          } else {
+            state.setUseProcessEnvironmentForPlaceholders(true);
+            for (const [name, value] of Object.entries(values)) {
+              process.env[name] = value;
+            }
+          }
+          return state;
+        };
+
+        /** A reader like the one of a file system: a file that is not there is an error that holds the path. */
+        const fileSystemReader = (
+          files: Record<string, string>,
+          asked: string[]
+        ): FileSetReader => {
+          const inner = readerOf(files);
+          return {
+            listDirectory: (path) => inner.listDirectory(path),
+            async readFile(path) {
+              asked.push(path);
+              const content = await inner.readFile(path);
+              if (content === undefined) {
+                throw new Error(
+                  `ENOENT: no such file or directory, open '/work/${path}'`
+                );
+              }
+              return content;
+            },
+          };
+        };
+
+        const push = async (json: string, values: Record<string, string>) => {
+          const asked: string[] = [];
+          const requests = answer({ data: {} });
+          const outcomes = await pushTermsAndConditionsConfig({
+            reader: fileSystemReader(
+              { [JSON_PATH]: json, [`${FOLDER}/ok.html`]: '<p>ok</p>' },
+              asked
+            ),
+            state: stateOf(values),
+          });
+          return { outcomes, asked, requests };
+        };
+        const wrap = (translations: string): string =>
+          `{"_id":"${ID}","versions":[{"version":"1.0","termsTranslations":${translations}}]}`;
+
+        it.each([
+          [
+            'a backslash that the file writes as a JSON escape before the placeholder',
+            `{"en":{"file":"a${BS}u005c\${TOKEN}"}}`,
+          ],
+          [
+            'the same one in a folder',
+            `{"en":{"file":"a/${BS}u005c\${TOKEN}"}}`,
+          ],
+          [
+            'a dollar that the file writes as a JSON escape',
+            `{"en":{"file":"${BS}u0024{TOKEN}"}}`,
+          ],
+          [
+            'an opening brace that the file writes as a JSON escape',
+            `{"en":{"file":"$${BS}u007bTOKEN}"}}`,
+          ],
+          [
+            'a name that the state turns into a number, which moves the texts in the object',
+            `{"x":{"file":"ok.html"},"\${PORT}":{"file":"\${TOKEN}"}}`,
+          ],
+          [
+            'a name that the state turns into a number, with the escaped backslash too',
+            `{"x":{"file":"ok.html"},"\${PORT}":{"file":"a${BS}u005c\${TOKEN}"}}`,
+          ],
+        ])(
+          'refuses %s, shows no value, and asks the reader for nothing but the JSON',
+          async (_name, translations) => {
+            const { outcomes, asked, requests } = await push(
+              wrap(translations),
+              { TOKEN: SECRET, PORT: '8080' }
+            );
+
+            expect(requests).toHaveLength(0);
+            expect(outcomes).toHaveLength(1);
+            expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+            expect(everythingOf(outcomes[0].error)).not.toContain(SECRET);
+            expect(asked).toEqual([JSON_PATH]);
+            expect(asked.some((path) => path.includes(SECRET))).toBe(false);
+          }
+        );
+
+        it('says that the placeholders changed the reference, for the escaped backslash', async () => {
+          const { outcomes } = await push(
+            wrap(`{"en":{"file":"a${BS}u005c\${TOKEN}"}}`),
+            { TOKEN: SECRET }
+          );
+
+          expect(messagesOf(outcomes[0].error)).toContain(
+            'a name that the placeholders changed'
+          );
+          expect(messagesOf(outcomes[0].error)).toContain(
+            'the text "en" of the version "1.0"'
+          );
+        });
+
+        it('says that the names of the texts are not the same, when a placeholder makes one a number', async () => {
+          const { outcomes } = await push(
+            wrap(`{"x":{"file":"ok.html"},"\${PORT}":{"file":"ok.html"}}`),
+            { PORT: '8080' }
+          );
+
+          expect(messagesOf(outcomes[0].error)).toContain(
+            'are not the same after the placeholders are filled'
+          );
+        });
+
+        it('refuses the name of a text that a placeholder changed, also when it moves nothing', async () => {
+          const { outcomes, asked } = await push(
+            wrap(`{"\${LANG}":{"file":"ok.html"}}`),
+            { LANG: 'fr' }
+          );
+
+          expect(messagesOf(outcomes[0].error)).toContain(
+            'are not the same after the placeholders are filled'
+          );
+          expect(asked).toEqual([JSON_PATH]);
+        });
+
+        it('still reads what a pull wrote: a reference, a version and a language that hold an escaped `${`', async () => {
+          answer({
+            data: entityWith([
+              {
+                version: 'v${a}',
+                termsTranslations: { 'l${b}': 'text of the language' },
+              },
+            ]),
+          });
+          const { fileSet } = await pullTermsAndConditionsConfig({
+            state: newState(),
+          });
+          const asked: string[] = [];
+          const requests = answer({ data: {} });
+
+          const outcomes = await pushTermsAndConditionsConfig({
+            reader: fileSystemReader(
+              Object.fromEntries(
+                fileSet.files.map((file) => [file.path, file.content])
+              ),
+              asked
+            ),
+            state: stateOf({ TOKEN: SECRET }),
+          });
+
+          expect(outcomes).toEqual([{ id: ID }]);
+          expect(requests).toHaveLength(1);
+          expect(asked).toEqual([JSON_PATH, `${FOLDER}/v\${a}/l\${b}.html`]);
+        });
+      }
+    );
 
     it('refuses a reference of a file that is JSON only after its placeholders are filled, since the reference cannot be checked', async () => {
       const state = newState();
