@@ -1606,6 +1606,23 @@ describe.each([
     expect(result.fileSet.files).toHaveLength(1);
   });
 
+  it('is not looked into either when the closed encrypted value is of another type than the usual one: a text member `key` in its `value` is a text of the value', () => {
+    const hash = {
+      $crypto: {
+        type: 'salted-hash',
+        value: { algorithm: 'SHA-256', data: 'd', key: 'legacy-alias' },
+      },
+    };
+    const result = split({
+      credentials: hash,
+      list: [{ other: hash }, hash],
+      deep: { a: { b: hash } },
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(1);
+  });
+
   it('is told as one place when several of them hold a clear secret, the first in the order of the entity', () => {
     const finding = expectRefused(
       split({
@@ -1617,6 +1634,49 @@ describe.each([
 
     expect(finding.message).toBe(
       `The member "first.$crypto.key" holds ${NEITHER}, so no file was written for ${subject}: a secret is never written in the clear. 1 more place is refused as well.`
+    );
+  });
+});
+
+describe('a closed encrypted value in the connector servers', () => {
+  const closed = (type: string) => ({
+    $crypto: {
+      type,
+      value: { cipher: 'c', data: 'd', iv: 'i', key: 'legacy-alias' },
+    },
+  });
+
+  it.each(
+    LISTS.flatMap((list) =>
+      ['x-simple-encryption', 'salted-hash'].map((type): [string, string] => [
+        list,
+        type,
+      ])
+    )
+  )(
+    'is not looked into when it is an entry of %s, whatever its type (%s): its text member `key` is a text of the value',
+    (list, type) => {
+      const result = splitConnector(connector({ [list]: [closed(type)] }));
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(1);
+    }
+  );
+
+  it('is not looked into when it is an entry among others, and the others are looked at', () => {
+    const finding = expectRefused(
+      splitConnector(
+        connector({
+          remoteConnectorClients: [
+            closed('x-simple-encryption'),
+            { name: 'c', secret: CLEAR },
+          ],
+        })
+      )
+    );
+
+    expect(finding.message).toBe(
+      `The member "remoteConnectorClients[1].secret" holds ${NEITHER}, so no file was written for the connector servers: a secret is never written in the clear.`
     );
   });
 });
