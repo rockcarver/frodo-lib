@@ -268,3 +268,21 @@
 {"at":"2026-11-30T17:09:43Z","event":"changed","key":"0018:P-06","violations":[{"commit":"e10763f28684d44ffe1d811c8c9227ef829d48d1","kind":"state","file":"0018-the-access-profile-and-the-preflight-check-share-one-set-of-rules.md","rule":"P-06","detail":"no seal"}]}
 {"at":"2026-11-30T17:09:43Z","event":"changed","key":"0019:P-06","violations":[{"commit":"e10763f28684d44ffe1d811c8c9227ef829d48d1","kind":"state","file":"0019-crudq-naming-for-facade-methods-with-pull-and-push.md","rule":"P-06","detail":"no seal"}]}
 {"at":"2026-11-30T17:09:43Z","event":"changed","key":"0020:P-06","violations":[{"commit":"e10763f28684d44ffe1d811c8c9227ef829d48d1","kind":"state","file":"0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md","rule":"P-06","detail":"no seal"}]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0001:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0002:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0003:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0004:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0005:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0006:P-04","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0006:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0007:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0008:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0009:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0010:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0014:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0015:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0016:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0017:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0018:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0019:P-06","violations":[]}
+{"at":"2026-11-30T17:22:29Z","event":"closed","key":"0020:P-06","violations":[]}
