@@ -1650,6 +1650,20 @@ describe('a member called `$crypto` in the connector servers', () => {
   });
 });
 
+describe('the help of the pull of the connector servers', () => {
+  it('says when the key of a server is named by the name of its entry, and that a place is named by its path otherwise', () => {
+    const text =
+      getHelpMetadata().find(
+        (doc) => doc.methodName === 'pullConnectorServersConfig'
+      )?.description ?? '';
+
+    expect(text).toContain(
+      'when every place is the `key` of an entry of `remoteConnectorServers`, the first is named by the `name` of its entry'
+    );
+    expect(text).toContain('otherwise the first place is named by its path');
+  });
+});
+
 describe('the help of the two pulls', () => {
   it.each(['pullConnectorServersConfig', 'pullIdmAuthenticationConfig'])(
     'says that %s refuses a member with one of the names that is not a secret, and what to do about it',
@@ -1659,6 +1673,7 @@ describe('the help of the two pulls', () => {
         '';
 
       expect(text).toContain('is not a secret');
+      expect(text).not.toContain('any other place by its path');
       expect(text).toContain(
         'a reference cannot stand in for an object or a list'
       );
