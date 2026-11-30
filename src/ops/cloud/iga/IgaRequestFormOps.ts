@@ -28,6 +28,7 @@ import {
 } from '../../../utils/ExportImportUtils';
 import { queryApplications } from '../../ApplicationOps';
 import { FrodoError } from '../../FrodoError';
+import { keepExactMatches } from '../../internal/ExactMatch';
 import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { exportRequestType, importRequestTypes } from './IgaRequestTypeOps';
@@ -41,7 +42,7 @@ export type RequestForm = {
    */
   readRequestForm(formId: string): Promise<RequestFormSkeleton>;
   /**
-   * Read request form by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
+   * Read request form by its name. Only a request form whose name is the given name is returned. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} formName the request form name
    * @returns {Promise<RequestFormSkeleton>} a promise that resolves to a request form object
    */
@@ -115,10 +116,10 @@ export type RequestForm = {
    */
   deleteRequestForm(formId: string): Promise<RequestFormSkeleton>;
   /**
-   * Delete request form by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
+   * Delete request form by its name. Only a request form whose name is the given name is deleted. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} formName the request form name
    * @returns {Promise<RequestFormSkeleton>} a promise that resolves to a request form object
-   * @throws {FrodoError} A request form that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no request form has the name, or more than one has: nothing is deleted then. A request form that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestFormByName(formName: string): Promise<RequestFormSkeleton>;
   /**
@@ -131,7 +132,7 @@ export type RequestForm = {
     resultCallback?: ResultCallback<RequestFormSkeleton>
   ): Promise<RequestFormSkeleton[]>;
   /**
-   * Delete orphaned request form assignments. If no ids are specified, it will remove all orphans
+   * Delete orphaned request form assignments. If no ids are specified, it will remove all orphans. When a workflow, application or request type id is specified, only the assignments of that exact id are looked at, and not those of an id that only starts with the same letters.
    * @param {string} formId The optional request form id. If specified, deletes orphaned assignments for the specified form.
    * @param {string} workflowId The optional workflow id. If specified, deletes orphaned assignments for the specified workflow.
    * @param {string} applicationId The optional application id. If specified, deletes orphaned assignments for the specified application.
@@ -345,10 +346,12 @@ export async function readRequestFormByName({
   state: State;
 }): Promise<RequestFormSkeleton> {
   try {
-    const forms = await queryRequestForms({
+    const answered = await queryRequestForms({
       queryFilter: `name eq "${formName}"`,
       state,
     });
+    // the name goes into the filter of the lookup, which can answer more than the request form that was named
+    const forms = keepExactMatches(answered, formName, (form) => form.name);
     if (forms.length !== 1) {
       throw new FrodoError(
         `Expected to find a single request form named '${formName}', but ${forms.length} were found.`
@@ -740,6 +743,33 @@ export async function deleteRequestForms({
 }
 
 /**
+ * Keep the assignments of the objects that were named. The object id of an assignment starts with the type of the object and its id,
+ * as `<type>/<id>` or `<type>/<id>/...` (`workflow`, `application` or `requestType`). When ids were given, an assignment is kept only
+ * if its first part is the type that a given id names and its second part is exactly that id. When no id was given, every
+ * assignment is kept.
+ * @param {object} params structured and named parameters
+ * @param {RequestFormAssignment[]} params.assignments the assignments that the lookup answered
+ * @param {Record<string, string | undefined>} params.ids the ids that were given, by the first part of the object id that they go with
+ * @returns {RequestFormAssignment[]} the assignments of the objects that were named
+ */
+function selectAssignmentsOfIds({
+  assignments,
+  ids,
+}: {
+  assignments: RequestFormAssignment[];
+  ids: Record<string, string | undefined>;
+}): RequestFormAssignment[] {
+  const wanted = Object.entries(ids).filter(([, id]) => id);
+  if (wanted.length === 0) return assignments;
+  return assignments.filter((assignment) => {
+    const [first, id] = assignment.objectId.split('/');
+    return wanted.some(
+      ([wantedFirst, wantedId]) => first === wantedFirst && id === wantedId
+    );
+  });
+}
+
+/**
  * Delete orphaned request form assignments. If no ids are specified, it will remove all orphans
  * @param {string} formId The optional request form id. If specified, deletes orphaned assignments for the specified form.
  * @param {string} workflowId The optional workflow id. If specified, deletes orphaned assignments for the specified workflow.
@@ -769,13 +799,23 @@ export async function deleteOrphanedRequestFormAssignments({
   // the workflow id goes into the path of the reads that follow (the draft and the published workflow); the other ids select
   // the assignments that are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed
   if (workflowId) assertRequestSegment(workflowId, 'workflow id');
-  const assignments = await getRequestFormAssignments({
+  const answered = await getRequestFormAssignments({
     formId,
     workflowId,
     applicationId,
     requestTypeId,
     onlyWorkflow,
     state,
+  });
+  // the filter selects the assignments whose object id starts with `workflow/<id>`, `application/<id>` or `requestType/<id>`, which
+  // also answers the assignments of every other id that starts with the same letters: only those of the ids that were given are looked at
+  const assignments = selectAssignmentsOfIds({
+    assignments: answered,
+    ids: {
+      workflow: workflowId,
+      application: applicationId,
+      requestType: requestTypeId,
+    },
   });
   const orphanedAssignments: RequestFormAssignment[] = [];
   const resultAssignments: RequestFormAssignment[] = [];

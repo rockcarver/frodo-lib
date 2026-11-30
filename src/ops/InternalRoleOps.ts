@@ -19,6 +19,7 @@ import {
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { FrodoError } from './FrodoError';
+import { keepExactMatches } from './internal/ExactMatch';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 
@@ -53,7 +54,7 @@ export type InternalRole = {
    */
   readInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
-   * Read internal role by name
+   * Read internal role by name. Only a role whose name is the given name is returned.
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
    */
@@ -81,10 +82,10 @@ export type InternalRole = {
    */
   deleteInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
-   * Delete internal role by name
+   * Delete internal role by name. Only a role whose name is the given name is deleted.
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no role has the name, or more than one has: nothing is deleted then. A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>;
   /**
@@ -353,6 +354,35 @@ export async function readInternalRole({
   }
 }
 
+/**
+ * Look the internal roles up by the name that the caller typed. The name goes into the filter of the lookup, and a filter can
+ * answer more than the role that was named, so only the roles whose name is the typed name, character for character, are
+ * returned. The answer has to carry the name to be compared, so the name is asked for when the fields do not already include it.
+ * @param {string} roleName internal role name, as the caller typed it
+ * @param {string[]} fields the fields to ask for
+ * @returns {Promise<InternalRoleSkeleton[]>} the roles that have exactly this name
+ */
+async function _findInternalRolesByName({
+  roleName,
+  fields,
+  state,
+}: {
+  roleName: string;
+  fields: string[];
+  state: State;
+}): Promise<InternalRoleSkeleton[]> {
+  const asked =
+    fields.length > 0 && !fields.includes('name') && !fields.includes('*')
+      ? [...fields, 'name']
+      : fields;
+  const roles = await queryInternalRoles({
+    filter: `name eq '${roleName}'`,
+    fields: asked,
+    state,
+  });
+  return keepExactMatches(roles, roleName, (role) => role.name);
+}
+
 export async function readInternalRoleByName({
   roleName,
   fields = defaultFields,
@@ -363,11 +393,7 @@ export async function readInternalRoleByName({
   state: State;
 }): Promise<InternalRoleSkeleton> {
   try {
-    const roles = await queryInternalRoles({
-      filter: `name eq '${roleName}'`,
-      fields,
-      state,
-    });
+    const roles = await _findInternalRolesByName({ roleName, fields, state });
     switch (roles.length) {
       case 1:
         return roles[0];
@@ -498,9 +524,9 @@ export async function deleteInternalRoleByName({
 }): Promise<InternalRoleSkeleton> {
   let roles: InternalRoleSkeleton[];
   try {
-    roles = await queryInternalRoles({
-      filter: `name eq '${roleName}'`,
-      fields: ['_id'],
+    roles = await _findInternalRolesByName({
+      roleName,
+      fields: ['_id', 'name'],
       state,
     });
     if (roles.length == 1) {

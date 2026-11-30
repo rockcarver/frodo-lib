@@ -25,6 +25,7 @@ import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { readAgentTypeItems } from './internal/AgentTypeHelpers';
+import { keepExactMatches } from './internal/ExactMatch';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   addRelationship,
@@ -161,9 +162,9 @@ export type Agent = {
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<void>;
   /**
-   * Delete identity gateway agent
+   * Delete identity gateway agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteIdentityGatewayAgent(agentId: string): Promise<void>;
   /**
@@ -237,9 +238,9 @@ export type Agent = {
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<void>;
   /**
-   * Delete java agent
+   * Delete java agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteJavaAgent(agentId: string): Promise<void>;
   /**
@@ -313,9 +314,9 @@ export type Agent = {
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<void>;
   /**
-   * Delete web agent
+   * Delete web agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteWebAgent(agentId: string): Promise<void>;
   /**
@@ -396,9 +397,9 @@ export type Agent = {
    */
   deleteAIAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
-   * Delete AI agent and agent identity and privileges
+   * Delete AI agent and agent identity and privileges. Only an agent whose id is the given id is deleted.
    * @param {string} agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteAIAgent(agentId: string): Promise<void>;
   /**
@@ -1021,6 +1022,69 @@ async function _deleteAgentByTypeAndId({
 }
 
 /**
+ * Delete the agent of one type that has the id that the caller typed. The agent is looked up with a filter that holds the typed id,
+ * and a filter can answer more than the agent that was named (the id can hold filter text, and a server can match more than the
+ * text), so only an agent whose id is the typed id, character for character, is deleted: when the answer holds no such agent
+ * nothing is deleted, and when it holds more than one nothing is deleted either. The agent that is found is deleted through
+ * `_deleteAgentByTypeAndId`, which checks the id that goes into the path of the request.
+ * @param {object} params structured and named parameters
+ * @param {AgentType} params.agentType the agent type that is looked up
+ * @param {string} params.agentLabel what the messages call the agent (`java agent`)
+ * @param {string} params.debugName name of the public function, used in the debug messages
+ * @param {string} params.agentId the agent id, as the caller typed it
+ * @param {State} params.state state object
+ * @throws {FrodoError} if there is no agent with the id, if there is more than one, or if the agent cannot be deleted
+ */
+async function _deleteTypedAgent({
+  agentType,
+  agentLabel,
+  debugName,
+  agentId,
+  state,
+}: {
+  agentType: AgentType;
+  agentLabel: string;
+  debugName: string;
+  agentId: string;
+  state: State;
+}): Promise<void> {
+  try {
+    debugMessage({ message: `AgentOps.${debugName}: start`, state });
+    const answered = await _findAgentByTypeAndId({
+      agentType,
+      agentId,
+      state,
+    });
+    const agents = keepExactMatches(answered, agentId, (agent) => agent['_id']);
+    if (agents.length == 0) {
+      throw new FrodoError(
+        `${getCurrentRealmName(state) + ' realm'} ${agentLabel} '${agentId}' not found!`
+      );
+    }
+    if (agents.length > 1) {
+      // the sentence holds no id: the id is text that the caller typed, and the caller knows it
+      throw new FrodoError('More than one agent has this id: none was deleted');
+    }
+    const [agent] = agents;
+    debugMessage({
+      message: `AgentOps.${debugName}: '${agent['_id']}'`,
+      state,
+    });
+    await _deleteAgentByTypeAndId({
+      agentType: agent['_type']['_id'] as AgentType,
+      agentId: agent['_id'],
+      state,
+    });
+    debugMessage({ message: `AgentOps.${debugName}: end`, state });
+  } catch (error) {
+    throw new FrodoError(
+      `Error deleting ${getCurrentRealmName(state) + ' realm'} ${agentLabel} ${agentId}`,
+      error
+    );
+  }
+}
+
+/**
  * Delete the given agents one by one. Every agent is tried: a failed delete does not stop the others.
  * @param {object} params structured and named parameters
  * @param {AgentSkeleton[]} params.agents the agents to delete
@@ -1633,8 +1697,9 @@ export async function deleteIdentityGatewayAgents({
 }
 
 /**
- * Delete identity gateway agent
+ * Delete identity gateway agent. Only an agent whose id is the given id is deleted.
  * @param agentId agent id/name
+ * @throws {FrodoError} If no agent has the id, if more than one has, or if the agent cannot be deleted.
  */
 export async function deleteIdentityGatewayAgent({
   agentId,
@@ -1642,43 +1707,14 @@ export async function deleteIdentityGatewayAgent({
 }: {
   agentId: string;
   state: State;
-}) {
-  try {
-    debugMessage({
-      message: `AgentOps.deleteIdentityGatewayAgent: start`,
-      state,
-    });
-    const agents = await _findAgentByTypeAndId({
-      agentType: 'IdentityGatewayAgent',
-      agentId,
-      state,
-    });
-    if (agents.length == 0) {
-      throw new FrodoError(
-        `${getCurrentRealmName(state) + ' realm'} identity gateway agent '${agentId}' not found!`
-      );
-    }
-    for (const agent of agents) {
-      debugMessage({
-        message: `AgentOps.deleteIdentityGatewayAgent: '${agent['_id']}'`,
-        state,
-      });
-      await _deleteAgentByTypeAndId({
-        agentType: agent['_type']['_id'] as AgentType,
-        agentId: agent['_id'],
-        state,
-      });
-    }
-    debugMessage({
-      message: `AgentOps.deleteIdentityGatewayAgent: end`,
-      state,
-    });
-  } catch (error) {
-    throw new FrodoError(
-      `Error deleting ${getCurrentRealmName(state) + ' realm'} identity gateway agent ${agentId}`,
-      error
-    );
-  }
+}): Promise<void> {
+  return _deleteTypedAgent({
+    agentType: 'IdentityGatewayAgent',
+    agentLabel: 'identity gateway agent',
+    debugName: 'deleteIdentityGatewayAgent',
+    agentId,
+    state,
+  });
 }
 
 /**
@@ -2074,8 +2110,9 @@ export async function deleteJavaAgents({
 }
 
 /**
- * Delete java agent
+ * Delete java agent. Only an agent whose id is the given id is deleted.
  * @param agentId agent id/name
+ * @throws {FrodoError} If no agent has the id, if more than one has, or if the agent cannot be deleted.
  */
 export async function deleteJavaAgent({
   agentId,
@@ -2083,37 +2120,14 @@ export async function deleteJavaAgent({
 }: {
   agentId: string;
   state: State;
-}) {
-  try {
-    debugMessage({ message: `AgentOps.deleteJavaAgent: start`, state });
-    const agents = await _findAgentByTypeAndId({
-      agentType: 'J2EEAgent',
-      agentId,
-      state,
-    });
-    if (agents.length == 0) {
-      throw new FrodoError(
-        `${getCurrentRealmName(state) + ' realm'} java agent '${agentId}' not found!`
-      );
-    }
-    for (const agent of agents) {
-      debugMessage({
-        message: `AgentOps.deleteJavaAgent: '${agent['_id']}'`,
-        state,
-      });
-      await _deleteAgentByTypeAndId({
-        agentType: agent['_type']['_id'] as AgentType,
-        agentId: agent['_id'],
-        state,
-      });
-    }
-    debugMessage({ message: `AgentOps.deleteJavaAgent: end`, state });
-  } catch (error) {
-    throw new FrodoError(
-      `Error deleting ${getCurrentRealmName(state) + ' realm'} java agent ${agentId}`,
-      error
-    );
-  }
+}): Promise<void> {
+  return _deleteTypedAgent({
+    agentType: 'J2EEAgent',
+    agentLabel: 'java agent',
+    debugName: 'deleteJavaAgent',
+    agentId,
+    state,
+  });
 }
 
 /**
@@ -2484,8 +2498,9 @@ export async function deleteWebAgents({
 }
 
 /**
- * Delete web agent
+ * Delete web agent. Only an agent whose id is the given id is deleted.
  * @param agentId agent id/name
+ * @throws {FrodoError} If no agent has the id, if more than one has, or if the agent cannot be deleted.
  */
 export async function deleteWebAgent({
   agentId,
@@ -2493,37 +2508,14 @@ export async function deleteWebAgent({
 }: {
   agentId: string;
   state: State;
-}) {
-  try {
-    debugMessage({ message: `AgentOps.deleteWebAgent: start`, state });
-    const agents = await _findAgentByTypeAndId({
-      agentType: 'WebAgent',
-      agentId,
-      state,
-    });
-    if (agents.length == 0) {
-      throw new FrodoError(
-        `${getCurrentRealmName(state) + ' realm'} web agent '${agentId}' not found!`
-      );
-    }
-    for (const agent of agents) {
-      debugMessage({
-        message: `AgentOps.deleteWebAgent: '${agent['_id']}'`,
-        state,
-      });
-      await _deleteAgentByTypeAndId({
-        agentType: agent['_type']['_id'] as AgentType,
-        agentId: agent['_id'],
-        state,
-      });
-    }
-    debugMessage({ message: `AgentOps.deleteWebAgent: end`, state });
-  } catch (error) {
-    throw new FrodoError(
-      `Error deleting ${getCurrentRealmName(state) + ' realm'} web agent ${agentId}`,
-      error
-    );
-  }
+}): Promise<void> {
+  return _deleteTypedAgent({
+    agentType: 'WebAgent',
+    agentLabel: 'web agent',
+    debugName: 'deleteWebAgent',
+    agentId,
+    state,
+  });
 }
 
 /**
@@ -3335,10 +3327,11 @@ export async function deleteAIAgents({
 }
 
 /**
- * Delete AI agent and agent identity and privileges (only for cloud/ForgeOps)
+ * Delete AI agent and agent identity and privileges (only for cloud/ForgeOps). Only an agent whose id is the given id is deleted.
  * @param {object} params structured and named parameters
  * @param {string} params.agentId agent id/name
  * @param {State} params.state state object
+ * @throws {FrodoError} If no agent has the id, if more than one has, or if the agent cannot be deleted.
  */
 export async function deleteAIAgent({
   agentId,
@@ -3346,40 +3339,14 @@ export async function deleteAIAgent({
 }: {
   agentId: string;
   state: State;
-}) {
-  try {
-    debugMessage({
-      message: `AgentOps.deleteAIAgent: start`,
-      state,
-    });
-    const agents = await _findAgentByTypeAndId({
-      agentType: 'AIAgent',
-      agentId,
-      state,
-    });
-    if (agents.length == 0) {
-      throw new FrodoError(
-        `${getCurrentRealmName(state) + ' realm'} AI agent '${agentId}' not found!`
-      );
-    }
-    for (const agent of agents) {
-      debugMessage({
-        message: `AgentOps.deleteAIAgent: '${agent['_id']}'`,
-        state,
-      });
-      await _deleteAgentByTypeAndId({
-        agentType: agent['_type']['_id'] as AgentType,
-        agentId: agent['_id'],
-        state,
-      });
-    }
-    debugMessage({ message: `AgentOps.deleteAIAgent: end`, state });
-  } catch (error) {
-    throw new FrodoError(
-      `Error deleting ${getCurrentRealmName(state) + ' realm'} AI agent ${agentId}`,
-      error
-    );
-  }
+}): Promise<void> {
+  return _deleteTypedAgent({
+    agentType: 'AIAgent',
+    agentLabel: 'AI agent',
+    debugName: 'deleteAIAgent',
+    agentId,
+    state,
+  });
 }
 
 /**

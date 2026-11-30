@@ -150,7 +150,7 @@ export type IdmConfig = {
     resultCallback?: ResultCallback<IdObjectSkeletonInterface>
   ): Promise<IdObjectSkeletonInterface[]>;
   /**
-   * Delete all config entities of a type
+   * Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type is not deleted.
    * @param {string} type config entity type
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {IdObjectSkeletonInterface[]} promise resolving to an array of config entities of a type
@@ -1117,7 +1117,7 @@ export async function deleteConfigEntities({
 }
 
 /**
- * Delete all config entities of a type. A listed entity whose id is not one name, or two names joined by one `/`, is not deleted and counts as one that failed: no request is sent for it.
+ * Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type (`scheduler` for the type `schedule`) is not deleted. A listed entity whose id is not one name, or two names joined by one `/`, is not deleted and counts as one that failed: no request is sent for it.
  * @param {string} type config entity type
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @returns {Promise<IdObjectSkeletonInterface[]>} the deleted config entities of the type
@@ -1136,7 +1136,15 @@ export async function deleteConfigEntitiesByType({
     state,
   });
   const results: IdObjectSkeletonInterface[] = [];
-  const configEntities = await readConfigEntitiesByType({ type, state });
+  const answered = await readConfigEntitiesByType({ type, state });
+  // the type goes into a prefix filter, which answers every entity whose id starts with the same letters (`schedule` finds
+  // `scheduler`) and can answer more when the type holds filter text: only the entity that is the type and the entities under it are deleted
+  const prefix = type.endsWith('/') ? type : `${type}/`;
+  const configEntities = answered.filter(
+    (entity) =>
+      entity['_id'] === type ||
+      (typeof entity['_id'] === 'string' && entity['_id'].startsWith(prefix))
+  );
   for (const configEntity of configEntities) {
     debugMessage({
       message: `IdmConfigOps.deleteConfigEntitiesByType: '${configEntity['_id']}'`,

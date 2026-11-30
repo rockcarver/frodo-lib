@@ -25,6 +25,7 @@ import {
   importEmailTemplates,
 } from '../../EmailTemplateOps';
 import { FrodoError } from '../../FrodoError';
+import { keepExactMatches } from '../../internal/ExactMatch';
 import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { importVariables } from '../VariablesOps';
@@ -43,7 +44,7 @@ export type IgaEvent = {
    */
   readEvent(eventId: string): Promise<EventSkeleton>;
   /**
-   * Read event by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
+   * Read event by its name. Only an event whose name is the given name is returned. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} eventName the event name
    * @returns {Promise<EventSkeleton>} a promise that resolves to a event object
    */
@@ -117,10 +118,10 @@ export type IgaEvent = {
    */
   deleteEvent(eventId: string): Promise<EventSkeleton>;
   /**
-   * Delete event by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
+   * Delete event by its name. Only an event whose name is the given name is deleted. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} eventName The event name
    * @returns {Promise<EventSkeleton>} A promise that resolves to a event object
-   * @throws {FrodoError} An event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no event has the name, or more than one has: nothing is deleted then. An event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteEventByName(eventName: string): Promise<EventSkeleton>;
   /**
@@ -332,10 +333,12 @@ export async function readEventByName({
   state: State;
 }): Promise<EventSkeleton> {
   try {
-    const events = await queryEvents({
+    const answered = await queryEvents({
       queryFilter: `name eq "${eventName}"`,
       state,
     });
+    // the name goes into the filter of the lookup, which can answer more than the event that was named
+    const events = keepExactMatches(answered, eventName, (event) => event.name);
     if (events.length !== 1) {
       throw new FrodoError(
         `Expected to find a single event named '${eventName}', but ${events.length} were found.`
