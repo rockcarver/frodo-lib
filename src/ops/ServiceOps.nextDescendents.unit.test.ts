@@ -676,6 +676,130 @@ describe('deleteFullService and deleteFullServices on top of the descendents', (
     expect(deleteServiceMock).not.toHaveBeenCalled();
   });
 
+  describe('deleteFullServices deletes the services one after the other, in the order of the list', () => {
+    const wait = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+
+    beforeEach(() => {
+      getListOfServicesMock.mockResolvedValue({
+        result: ['first', 'second', 'third'].map(service),
+      });
+    });
+
+    test('the requests come in the order of the list, also when the first service is the slowest', async () => {
+      const events: string[] = [];
+      deleteServiceMock.mockImplementation(async ({ serviceId }: any) => {
+        events.push(`start ${serviceId}`);
+        await wait(serviceId === 'first' ? 30 : 0);
+        events.push(`end ${serviceId}`);
+        return service(serviceId);
+      });
+
+      const response = await ServiceOps.deleteFullServices({
+        globalConfig: false,
+        state,
+      });
+
+      // one has finished before the next one starts
+      expect(events).toEqual([
+        'start first',
+        'end first',
+        'start second',
+        'end second',
+        'start third',
+        'end third',
+      ]);
+      expect(response.map(({ _id }) => _id)).toEqual([
+        'first',
+        'second',
+        'third',
+      ]);
+    });
+
+    test('no delete is on its way while another one is', async () => {
+      let inFlight = 0;
+      let mostInFlight = 0;
+      deleteServiceMock.mockImplementation(async ({ serviceId }: any) => {
+        inFlight++;
+        mostInFlight = Math.max(mostInFlight, inFlight);
+        await wait(5);
+        inFlight--;
+        return service(serviceId);
+      });
+
+      await ServiceOps.deleteFullServices({ globalConfig: false, state });
+
+      expect(mostInFlight).toBe(1);
+    });
+
+    test('the messages come in the order of the list', async () => {
+      deleteServiceMock.mockImplementation(async ({ serviceId }: any) => {
+        await wait(serviceId === 'first' ? 30 : 0);
+        return service(serviceId);
+      });
+
+      await ServiceOps.deleteFullServices({ globalConfig: false, state });
+
+      expect(
+        (printMessage as any).mock.calls.map(([{ message }]: any[]) => message)
+      ).toEqual([
+        "Deleted service 'first'.",
+        "Deleted service 'second'.",
+        "Deleted service 'third'.",
+      ]);
+    });
+
+    test('the errors are named in the order of the list, not in the order in which the deletes failed', async () => {
+      deleteServiceMock.mockImplementation(async ({ serviceId }: any) => {
+        await wait(serviceId === 'first' ? 30 : 0);
+        if (serviceId === 'second') return service(serviceId);
+        throw requestError('Server error', { status: 500 });
+      });
+
+      const error = await ServiceOps.deleteFullServices({
+        globalConfig: false,
+        state,
+      }).catch((error) => error);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.originalErrors.map(({ message }: any) => message)).toEqual([
+        "Error deleting service 'first'",
+        "Error deleting service 'third'",
+      ]);
+    });
+
+    test('a listed service whose id is not one name is one failed service: nothing is requested for it and the next one is deleted', async () => {
+      getListOfServicesMock.mockResolvedValue({
+        result: ['first', '../zz-hostile', 'third'].map(service),
+      });
+
+      const error = await ServiceOps.deleteFullServices({
+        globalConfig: false,
+        state,
+      }).catch((error) => error);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.originalErrors).toHaveLength(1);
+      expect(error.originalErrors[0].message).toBe(
+        "Error deleting service '../zz-hostile'"
+      );
+      // the refusal under it says what an id has to be and does not hold the id
+      const [refusal] = error.originalErrors[0].originalErrors;
+      expect(refusal).toBeInstanceOf(FrodoError);
+      expect(refusal.message).toMatch(/^The service id is not one name/);
+      expect(refusal.message).not.toContain('zz-hostile');
+      // the services before and after it are deleted, in that order, and not one request names the refused one
+      expect(
+        deleteServiceMock.mock.calls.map(([args]: any[]) => args.serviceId)
+      ).toEqual(['first', 'third']);
+      expect(
+        getServiceDescendentsMock.mock.calls.map(
+          ([args]: any[]) => args.serviceId
+        )
+      ).toEqual(['first', 'third']);
+    });
+  });
+
   describe('a service that Cloud does not offer is skipped, however deep the error is wrapped', () => {
     beforeEach(() => {
       getListOfServicesMock.mockResolvedValue({

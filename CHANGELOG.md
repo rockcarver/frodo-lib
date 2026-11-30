@@ -10,6 +10,57 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-62] - 2026-11-30
+
+### Fixed
+- Enhanced ID validation across all delete functions to ensure IDs are valid single names. IDs that are empty, contain special characters, or are otherwise malformed are now correctly refused, preventing erroneous requests. This update extends the previous fix to cover additional delete functions, ensuring comprehensive validation (#1218).
+
+## [v5.0.0-61] - 2026-11-29
+
+### Added
+- Added support for pulling and pushing the IDM authentication configuration as a file set. This feature includes the `pull`, `push`, `split`, and `merge` functions, enhancing configuration management capabilities (#1216).
+- Introduced the ability to pull and push connector servers as a file set, following the established pattern for configuration management (#1216).
+- Enabled pulling and pushing of cookie domains as a file set, providing a streamlined approach to managing these configurations (#1216).
+
+### Fixed
+- Resolved an issue where delete functions would accept invalid IDs in request paths. Now, IDs that are empty, contain special characters, or have leading/trailing spaces are refused, preventing erroneous requests (#1217).
+- Fixed the `deleteFullServices` function to ensure services are deleted sequentially, improving reliability in service removal operations (#1217).
+- Corrected the `deleteDeepConnectors` function to ensure all mappings of connectors are deleted, enhancing the completeness of connector removal (#1217).
+- Addressed an issue where federation services in the global configuration were incorrectly blocked by ID checks, allowing them to pass through as intended (#1217).
+- Improved handling of connector server keys that resemble references or encrypted values, ensuring they are correctly refused if invalid (#1217).
+
+## [v5.0.0-60] - 2026-11-29
+
+### Added
+- Introduced support for pulling and pushing UI locales as a file set. Each locale is represented by a separate file in the `locales` directory, facilitating easier management of user interface languages (#1214).
+- Enabled pulling and pushing of access, audit, UI, and e-mail provider configurations as file sets. This enhancement allows for streamlined management of these configurations, following the pattern established in previous updates (#1213).
+
+### Fixed
+- Corrected an issue where a pull of locales would be rejected if the tenant's response contained no list. This ensures that locale pulls handle empty responses gracefully (commit f67a98c77).
+
+## [v5.0.0-59] - 2026-11-29
+
+### Added
+- Introduced a `FileSetEngine` that handles pulling and pushing lists of objects, such as locales, schedules, and endpoints. The engine now returns a `PullResult` indicating what was left out during a pull, and verifies IDs during a push. Additionally, file-set types can now declare their volume (#1207).
+
+### Removed
+- Removed the 1000-role cap in the MCP runtime for internal role capabilities, allowing full role processing (#4bd498f23).
+
+### Fixed
+- Resolved issues with paging reads in `readInternalRoles` and `queryInternalRoles`. These functions now correctly follow the paged results cookie to the end, ensuring all roles are processed. Previously, only the first 1000 roles were retrieved without notice (#1203).
+- Fixed a bug where a segment with an empty part before the first `;` was incorrectly considered part of a request path. This ensures proper path segmentation (#64aba4401).
+- Corrected behavior where a segment ending in a blank or consisting of a dot with a parameter was mistakenly treated as a valid request path segment (#12bdc5e50).
+- Addressed an issue where a list would incorrectly accept control characters, and ensured that unreadable files are treated as failed objects (#ce626bdaa).
+- Fixed a bug where a role read responded with the request's cookie, resulting in an error (#67c1ea26f).
+- Ensured that `readOrganizations` terminates on a failed page and that `listOrganizationsTopDown` returns the correct results (#4881dfe02).
+- Resolved an issue where a page that couldn't be read would prematurely end the paging loop for managed object functions (#b8f898f4e).
+- Ensured that internal roles' read and query operations follow the paged results cookie to completion (#1855354b9).
+
+## [v5.0.0-58] - 2026-11-28
+
+### Fixed
+- Resolved an issue in `deleteMapping` where the sync configuration was not written as stored. This fix ensures that the `syncAfter` value is preserved, null entries are dropped, and nameless entries are correctly handled (#1186).
+
 ## [v5.0.0-57] - 2026-11-27
 
 ### Added
@@ -3142,6 +3193,11 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-62]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-61...v5.0.0-62
+[v5.0.0-61]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-60...v5.0.0-61
+[v5.0.0-60]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-59...v5.0.0-60
+[v5.0.0-59]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-58...v5.0.0-59
+[v5.0.0-58]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-57...v5.0.0-58
 [v5.0.0-57]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-56...v5.0.0-57
 [v5.0.0-56]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-55...v5.0.0-56
 [v5.0.0-55]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-54...v5.0.0-55

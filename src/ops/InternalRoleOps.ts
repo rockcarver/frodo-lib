@@ -1,4 +1,7 @@
-import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
+import {
+  type IdObjectSkeletonInterface,
+  type PagedResult,
+} from '../api/ApiTypes';
 import {
   createInternalObject,
   deleteInternalObject,
@@ -16,6 +19,7 @@ import {
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 
 const defaultFields = [
@@ -73,17 +77,20 @@ export type InternalRole = {
    * Delete internal role
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
+   * @throws {FrodoError} If the role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
    * Delete internal role by name
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
+   * @throws {FrodoError} A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>;
   /**
    * Delete all internal roles
    * @returns {Promise<InternalRoleSkeleton[]>} a promise that resolves to an array of internal role objects
+   * @throws {FrodoError} A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoles(): Promise<InternalRoleSkeleton[]>;
   /**
@@ -374,6 +381,25 @@ export async function readInternalRoleByName({
   }
 }
 
+/**
+ * A read that follows the paged results cookie ends with an error when the answer carries the cookie that its
+ * request carried: the server does not move on, and the next request would be the same one, without end.
+ * The message says what happened and never holds the cookie.
+ */
+function assertCookieMovedOn({
+  sent,
+  received,
+}: {
+  sent?: string;
+  received?: string;
+}) {
+  if (sent && received === sent) {
+    throw new FrodoError(
+      'The answer carries the same paged results cookie as the request, so the next page cannot be read'
+    );
+  }
+}
+
 export async function readInternalRoles({
   fields = defaultFields,
   state,
@@ -382,12 +408,27 @@ export async function readInternalRoles({
   state: State;
 }): Promise<InternalRoleSkeleton[]> {
   try {
-    const { result } = await queryAllInternalObjectsByType({
-      type: INTERNAL_ROLE_TYPE,
-      fields,
-      state,
-    });
-    return result as InternalRoleSkeleton[];
+    let roles: IdObjectSkeletonInterface[] = [];
+    let page: PagedResult<IdObjectSkeletonInterface> = {
+      result: [],
+      resultCount: 0,
+      pagedResultsCookie: null,
+      totalPagedResultsPolicy: 'NONE',
+      totalPagedResults: -1,
+      remainingPagedResults: -1,
+    };
+    do {
+      const sent = page.pagedResultsCookie;
+      page = await queryAllInternalObjectsByType({
+        type: INTERNAL_ROLE_TYPE,
+        fields,
+        pageCookie: sent,
+        state,
+      });
+      assertCookieMovedOn({ sent, received: page.pagedResultsCookie });
+      roles = roles.concat(page.result);
+    } while (page.pagedResultsCookie);
+    return roles as InternalRoleSkeleton[];
   } catch (error) {
     throw new FrodoError(`Error reading internal roles`, error);
   }
@@ -430,6 +471,7 @@ export async function deleteInternalRole({
   roleId: string;
   state: State;
 }): Promise<InternalRoleSkeleton> {
+  assertRequestSegment(roleId, 'internal role id');
   try {
     debugMessage({
       message: `InternalRoleOps.deleteInternalRole: start`,
@@ -536,13 +578,28 @@ export async function queryInternalRoles({
   state: State;
 }): Promise<InternalRoleSkeleton[]> {
   try {
-    const { result } = await queryInternalObjects({
-      type: INTERNAL_ROLE_TYPE,
-      filter,
-      fields,
-      state,
-    });
-    return result as InternalRoleSkeleton[];
+    let roles: IdObjectSkeletonInterface[] = [];
+    let page: PagedResult<IdObjectSkeletonInterface> = {
+      result: [],
+      resultCount: 0,
+      pagedResultsCookie: null,
+      totalPagedResultsPolicy: 'NONE',
+      totalPagedResults: -1,
+      remainingPagedResults: -1,
+    };
+    do {
+      const sent = page.pagedResultsCookie;
+      page = await queryInternalObjects({
+        type: INTERNAL_ROLE_TYPE,
+        filter,
+        fields,
+        pageCookie: sent,
+        state,
+      });
+      assertCookieMovedOn({ sent, received: page.pagedResultsCookie });
+      roles = roles.concat(page.result);
+    } while (page.pagedResultsCookie);
+    return roles as InternalRoleSkeleton[];
   } catch (error) {
     throw new FrodoError(
       `Error querying internal roles with filter ${filter}`,

@@ -3,14 +3,17 @@
  *
  *        npm run test:only -- src/ops/ConfigTypeRegistry.singletons
  *
- * The shared suite of the configuration types that have exactly one object, kept in one file: the KBA configuration and,
- * after it, every type of that shape. A type is a ROW of the table below, and every row gets the same tests: the split gives
- * its golden folder byte for byte; the merge reads it back and refuses what is not the file of the type (a file that is not
- * there, text that is not JSON, a placeholder without a value, an object of another id); the pull makes the requests that
- * the row lists and gives the golden set; the push makes the requests that the row lists, gives one outcome and tells the
- * callback once; and a push of a file that holds another id than the one of the type, an id such as `../managed/x` among
- * them, sends nothing. A new type adds a row, a golden folder (`src/test/golden/<key>`) and the tests that are about that
- * type alone (its entity, its recorded requests, its bytes against the command line); it does not copy this suite.
+ * The shared suite of the configuration types that have exactly one object, kept in one file: the KBA configuration, the
+ * access, audit, UI and e-mail provider configurations, and every type of that shape after them. A type is a ROW of the
+ * table below, and every row gets the same tests: the split gives its golden folder byte for byte, and the same bytes as
+ * the function that the command line writes a file with; the merge reads it back and refuses what is not the file of the
+ * type (a file that is not there, text that is not JSON, a placeholder without a value, an object of another id); the pull
+ * makes the requests that the row lists and gives the golden set; the push makes the requests that the row lists, gives one
+ * outcome, and tells the callback once if the type takes one; a pull and a push in a row give back what the tenant had,
+ * whatever `${` the text holds; and a push of a file that holds another id than the one of the type, an id such as
+ * `../managed/x` among them, sends nothing. A new type adds a row, a golden folder (`src/test/golden/<key>`) and the tests
+ * that are about that type alone (its entity, its recorded requests, its bytes against the command line); it does not copy
+ * this suite.
  *
  * A row says what the type is:
  * - `key`, `source`, `golden`, `path`, `ownedFolders`, `keepsRev`: the key of the type, the source file of its owner module,
@@ -20,24 +23,30 @@
  * - `scope`: the scope that the api of the type checks before it sends a request. The tenant of the row has a token of that
  *   scope, and a test shows that a token of another scope sends nothing, so a row cannot pass with the scope of another api.
  * - `functions`: the split, the merge, the pull and the push of the type.
+ * - `pushTakesCallback`: whether the push takes a per-object result callback. The push of the KBA configuration does (the
+ *   shipped pass-through that the record on naming lists as a known deviation); a new function takes none, so its outcomes
+ *   alone say how the push ended, and a callback that is handed to it is never told anything.
+ * - `writeFillsPlaceholders` (default true): whether the write of the type fills a `${NAME}` that the state holds once more
+ *   (the import of a config entity does; the update of the cookie domains of Cloud writes the text as it is).
  * - `entityOf`: what the merge gives, as the entity.
  * - `pullRequests` and `pushRequests`: the requests that a pull and a push make, one line each (`GET <url>`). The body of
  *   the push is not in the row: it is the golden file with its placeholders filled, for every row.
  *
- * Two rows are not types of the library; they are shapes that the first rows do not have, made with the functions of the
- * engine and an api that exists: an object that holds no id in a file in a folder, read and written through the api of the
- * Cloud environment, which checks another scope than the IDM (the shape of the cookie domains of Cloud), and a file at the
- * root of the set. They show what a type of that shape passes to the engine; no module of the library is written for them.
+ * One row is not a type of the library: a shape that the first rows do not have, made with the functions of the engine and an
+ * api that exists, a file at the root of the set. It shows what a type of that shape passes to the engine; no module of the
+ * library is written for it. The cookie domains of Cloud are the first row that is not an IDM config entity: an object that
+ * holds no id, in a file in a folder, read and written through the api of the Cloud environment, which checks another scope
+ * than the IDM, and the owner of the type is a module outside `IdmConfigOps`.
  *
  * Hermetic: made-up data, no tenant, no recording; the golden folders are read, nothing is written.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import { jest } from '@jest/globals';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
-import { type CookieDomains } from '../api/cloud/EnvCookieDomainsApi';
 import { type State } from '../shared/State';
 import {
   importSpecifiersOf,
@@ -53,8 +62,10 @@ import {
   newState,
   readerOf,
   restoreAdapter,
+  ROUND_TRIP_TEXTS,
   type Tenant,
 } from '../test/utils/FileSetTestKit';
+import { saveJsonToFile } from '../utils/ExportImportUtils';
 import { assertFileSetPath } from '../utils/FileSetPathUtils';
 import {
   createMemoryFileSetReader,
@@ -62,17 +73,43 @@ import {
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
 import {
-  readCookieDomains,
-  updateCookieDomains,
+  mergeCookieDomainsConfig,
+  pullCookieDomainsConfig,
+  pushCookieDomainsConfig,
+  splitCookieDomainsConfig,
 } from './cloud/EnvCookieDomainsOps';
 import { FrodoError } from './FrodoError';
 import {
   importConfigEntities,
+  mergeAccessConfig,
+  mergeAuditConfig,
+  mergeConnectorServersConfig,
+  mergeEmailProviderConfig,
+  mergeIdmAuthenticationConfig,
   mergeKbaConfig,
+  mergeUiConfig,
+  pullAccessConfig,
+  pullAuditConfig,
+  pullConnectorServersConfig,
+  pullEmailProviderConfig,
+  pullIdmAuthenticationConfig,
   pullKbaConfig,
+  pullUiConfig,
+  pushAccessConfig,
+  pushAuditConfig,
+  pushConnectorServersConfig,
+  pushEmailProviderConfig,
+  pushIdmAuthenticationConfig,
   pushKbaConfig,
+  pushUiConfig,
   readConfigEntity,
+  splitAccessConfig,
+  splitAuditConfig,
+  splitConnectorServersConfig,
+  splitEmailProviderConfig,
+  splitIdmAuthenticationConfig,
   splitKbaConfig,
+  splitUiConfig,
   type ConfigEntityExportInterface,
 } from './IdmConfigOps';
 import {
@@ -80,7 +117,11 @@ import {
   mergeSingleton,
   splitSingleton,
 } from './internal/FileSetEngine';
-import { type PushOutcome, type ResultCallback } from './OpsTypes';
+import {
+  type PullResult,
+  type PushOutcome,
+  type ResultCallback,
+} from './OpsTypes';
 
 afterEach(restoreAdapter);
 
@@ -92,7 +133,7 @@ const ENVIRONMENT_URL = 'https://openam-matrix.example.com/environment';
 type Functions = {
   split(entity: object): VirtualFileSet;
   merge(arguments_: { reader: FileSetReader; state: State }): Promise<unknown>;
-  pull(arguments_: { state: State }): Promise<VirtualFileSet>;
+  pull(arguments_: { state: State }): Promise<PullResult>;
   push(arguments_: {
     reader: FileSetReader;
     resultCallback?: ResultCallback<never>;
@@ -112,6 +153,8 @@ type Row = {
   hasId: boolean;
   scope: string;
   functions: Functions;
+  pushTakesCallback: boolean;
+  writeFillsPlaceholders?: boolean;
   entityOf: (merged: unknown) => object;
   pullRequests: string[];
   pushRequests: string[];
@@ -145,8 +188,10 @@ function shapeFunctions({
   return {
     split: (object) => splitSingleton({ object, path }),
     merge,
-    pull: async ({ state }) =>
-      splitSingleton({ object: await read(state), path }),
+    pull: async ({ state }) => ({
+      fileSet: splitSingleton({ object: await read(state), path }),
+      findings: [],
+    }),
     push: ({ reader, resultCallback, state }) =>
       mergeAndWriteSingleton({
         id,
@@ -176,31 +221,177 @@ const ROWS: Row[] = [
       pull: pullKbaConfig,
       push: pushKbaConfig as Functions['push'],
     },
+    pushTakesCallback: true,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm['selfservice.kba'],
     pullRequests: [`GET ${CONFIG_URL}/selfservice.kba`],
     pushRequests: [`PUT ${CONFIG_URL}/selfservice.kba`],
   },
-  // the shape of the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the
-  // api of the Cloud environment, whose scope is not the one of the IDM
   {
-    key: 'shape-no-id',
-    source: 'src/ops/internal/FileSetEngine.ts',
-    golden: 'shape-no-id',
+    key: 'access-config',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'access-config',
+    path: 'access-config/access.json',
+    ownedFolders: ['access-config'],
+    keepsRev: false,
+    id: 'access',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitAccessConfig,
+      merge: mergeAccessConfig,
+      pull: pullAccessConfig,
+      push: pushAccessConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) => (merged as ConfigEntityExportInterface).idm['access'],
+    pullRequests: [`GET ${CONFIG_URL}/access`],
+    pushRequests: [`PUT ${CONFIG_URL}/access`],
+  },
+  {
+    key: 'audit',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'audit',
+    path: 'audit/audit.json',
+    ownedFolders: ['audit'],
+    keepsRev: false,
+    id: 'audit',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitAuditConfig,
+      merge: mergeAuditConfig,
+      pull: pullAuditConfig,
+      push: pushAuditConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) => (merged as ConfigEntityExportInterface).idm['audit'],
+    pullRequests: [`GET ${CONFIG_URL}/audit`],
+    pushRequests: [`PUT ${CONFIG_URL}/audit`],
+  },
+  {
+    key: 'email-provider',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'email-provider',
+    path: 'email-provider/external.email.json',
+    ownedFolders: ['email-provider'],
+    keepsRev: true,
+    id: 'external.email',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitEmailProviderConfig,
+      merge: mergeEmailProviderConfig,
+      pull: pullEmailProviderConfig,
+      push: pushEmailProviderConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm['external.email'],
+    pullRequests: [`GET ${CONFIG_URL}/external.email`],
+    pushRequests: [`PUT ${CONFIG_URL}/external.email`],
+  },
+  {
+    key: 'ui-config',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'ui-config',
+    path: 'ui/ui-configuration.json',
+    ownedFolders: ['ui'],
+    keepsRev: false,
+    id: 'ui/configuration',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitUiConfig,
+      merge: mergeUiConfig,
+      pull: pullUiConfig,
+      push: pushUiConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm['ui/configuration'],
+    // the id holds a slash, which the url carries as it is
+    pullRequests: [`GET ${CONFIG_URL}/ui/configuration`],
+    pushRequests: [`PUT ${CONFIG_URL}/ui/configuration`],
+  },
+  // the IDM authentication configuration: written with the update of a config entity and not with the import, so the write does
+  // not fill a `${NAME}` that the state holds once more
+  {
+    key: 'idm-authentication',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'idm-authentication',
+    path: 'idm-authentication-config/authentication.json',
+    ownedFolders: ['idm-authentication-config'],
+    keepsRev: false,
+    id: 'authentication',
+    hasId: true,
+    scope: IDM_SCOPE,
+    writeFillsPlaceholders: false,
+    functions: {
+      split: splitIdmAuthenticationConfig,
+      merge: mergeIdmAuthenticationConfig,
+      pull: pullIdmAuthenticationConfig,
+      push: pushIdmAuthenticationConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm['authentication'],
+    pullRequests: [`GET ${CONFIG_URL}/authentication`],
+    pushRequests: [`PUT ${CONFIG_URL}/authentication`],
+  },
+  // the connector servers: one entity, whose lists are arrays inside it, in a folder below `sync` that no other type owns; the
+  // split reports a key in the clear, so the row takes the file set of it
+  {
+    key: 'connector-servers',
+    source: 'src/ops/IdmConfigOps.ts',
+    golden: 'connector-servers',
+    path: 'sync/rcs/provisioner.openicf.connectorinfoprovider.json',
+    ownedFolders: ['sync/rcs'],
+    keepsRev: false,
+    id: 'provisioner.openicf.connectorinfoprovider',
+    hasId: true,
+    scope: IDM_SCOPE,
+    functions: {
+      split: (entity) =>
+        splitConnectorServersConfig(entity as IdObjectSkeletonInterface)
+          .fileSet,
+      merge: mergeConnectorServersConfig,
+      pull: pullConnectorServersConfig,
+      push: pushConnectorServersConfig as Functions['push'],
+    },
+    pushTakesCallback: false,
+    entityOf: (merged) =>
+      (merged as ConfigEntityExportInterface).idm[
+        'provisioner.openicf.connectorinfoprovider'
+      ],
+    pullRequests: [
+      `GET ${CONFIG_URL}/provisioner.openicf.connectorinfoprovider`,
+    ],
+    pushRequests: [
+      `PUT ${CONFIG_URL}/provisioner.openicf.connectorinfoprovider`,
+    ],
+  },
+  // the cookie domains of Cloud: an object that holds no id, in a file in a folder, read and written through the api of the Cloud
+  // environment, whose scope is not the one of the IDM; the owner is a module outside `IdmConfigOps`, and the write is an
+  // update that does not fill a `${NAME}` that the state holds once more
+  {
+    key: 'cookie-domains',
+    source: 'src/ops/cloud/EnvCookieDomainsOps.ts',
+    golden: 'cookie-domains',
     path: 'cookie-domains/cookie-domains.json',
     ownedFolders: ['cookie-domains'],
     keepsRev: false,
     id: 'cookie-domains',
     hasId: false,
     scope: 'fr:idc:cookie-domain:*',
-    functions: shapeFunctions({
-      path: 'cookie-domains/cookie-domains.json',
-      id: 'cookie-domains',
-      idKey: null,
-      read: (state) => readCookieDomains({ state }),
-      write: (domains, state) =>
-        updateCookieDomains({ domains: domains as CookieDomains, state }),
-    }),
+    pushTakesCallback: false,
+    writeFillsPlaceholders: false,
+    functions: {
+      split: splitCookieDomainsConfig as Functions['split'],
+      merge: mergeCookieDomainsConfig,
+      pull: pullCookieDomainsConfig,
+      push: pushCookieDomainsConfig as Functions['push'],
+    },
     entityOf: (merged) => merged as object,
     pullRequests: [`GET ${ENVIRONMENT_URL}/cookie-domains`],
     pushRequests: [`PUT ${ENVIRONMENT_URL}/cookie-domains`],
@@ -216,6 +407,7 @@ const ROWS: Row[] = [
     id: 'single',
     hasId: true,
     scope: IDM_SCOPE,
+    pushTakesCallback: true,
     functions: shapeFunctions({
       path: 'single.json',
       id: 'single',
@@ -281,6 +473,30 @@ const goldenText = (row: Row): string =>
  */
 const goldenBody = (row: Row): string =>
   JSON.stringify(JSON.parse(goldenText(row).replaceAll('\\\\${', '${')));
+
+/**
+ * What the command line writes for an object that holds no `${`: the file that `saveJsonToFile` gives, which the pull of
+ * every such type called, with no metadata, with `_rev` if the type keeps it, and without the modified properties.
+ * @param {Row} row the row
+ * @param {object} data the object, as the tenant has it
+ * @returns {string} the text of the file
+ */
+function writtenByTheCommandLine(row: Row, data: object): string {
+  const folder = mkdtempSync(join(tmpdir(), 'file-set-singleton-'));
+  try {
+    const file = join(folder, row.path);
+    saveJsonToFile({
+      data,
+      filename: file,
+      includeMeta: false,
+      keepRev: row.keepsRev,
+      state: newState(),
+    });
+    return readFileSync(file, 'utf8');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
 
 describe.each(ROWS)('the single-object type $key', (row) => {
   const goldenFolder = join(GOLDEN_ROOT, row.golden);
@@ -359,6 +575,18 @@ describe.each(ROWS)('the single-object type $key', (row) => {
 
       expect(JSON.stringify(given)).toBe(before);
       expect(fns.split(reversed)).toEqual(set);
+    });
+
+    it('gives the bytes that the command line writes for an entity that holds no `${`: the same file as `saveJsonToFile`, with `_rev` if the type keeps it', () => {
+      const { fns } = make();
+      // the one case in which the two differ is a `${`, which the split escapes and the command line did not
+      const given = JSON.parse(
+        JSON.stringify(entityOfRow(row)).replaceAll('${', '$ {')
+      );
+
+      expect(fns.split(given).files[0].content).toBe(
+        writtenByTheCommandLine(row, JSON.parse(JSON.stringify(given)))
+      );
     });
   });
 
@@ -499,10 +727,21 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       const { fns, tenant } = make();
       tenant.answer({ data: entityOfRow(row) });
 
-      const set = await fns.pull({ state: tenant.state });
+      const { fileSet: set } = await fns.pull({ state: tenant.state });
 
       expect(tenant.seen()).toEqual(row.pullRequests);
       expect(goldenDifferences(set, goldenFolder)).toEqual([]);
+    });
+
+    it('gives the file set and a list of findings that is empty, nothing else: a type with one object has nothing to report', async () => {
+      const { fns, tenant } = make();
+      tenant.answer({ data: entityOfRow(row) });
+
+      const result = await fns.pull({ state: tenant.state });
+
+      expect(Object.keys(result).sort()).toEqual(['fileSet', 'findings']);
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files.map((file) => file.path)).toEqual([row.path]);
     });
 
     it('does not change what the tenant answered', async () => {
@@ -550,8 +789,11 @@ describe.each(ROWS)('the single-object type $key', (row) => {
 
   describe('the push', () => {
     const golden = () => readerOf({ [row.path]: goldenText(row) });
+    // how often a callback that a test hands to the push is told: once for the one object when the push takes one, and never
+    // when it takes none (a new function takes none, so a callback that is handed to it is ignored)
+    const told = row.pushTakesCallback ? 1 : 0;
 
-    it('makes the requests of the row, gives one outcome with the id of the type, and tells the callback once', async () => {
+    it('makes the requests of the row, gives one outcome with the id of the type, and tells a callback once if the type takes one', async () => {
       const { fns, tenant } = make();
       tenant.answer({ data: { answered: true } });
       const resultCallback = jest.fn();
@@ -566,10 +808,12 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       // the request carries the file: the golden object, its escaped `${` text again, the keys in the order of the file
       expect(tenant.bodies()).toEqual([goldenBody(row)]);
       expect(outcomes).toEqual([{ id: row.id }]);
-      expect(resultCallback).toHaveBeenCalledTimes(1);
-      expect(resultCallback).toHaveBeenCalledWith(undefined, {
-        answered: true,
-      });
+      expect(resultCallback).toHaveBeenCalledTimes(told);
+      if (row.pushTakesCallback) {
+        expect(resultCallback).toHaveBeenCalledWith(undefined, {
+          answered: true,
+        });
+      }
     });
 
     it('needs the scope of its api: with a token of another scope the push is an outcome with the error, and nothing is sent', async () => {
@@ -587,13 +831,13 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       expect(outcomes).toHaveLength(1);
       expect(outcomes[0].id).toBe(row.id);
       expect(outcomes[0].error).toBeInstanceOf(FrodoError);
-      expect(resultCallback).toHaveBeenCalledTimes(1);
+      expect(resultCallback).toHaveBeenCalledTimes(told);
     });
 
     it('pushes what a pull gave', async () => {
       const { fns, tenant } = make();
       tenant.answer({ data: entityOfRow(row) });
-      const set = await fns.pull({ state: tenant.state });
+      const { fileSet: set } = await fns.pull({ state: tenant.state });
       tenant.answer({ data: {} });
 
       const outcomes = await fns.push({
@@ -606,7 +850,54 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       expect(tenant.bodies()).toEqual([goldenBody(row)]);
     });
 
-    it('is an outcome with the error when the tenant refuses, the callback is told once, and nothing is thrown', async () => {
+    it('does not validate the script hooks of the entity: a hook whose source is not JavaScript is sent as it is, in the one request, as the import that the old push called does', async () => {
+      const { fns, tenant } = make();
+      tenant.answer({ data: { answered: true } });
+      const source = 'this is ((( not javascript';
+      const hook = { type: 'text/javascript', source };
+      // the golden file with one more key at its end: the file is read as text, so its escaped `${` stay as they are
+      const withHook = goldenText(row).replace(
+        /\n}\n$/,
+        `,\n  "scriptHook": ${JSON.stringify(hook)}\n}\n`
+      );
+
+      const outcomes = await fns.push({
+        reader: readerOf({ [row.path]: withHook }),
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: row.id }]);
+      expect(tenant.seen()).toEqual(row.pushRequests);
+      expect(JSON.parse(String(tenant.bodies()[0])).scriptHook).toEqual(hook);
+    });
+
+    if (!row.pushTakesCallback) {
+      it('takes no callback: the outcomes alone say how the push ended, for a success and for a refusal, and a callback that is handed to it is never told', async () => {
+        const { fns, tenant } = make();
+        const resultCallback = jest.fn();
+        tenant.answer({ data: { answered: true } });
+
+        const done = await fns.push({
+          reader: golden(),
+          resultCallback,
+          state: tenant.state,
+        });
+        tenant.answer({ status: 500, data: { code: 500, message: 'no' } });
+        const refused = await fns.push({
+          reader: golden(),
+          resultCallback,
+          state: tenant.state,
+        });
+
+        expect(done).toEqual([{ id: row.id }]);
+        expect(refused).toHaveLength(1);
+        expect(refused[0].id).toBe(row.id);
+        expect(refused[0].error).toBeInstanceOf(FrodoError);
+        expect(resultCallback).not.toHaveBeenCalled();
+      });
+    }
+
+    it('is an outcome with the error when the tenant refuses, a callback is told once if the type takes one, and nothing is thrown', async () => {
       const { fns, tenant } = make();
       tenant.answer({ status: 500, data: { code: 500, message: 'no' } });
       const resultCallback = jest.fn();
@@ -627,15 +918,17 @@ describe.each(ROWS)('the single-object type $key', (row) => {
             500
         )
       ).toBe(true);
-      expect(resultCallback).toHaveBeenCalledTimes(1);
-      expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
+      expect(resultCallback).toHaveBeenCalledTimes(told);
+      if (row.pushTakesCallback) {
+        expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
+      }
     });
 
     it.each([
       ['is not there', {} as Record<string, string>, 'does not exist'],
       ['is not JSON', { __PATH__: '{ not json' }, 'Error parsing JSON'],
     ])(
-      'is an outcome that names the path, nothing is sent and the callback is told once, for a file that %s',
+      'is an outcome that names the path, nothing is sent and a callback is told once if the type takes one, for a file that %s',
       async (_what, files, text) => {
         const { fns, tenant } = make();
         tenant.answer({ data: {} });
@@ -661,8 +954,10 @@ describe.each(ROWS)('the single-object type $key', (row) => {
             .map((error) => (error as Error).message)
             .join(' | ')
         ).toContain(text);
-        expect(resultCallback).toHaveBeenCalledTimes(1);
-        expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
+        expect(resultCallback).toHaveBeenCalledTimes(told);
+        if (row.pushTakesCallback) {
+          expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
+        }
       }
     );
 
@@ -696,7 +991,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
             .join(' | ')
         ).toContain(`The reader did not return text for ${row.path}.`);
         expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
-        expect(resultCallback).toHaveBeenCalledTimes(1);
+        expect(resultCallback).toHaveBeenCalledTimes(told);
       }
     );
 
@@ -727,7 +1022,7 @@ describe.each(ROWS)('the single-object type $key', (row) => {
               ? `The file ${row.path} holds no _id that is a text.`
               : `The file ${row.path} does not hold the id of this type, ${JSON.stringify(row.id)}.`
           );
-          expect(resultCallback).toHaveBeenCalledTimes(1);
+          expect(resultCallback).toHaveBeenCalledTimes(told);
         }
       );
 
@@ -775,6 +1070,51 @@ describe.each(ROWS)('the single-object type $key', (row) => {
         expect(written.join('\n')).not.toContain(CANARY);
       });
     }
+  });
+
+  describe('a pull then a push of the texts that hold `${`', () => {
+    // the entity of the tenant goes through the pull, the file and the push: what the tenant is sent is what it had, whether
+    // or not a complete `${NAME}` is in the text, in the line or anywhere in the file
+    it.each(ROUND_TRIP_TEXTS)(
+      'sends the text back as it was: $name',
+      async ({ text, state: values, afterImport }) => {
+        const { fns, tenant } = make();
+        for (const [name, value] of Object.entries(values ?? {})) {
+          tenant.state.setEnv(name, value);
+        }
+        const given = {
+          ...(row.hasId ? { _id: row.id } : {}),
+          _rev: '1-a',
+          note: { en: text, [`key ${text}`]: text },
+        };
+        tenant.answer({ data: JSON.parse(JSON.stringify(given)) });
+        const { fileSet: set } = await fns.pull({ state: tenant.state });
+        tenant.answer({ data: {} });
+
+        const outcomes = await fns.push({
+          reader: createMemoryFileSetReader(set),
+          state: tenant.state,
+        });
+
+        expect(outcomes).toEqual([{ id: row.id }]);
+        const sent = JSON.parse(String(tenant.bodies()[0]));
+        const { _rev, ...withoutRev } = given;
+        expect(_rev).toBe('1-a');
+        // the import fills `${NAME}` again for a name that the state holds (a write that is not an import does not), which is
+        // all that may differ
+        const after = (value: string): string =>
+          afterImport === undefined || row.writeFillsPlaceholders === false
+            ? value
+            : afterImport;
+        expect(sent).toEqual({
+          ...(row.keepsRev ? given : withoutRev),
+          note: {
+            en: after(text),
+            [`key ${after(text)}`]: after(text),
+          },
+        });
+      }
+    );
   });
 
   describe('the module', () => {

@@ -16,6 +16,7 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { getRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { ExportMetaData, type ResultCallback } from './OpsTypes';
 
 export type Realm = {
@@ -79,12 +80,14 @@ export type Realm = {
    * Delete realm
    * @param {string} realmId realm id
    * @returns {Promise<RealmSkeleton>} a promise resolving to a realm object
+   * @throws {FrodoError} If the realm id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteRealm(realmId: string): Promise<RealmSkeleton>;
   /**
    * Delete realm by name
    * @param {string} realmName realm name
    * @returns {Promise<RealmSkeleton>} a promise resolving to a realm object
+   * @throws {FrodoError} A realm that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRealmByName(realmName: string): Promise<RealmSkeleton>;
   /**
@@ -404,6 +407,7 @@ export async function deleteRealm({
   realmId: string;
   state: State;
 }): Promise<RealmSkeleton> {
+  assertRequestSegment(realmId, 'realm id');
   return _deleteRealm({ realmId, state });
 }
 

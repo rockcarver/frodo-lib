@@ -134,9 +134,15 @@ describe('deleteConnectors', () => {
       expect(deleteConfigEntity.mock.calls).toEqual(
         connectorData.map(({ _id }) => [{ entityId: _id, state }])
       );
+      // the mappings of a connector name it without the prefix (`system/<name>/...`), so that is what they are looked up by
       expect(readMappings.mock.calls).toEqual(
         deep
-          ? connectorData.map(({ _id }) => [{ connectorId: _id, state }])
+          ? connectorData.map(({ _id }) => [
+              {
+                connectorId: _id.slice('provisioner.openicf/'.length),
+                state,
+              },
+            ])
           : []
       );
     }

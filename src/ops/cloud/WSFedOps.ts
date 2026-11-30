@@ -45,6 +45,7 @@ import {
 } from '../../api/cloud/WSFedApi';
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
+import { assertRequestSegment } from '../internal/RequestPathIds';
 
 // add every method implementation from this file as a type but remove structured params (e.g. { state }) and replace with individual params (e.g. state) to be consistent with other ops files. Also, use read instead of get to be consistent with other ops files.
 export type WSFed = {
@@ -152,12 +153,14 @@ export type WSFed = {
    * Delete signing key pair by id
    * @param {string} id signing key pair ID
    * @returns {Promise<void>} a promise that resolves when the signing key pair is deleted
+   * @throws {FrodoError} If the signing key pair id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteSigningKeyPairById(id: string): Promise<void>;
   /**
    * Delete signing key pair certificate
    * @param {string} keyPairId signing key pair ID
    * @returns {Promise<void>} a promise that resolves when the signing key pair certificate is deleted
+   * @throws {FrodoError} If the signing key pair id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteSigningKeyPairCertificate(keyPairId: string): Promise<void>;
   /**
@@ -209,6 +212,7 @@ export type WSFed = {
    * Delete IdP adapter by ID
    * @param {string} id IdP adapter ID
    * @returns {Promise<void>} a promise that resolves when the IdP adapter is deleted
+   * @throws {FrodoError} If the IdP adapter id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteIdpAdapterById(id: string): Promise<void>;
   /**
@@ -836,6 +840,7 @@ export async function deleteSigningKeyPairById({
   id: string;
   state: State;
 }): Promise<void> {
+  assertRequestSegment(id, 'signing key pair id');
   try {
     debugMessage({
       message: `WSFedOps.deleteSigningKeyPairById: start`,
@@ -864,6 +869,7 @@ export async function deleteSigningKeyPairCertificate({
   keyPairId: string;
   state: State;
 }): Promise<void> {
+  assertRequestSegment(keyPairId, 'signing key pair id');
   try {
     debugMessage({
       message: `WSFedOps.deleteSigningKeyPairCertificate: start`,
@@ -1100,6 +1106,7 @@ export async function deleteIdpAdapterById({
   id: string;
   state: State;
 }): Promise<void> {
+  assertRequestSegment(id, 'IdP adapter id');
   try {
     debugMessage({
       message: `WSFedOps.deleteIdpAdapterById: start`,

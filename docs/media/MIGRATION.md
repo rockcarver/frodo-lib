@@ -106,6 +106,25 @@ releases missed):
   alone it selected nothing. If you relied on the old behavior of deleting
   everything, call `deleteMappings` without a filter. That a mapping which
   cannot be deleted no longer stops the others is described in the entry below.
+- `frodo.idm.mapping.deleteMapping` (`src/ops/MappingOps.ts`) of a legacy
+  mapping (`sync/<name>`) now writes the `sync` configuration as it was stored,
+  without the one entry. Before, it wrote only the `mappings` of the
+  configuration, and wrote every remaining mapping as the library presents it:
+  with an `_id` (`sync/<name>`) and a `syncAfter` that was derived from the
+  order of the mappings, so a stored `syncAfter` was replaced; a null entry was
+  dropped and an entry without a name got the `_id` `sync/undefined`. Now every
+  other entry, and every other property of the configuration (its own `_id`
+  included), is written as it was read: no `_id` is added to an entry, a stored
+  `syncAfter` stays as it is (one that names the deleted mapping keeps naming
+  it), and null entries and entries without a name stay where they are while
+  another mapping is deleted. The function returns the deleted mapping as
+  before, with the `_id` and the `syncAfter` that `readSyncMappings` gives it.
+  A `sync` configuration that was already written with derived values stays as
+  it is: nothing repairs it. The configuration is still read and written in two
+  requests without a revision check, so a change made in between is lost.
+  `frodo.idm.mapping.deleteMappings` with a connector or a managed object type,
+  and `frodo.idm.mapping.updateMapping` of a legacy mapping, are not changed and
+  still write derived values.
 - `agent list`, `agent export` and `agent delete -a` (`readAgents` and every
   library function that calls it) now skip an unavailable agent type only when
   its request returns HTTP 501. Other per-type request failures are collected
@@ -334,11 +353,16 @@ releases missed):
   `cloud.log.tail`, a live cursor, has `returned` and `nextPageToken` and no
   `truncated`. `cloud.log.searchEvents`, which stops at its own `maxEvents`
   limit (it reads whole pages, so it can return more than its limit; the
-  warning says so), and `role.readInternalRoles` and
-  `role.queryInternalRoles`, which read one request of at most 1000 items,
-  return a plain array; each is
-  `truncated` with a `total` of `null` when it returns as many items as its
-  limit (it may have left more). `cloud.log.searchEvents` counts its limit
+  warning says so), returns a plain array and is `truncated` with a `total` of
+  `null` when it returns as many items as its limit (it may have left more).
+  `role.readInternalRoles` and `role.queryInternalRoles` read every role (see
+  the entry on internal roles at the end of this list), so the capability has no
+  limit of its own and its result is not marked as cut by one. The limits that
+  every list result has still apply: the runtime returns at most 1000 items per
+  response and keeps within its size budget, so a result of more than 1000 roles
+  is `truncated: true` with the real `total` and a `nextPageOffset`, and the
+  caller reads on from there.
+  `cloud.log.searchEvents` counts its limit
   before it removes duplicate events (`dedupeByTransactionId`, on unless it is
   `false`), so with deduplication a count below the limit proves nothing: the
   result then has `returned` and a `warning` that says so, and no `truncated`
@@ -732,6 +756,141 @@ releases missed):
   imported and the journeys reported as unresolved are what they were. A caller
   that depends on the old write order of installed journeys has to order them
   itself.
+- `frodo.role.readInternalRoles` and `frodo.role.queryInternalRoles`
+  (`src/ops/InternalRoleOps.ts`) now follow the paged results cookie to the
+  last page. Before, they sent one request of one page (1000 roles) and dropped
+  the cookie of the answer, so a tenant with more than 1000 internal roles got
+  the first 1000 without a word. The functions that read all roles get all of
+  them now: `frodo.role.exportInternalRoles` returns every role,
+  `frodo.role.deleteInternalRoles` deletes every role (before, only the first
+  1000: with more than 1000 roles it now deletes more), and
+  `frodo.config.exportFullConfiguration` exports every internal role.
+  `frodo.role.readInternalRoleByName` and `frodo.role.deleteInternalRoleByName`
+  are unchanged in practice. A tenant with fewer internal roles than one page
+  (1000) sends the same single request as before, and so does one with exactly
+  1000 when the answer carries no cookie (when it does carry one, the read asks
+  once more and ends on an empty page). A read that is answered with the cookie
+  that its request carried ends with an error that says so (the message does not
+  hold the cookie), instead of asking for the same page again and again. The MCP
+  tool runtime no longer treats `role.readInternalRoles` and
+  `role.queryInternalRoles` as capabilities that stop at 1000 items of their
+  own, because they read every role: a result of exactly 1000 roles is
+  `truncated: false` with a `total` of 1000 (before: `truncated: true` and a
+  `total` of `null`). The limits that every list result has still apply: with
+  more than 1000 roles the runtime cuts the response at its ceiling of 1000
+  items (and at its size budget) and says so, `truncated: true` with the real
+  `total` and a `nextPageOffset` to read on, and the warning does not name a
+  limit of the capability.
+- A page that cannot be read now ends the paging loop of
+  `frodo.idm.managed.updateManagedObjectsProperties`, `deleteManagedObjects`,
+  `queryManagedObjects` and `queryRelatedManagedObjects`, of the four functions
+  of the same names of `frodo.idm.managedSystem`
+  (`updateManagedSystemObjectsProperties`, `deleteManagedSystemObjects`,
+  `queryManagedSystemObjects`, `queryRelatedManagedSystemObjects`) and of
+  `frodo.idm.organization.readOrganizations`. These functions caught the error
+  of every page request and went on with the cookie of the last page that had
+  been read, so a request that failed from the second page on was sent again
+  and again and the call never ended (a request that failed once and then
+  succeeded was repeated by accident, and the call still threw at the end). Now
+  the first failed page request ends the loop and the call throws the error it
+  always threw (same message, the cause in `originalErrors`), with that one
+  cause. What lay beyond the failed page is not read: an update does not patch
+  it and a delete does not delete it, and the objects of the pages that were
+  read before stay patched or deleted (the message of a delete says how many).
+  A failed item of a page (one patch or one delete) is reported as before and
+  does not stop the next page from being read.
+- The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
+  not on the `frodo` facade) now returns the organizations that it reads. It
+  read every page and returned an empty array.
+- Every `delete*` function of the `frodo` facade that puts an id or a name into
+  the path of a request refuses an id that is not one name before it sends any
+  request, and so does `frodo.cloud.secret.pruneVersionsOfSecret` for the secret
+  and the versions that it deletes. An id that is not one name is empty, `.` or
+  `..`, starts with `;`, holds `/`, `\`, `?`, `#`, `%`, a control character or a
+  lone surrogate, or starts or ends with a blank. Before, such an id was put
+  into the path as it was given, so `deleteConfigEntity('../managed/alpha_user')`
+  could reach another object than the one it named. A single delete throws a
+  `FrodoError` and sends nothing, not even a read; its message says what an id
+  has to be and does not hold the id. `frodo.authn.journey.deleteJourney` never
+  throws: the status that it returns is `error`, with the same message, and it
+  starts no progress indicator. `frodo.cloud.iga.workflow.deleteWorkflow`
+  refuses once, before the draft and the published workflow, and does not call
+  the result callback. A function that deletes a list of ids that the tenant
+  gave, or an object that it finds by a name, counts a refused id as one failed
+  item, as it does for a request that fails: the functions that collect their
+  failures (`deleteFullServices`, `deleteConnectors`, `deleteEmailTemplates`,
+  `deleteMappings`, `deleteAgents` and the four other agent lists,
+  `deleteApplications`, `deleteCertificates`, `deleteCSRs`,
+  `deleteLogApiKeys`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
+  `deleteSocialIdentityProviders`, `deleteSaml2Providers`,
+  `deleteCirclesOfTrust` and `deleteInternalRoles`) try every item and throw one
+  error after the last one, or, where they take a result callback, tell it of
+  each. `deleteJourneys` throws no error for a journey: a refused or failed
+  journey is the entry of its id in the object that `deleteJourneys` returns,
+  with `status: 'error'` and an `error`, as `deleteJourney` returns it, and a
+  result callback is given that entry and no error; a node of a deleted journey
+  whose id is not one name is a failed node in the status of the journey, and a
+  container node with such an id is not read. The functions that call
+  `getResult` (`deleteConfigEntities`, `deleteConfigEntitiesByType`,
+  `deleteScripts`, `deleteCustomNodes`, `deleteSecretStores`,
+  `deleteSecretStoreMappings`, `pruneVersionsOfSecret`, and the IGA functions
+  that delete all certification templates, events, glossary schemas, request
+  forms, request types and workflows) do the same with a result callback, but
+  without one they stop at the first failed item; `deleteTelemetry` stops at the
+  first failed exporter, and `deleteManagedObjects` and
+  `deleteManagedSystemObjects` stop at the first failed object of a page: all of
+  them always did that for a request that failed. `deleteCertificates` with
+  `force` does not deactivate a certificate that the tenant lists with an id
+  that is not one name either: nothing at all is sent for it. `deleteAIAgents`
+  checks the id of each agent that it lists before it looks the agent up. The
+  descendents that `deleteServiceNextDescendents` and
+  `deleteFullService` list keep the check they had: a descendent id or type that
+  is empty, blank, `.` or `..` is refused, and any other (`a/b` included) is
+  encoded into one segment, not refused. A blank inside a name (`My Schedule`,
+  `Test Policy`), a colon and a dot stay allowed. The id of a config entity may
+  be one name or two names joined by one `/` (`ui/configuration`,
+  `emailTemplate/welcome`), and the id of a mapping that `deleteMapping` takes
+  is `mapping/<name>` or `sync/<name>`: a legacy `sync/<name>` id is compared
+  with the entries of the `sync` configuration in memory and never reaches a
+  path. The id of a service of a realm is one name, and the id of a global
+  service is one name or `federation/` followed by one name
+  (`federation/common`, `federation/multi` and `federation/saml2soapbinding`,
+  the federation services of the global configuration, are listed with an id
+  that holds one `/`). `frodo.service.importService` and `importServices` with
+  the option that cleans first (`clean`) delete through `deleteFullService`, so a
+  service id that is not one name (or, for a global service,
+  `federation/<name>`) is refused before any request. The email template
+  functions take the name after the prefix, so
+  `deleteEmailTemplate('emailTemplate/welcome')` is refused now (it was sent as
+  `emailTemplate/emailTemplate/welcome`); give it `welcome`. The entity id that
+  `deleteSaml2Provider` takes is a URL and is not checked: the id that the
+  tenant lists for the provider is. The id of a secret store of the type that has
+  one store and no id (`EnvironmentAndSystemPropertySecretStore`) is not sent and
+  is not checked; the id of a store of any other type, and the type, are. The
+  type that `deleteManagedObject`, `deleteManagedObjects`,
+  `deleteManagedSystemObject` and `deleteManagedSystemObjects` take is checked
+  too, before the query or the delete that holds it.
+  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` refuses a
+  workflow id that is not one name, because it goes into the path of two reads;
+  the other ids that it takes select which assignments are looked at, and the
+  assignments are removed with the body of a POST that holds what the tenant
+  listed. The functions that have no id in the path of a request, the functions
+  of `frodo.theme`, `frodo.idm.staticUserMapping.deleteStaticUserMapping` and
+  `frodo.oauth2oidc.provider.deleteOAuth2Provider`, are not changed, and neither
+  are `frodo.idm.remoteProxy.deleteRemoteProxy` and `deleteRemoteProxies` and
+  `frodo.oauth2oidc.cimd.deleteCIMDProfile` and `deleteCIMDProfiles`, which have
+  a check of their own.
+- `frodo.service.deleteFullServices` deletes the services one after the other,
+  in the order of the list that the tenant gives. It deleted them all at once,
+  so the order of the requests, of the messages and of the errors followed which
+  delete was answered first.
+- `frodo.idm.connector.deleteConnectors(true)` now deletes the mappings of every
+  connector before the connector, as its documentation says ("deep delete
+  (remove dependencies)"). It looked the mappings up by the id of the connector,
+  which includes `provisioner.openicf/`, and the mappings name a connector
+  without it (`system/<name>/account`), so it found none and a deep delete left
+  every mapping behind. `frodo.idm.connector.deleteConnector(name, true)` was
+  not affected.
 
 **Deprecation**:
 

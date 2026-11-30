@@ -6,7 +6,7 @@
  * The registry of configuration types (`src/ops/ConfigTypeRegistry.ts`) is one list that a person keeps by hand. These
  * tests keep it honest: a module of `src/ops` that exports a function whose name starts with `pull` or `push` (a pull
  * to a file set, a push from one) must have a descriptor in the list that names that function, or the test fails and says
- * which function it is. The list holds the KBA configuration today and the real source passes; a fixture source stands in
+ * which function it is. The list holds the types that the modules own and the real source passes; a fixture source stands in
  * for a module that has no descriptor.
  *
  * A module counts as listed when the `pull` or the `push` function of a descriptor has the name of one of its exported pull
@@ -20,14 +20,48 @@ import {
   importSpecifiersOf,
   NODE_IO_MODULES,
 } from '../test/exportFileFormat/importsOf';
-import { parsedSource } from '../test/utils/SourceText';
-import { type VirtualFileSet } from '../utils/FileSetUtils';
+import { parsedSource, typeAlias } from '../test/utils/SourceText';
+import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
+import {
+  cookieDomainsConfigType,
+  pullCookieDomainsConfig,
+  pushCookieDomainsConfig,
+} from './cloud/EnvCookieDomainsOps';
 import {
   ConfigTypeRegistry,
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
-import { kbaConfigType, pullKbaConfig, pushKbaConfig } from './IdmConfigOps';
-import { type PushOutcome } from './OpsTypes';
+import {
+  accessConfigType,
+  auditConfigType,
+  connectorServersConfigType,
+  emailProviderConfigType,
+  idmAuthenticationConfigType,
+  kbaConfigType,
+  localesConfigType,
+  pullAccessConfig,
+  pullAuditConfig,
+  pullConnectorServersConfig,
+  pullEmailProviderConfig,
+  pullIdmAuthenticationConfig,
+  pullKbaConfig,
+  pullLocalesConfig,
+  pullUiConfig,
+  pushAccessConfig,
+  pushAuditConfig,
+  pushConnectorServersConfig,
+  pushEmailProviderConfig,
+  pushIdmAuthenticationConfig,
+  pushKbaConfig,
+  pushLocalesConfig,
+  pushUiConfig,
+  uiConfigType,
+} from './IdmConfigOps';
+import {
+  type FileSetPull,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
 
 /** The names of the functions that the registry has to know. */
 const PULL_OR_PUSH = /^(pull|push)[A-Z]/;
@@ -121,14 +155,14 @@ function opsSources(): Record<string, string> {
 }
 
 /** A function with the name that a type module would give it. */
-async function pullToys(): Promise<VirtualFileSet> {
-  return { files: [], ownedFolders: [] };
+async function pullToys(): Promise<PullResult> {
+  return { fileSet: { files: [], ownedFolders: [] }, findings: [] };
 }
 async function pushToys(): Promise<PushOutcome[]> {
   return [];
 }
-async function pullOther(): Promise<VirtualFileSet> {
-  return { files: [], ownedFolders: [] };
+async function pullOther(): Promise<PullResult> {
+  return { fileSet: { files: [], ownedFolders: [] }, findings: [] };
 }
 
 const toy = (own: Partial<ConfigTypeDescriptor>): ConfigTypeDescriptor => ({
@@ -165,7 +199,7 @@ describe('the registry of configuration types', () => {
     ]);
   });
 
-  it('types the pull and the push of a descriptor: a pull gives a file set, a push gives outcomes', () => {
+  it('types the pull and the push of a descriptor: a pull gives a file set and its findings, a push gives outcomes', () => {
     // a type error of a test file is not reported by a test run, so the declaration is read as text: the functions that
     // an owner module gives are checked by the compiler against these two types when the library is built
     const declaration = parsedSource('ops/OpsTypes.ts').statements.find(
@@ -182,12 +216,117 @@ describe('the registry of configuration types', () => {
 
     expect(typeOf('pull')).toBe('FileSetPull');
     expect(typeOf('push')).toBe('FileSetPush');
-    // the two types say what the owner modules give: the file set of a pull, the outcomes of a push
+    // the two types say what the owner modules give: the file set and the findings of a pull, the outcomes of a push
     const types = parsedSource('ops/OpsTypes.ts')
       .getText()
       .replace(/\s+/g, ' ');
-    expect(types).toContain('Promise<VirtualFileSet>');
+    expect(types).toContain('}) => Promise<PullResult>');
     expect(types).toContain('}) => Promise<PushOutcome[]>');
+  });
+
+  it('types what a pull gives as a file set and a list of findings, and both are required', () => {
+    const result = typeAlias('ops/OpsTypes.ts', 'PullResult');
+    const members = ts.isTypeLiteralNode(result.type)
+      ? result.type.members.filter(ts.isPropertySignature)
+      : [];
+    const member = (name: string) =>
+      members.find((m) => m.name.getText() === name);
+
+    expect(members.map((m) => m.name.getText())).toEqual([
+      'fileSet',
+      'findings',
+    ]);
+    expect(member('fileSet')?.type?.getText()).toBe('VirtualFileSet');
+    expect(member('findings')?.type?.getText()).toBe('PullFinding[]');
+    // a pull that does not say what it found is not a pull: no `?`
+    expect(member('fileSet')?.questionToken).toBeUndefined();
+    expect(member('findings')?.questionToken).toBeUndefined();
+  });
+
+  it('types a finding: what it was, which object, and a message', () => {
+    const finding = typeAlias('ops/OpsTypes.ts', 'PullFinding');
+    const members = ts.isTypeLiteralNode(finding.type)
+      ? finding.type.members.filter(ts.isPropertySignature)
+      : [];
+    const text = (name: string) =>
+      members
+        .find((m) => m.name.getText() === name)
+        ?.getText()
+        .replace(/\s+/g, ' ');
+
+    expect(text('kind')).toBe(
+      "kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type';"
+    );
+    expect(text('id')).toBe('id?: string;');
+    expect(text('firstId')).toBe('firstId?: string;');
+    expect(text('message')).toBe('message: string;');
+    expect(members).toHaveLength(4);
+  });
+
+  it('types the volume of a type as bounded or unbounded, and a type that names none is bounded', () => {
+    const volume = typeAlias('ops/OpsTypes.ts', 'Volume');
+    const descriptor = parsedSource('ops/OpsTypes.ts').statements.find(
+      (statement): statement is ts.InterfaceDeclaration =>
+        ts.isInterfaceDeclaration(statement) &&
+        statement.name.text === 'ConfigTypeDescriptor'
+    );
+    const member = descriptor?.members.find(
+      (m) => m.name?.getText() === 'volume'
+    );
+
+    expect(volume.type.getText()).toBe("'bounded' | 'unbounded'");
+    expect(member?.getText()).toContain('volume?: Volume;');
+    // the types that name no volume (the types that have one object, and the locales, a handful of them) are bounded: the default
+    for (const type of [
+      accessConfigType,
+      kbaConfigType,
+      auditConfigType,
+      emailProviderConfigType,
+      localesConfigType,
+      uiConfigType,
+      connectorServersConfigType,
+      idmAuthenticationConfigType,
+      cookieDomainsConfigType,
+    ]) {
+      expect(Object.keys(type)).not.toContain('volume');
+    }
+  });
+
+  describe('what the compiler refuses (read by tsc over the test files, which a test run does not do)', () => {
+    // each line below is a type error that `@ts-expect-error` marks: tsc reports the comment when the line compiles
+    const write = (_set: VirtualFileSet): void => undefined;
+    const files: VirtualFile[] = [];
+
+    /** Never called: it is here for the compiler. */
+    async function probes(pull: FileSetPull, state: never): Promise<void> {
+      // a pull that gives a bare file set is not a pull
+      // @ts-expect-error a file set is not a PullResult
+      const bare: FileSetPull = async () => ({ files, ownedFolders: [] });
+      // a result without its findings is not a pull
+      // @ts-expect-error findings are required
+      const silent: FileSetPull = async () => ({
+        fileSet: { files, ownedFolders: [] },
+      });
+      // the findings of a pull cannot be dropped by handing its result to a writer
+      // @ts-expect-error a PullResult is not a file set
+      write(await pull({ state }));
+      // the right shape compiles
+      const right: FileSetPull = async () => ({
+        fileSet: { files, ownedFolders: [] },
+        findings: [{ kind: 'collision', message: 'a message' }],
+      });
+      write((await pull({ state })).fileSet);
+      // a finding has one of the four reasons
+      const unknown: PullResult['findings'] = [
+        // @ts-expect-error an unknown reason
+        { kind: 'skipped', message: 'x' },
+      ];
+      void [bare, silent, right, unknown];
+    }
+
+    it('is written for the compiler: the probes exist and are not run', () => {
+      expect(typeof probes).toBe('function');
+    });
   });
 
   it('lists the KBA configuration, once, with the fields that its owner gave it', () => {
@@ -204,6 +343,154 @@ describe('the registry of configuration types', () => {
       pull: pullKbaConfig,
       push: pushKbaConfig,
     });
+  });
+
+  it('lists the access configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === accessConfigType)
+    ).toHaveLength(1);
+    expect(accessConfigType).toEqual({
+      key: 'access-config',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 10,
+      importOrder: 10,
+      pull: pullAccessConfig,
+      push: pushAccessConfig,
+    });
+  });
+
+  it('lists the audit configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === auditConfigType)
+    ).toHaveLength(1);
+    expect(auditConfigType).toEqual({
+      key: 'audit',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 20,
+      importOrder: 20,
+      pull: pullAuditConfig,
+      push: pushAuditConfig,
+    });
+  });
+
+  it('lists the e-mail provider configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === emailProviderConfigType)
+    ).toHaveLength(1);
+    expect(emailProviderConfigType).toEqual({
+      key: 'email-provider',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 90,
+      importOrder: 100,
+      pull: pullEmailProviderConfig,
+      push: pushEmailProviderConfig,
+    });
+  });
+
+  it('lists the cookie domains, once, with the fields that its owner gave it: Cloud only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === cookieDomainsConfigType)
+    ).toHaveLength(1);
+    expect(cookieDomainsConfigType).toEqual({
+      key: 'cookie-domains',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud'],
+      exportOrder: 50,
+      importOrder: 60,
+      pull: pullCookieDomainsConfig,
+      push: pushCookieDomainsConfig,
+    });
+  });
+
+  it('lists the IDM authentication configuration, once, with the fields that its owner gave it: ForgeOps only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === idmAuthenticationConfigType)
+    ).toHaveLength(1);
+    expect(idmAuthenticationConfigType).toEqual({
+      key: 'idm-authentication',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['forgeops'],
+      exportOrder: 115,
+      importOrder: 125,
+      pull: pullIdmAuthenticationConfig,
+      push: pushIdmAuthenticationConfig,
+    });
+  });
+
+  it('lists the UI locales, once, with the fields that its owner gave it, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === localesConfigType)
+    ).toHaveLength(1);
+    expect(localesConfigType).toEqual({
+      key: 'locales',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 150,
+      importOrder: 140,
+      pull: pullLocalesConfig,
+      push: pushLocalesConfig,
+    });
+  });
+
+  it('lists the connector servers, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === connectorServersConfigType)
+    ).toHaveLength(1);
+    expect(connectorServersConfigType).toEqual({
+      key: 'connector-servers',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 210,
+      importOrder: 190,
+      pull: pullConnectorServersConfig,
+      push: pushConnectorServersConfig,
+    });
+  });
+
+  it('lists the UI configuration, once, with the fields that its owner gave it', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === uiConfigType)
+    ).toHaveLength(1);
+    expect(uiConfigType).toEqual({
+      key: 'ui-config',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 300,
+      importOrder: 230,
+      pull: pullUiConfig,
+      push: pushUiConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains and the connector servers', () => {
+    expect(
+      ConfigTypeRegistry.map((type) => [
+        type.key,
+        type.exportOrder,
+        type.importOrder,
+      ])
+    ).toEqual([
+      ['access-config', 10, 10],
+      ['audit', 20, 20],
+      ['cookie-domains', 50, 60],
+      ['email-provider', 90, 100],
+      ['idm-authentication', 115, 125],
+      ['kba', 140, 130],
+      ['locales', 150, 140],
+      ['connector-servers', 210, 190],
+      ['ui-config', 300, 230],
+    ]);
   });
 
   it('lists every pull and push function that a module of src/ops exports', () => {
@@ -225,9 +512,28 @@ describe('the registry of configuration types', () => {
     expect(
       names.filter((name) => /^read[A-Z]/.test(name)).length
     ).toBeGreaterThan(100);
-    // the scan finds the two functions of the KBA configuration, in the module that owns the type
+    // the scan finds the functions of the types that the module owns
     expect(names).toEqual(
-      expect.arrayContaining(['pullKbaConfig', 'pushKbaConfig'])
+      expect.arrayContaining([
+        'pullKbaConfig',
+        'pushKbaConfig',
+        'pullLocalesConfig',
+        'pushLocalesConfig',
+        'pullAccessConfig',
+        'pushAccessConfig',
+        'pullAuditConfig',
+        'pushAuditConfig',
+        'pullEmailProviderConfig',
+        'pushEmailProviderConfig',
+        'pullUiConfig',
+        'pushUiConfig',
+        'pullConnectorServersConfig',
+        'pushConnectorServersConfig',
+        'pullIdmAuthenticationConfig',
+        'pushIdmAuthenticationConfig',
+        'pullCookieDomainsConfig',
+        'pushCookieDomainsConfig',
+      ])
     );
   });
 
@@ -335,11 +641,12 @@ describe('the module stays pure', () => {
   it('imports only the owner modules of the types: one of the modules named here, and nothing else', () => {
     // a type that is added with a module of its own adds that module to this list; a sibling that is not an owner (the
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
-    const OWNER_MODULES = ['./IdmConfigOps'];
+    const OWNER_MODULES = ['./IdmConfigOps', './cloud/EnvCookieDomainsOps'];
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./IdmConfigOps');
+    expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(
       imports.filter((s) => !OWNER_MODULES.includes(s) && s !== TYPES_MODULE)
     ).toEqual([]);

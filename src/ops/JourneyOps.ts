@@ -98,6 +98,7 @@ import {
   type ReferenceReads,
   type ReferenceSource,
 } from './internal/ReferenceLookup';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   CustomNodeExportInterface,
   deleteNode,
@@ -447,6 +448,7 @@ export type Journey = {
    * Delete a journey
    * @param {string} journeyId journey id/name
    * @param {Object} options deep=true also delete all the nodes and inner nodes, verbose=true print verbose info
+   * @remarks The function does not throw. A journey id that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank) is refused before anything is requested or shown: the status is `error` and its `error` says what an id has to be, without the id. A node of the journey whose id is not one name is reported as failed in the status of that node.
    */
   deleteJourney(
     journeyId: string,
@@ -460,6 +462,7 @@ export type Journey = {
    * Delete all journeys
    * @param {Object} options deep=true also delete all the nodes and inner nodes, verbose=true print verbose info
    * @param {ResultCallback} resultCallback Optional callback to process individual results
+   * @throws {FrodoError} A journey that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it. It is reported in the status of that journey.
    */
   deleteJourneys(
     options: {
@@ -4635,7 +4638,7 @@ function isConnectedNodeDeleteError(error: unknown): boolean {
 }
 
 /**
- * Delete a journey
+ * Delete a journey. The result tells what became of the journey and of its nodes; the function does not throw. A journey id that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank) is refused before anything is requested or shown: the status is `error` and its `error` says what an id has to be, without the id. A node of the journey whose id is not one name is reported as failed in the status of that node.
  * @param {string} journeyId journey id/name
  * @param {Object} options deep=true also delete all the nodes and inner nodes, verbose=true print verbose info
  */
@@ -4649,6 +4652,14 @@ export async function deleteJourney({
   state: State;
 }): Promise<DeleteJourneyStatus> {
   const { deep, verbose } = options;
+  // an id that is not one name is refused before anything is requested or shown: like every other failure of this function it
+  // is reported in the status, and the error does not hold the id
+  try {
+    assertRequestSegment(journeyId, 'journey id');
+  } catch (error) {
+    if (verbose) printMessage({ message: error.message, type: 'error', state });
+    return { status: 'error', nodes: {}, error } as DeleteJourneyStatus;
+  }
   const progress = !('progress' in options) ? true : options.progress;
   const status: DeleteJourneyStatus = { status: 'unknown', nodes: {} };
   let indicatorId: string | undefined;
@@ -4699,6 +4710,20 @@ export async function deleteJourney({
       )) {
         // delete inner nodes (nodes inside container nodes)
         if (JOURNEY_CONTAINER_NODE_TYPES.includes(nodeObject['nodeType'])) {
+          // a container node is read by its id before it is deleted: an id that is not one name is refused before the read and
+          // is one failed node, and the other nodes are still deleted
+          try {
+            assertRequestSegment(nodeId, 'node id');
+          } catch (error) {
+            status.nodes[nodeId] = { status: 'error', error };
+            if (verbose)
+              printMessage({
+                message: `Error getting container node: ${error.message}`,
+                type: 'error',
+                state,
+              });
+            continue;
+          }
           try {
             const containerNode = await readNode({
               nodeId,

@@ -1,0 +1,93 @@
+{
+  "_id": "audit",
+  "auditServiceConfig": {
+    "availableAuditEventHandlers": [
+      "org.forgerock.audit.handlers.json.JsonAuditEventHandler",
+      "org.forgerock.openidm.audit.impl.RepositoryAuditEventHandler"
+    ],
+    "caseInsensitiveFields": [
+      "/access/http/request/headers",
+      "/access/http/response/headers"
+    ],
+    "filterPolicies": {
+      "value": {
+        "excludeIf": [
+          "/access/http/request/cookies/&{com.iplanet.am.cookie.name}",
+          "/access/http/request/headers/Authorization",
+          "/access/http/request/headers/X-Sample-Password"
+        ],
+        "includeIf": []
+      }
+    },
+    "handlerForQueries": "json"
+  },
+  "eventHandlers": [
+    {
+      "class": "org.forgerock.audit.handlers.json.JsonAuditEventHandler",
+      "config": {
+        "buffering": {
+          "maxSize": 100000,
+          "writeInterval": "100 millis"
+        },
+        "enabled": {
+          "$bool": "&{openidm.audit.handler.json.enabled|true}"
+        },
+        "label": "Journal d'audit, 監査ログ, keep \\${notAPlaceholder} as text",
+        "logDirectory": "&{idm.data.dir}/audit",
+        "name": "json",
+        "pattern": "Type \\u00e9 as it is",
+        "topics": [
+          "access",
+          "activity",
+          "authentication"
+        ]
+      }
+    },
+    {
+      "class": "org.forgerock.openidm.audit.impl.RepositoryAuditEventHandler",
+      "config": {
+        "enabled": {
+          "$bool": "&{openidm.audit.handler.repo.enabled|false}"
+        },
+        "name": "repo",
+        "topics": [
+          "access",
+          "activity"
+        ]
+      }
+    }
+  ],
+  "eventTopics": {
+    "activity": {
+      "filter": {
+        "actions": [
+          "create",
+          "update"
+        ]
+      },
+      "passwordFields": [
+        "password"
+      ],
+      "watchedFields": [
+        "givenName",
+        "sn",
+        "prénom"
+      ]
+    },
+    "config": {
+      "filter": {
+        "actions": [
+          "create",
+          "update",
+          "delete",
+          "patch",
+          "action"
+        ]
+      }
+    }
+  },
+  "exceptionFormatter": {
+    "file": "bin/defaults/script/audit/stacktraceFormatter.js",
+    "type": "text/javascript"
+  }
+}

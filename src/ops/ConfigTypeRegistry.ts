@@ -8,7 +8,17 @@
  * This module imports the owner modules of the types, for their descriptors, and the types of a descriptor, and nothing else:
  * no api module, no state and no utility. The checklist for a new type is in `CONTRIBUTE.md`.
  */
-import { kbaConfigType } from './IdmConfigOps';
+import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
+import {
+  accessConfigType,
+  auditConfigType,
+  connectorServersConfigType,
+  emailProviderConfigType,
+  idmAuthenticationConfigType,
+  kbaConfigType,
+  localesConfigType,
+  uiConfigType,
+} from './IdmConfigOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
 
 // the shape of a descriptor is declared in `OpsTypes.ts`, which the owner modules import too: the owner modules do not import
@@ -16,4 +26,14 @@ import type { ConfigTypeDescriptor } from './OpsTypes';
 export type { ConfigType, ConfigTypeDescriptor } from './OpsTypes';
 
 /** The configuration types, in the order of a pull and a push. */
-export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [kbaConfigType];
+export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
+  accessConfigType,
+  auditConfigType,
+  cookieDomainsConfigType,
+  emailProviderConfigType,
+  idmAuthenticationConfigType,
+  kbaConfigType,
+  localesConfigType,
+  connectorServersConfigType,
+  uiConfigType,
+];
