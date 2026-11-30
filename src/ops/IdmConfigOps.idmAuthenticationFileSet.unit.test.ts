@@ -77,7 +77,7 @@ const goldenText = (): string => readFileSync(GOLDEN_FILE, 'utf8');
 
 describe('splitIdmAuthenticationConfig', () => {
   it('writes the references of the server, the script and the switch as they are', () => {
-    const { content } = splitIdmAuthenticationConfig(entity()).files[0];
+    const { content } = splitIdmAuthenticationConfig(entity()).fileSet.files[0];
 
     expect(content).toContain('"clientSecret": "&{idm.rs.client.secret}"');
     expect(content).not.toContain('\\&{');
@@ -88,8 +88,9 @@ describe('splitIdmAuthenticationConfig', () => {
   });
 
   it('owns the folder `idm-authentication-config`, and keeps no `_rev`', () => {
-    const set = splitIdmAuthenticationConfig(entity());
+    const { fileSet: set, findings } = splitIdmAuthenticationConfig(entity());
 
+    expect(findings).toEqual([]);
     expect(set.ownedFolders).toEqual(['idm-authentication-config']);
     expect(set.files.map((file) => file.path)).toEqual([PATH]);
     expect(JSON.parse(set.files[0].content)._rev).toBeUndefined();

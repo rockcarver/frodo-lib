@@ -2454,14 +2454,18 @@ const IDM_AUTHENTICATION_PATH = 'idm-authentication-config/authentication.json';
 
 /**
  * Split the IDM authentication configuration into a file set: one file, `idm-authentication-config/authentication.json`, and
- * the folder `idm-authentication-config` owned by the set. Pure: it reads no tenant and no file.
+ * the folder `idm-authentication-config` owned by the set. Pure: it reads no tenant and no file. The result is the one of a
+ * pull, as for the connector servers, so that a rule about what the file may hold can refuse the entity in the same way.
  * @param {IdObjectSkeletonInterface} entity the config entity `authentication`, as the tenant has it; it is not changed
- * @returns {VirtualFileSet} the file set
+ * @returns {PullResult} the file set and no findings
  */
 export function splitIdmAuthenticationConfig(
   entity: IdObjectSkeletonInterface
-): VirtualFileSet {
-  return splitSingleton({ object: entity, path: IDM_AUTHENTICATION_PATH });
+): PullResult {
+  return {
+    fileSet: splitSingleton({ object: entity, path: IDM_AUTHENTICATION_PATH }),
+    findings: [],
+  };
 }
 
 /**
@@ -2503,11 +2507,9 @@ export async function pullIdmAuthenticationConfig({
 }: {
   state: State;
 }): Promise<PullResult> {
-  return pullConfigEntity({
-    entityId: IDM_AUTHENTICATION_ENTITY_ID,
-    split: splitIdmAuthenticationConfig,
-    state,
-  });
+  return splitIdmAuthenticationConfig(
+    await readConfigEntity({ entityId: IDM_AUTHENTICATION_ENTITY_ID, state })
+  );
 }
 
 /**
