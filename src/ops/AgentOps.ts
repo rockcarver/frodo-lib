@@ -162,9 +162,9 @@ export type Agent = {
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<void>;
   /**
-   * Delete identity gateway agent
+   * Delete identity gateway agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} Only an agent whose id is the given id, character for character, is deleted: if no agent has the id, or more than one has, none is deleted. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteIdentityGatewayAgent(agentId: string): Promise<void>;
   /**
@@ -238,9 +238,9 @@ export type Agent = {
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<void>;
   /**
-   * Delete java agent
+   * Delete java agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} Only an agent whose id is the given id, character for character, is deleted: if no agent has the id, or more than one has, none is deleted. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteJavaAgent(agentId: string): Promise<void>;
   /**
@@ -314,9 +314,9 @@ export type Agent = {
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<void>;
   /**
-   * Delete web agent
+   * Delete web agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} Only an agent whose id is the given id, character for character, is deleted: if no agent has the id, or more than one has, none is deleted. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteWebAgent(agentId: string): Promise<void>;
   /**
@@ -397,9 +397,9 @@ export type Agent = {
    */
   deleteAIAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
-   * Delete AI agent and agent identity and privileges
+   * Delete AI agent and agent identity and privileges. Only an agent whose id is the given id is deleted.
    * @param {string} agentId agent id/name
-   * @throws {FrodoError} Only an agent whose id is the given id, character for character, is deleted: if no agent has the id, or more than one has, none is deleted. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteAIAgent(agentId: string): Promise<void>;
   /**

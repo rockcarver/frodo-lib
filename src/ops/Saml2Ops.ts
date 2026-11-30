@@ -31,6 +31,7 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { get } from '../utils/JsonUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
+import { keepExactMatches } from './internal/ExactMatch';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { updateScript } from './ScriptOps';
@@ -42,9 +43,10 @@ export type Saml2 = {
    */
   readSaml2ProviderStubs(): Promise<Saml2ProviderStub[]>;
   /**
-   *
+   * Read the stub of an entity provider. Only a provider whose entity id is the given entity id is returned.
    * @param {string} entityId Provider entity id
    * @returns {Promise<Saml2ProviderStub>} Promise resolving to a Saml2ExportInterface object.
+   * @throws {FrodoError} If no provider has the entity id, or more than one has.
    */
   readSaml2ProviderStub(entityId: string): Promise<Saml2ProviderStub>;
   /**
@@ -78,10 +80,10 @@ export type Saml2 = {
     entityId?: string
   ): Promise<Saml2ProviderSkeleton>;
   /**
-   * Delete an entity provider. The response can be saved to file as is.
+   * Delete an entity provider. Only a provider whose entity id is the given entity id is deleted. The response can be saved to file as is.
    * @param {string} entityId Provider entity id
    * @returns {Promise<Saml2ProviderSkeleton>} Promise resolving to a Saml2ExportInterface object.
-   * @throws {FrodoError} The entity id is a URL and is not checked. A provider that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no provider has the entity id, or more than one has: nothing is deleted then. The entity id is a URL and is not checked. A provider that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteSaml2Provider(entityId: string): Promise<Saml2ProviderSkeleton>;
   /**
@@ -701,7 +703,13 @@ export async function readSaml2ProviderStub({
       filter: `entityId eq '${entityId}'`,
       state,
     });
-    switch (found.resultCount) {
+    // the entity id goes into the filter of the lookup, which can answer more than the provider that was named
+    const stubs = keepExactMatches(
+      found.result ?? [],
+      entityId,
+      (stub) => stub.entityId
+    );
+    switch (stubs.length) {
       case 0:
         throw new FrodoError(
           `No ${getCurrentRealmName(state) + ' realm'} provider with entity id '${entityId}' found`
@@ -711,7 +719,7 @@ export async function readSaml2ProviderStub({
           message: `Saml2Ops.getSaml2ProviderStub: end [entityId=${entityId}]`,
           state,
         });
-        return found.result[0];
+        return stubs[0];
       }
       default:
         throw new FrodoError(

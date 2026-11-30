@@ -887,7 +887,7 @@ SCENARIOS.push(
         [
           'GET',
           new RegExp(`^${IDM}/internal/role\\?_queryFilter=`),
-          page([{ _id: ids[0] }]),
+          page([{ _id: ids[0], name: 'a role' }]),
         ],
       ]),
     run: (f) => f.role.deleteInternalRoleByName('a role'),

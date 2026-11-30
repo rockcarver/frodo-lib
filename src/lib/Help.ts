@@ -242,7 +242,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteIdentityGatewayAgent",
     signature: "deleteIdentityGatewayAgent(agentId: string): Promise<void>",
-    description: "Delete identity gateway agent",
+    description: "Delete identity gateway agent. Only an agent whose id is the given id is deleted.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
     ],
@@ -342,7 +342,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteJavaAgent",
     signature: "deleteJavaAgent(agentId: string): Promise<void>",
-    description: "Delete java agent",
+    description: "Delete java agent. Only an agent whose id is the given id is deleted.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
     ],
@@ -442,7 +442,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteWebAgent",
     signature: "deleteWebAgent(agentId: string): Promise<void>",
-    description: "Delete web agent",
+    description: "Delete web agent. Only an agent whose id is the given id is deleted.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
     ],
@@ -547,7 +547,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteAIAgent",
     signature: "deleteAIAgent(agentId: string): Promise<void>",
-    description: "Delete AI agent and agent identity and privileges",
+    description: "Delete AI agent and agent identity and privileges. Only an agent whose id is the given id is deleted.",
     params: [
       { name: "agentId", type: "string", description: "agent id/name", required: true },
     ],
@@ -2072,7 +2072,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "IdmConfig",
     methodName: "deleteConfigEntitiesByType",
     signature: "deleteConfigEntitiesByType( type: string, resultCallback?: ResultCallback<IdObjectSkeletonInterface> ): Promise<IdObjectSkeletonInterface[]>",
-    description: "Delete all config entities of a type",
+    description: "Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type is not deleted.",
     params: [
       { name: "type", type: "string", description: "config entity type", required: true },
       { name: "resultCallback", type: "ResultCallback", description: "Optional callback to process individual results", required: false },
@@ -2656,7 +2656,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "readInternalRoleByName",
     signature: "readInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>",
-    description: "Read internal role by name",
+    description: "Read internal role by name. Only a role whose name is the given name is returned.",
     params: [
       { name: "roleName", type: "string", description: "internal role name", required: true },
     ],
@@ -2695,7 +2695,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "deleteInternalRoleByName",
     signature: "deleteInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>",
-    description: "Delete internal role by name",
+    description: "Delete internal role by name. Only a role whose name is the given name is deleted.",
     params: [
       { name: "roleName", type: "string", description: "internal role name", required: true },
     ],
@@ -5225,7 +5225,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ResourceType",
     methodName: "readResourceTypeByName",
     signature: "readResourceTypeByName( resourceTypeName: string ): Promise<ResourceTypeSkeleton>",
-    description: "Read resource type by name",
+    description: "Read resource type by name. Only a resource type whose name is the given name is returned.",
     params: [
       { name: "resourceTypeName", type: "string", description: "resource type name", required: true },
     ],
@@ -5267,7 +5267,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ResourceType",
     methodName: "deleteResourceTypeByName",
     signature: "deleteResourceTypeByName( resourceTypeName: string ): Promise<ResourceTypeSkeleton>",
-    description: "Delete resource type by name",
+    description: "Delete resource type by name. Only a resource type whose name is the given name is deleted.",
     params: [
       { name: "resourceTypeName", type: "string", description: "resource type name", required: true },
     ],
@@ -5356,7 +5356,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Saml2",
     methodName: "readSaml2ProviderStub",
     signature: "readSaml2ProviderStub(entityId: string): Promise<Saml2ProviderStub>",
-    description: "",
+    description: "Read the stub of an entity provider. Only a provider whose entity id is the given entity id is returned.",
     params: [
       { name: "entityId", type: "string", description: "Provider entity id", required: true },
     ],
@@ -5400,7 +5400,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Saml2",
     methodName: "deleteSaml2Provider",
     signature: "deleteSaml2Provider(entityId: string): Promise<Saml2ProviderSkeleton>",
-    description: "Delete an entity provider. The response can be saved to file as is.",
+    description: "Delete an entity provider. Only a provider whose entity id is the given entity id is deleted. The response can be saved to file as is.",
     params: [
       { name: "entityId", type: "string", description: "Provider entity id", required: true },
     ],
@@ -5532,7 +5532,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Script",
     methodName: "readScriptByName",
     signature: "readScriptByName(scriptName: string): Promise<ScriptSkeleton>",
-    description: "Read script by name",
+    description: "Read script by name. Only a script whose name is the given name is returned.",
     params: [
       { name: "scriptName", type: "string", description: "name of the script", required: true },
     ],
@@ -5606,7 +5606,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Script",
     methodName: "deleteScriptByName",
     signature: "deleteScriptByName(scriptName: string): Promise<ScriptSkeleton>",
-    description: "Delete script by name",
+    description: "Delete script by name. Only a script whose name is the given name is deleted.",
     params: [
       { name: "scriptName", type: "String", description: "script name", required: true },
     ],
@@ -8537,7 +8537,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "IgaEvent",
     methodName: "readEventByName",
     signature: "readEventByName(eventName: string): Promise<EventSkeleton>",
-    description: "Read event by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
+    description: "Read event by its name. Only an event whose name is the given name is returned. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
     params: [
       { name: "eventName", type: "string", description: "the event name", required: true },
     ],
@@ -8623,7 +8623,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "IgaEvent",
     methodName: "deleteEventByName",
     signature: "deleteEventByName(eventName: string): Promise<EventSkeleton>",
-    description: "Delete event by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
+    description: "Delete event by its name. Only an event whose name is the given name is deleted. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
     params: [
       { name: "eventName", type: "string", description: "The event name", required: true },
     ],
@@ -8780,7 +8780,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestForm",
     methodName: "readRequestFormByName",
     signature: "readRequestFormByName(formName: string): Promise<RequestFormSkeleton>",
-    description: "Read request form by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
+    description: "Read request form by its name. Only a request form whose name is the given name is returned. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
     params: [
       { name: "formName", type: "string", description: "the request form name", required: true },
     ],
@@ -8866,7 +8866,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestForm",
     methodName: "deleteRequestFormByName",
     signature: "deleteRequestFormByName(formName: string): Promise<RequestFormSkeleton>",
-    description: "Delete request form by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
+    description: "Delete request form by its name. Only a request form whose name is the given name is deleted. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.",
     params: [
       { name: "formName", type: "string", description: "the request form name", required: true },
     ],
@@ -8886,7 +8886,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestForm",
     methodName: "deleteOrphanedRequestFormAssignments",
     signature: "deleteOrphanedRequestFormAssignments( formId?: string, workflowId?: string, applicationId?: string, requestTypeId?: string, onlyWorkflow?: boolean, resultCallback?: ResultCallback<RequestFormAssignment> ): Promise<RequestFormAssignment[]>",
-    description: "Delete orphaned request form assignments. If no ids are specified, it will remove all orphans",
+    description: "Delete orphaned request form assignments. If no ids are specified, it will remove all orphans. When a workflow, application or request type id is specified, only the assignments of that exact id are looked at, and not those of an id that only starts with the same letters.",
     params: [
       { name: "formId", type: "string", description: "The optional request form id. If specified, deletes orphaned assignments for the specified form.", required: false },
       { name: "workflowId", type: "string", description: "The optional workflow id. If specified, deletes orphaned assignments for the specified workflow.", required: false },
@@ -8921,7 +8921,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "readRequestTypeByName",
     signature: "readRequestTypeByName(typeName: string): Promise<RequestTypeSkeleton>",
-    description: "Read request type by its display name",
+    description: "Read request type by its display name. Only a request type whose display name is the given name is returned.",
     params: [
       { name: "typeName", type: "string", description: "the request type display name", required: true },
     ],
@@ -9006,7 +9006,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "RequestType",
     methodName: "deleteRequestTypeByName",
     signature: "deleteRequestTypeByName(typeName: string): Promise<RequestTypeSkeleton>",
-    description: "Delete request type by its display name",
+    description: "Delete request type by its display name. Only a request type whose display name is the given name is deleted.",
     params: [
       { name: "typeName", type: "string", description: "the request type display name", required: true },
     ],
