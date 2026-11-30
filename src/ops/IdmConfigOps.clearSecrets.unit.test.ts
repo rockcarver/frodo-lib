@@ -691,6 +691,21 @@ describe('a reference to a secret', () => {
     );
   });
 
+  it.each(
+    NAMES.flatMap(([, spellings]) => spellings.map((spelling) => [spelling]))
+  )(
+    'is refused as `%s` in every place of the connector servers when it is the stock default of ForgeOps: only the IDM authentication configuration accepts it',
+    (spelling) => {
+      for (const place of PLACES) {
+        expectRefused(
+          splitConnector(
+            place.build({ [spelling]: '&{rs.client.secret|password}' })
+          )
+        );
+      }
+    }
+  );
+
   it('is not the stock default of a ForgeOps deployment in the connector servers: that default is accepted for the IDM authentication configuration only', () => {
     expectRefused(
       splitConnector(
@@ -1333,6 +1348,7 @@ describe('the IDM authentication configuration', () => {
 
     it.each([
       ['another default', '&{rs.client.secret|Password}'],
+      ['another plain word as the default', '&{rs.client.secret|changeit}'],
       ['a default with a space after it', '&{rs.client.secret|password }'],
       ['a default that has more in it', '&{rs.client.secret|passwords}'],
       ['two defaults', '&{rs.client.secret|password|password}'],
