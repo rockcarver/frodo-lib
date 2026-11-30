@@ -66,6 +66,7 @@ import {
   readConnectorEnabledStates,
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { keepExactMatches } from './internal/ExactMatch';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import {
@@ -173,11 +174,11 @@ export type Application = {
     deep?: boolean
   ): Promise<ApplicationGlossarySkeleton>;
   /**
-   * Delete application by name
+   * Delete application by name. Only an application whose name is the given name is deleted.
    * @param {string} applicationName application name
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton>} a promise that resolves to an application object
-   * @throws {FrodoError} An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteApplicationByName(
     applicationName: string,
@@ -1764,11 +1765,19 @@ export async function deleteApplicationByName({
 }): Promise<ApplicationGlossarySkeleton> {
   let applications: ApplicationGlossarySkeleton[];
   try {
-    applications = await queryApplications({
+    // The lookup is the one that the reads of an application by name send, and a server can answer more than the typed name (the
+    // name in another case, or more when it holds filter text). A delete acts only on an application whose name is exactly the
+    // typed name, so the name is asked for and compared here; the reads keep the lookup as it is.
+    const answered = await queryApplications({
       filter: `name eq '${applicationName}'`,
-      fields: ['_id'],
+      fields: ['_id', 'name'],
       state,
     });
+    applications = keepExactMatches(
+      answered,
+      applicationName,
+      (application) => application.name
+    );
     if (applications.length == 1) {
       return await deleteApplication({
         applicationId: applications[0]._id,
@@ -1786,8 +1795,9 @@ export async function deleteApplicationByName({
     throw new FrodoError(`Application '${applicationName}' not found`);
   }
   if (applications.length > 1) {
+    // the sentence holds no name: the name is text that the caller typed, and the caller knows it
     throw new FrodoError(
-      `${applications.length} applications '${applicationName}' found`
+      'More than one application has this name: none was deleted'
     );
   }
 }

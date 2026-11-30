@@ -172,6 +172,17 @@ const FAMILIES: Family[] = [
     // the not-found and the several-found errors are thrown as they are (the wrapper is for a failed request)
   },
   {
+    fn: 'deleteApplicationByName',
+    lookup: new RegExp(`^${IDM}/managed/alpha_application\\?_queryFilter=`),
+    object: (_id, name) => ({ _id, name }),
+    answer: page,
+    deleteUrl: (id) => `${IDM}/managed/alpha_application/${id}`,
+    run: (name) => frodo.app.deleteApplicationByName(name, false),
+    notFound: (name) => `Application '${name}' not found`,
+    several: () => 'More than one application has this name: none was deleted',
+    // the not-found and the several-found errors are thrown as they are (the wrapper is for a failed request)
+  },
+  {
     fn: 'deleteSaml2Provider',
     lookup: new RegExp(`^${AM}/realm-config/saml2\\?_queryFilter=entityId`),
     object: (_id, entityId) => ({ _id, entityId, location: 'hosted' }),
@@ -325,6 +336,78 @@ describe('deleteInternalRoleByName asks for the name of the objects', () => {
     const error = await failureOf(family.run(NAME));
     expect(deletes()).toEqual([]);
     expect(messages(error)).toContain(family.notFound(NAME));
+  });
+});
+
+describe('deleteApplicationByName asks for the name of the applications', () => {
+  const family = FAMILIES.find((f) => f.fn === 'deleteApplicationByName')!;
+
+  it('asks for the id and the name, because it compares the name, and sends the filter as before', async () => {
+    tenantHolds(family, [family.object('id-one', NAME)]);
+    await family.run(NAME);
+    const lookup = gets().find((c) => family.lookup.test(c.url))!;
+    const url = new URL(lookup.url);
+    expect(url.searchParams.get('_queryFilter')).toBe(`name eq '${NAME}'`);
+    expect(url.searchParams.get('_fields')?.split(',').sort()).toEqual([
+      '_id',
+      'name',
+    ]);
+    expect(deletes().map((c) => c.url)).toEqual([family.deleteUrl('id-one')]);
+  });
+
+  it('does not delete the application of an answer that carries no name', async () => {
+    tenantHolds(family, [{ _id: 'id-one' }]);
+    const error = await failureOf(family.run(NAME));
+    expect(deletes()).toEqual([]);
+    expect(messages(error)).toContain(family.notFound(NAME));
+  });
+
+  it('does not delete the application that a server answered for a name typed in another case', async () => {
+    tenantHolds(family, [family.object('id-one', 'testLDAP')]);
+    const error = await failureOf(family.run('TestLDAP'));
+    expect(deletes()).toEqual([]);
+    expect(messages(error)).toContain(family.notFound('TestLDAP'));
+  });
+
+  it('does not hold the name in the refusal of several applications with the name', async () => {
+    tenantHolds(family, [
+      family.object('id-one', NAME),
+      family.object('id-two', NAME),
+    ]);
+    const error = await failureOf(family.run(NAME));
+    expect(deletes()).toEqual([]);
+    expect(error.message).not.toContain(NAME);
+  });
+});
+
+describe('readApplicationByName keeps the lookup as it was', () => {
+  const family = FAMILIES.find((f) => f.fn === 'deleteApplicationByName')!;
+
+  it('reads the application that a server answered for a name typed in another case', async () => {
+    tenantHolds(family, [family.object('id-one', 'testLDAP')]);
+    expect(await frodo.app.readApplicationByName('TestLDAP')).toEqual({
+      _id: 'id-one',
+      name: 'testLDAP',
+    });
+  });
+
+  it('reads the only application that the lookup answered, whatever its name', async () => {
+    tenantHolds(family, [family.object('id-other', 'other')]);
+    expect(await frodo.app.readApplicationByName(NAME)).toEqual({
+      _id: 'id-other',
+      name: 'other',
+    });
+  });
+
+  it('still says how many applications the lookup answered when there are several', async () => {
+    tenantHolds(family, [
+      family.object('id-one', NAME),
+      family.object('id-other', 'other'),
+    ]);
+    const error = await failureOf(frodo.app.readApplicationByName(NAME));
+    expect(messages(error)).toContain(
+      `2 alpha realm applications '${NAME}' found`
+    );
   });
 });
 

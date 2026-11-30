@@ -969,7 +969,7 @@ SCENARIOS.push(
         [
           'GET',
           new RegExp(`^${IDM}/managed/alpha_application\\?_queryFilter=`),
-          page([{ _id: ids[0] }]),
+          page([{ _id: ids[0], name: 'an application' }]),
         ],
       ]),
     run: (f) => f.app.deleteApplicationByName('an application', false),

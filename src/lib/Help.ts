@@ -868,7 +868,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Application",
     methodName: "deleteApplicationByName",
     signature: "deleteApplicationByName( applicationName: string, deep?: boolean ): Promise<ApplicationGlossarySkeleton>",
-    description: "Delete application by name",
+    description: "Delete application by name. Only an application whose name is the given name is deleted.",
     params: [
       { name: "applicationName", type: "string", description: "application name", required: true },
       { name: "deep", type: "boolean", description: "deep delete (remove dependencies)", required: false },
