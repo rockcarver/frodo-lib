@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-63] - 2026-11-30
+
+### Changed
+- Delete functions now ensure that only the object with the exact typed ID or name is deleted, preventing unintended deletions when IDs contain special characters or patterns (#1221).
+- Connector server key rules have been expanded to cover more shapes, ensuring broader applicability and consistency (#1222).
+
+### Security
+- Secrets that may be in the clear are now refused in both the connector servers and IDM authentication configuration, enhancing security by preventing exposure of sensitive information (#1222).
+
 ## [v5.0.0-62] - 2026-11-30
 
 ### Fixed
@@ -3193,6 +3202,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-63]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-62...v5.0.0-63
 [v5.0.0-62]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-61...v5.0.0-62
 [v5.0.0-61]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-60...v5.0.0-61
 [v5.0.0-60]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-59...v5.0.0-60
