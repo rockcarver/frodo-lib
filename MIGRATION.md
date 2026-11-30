@@ -872,7 +872,8 @@ releases missed):
   too, before the query or the delete that holds it.
   `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` refuses a
   workflow id that is not one name, because it goes into the path of two reads;
-  the other ids that it takes select which assignments are looked at, and the
+  the other ids that it takes select which assignments are looked at (only
+  those of exactly that id, see the entry on exact ids below), and the
   assignments are removed with the body of a POST that holds what the tenant
   listed. The functions that have no id in the path of a request, the functions
   of `frodo.theme`, `frodo.idm.staticUserMapping.deleteStaticUserMapping` and
@@ -891,6 +892,42 @@ releases missed):
   without it (`system/<name>/account`), so it found none and a deep delete left
   every mapping behind. `frodo.idm.connector.deleteConnector(name, true)` was
   not affected.
+- A `delete*` function that looks an object up by an id or a name that the
+  caller typed now deletes only an object whose id or name is equal to the one
+  given, compared exactly: the case of the letters counts, a blank counts, and
+  no character is a pattern. This covers `frodo.agent.deleteJavaAgent`,
+  `deleteWebAgent`, `deleteIdentityGatewayAgent` and `deleteAIAgent`,
+  `frodo.script.deleteScriptByName`,
+  `frodo.authz.resourceType.deleteResourceTypeByName`,
+  `frodo.role.deleteInternalRoleByName`,
+  `frodo.saml2.entityProvider.deleteSaml2Provider` and
+  `frodo.cloud.iga.event.deleteEventByName`,
+  `frodo.cloud.iga.requestForm.deleteRequestFormByName` and
+  `frodo.cloud.iga.requestType.deleteRequestTypeByName`. The id or the name goes
+  into a filter of the lookup, and a value that holds a quote, a filter operator
+  or a pattern character could make the filter match another object than the one
+  that was named. Before, the object or objects that the lookup returned were
+  deleted, and the four agent functions deleted every object returned; now an
+  answer that holds no object with that id or name deletes nothing and ends in
+  the same "not found" error, and an answer that holds more than one object with
+  it deletes nothing and ends in the same "found" error (the agent functions
+  have a new one: "More than one agent has this id: none was deleted"). The
+  lookup that is sent is the one that was sent before. A name that was typed in
+  another case than the stored one, which a server may have matched, is not
+  found now; type the name as it is stored. The functions that read an object by
+  the same name (`frodo.script.readScriptByName`,
+  `frodo.authz.resourceType.readResourceTypeByName`,
+  `frodo.role.readInternalRoleByName`,
+  `frodo.saml2.entityProvider.readSaml2ProviderStub`, `readSaml2Provider` and
+  `exportSaml2Provider`, `frodo.cloud.iga.event.readEventByName`,
+  `frodo.cloud.iga.requestForm.readRequestFormByName` and
+  `frodo.cloud.iga.requestType.readRequestTypeByName`) use the same exact
+  match. `frodo.idm.config.deleteConfigEntitiesByType` deletes only the entity
+  whose id is the type and the entities whose id starts with the type and a
+  slash (the type `schedule` no longer deletes `scheduler`).
+  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` looks only
+  at the assignments of the workflow, application and request type ids that it
+  is given (it also took those of every id that starts with the given one).
 
 **Deprecation**:
 
