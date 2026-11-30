@@ -911,7 +911,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Application",
     methodName: "deleteApplicationOwnedObjectsByName",
     signature: "deleteApplicationOwnedObjectsByName( applicationName: string, options?: ApplicationOwnedDeleteOptions ): Promise<ApplicationOwnedObjectResult[]>",
-    description: "Delete the objects an application owns, by application name. The application is read first, so it must still exist: to delete the record first, pass the record that deleteApplicationByName returns to deleteApplicationOwnedObjects.",
+    description: "Delete the objects an application owns, by application name. The application is read first, so it must still exist: to delete the record first, pass the record that deleteApplicationByName returns to deleteApplicationOwnedObjects. Only the objects of an application whose name is the given name are deleted.",
     params: [
       { name: "applicationName", type: "string", description: "application name", required: true },
       { name: "options", type: "ApplicationOwnedDeleteOptions", description: "the ownership index to use (read once if not given) and the result callback", required: false },

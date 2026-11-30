@@ -743,12 +743,13 @@ export async function deleteRequestForms({
 }
 
 /**
- * Keep the assignments of the objects that were named. An assignment names its object as `<kind>/<id>` or `<kind>/<id>/...`; when
- * ids were given (a workflow, an application, a request type), an assignment is kept only if its kind is the kind of a given id and
- * its id is exactly that id. When no id was given, every assignment is kept.
+ * Keep the assignments of the objects that were named. The object id of an assignment starts with the type of the object and its id,
+ * as `<type>/<id>` or `<type>/<id>/...` (`workflow`, `application` or `requestType`). When ids were given, an assignment is kept only
+ * if its first part is the type that a given id names and its second part is exactly that id. When no id was given, every
+ * assignment is kept.
  * @param {object} params structured and named parameters
  * @param {RequestFormAssignment[]} params.assignments the assignments that the lookup answered
- * @param {Record<string, string | undefined>} params.ids the ids that were given, by the kind of object that they name
+ * @param {Record<string, string | undefined>} params.ids the ids that were given, by the first part of the object id that they go with
  * @returns {RequestFormAssignment[]} the assignments of the objects that were named
  */
 function selectAssignmentsOfIds({
@@ -761,9 +762,9 @@ function selectAssignmentsOfIds({
   const wanted = Object.entries(ids).filter(([, id]) => id);
   if (wanted.length === 0) return assignments;
   return assignments.filter((assignment) => {
-    const [kind, id] = assignment.objectId.split('/');
+    const [first, id] = assignment.objectId.split('/');
     return wanted.some(
-      ([wantedKind, wantedId]) => kind === wantedKind && id === wantedId
+      ([wantedFirst, wantedId]) => first === wantedFirst && id === wantedId
     );
   });
 }

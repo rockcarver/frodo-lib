@@ -145,7 +145,7 @@ const FAMILIES: Family[] = [
     deleteUrl: (id) => `${AM}/scripts/${id}`,
     run: (name) => frodo.script.deleteScriptByName(name),
     notFound: (name) => `Script with name ${name} does not exist.`,
-    several: (name) => `2 alpha realm scripts '${name}' found`,
+    several: () => 'More than one script has this name: none was deleted',
     wrapper: (name) => `Error deleting alpha realm script ${name}`,
   },
   {
@@ -181,6 +181,18 @@ const FAMILIES: Family[] = [
     notFound: (name) => `Application '${name}' not found`,
     several: () => 'More than one application has this name: none was deleted',
     // the not-found and the several-found errors are thrown as they are (the wrapper is for a failed request)
+  },
+  {
+    fn: 'deleteApplicationOwnedObjectsByName',
+    lookup: new RegExp(`^${IDM}/managed/alpha_application\\?_queryFilter=`),
+    // the connector of an application is the object that this function deletes, and it is named by the record
+    object: (id, name) => ({ _id: id, name, connectorId: `ldap-${id}` }),
+    answer: page,
+    deleteUrl: (id) => `${IDM}/config/provisioner.openicf/ldap-${id}`,
+    run: (name) => frodo.app.deleteApplicationOwnedObjectsByName(name),
+    notFound: (name) => `alpha realm application '${name}' not found`,
+    several: () => 'More than one application has this name: none was deleted',
+    wrapper: (name) => `Error reading alpha realm application ${name}`,
   },
   {
     fn: 'deleteSaml2Provider',
@@ -380,6 +392,30 @@ describe('deleteApplicationByName asks for the name of the applications', () => 
   });
 });
 
+describe('deleteApplicationOwnedObjectsByName asks for the same fields as the read', () => {
+  const family = FAMILIES.find(
+    (f) => f.fn === 'deleteApplicationOwnedObjectsByName'
+  )!;
+
+  it('sends the lookup that the read sends: the filter and the default fields', async () => {
+    tenantHolds(family, [family.object('id-one', NAME)]);
+    await family.run(NAME);
+    const lookup = gets().find((c) => family.lookup.test(c.url))!;
+    const url = new URL(lookup.url);
+    expect(url.searchParams.get('_queryFilter')).toBe(`name eq '${NAME}'`);
+    expect(url.searchParams.get('_fields')).toBe(
+      'authoritative,connectorId,description,icon,mappingNames,name,ssoEntities,templateName,templateVersion,uiConfig,url'
+    );
+  });
+
+  it('does not delete what another application owns when the lookup answers another application', async () => {
+    tenantHolds(family, [family.object('id-other', 'other')]);
+    const error = await failureOf(family.run('typed-name'));
+    expect(deletes()).toEqual([]);
+    expect(messages(error)).toContain(family.notFound('typed-name'));
+  });
+});
+
 describe('readApplicationByName keeps the lookup as it was', () => {
   const family = FAMILIES.find((f) => f.fn === 'deleteApplicationByName')!;
 
@@ -453,6 +489,26 @@ describe('readInternalRoleByName shares the lookup of the delete', () => {
       .map((c) => new URL(c.url).searchParams.get('_fields'));
     // an empty list of fields asks for no field in particular: the name is not added to it
     expect(fields).toEqual(['description,name', '*', '']);
+  });
+});
+
+describe('deleteScriptByName refuses several scripts with the name without naming it', () => {
+  it('has a refusal that holds no name, where the read says how many scripts it found', async () => {
+    const family = FAMILIES.find((f) => f.fn === 'deleteScriptByName')!;
+    tenantHolds(family, [
+      family.object('id-one', NAME),
+      family.object('id-two', NAME),
+    ]);
+    const error = await failureOf(family.run(NAME));
+    expect(deletes()).toEqual([]);
+    // the wrapper that names the call holds the name; the refusal under it does not
+    expect(
+      messages(error)
+        .slice(1)
+        .filter((message) => message.includes(NAME))
+    ).toEqual([]);
+    const read = await failureOf(frodo.script.readScriptByName(NAME));
+    expect(messages(read)).toContain(`2 alpha realm scripts '${NAME}' found`);
   });
 });
 
@@ -575,7 +631,7 @@ describe('deleteOrphanedRequestFormAssignments', () => {
     assignment('workflow/wx/node/n'),
     assignment('requestType/t'),
     assignment('requestType/tx'),
-    // the id of another kind of object that is the id that was given for the kind: it is not looked at
+    // an object of another type that has the id that was given for the first part of the object id: it is not looked at
     assignment('workflow/a/node/n'),
     assignment('requestType/a'),
     assignment('application/w/User/create'),

@@ -820,8 +820,9 @@ export async function deleteScriptByName({
       throw new Error(`Script with name ${scriptName} does not exist.`);
     }
     if (scripts.length > 1) {
+      // the sentence holds no name: the name is text that the caller typed, and the caller knows it
       throw new FrodoError(
-        `${scripts.length} ${getCurrentRealmName(state) + ' realm'} scripts '${scriptName}' found`
+        'More than one script has this name: none was deleted'
       );
     }
     const [script] = scripts;
