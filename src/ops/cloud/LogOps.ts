@@ -20,6 +20,7 @@ import {
   parseLogApiRateLimit,
 } from '../../utils/LogApiRateLimitUtils';
 import { FrodoError, getFailedResponse } from '../FrodoError';
+import { assertRequestSegment } from '../internal/RequestPathIds';
 
 /**
  * The error of a failed request of the Log API. A request that the API rejected with 429 gets the code
@@ -115,11 +116,13 @@ export type Log = {
    * Delete log api key
    * @param {string} keyId key id
    * @returns {Promise<LogApiKey>} a promise resolving to an object containing the log api key
+   * @throws {FrodoError} If the log API key id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteLogApiKey(keyId: string): Promise<LogApiKey>;
   /**
    * Delete all log api keys
    * @returns {Promise<LogApiKey>} a promise resolving to an array of log api key objects
+   * @throws {FrodoError} A key that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteLogApiKeys(): Promise<LogApiKey[]>;
   /**
@@ -641,6 +644,8 @@ export async function deleteLogApiKey({
   keyId: string;
   state: State;
 }): Promise<LogApiKey> {
+  // the id goes into the path of the read and of the delete: it is checked before the key is read
+  assertRequestSegment(keyId, 'log API key id');
   try {
     const key = await getLogApiKey({ keyId, state });
     await _deleteLogApiKey({ keyId, state });

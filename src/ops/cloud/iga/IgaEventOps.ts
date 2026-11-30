@@ -25,6 +25,7 @@ import {
   importEmailTemplates,
 } from '../../EmailTemplateOps';
 import { FrodoError } from '../../FrodoError';
+import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { importVariables } from '../VariablesOps';
 
@@ -112,18 +113,21 @@ export type IgaEvent = {
    * Delete event
    * @param {string} eventId The event id
    * @returns {Promise<EventSkeleton>} A promise that resolves to a event object
+   * @throws {FrodoError} If the event id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteEvent(eventId: string): Promise<EventSkeleton>;
   /**
    * Delete event by its name. Since names are NOT necessarily unique, this method will throw if it finds multiple of the same name.
    * @param {string} eventName The event name
    * @returns {Promise<EventSkeleton>} A promise that resolves to a event object
+   * @throws {FrodoError} An event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteEventByName(eventName: string): Promise<EventSkeleton>;
   /**
    * Delete events
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<EventSkeleton[]>} A promise that resolves to an array of event objects
+   * @throws {FrodoError} An event that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteEvents(
     resultCallback?: ResultCallback<EventSkeleton>
@@ -652,6 +656,7 @@ export async function deleteEvent({
   eventId: string;
   state: State;
 }): Promise<EventSkeleton> {
+  assertRequestSegment(eventId, 'event id');
   try {
     return await _deleteEvent({ eventId, state });
   } catch (error) {

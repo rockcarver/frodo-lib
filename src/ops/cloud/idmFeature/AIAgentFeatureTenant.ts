@@ -29,6 +29,10 @@ import { getTree } from '../../../api/TreeApi';
 import { State } from '../../../shared/State';
 import { getFailedResponse, isNotFoundError } from '../../FrodoError';
 import {
+  assertRequestSegment,
+  assertSecretStoreId,
+} from '../../internal/RequestPathIds';
+import {
   readSecretStoreMappings,
   readSecretStores,
 } from '../../SecretStoreOps';
@@ -386,6 +390,10 @@ export function createAIAgentFeatureRepairTenant(
     // the mapping (frodo-lib#1080).
     deleteSecretMapping: (realm, storeId, storeTypeId, mappingId) =>
       inRealm(realm, async () => {
+        // this calls the api layer, which does not check the ids: they are checked here, before the request is sent
+        assertRequestSegment(storeTypeId, 'secret store type');
+        assertSecretStoreId(storeId, storeTypeId, 'secret store id');
+        assertRequestSegment(mappingId, 'secret store mapping id');
         await deleteSecretStoreMapping({
           secretStoreId: storeId,
           secretStoreTypeId: storeTypeId,

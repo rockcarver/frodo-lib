@@ -27,6 +27,7 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readPolicySet, updatePolicySet } from './PolicySetOps';
 import { updateResourceType } from './ResourceTypeOps';
@@ -78,6 +79,7 @@ export type Policy = {
    * Delete policy
    * @param {string} policyId policy id/name
    * @returns {Promise<PolicySkeleton>} promise resolving to a policy object
+   * @throws {FrodoError} If the policy id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deletePolicy(policyId: string): Promise<any>;
   /**
@@ -342,6 +344,7 @@ export async function deletePolicy({
   policyId: string;
   state: State;
 }) {
+  assertRequestSegment(policyId, 'policy id');
   try {
     const response = await _deletePolicy({ policyId, state });
     return response;

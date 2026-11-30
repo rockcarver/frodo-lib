@@ -27,6 +27,7 @@ import {
   importEmailTemplates,
 } from '../../EmailTemplateOps';
 import { FrodoError } from '../../FrodoError';
+import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { importVariables } from '../VariablesOps';
 
@@ -123,6 +124,7 @@ export type CertificationTemplate = {
    * Delete certification template
    * @param {string} templateId the certification template id
    * @returns {Promise<CertificationTemplateDeleteSkeleton>} a promise that resolves to a certification template object
+   * @throws {FrodoError} If the certification template id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteCertificationTemplate(
     templateId: string
@@ -131,6 +133,7 @@ export type CertificationTemplate = {
    * Delete certification template by its name.
    * @param {string} templateName the certification template name
    * @returns {Promise<CertificationTemplateDeleteSkeleton>} a promise that resolves to a certification template object
+   * @throws {FrodoError} A certification template that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCertificationTemplateByName(
     templateName: string
@@ -140,6 +143,7 @@ export type CertificationTemplate = {
    * @param {CertificationTemplateDeleteOptions} options delete options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<CertificationTemplateDeleteSkeleton[]>} promise that resolves to an array of certification template objects
+   * @throws {FrodoError} A certification template that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCertificationTemplates(
     options?: CertificationTemplateDeleteOptions,
@@ -755,6 +759,7 @@ export async function deleteCertificationTemplate({
   templateId: string;
   state: State;
 }): Promise<CertificationTemplateDeleteSkeleton> {
+  assertRequestSegment(templateId, 'certification template id');
   try {
     return await _deleteCertificationTemplate({ templateId, state });
   } catch (error) {

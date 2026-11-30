@@ -19,6 +19,7 @@ import {
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 
 const defaultFields = [
@@ -76,17 +77,20 @@ export type InternalRole = {
    * Delete internal role
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
+   * @throws {FrodoError} If the role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
    * Delete internal role by name
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
+   * @throws {FrodoError} A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>;
   /**
    * Delete all internal roles
    * @returns {Promise<InternalRoleSkeleton[]>} a promise that resolves to an array of internal role objects
+   * @throws {FrodoError} A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoles(): Promise<InternalRoleSkeleton[]>;
   /**
@@ -467,6 +471,7 @@ export async function deleteInternalRole({
   roleId: string;
   state: State;
 }): Promise<InternalRoleSkeleton> {
+  assertRequestSegment(roleId, 'internal role id');
   try {
     debugMessage({
       message: `InternalRoleOps.deleteInternalRole: start`,

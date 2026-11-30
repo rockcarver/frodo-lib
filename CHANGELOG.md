@@ -10,6 +10,25 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-62] - 2026-11-30
+
+### Fixed
+- Enhanced ID validation across all delete functions to ensure IDs are valid single names. IDs that are empty, contain special characters, or are otherwise malformed are now correctly refused, preventing erroneous requests. This update extends the previous fix to cover additional delete functions, ensuring comprehensive validation (#1218).
+
+## [v5.0.0-61] - 2026-11-29
+
+### Added
+- Added support for pulling and pushing the IDM authentication configuration as a file set. This feature includes the `pull`, `push`, `split`, and `merge` functions, enhancing configuration management capabilities (#1216).
+- Introduced the ability to pull and push connector servers as a file set, following the established pattern for configuration management (#1216).
+- Enabled pulling and pushing of cookie domains as a file set, providing a streamlined approach to managing these configurations (#1216).
+
+### Fixed
+- Resolved an issue where delete functions would accept invalid IDs in request paths. Now, IDs that are empty, contain special characters, or have leading/trailing spaces are refused, preventing erroneous requests (#1217).
+- Fixed the `deleteFullServices` function to ensure services are deleted sequentially, improving reliability in service removal operations (#1217).
+- Corrected the `deleteDeepConnectors` function to ensure all mappings of connectors are deleted, enhancing the completeness of connector removal (#1217).
+- Addressed an issue where federation services in the global configuration were incorrectly blocked by ID checks, allowing them to pass through as intended (#1217).
+- Improved handling of connector server keys that resemble references or encrypted values, ensuring they are correctly refused if invalid (#1217).
+
 ## [v5.0.0-60] - 2026-11-29
 
 ### Added
@@ -3174,6 +3193,8 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-62]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-61...v5.0.0-62
+[v5.0.0-61]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-60...v5.0.0-61
 [v5.0.0-60]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-59...v5.0.0-60
 [v5.0.0-59]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-58...v5.0.0-59
 [v5.0.0-58]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-57...v5.0.0-58
