@@ -10,8 +10,9 @@
  *
  * - A member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and
  *   `-`), at any depth, has to be absent, a reference to a secret (`&{name}`) or an encrypted value in the closed shape that
- *   IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ..., ... } } }`). The walk never goes into an accepted value
- *   or into a `$crypto` member.
+ *   IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ..., ... } } }`). The walk never goes into an accepted
+ *   value, and it does not go into an encrypted value of that closed shape wherever it stands; a member called `$crypto`
+ *   that is not of that shape is walked like any other, so that a secret in it is refused.
  * - The connector servers also have four lists (`remoteConnectorServers`, `remoteConnectorClients` and the two groups) that
  *   have to be lists of objects when they are there: a secret cannot be looked for in anything else.
  * - A reference with a default (`&{name|default}`) is refused, because the default is a value that is in the clear. The one
@@ -1474,5 +1475,160 @@ describe('the IDM authentication configuration', () => {
         `"clientSecret": "${STOCK}"`
       );
     });
+  });
+});
+
+// ── A `$crypto` member that is not a closed encrypted value is not a hiding place ─────────────────────────────────────────
+
+describe.each([
+  [
+    'the connector servers',
+    (members: Record<string, unknown>) => splitConnector(connector(members)),
+    CONNECTOR_ID,
+    'the connector servers',
+  ],
+  [
+    'the IDM authentication configuration',
+    (members: Record<string, unknown>) =>
+      splitAuthentication(authentication(members)),
+    AUTHENTICATION_ID,
+    'the IDM authentication configuration',
+  ],
+])('%s: a member called `$crypto`', (_entity, split, id, subject) => {
+  /** The legacy encrypted value, whose `value` holds a member `key` that is a text: it is closed, so it is not looked into. */
+  const LEGACY = {
+    $crypto: {
+      type: 'x-simple-encryption',
+      value: { cipher: 'c', data: 'd', iv: 'i', key: 'legacy-alias' },
+    },
+  };
+
+  it.each([
+    [
+      'a clear key in the `$crypto` of a member of another name',
+      { foo: { $crypto: { key: CLEAR } } },
+      'foo.$crypto.key',
+    ],
+    [
+      'a clear password deep in such a `$crypto`',
+      { foo: { $crypto: { a: { b: { password: CLEAR } } } } },
+      'foo.$crypto.a.b.password',
+    ],
+    [
+      'a `$crypto` at the top of the entity',
+      { $crypto: { secret: CLEAR } },
+      '$crypto.secret',
+    ],
+    [
+      'a `$crypto` in an entry of a list',
+      { foo: [{ $crypto: { secret: CLEAR } }] },
+      'foo[0].$crypto.secret',
+    ],
+    [
+      'a `$crypto` that is a list',
+      { foo: { $crypto: [{ password: CLEAR }] } },
+      'foo.$crypto[0].password',
+    ],
+    [
+      'a `$crypto` that has a type and a value, and a clear shared key in an object of the value',
+      {
+        foo: {
+          $crypto: {
+            type: 'x',
+            value: { data: 'd', nested: { sharedKey: CLEAR } },
+          },
+        },
+      },
+      'foo.$crypto.value.nested.sharedKey',
+    ],
+    [
+      'a `$crypto` that is a text, with a clear secret beside it',
+      { foo: { $crypto: 'text', secret: CLEAR } },
+      'foo.secret',
+    ],
+    [
+      'a clear password beside a closed encrypted value, which is not hidden by it',
+      { foo: { $crypto: REAL_ENVELOPE.$crypto, other: { password: CLEAR } } },
+      'foo.other.password',
+    ],
+    [
+      'a clear key in a `$crypto` below a list in a list',
+      { a: [[{ $crypto: { key: CLEAR } }]] },
+      'a[0][0].$crypto.key',
+    ],
+  ])(
+    'is walked like any member, so that %s is refused',
+    (_what, members, path) => {
+      const finding = expectRefused(split(members), id);
+
+      expect(finding.message).toBe(
+        `The member "${path}" holds ${NEITHER}, so no file was written for ${subject}: a secret is never written in the clear.`
+      );
+    }
+  );
+
+  it('is not walked into when it is the value of a secret that is refused: that is one place, as for any value of a secret', () => {
+    const finding = expectRefused(
+      split({ key: { $crypto: { password: CLEAR } } }),
+      id
+    );
+
+    expect(finding.message).toBe(
+      `The member "key" holds ${NEITHER}, so no file was written for ${subject}: a secret is never written in the clear.`
+    );
+  });
+
+  it('is not looked into when it is a closed encrypted value in a member of another name: its legacy member `key` is a text of the value', () => {
+    const result = split({
+      credentials: LEGACY,
+      list: [{ other: LEGACY }, LEGACY],
+      deep: { a: { b: LEGACY } },
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(1);
+  });
+
+  it('is told as one place when several of them hold a clear secret, the first in the order of the entity', () => {
+    const finding = expectRefused(
+      split({
+        first: { $crypto: { key: CLEAR } },
+        second: { $crypto: { password: CLEAR } },
+      }),
+      id
+    );
+
+    expect(finding.message).toBe(
+      `The member "first.$crypto.key" holds ${NEITHER}, so no file was written for ${subject}: a secret is never written in the clear. 1 more place is refused as well.`
+    );
+  });
+});
+
+describe('a member called `$crypto` in the connector servers', () => {
+  it.each([
+    [
+      'an entry of the list of clients',
+      {
+        remoteConnectorClients: [
+          { name: 'c', foo: { $crypto: { key: CLEAR } } },
+        ],
+      },
+      'remoteConnectorClients[0].foo.$crypto.key',
+    ],
+    [
+      'an entry of the list of servers, beside its key',
+      {
+        remoteConnectorServers: [
+          { name: 'a', key: '&{esv.a}', $crypto: { key: CLEAR } },
+        ],
+      },
+      'remoteConnectorServers[0].$crypto.key',
+    ],
+  ])('holds a clear secret in %s that is refused', (_what, members, path) => {
+    const finding = expectRefused(splitConnector(connector(members)));
+
+    expect(finding.message).toBe(
+      `The member "${path}" holds ${NEITHER}, so no file was written for the connector servers: a secret is never written in the clear.`
+    );
   });
 });

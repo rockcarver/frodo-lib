@@ -2451,8 +2451,10 @@ function describePlace(place: Place): string {
  * entry of one that is not an object. The walk goes by the own members of an object, in the order that they have, and is
  * done with a list of what is left to look at and not with calls, so that no depth makes it fail; it looks at an object once,
  * so that an entity that holds itself ends it. It does not go into a member that holds a secret, whether the member is
- * accepted or refused, or into a `$crypto` member, or into a list that is not a list and an entry that is not an object: what
- * is in them is not looked at, and the entity is refused or the value is a shape that is not looked into.
+ * accepted or refused, or into a value that is an encrypted value in the closed shape (see `isEncryptedValue`) wherever it
+ * stands, or into a list that is not a list and an entry that is not an object: what is in them is not looked at, and the
+ * entity is refused or the value is a shape that is not looked into. A member called `$crypto` that is not in that shape is
+ * walked like any other, so that a secret in it is found.
  * @param {unknown} entity the entity, as the tenant has it
  * @param {boolean} connector true for the connector servers, whose four lists are looked at
  * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
@@ -2498,10 +2500,13 @@ function findClearSecrets(
         });
       }
       continue;
-    } else if (name === '$crypto') {
-      continue;
     }
-    if (value === null || typeof value !== 'object' || seen.has(value)) {
+    if (
+      value === null ||
+      typeof value !== 'object' ||
+      seen.has(value) ||
+      isEncryptedValue(value)
+    ) {
       continue;
     }
     seen.add(value);
