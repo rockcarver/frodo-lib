@@ -311,6 +311,16 @@ describe.each(FAMILIES)('$fn', (family) => {
     expect(messages(error)).toContain(family.notFound('the-one'));
   });
 
+  it('does not take a stored name that differs from the typed name by a blank at either end', async () => {
+    tenantHolds(family, [
+      family.object('id-trailing', `${NAME} `),
+      family.object('id-leading', ` ${NAME}`),
+    ]);
+    const error = await failureOf(family.run(NAME));
+    expect(deletes()).toEqual([]);
+    expect(messages(error)).toContain(family.notFound(NAME));
+  });
+
   it('refuses when two objects have the typed name: nothing is deleted', async () => {
     tenantHolds(family, [
       family.object('id-one', NAME),
@@ -587,6 +597,29 @@ describe('deleteConfigEntitiesByType', () => {
     );
     expect(deletes()).toEqual([]);
     expect(deleted).toEqual([]);
+  });
+
+  it('skips an entity whose id is not text, and still deletes the entities of the type', async () => {
+    // a server answers ids as text; what the code does with one that is not: it is not an entity of the type, it is left out
+    // before anything is requested, and the others are deleted (the filter does not throw)
+    script = ({ method, url }) =>
+      method === 'GET' && CONFIG_LOOKUP.test(url)
+        ? {
+            data: {
+              result: [
+                { _id: 5 },
+                { _id: null },
+                { _id: { value: 'sample/x' } },
+                { _id: ['sample/y'] },
+                {},
+                { _id: 'sample/one' },
+              ],
+            },
+          }
+        : undefined;
+    const deleted = await frodo.idm.config.deleteConfigEntitiesByType('sample');
+    expect(deletes().map((c) => c.url)).toEqual([`${IDM}/config/sample/one`]);
+    expect(deleted).toHaveLength(1);
   });
 
   it('deletes nothing for an empty type', async () => {
