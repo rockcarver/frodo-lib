@@ -1,0 +1,30 @@
+{
+  "enforced": {
+    "active": false,
+    "directives": {
+      "default-src": [
+        "'self'"
+      ],
+      "img-src": [
+        "'self'",
+        "data:",
+        "https://images-\\${sampleHost}.example.com"
+      ],
+      "upgrade-insecure-requests": []
+    }
+  },
+  "report-only": {
+    "active": true,
+    "directives": {
+      "frame-ancestors": [
+        "'self'"
+      ],
+      "report-uri": "https://reports.example.com/csp/réception",
+      "script-src": [
+        "'self'",
+        "'unsafe-eval'",
+        "'unsafe-inline'"
+      ]
+    }
+  }
+}

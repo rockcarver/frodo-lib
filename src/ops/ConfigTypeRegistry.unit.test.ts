@@ -23,6 +23,11 @@ import {
 import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
 import {
+  cspConfigType,
+  pullCspConfig,
+  pushCspConfig,
+} from './cloud/EnvContentSecurityPolicyOps';
+import {
   cookieDomainsConfigType,
   pullCookieDomainsConfig,
   pushCookieDomainsConfig,
@@ -281,6 +286,7 @@ describe('the registry of configuration types', () => {
       accessConfigType,
       kbaConfigType,
       auditConfigType,
+      cspConfigType,
       emailProviderConfigType,
       localesConfigType,
       uiConfigType,
@@ -374,6 +380,22 @@ describe('the registry of configuration types', () => {
       importOrder: 20,
       pull: pullAuditConfig,
       push: pushAuditConfig,
+    });
+  });
+
+  it('lists the content security policies, once, with the fields that their owner gave them: Cloud only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === cspConfigType)
+    ).toHaveLength(1);
+    expect(cspConfigType).toEqual({
+      key: 'csp',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud'],
+      exportOrder: 70,
+      importOrder: 80,
+      pull: pullCspConfig,
+      push: pushCspConfig,
     });
   });
 
@@ -473,7 +495,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains and the connector servers', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies and the connector servers', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -484,6 +506,7 @@ describe('the registry of configuration types', () => {
       ['access-config', 10, 10],
       ['audit', 20, 20],
       ['cookie-domains', 50, 60],
+      ['csp', 70, 80],
       ['email-provider', 90, 100],
       ['idm-authentication', 115, 125],
       ['kba', 140, 130],
@@ -533,6 +556,8 @@ describe('the registry of configuration types', () => {
         'pushIdmAuthenticationConfig',
         'pullCookieDomainsConfig',
         'pushCookieDomainsConfig',
+        'pullCspConfig',
+        'pushCspConfig',
       ])
     );
   });
@@ -641,11 +666,16 @@ describe('the module stays pure', () => {
   it('imports only the owner modules of the types: one of the modules named here, and nothing else', () => {
     // a type that is added with a module of its own adds that module to this list; a sibling that is not an owner (the
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
-    const OWNER_MODULES = ['./IdmConfigOps', './cloud/EnvCookieDomainsOps'];
+    const OWNER_MODULES = [
+      './IdmConfigOps',
+      './cloud/EnvContentSecurityPolicyOps',
+      './cloud/EnvCookieDomainsOps',
+    ];
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./IdmConfigOps');
+    expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(
       imports.filter((s) => !OWNER_MODULES.includes(s) && s !== TYPES_MODULE)

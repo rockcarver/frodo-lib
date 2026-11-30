@@ -7099,6 +7099,27 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<ContentSecurityPolicy>} a promise that resolves to a ContentSecurityPolicy object.",
   },
   {
+    typeName: "EnvContentSecurityPolicy",
+    methodName: "pullCspConfig",
+    signature: "pullCspConfig(overrides?: Record<string, unknown>): Promise<PullResult>",
+    description: "Pull the content security policies of the environment, the enforced policy and the report-only policy, as a file set. The file set holds one file, `csp/csp.json`, which holds both policies under their names (`enforced` and `report-only`), and owns the folder `csp`. The pull reads the policies with `readEnforcedContentSecurityPolicy` and `readReportOnlyContentSecurityPolicy`, one request each, the enforced policy first, as the tenant has them, and splits them. The file is the JSON of the two policies with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the two policies after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill: an object is merged key by key, the lists of the two are merged by position and never shortened, and any other value replaces what the policy has. The objects hold no `_id`, so the file holds none. Nothing is written: the caller writes the file set where it wants it.",
+    params: [
+      { name: "overrides", type: "Record<string, unknown>", description: "Optional. The values to merge into the file, under the names `enforced` and `report-only`; it has to be a JSON object", required: false },
+    ],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one file",
+  },
+  {
+    typeName: "EnvContentSecurityPolicy",
+    methodName: "pushCspConfig",
+    signature: "pushCspConfig( reader: FileSetReader, policy?: 'enforced' | 'report-only' ): Promise<PushOutcome[]>",
+    description: "Push the content security policies of the environment from a file set: read the file `csp/csp.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the enforced policy and then the report-only policy, with `updateEnforcedContentSecurityPolicy` and `updateReportOnlyContentSecurityPolicy`, one request (a PUT) each. The file holds no id, so none is compared: it is taken when it holds a JSON object, and a file that holds anything else (a list, a text, `null`, text that is not JSON) is refused and nothing is sent. A policy that the file does not hold, or that is not a JSON object, fails on its own and the other policy is still written. A `${NAME}` that the file holds escaped is sent as the text `${NAME}`. The name of the file is never read, and no other file of the reader is read or listed. The push changes what the browsers may load on the pages of the tenant. Whatever fails (a file that is not there or does not hold a JSON object, text that is not JSON, a placeholder that has no value, a policy that the file lacks, a refusal of the tenant) is the error of an outcome, and the push does not throw for it.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+      { name: "policy", type: "'enforced' | 'report-only'", description: "Optional. The name of the one policy to write; both are written when it is left out", required: false },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each policy that was written, in the order they were written, each with the name of the policy (`enforced` or `report-only`) and the error, if there was one; one outcome with the path of the file and the error when the file could not be used",
+  },
+  {
     typeName: "EnvCookieDomains",
     methodName: "readCookieDomains",
     signature: "readCookieDomains(): Promise<CookieDomains>",
