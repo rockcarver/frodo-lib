@@ -53,7 +53,7 @@ const cases: Row[] = [
     wrappers: 2,
     arrange: () => {
       internalObjectApi.queryInternalObjects.mockResolvedValue({
-        result: [{ _id: 'role-1' }],
+        result: [{ _id: 'role-1', name: 'sample-role' }],
       });
     },
   },

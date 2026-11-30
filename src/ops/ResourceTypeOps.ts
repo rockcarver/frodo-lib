@@ -17,6 +17,7 @@ import {
 import { getMetadata, updateRemote } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import { keepExactMatches } from './internal/ExactMatch';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 
@@ -33,7 +34,7 @@ export type ResourceType = {
    */
   readResourceTypes(): Promise<ResourceTypeSkeleton[]>;
   /**
-   * Read resource type by name
+   * Read resource type by name. Only a resource type whose name is the given name is returned.
    * @param {string} resourceTypeName resource type name
    * @returns {Promise<ResourceTypeSkeleton>} a promise that resolves to a resource type object
    */
@@ -68,10 +69,10 @@ export type ResourceType = {
    */
   deleteResourceType(resourceTypeUuid: string): Promise<ResourceTypeSkeleton>;
   /**
-   * Delete resource type by name
+   * Delete resource type by name. Only a resource type whose name is the given name is deleted.
    * @param {string} resourceTypeName resource type name
    * @returns {Promise<ResourceTypeSkeleton>} Promise resolvig to a resource type object
-   * @throws {FrodoError} A resource type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no resource type has the name, or more than one has: nothing is deleted then. A resource type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteResourceTypeByName(
     resourceTypeName: string
@@ -283,7 +284,7 @@ export async function readResourceTypes({
 }
 
 /**
- * Get resource type by name
+ * Get resource type by name. Only a resource type whose name is the given name is returned.
  * @param {string} resourceTypeName resource type name
  * @returns {Promise<ResourceTypeSkeleton>} a promise that resolves to a resource type object
  */
@@ -299,16 +300,22 @@ export async function readResourceTypeByName({
       resourceTypeName,
       state,
     });
-    switch (result.length) {
+    // the name goes into the filter of the lookup, which can answer more than the resource type that was named
+    const resourceTypes = keepExactMatches(
+      result as ResourceTypeSkeleton[],
+      resourceTypeName,
+      (resourceType) => resourceType.name
+    );
+    switch (resourceTypes.length) {
       case 1:
-        return result[0];
+        return resourceTypes[0];
       case 0:
         throw new FrodoError(
           `Resource Type with name ${resourceTypeName} does not exist in realm ${state.getRealm()}`
         );
       default:
         throw new FrodoError(
-          `${result.length} ${getCurrentRealmName(state) + ' realm'} resource types '${resourceTypeName}' found`
+          `${resourceTypes.length} ${getCurrentRealmName(state) + ' realm'} resource types '${resourceTypeName}' found`
         );
     }
   } catch (error) {
@@ -371,9 +378,10 @@ export async function deleteResourceType({
 }
 
 /**
- * Delete resource type by name
+ * Delete resource type by name. Only a resource type whose name is the given name is deleted.
  * @param {string} resourceTypeName resource type name
  * @returns {Promise<ResourceTypeSkeleton>} Promise resolvig to a resource type object
+ * @throws {FrodoError} If no resource type has the name, if more than one has, or if the resource type cannot be deleted.
  */
 export async function deleteResourceTypeByName({
   resourceTypeName,

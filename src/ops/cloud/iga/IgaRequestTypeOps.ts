@@ -22,6 +22,7 @@ import {
   getResult,
 } from '../../../utils/ExportImportUtils';
 import { FrodoError } from '../../FrodoError';
+import { keepExactMatches } from '../../internal/ExactMatch';
 import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { deleteOrphanedRequestFormAssignments } from './IgaRequestFormOps';
@@ -42,7 +43,7 @@ export type RequestType = {
    */
   readRequestType(typeId: string): Promise<RequestTypeSkeleton>;
   /**
-   * Read request type by its display name
+   * Read request type by its display name. Only a request type whose display name is the given name is returned.
    * @param {string} typeName the request type display name
    * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
    */
@@ -114,10 +115,10 @@ export type RequestType = {
    */
   deleteRequestType(typeId: string): Promise<RequestTypeSkeleton>;
   /**
-   * Delete request type by its display name
+   * Delete request type by its display name. Only a request type whose display name is the given name is deleted.
    * @param {string} typeName the request type display name
    * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
-   * @throws {FrodoError} A request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no request type has the display name, or more than one has: nothing is deleted then. A request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteRequestTypeByName(typeName: string): Promise<RequestTypeSkeleton>;
   /**
@@ -344,10 +345,16 @@ export async function readRequestTypeByName({
   state: State;
 }): Promise<RequestTypeSkeleton> {
   try {
-    const types = await queryRequestTypes({
+    const answered = await queryRequestTypes({
       queryFilter: `displayName eq "${typeName}"`,
       state,
     });
+    // the name goes into the filter of the lookup, which can answer more than the request type that was named
+    const types = keepExactMatches(
+      answered,
+      typeName,
+      (type) => type.displayName
+    );
     if (types.length !== 1) {
       throw new FrodoError(
         `Expected to find a single request type named '${typeName}', but ${types.length} were found.`

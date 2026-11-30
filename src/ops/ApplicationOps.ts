@@ -66,6 +66,7 @@ import {
   readConnectorEnabledStates,
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { keepExactMatches } from './internal/ExactMatch';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import {
@@ -173,11 +174,11 @@ export type Application = {
     deep?: boolean
   ): Promise<ApplicationGlossarySkeleton>;
   /**
-   * Delete application by name
+   * Delete application by name. Only an application whose name is the given name is deleted.
    * @param {string} applicationName application name
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton>} a promise that resolves to an application object
-   * @throws {FrodoError} An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteApplicationByName(
     applicationName: string,
@@ -213,11 +214,11 @@ export type Application = {
     options?: ApplicationOwnedDeleteOptions
   ): Promise<ApplicationOwnedObjectResult[]>;
   /**
-   * Delete the objects an application owns, by application name. The application is read first, so it must still exist: to delete the record first, pass the record that deleteApplicationByName returns to deleteApplicationOwnedObjects.
+   * Delete the objects an application owns, by application name. The application is read first, so it must still exist: to delete the record first, pass the record that deleteApplicationByName returns to deleteApplicationOwnedObjects. Only the objects of an application whose name is the given name are deleted.
    * @param {string} applicationName application name
    * @param {ApplicationOwnedDeleteOptions} options the ownership index to use (read once if not given) and the result callback
    * @returns {Promise<ApplicationOwnedObjectResult[]>} a promise that resolves to what happened to each owned object
-   * @throws {FrodoError} An owned object whose id is not one name is not deleted and is reported as failed; no request is sent for it.
+   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An owned object whose id is not one name is not deleted and is reported as failed; no request is sent for it.
    */
   deleteApplicationOwnedObjectsByName(
     applicationName: string,
@@ -1753,6 +1754,36 @@ export async function deleteApplication({
   }
 }
 
+/**
+ * Look the applications up by the name that a delete was given. The lookup is the one that the reads of an application by name
+ * send, and a server can answer more than the typed name (the name in another case, or more when it holds filter text). A delete
+ * acts only on an application whose name is exactly the typed name, so the name is asked for and compared here; the reads keep
+ * the lookup as it is.
+ * @param {string} applicationName application name, as the caller typed it
+ * @param {string[]} fields the fields to ask for; the name is added when the list lacks it
+ * @returns {Promise<ApplicationSkeleton[]>} the applications whose name is exactly this name
+ */
+async function _findApplicationsByExactName({
+  applicationName,
+  fields,
+  state,
+}: {
+  applicationName: string;
+  fields: string[];
+  state: State;
+}): Promise<ApplicationSkeleton[]> {
+  const answered = await queryApplications({
+    filter: `name eq '${applicationName}'`,
+    fields: fields.includes('name') ? fields : [...fields, 'name'],
+    state,
+  });
+  return keepExactMatches(
+    answered,
+    applicationName,
+    (application) => application.name
+  );
+}
+
 export async function deleteApplicationByName({
   applicationName,
   options = { deep: true },
@@ -1764,9 +1795,9 @@ export async function deleteApplicationByName({
 }): Promise<ApplicationGlossarySkeleton> {
   let applications: ApplicationGlossarySkeleton[];
   try {
-    applications = await queryApplications({
-      filter: `name eq '${applicationName}'`,
-      fields: ['_id'],
+    applications = await _findApplicationsByExactName({
+      applicationName,
+      fields: ['_id', 'name'],
       state,
     });
     if (applications.length == 1) {
@@ -1786,8 +1817,9 @@ export async function deleteApplicationByName({
     throw new FrodoError(`Application '${applicationName}' not found`);
   }
   if (applications.length > 1) {
+    // the sentence holds no name: the name is text that the caller typed, and the caller knows it
     throw new FrodoError(
-      `${applications.length} applications '${applicationName}' found`
+      'More than one application has this name: none was deleted'
     );
   }
 }
@@ -2083,7 +2115,8 @@ export async function deleteApplicationOwnedObjectsById({
  * Delete the objects an application owns, by application name. The
  * application is read first, so it must still exist: to delete the record
  * first, pass the record that `deleteApplicationByName` returns to
- * `deleteApplicationOwnedObjects`.
+ * `deleteApplicationOwnedObjects`. Only the objects of an application whose
+ * name is the given name are deleted.
  * @param {string} applicationName application name
  * @param {ApplicationOwnership} ownership which application owns which object. Default: read once for the realm
  * @param {ResultCallback<ApplicationOwnedObjectResult>} resultCallback called once for every owned object
@@ -2100,10 +2133,32 @@ export async function deleteApplicationOwnedObjectsByName({
   resultCallback?: ResultCallback<ApplicationOwnedObjectResult>;
   state: State;
 }): Promise<ApplicationOwnedObjectResult[]> {
-  const applicationData = await readApplicationByName({
-    applicationName,
-    state,
-  });
+  // the application is found by the exact name, as the delete of the application is: what a server answers for another name is
+  // not an application whose objects are deleted
+  let applicationData: ApplicationSkeleton;
+  try {
+    const applications = await _findApplicationsByExactName({
+      applicationName,
+      fields: defaultFields,
+      state,
+    });
+    if (applications.length === 0) {
+      throw new Error(
+        `${getCurrentRealmName(state) + ' realm'} application '${applicationName}' not found`
+      );
+    }
+    if (applications.length > 1) {
+      throw new Error(
+        'More than one application has this name: none was deleted'
+      );
+    }
+    applicationData = applications[0];
+  } catch (error) {
+    throw new FrodoError(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} application ${applicationName}`,
+      error
+    );
+  }
   return deleteApplicationOwnedObjects({
     applicationData,
     ownership,

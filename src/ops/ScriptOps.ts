@@ -31,6 +31,7 @@ import {
 } from '../utils/ForgeRockUtils';
 import { isScriptValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { keepExactMatches } from './internal/ExactMatch';
 import { assertRequestSegment } from './internal/RequestPathIds';
 
 export type Script = {
@@ -65,7 +66,7 @@ export type Script = {
    */
   readScript(scriptId: string): Promise<ScriptSkeleton>;
   /**
-   * Read script by name
+   * Read script by name. Only a script whose name is the given name is returned.
    * @param {string} scriptName name of the script
    * @returns {Promise<ScriptSkeleton>} promise that resolves to a script object
    */
@@ -119,10 +120,10 @@ export type Script = {
    */
   deleteScript(scriptId: string): Promise<ScriptSkeleton>;
   /**
-   * Delete script by name
+   * Delete script by name. Only a script whose name is the given name is deleted.
    * @param {String} scriptName script name
    * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
-   * @throws {FrodoError} A script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no script has the name, or more than one has: nothing is deleted then. A script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteScriptByName(scriptName: string): Promise<ScriptSkeleton>;
   /**
@@ -572,7 +573,24 @@ export async function readScript({
 }
 
 /**
- * Get script by name
+ * Look the scripts up by the name that the caller typed. The name goes into the filter of the lookup, and a filter can answer more
+ * than the script that was named, so only the scripts whose name is the typed name, character for character, are returned.
+ * @param {string} scriptName name of the script, as the caller typed it
+ * @returns {Promise<ScriptSkeleton[]>} the scripts that have exactly this name
+ */
+async function _findScriptsByName({
+  scriptName,
+  state,
+}: {
+  scriptName: string;
+  state: State;
+}): Promise<ScriptSkeleton[]> {
+  const { result } = await _getScriptByName({ scriptName, state });
+  return keepExactMatches(result, scriptName, (script) => script.name);
+}
+
+/**
+ * Get script by name. Only a script whose name is the given name is returned.
  * @param {string} scriptName name of the script
  * @returns {Promise<ScriptSkeleton>} promise that resolves to a script object
  */
@@ -584,17 +602,17 @@ export async function readScriptByName({
   state: State;
 }): Promise<ScriptSkeleton> {
   try {
-    const { result } = await _getScriptByName({ scriptName, state });
-    switch (result.length) {
+    const scripts = await _findScriptsByName({ scriptName, state });
+    switch (scripts.length) {
       case 1:
-        return result[0];
+        return scripts[0];
       case 0:
         throw new FrodoError(
           `${getCurrentRealmName(state) + ' realm'} script '${scriptName}' not found`
         );
       default:
         throw new FrodoError(
-          `${result.length} ${getCurrentRealmName(state) + ' realm'} scripts '${scriptName}' found`
+          `${scripts.length} ${getCurrentRealmName(state) + ' realm'} scripts '${scriptName}' found`
         );
     }
   } catch (error) {
@@ -783,9 +801,10 @@ export async function deleteScript({
 }
 
 /**
- * Delete script by name
+ * Delete script by name. Only a script whose name is the given name is deleted.
  * @param {String} scriptName script name
  * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
+ * @throws {FrodoError} If no script has the name, if more than one has, or if the script cannot be deleted.
  */
 export async function deleteScriptByName({
   scriptName,
@@ -796,12 +815,19 @@ export async function deleteScriptByName({
 }): Promise<ScriptSkeleton> {
   try {
     // the script is looked up by its name and deleted by the id that the tenant lists for it: the id is checked before it is sent
-    const { result } = await _getScriptByName({ scriptName, state });
-    if (!result[0]) {
+    const scripts = await _findScriptsByName({ scriptName, state });
+    if (scripts.length === 0) {
       throw new Error(`Script with name ${scriptName} does not exist.`);
     }
-    assertRequestSegment(result[0]._id, 'script id');
-    return await _deleteScript({ scriptId: result[0]._id, state });
+    if (scripts.length > 1) {
+      // the sentence holds no name: the name is text that the caller typed, and the caller knows it
+      throw new FrodoError(
+        'More than one script has this name: none was deleted'
+      );
+    }
+    const [script] = scripts;
+    assertRequestSegment(script._id, 'script id');
+    return await _deleteScript({ scriptId: script._id, state });
   } catch (error) {
     throw new FrodoError(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} script ${scriptName}`,
