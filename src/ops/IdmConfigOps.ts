@@ -312,8 +312,8 @@ export type IdmConfig = {
    */
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. The file holds what the tenant answers for the fields that look like secrets, such as `rsFilter.clientSecret` (the sample entity of the tests holds a reference for it): nothing is checked, masked or left out for them, and the refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an entry of `remoteConnectorServers`. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
+   * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`), such as `rsFilter.clientSecret`, has to be absent, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. A reference with a default is not a reference, because the default is in the clear, with one exception: the text `&{rs.client.secret|password}` as it stands, which a stock deployment of ForgeOps has for the secret of the resource server and which is the word `password` and no secret. Anything else (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, any other reference with a default, a reference with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the first place, in the order of the entity, by its path, and how many more there are. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. Not looked at: every other name (`privateKey`, `token` and the like), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
    * @throws {FrodoError} if the entity cannot be read
    */
   pullIdmAuthenticationConfig(): Promise<PullResult>;
@@ -2719,14 +2719,38 @@ const IDM_AUTHENTICATION_PATH = 'idm-authentication-config/authentication.json';
 
 /**
  * Split the IDM authentication configuration into a file set: one file, `idm-authentication-config/authentication.json`, and
- * the folder `idm-authentication-config` owned by the set. Pure: it reads no tenant and no file. The result is the one of a
- * pull, as for the connector servers, so that a rule about what the file may hold can refuse the entity in the same way.
+ * the folder `idm-authentication-config` owned by the set. Pure: it reads no tenant and no file.
+ *
+ * A secret of the entity, such as `rsFilter.clientSecret` (the secret of the resource server of the IDM), never goes into the
+ * file in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+ * secrets are never exported in the clear). The whole entity is looked at, at any depth: a member named `key`, `secret`,
+ * `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) has to be absent, a reference to a
+ * secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM
+ * writes (`{ "$crypto": { "type": ..., "value": { "data": ... } } }`, `$crypto` the only member, `type` a name and `value` an
+ * object of texts and numbers with a `data`), and an encrypted value is not looked into beyond its shape. A reference with a
+ * default (`&{name|default}`) is not a reference, because the default is in the clear, with one exception: the text
+ * `&{rs.client.secret|password}` as it stands, which every stock deployment of ForgeOps has for the secret of the resource
+ * server and which is the word `password` and not a secret. If anything is not as that, there is no file set for the entity:
+ * the result holds no file and no owned folder, so that a consumer that removes what a file set owns removes nothing, and one
+ * finding of the kind `refused`, which holds the id of the entity and names the first place, in the order of the walk, and
+ * counts the others, and never a value. Nothing else is looked at: every other member name, the content of an encrypted value,
+ * and the lists that the connector servers hold (this entity has none).
  * @param {IdObjectSkeletonInterface} entity the config entity `authentication`, as the tenant has it; it is not changed
- * @returns {PullResult} the file set and no findings
+ * @returns {PullResult} the file set and no findings, or no file and the finding that says where a secret may be in the clear
  */
 export function splitIdmAuthenticationConfig(
   entity: IdObjectSkeletonInterface
 ): PullResult {
+  const finding = clearSecretFinding(
+    entity,
+    IDM_AUTHENTICATION_ENTITY_ID,
+    'the IDM authentication configuration',
+    false,
+    true
+  );
+  if (finding) {
+    return { fileSet: { files: [], ownedFolders: [] }, findings: [finding] };
+  }
   return {
     fileSet: splitSingleton({ object: entity, path: IDM_AUTHENTICATION_PATH }),
     findings: [],
@@ -2759,12 +2783,11 @@ export async function mergeIdmAuthenticationConfig({
 
 /**
  * Pull the IDM authentication configuration: read the config entity `authentication` with `readConfigEntity`, one request, as
- * the tenant has it, and split it. The findings are empty: the type has one object. The file holds what the tenant answers for
- * the fields that look like secrets, such as `rsFilter.clientSecret`: nothing is checked, masked or left out for them, and the
- * refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an entry of
- * `remoteConnectorServers`.
+ * the tenant has it, and split it. A secret of the entity that may be in the clear, such as `rsFilter.clientSecret`, is not
+ * written: the result holds no file and one finding of the kind `refused` (see {@link splitIdmAuthenticationConfig}), and
+ * nothing is thrown or printed, so that no error and no output can carry the value.
  * @param {State} state the state
- * @returns {Promise<PullResult>} the file set, and no findings
+ * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that says where a secret may be in the clear
  * @throws {FrodoError} if the entity cannot be read
  */
 export async function pullIdmAuthenticationConfig({

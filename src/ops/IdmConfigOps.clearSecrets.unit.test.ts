@@ -42,7 +42,9 @@ import {
 } from '../test/utils/FileSetTestKit';
 import {
   pullConnectorServersConfig,
+  pullIdmAuthenticationConfig,
   splitConnectorServersConfig,
+  splitIdmAuthenticationConfig,
 } from './IdmConfigOps';
 import { type PullFinding, type PullResult } from './OpsTypes';
 
@@ -52,6 +54,10 @@ afterEach(restoreAdapter);
 const CLEAR = 'canary-secret-in-the-clear-that-must-never-be-shown-4711';
 
 const CONNECTOR_ID = 'provisioner.openicf.connectorinfoprovider';
+const AUTHENTICATION_ID = 'authentication';
+
+/** The reference with a default that a stock deployment of ForgeOps has for the secret of the resource server. */
+const STOCK = '&{rs.client.secret|password}';
 
 /** The words that end every message of a refusal for the connector servers, after the place. */
 const NEITHER =
@@ -85,6 +91,16 @@ const connector = (members: Record<string, unknown> = {}) => ({
   connectorsLocation: 'connectors',
   ...members,
 });
+
+/** An entity of the IDM authentication configuration with the given members. */
+const authentication = (members: Record<string, unknown> = {}) => ({
+  _id: AUTHENTICATION_ID,
+  ...members,
+});
+
+/** The split of the IDM authentication configuration, for an entity that is made up and so not typed. */
+const splitAuthentication = (entity: unknown): PullResult =>
+  splitIdmAuthenticationConfig(entity as IdObjectSkeletonInterface);
 
 /** The split of the connector servers, for an entity that is made up and so not typed. */
 const splitConnector = (entity: unknown): PullResult =>
@@ -1148,5 +1164,315 @@ describe('the pull of the connector servers when the tenant answers with a secre
     await expect(
       pullConnectorServersConfig({ state: newState() })
     ).resolves.toBeDefined();
+  });
+});
+
+// ── The IDM authentication configuration ──────────────────────────────────────────────────────────────────────────────
+
+describe('the IDM authentication configuration', () => {
+  /** The places of the entity where a member can be: the top, the filter of the resource server, a mapping in a list, a list in a list and six levels down. */
+  const AUTH_PLACES: {
+    where: string;
+    build: (members: Record<string, unknown>) => unknown;
+    path: string;
+  }[] = [
+    {
+      where: 'the top of the entity',
+      build: (members) => authentication(members),
+      path: '',
+    },
+    {
+      where: 'the filter of the resource server',
+      build: (members) => authentication({ rsFilter: members }),
+      path: 'rsFilter.',
+    },
+    {
+      where: 'an entry of a list of mappings',
+      build: (members) =>
+        authentication({
+          rsFilter: { staticUserMapping: [{ subject: 'a' }, members] },
+        }),
+      path: 'rsFilter.staticUserMapping[1].',
+    },
+    {
+      where: 'a list in a list',
+      build: (members) => authentication({ a: [[members]] }),
+      path: 'a[0][0].',
+    },
+    {
+      where: 'six levels below the top of the entity',
+      build: (members) =>
+        authentication({ a: { b: { c: { d: { e: { f: members } } } } } }),
+      path: 'a.b.c.d.e.f.',
+    },
+  ];
+
+  describe.each(
+    NAMES.flatMap(([name, spellings]) =>
+      spellings.map((spelling): [string, string] => [name, spelling])
+    )
+  )('%s written as `%s`', (_name, spelling) => {
+    it.each(
+      AUTH_PLACES.map((place): [string, (typeof AUTH_PLACES)[number]] => [
+        place.where,
+        place,
+      ])
+    )(
+      'is refused when it holds anything but a reference or an encrypted value, in %s, and is accepted when it holds one',
+      (_where, place) => {
+        const wrong = CLEAR_VALUES.filter(
+          ([, value]) =>
+            !isRefused(splitAuthentication(place.build({ [spelling]: value })))
+        ).map(([what]) => what);
+        const kept = KEPT_VALUES.filter(([, value]) => {
+          const result = splitAuthentication(
+            place.build({ [spelling]: value })
+          );
+          return (
+            result.findings.length !== 0 || result.fileSet.files.length !== 1
+          );
+        }).map(([what]) => what);
+
+        expect({ notRefused: wrong, notAccepted: kept }).toEqual({
+          notRefused: [],
+          notAccepted: [],
+        });
+      }
+    );
+  });
+
+  it('is accepted when the secret of the resource server is not there, as the Cloud answers: 25 of the recorded answers have none', () => {
+    expectAccepted(
+      splitAuthentication(authentication({ rsFilter: { clientId: 'idm' } }))
+    );
+    expectAccepted(
+      splitAuthentication(
+        authentication({ rsFilter: { clientSecret: undefined } })
+      )
+    );
+  });
+
+  it.each(
+    AUTH_PLACES.map((place): [string, (typeof AUTH_PLACES)[number]] => [
+      place.where,
+      place,
+    ])
+  )('tells the place in the message, for a member in %s', (_where, place) => {
+    const finding = expectRefused(
+      splitAuthentication(place.build({ password: CLEAR })),
+      AUTHENTICATION_ID
+    );
+
+    expect(finding.message).toBe(
+      `The member "${place.path}password" holds ${NEITHER}, so no file was written for the IDM authentication configuration: a secret is never written in the clear.`
+    );
+  });
+
+  it('says the secret of the resource server, word for word', () => {
+    const finding = expectRefused(
+      splitAuthentication(
+        authentication({ rsFilter: { clientSecret: CLEAR } })
+      ),
+      AUTHENTICATION_ID
+    );
+
+    expect(finding.message).toBe(
+      `The member "rsFilter.clientSecret" holds ${NEITHER}, so no file was written for the IDM authentication configuration: a secret is never written in the clear.`
+    );
+  });
+
+  it('counts the other places, as the connector servers do, and never says the entry of a server: this type has none', () => {
+    const finding = expectRefused(
+      splitAuthentication(
+        authentication({
+          remoteConnectorServers: [{ name: 'a', key: CLEAR }],
+          rsFilter: { clientSecret: CLEAR },
+        })
+      ),
+      AUTHENTICATION_ID
+    );
+
+    expect(finding.message).toBe(
+      `The member "remoteConnectorServers[0].key" holds ${NEITHER}, so no file was written for the IDM authentication configuration: a secret is never written in the clear. 1 more place is refused as well.`
+    );
+  });
+
+  it('does not look at the four lists of the connector servers: they are members of another entity, and a secret is looked for in them by its name only', () => {
+    expectAccepted(
+      splitAuthentication(
+        authentication({
+          remoteConnectorServers: 'x',
+          remoteConnectorClients: [null, 5, ['key']],
+          remoteConnectorServersGroups: {},
+          remoteConnectorClientsGroups: null,
+        })
+      )
+    );
+  });
+
+  describe('the stock reference of ForgeOps, `&{rs.client.secret|password}`', () => {
+    it.each(
+      AUTH_PLACES.map((place): [string, (typeof AUTH_PLACES)[number]] => [
+        place.where,
+        place,
+      ])
+    )(
+      'is accepted for every secret of this entity, as the tenant answers it: in %s',
+      (_where, place) => {
+        for (const [, spellings] of NAMES) {
+          const result = splitAuthentication(
+            place.build({ [spellings[0]]: STOCK })
+          );
+          expectAccepted(result);
+          expect(result.fileSet.files[0].content).toContain(STOCK);
+        }
+      }
+    );
+
+    it.each([
+      ['another default', '&{rs.client.secret|Password}'],
+      ['a default with a space after it', '&{rs.client.secret|password }'],
+      ['a default that has more in it', '&{rs.client.secret|passwords}'],
+      ['two defaults', '&{rs.client.secret|password|password}'],
+      ['another name', '&{other.secret|password}'],
+      ['a name in another case', '&{RS.client.secret|password}'],
+      ['a space before it', ` ${STOCK}`],
+      ['a space after it', `${STOCK} `],
+      ['a newline after it', `${STOCK}\n`],
+      ['text before it', `x${STOCK}`],
+      ['text after it', `${STOCK}x`],
+      ['an empty default', '&{rs.client.secret|}'],
+      ['a default that is a clear text', `&{rs.client.secret|${CLEAR}}`],
+      ['the default without the reference', 'password'],
+    ])('is not accepted with %s: only that text is', (_what, text) => {
+      expectRefused(
+        splitAuthentication(
+          authentication({ rsFilter: { clientSecret: text } })
+        ),
+        AUTHENTICATION_ID
+      );
+    });
+
+    it('is accepted for the IDM authentication configuration and not for the connector servers', () => {
+      expectAccepted(
+        splitAuthentication(
+          authentication({ rsFilter: { clientSecret: STOCK } })
+        )
+      );
+      expectRefused(
+        splitConnector(connector({ remoteConnectorServers: [{ key: STOCK }] }))
+      );
+    });
+  });
+
+  it('goes 20,000 levels down to a secret, and ends on an entity that holds itself', () => {
+    let inner: Record<string, unknown> = { password: CLEAR };
+    for (let level = 0; level < 20000; level += 1) inner = { a: inner };
+    const cycle: Record<string, unknown> = authentication({ name: 'loop' });
+    cycle.self = cycle;
+    cycle.nested = { back: cycle, clientSecret: CLEAR };
+
+    expect(
+      splitAuthentication(authentication({ deep: inner })).findings
+    ).toHaveLength(1);
+    expectRefused(splitAuthentication(cycle), AUTHENTICATION_ID);
+  });
+
+  it('writes no file and owns no folder when it refuses, so that a consumer that removes what a file set owns removes nothing', () => {
+    const { fileSet } = splitAuthentication(
+      authentication({ rsFilter: { clientSecret: CLEAR } })
+    );
+
+    expect(fileSet.files).toEqual([]);
+    expect(fileSet.ownedFolders).toEqual([]);
+  });
+
+  describe('the pull, when the tenant answers with a secret in the clear', () => {
+    const entityWith = (members: Record<string, unknown>) =>
+      authentication(members) as IdObjectSkeletonInterface;
+
+    it.each([
+      [
+        'the secret of the resource server',
+        { rsFilter: { clientSecret: CLEAR } },
+      ],
+      [
+        'a password in a mapping',
+        {
+          rsFilter: { staticUserMapping: [{ subject: 'a', password: CLEAR }] },
+        },
+      ],
+      ['a key at the top', { key: CLEAR }],
+      [
+        'a reference with a default that is a text',
+        { rsFilter: { clientSecret: `&{rs.client.secret|${CLEAR}}` } },
+      ],
+    ])(
+      'writes no file for %s, gives one finding, sends one request and shows the value nowhere',
+      async (_what, members) => {
+        const state = newState();
+        const heard = listen(state);
+        const requests = answer({ data: entityWith(members) });
+        let result: PullResult;
+        try {
+          result = await pullIdmAuthenticationConfig({ state });
+        } finally {
+          heard.restore();
+        }
+
+        expect(seen(requests)).toHaveLength(1);
+        expectRefused(result, AUTHENTICATION_ID);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
+        expect(heard.text()).not.toContain(CLEAR);
+      }
+    );
+
+    it('does the same through the facade of an instance of the library, with the switches of the state on', async () => {
+      const library = FrodoLib({ host: HOST, deploymentType: 'forgeops' });
+      library.state.setBearerTokenMeta({
+        access_token: 'sample-bearer-token',
+        token_type: 'Bearer',
+        scope: 'fr:idm:*',
+        expires_in: 3600,
+        expires: Date.now() + 60 * 60 * 1000,
+      } as never);
+      const heard = listen(library.state);
+      const requests = answer({
+        data: entityWith({ rsFilter: { clientSecret: CLEAR } }),
+      });
+      let result: PullResult;
+      try {
+        result = await library.idm.config.pullIdmAuthenticationConfig();
+      } finally {
+        heard.restore();
+      }
+
+      expect(seen(requests)).toHaveLength(1);
+      expectRefused(result, AUTHENTICATION_ID);
+      expect(heard.text()).not.toContain(CLEAR);
+    });
+
+    it('does not throw, so that no error can carry the value', async () => {
+      answer({ data: entityWith({ rsFilter: { clientSecret: CLEAR } }) });
+
+      await expect(
+        pullIdmAuthenticationConfig({ state: newState() })
+      ).resolves.toBeDefined();
+    });
+
+    it('writes the file for the stock deployment of ForgeOps, as it answers', async () => {
+      answer({
+        data: entityWith({
+          rsFilter: { clientSecret: STOCK, clientId: 'idm' },
+        }),
+      });
+
+      const result = await pullIdmAuthenticationConfig({ state: newState() });
+
+      expectAccepted(result);
+      expect(result.fileSet.files[0].content).toContain(
+        `"clientSecret": "${STOCK}"`
+      );
+    });
   });
 });

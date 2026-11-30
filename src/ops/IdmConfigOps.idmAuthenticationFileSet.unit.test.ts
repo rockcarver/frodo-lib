@@ -14,10 +14,12 @@
  *   import wraps a failure once more (`Error importing config entity`), and the import skips a protected entity (never this one).
  * - The entity holds references that are not placeholders of the library (`&{name}`), a script whose text holds a backslash and
  *   a `${`, and the switch `executeAugmentationScript`: none is touched by a pull, a merge or a push.
- *   The entity also holds a field that looks like a secret, `rsFilter.clientSecret`, and the golden entity holds a reference
- *   (`&{idm.rs.client.secret}`) for it: the pull writes what the tenant answers for it and for every other field, and checks
- *   nothing, because the refusal of a key in the clear that the pull of the connector servers makes covers only the `key` of an
- *   entry of `remoteConnectorServers`.
+ *   The entity also holds a secret, `rsFilter.clientSecret`, and the golden entity holds a reference
+ *   (`&{idm.rs.client.secret}`) for it: a secret that is in the clear is never written (secrets are never exported in the
+ *   clear), so a pull whose answer holds one writes no file and gives one refused finding that names the place and never holds
+ *   the value; a reference, an encrypted value, no secret at all (the Cloud answer) and the stock reference of a ForgeOps
+ *   deployment, `&{rs.client.secret|password}`, are written as the tenant has them. The rule, its names and its places have
+ *   their rows in `IdmConfigOps.clearSecrets.unit.test.ts`; here the entity of this type is the one that is looked at.
  * - The pull sends the one request of the recorded run and of `readConfigEntity`, and reads the entity as it is (an export would
  *   put `${NAME}` back for a value of the state). The push sends the one PUT of `updateConfigEntity` after the command line has
  *   read the file with `readJsonFile`.
@@ -85,6 +87,61 @@ describe('splitIdmAuthenticationConfig', () => {
     expect(content).toContain('/^a\\\\\\\\b$/');
     expect(content).toContain("keep \\\\${notAPlaceholder} as text'");
     expect(content).toContain('"executeAugmentationScript": false');
+  });
+
+  it('writes the entity of a stock deployment of ForgeOps as the tenant has it: the stock reference is a reference, the mappings are not looked into', () => {
+    const stock = {
+      _id: 'authentication',
+      rsFilter: {
+        clientId: 'idm-resource-server',
+        clientSecret: '&{rs.client.secret|password}',
+        tokenIntrospectUrl:
+          'https://openam-matrix.example.com/am/oauth2/introspect',
+        scopes: ['fr:idm:*'],
+        cache: { maxTimeout: '300 seconds' },
+        staticUserMapping: [
+          {
+            subject: 'amadmin',
+            localUser: 'internal/user/openidm-admin',
+            roles: ['internal/role/openidm-authorized'],
+          },
+        ],
+        subjectMapping: [
+          {
+            queryOnResource: 'managed/user',
+            propertyMapping: { sub: '_id' },
+            userRoles: 'authzRoles/*',
+          },
+        ],
+        anonymousUserMapping: {
+          localUser: 'internal/user/anonymous',
+          roles: ['internal/role/openidm-reg'],
+        },
+      },
+    };
+
+    const { fileSet, findings } = splitIdmAuthenticationConfig(stock);
+
+    expect(findings).toEqual([]);
+    expect(fileSet.files).toHaveLength(1);
+    expect(JSON.parse(fileSet.files[0].content).rsFilter.clientSecret).toBe(
+      '&{rs.client.secret|password}'
+    );
+  });
+
+  it('refuses an entity whose secret is in the clear: no file, no owned folder, one finding that names the place and never the value', () => {
+    const clear = 'clear-secret-of-the-resource-server-4711';
+    const { fileSet, findings } = splitIdmAuthenticationConfig({
+      ...entity(),
+      rsFilter: { ...(entity().rsFilter as object), clientSecret: clear },
+    });
+
+    expect(fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].kind).toBe('refused');
+    expect(findings[0].id).toBe('authentication');
+    expect(findings[0].message).toContain('"rsFilter.clientSecret"');
+    expect(JSON.stringify(findings)).not.toContain(clear);
   });
 
   it('owns the folder `idm-authentication-config`, and keeps no `_rev`', () => {
@@ -194,6 +251,24 @@ describe('pullIdmAuthenticationConfig', () => {
 
     expect(goldenDifferences(result.fileSet, GOLDEN)).toEqual([]);
     expect(result.findings).toEqual([]);
+  });
+
+  it('refuses an answer whose secret is in the clear: one request, no file, one refused finding, and no error', async () => {
+    const clear = 'clear-secret-of-the-resource-server-4711';
+    const requests = answer({
+      data: {
+        ...entity(),
+        rsFilter: { ...(entity().rsFilter as object), clientSecret: clear },
+      },
+    });
+
+    const result = await pullIdmAuthenticationConfig({ state: newState() });
+
+    expect(seen(requests)).toHaveLength(1);
+    expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0].kind).toBe('refused');
+    expect(JSON.stringify(result)).not.toContain(clear);
   });
 
   it('rejects with the error of the read as it is, one level: the message names the entity and the cause is the answer of the tenant', async () => {
@@ -415,6 +490,15 @@ describe('the methods of the facade', () => {
       'resultCallback'
     );
     expect(helpOf('pullIdmAuthenticationConfig')?.params).toEqual([]);
+  });
+
+  it('says in the help that a pull refuses a secret in the clear, and never the value of one', () => {
+    const text = helpOf('pullIdmAuthenticationConfig')?.description ?? '';
+
+    expect(text).toContain('clientSecret');
+    expect(text).toContain('refused');
+    expect(text).toContain('&{rs.client.secret|password}');
+    expect(text).not.toMatch(/--|command line|FRODO_|\.md\b/);
   });
 });
 
