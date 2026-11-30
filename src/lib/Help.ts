@@ -2270,6 +2270,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
   },
   {
+    typeName: "IdmConfig",
+    methodName: "pullTermsAndConditionsConfig",
+    signature: "pullTermsAndConditionsConfig(): Promise<PullResult>",
+    description: "Pull the terms and conditions (the config entity `selfservice.terms`: the versions of the terms, each with its text in one or more languages, and the texts that the user interface shows around them) as a file set. The file set holds the JSON of the entity, `terms-conditions/terms-conditions.json`, and one file for each text of each version, `terms-conditions/<version>/<language>.html`, which holds the text as it is, and owns the folder `terms-conditions`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. In the JSON of the entity each text is replaced by a reference to its file, `{ \"file\": \"<version>/<language>.html\" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The text of a file is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). A version or a language that is not a name that a file can have (`..` for one, a version that is not a text), a translation that is not a text, or two texts that would have one file name make the pull write no file at all and own no folder, and give one finding of the kind `refused` that holds the id of the entity: a pull is all or nothing, so that the folder is never written with some of the texts. A name that does not fit in a file name is shortened and ends with a checksum. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushTermsAndConditionsConfig",
+    signature: "pushTermsAndConditionsConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ \"file\": \"<version>/<language>.html\" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one",
+  },
+  {
     typeName: "IdmCrypto",
     methodName: "isEncrypted",
     signature: "isEncrypted(value: any): boolean",

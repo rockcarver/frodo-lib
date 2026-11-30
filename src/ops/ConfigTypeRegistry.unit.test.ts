@@ -51,6 +51,7 @@ import {
   pullIdmAuthenticationConfig,
   pullKbaConfig,
   pullLocalesConfig,
+  pullTermsAndConditionsConfig,
   pullUiConfig,
   pushAccessConfig,
   pushAuditConfig,
@@ -59,7 +60,9 @@ import {
   pushIdmAuthenticationConfig,
   pushKbaConfig,
   pushLocalesConfig,
+  pushTermsAndConditionsConfig,
   pushUiConfig,
+  termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
 import {
@@ -289,6 +292,7 @@ describe('the registry of configuration types', () => {
       cspConfigType,
       emailProviderConfigType,
       localesConfigType,
+      termsAndConditionsConfigType,
       uiConfigType,
       connectorServersConfigType,
       idmAuthenticationConfigType,
@@ -479,6 +483,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the terms and conditions, once, with the fields that their owner gave them, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === termsAndConditionsConfigType)
+    ).toHaveLength(1);
+    expect(termsAndConditionsConfigType).toEqual({
+      key: 'terms-and-conditions',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 280,
+      importOrder: 210,
+      pull: pullTermsAndConditionsConfig,
+      push: pushTermsAndConditionsConfig,
+    });
+  });
+
   it('lists the UI configuration, once, with the fields that its owner gave it', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === uiConfigType)
@@ -495,7 +515,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies and the connector servers', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the connector servers and the terms and conditions', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -512,6 +532,7 @@ describe('the registry of configuration types', () => {
       ['kba', 140, 130],
       ['locales', 150, 140],
       ['connector-servers', 210, 190],
+      ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
     ]);
   });
@@ -558,6 +579,8 @@ describe('the registry of configuration types', () => {
         'pushCookieDomainsConfig',
         'pullCspConfig',
         'pushCspConfig',
+        'pullTermsAndConditionsConfig',
+        'pushTermsAndConditionsConfig',
       ])
     );
   });

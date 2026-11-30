@@ -18,6 +18,7 @@ import {
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
+  termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
@@ -37,5 +38,6 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   kbaConfigType,
   localesConfigType,
   connectorServersConfigType,
+  termsAndConditionsConfigType,
   uiConfigType,
 ];
