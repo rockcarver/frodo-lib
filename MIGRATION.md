@@ -900,6 +900,8 @@ releases missed):
   `frodo.script.deleteScriptByName`,
   `frodo.authz.resourceType.deleteResourceTypeByName`,
   `frodo.role.deleteInternalRoleByName`, `frodo.app.deleteApplicationByName`,
+  `frodo.app.deleteApplicationOwnedObjectsByName` (it deletes the objects of
+  the application that it finds by name),
   `frodo.saml2.entityProvider.deleteSaml2Provider` and
   `frodo.cloud.iga.event.deleteEventByName`,
   `frodo.cloud.iga.requestForm.deleteRequestFormByName` and
@@ -910,17 +912,22 @@ releases missed):
   deleted, and the four agent functions deleted every object returned; now an
   answer that holds no object with that id or name deletes nothing and ends in
   the same "not found" error, and an answer that holds more than one object with
-  it deletes nothing and ends in the same "found" error (the agent functions
-  and `deleteApplicationByName` have a new one: "More than one agent has this
-  id: none was deleted" and "More than one application has this name: none was
-  deleted"). The lookup that is sent is the one that was sent before, except
-  that `deleteApplicationByName` also asks for the `name` of the applications,
-  because it compares it. A name that was typed in another case than the stored
-  one, which a server may have matched, is not found now by these functions;
-  type the name as it is stored. This holds for a role too:
-  `deleteInternalRoleByName` does not find a role that was typed in another
-  case. The functions that read an object by
-  the same name (`frodo.script.readScriptByName`,
+  it deletes nothing and ends in the same "found" error. The agent functions,
+  `deleteScriptByName`, `deleteApplicationByName` and
+  `deleteApplicationOwnedObjectsByName` have a new one that holds no id or name:
+  "More than one agent has this id: none was deleted", "More than one script has
+  this name: none was deleted" and "More than one application has this name:
+  none was deleted" (`deleteScriptByName` deleted the first of them before). The
+  lookup that is sent is the one that was sent before, except that
+  `deleteApplicationByName` and `deleteInternalRoleByName` also ask for the
+  `name` of what they look up (`_fields=_id,name` instead of `_fields=_id`),
+  because they compare it, and `readInternalRoleByName` adds the `name` to a
+  list of fields that you give it and that lacks it. A name that was typed in
+  another case than the stored one, which a server may have matched, is not
+  found now by these functions; type the name as it is stored. This holds for a
+  role too: `deleteInternalRoleByName` does not find a role that was typed in
+  another case. The functions that read an object by the same name
+  (`frodo.script.readScriptByName`,
   `frodo.authz.resourceType.readResourceTypeByName`,
   `frodo.role.readInternalRoleByName`,
   `frodo.saml2.entityProvider.readSaml2ProviderStub`, `readSaml2Provider` and
@@ -930,11 +937,11 @@ releases missed):
   match. The functions that read, export, enable, disable or validate an
   application by its name (`frodo.app.readApplicationByName` and the functions
   that use it) are not changed: they keep the lookup as it was, which a server
-  may answer for a name in another case, so only the delete compares the name
-  of an application exactly. `frodo.idm.config.deleteConfigEntitiesByType`
-  deletes only the entity whose id is the type and the entities whose id starts
-  with the type and a slash (the type `schedule` no longer deletes
-  `scheduler`).
+  may answer for a name in another case, so only the two deletes by the name of
+  an application compare it exactly.
+  `frodo.idm.config.deleteConfigEntitiesByType` deletes only the entity whose id
+  is the type and the entities whose id starts with the type and a slash (the
+  type `schedule` no longer deletes `scheduler`).
   `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` looks only
   at the assignments of the workflow, application and request type ids that it
   is given (it also took those of every id that starts with the given one).
