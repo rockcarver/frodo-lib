@@ -18,10 +18,25 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { nameInFolder } from '../utils/FileSetPathUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
+import {
+  mergeAndWriteList,
+  mergeList,
+  splitList,
+  type ListRead,
+  type ListSpec,
+} from './internal/FileSetEngine';
 import { assertRequestSegment } from './internal/RequestPathIds';
-import { type ExportMetaData, type ResultCallback } from './OpsTypes';
+import {
+  type ConfigTypeDescriptor,
+  type ExportMetaData,
+  type PullResult,
+  type PushOutcome,
+  type ResultCallback,
+} from './OpsTypes';
 
 const defaultFields = [
   'condition',
@@ -160,6 +175,19 @@ export type InternalRole = {
     importData: InternalRoleExportInterface,
     resultCallback?: ResultCallback<InternalRoleSkeleton>
   ): Promise<InternalRoleSkeleton[]>;
+  /**
+   * Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what the tenant answered with that is not in it
+   * @throws {FrodoError} if the internal roles cannot be read
+   */
+  pullInternalRolesConfig(): Promise<PullResult>;
+  /**
+   * Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name and must not hold `${`: a file that holds another id (`../managed/x`, `a/b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the role (the path of the file when it could not be used) and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `internal-roles`
+   */
+  pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): InternalRole => {
@@ -259,6 +287,14 @@ export default (state: State): InternalRole => {
       resultCallback: ResultCallback<InternalRoleSkeleton> = undefined
     ): Promise<InternalRoleSkeleton[]> {
       return importInternalRoles({ importData, resultCallback, state });
+    },
+    async pullInternalRolesConfig(): Promise<PullResult> {
+      return pullInternalRolesConfig({ state });
+    },
+    async pushInternalRolesConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushInternalRolesConfig({ reader, state });
     },
   };
 };
@@ -965,4 +1001,177 @@ export async function importInternalRoles({
     }
     throw new FrodoError(`Error importing internal roles`, error);
   }
+}
+
+// ── The internal roles as a file set ────────────────────────────────────────────────────────────────────────────────
+//
+// The second configuration type that holds a list of objects: one file for each internal role that grants privileges, in the
+// folder `internal-roles`. The functions for a list are the engine's (`splitList`, `mergeList` and `mergeAndWriteList`), which
+// check every id before it reaches a request. What this type tells them is where the files are, what an id looks like (one
+// name, with no prefix: a uuid or a word), what the files keep (`_rev`, not the modified properties), and what a file is
+// called, which is the name of the role and not its id. The type is not static: a full pull reads it and a promotion does not
+// carry it.
+
+/** The folder of the internal roles in a file set. */
+const INTERNAL_ROLES_FOLDER = 'internal-roles';
+
+/**
+ * The internal roles in the registry of the configuration types. The type is dynamic, so it has no place in the list of static
+ * types that the full static pull and push share, and no place in a promotion. Its `exportOrder` is the place in the Cloud list
+ * of the full pull (the 12th), in tens (120). Its `importOrder` is 1000 and the `exportOrder` (1120), which keeps it after every
+ * static type and apart from their places. It is the first type that is not static, so this is the rule that the types after it
+ * follow, and the number is internal to the library. The type names no volume: the roles that a tenant defines are few, which is
+ * what a type that names none is.
+ *
+ * It is declared before the spec below, which holds it as its `type`, so that the flag that makes the engine refuse an unbounded
+ * type has one source; the pull and the push are functions of the module, which are known before any line runs.
+ */
+export const internalRolesConfigType: ConfigTypeDescriptor = {
+  key: 'internal-roles',
+  scope: 'global',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 120,
+  importOrder: 1120,
+  pull: pullInternalRolesConfig,
+  push: pushInternalRolesConfig,
+};
+
+/**
+ * What the list functions of the engine need to know about the internal roles, in one constant for the merge and the push: the
+ * folder, what an id looks like (one name, no prefix), and the type. The split adds the names of the files, which come from the
+ * roles that it is given.
+ */
+const INTERNAL_ROLES_SPEC: ListSpec = {
+  folder: INTERNAL_ROLES_FOLDER,
+  idPrefix: '',
+  type: internalRolesConfigType,
+};
+
+/**
+ * Whether a value is an object that is neither `null` nor a list.
+ * @param {unknown} value the value
+ * @returns {boolean} true for an object
+ */
+function isRoleObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Split the internal roles that grant privileges into a file set: one file for each role, `internal-roles/<name>.json`, and
+ * the folder `internal-roles` owned by the set, also when there is no such role. A file keeps `_rev` and leaves out the modified
+ * properties, as the file that the command line wrote did. Pure: it reads no tenant and no file.
+ *
+ * A role that holds an id that is a text and no list of privileges, or an empty one, is not written, and it is no finding: it
+ * grants nothing, and the command line never wrote it. Every other entry goes to the list functions of the engine, so what could
+ * not be written is a finding and not thrown: an entry that is not an object that holds an id that is a text, an id that is not
+ * one name or holds `${`, a role that has no name that can be a file name, and a role whose file name another one has (the id
+ * that sorts first keeps it, also on a file system that ignores case or Unicode form).
+ * @param {unknown[]} roles what the tenant answered, one entry for each internal role; they are not changed
+ * @returns {PullResult} the file set, and the findings
+ */
+export function splitInternalRolesConfig(roles: unknown[]): PullResult {
+  const written = roles.filter(
+    (role) =>
+      !(
+        isRoleObject(role) &&
+        typeof role._id === 'string' &&
+        role._id !== '' &&
+        !(Array.isArray(role.privileges) && role.privileges.length > 0)
+      )
+  );
+  // the file of a role is named after its name; the first of two entries with one id is the one that is kept
+  const names = new Map<string, unknown>();
+  for (const role of written) {
+    if (
+      isRoleObject(role) &&
+      typeof role._id === 'string' &&
+      !names.has(role._id)
+    ) {
+      names.set(role._id, role.name);
+    }
+  }
+  return splitList({
+    ...INTERNAL_ROLES_SPEC,
+    objects: written,
+    nameOf: (id) => {
+      const name = names.get(id);
+      if (typeof name !== 'string' || name === '') {
+        throw new Error('the role has no name');
+      }
+      return nameInFolder(name);
+    },
+    keepRev: true,
+    keepModifiedProperties: false,
+  });
+}
+
+/**
+ * Merge a file set back into the internal roles. Pure but for what the reader reads: the `.json` files of the folder
+ * `internal-roles` are read, in the order of their paths, and nothing else is listed or read. The id of a role is the `_id` that
+ * its file holds, never the name of the file, and it has to be one name. A file that cannot be used is a result of its own with
+ * its path for an id and the error, which never holds the id that the file holds: the reader cannot read it, it is not JSON, a
+ * placeholder has no value, it holds no `_id` that is a text, the id is not one name or holds `${`, or an earlier file holds
+ * the same id.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function mergeInternalRolesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ListRead[]> {
+  return mergeList({ ...INTERNAL_ROLES_SPEC, reader, state });
+}
+
+/**
+ * Pull the internal roles: read every role with `readInternalRoles`, one request for each page of the list (the roles of a tenant
+ * fit in one), as the tenant has them (no value of the state is put back as a placeholder, which an export would do), and split
+ * them. A read that fails gives no file set, as a failed read does: an empty file set would own the folder `internal-roles`, and
+ * a consumer that cleans an owned folder would remove every role that it holds.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
+ * @throws {FrodoError} if the internal roles cannot be read
+ */
+export async function pullInternalRolesConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitInternalRolesConfig(await readInternalRoles({ state }));
+}
+
+/**
+ * Push the internal roles: merge the files of the folder `internal-roles` and write each role with `importInternalRoles`, one
+ * request for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is
+ * empty. A file that cannot be used, and a role that the tenant refuses, are the error of their outcome, and the other roles are
+ * pushed. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the role, or the path of the file when it could not be used, and the error
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function pushInternalRolesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteList({
+    ...INTERNAL_ROLES_SPEC,
+    reader,
+    state,
+    write: (role, id) =>
+      importInternalRoles({
+        importData: {
+          internalRole: { [id]: role as InternalRoleSkeleton },
+        },
+        state,
+      }),
+  });
 }

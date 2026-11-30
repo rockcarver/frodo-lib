@@ -66,6 +66,11 @@ import {
   uiConfigType,
 } from './IdmConfigOps';
 import {
+  internalRolesConfigType,
+  pullInternalRolesConfig,
+  pushInternalRolesConfig,
+} from './InternalRoleOps';
+import {
   type FileSetPull,
   type PullResult,
   type PushOutcome,
@@ -290,6 +295,7 @@ describe('the registry of configuration types', () => {
       kbaConfigType,
       auditConfigType,
       cspConfigType,
+      internalRolesConfigType,
       emailProviderConfigType,
       localesConfigType,
       termsAndConditionsConfigType,
@@ -483,6 +489,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the internal roles, once, with the fields that their owner gave them: not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === internalRolesConfigType)
+    ).toHaveLength(1);
+    expect(internalRolesConfigType).toEqual({
+      key: 'internal-roles',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 120,
+      importOrder: 1120,
+      pull: pullInternalRolesConfig,
+      push: pushInternalRolesConfig,
+    });
+  });
+
   it('lists the terms and conditions, once, with the fields that their owner gave them, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === termsAndConditionsConfigType)
@@ -515,7 +537,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the connector servers and the terms and conditions', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers and the terms and conditions', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -529,6 +551,7 @@ describe('the registry of configuration types', () => {
       ['csp', 70, 80],
       ['email-provider', 90, 100],
       ['idm-authentication', 115, 125],
+      ['internal-roles', 120, 1120],
       ['kba', 140, 130],
       ['locales', 150, 140],
       ['connector-servers', 210, 190],
@@ -581,6 +604,8 @@ describe('the registry of configuration types', () => {
         'pushCspConfig',
         'pullTermsAndConditionsConfig',
         'pushTermsAndConditionsConfig',
+        'pullInternalRolesConfig',
+        'pushInternalRolesConfig',
       ])
     );
   });
@@ -691,6 +716,7 @@ describe('the module stays pure', () => {
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
       './IdmConfigOps',
+      './InternalRoleOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
@@ -698,6 +724,7 @@ describe('the module stays pure', () => {
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./IdmConfigOps');
+    expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

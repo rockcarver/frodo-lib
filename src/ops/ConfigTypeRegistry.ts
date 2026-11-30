@@ -21,6 +21,7 @@ import {
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
+import { internalRolesConfigType } from './InternalRoleOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
 
 // the shape of a descriptor is declared in `OpsTypes.ts`, which the owner modules import too: the owner modules do not import
@@ -35,6 +36,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   cspConfigType,
   emailProviderConfigType,
   idmAuthenticationConfigType,
+  internalRolesConfigType,
   kbaConfigType,
   localesConfigType,
   connectorServersConfigType,

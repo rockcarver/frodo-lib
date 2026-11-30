@@ -1,0 +1,34 @@
+{
+  "_id": "6b1c2d3e-4f50-4a61-8b72-9c83d0e1f2a3",
+  "_rev": "721f6d39-2996-4790-bc93-5df2012facff-12",
+  "condition": null,
+  "description": "Rôle d’exemple pour \\${sampleTeam}",
+  "name": "sample-reviewer",
+  "privileges": [
+    {
+      "accessFlags": [
+        {
+          "attribute": "userName",
+          "readOnly": false
+        },
+        {
+          "attribute": "description",
+          "readOnly": true
+        }
+      ],
+      "actions": [],
+      "filter": null,
+      "name": "Utilisateurs d’exemple",
+      "path": "managed/alpha_user",
+      "permissions": [
+        "VIEW",
+        "UPDATE"
+      ]
+    }
+  ],
+  "temporalConstraints": [
+    {
+      "duration": "2026-01-01T00:00:00.000Z/2100-01-01T00:00:00.000Z"
+    }
+  ]
+}

@@ -15,8 +15,10 @@
  * against the command line, its descriptor); it does not copy this suite.
  *
  * A row says what the type is:
- * - `key`, `folder`, `keepsRev`, `prefix`: the key of the type, its folder in the file set (also the name of its golden
- *   folder), whether its files keep `_rev`, and what an id starts with (the empty text when it starts with nothing).
+ * - `key`, `folder`, `keepsRev`, `prefix`: the key of the type, its folder in the file set, whether its files keep `_rev`, and
+ *   what an id starts with (the empty text when it starts with nothing); the golden folder has the name of the key.
+ * - `fillsAgain`: whether the write of the type fills a `${NAME}` that the state holds once more (the import of a config entity
+ *   does; the update of an internal role writes the text as it is).
  * - `modifiedKeys`: the modified properties that the golden entities hold, which no file may have.
  * - `scope`: the scope that the api of the type checks before it sends a request; a token of another scope sends nothing.
  * - `functions`: the split, the merge, the pull and the push of the type; the facade names and where they are on the facade.
@@ -75,6 +77,12 @@ import {
 } from './IdmConfigOps';
 import { type ListRead } from './internal/FileSetEngine';
 import {
+  mergeInternalRolesConfig,
+  pullInternalRolesConfig,
+  pushInternalRolesConfig,
+  splitInternalRolesConfig,
+} from './InternalRoleOps';
+import {
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -83,7 +91,8 @@ import {
 afterEach(restoreAdapter);
 
 const GOLDEN_ROOT = fileURLToPath(new URL('../test/golden', import.meta.url));
-const CONFIG_URL = 'https://openam-matrix.example.com/openidm/config';
+const IDM_URL = 'https://openam-matrix.example.com/openidm';
+const CONFIG_URL = `${IDM_URL}/config`;
 
 /** What a check of an id finds, as a row says it. */
 type Verdict = 'ok' | PullFinding['kind'];
@@ -110,6 +119,7 @@ type Row = {
   key: string;
   folder: string;
   keepsRev: boolean;
+  fillsAgain: boolean;
   prefix: string;
   modifiedKeys: string[];
   scope: string;
@@ -143,12 +153,22 @@ type Row = {
   textEntity: (text: string) => Record<string, unknown>;
 };
 
+/** A privilege of a role that is written, which the tests of an internal role put into the objects that they make. */
+const PRIVILEGE = {
+  accessFlags: [],
+  actions: [],
+  name: 'Sample privilege',
+  path: 'managed/alpha_user',
+  permissions: ['VIEW'],
+};
+
 /** The table. A type of the library adds a row here. */
 const ROWS: Row[] = [
   {
     key: 'locales',
     folder: 'locales',
     keepsRev: true,
+    fillsAgain: true,
     prefix: 'uilocale/',
     modifiedKeys: [
       'lastChanged',
@@ -231,6 +251,112 @@ const ROWS: Row[] = [
       _id: 'uilocale/fr',
       _rev: '1-a',
       login: { overrides: { Label: text, [`key ${text}`]: text } },
+    }),
+  },
+  {
+    key: 'internal-roles',
+    folder: 'internal-roles',
+    keepsRev: true,
+    fillsAgain: false,
+    prefix: '',
+    modifiedKeys: [],
+    scope: IDM_SCOPE,
+    functions: {
+      split: splitInternalRolesConfig,
+      merge: mergeInternalRolesConfig,
+      pull: pullInternalRolesConfig,
+      push: pushInternalRolesConfig,
+    },
+    facade: {
+      pull: 'pullInternalRolesConfig',
+      push: 'pushInternalRolesConfig',
+      pullSignature: 'pullInternalRolesConfig(): Promise<PullResult>',
+      pushSignature:
+        'pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>',
+      pullId: 'role.pullInternalRolesConfig',
+      pushId: 'role.pushInternalRolesConfig',
+      call: (library) => ({
+        pull: () => library.role.pullInternalRolesConfig(),
+        push: (reader) => library.role.pushInternalRolesConfig(reader),
+      }),
+    },
+    idOf: (name) => name,
+    nameOfId: (id) => id,
+    // the file of a role is named after its name: a test role has the name of its id
+    entityFor: (id, more = {}) => ({
+      _id: id,
+      name: id,
+      privileges: [PRIVILEGE],
+      ...more,
+    }),
+    ids: [
+      ['fr', 'ok'],
+      ['en-US', 'ok'],
+      ['a:b', 'ok'],
+      ['Login:SSO', 'ok'],
+      ['é', 'ok'],
+      ['..foo', 'ok'],
+      ['a b', 'ok'],
+      ['6b1c2d3e-4f50-4a61-8b72-9c83d0e1f2a3', 'ok'],
+      ['openidm-sample-admin', 'ok'],
+      ['a/b', 'refused'],
+      ['..', 'refused'],
+      ['.', 'refused'],
+      ['//', 'refused'],
+      ['x?y', 'refused'],
+      ['x#y', 'refused'],
+      ['a%2f', 'refused'],
+      ['a\\b', 'refused'],
+      ['fr ', 'refused'],
+      [' fr', 'refused'],
+      ['a\tb', 'refused'],
+      ['x${y}', 'refused'],
+    ],
+    reasons: 2,
+    foreignIds: [
+      '../managed/alpha_user',
+      '../../am/json/realms/root/users/x',
+      '..',
+      '.',
+      'a/b',
+      'x?_action=y',
+      'a%2fb',
+      'a\\b',
+      'managed/alpha_user',
+      'internal/role/x',
+    ],
+    answerWith: (entities) =>
+      answer({
+        data: {
+          result: entities,
+          resultCount: entities.length,
+          pagedResultsCookie: null,
+        },
+      }),
+    pullRequests: [
+      `GET ${IDM_URL}/internal/role?_queryFilter=true&_pageSize=1000&_fields=condition,description,name,privileges,temporalConstraints`,
+    ],
+    readFailure: 'Error reading internal roles',
+    putUrlOf: (id) => `${IDM_URL}/internal/role/${id}`,
+    // the write leaves out `_rev` and `_provider`, and a list of temporal constraints that is empty
+    bodyOf: (file) => {
+      const { _rev, _provider, ...body } = file;
+      void [_rev, _provider];
+      if (
+        Array.isArray(body.temporalConstraints) &&
+        body.temporalConstraints.length === 0
+      ) {
+        delete body.temporalConstraints;
+      }
+      return body;
+    },
+    textEntity: (text) => ({
+      _id: 'sample-role',
+      _rev: '1-a',
+      name: 'sample-role',
+      description: text,
+      [`key ${text}`]: text,
+      privileges: [{ ...PRIVILEGE, name: text }],
     }),
   },
 ];
@@ -1081,6 +1207,10 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
     const lines = (requests: AxiosRequestConfig[]): string[] =>
       seen(requests).map(({ method, url }) => `${method} ${url}`);
     const path = (name: string): string => `${row.folder}/${name}.json`;
+    /** Outcomes are in the order of their ids, and the id of a file that cannot be used is its path: a path sorts where it sorts. */
+    const inOrder = (ids: string[]): string[] => [...ids].sort(compareOrdinal);
+    const outcomeOf = (outcomes: PushOutcome[], id: string): PushOutcome =>
+      outcomes.find((outcome) => outcome.id === id) as PushOutcome;
 
     it('sends one PUT for each file, the slash of the id as it is, in the order of the ids, and gives one outcome for each', async () => {
       const requests = answer({ data: {} });
@@ -1169,13 +1299,14 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
 
           // one request, for the good file: the library does not send a request to another path
           expect(lines(requests)).toEqual(putLines([row.idOf('fr')]));
-          expect(outcomes.map((outcome) => outcome.id)).toEqual([
-            path('bad'),
-            row.idOf('fr'),
-          ]);
-          expect(outcomes[0].error).toBeInstanceOf(FrodoError);
-          expect(outcomes[1].error).toBeUndefined();
-          const message = messagesOf(outcomes[0].error);
+          expect(outcomes.map((outcome) => outcome.id)).toEqual(
+            inOrder([path('bad'), row.idOf('fr')])
+          );
+          expect(outcomeOf(outcomes, path('bad')).error).toBeInstanceOf(
+            FrodoError
+          );
+          expect(outcomeOf(outcomes, row.idOf('fr')).error).toBeUndefined();
+          const message = messagesOf(outcomeOf(outcomes, path('bad')).error);
           expect(message).toContain(path('bad'));
           if (!inTheRule(row, id)) expect(message).not.toContain(id);
         }
@@ -1215,11 +1346,10 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           state: newState(),
         });
 
-        expect(outcomes.map((outcome) => outcome.id)).toEqual([
-          path('b'),
-          row.idOf('fr'),
-        ]);
-        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        expect(outcomes.map((outcome) => outcome.id)).toEqual(
+          inOrder([path('b'), row.idOf('fr')])
+        );
+        expect(outcomeOf(outcomes, path('b')).error).toBeInstanceOf(FrodoError);
         expect(seen(requests)).toHaveLength(1);
         expect(JSON.parse(String(seen(requests)[0].data)).from).toBe('a');
       });
@@ -1238,11 +1368,10 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           state,
         });
 
-        expect(outcomes.map((outcome) => outcome.id)).toEqual([
-          path('a'),
-          row.idOf('ko'),
-        ]);
-        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        expect(outcomes.map((outcome) => outcome.id)).toEqual(
+          inOrder([path('a'), row.idOf('ko')])
+        );
+        expect(outcomeOf(outcomes, path('a')).error).toBeInstanceOf(FrodoError);
         expect(lines(requests)).toEqual(putLines([row.idOf('ko')]));
       });
 
@@ -1279,11 +1408,12 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           state: newState(),
         });
 
-        expect(outcomes.map((outcome) => outcome.id)).toEqual([
-          path('a'),
-          row.idOf('ko'),
-        ]);
-        expect(messagesOf(outcomes[0].error)).toContain('NOT_SET');
+        expect(outcomes.map((outcome) => outcome.id)).toEqual(
+          inOrder([path('a'), row.idOf('ko')])
+        );
+        expect(messagesOf(outcomeOf(outcomes, path('a')).error)).toContain(
+          'NOT_SET'
+        );
         expect(seen(requests)).toHaveLength(1);
       });
     });
@@ -1440,7 +1570,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
         const sent = JSON.parse(String(seen(requests)[0].data));
         // the import fills `${NAME}` again for a name that the state holds, which is all that may differ
         const after = (value: string): string =>
-          afterImport === undefined
+          !row.fillsAgain || afterImport === undefined
             ? value
             : value.replaceAll(text, afterImport);
         const filled = mapTexts(given, after);
