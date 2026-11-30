@@ -41,6 +41,7 @@ import {
   restoreAdapter,
   seen,
 } from '../test/utils/FileSetTestKit';
+import { getHelpMetadata } from '../utils/HelpUtils';
 import {
   pullConnectorServersConfig,
   pullIdmAuthenticationConfig,
@@ -1631,4 +1632,23 @@ describe('a member called `$crypto` in the connector servers', () => {
       `The member "${path}" holds ${NEITHER}, so no file was written for the connector servers: a secret is never written in the clear.`
     );
   });
+});
+
+describe('the help of the two pulls', () => {
+  it.each(['pullConnectorServersConfig', 'pullIdmAuthenticationConfig'])(
+    'says that %s refuses a member with one of the names that is not a secret, and what to do about it',
+    (name) => {
+      const text =
+        getHelpMetadata().find((doc) => doc.methodName === name)?.description ??
+        '';
+
+      expect(text).toContain('is not a secret');
+      expect(text).toContain(
+        'a reference cannot stand in for an object or a list'
+      );
+      expect(text).toContain(
+        'renamed or moved in the configuration of the tenant'
+      );
+    }
+  );
 });
