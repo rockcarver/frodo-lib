@@ -98,12 +98,12 @@ const cases: Row[] = [
     name: 'deleteManagedSystemObject',
     call: () =>
       ops.deleteManagedSystemObject({
-        type: 'system/ldap/account',
+        type: 'teammember',
         id: 'u1',
         state,
       }),
     api: managedSystemObjectApi.deleteManagedSystemObject,
-    message: 'Error deleting managed system/ldap/account object (u1)',
+    message: 'Error deleting managed teammember object (u1)',
   },
   {
     name: 'createManagedSystemObject (with id)',

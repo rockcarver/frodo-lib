@@ -21,6 +21,7 @@ import {
 import { State } from '../shared/State';
 import { ObjectTypeSkeleton, readConnector } from './ConnectorOps';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 
 export type IdmSystem = {
   /**
@@ -159,6 +160,7 @@ export type IdmSystem = {
    * @param {string} systemObjectType type of system object
    * @param {string} systemObjectId id of system object
    * @returns {Promise<IdObjectSkeletonInterface>} a promise resolving to an IdObjectSkeletonInterface object
+   * @throws {FrodoError} If the name of the system, the object type or the object id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteSystemObject(
     systemName: string,
@@ -611,6 +613,10 @@ export async function deleteSystemObject({
   systemObjectId: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  // the name of the system, the type and the id go into the path of the request
+  assertRequestSegment(systemName, 'system name');
+  assertRequestSegment(systemObjectType, 'system object type');
+  assertRequestSegment(systemObjectId, 'system object id');
   try {
     return await _deleteSystemObject({
       systemName,

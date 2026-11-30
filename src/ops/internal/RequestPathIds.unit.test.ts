@@ -20,6 +20,7 @@ import {
   assertConfigEntityId,
   assertPrefixedSegment,
   assertRequestSegment,
+  assertSecretStoreId,
   assertServiceId,
 } from './RequestPathIds';
 
@@ -444,6 +445,76 @@ describe('assertServiceId', () => {
   });
 });
 
+describe('assertSecretStoreId', () => {
+  const SINGLETON = 'EnvironmentAndSystemPropertySecretStore';
+
+  it.each(REQUEST_SEGMENT_ACCEPTED)(
+    'accepts the name %j for a store of any type, known or not',
+    (value) => {
+      for (const type of ['KeyStoreSecretStore', SINGLETON, undefined]) {
+        expect(
+          thrownBy(() => assertSecretStoreId(value, type, 'secret store id'))
+        ).toBe(undefined);
+      }
+    }
+  );
+
+  it.each(REQUEST_SEGMENT_REFUSED)(
+    'refuses %j (%s) for a store of a type that has an id, and for a store of an unknown type',
+    (value) => {
+      for (const type of [
+        'KeyStoreSecretStore',
+        'FileSystemSecretStore',
+        undefined,
+        null,
+        7,
+      ]) {
+        const error = thrownBy(() =>
+          assertSecretStoreId(value, type, 'secret store id')
+        );
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toMatch(
+          /^The secret store id is not one name \(/
+        );
+      }
+    }
+  );
+
+  it.each([[''], ['..'], ['a/b'], [`../${PAYLOAD}`], [undefined], [null], [7]])(
+    'does not check the id %j of a store of the type that has one store and no id',
+    (value) => {
+      expect(
+        thrownBy(() => assertSecretStoreId(value, SINGLETON, 'secret store id'))
+      ).toBe(undefined);
+    }
+  );
+
+  it('only the exact type that has no id has no check', () => {
+    for (const type of [
+      `${SINGLETON}x`,
+      SINGLETON.toLowerCase(),
+      ` ${SINGLETON}`,
+      'KeyStoreSecretStore',
+    ]) {
+      expect(
+        thrownBy(() => assertSecretStoreId('a/b', type, 'secret store id'))
+      ).toBeInstanceOf(FrodoError);
+    }
+  });
+
+  it('throws an error with no code whose message never holds the id', () => {
+    const error = thrownBy(() =>
+      assertSecretStoreId(
+        `${PAYLOAD}/x`,
+        'KeyStoreSecretStore',
+        'secret store id'
+      )
+    );
+    expect(error.message).not.toContain(PAYLOAD);
+    expect(error.code).toBeUndefined();
+  });
+});
+
 describe('the module of the checks', () => {
   it('imports the segment rule and the error, and nothing else', () => {
     expect(
@@ -451,12 +522,13 @@ describe('the module of the checks', () => {
     ).toEqual(['../../utils/RequestPathUtils', '../FrodoError']);
   });
 
-  it('is not on the facade or the package root: it exports four functions and no value of another kind', async () => {
+  it('is not on the facade or the package root: it exports five functions and nothing else', async () => {
     const module = await import('./RequestPathIds');
     expect(Object.keys(module).sort()).toEqual([
       'assertConfigEntityId',
       'assertPrefixedSegment',
       'assertRequestSegment',
+      'assertSecretStoreId',
       'assertServiceId',
     ]);
   });

@@ -57,10 +57,21 @@ const cases: Row[] = [
     message: 'Error deleting alpha realm script script-1',
   },
   {
-    name: 'deleteScriptByName',
+    // the script is looked up by its name, and deleted by the id that the tenant lists for it (the id is checked in between)
+    name: 'deleteScriptByName, the read fails',
     call: () => ops.deleteScriptByName({ scriptName: 'sample-script', state }),
-    api: scriptApi.deleteScriptByName,
+    api: scriptApi.getScriptByName,
     message: 'Error deleting alpha realm script sample-script',
+  },
+  {
+    name: 'deleteScriptByName, the delete fails',
+    call: () => ops.deleteScriptByName({ scriptName: 'sample-script', state }),
+    api: scriptApi.deleteScript,
+    message: 'Error deleting alpha realm script sample-script',
+    arrange: () =>
+      scriptApi.getScriptByName.mockResolvedValue({
+        result: [{ _id: 'script-1', name: 'sample-script' }],
+      }),
   },
 ];
 

@@ -17,6 +17,7 @@ import {
 import { getMetadata, updateRemote } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 
 export type ResourceType = {
@@ -63,12 +64,14 @@ export type ResourceType = {
    * Delete resource type
    * @param {string} resourceTypeUuid resource type uuid
    * @returns {Promise<ResourceTypeSkeleton>} Promise resolvig to a resource type object
+   * @throws {FrodoError} If the resource type id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteResourceType(resourceTypeUuid: string): Promise<ResourceTypeSkeleton>;
   /**
    * Delete resource type by name
    * @param {string} resourceTypeName resource type name
    * @returns {Promise<ResourceTypeSkeleton>} Promise resolvig to a resource type object
+   * @throws {FrodoError} A resource type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteResourceTypeByName(
     resourceTypeName: string
@@ -355,6 +358,7 @@ export async function deleteResourceType({
   resourceTypeUuid: string;
   state: State;
 }) {
+  assertRequestSegment(resourceTypeUuid, 'resource type id');
   try {
     const response = await _deleteResourceType({ resourceTypeUuid, state });
     return response;
@@ -382,6 +386,8 @@ export async function deleteResourceTypeByName({
     const resourceTypeUuid = (
       await readResourceTypeByName({ resourceTypeName, state })
     ).uuid;
+    // the id that the tenant listed for the name is checked before it is sent
+    assertRequestSegment(resourceTypeUuid, 'resource type id');
     const response = await _deleteResourceType({ resourceTypeUuid, state });
     return response;
   } catch (error) {

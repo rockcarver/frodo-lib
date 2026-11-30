@@ -15,6 +15,7 @@ import {
 } from '../../utils/Console';
 import { getMetadata } from '../../utils/ExportImportUtils';
 import { FrodoError } from '../FrodoError';
+import { assertRequestSegment } from '../internal/RequestPathIds';
 import { ExportMetaData } from '../OpsTypes';
 
 export type Telemetry = {
@@ -62,6 +63,7 @@ export type Telemetry = {
    * @param {string} exporterId optional exporter id; if provided, only deletes the specified exporter
    * @param {TelemetryExporterCategory} category optional exporter category; if provided, only deletes exporters in the specified category
    * @returns {Promise<LogExporterSkeleton[]>}
+   * @throws {FrodoError} An exporter that the tenant lists with an id that is not one name is not deleted and ends the call, as a delete that fails does: no request is sent for it.
    */
   deleteTelemetry(
     exporterId?: string,
@@ -322,6 +324,9 @@ export async function deleteTelemetry({
       for (const exporter of telemetry[cat]) {
         if (exporterId && exporter.id !== exporterId) continue;
 
+        // the id that the tenant listed goes into the path of the delete: an id that is not one name is refused, and ends the call as
+        // a delete that fails does
+        assertRequestSegment(exporter.id, 'telemetry exporter id');
         const response = await deleteTelemetryExporter({
           category: cat,
           exporterId: exporter.id,

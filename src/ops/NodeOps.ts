@@ -41,6 +41,7 @@ import { cloneDeep } from '../utils/JsonUtils';
 import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 
 /**
@@ -164,6 +165,7 @@ export type Node = {
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+   * @throws {FrodoError} If the node id, the node type or the version of the type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteNode(nodeId: string, nodeType: string): Promise<NodeSkeleton>;
   /**
@@ -242,6 +244,7 @@ export type Node = {
    * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
    * @param {string} nodeName Display name of custom node.
    * @returns {Promise<CustomNodeSkeleton>} promise that resolves to a custom node object
+   * @throws {FrodoError} If the custom node id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteCustomNode(
     nodeId?: string,
@@ -251,6 +254,7 @@ export type Node = {
    * Delete custom nodes
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<CustomNodeSkeleton[]>} promise that resolves to an array of custom node objects
+   * @throws {FrodoError} A custom node that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCustomNodes(
     resultCallback?: ResultCallback<CustomNodeSkeleton>
@@ -989,6 +993,9 @@ export async function deleteNode({
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton> {
+  assertRequestSegment(nodeId, 'node id');
+  assertRequestSegment(nodeType, 'node type');
+  assertRequestSegment(nodeTypeVersion, 'node type version');
   try {
     return await _deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
   } catch (error) {
@@ -1368,12 +1375,16 @@ export async function deleteCustomNode({
   if (!nodeId && !nodeName) {
     throw new FrodoError(`No custom node ID or display name provided.`);
   }
+  // an id that the caller gave is checked before anything is read
+  if (nodeId) assertRequestSegment(nodeId, 'custom node id');
   try {
     let id = nodeId;
     if (!id) {
       const node = await readCustomNode({ nodeId, nodeName, state });
       id = node._id;
     }
+    // the id that the tenant listed for a name is checked too
+    assertRequestSegment(id, 'custom node id');
     return await _deleteCustomNode({ nodeId: id, state });
   } catch (error) {
     throw new FrodoError(

@@ -31,6 +31,7 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { get } from '../utils/JsonUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
+import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { updateScript } from './ScriptOps';
 
@@ -80,12 +81,13 @@ export type Saml2 = {
    * Delete an entity provider. The response can be saved to file as is.
    * @param {string} entityId Provider entity id
    * @returns {Promise<Saml2ProviderSkeleton>} Promise resolving to a Saml2ExportInterface object.
+   * @throws {FrodoError} The entity id is a URL and is not checked. A provider that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
    */
   deleteSaml2Provider(entityId: string): Promise<Saml2ProviderSkeleton>;
   /**
    * Delete all entity providers. Every provider is tried: a provider that cannot be deleted does not stop the others.
    * @returns {Promise<Saml2ProviderSkeleton[]>} Promise resolving to an array of Saml2ProviderSkeleton objects.
-   * @throws {FrodoError} If the providers cannot be read, or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it.
+   * @throws {FrodoError} If the providers cannot be read, or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it. A provider that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteSaml2Providers(): Promise<Saml2ProviderSkeleton[]>;
   /**
@@ -838,6 +840,8 @@ export async function deleteSaml2Provider({
     const stub = await readSaml2ProviderStub({ entityId, state });
     const { location } = stub;
     const id = stub._id;
+    // the entity id that the caller gave is a URL and is not checked; the id that the tenant listed for it goes into the path
+    assertRequestSegment(id, 'SAML2 provider id');
     const providerData = await _deleteProvider({
       location,
       entityId64: id,
@@ -873,6 +877,8 @@ export async function deleteSaml2Providers({
     const stubs = await readSaml2ProviderStubs({ state });
     for (const stub of stubs) {
       try {
+        // a listed id that is not one name is one failed provider, and the others are still tried
+        assertRequestSegment(stub._id, 'SAML2 provider id');
         const provider = await _deleteProvider({
           location: stub.location,
           entityId64: stub._id,
