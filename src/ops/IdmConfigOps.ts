@@ -20,7 +20,10 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
-import { withTrailingNewline } from '../utils/ExportFileFormatUtils';
+import {
+  parseExportJson,
+  withTrailingNewline,
+} from '../utils/ExportFileFormatUtils';
 import {
   findFailedRequest,
   getErrorCallback,
@@ -314,7 +317,7 @@ export type IdmConfig = {
   pushLocalesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
    * Pull the connector servers (the config entity `provisioner.openicf.connectorinfoprovider`, whose lists of remote connector servers, remote connector clients and their groups are arrays inside it) as a file set. The file set holds one file, `sync/rcs/provisioner.openicf.connectorinfoprovider.json`, and owns the folder `sync/rcs` and no folder above it (`sync/connectors` and `sync/mappings` belong to other types). The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order, the order of every array kept and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) has to be absent, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. The lists `remoteConnectorServers`, `remoteConnectorClients`, `remoteConnectorServersGroups` and `remoteConnectorClientsGroups` have to be lists of objects when they are there, because a secret cannot be looked for in anything else. Anything else (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, a reference with a default, with a space in it or with text around it, a list that is not a list, an entry that is not an object) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the first place, in the order of the entity, and how many more there are; when every place is the `key` of an entry of `remoteConnectorServers`, the first is named by the `name` of its entry and the others are counted as entries, and otherwise the first place is named by its path. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. A member that has one of the five names and is not a secret (an object that holds a password policy, say, or a list called `secret`) is refused as well, because the rule goes by the name; a reference cannot stand in for an object or a list, so such a member has to be renamed or moved in the configuration of the tenant before the type can be pulled. Not looked at: every other name (`privateKey`, `token` and the like), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one `refused` finding and an empty file set when a secret may be in the clear
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
    * @throws {FrodoError} if the entity cannot be read
    */
   pullConnectorServersConfig(): Promise<PullResult>;
@@ -326,7 +329,7 @@ export type IdmConfig = {
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
    * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`), such as `rsFilter.clientSecret`, has to be absent, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. A reference with a default is not a reference, because the default is in the clear, with one exception: the text `&{rs.client.secret|password}` as it stands, which a stock deployment of ForgeOps has for the secret of the resource server and which is the word `password` and no secret. Anything else (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, any other reference with a default, a reference with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the first place, in the order of the entity, by its path, and how many more there are. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. A member that has one of the five names and is not a secret (an object that holds a password policy, say, or a list called `secret`) is refused as well, because the rule goes by the name; a reference cannot stand in for an object or a list, so such a member has to be renamed or moved in the configuration of the tenant before the type can be pulled. Not looked at: every other name (`privateKey`, `token` and the like), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
-   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one `refused` finding and an empty file set when a secret may be in the clear
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
    * @throws {FrodoError} if the entity cannot be read
    */
   pullIdmAuthenticationConfig(): Promise<PullResult>;
@@ -343,7 +346,7 @@ export type IdmConfig = {
    */
   pullTermsAndConditionsConfig(): Promise<PullResult>;
   /**
-   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that holds a placeholder is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one
    */
@@ -3074,38 +3077,65 @@ export function splitTermsAndConditionsConfig(
 /**
  * The text of one translation, as a push takes it: a text is the text, and a reference, an object that holds a `file` that is a
  * path below the folder `terms-conditions`, is the content of that file as it is. Anything else cannot be used.
+ *
+ * A reference is never made by a placeholder. The JSON was filled before this runs, so a `file` of `${TOKEN}` holds the value
+ * of the name by now, and a path or a message made of it would carry a value of the state, or of the environment of the process,
+ * into a request of the reader and into an error. A pull writes every `${` escaped, so a reference that a pull wrote never holds
+ * a placeholder, and one that does was written by a person: it is checked against the text of the file as the reader gave it,
+ * before the fill, and refused. No message holds the reference or the path it names: they name the text by the version and the
+ * language, which are written as they stand in the file, never as the fill made them.
  * @param {FileSetReader} reader the reader of the file set
- * @param {unknown} translation what the JSON holds for the translation
+ * @param {unknown} translation what the JSON holds for the translation, with its placeholders filled
+ * @param {unknown} unfilled what the file holds for the same translation, before the placeholders were filled
+ * @param {string} where the words that name the text in a message: its language and its version
  * @returns {Promise<string>} the text
- * @throws {FrodoError} if the translation is neither a text nor a reference, the reference leaves the folder, the file cannot be read or is not there
+ * @throws {FrodoError} if the translation is neither a text nor a reference, the reference holds a placeholder or leaves the folder, the file cannot be read or is not there
  */
 async function textOfTranslation(
   reader: FileSetReader,
-  translation: unknown
+  translation: unknown,
+  unfilled: unknown,
+  where: string
 ): Promise<string> {
   if (typeof translation === 'string') return translation;
   if (!isObject(translation) || typeof translation.file !== 'string') {
     throw new FrodoError(
-      'A text of the terms and conditions is neither a text nor a reference to a file.'
+      `${where} is neither a text nor a reference to a file.`
+    );
+  }
+  const written = isObject(unfilled) ? unfilled.file : undefined;
+  if (typeof written !== 'string') {
+    throw new FrodoError(
+      `${where} does not hold a reference to a file until its placeholders are filled, and a reference is never made by a placeholder.`
+    );
+  }
+  if (/(?<!\\)\$\{/.test(written)) {
+    throw new FrodoError(
+      `${where} refers to a file by a name that holds a placeholder, and a reference never does: a pull writes every \`\${\` escaped.`
     );
   }
   let path: string;
   try {
     path = referencedFilePath(TERMS_FOLDER, translation.file);
-  } catch (error) {
-    throw new FrodoError('Error resolving a file reference', error);
+  } catch {
+    // the error of the check says which reference it refused: the message does not, and it is not the cause
+    throw new FrodoError(
+      `${where} refers to a file that is not inside the folder ${TERMS_FOLDER}.`
+    );
   }
   let content: string | undefined;
   try {
     content = await reader.readFile(path);
   } catch (error) {
-    throw new FrodoError(`Error reading file ${path}`, error);
+    throw new FrodoError(`Error reading the file of ${where}`, error);
   }
   if (content === undefined) {
-    throw new FrodoError(`The file ${path} does not exist.`);
+    throw new FrodoError(`The file of ${where} does not exist.`);
   }
   if (typeof content !== 'string') {
-    throw new FrodoError(`The reader did not return text for ${path}.`);
+    throw new FrodoError(
+      `The reader did not return text for the file of ${where}.`
+    );
   }
   return content;
 }
@@ -3115,7 +3145,7 @@ async function textOfTranslation(
  * the file `terms-conditions/terms-conditions.json`, and each file that a text refers to. The file has to hold the id
  * `selfservice.terms`: another id is refused, so that a file set cannot point a push at another config entity. The placeholders
  * of the JSON are filled, and the files of the texts are read as they are. A reference that leaves the folder `terms-conditions`
- * is refused, and a text that is a text in the JSON is taken as it is.
+ * or holds a placeholder is refused, and a text that is a text in the JSON is taken as it is.
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ConfigEntityExportInterface>} the entity under its id, with the text of every translation
@@ -3128,20 +3158,71 @@ export async function mergeTermsAndConditionsConfig({
   reader: FileSetReader;
   state: State;
 }): Promise<ConfigEntityExportInterface> {
+  // the text of the JSON as the reader gave it, kept for the references: they are checked before the placeholders are filled
+  let given: unknown;
+  const watching: FileSetReader = {
+    listDirectory: (path) => reader.listDirectory(path),
+    async readFile(path) {
+      const content = await reader.readFile(path);
+      if (path === TERMS_PATH) given = content;
+      return content;
+    },
+  };
   const entity = (await mergeSingleton({
-    reader,
+    reader: watching,
     path: TERMS_PATH,
     id: TERMS_ENTITY_ID,
     state,
   })) as Record<string, unknown>;
+  let unfilled: Record<string, unknown> | undefined;
+  const unfilledVersions = (): unknown[] => {
+    if (unfilled === undefined) {
+      try {
+        unfilled = parseExportJson(given as string) as Record<string, unknown>;
+      } catch (error) {
+        throw new FrodoError(
+          `The file ${TERMS_PATH} is not JSON until its placeholders are filled, so the references to the texts cannot be checked.`,
+          error
+        );
+      }
+    }
+    return Array.isArray(unfilled.versions) ? unfilled.versions : [];
+  };
   if (Array.isArray(entity.versions)) {
-    for (const version of entity.versions) {
+    for (const [at, version] of entity.versions.entries()) {
       if (!isObject(version) || !isObject(version.termsTranslations)) continue;
       const translations = version.termsTranslations;
-      for (const language of Object.keys(translations)) {
+      const languages = Object.keys(translations);
+      // a text that is a text needs nothing of the file as it was written; any other value is a reference, or an error that names it
+      if (
+        languages.every(
+          (language) => typeof translations[language] === 'string'
+        )
+      ) {
+        continue;
+      }
+      const before = unfilledVersions()[at];
+      const writtenTranslations =
+        isObject(before) && isObject(before.termsTranslations)
+          ? before.termsTranslations
+          : {};
+      const written = Object.keys(writtenTranslations);
+      // the names in a message are the ones that the file holds, never what a placeholder in them was filled with
+      const versionWords =
+        isObject(before) && typeof before.version === 'string'
+          ? shownName(before.version)
+          : `number ${at + 1}`;
+      if (written.length !== languages.length) {
+        throw new FrodoError(
+          `The texts of the version ${versionWords} are not the same after the placeholders are filled, so their references cannot be checked.`
+        );
+      }
+      for (const [place, language] of languages.entries()) {
         translations[language] = await textOfTranslation(
           reader,
-          translations[language]
+          translations[language],
+          writtenTranslations[written[place]],
+          `the text ${shownName(written[place])} of the version ${versionWords}`
         );
       }
     }

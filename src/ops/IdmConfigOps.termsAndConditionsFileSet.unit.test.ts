@@ -679,8 +679,13 @@ describe('mergeTermsAndConditionsConfig', () => {
 
         expect(error).toBeInstanceOf(FrodoError);
         expect(messagesOf(error)).toContain(
-          'must stay inside the config folder'
+          'refers to a file that is not inside the folder terms-conditions'
         );
+        // the message names the text by its version and language, and holds nothing of the reference
+        expect(messagesOf(error)).toContain(
+          'the text "en" of the version "1.0"'
+        );
+        if (file.length > 2) expect(everythingOf(error)).not.toContain(file);
         expect(asked.read).toEqual([JSON_PATH]);
       }
     );
@@ -703,16 +708,213 @@ describe('mergeTermsAndConditionsConfig', () => {
     });
   });
 
+  describe('a reference is never made by a placeholder', () => {
+    // the JSON is filled before a reference is read, so a `file` of `${TOKEN}` would be the value of the name: a path of the reader
+    // and a word of a message that carry a value of the state, or of the environment of the process
+    const TOKEN = 'zz-sentinel-terms-4f2a';
+    const withToken = (): ReturnType<typeof newState> => {
+      const state = newState();
+      state.setEnv('TOKEN', TOKEN);
+      return state;
+    };
+
+    it.each([
+      '${TOKEN}',
+      '${TOKEN}/en.html',
+      '1.0/${TOKEN}.html',
+      '../${TOKEN}',
+    ])(
+      'refuses a `file` of %j, shows no value, and never asks the reader for a path made of it',
+      async (file) => {
+        const { reader, asked } = countingReader({
+          [JSON_PATH]: jsonRefering({ en: { file } }),
+          [`${FOLDER}/${TOKEN}/en.html`]: 'a file that the value would name',
+          [`${FOLDER}/1.0/${TOKEN}.html`]: 'a file that the value would name',
+        });
+
+        const requests = answer({ data: {} });
+
+        const outcomes = await pushTermsAndConditionsConfig({
+          reader,
+          state: withToken(),
+        });
+
+        expect(requests).toHaveLength(0);
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        expect(messagesOf(outcomes[0].error)).toContain(
+          'refers to a file by a name that holds a placeholder'
+        );
+        expect(everythingOf(outcomes[0].error)).not.toContain(TOKEN);
+        expect(asked.read).toEqual([JSON_PATH]);
+      }
+    );
+
+    it.each(['${BASE64:TOKEN}', '${NOT_SET}'])(
+      'fails for a `file` of %j before a reference is looked at, with no value shown and no path asked for',
+      async (file) => {
+        const { reader, asked } = countingReader({
+          [JSON_PATH]: jsonRefering({ en: { file } }),
+        });
+
+        const error = await mergeTermsAndConditionsConfig({
+          reader,
+          state: withToken(),
+        }).catch((e) => e);
+
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(everythingOf(error)).not.toContain(TOKEN);
+        expect(asked.read).toEqual([JSON_PATH]);
+      }
+    );
+
+    it('shows no value of the environment of the process either, when the state is told to fill from it', async () => {
+      process.env.TERMS_TEST_FILE = TOKEN;
+      try {
+        const state = newState();
+        state.setUseProcessEnvironmentForPlaceholders(true);
+        const { reader, asked } = countingReader({
+          [JSON_PATH]: jsonRefering({ en: { file: '${TERMS_TEST_FILE}' } }),
+        });
+
+        const error = await mergeTermsAndConditionsConfig({
+          reader,
+          state,
+        }).catch((e) => e);
+
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(everythingOf(error)).not.toContain(TOKEN);
+        expect(asked.read).toEqual([JSON_PATH]);
+      } finally {
+        delete process.env.TERMS_TEST_FILE;
+      }
+    });
+
+    it('names a text by what the file says and never by what a placeholder in it was filled with: a version called `${TOKEN}`', async () => {
+      const state = withToken();
+      const file = JSON.stringify({
+        _id: ID,
+        versions: [
+          {
+            version: '${TOKEN}',
+            termsTranslations: { '${TOKEN}': { file: '2.0/en.html' } },
+          },
+        ],
+      });
+
+      const error = await mergeTermsAndConditionsConfig({
+        reader: readerOf({ [JSON_PATH]: file }),
+        state,
+      }).catch((e) => e);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(messagesOf(error)).toContain(
+        'The file of the text "${TOKEN}" of the version "${TOKEN}" does not exist.'
+      );
+      expect(everythingOf(error)).not.toContain(TOKEN);
+    });
+
+    it('names a text that is neither a text nor a reference by the file, not by the filled name', async () => {
+      const file = JSON.stringify({
+        _id: ID,
+        versions: [
+          { version: '${TOKEN}', termsTranslations: { '${TOKEN}': 5 } },
+        ],
+      });
+
+      const error = await mergeTermsAndConditionsConfig({
+        reader: readerOf({ [JSON_PATH]: file }),
+        state: withToken(),
+      }).catch((e) => e);
+
+      expect(messagesOf(error)).toContain(
+        'the text "${TOKEN}" of the version "${TOKEN}" is neither a text nor a reference'
+      );
+      expect(everythingOf(error)).not.toContain(TOKEN);
+    });
+
+    it('refuses texts whose names a placeholder changes, because the references can no longer be matched with what the file wrote', async () => {
+      const state = newState();
+      state.setEnv('LANGUAGE', 'en');
+      const file = JSON.stringify({
+        _id: ID,
+        versions: [
+          {
+            version: '1.0',
+            termsTranslations: {
+              en: { file: '1.0/en.html' },
+              '${LANGUAGE}': { file: '1.0/other.html' },
+            },
+          },
+        ],
+      });
+
+      const error = await mergeTermsAndConditionsConfig({
+        reader: readerOf({ [JSON_PATH]: file }),
+        state,
+      }).catch((e) => e);
+
+      expect(messagesOf(error)).toContain(
+        'are not the same after the placeholders are filled'
+      );
+    });
+
+    it('refuses a reference of a file that is JSON only after its placeholders are filled, since the reference cannot be checked', async () => {
+      const state = newState();
+      state.setEnv('COUNT', '1');
+      const file =
+        '{"_id":"selfservice.terms","count":${COUNT},"versions":[{"version":"1.0","termsTranslations":{"en":{"file":"1.0/en.html"}}}]}';
+
+      const error = await mergeTermsAndConditionsConfig({
+        reader: readerOf({ [JSON_PATH]: file, [`${FOLDER}/1.0/en.html`]: 'x' }),
+        state,
+      }).catch((e) => e);
+
+      expect(messagesOf(error)).toContain(
+        'is not JSON until its placeholders are filled'
+      );
+    });
+
+    it('reads a reference that a pull wrote for a version with a `${` in its name: the escape is text, and the file is found', async () => {
+      const answered = entityWith([
+        { version: 'v${x}', termsTranslations: { en: 'text of v' } },
+      ]);
+      answer({ data: answered });
+      const { fileSet } = await pullTermsAndConditionsConfig({
+        state: newState(),
+      });
+      expect(fileSet.files.map((file) => file.path)).toContain(
+        'terms-conditions/v${x}/en.html'
+      );
+
+      const merged = await mergeTermsAndConditionsConfig({
+        reader: createMemoryFileSetReader(fileSet),
+        state: newState(),
+      });
+
+      expect(textsOf(merged)[0][1]).toEqual({ en: 'text of v\n' });
+    });
+
+    it('takes a text that holds a placeholder in the JSON as a text, and fills it: only a reference is kept from the fill', async () => {
+      const merged = await merge(
+        { [JSON_PATH]: jsonRefering({ en: 'for ${TOKEN}' }) },
+        withToken()
+      );
+
+      expect(textsOf(merged)[0][1]).toEqual({ en: `for ${TOKEN}` });
+    });
+  });
+
   describe('a text that cannot be used', () => {
-    it('rejects for a file that is not there, and names its path', async () => {
+    it('rejects for a file that is not there, and names the text by its version and language, not by the path', async () => {
       const error = await merge({
         [JSON_PATH]: jsonRefering({ en: { file: '1.0/en.html' } }),
       }).catch((e) => e);
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(messagesOf(error)).toContain(
-        `${FOLDER}/1.0/en.html does not exist`
+        'The file of the text "en" of the version "1.0" does not exist.'
       );
+      expect(everythingOf(error)).not.toContain('1.0/en.html');
     });
 
     it.each([
@@ -744,7 +946,9 @@ describe('mergeTermsAndConditionsConfig', () => {
         state: newState(),
       }).catch((e) => e);
 
-      expect(messagesOf(error)).toContain('Error reading file');
+      expect(messagesOf(error)).toContain(
+        'Error reading the file of the text "en" of the version "1.0"'
+      );
       expect(messagesOf(error)).toContain('sample read failure');
     });
 
@@ -763,7 +967,10 @@ describe('mergeTermsAndConditionsConfig', () => {
         state: newState(),
       }).catch((e) => e);
 
-      expect(messagesOf(error)).toContain('did not return text');
+      expect(messagesOf(error)).toContain(
+        'did not return text for the file of the text "en" of the version "1.0"'
+      );
+      expect(everythingOf(error)).not.toContain('1.0/en.html');
     });
   });
 
