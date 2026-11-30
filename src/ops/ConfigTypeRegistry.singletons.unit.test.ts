@@ -315,7 +315,7 @@ const ROWS: Row[] = [
     pushRequests: [`PUT ${CONFIG_URL}/ui/configuration`],
   },
   // the IDM authentication configuration: written with the update of a config entity and not with the import, so the write does
-  // not fill a `${NAME}` that the state holds once more
+  // not fill a `${NAME}` that the state holds once more; its split gives the result of a pull, so the row takes the file set of it
   {
     key: 'idm-authentication',
     source: 'src/ops/IdmConfigOps.ts',
@@ -328,7 +328,9 @@ const ROWS: Row[] = [
     scope: IDM_SCOPE,
     writeFillsPlaceholders: false,
     functions: {
-      split: splitIdmAuthenticationConfig,
+      split: (entity) =>
+        splitIdmAuthenticationConfig(entity as IdObjectSkeletonInterface)
+          .fileSet,
       merge: mergeIdmAuthenticationConfig,
       pull: pullIdmAuthenticationConfig,
       push: pushIdmAuthenticationConfig as Functions['push'],
