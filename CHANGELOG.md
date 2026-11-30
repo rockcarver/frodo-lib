@@ -10,6 +10,11 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-62] - 2026-11-30
+
+### Fixed
+- Enhanced ID validation across all delete functions to ensure IDs are valid single names. IDs that are empty, contain special characters, or are otherwise malformed are now correctly refused, preventing erroneous requests. This update extends the previous fix to cover additional delete functions, ensuring comprehensive validation (#1218).
+
 ## [v5.0.0-61] - 2026-11-29
 
 ### Added
@@ -3188,6 +3193,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-62]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-61...v5.0.0-62
 [v5.0.0-61]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-60...v5.0.0-61
 [v5.0.0-60]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-59...v5.0.0-60
 [v5.0.0-59]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-58...v5.0.0-59
