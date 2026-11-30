@@ -19,7 +19,7 @@
  *   each file, without `_rev` and `_provider`, and without a list of temporal constraints that is empty. The write does not fill a
  *   `${NAME}` that the state holds once more.
  * - The pull sends the request of `readInternalRoles`, one for each page of the list, and its errors are the errors of that read.
- * - The descriptor says what the type is: the first type that is not static, so it has an `importOrder` of its own kind, and
+ * - The descriptor says what the type is: the first type that is not static, so its `importOrder` follows the rule of its own, and
  *   its module holds the block that the pattern says.
  *
  * Hermetic: made-up data, no tenant, no recording; the one folder that is written is a temporary folder that the test removes.
