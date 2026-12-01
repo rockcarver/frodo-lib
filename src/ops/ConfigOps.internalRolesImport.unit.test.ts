@@ -14,8 +14,10 @@ import { FrodoError } from './FrodoError';
  * import does with that error is what it does with the error of any section:
  *
  * - with a result callback, the error goes to the callback and the sections after it are imported (here: the themes of a realm);
- * - without one, the error is thrown at the end of the section, and no section after it is imported: no later global section and
- *   no realm.
+ * - without one, the error is thrown at the end of the section and leaves `importFullConfiguration`, so no section after it is
+ *   imported. The test shows it for the realm (no theme is requested, and the only request is the one of the other role); the
+ *   global sections that follow the internal roles are not reached for the same reason, which is the control flow of the function
+ *   and not something that the data of this test could witness (it holds no later global section).
  * The test calls `importFullConfiguration` itself, against a fake HTTP client that answers every request and keeps it.
  * Mocked unit test: there are no recordings and no network.
  */
@@ -119,7 +121,7 @@ describe('importFullConfiguration of an export that holds the seven internal sys
     expect(section.message).toBe('Error importing internal roles');
     expect(section.originalErrors).toHaveLength(7);
     expect(roleRequests()).toEqual(['PUT /openidm/internal/role/custom-1']);
-    // nothing after the section: no later global section, no realm
+    // nothing after the section: the realm is not imported, and the only request is the one of the other role
     expect(calls).toHaveLength(1);
     expect(themeRequests()).toEqual([]);
   });

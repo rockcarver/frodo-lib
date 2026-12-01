@@ -949,7 +949,8 @@ releases missed):
   are the seven roles that IDM defines when it first starts: `openidm-admin`,
   `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`,
   `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by
-  its id (case does not matter), never by what it grants. Before, `frodo.role`
+  its id, never by what it grants; the case of the letters does not matter, and
+  the regular functions refuse more spellings than that (see below). Before, `frodo.role`
   read, wrote and deleted them like any other role. Now no function of
   `frodo.role` reads, lists, exports, writes, imports or deletes one, and a new
   namespace, `frodo.roleSystem`, reads and deletes them:
@@ -971,22 +972,39 @@ releases missed):
     the seven, so that no spelling of one of the seven reaches a system role:
     `openidm-admin ` (a blank at an end), `openidm%2Dadmin`,
     `x/../openidm-admin`, `openidm-admin?a=b` and `openidm-admin#f` are
-    refused, and so is `openidm-admin;x`, which names the role before the `;`.
-    An id that is not one name is empty, `.` or `..`, starts with `;`, holds `/`,
-    `\`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or
-    ends with a blank. This changes the functions `readInternalRole`,
-    `exportInternalRole`, `createInternalRole`, `updateInternalRole`,
-    `importInternalRole`, `importInternalRoleByName`, `importFirstInternalRole`
-    and `importInternalRoles` (and the push of a file set) for a caller that
-    gave such an id for a role that is not a system role: before, the id was put
-    into the path of the request as it was given, so that it reached another
-    role than the one it named or none; now it is refused and nothing is sent
-    (the deletes already refused it, see the entry on `delete*` functions
-    above). A caller whose role ids are uuids or words is not affected. A body
-    whose `_id` is one of the seven, or is not one name, is refused too when the
-    id of the path is another one (`updateInternalRole('other-key', { _id:
-    'openidm-admin' })`); a body `_id` that differs from the id of the path and
-    is one name is not compared with it, as for the managed objects.
+    refused, and so is `openidm-admin;x`, which names the role before the `;`
+    (the part before a `;` has to be one name too: `openidm-admin ;x` is refused
+    as an id that is not one name). An id that is not one name is empty, `.` or
+    `..`, starts with `;`, holds `/`, `\`, `?`, `#`, `%`, a control character
+    or a lone surrogate, or starts or ends with a blank. This changes the
+    functions `readInternalRole`, `exportInternalRole`, `createInternalRole`,
+    `updateInternalRole`, `importInternalRole`, `importInternalRoleByName`,
+    `importFirstInternalRole` and `importInternalRoles` (and the push of a file
+    set) for a caller that gave such an id for a role that is not a system role:
+    before, the id was put into the path of the request as it was given, so that
+    it reached another role than the one it named or none; now it is refused and
+    nothing is sent (the deletes already refused it, see the entry on `delete*`
+    functions above). A caller whose role ids are uuids or words is not
+    affected. A body whose `_id` is one of the seven, or is not one name, is
+    refused too when the id of the path is another one (`updateInternalRole('other-key',
+    { _id: 'openidm-admin' })`), and so is a patch operation that sets the field
+    `_id` (`/_id`, `_id` or `/_id/`) to one of them; a body `_id` that differs
+    from the id of the path and is one name is not compared with it, as for the
+    managed objects.
+  - The regular functions compare an id with the seven in a FOLDED form, and
+    refuse every id that folds onto one of them as that role: the case of the
+    letters, the compatibility forms of the letters (full width and superscript
+    letters, the long s, the Kelvin sign, the dotless i), combining marks,
+    format and control characters (the soft hyphen, the zero width space, the
+    byte order mark) and every dash (a hyphen, an en dash, the minus sign, the
+    full width hyphen). The platform may match ids in such a way, and what it does
+    is not verified, so the regular functions err on the side of refusing. The
+    price is that a custom role whose id folds onto one of the seven (for
+    example `openidm-admın`) is refused by every function of `frodo.role`, and
+    the lists of `frodo.role` leave such a role out: no library function reads or
+    deletes it. The system functions accept nothing but the seven ids as they
+    are listed, apart from the case of the ASCII letters, and send the listed
+    spelling: they never send a folded spelling.
   - `deleteInternalRoles` never requests them: it deletes every other role,
     with or without privileges.
   - `importInternalRoles` reports a system role in an import file as a role that
@@ -997,18 +1015,20 @@ releases missed):
     nested for each system role, after the other roles were imported. With a
     result callback the error is reported to it and the import goes on with the
     other sections and the realms. WITHOUT a result callback the error is
-    thrown at the end of the section, and nothing after it is imported: no
-    later global section and no realm. A caller of the full import that has no
-    result callback must pass one, or drop the seven roles from `internalRole`
-    before it imports an export that was made before this change. A command line
-    that passes a callback reports the error and a failure of the import for
-    such an export. `pushInternalRolesConfig` gives a file whose `_id` is one of
+    thrown at the end of the section and leaves the function, so that nothing
+    after it is imported: no realm (shown by a test) and none of the global
+    sections that follow the internal roles. A caller of the full import that
+    has no result callback must pass one, or drop the seven roles from
+    `internalRole` before it imports an export that was made before this
+    change. A command line that passes a callback reports the error and a
+    failure of the import for such an export. `pushInternalRolesConfig` gives a file whose `_id` is one of
     the seven an outcome with the error and sends nothing for it.
   - `frodo.roleSystem` has `readInternalSystemRole`, `readInternalSystemRoles`
     and `deleteInternalSystemRole`. The delete takes one of the seven ids and
     deletes the role when it is asked to (as a capability of the MCP server it is
     `critical`, which only the `admin` policy preset allows). It takes the id as
-    listed, in any case, and nothing else: `openidm-admin ` is refused. No
+    listed, in any case of the ASCII letters, and nothing else: `openidm-admin `,
+    `openidm%2Dadmin` and a folded spelling are refused. No
     function updates an internal system role any more: a built-in role that was
     changed can be read with `readInternalSystemRole`, and no library function
     writes it back.
