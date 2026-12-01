@@ -291,19 +291,50 @@ function textOfContent(content: unknown, path: string): string {
 }
 
 /**
- * Fill the placeholders of the text of a file and parse it.
+ * Where the parser of JSON says that a text is not JSON: the number after `at position` in its message (`... in JSON at position
+ * 8`), and nothing else of the message. The messages of the parser that give a position hold no part of the text, and the
+ * messages that show a window of the text (`Unexpected token 'x', "..." is not valid JSON`) hold quotes and give no position.
+ * A message with a quote in it, or with anything after the position but the line and the column, is therefore not read, so a
+ * text that itself says `at position 7` is not taken for a position.
+ */
+const POSITION_OF_THE_PARSER =
+  /^[^"]* at position (\d+)(?: \(line \d+ column \d+\))?$/;
+
+/**
+ * The error that says a text is not JSON, in place of the one of the parser. The text is the one after the placeholders are
+ * filled, and the parser puts a window of the text into its message, the whole text when it is short, so a value that a
+ * placeholder was filled with (a secret of the state or a variable of the process) would reach the message, the chain of causes
+ * and the stack. The error here holds the position that the parser gives, if it gives one, and nothing else of what it said.
+ * @param {unknown} error what the parser threw
+ * @returns {FrodoError} the error to keep as the cause
+ */
+function notJson(error: unknown): FrodoError {
+  const position = POSITION_OF_THE_PARSER.exec(
+    error instanceof Error ? error.message : ''
+  )?.[1];
+  return new FrodoError(
+    position === undefined
+      ? 'The text is not valid JSON.'
+      : `The text is not valid JSON at position ${position}, counted in the text after its placeholders are filled.`
+  );
+}
+
+/**
+ * Fill the placeholders of the text of a file and parse it. A text that is not JSON after the fill is an error that names the
+ * file and gives where the text fails, when the parser says so, and never a part of the text: the text holds what the
+ * placeholders were filled with.
  * @param {string} content the text of the file
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {object} the data of the file, with the placeholders filled
- * @throws {FrodoError} if a placeholder has no value, or the text is not JSON ("Error parsing JSON from")
+ * @throws {FrodoError} if a placeholder has no value, or the text is not JSON ("Error parsing JSON from", with the position as its cause when there is one)
  */
 function parseFileSetText(content: string, path: string, state: State): object {
   const resolved = replaceEnvSpecificValues({ content, state });
   try {
     return parseExportJson(resolved);
   } catch (error) {
-    throw new FrodoError(`Error parsing JSON from ${path}`, error);
+    throw new FrodoError(`Error parsing JSON from ${path}`, notJson(error));
   }
 }
 
@@ -315,7 +346,7 @@ function parseFileSetText(content: string, path: string, state: State): object {
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<object | undefined>} the data of the file, or undefined when the file does not exist
- * @throws {FrodoError} if the file cannot be read ("Error reading file"), the reader gives something that is not text ("The reader did not return text for"), a placeholder has no value, or the text is not JSON ("Error parsing JSON from")
+ * @throws {FrodoError} if the file cannot be read ("Error reading file"), the reader gives something that is not text ("The reader did not return text for"), a placeholder has no value, or the text is not JSON once the placeholders are filled ("Error parsing JSON from", whose cause gives the position and no part of the text)
  */
 export async function readFileSetJson({
   reader,

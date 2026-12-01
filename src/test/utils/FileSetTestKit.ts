@@ -139,6 +139,84 @@ export function everythingOf(error: unknown): string {
 }
 
 /**
+ * The value that the tests of a text that is not JSON once its placeholders are filled put behind a placeholder. It is short on
+ * purpose: V8 puts a window of the text that failed into the message of its parse error, the whole text when the text is
+ * short, so a value of this length shows in that message unless the error keeps it out.
+ */
+export const FILL_SECRET = 'zx7q-secret-4711';
+
+/** What of the value shows in a message when the window of the parse error starts at it: its first characters. */
+export const FILL_SECRET_START = FILL_SECRET.slice(0, 6);
+
+/** The names of the placeholders that the tests of a text that is not JSON once it is filled use. */
+export const FILL_NAMES = {
+  token: 'PARSE_TOKEN',
+  number: 'PARSE_NUMBER',
+  document: 'PARSE_DOCUMENT',
+} as const;
+
+/**
+ * Give the placeholders of the tests of a text that is not JSON once it is filled their values, in one of the two places a push
+ * fills from: the state, or the environment of the process (the switch of the state on, a variable for each name, and the state
+ * holds no value).
+ * @param {State} state the state to fill
+ * @param {'state' | 'environment'} mode where the values are
+ * @param {Record<string, string>} values the values by name. Default: the secret, for the name of the token and for the name of the number
+ * @returns {() => void} puts the environment of the process back as it was
+ */
+export function holdFillValues(
+  state: State,
+  mode: 'state' | 'environment',
+  values: Record<string, string> = {
+    [FILL_NAMES.token]: FILL_SECRET,
+    [FILL_NAMES.number]: FILL_SECRET,
+  }
+): () => void {
+  if (mode === 'state') {
+    state.setEnvs(values);
+    return () => undefined;
+  }
+  state.setUseProcessEnvironmentForPlaceholders(true);
+  const before = Object.fromEntries(
+    Object.keys(values).map((name) => [name, process.env[name]])
+  );
+  Object.assign(process.env, values);
+  return () => {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    }
+  };
+}
+
+/**
+ * The texts of a file that are not JSON once the placeholders in them are filled with the secret: where the text fails is
+ * in front of the value, in it, or after it, so that the window that V8 puts into a parse error shows none, a part or all of it.
+ * @param {string} members the members of the object that come first, as text, each followed by a comma (none for a file that holds no `_id`)
+ * @returns {{ name: string; text: string }[]} the rows
+ */
+export function textsThatFailAfterTheFill(
+  members: string
+): { name: string; text: string }[] {
+  const { token, number } = FILL_NAMES;
+  return [
+    { name: 'a whole text that is a placeholder', text: `\${${token}}` },
+    {
+      name: 'a member that is a placeholder',
+      text: `{${members}"z": \${${number}}}`,
+    },
+    {
+      name: 'an element of a list that is a placeholder',
+      text: `{${members}"z": [1, \${${number}}]}`,
+    },
+    {
+      name: 'a text that fails before the placeholder',
+      text: `{${members}"z" \${${token}}}`,
+    },
+  ];
+}
+
+/**
  * The path of every function on the facade, as the capability registry writes it (`idm.config.pullKbaConfig`).
  * @param {unknown} root the facade
  * @returns {string[]} the paths
