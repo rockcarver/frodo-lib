@@ -992,19 +992,26 @@ releases missed):
     from the id of the path and is one name is not compared with it, as for the
     managed objects.
   - The regular functions compare an id with the seven in a FOLDED form, and
-    refuse every id that folds onto one of them as that role: the case of the
-    letters, the compatibility forms of the letters (full width and superscript
-    letters, the long s, the Kelvin sign, the dotless i), combining marks,
-    format and control characters (the soft hyphen, the zero width space, the
-    byte order mark) and every dash (a hyphen, an en dash, the minus sign, the
-    full width hyphen). The platform may match ids in such a way, and what it does
-    is not verified, so the regular functions err on the side of refusing. The
-    price is that a custom role whose id folds onto one of the seven (for
-    example `openidm-admın`) is refused by every function of `frodo.role`, and
-    the lists of `frodo.role` leave such a role out: no library function reads or
-    deletes it. The system functions accept nothing but the seven ids as they
-    are listed, apart from the case of the ASCII letters, and send the listed
-    spelling: they never send a folded spelling.
+    refuse every id that folds onto one of them as that role. What is folded:
+    the case of the letters, the compatibility forms of the letters (full width
+    and superscript letters, the long s, the Kelvin sign, the dotless i),
+    combining marks of every kind, format and control characters (the soft
+    hyphen, the zero width space, the byte order mark), unassigned code points
+    (among them the default ignorable ones), the Hangul fillers, and every dash
+    (a hyphen, an en dash, the minus sign, the full width hyphen); the Mongolian
+    free variation sign (U+1806) counts both as a dash and as a character that
+    is ignored. What is not folded: a server that normalises the whole path
+    before it parses it, for which U+037E, U+FF1B and U+FE54 act as a `;` and
+    U+FF0F as a `/` (the checks of one name and of the `;` look at the id as it
+    is typed), and any other equivalence that a platform may have and that is
+    not listed here. The platform's own matching of ids is not verified, so the
+    folds are a choice, not a proof. The price is that a custom role whose id
+    folds onto one of the seven (for example `openidm-admın`) is refused by every
+    function of `frodo.role`, and the lists of `frodo.role` leave such a role out:
+    no library function reads or deletes it. Only an id whose folded form is
+    exactly one of the seven is refused. The system functions accept nothing but
+    the seven ids as they are listed, apart from the case of the ASCII letters,
+    and send the listed spelling: they never send a folded spelling.
   - `deleteInternalRoles` never requests them: it deletes every other role,
     with or without privileges.
   - `importInternalRoles` reports a system role in an import file as a role that
