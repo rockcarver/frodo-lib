@@ -8,6 +8,10 @@ import {
   PatchOperationInterface,
 } from './ApiTypes';
 import { generateIdmApi } from './BaseApi';
+import {
+  internalSystemRoleRefusal,
+  isInternalSystemRoleId,
+} from './InternalSystemRoleApi';
 
 const createInternalRoleURLTemplate = '%s/internal/role?_action=create';
 const internalRoleByIdURLTemplate = '%s/internal/role/%s';
@@ -17,11 +21,36 @@ const queryInternalRolesURLTemplate = `%s/internal/role?_queryFilter=%s&_pageSiz
 export const DEFAULT_PAGE_SIZE: number = 1000;
 
 /**
+ * Leave the internal system roles out of one page of the role list: they are read, listed and deleted by `InternalSystemRoleApi`
+ * only. The page is filtered in memory, `resultCount` is adjusted to what is left, and the paged results cookie and the totals
+ * stay as the server sent them, so that a reader goes on to the next page also when this page holds nothing but system roles.
+ * The answer of the server is not changed.
+ * @param {PagedResult<IdObjectSkeletonInterface>} page one page of the role list, as the server answered
+ * @returns {PagedResult<IdObjectSkeletonInterface>} the page without the internal system roles
+ */
+function withoutInternalSystemRoles(
+  page: PagedResult<IdObjectSkeletonInterface>
+): PagedResult<IdObjectSkeletonInterface> {
+  if (!Array.isArray(page?.result)) return page;
+  const result = page.result.filter(
+    (role) => !isInternalSystemRoleId(role?._id)
+  );
+  return {
+    ...page,
+    result,
+    ...(typeof page.resultCount === 'number' && {
+      resultCount: page.resultCount - (page.result.length - result.length),
+    }),
+  };
+}
+
+/**
  * Get internal role
  * @param {string} id internal role id
  * @param {string[]} fields array of fields to include
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
+ * @throws {Error} if the id is the id of an internal system role (no request is sent): `InternalSystemRoleApi` reads those
  */
 export async function getInternalRole({
   id,
@@ -32,6 +61,9 @@ export async function getInternalRole({
   fields: string[];
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  if (isInternalSystemRoleId(id)) {
+    throw new Error(internalSystemRoleRefusal(id));
+  }
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     `${internalRoleByIdURLTemplate}?${fieldsParam}`,
@@ -51,6 +83,7 @@ export async function getInternalRole({
  * @param {IdObjectSkeletonInterface} ioData internal role data
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
+ * @throws {Error} if the data holds the id of an internal system role as its `_id` (no request is sent)
  */
 export async function createInternalRole({
   ioData,
@@ -59,6 +92,9 @@ export async function createInternalRole({
   ioData: IdObjectSkeletonInterface;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  if (isInternalSystemRoleId(ioData?._id)) {
+    throw new Error(internalSystemRoleRefusal(ioData._id));
+  }
   const urlString = util.format(
     createInternalRoleURLTemplate,
     getIdmBaseUrl(state)
@@ -78,6 +114,7 @@ export async function createInternalRole({
  * @param {boolean} failIfExists fail if exists
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
+ * @throws {Error} if the id is the id of an internal system role (no request is sent): no function writes those
  */
 export async function putInternalRole({
   id,
@@ -90,6 +127,9 @@ export async function putInternalRole({
   failIfExists?: boolean;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  if (isInternalSystemRoleId(id)) {
+    throw new Error(internalSystemRoleRefusal(id));
+  }
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
@@ -113,6 +153,7 @@ export async function putInternalRole({
  * @param {string} rev revision
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
+ * @throws {Error} if the id is the id of an internal system role (no request is sent): no function writes those
  */
 export async function patchInternalRole({
   id,
@@ -125,6 +166,9 @@ export async function patchInternalRole({
   rev?: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  if (isInternalSystemRoleId(id)) {
+    throw new Error(internalSystemRoleRefusal(id));
+  }
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
@@ -146,7 +190,7 @@ export async function patchInternalRole({
  * @param {number} pageSize page size
  * @param {string} pageCookie paged results cookie
  * @param {State} state library state
- * @returns {Promise<PagedResult<IdObjectSkeletonInterface>>} a promise that resolves to one page of internal roles
+ * @returns {Promise<PagedResult<IdObjectSkeletonInterface>>} a promise that resolves to one page of internal roles, without the internal system roles (they are dropped from the page in memory, also when the filter matches them)
  */
 export async function queryInternalRoles({
   filter,
@@ -177,7 +221,9 @@ export async function queryInternalRoles({
     requestOverride: {},
     state,
   }).get(urlString);
-  return data as PagedResult<IdObjectSkeletonInterface>;
+  return withoutInternalSystemRoles(
+    data as PagedResult<IdObjectSkeletonInterface>
+  );
 }
 
 /**
@@ -185,7 +231,7 @@ export async function queryInternalRoles({
  * @param {string[]} fields fields to retrieve
  * @param {number} pageSize page size
  * @param {string} pageCookie paged results cookie
- * @returns {Promise<{result: any[]; resultCount: number; pagedResultsCookie: any; totalPagedResultsPolicy: string; totalPagedResults: number; remainingPagedResults: number;}>} a promise that resolves to one page of internal roles
+ * @returns {Promise<{result: any[]; resultCount: number; pagedResultsCookie: any; totalPagedResultsPolicy: string; totalPagedResults: number; remainingPagedResults: number;}>} a promise that resolves to one page of internal roles, without the internal system roles (they are dropped from the page in memory: the request is the same one that `InternalSystemRoleApi` sends)
  */
 export async function queryAllInternalRoles({
   fields = [],
@@ -210,7 +256,7 @@ export async function queryAllInternalRoles({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],
     state,
   }).get(urlString);
-  return data;
+  return withoutInternalSystemRoles(data);
 }
 
 /**
@@ -218,6 +264,7 @@ export async function queryAllInternalRoles({
  * @param {string} id internal role id
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing the deleted internal role
+ * @throws {Error} if the id is the id of an internal system role (no request is sent): `InternalSystemRoleApi` deletes those
  */
 export async function deleteInternalRole({
   id,
@@ -226,6 +273,9 @@ export async function deleteInternalRole({
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  if (isInternalSystemRoleId(id)) {
+    throw new Error(internalSystemRoleRefusal(id));
+  }
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),

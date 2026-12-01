@@ -44,6 +44,16 @@ export function isInternalSystemRoleId(id: unknown): boolean {
 }
 
 /**
+ * The text of the error that a function of the regular internal role module (`InternalRoleApi`, `InternalRoleOps`) gives for an id
+ * that is the id of an internal system role.
+ * @param {string} id the id that was given, which is one of the listed ids apart from case
+ * @returns {string} the message
+ */
+export function internalSystemRoleRefusal(id: string): string {
+  return `Internal role '${id}' is an internal system role. Use the internal system role functions for this role.`;
+}
+
+/**
  * The spelling that the list holds for an id that is, apart from case, one of its ids; any other id as it is.
  * @param {string} id the id of an internal system role
  * @returns {string} the listed spelling of the id

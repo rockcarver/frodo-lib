@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
 
 /**
@@ -169,4 +170,193 @@ describe('the functions that read, create, write and delete one role', () => {
     expect(del).toHaveBeenCalledTimes(1);
     expect(del).toHaveBeenCalledWith(`${BASE}/internal/role/role-1`);
   });
+});
+
+/**
+ * The guards of the internal system roles. The seven roles that the platform defines itself (`openidm-admin`,
+ * `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and
+ * `platform-provisioning`) are read, listed and deleted by `InternalSystemRoleApi` only, and nothing writes them. Every
+ * function of this module that takes a role id (5) refuses the id of one with a plain Error that points at the system
+ * module, before any request; the two list functions (2) leave the roles out of the page, and every other function that
+ * the module exports must have a row. The ids are compared without regard to case. The coverage check compares the
+ * functions that the module exports with the rows, so a function that is added without a guard row is a failing test.
+ */
+describe('InternalRoleApi: every function refuses an internal system role id or leaves the role out', () => {
+  type Row = { name: string; call: (id: string) => Promise<unknown> };
+
+  const SEVEN = [
+    'openidm-admin',
+    'openidm-authorized',
+    'openidm-cert',
+    'openidm-prometheus',
+    'openidm-reg',
+    'openidm-tasks-manager',
+    'platform-provisioning',
+  ];
+
+  /** ids that are not internal system role ids: a custom role needs no privilege to be one of these */
+  const REGULAR_IDS = [
+    'a-custom-role',
+    '4e62ab6c-f1a7-4d04-8d4d-1e25f1dba3a9',
+    'openidm-adminx',
+    'xplatform-provisioning',
+  ];
+
+  const operations = [
+    { operation: 'replace' as const, field: '/name', value: 'b' },
+  ];
+
+  const idRows: Row[] = [
+    {
+      name: 'getInternalRole',
+      call: (id) => api.getInternalRole({ id, fields: ['*'], state }),
+    },
+    {
+      name: 'createInternalRole',
+      call: (id) => api.createInternalRole({ ioData: { _id: id }, state }),
+    },
+    {
+      name: 'putInternalRole',
+      call: (id) => api.putInternalRole({ id, ioData: { _id: id }, state }),
+    },
+    {
+      name: 'patchInternalRole',
+      call: (id) => api.patchInternalRole({ id, operations, state }),
+    },
+    {
+      name: 'deleteInternalRole',
+      call: (id) => api.deleteInternalRole({ id, state }),
+    },
+  ];
+
+  const listRows = [
+    {
+      name: 'queryAllInternalRoles',
+      call: () => api.queryAllInternalRoles({ fields: ['name'], state }),
+    },
+    {
+      name: 'queryInternalRoles',
+      call: () =>
+        api.queryInternalRoles({ filter: 'true', fields: ['name'], state }),
+    },
+  ];
+
+  /** the requests that the fake clients were asked to send, over every method */
+  function requests(): number {
+    return [get, put, post, patch, del].reduce(
+      (sum, client) => sum + client.mock.calls.length,
+      0
+    );
+  }
+
+  /** a page of roles, named after the ids, with a cookie that asks for a next page */
+  function pageOf(ids: string[]) {
+    return {
+      result: ids.map((id) => ({ _id: id, name: `name of ${id}` })),
+      resultCount: ids.length,
+      pagedResultsCookie: 'next-page',
+      totalPagedResultsPolicy: 'EXACT',
+      totalPagedResults: 40,
+      remainingPagedResults: 30,
+    };
+  }
+
+  test('the table has a row for every function that the module exports, and no other row', () => {
+    const exported = Object.keys(api)
+      .filter(
+        (key) => typeof (api as Record<string, unknown>)[key] === 'function'
+      )
+      .sort();
+    const named = [...idRows, ...listRows].map((row) => row.name).sort();
+    expect(exported.filter((name) => !named.includes(name))).toEqual([]);
+    expect(named.filter((name) => !exported.includes(name))).toEqual([]);
+    expect(idRows).toHaveLength(5);
+    expect(listRows).toHaveLength(2);
+  });
+
+  test.each(idRows)(
+    '$name refuses each of the seven ids, in any case, with a plain error that points at the system functions, before any request',
+    async ({ call }) => {
+      for (const id of SEVEN) {
+        for (const spelled of [
+          id,
+          id.toUpperCase(),
+          `${id[0].toUpperCase()}${id.slice(1)}`,
+        ]) {
+          const error = await call(spelled).then(
+            () => undefined,
+            (e: unknown) => e as Error
+          );
+          expect(error).toBeInstanceOf(Error);
+          expect(error).not.toBeInstanceOf(FrodoError);
+          expect(error.message).toBe(
+            `Internal role '${spelled}' is an internal system role. Use the internal system role functions for this role.`
+          );
+        }
+      }
+      expect(requests()).toBe(0);
+    }
+  );
+
+  test.each(idRows)(
+    '$name lets an id that is not one of the seven through: one request',
+    async ({ call }) => {
+      for (const id of REGULAR_IDS) {
+        for (const client of [get, put, post, patch, del]) client.mockClear();
+        await call(id);
+        expect(requests()).toBe(1);
+      }
+    }
+  );
+
+  test.each(listRows)(
+    '$name leaves the seven out of the page, keeps the others in the order of the answer, adjusts resultCount and leaves the cookie and the totals as they were',
+    async ({ call }) => {
+      get.mockResolvedValue({
+        data: pageOf([
+          'openidm-admin',
+          'a-custom-role',
+          'platform-provisioning',
+          'OpenIDM-Reg',
+          'another-custom-role',
+        ]),
+      });
+      const result = (await call()) as ReturnType<typeof pageOf>;
+      expect(result.result.map((role) => role._id)).toEqual([
+        'a-custom-role',
+        'another-custom-role',
+      ]);
+      expect(result.resultCount).toBe(2);
+      expect(result.pagedResultsCookie).toBe('next-page');
+      expect(result.totalPagedResultsPolicy).toBe('EXACT');
+      expect(result.totalPagedResults).toBe(40);
+      expect(result.remainingPagedResults).toBe(30);
+      expect(get).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test.each(listRows)(
+    '$name returns an empty page, and the cookie, when the page holds nothing but system roles: a reader goes on to the next page',
+    async ({ call }) => {
+      get.mockResolvedValue({ data: pageOf(SEVEN) });
+      const result = (await call()) as ReturnType<typeof pageOf>;
+      expect(result.result).toEqual([]);
+      expect(result.resultCount).toBe(0);
+      expect(result.pagedResultsCookie).toBe('next-page');
+    }
+  );
+
+  test.each(listRows)(
+    '$name does not change the answer of the server, and passes on an answer that is not a page',
+    async ({ call }) => {
+      const answer = pageOf(['openidm-cert', 'a-custom-role']);
+      get.mockResolvedValue({ data: answer });
+      await call();
+      expect(answer.result).toHaveLength(2);
+      expect(answer.resultCount).toBe(2);
+
+      get.mockResolvedValue({ data: { notAPage: true } });
+      expect(await call()).toEqual({ notAPage: true });
+    }
+  );
 });

@@ -146,6 +146,14 @@ describe('the list of internal system role ids', () => {
   );
 });
 
+describe('the text that the regular module refuses a system role id with', () => {
+  test('names the id and points at the system functions', () => {
+    expect(system.internalSystemRoleRefusal('openidm-admin')).toBe(
+      "Internal role 'openidm-admin' is an internal system role. Use the internal system role functions for this role."
+    );
+  });
+});
+
 describe('InternalSystemRoleApi: every function accepts only an internal system role id', () => {
   type Row = {
     name: string;
@@ -174,7 +182,8 @@ describe('InternalSystemRoleApi: every function accepts only an internal system 
       coverage(
         system,
         [...rows, { name: LIST_FUNCTION }],
-        ['isInternalSystemRoleId']
+        // the two helpers that the regular module uses: the comparison of an id and the text of its refusal
+        ['isInternalSystemRoleId', 'internalSystemRoleRefusal']
       )
     ).toEqual({ exportedWithoutRow: [], rowWithoutExport: [] });
     expect(rows).toHaveLength(2);
