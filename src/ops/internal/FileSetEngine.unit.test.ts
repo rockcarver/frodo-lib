@@ -1011,6 +1011,58 @@ describe('a text that is not JSON once its placeholders are filled', () => {
       }
     );
 
+    it.each([
+      [
+        'a position and its line and column',
+        'Bad thing in JSON at position 5 (line 1 column 6)',
+        '5',
+      ],
+      [
+        'a position and nothing after it',
+        'Bad thing after JSON at position 12',
+        '12',
+      ],
+      [
+        'a position and a window of the text after it',
+        `Bad thing at position 5, "${FILL_SECRET}"`,
+        undefined,
+      ],
+      [
+        'a window of the text in front of the position',
+        `Bad "${FILL_SECRET}" thing at position 5`,
+        undefined,
+      ],
+      [
+        'a position and words after it',
+        'Bad thing at position 5 and more',
+        undefined,
+      ],
+      ['no position', `Bad thing in "${FILL_SECRET}"`, undefined],
+    ])(
+      'reads the position out of a message of the parser that has one in the form that V8 gives, and nothing else of any message: %s',
+      async (_what, said, position) => {
+        // the parser of another version or another engine may word its messages as it likes: what it says is read only if it is
+        // a message of the shape of the position messages, and never copied
+        const spy = jest.spyOn(JSON, 'parse').mockImplementation(() => {
+          throw new SyntaxError(said);
+        });
+        let error;
+        try {
+          error = await read('{}');
+        } finally {
+          spy.mockRestore();
+        }
+
+        expect(messagesOf(error)).toEqual([
+          'Error parsing JSON from a/x.json',
+          position === undefined
+            ? `${EXPLAINED}.`
+            : `${EXPLAINED} at position ${position}, counted in the text after its placeholders are filled.`,
+        ]);
+        expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+      }
+    );
+
     it('copies no digits of the text itself: a text that says `position 7` is not a position', async () => {
       const state = stateOf('cloud');
       state.setEnv(FILL_NAMES.token, 'at position 7');
