@@ -446,7 +446,7 @@ export async function readInternalRoleByName({
  * request carried: the server does not move on, and the next request would be the same one, without end.
  * The message says what happened and never holds the cookie.
  */
-function assertCookieMovedOn({
+export function assertCookieMovedOn({
   sent,
   received,
 }: {
