@@ -22,9 +22,15 @@ import { jest } from '@jest/globals';
 import StateImpl, { type State } from '../../shared/State';
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
 import {
+  chainOf,
   countingReader,
   everythingOf,
+  FILL_NAMES,
+  FILL_SECRET,
+  FILL_SECRET_START,
+  holdFillValues,
   readerOf,
+  textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
 import { sourceText } from '../../test/utils/SourceText';
 import { encodedName } from '../../utils/FileSetPathUtils';
@@ -1424,6 +1430,71 @@ describe('mergeList', () => {
 
       expect(one.error?.message).toBe('Error parsing JSON from locales/a.json');
     });
+  });
+
+  describe('a file that is not JSON once its placeholders are filled', () => {
+    // V8 puts a window of the text that failed into the message of its parse error, and the text is the one after the fill: a
+    // value of the state or of the process would reach the error of the file, the chain of its causes and its stack
+    let restore: () => void = () => undefined;
+    afterEach(() => restore());
+
+    describe.each(['state', 'environment'] as const)(
+      'with the values in the %s',
+      (mode) => {
+        it.each(textsThatFailAfterTheFill('"_id":"uilocale/a",'))(
+          'fails only the file that is $name, names it, and shows no part of the value',
+          async ({ text }) => {
+            const given = stateOf();
+            restore = holdFillValues(given, mode);
+
+            const reads = await mergeList({
+              ...LOCALES,
+              reader: readerOf({
+                'locales/a.json': text,
+                'locales/b.json': '{"_id":"uilocale/b"}',
+              }),
+              state: given,
+            });
+
+            expect(shown(reads)).toEqual([
+              { id: 'locales/a.json', path: 'locales/a.json', ok: false },
+              { id: 'uilocale/b', path: 'locales/b.json', ok: true },
+            ]);
+            const error = reads[0].error;
+            expect(error?.message).toBe(
+              'Error parsing JSON from locales/a.json'
+            );
+            expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+            expect(
+              chainOf(error).filter((e) => e instanceof SyntaxError)
+            ).toEqual([]);
+            expect(inspect(reads, { depth: null })).not.toContain(
+              FILL_SECRET_START
+            );
+          }
+        );
+
+        it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+          const given = stateOf();
+          restore = holdFillValues(given, mode, {
+            [FILL_NAMES.document]: `{"_id":"uilocale/a","z":${JSON.stringify(FILL_SECRET)}}`,
+          });
+
+          const [one] = await mergeList({
+            ...LOCALES,
+            reader: readerOf({
+              'locales/a.json': `\${${FILL_NAMES.document}}`,
+            }),
+            state: given,
+          });
+
+          expect(one.error?.message).toBe(
+            'The file locales/a.json is not JSON until its placeholders are filled, so its _id cannot be checked.'
+          );
+          expect(everythingOf(one.error)).not.toContain(FILL_SECRET_START);
+        });
+      }
+    );
   });
 });
 

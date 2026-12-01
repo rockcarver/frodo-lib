@@ -58,11 +58,16 @@ import {
   chainOf,
   countingReader,
   everythingOf,
+  FILL_NAMES,
+  FILL_SECRET,
+  FILL_SECRET_START,
+  holdFillValues,
   IDM_SCOPE,
   newState,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
+  textsThatFailAfterTheFill,
   type Tenant,
 } from '../test/utils/FileSetTestKit';
 import { saveJsonToFile } from '../utils/ExportImportUtils';
@@ -724,6 +729,69 @@ describe.each(ROWS)('the single-object type $key', (row) => {
     }
   });
 
+  describe.each(['state', 'environment'] as const)(
+    'a text that is not JSON once its placeholders are filled, with the values in the %s',
+    (mode) => {
+      // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+      // is the one after the fill: a value of the state or of the process would be in the message, the causes and the stack
+      let restore: () => void = () => undefined;
+      afterEach(() => restore());
+      const members = row.hasId ? `"_id":${JSON.stringify(row.id)},` : '';
+      const parserErrors = (error: unknown): unknown[] =>
+        chainOf(error).filter((e) => e instanceof SyntaxError);
+      const stateHolding = (values?: Record<string, string>): State => {
+        const { tenant } = make();
+        restore = holdFillValues(tenant.state, mode, values);
+        return tenant.state;
+      };
+      const merge = (text: string, state: State) => {
+        const { fns } = make();
+        return fns.merge({ reader: readerOf({ [row.path]: text }), state });
+      };
+
+      it.each(textsThatFailAfterTheFill(members))(
+        'refuses a file that is $name: the merge names the file and shows no part of the value',
+        async ({ text }) => {
+          const failure = await merge(text, stateHolding()).catch((e) => e);
+
+          expect(failure).toBeInstanceOf(FrodoError);
+          expect((failure as Error).message).toBe(
+            `Error parsing JSON from ${row.path}`
+          );
+          expect(everythingOf(failure)).not.toContain(FILL_SECRET_START);
+          expect(parserErrors(failure)).toEqual([]);
+        }
+      );
+
+      it("reads a text that is JSON only after the fill, as it always did, and shows nothing of the value when the file is another type's", async () => {
+        const object = (id?: string) =>
+          JSON.stringify({
+            ...(id === undefined ? {} : { _id: id }),
+            z: FILL_SECRET,
+          });
+        const text = `\${${FILL_NAMES.document}}`;
+
+        const merged = await merge(
+          text,
+          stateHolding({
+            [FILL_NAMES.document]: object(row.hasId ? row.id : undefined),
+          })
+        );
+
+        expect(row.entityOf(merged)).toMatchObject({ z: FILL_SECRET });
+        if (row.hasId) {
+          const failure = await merge(
+            text,
+            stateHolding({ [FILL_NAMES.document]: object('another-id') })
+          ).catch((e) => e);
+
+          expect(failure).toBeInstanceOf(FrodoError);
+          expect(everythingOf(failure)).not.toContain(FILL_SECRET_START);
+        }
+      });
+    }
+  );
+
   describe('the pull', () => {
     it('makes the requests of the row, and gives the golden file set', async () => {
       const { fns, tenant } = make();
@@ -1073,6 +1141,51 @@ describe.each(ROWS)('the single-object type $key', (row) => {
       });
     }
   });
+
+  describe.each(['state', 'environment'] as const)(
+    'a push of a text that is not JSON once its placeholders are filled, with the values in the %s',
+    (mode) => {
+      let restore: () => void = () => undefined;
+      afterEach(() => restore());
+      const members = row.hasId ? `"_id":${JSON.stringify(row.id)},` : '';
+
+      it.each(textsThatFailAfterTheFill(members))(
+        'is an outcome with the path of the file, nothing is sent, and no part of the value is shown, for a file that is $name',
+        async ({ text }) => {
+          const { fns, tenant } = make();
+          restore = holdFillValues(tenant.state, mode);
+          tenant.answer({ data: {} });
+          const resultCallback = jest.fn();
+
+          const outcomes = await fns.push({
+            reader: readerOf({ [row.path]: text }),
+            resultCallback,
+            state: tenant.state,
+          });
+
+          expect(tenant.seen()).toEqual([]);
+          expect(outcomes).toHaveLength(1);
+          expect(outcomes[0].id).toBe(row.path);
+          expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+          expect(
+            chainOf(outcomes[0].error).map((error) => (error as Error).message)
+          ).toContain(`Error parsing JSON from ${row.path}`);
+          expect(everythingOf(outcomes[0].error)).not.toContain(
+            FILL_SECRET_START
+          );
+          expect(
+            chainOf(outcomes[0].error).filter((e) => e instanceof SyntaxError)
+          ).toEqual([]);
+          expect(inspect(outcomes, { depth: null })).not.toContain(
+            FILL_SECRET_START
+          );
+          expect(
+            inspect(resultCallback.mock.calls, { depth: null })
+          ).not.toContain(FILL_SECRET_START);
+        }
+      );
+    }
+  );
 
   describe('a pull then a push of the texts that hold `${`', () => {
     // the entity of the tenant goes through the pull, the file and the push: what the tenant is sent is what it had, whether

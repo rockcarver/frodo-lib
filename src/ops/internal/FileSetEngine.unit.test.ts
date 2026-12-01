@@ -21,8 +21,14 @@ import {
   NODE_IO_MODULES,
 } from '../../test/exportFileFormat/importsOf';
 import {
+  chainOf,
   everythingOf,
+  FILL_NAMES,
+  FILL_SECRET,
+  FILL_SECRET_START,
+  holdFillValues,
   ROUND_TRIP_TEXTS,
+  textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
 import { typeAlias } from '../../test/utils/SourceText';
 import { encodedName } from '../../utils/FileSetPathUtils';
@@ -813,7 +819,7 @@ describe('readFileSetJson', () => {
     expect(error.originalErrors).toEqual([cause]);
   });
 
-  it('says what it was parsing when the text is not JSON, and keeps the cause', async () => {
+  it('says what it was parsing when the text is not JSON, and where, and keeps the error of the parser out of the cause', async () => {
     const error = await readFileSetJson({
       reader: readerOf({ 'a/x.json': '{ not json' }),
       path: 'a/x.json',
@@ -822,7 +828,11 @@ describe('readFileSetJson', () => {
 
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.message).toBe('Error parsing JSON from a/x.json');
-    expect(error.originalErrors[0]).toBeInstanceOf(SyntaxError);
+    expect(error.originalErrors).toHaveLength(1);
+    expect(error.originalErrors[0]).not.toBeInstanceOf(SyntaxError);
+    expect(error.originalErrors[0].message).toBe(
+      'The text is not valid JSON at position 2, counted in the text after its placeholders are filled.'
+    );
   });
 
   it('fails like a read that the reader refuses, for a path that is not a path of a file set', async () => {
@@ -833,6 +843,242 @@ describe('readFileSetJson', () => {
         state: stateOf('cloud'),
       })
     ).rejects.toThrow('Error reading file ../x.json');
+  });
+});
+
+describe('a text that is not JSON once its placeholders are filled', () => {
+  // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+  // is the one after the fill: a value of the state or of the process would reach the message, the chain of causes and the stack.
+  // The error names the file and, when the parser says where, the position, and holds nothing else of what the parser said.
+  const EXPLAINED = 'The text is not valid JSON';
+  let restore: () => void = () => undefined;
+  afterEach(() => restore());
+  const stateHolding = (mode: 'state' | 'environment'): State => {
+    const state = stateOf('cloud');
+    restore = holdFillValues(state, mode);
+    return state;
+  };
+  const messagesOf = (error: unknown): string[] =>
+    chainOf(error).map((e) => (e as Error).message);
+  /** The errors of the parser in a chain: none may be there, for what the parser says holds a window of the text. */
+  const parserErrors = (error: unknown): unknown[] =>
+    chainOf(error).filter((e) => e instanceof SyntaxError);
+
+  describe.each(['state', 'environment'] as const)(
+    'with the values in the %s',
+    (mode) => {
+      describe.each(textsThatFailAfterTheFill('"_id":"the-id",'))(
+        'a file that is $name',
+        ({ text }) => {
+          it('is refused by `readFileSetJson`, which names the file and shows no part of the value', async () => {
+            const error = await readFileSetJson({
+              reader: readerOf({ 'a/x.json': text }),
+              path: 'a/x.json',
+              state: stateHolding(mode),
+            }).catch((e) => e);
+
+            expect(error).toBeInstanceOf(FrodoError);
+            expect(error.message).toBe('Error parsing JSON from a/x.json');
+            expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+            expect(parserErrors(error)).toEqual([]);
+            expect(messagesOf(error)[1]).toMatch(EXPLAINED);
+          });
+
+          it('is refused by `mergeSingleton`, for a type with an id and for one without', async () => {
+            for (const idKey of ['_id', null]) {
+              const error = await mergeSingleton({
+                reader: readerOf({ 'dir/x.json': text }),
+                path: 'dir/x.json',
+                id: 'the-id',
+                idKey,
+                state: stateHolding(mode),
+              }).catch((e) => e);
+
+              expect(error).toBeInstanceOf(FrodoError);
+              expect(error.message).toBe('Error parsing JSON from dir/x.json');
+              expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+              expect(parserErrors(error)).toEqual([]);
+            }
+          });
+
+          it('is the failed outcome of `mergeAndWriteSingleton`, with the path of the file, nothing written, and no part of the value in the outcome or what the callback is told', async () => {
+            const write = jest.fn(async () => ({}));
+            const resultCallback = jest.fn();
+            const state = stateHolding(mode);
+
+            const outcomes = await mergeAndWriteSingleton({
+              id: 'the-id',
+              path: 'dir/x.json',
+              merge: () =>
+                mergeSingleton({
+                  reader: readerOf({ 'dir/x.json': text }),
+                  path: 'dir/x.json',
+                  id: 'the-id',
+                  state,
+                }),
+              write,
+              resultCallback,
+            });
+
+            expect(write).not.toHaveBeenCalled();
+            expect(outcomes).toHaveLength(1);
+            expect(outcomes[0].id).toBe('dir/x.json');
+            expect(everythingOf(outcomes[0].error)).not.toContain(
+              FILL_SECRET_START
+            );
+            expect(parserErrors(outcomes[0].error)).toEqual([]);
+            expect(
+              inspect(resultCallback.mock.calls, { depth: null })
+            ).not.toContain(FILL_SECRET_START);
+          });
+        }
+      );
+
+      it('reads a text that is JSON only after the fill, as it always did, and holds nothing of the fill against it', async () => {
+        const state = stateOf('cloud');
+        restore = holdFillValues(state, mode, {
+          [FILL_NAMES.document]: `{"_id":"the-id","z":${JSON.stringify(FILL_SECRET)}}`,
+        });
+
+        await expect(
+          mergeSingleton({
+            reader: readerOf({ 'dir/x.json': `\${${FILL_NAMES.document}}` }),
+            path: 'dir/x.json',
+            id: 'the-id',
+            state,
+          })
+        ).resolves.toEqual({ _id: 'the-id', z: FILL_SECRET });
+      });
+    }
+  );
+
+  describe('what the error says of where', () => {
+    const read = (text: string) =>
+      readFileSetJson({
+        reader: readerOf({ 'a/x.json': text }),
+        path: 'a/x.json',
+        state: stateOf('cloud'),
+      }).catch((e) => e);
+    /** The position that the parser itself gives for a text, which the error has to give too. */
+    const positionOf = (text: string): string | undefined => {
+      try {
+        JSON.parse(text);
+      } catch (error) {
+        return /position (\d+)/.exec((error as Error).message)?.[1];
+      }
+      return undefined;
+    };
+
+    it.each([
+      ['a second member with no comma before it', '{"a": 1 "b": 2}'],
+      ['an escape that is not one', '{"a": "\\q"}'],
+      ['a text that ends in a string', '{"a": "abc'],
+      ['a number that starts with a zero', '{"a": 01}'],
+      ['a member that follows a text that is complete', '{"a":1}x'],
+      ['a name that is not in quotes', '{ no'],
+    ])(
+      'gives the position of the parser, and the position only, for %s',
+      async (_what, text) => {
+        const position = positionOf(text);
+        expect(position).toBeDefined();
+
+        const error = await read(text);
+
+        expect(error.message).toBe('Error parsing JSON from a/x.json');
+        expect(messagesOf(error)).toEqual([
+          'Error parsing JSON from a/x.json',
+          `${EXPLAINED} at position ${position}, counted in the text after its placeholders are filled.`,
+        ]);
+      }
+    );
+
+    it.each([
+      ['an empty text', ''],
+      ['a text that ends too soon', '{"a":'],
+      ['a token that the parser shows in a window of the text', '[1,]'],
+      ['a word that is not JSON', '{"a": tru}'],
+    ])(
+      'says only that the text is not JSON for %s, when the parser gives no position',
+      async (_what, text) => {
+        expect(positionOf(text)).toBeUndefined();
+
+        const error = await read(text);
+
+        expect(messagesOf(error)).toEqual([
+          'Error parsing JSON from a/x.json',
+          `${EXPLAINED}.`,
+        ]);
+      }
+    );
+
+    it.each([
+      [
+        'a position and its line and column',
+        'Bad thing in JSON at position 5 (line 1 column 6)',
+        '5',
+      ],
+      [
+        'a position and nothing after it',
+        'Bad thing after JSON at position 12',
+        '12',
+      ],
+      [
+        'a position and a window of the text after it',
+        `Bad thing at position 5, "${FILL_SECRET}"`,
+        undefined,
+      ],
+      [
+        'a window of the text in front of the position',
+        `Bad "${FILL_SECRET}" thing at position 5`,
+        undefined,
+      ],
+      [
+        'a position and words after it',
+        'Bad thing at position 5 and more',
+        undefined,
+      ],
+      ['no position', `Bad thing in "${FILL_SECRET}"`, undefined],
+    ])(
+      'reads the position out of a message of the parser that has one in the form that V8 gives, and nothing else of any message: %s',
+      async (_what, said, position) => {
+        // the parser of another version or another engine may word its messages as it likes: what it says is read only if it is
+        // a message of the shape of the position messages, and never copied
+        const spy = jest.spyOn(JSON, 'parse').mockImplementation(() => {
+          throw new SyntaxError(said);
+        });
+        let error;
+        try {
+          error = await read('{}');
+        } finally {
+          spy.mockRestore();
+        }
+
+        expect(messagesOf(error)).toEqual([
+          'Error parsing JSON from a/x.json',
+          position === undefined
+            ? `${EXPLAINED}.`
+            : `${EXPLAINED} at position ${position}, counted in the text after its placeholders are filled.`,
+        ]);
+        expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+      }
+    );
+
+    it('copies no digits of the text itself: a text that says `position 7` is not a position', async () => {
+      const state = stateOf('cloud');
+      state.setEnv(FILL_NAMES.token, 'at position 7');
+
+      const error = await readFileSetJson({
+        reader: readerOf({ 'a/x.json': `{"z": \${${FILL_NAMES.token}}` }),
+        path: 'a/x.json',
+        state,
+      }).catch((e) => e);
+
+      expect(messagesOf(error)).toEqual([
+        'Error parsing JSON from a/x.json',
+        `${EXPLAINED}.`,
+      ]);
+      expect(everythingOf(error)).not.toContain('position 7');
+    });
   });
 });
 

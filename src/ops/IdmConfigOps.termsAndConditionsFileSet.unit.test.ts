@@ -41,12 +41,15 @@ import {
   chainOf,
   countingReader,
   everythingOf,
+  FILL_SECRET_START,
+  holdFillValues,
   HOST,
   newState,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
   seen,
+  textsThatFailAfterTheFill,
 } from '../test/utils/FileSetTestKit';
 import { sourceText } from '../test/utils/SourceText';
 import {
@@ -976,6 +979,27 @@ describe('mergeTermsAndConditionsConfig', () => {
           );
         });
 
+        it('refuses a reference whose value is as long as the placeholder text that it replaces: the whole text is compared, not its length', async () => {
+          // as the file writes it the reference is a backslash and `${TOKEN}`; the check compares what the fill made of it with the
+          // written reference less its escape, `${TOKEN}`, 8 characters. A value of 7 characters makes `\` and the value 8 too, so a
+          // comparison of lengths would let the reference through and ask the reader for a path that is made of the value
+          const SAME_LENGTH = 'zq7x9wk';
+          expect(SAME_LENGTH).toHaveLength('${TOKEN}'.length - 1);
+
+          const { outcomes, asked, requests } = await push(
+            wrap(`{"en":{"file":"${BS}u005c\${TOKEN}"}}`),
+            { TOKEN: SAME_LENGTH }
+          );
+
+          expect(requests).toHaveLength(0);
+          expect(outcomes).toHaveLength(1);
+          expect(messagesOf(outcomes[0].error)).toContain(
+            'a name that the placeholders changed'
+          );
+          expect(everythingOf(outcomes[0].error)).not.toContain(SAME_LENGTH);
+          expect(asked).toEqual([JSON_PATH]);
+        });
+
         it('says that the names of the texts are not the same, when a placeholder makes one a number', async () => {
           const { outcomes } = await push(
             wrap(`{"x":{"file":"ok.html"},"\${PORT}":{"file":"ok.html"}}`),
@@ -1076,6 +1100,35 @@ describe('mergeTermsAndConditionsConfig', () => {
       expect(textsOf(merged)[0][1]).toEqual({ en: `for ${TOKEN}` });
     });
   });
+
+  describe.each(['state', 'environment'] as const)(
+    'a JSON that is not JSON once its placeholders are filled, with the values in the %s',
+    (mode) => {
+      // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+      // is the one after the fill: a value of the state or of the process would reach the error, its causes and its stack
+      let restore: () => void = () => undefined;
+      afterEach(() => restore());
+
+      it.each(textsThatFailAfterTheFill(`"_id":"${ID}",`))(
+        'is refused by the merge, which names the file and shows no part of the value, for a file that is $name',
+        async ({ text }) => {
+          const given = newState();
+          restore = holdFillValues(given, mode);
+
+          const error = await merge({ [JSON_PATH]: text }, given).catch(
+            (e) => e
+          );
+
+          expect(error).toBeInstanceOf(FrodoError);
+          expect(error.message).toBe(`Error parsing JSON from ${JSON_PATH}`);
+          expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+          expect(chainOf(error).some((e) => e instanceof SyntaxError)).toBe(
+            false
+          );
+        }
+      );
+    }
+  );
 
   describe('a text that cannot be used', () => {
     it('rejects for a file that is not there, and names the text by its version and language, not by the path', async () => {

@@ -39,6 +39,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { jest } from '@jest/globals';
 import { type AxiosRequestConfig } from 'axios';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
@@ -52,6 +53,10 @@ import {
   chainOf,
   countingReader,
   everythingOf,
+  FILL_NAMES,
+  FILL_SECRET,
+  FILL_SECRET_START,
+  holdFillValues,
   HOST,
   IDM_SCOPE,
   newState,
@@ -59,6 +64,7 @@ import {
   restoreAdapter,
   ROUND_TRIP_TEXTS,
   seen,
+  textsThatFailAfterTheFill,
 } from '../test/utils/FileSetTestKit';
 import { saveJsonToFile } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
@@ -1049,6 +1055,104 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       expect(error.message).toBe(`Error listing the folder ${row.folder}`);
     });
   });
+
+  describe.each(['state', 'environment'] as const)(
+    'a file that is not JSON once its placeholders are filled, with the values in the %s',
+    (mode) => {
+      // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+      // is the one after the fill: a value of the state or of the process would be in the error of the file, its causes and its stack
+      let restore: () => void = () => undefined;
+      afterEach(() => restore());
+      const path = (name: string): string => `${row.folder}/${name}.json`;
+      const members = `"_id":${JSON.stringify(row.idOf('a'))},`;
+      const parserErrors = (error: unknown): unknown[] =>
+        chainOf(error).filter((e) => e instanceof SyntaxError);
+
+      it.each(textsThatFailAfterTheFill(members))(
+        'fails only the file that is $name, names it, and shows no part of the value in the merge',
+        async ({ text }) => {
+          const state = newState();
+          restore = holdFillValues(state, mode);
+
+          const reads = await fns.merge({
+            reader: readerOf({
+              [path('x')]: text,
+              [path('y')]: fileOf(row.idOf('fr')),
+            }),
+            state,
+          });
+
+          expect(reads.map((read) => read.id)).toEqual([
+            path('x'),
+            row.idOf('fr'),
+          ]);
+          expect(reads[0].error).toBeInstanceOf(FrodoError);
+          expect(reads[0].error?.message).toBe(
+            `Error parsing JSON from ${path('x')}`
+          );
+          expect(everythingOf(reads[0].error)).not.toContain(FILL_SECRET_START);
+          expect(parserErrors(reads[0].error)).toEqual([]);
+          expect(reads[1].error).toBeUndefined();
+        }
+      );
+
+      it.each(textsThatFailAfterTheFill(members))(
+        'sends nothing for the file that is $name, and shows no part of the value in the outcome',
+        async ({ text }) => {
+          const state = newState();
+          restore = holdFillValues(state, mode);
+          const requests = answer({ data: {} });
+
+          const outcomes = await fns.push({
+            reader: readerOf({
+              [path('x')]: text,
+              [path('y')]: fileOf(row.idOf('fr')),
+            }),
+            state,
+          });
+
+          const failed = outcomes.find(
+            (outcome) => outcome.id === path('x')
+          ) as PushOutcome;
+          expect(outcomes.map((outcome) => outcome.id).sort()).toEqual(
+            [path('x'), row.idOf('fr')].sort(compareOrdinal)
+          );
+          expect(
+            seen(requests).map(({ method, url }) => `${method} ${url}`)
+          ).toEqual([`PUT ${row.putUrlOf(row.idOf('fr'))}`]);
+          expect(failed.error).toBeInstanceOf(FrodoError);
+          expect(messagesOf(failed.error)).toContain(
+            `Error parsing JSON from ${path('x')}`
+          );
+          expect(everythingOf(failed.error)).not.toContain(FILL_SECRET_START);
+          expect(parserErrors(failed.error)).toEqual([]);
+          expect(inspect(outcomes, { depth: null })).not.toContain(
+            FILL_SECRET_START
+          );
+        }
+      );
+
+      it('refuses a file that is JSON only after the fill, with no part of the value in the message', async () => {
+        const state = newState();
+        restore = holdFillValues(state, mode, {
+          [FILL_NAMES.document]: JSON.stringify({
+            _id: row.idOf('a'),
+            z: FILL_SECRET,
+          }),
+        });
+
+        const [read] = await fns.merge({
+          reader: readerOf({ [path('x')]: `\${${FILL_NAMES.document}}` }),
+          state,
+        });
+
+        expect(messagesOf(read.error)).toContain(
+          'is not JSON until its placeholders are filled'
+        );
+        expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
+      });
+    }
+  );
 
   describe('the pull', () => {
     it('sends the requests that the row lists, in that order, with no body', async () => {
