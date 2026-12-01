@@ -10,11 +10,9 @@ import {
 import { State } from '../shared/State';
 import { debugMessage } from '../utils/Console';
 import { FrodoError } from './FrodoError';
+import { assertCookieMovedOn } from './internal/PagedResults';
 import { assertRequestSegment } from './internal/RequestPathIds';
-import {
-  assertCookieMovedOn,
-  type InternalRoleSkeleton,
-} from './InternalRoleOps';
+import { type InternalRoleSkeleton } from './InternalRoleOps';
 
 const defaultFields = [
   'condition',
