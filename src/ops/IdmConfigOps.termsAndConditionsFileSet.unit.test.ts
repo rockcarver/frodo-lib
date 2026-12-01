@@ -979,6 +979,27 @@ describe('mergeTermsAndConditionsConfig', () => {
           );
         });
 
+        it('refuses a reference whose value is as long as the placeholder text that it replaces: the whole text is compared, not its length', async () => {
+          // as the file writes it the reference is a backslash and `${TOKEN}`; the check compares what the fill made of it with the
+          // written reference less its escape, `${TOKEN}`, 8 characters. A value of 7 characters makes `\` and the value 8 too, so a
+          // comparison of lengths would let the reference through and ask the reader for a path that is made of the value
+          const SAME_LENGTH = 'zq7x9wk';
+          expect(SAME_LENGTH).toHaveLength('${TOKEN}'.length - 1);
+
+          const { outcomes, asked, requests } = await push(
+            wrap(`{"en":{"file":"${BS}u005c\${TOKEN}"}}`),
+            { TOKEN: SAME_LENGTH }
+          );
+
+          expect(requests).toHaveLength(0);
+          expect(outcomes).toHaveLength(1);
+          expect(messagesOf(outcomes[0].error)).toContain(
+            'a name that the placeholders changed'
+          );
+          expect(everythingOf(outcomes[0].error)).not.toContain(SAME_LENGTH);
+          expect(asked).toEqual([JSON_PATH]);
+        });
+
         it('says that the names of the texts are not the same, when a placeholder makes one a number', async () => {
           const { outcomes } = await push(
             wrap(`{"x":{"file":"ok.html"},"\${PORT}":{"file":"ok.html"}}`),
