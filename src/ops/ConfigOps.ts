@@ -1367,6 +1367,7 @@ export async function importFullConfiguration({
       importInternalRoles,
       {
         importData: importData.global,
+        resultCallback: errorCallback,
         state,
       },
       indicatorId,
