@@ -671,6 +671,20 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Same as disableApplication, for the application with the given name. Prefer namedArgs { applicationName }.',
   },
+  'roleSystem.deleteInternalSystemRole': {
+    argumentMode: 'named',
+    parameterOverrides: {
+      roleId: {
+        description:
+          'Internal system role id: one of openidm-admin, openidm-authorized, openidm-cert, openidm-prometheus, openidm-reg, openidm-tasks-manager and platform-provisioning (case does not matter). Any other id is refused and nothing is requested.',
+        examples: ['openidm-prometheus'],
+      },
+    },
+    supportsRealm: false,
+    riskClass: 'critical',
+    notes:
+      'Delete an internal system role (a role that the platform defines itself) with namedArgs { roleId }. Only this capability deletes one: role.deleteInternalRole, role.deleteInternalRoleByName and role.deleteInternalRoles refuse or skip these roles. The role is deleted when asked: nothing here checks whether the platform needs it, so treat it as critical regardless of the role.',
+  },
   'role.queryInternalRoles': {
     argumentMode: 'named',
     parameterOverrides: {

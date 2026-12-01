@@ -65,7 +65,7 @@ export type InternalRole = {
    */
   createInternalRoleExportTemplate(): InternalRoleExportInterface;
   /**
-   * Create internal role
+   * Create internal role. A role whose `_id` is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {InternalRoleSkeleton} roleData internal role data
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
    * @throws {FrodoError} If the data holds the id of an internal system role (see `frodo.roleSystem`) as its `_id`. Nothing is requested then.
@@ -74,14 +74,14 @@ export type InternalRole = {
     roleData: InternalRoleSkeleton
   ): Promise<InternalRoleSkeleton>;
   /**
-   * Read internal role
+   * Read internal role. The id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
    * @throws {FrodoError} If the id is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   readInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
-   * Read internal role by name. Only a role whose name is the given name is returned.
+   * Read internal role by name. Only a role whose name is the given name is returned. A name that is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
    * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (case does not matter): nothing is requested then, so a custom role that has such a name and an id of its own is read by its id only. A role whose id is the id of an internal system role is never found, whatever its name.
@@ -93,7 +93,7 @@ export type InternalRole = {
    */
   readInternalRoles(): Promise<InternalRoleSkeleton[]>;
   /**
-   * Update internal role
+   * Update internal role. The id of an internal system role is refused (see `frodo.roleSystem`). No function updates an internal system role.
    * @param {string} roleId internal role uuid
    * @param {InternalRoleSkeleton} roleData internal role data
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
@@ -104,14 +104,14 @@ export type InternalRole = {
     roleData: InternalRoleSkeleton
   ): Promise<InternalRoleSkeleton>;
   /**
-   * Delete internal role
+   * Delete internal role. The id of an internal system role is refused: only `frodo.roleSystem.deleteInternalSystemRole` deletes one.
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
    * @throws {FrodoError} If the role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): `frodo.roleSystem.deleteInternalSystemRole` deletes those, and only it. Nothing is requested then.
    */
   deleteInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
-   * Delete internal role by name. Only a role whose name is the given name is deleted.
+   * Delete internal role by name. Only a role whose name is the given name is deleted. A name that is the id of an internal system role is refused: only `frodo.roleSystem.deleteInternalSystemRole` deletes one.
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
    * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (case does not matter): nothing is requested then, so a custom role that has such a name and an id of its own is deleted by its id only. If no role has the name, or more than one has: nothing is deleted then. A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
@@ -133,14 +133,14 @@ export type InternalRole = {
     fields?: string[]
   ): Promise<InternalRoleSkeleton[]>;
   /**
-   * Export internal role. The response can be saved to file as is.
+   * Export internal role. The response can be saved to file as is. The id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleExportInterface} Promise resolving to an InternalRoleExportInterface object.
    * @throws {FrodoError} If the id is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   exportInternalRole(roleId: string): Promise<InternalRoleExportInterface>;
   /**
-   * Export internal role by name. The response can be saved to file as is.
+   * Export internal role by name. The response can be saved to file as is. A name that is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleExportInterface} Promise resolving to an InternalRoleExportInterface object.
    * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (case does not matter). Nothing is requested then.
@@ -154,7 +154,7 @@ export type InternalRole = {
    */
   exportInternalRoles(): Promise<InternalRoleExportInterface>;
   /**
-   * Import internal role. The import data is usually read from an internal role export file.
+   * Import internal role. The import data is usually read from an internal role export file. The id of an internal system role is refused: it is not written (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton>} Promise resolving to an internal role object.
@@ -165,7 +165,7 @@ export type InternalRole = {
     importData: InternalRoleExportInterface
   ): Promise<InternalRoleSkeleton>;
   /**
-   * Import internal role by name. The import data is usually read from an internal role export file.
+   * Import internal role by name. The import data is usually read from an internal role export file. An entry that has the id of an internal system role is refused: it is not written (see `frodo.roleSystem`).
    * @param {string} roleName internal role name
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton>} Promise resolving to an internal role object.
@@ -176,7 +176,7 @@ export type InternalRole = {
     importData: InternalRoleExportInterface
   ): Promise<InternalRoleSkeleton>;
   /**
-   * Import first internal role. The import data is usually read from an internal role export file. Only the first role of the import data is imported.
+   * Import first internal role. The import data is usually read from an internal role export file. Only the first role of the import data is imported. A first role that has the id of an internal system role is refused: it is not written (see `frodo.roleSystem`).
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton[]>} a promise resolving to an array that holds the imported internal role
    * @throws {FrodoError} If the import data holds no internal role, or the first role cannot be imported, which is the case when its id is the id of an internal system role (see `frodo.roleSystem`) (nothing is requested for it).
@@ -185,9 +185,9 @@ export type InternalRole = {
     importData: InternalRoleExportInterface
   ): Promise<InternalRoleSkeleton[]>;
   /**
-   * Import internal roles. The import data is usually read from an internal role export file. Every role is tried: a role that cannot be imported does not stop the others.
+   * Import internal roles. The import data is usually read from an internal role export file. Every role is tried: a role that cannot be imported does not stop the others. A role of the import data whose id is the id of an internal system role (see `frodo.roleSystem`) is one that failed, named in the error: it is not written, nothing is requested for it, and the other roles are imported.
    * @param {InternalRoleExportInterface} importData internal role import data.
-   * @param {ResultCallback<InternalRoleSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every role is passed to it as it happens (a failed role as an error that names it, with the cause nested) and a failed role does not throw: the roles that could be imported are returned. Without it, the failures are collected and thrown as one error after every role was tried. A role of the import data whose id is the id of an internal system role (see `frodo.roleSystem`) is one that failed, named in the error: it is not written, nothing is requested for it, and the other roles are imported.
+   * @param {ResultCallback<InternalRoleSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every role is passed to it as it happens (a failed role as an error that names it, with the cause nested) and a failed role does not throw: the roles that could be imported are returned. Without it, the failures are collected and thrown as one error after every role was tried.
    */
   importInternalRoles(
     importData: InternalRoleExportInterface,
