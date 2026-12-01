@@ -10,6 +10,17 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-64] - 2026-12-01
+
+### Fixed
+- Resolved an issue where errors from file sets with non-JSON text included sensitive placeholder values. The error messages now only include the file name and position, avoiding potential exposure of secrets (#1224).
+- Corrected error messaging to specify when a role name is incorrect, improving clarity in role management (commit 96a4ab9a7).
+- Ensured that paths or messages in terms and conditions are not generated from placeholders, preventing incorrect or misleading outputs (commit 20a8df90d).
+- Fixed the refusal of terms references when placeholders are altered, maintaining integrity of the terms content (commit 0c796ae22).
+
+### Security
+- Introduced the ability to pull and push content security policies, terms and conditions, and internal roles as file sets. This feature allows these configuration types to be managed as files, similar to existing types, enhancing modularity and ease of management (#1223).
+
 ## [v5.0.0-63] - 2026-11-30
 
 ### Changed
@@ -3202,6 +3213,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-64]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-63...v5.0.0-64
 [v5.0.0-63]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-62...v5.0.0-63
 [v5.0.0-62]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-61...v5.0.0-62
 [v5.0.0-61]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-60...v5.0.0-61
