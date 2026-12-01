@@ -10,6 +10,19 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-65] - 2026-12-01
+
+### Added
+- Introduced internal system roles, which are defined by IDM at startup. These roles include `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager`, and `platform-provisioning`. They are identified by their ID, not by granted privileges, and are now accessible via `frodo.roleSystem` (#1226).
+- Added the `InternalRoleApi` and `InternalSystemRoleApi` modules, which provide APIs for interacting with internal system roles (#1226).
+
+### Fixed
+- Resolved an issue where role IDs were incorrectly accepted if they contained a blank space before a semicolon or folded onto a system role. These IDs are now correctly refused (commit 74e7f3c4c).
+- Corrected the folding mechanism to include the Mongolian sign, Hangul fillers, and unassigned code points, ensuring accurate role ID processing (commit d26ca4c1c).
+
+### Security
+- Updated `cross-spawn` to version 7.1.2 to address a critical security advisory, ensuring the build process passes security audits (#1227).
+
 ## [v5.0.0-64] - 2026-12-01
 
 ### Fixed
@@ -3213,6 +3226,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-65]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-64...v5.0.0-65
 [v5.0.0-64]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-63...v5.0.0-64
 [v5.0.0-63]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-62...v5.0.0-63
 [v5.0.0-62]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-61...v5.0.0-62
