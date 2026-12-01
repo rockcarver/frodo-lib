@@ -562,6 +562,11 @@ const ROWS: Row[] = [
     call: (f, id) => f.role.deleteInternalRole(id),
   },
   {
+    method: 'roleSystem.deleteInternalSystemRole',
+    idRule: 'segment',
+    call: (f, id) => f.roleSystem.deleteInternalSystemRole(id),
+  },
+  {
     method: 'saml2.circlesOfTrust.deleteCircleOfTrust',
     idRule: 'segment',
     call: (f, id) => f.saml2.circlesOfTrust.deleteCircleOfTrust(id),
@@ -1362,6 +1367,11 @@ describe('ids that are one name are sent, in the families of the second half', (
       'deleteInternalRole',
       () => frodo.role.deleteInternalRole('a-role'),
       `${IDM}/internal/role/a-role`,
+    ],
+    [
+      'deleteInternalSystemRole, the listed spelling of the id',
+      () => frodo.roleSystem.deleteInternalSystemRole('OpenIDM-Prometheus'),
+      `${IDM}/internal/role/openidm-prometheus`,
     ],
     [
       'deleteManagedObject',
