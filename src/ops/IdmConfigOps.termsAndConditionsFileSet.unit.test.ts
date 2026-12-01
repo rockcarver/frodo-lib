@@ -41,12 +41,15 @@ import {
   chainOf,
   countingReader,
   everythingOf,
+  FILL_SECRET_START,
+  holdFillValues,
   HOST,
   newState,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
   seen,
+  textsThatFailAfterTheFill,
 } from '../test/utils/FileSetTestKit';
 import { sourceText } from '../test/utils/SourceText';
 import {
@@ -1076,6 +1079,35 @@ describe('mergeTermsAndConditionsConfig', () => {
       expect(textsOf(merged)[0][1]).toEqual({ en: `for ${TOKEN}` });
     });
   });
+
+  describe.each(['state', 'environment'] as const)(
+    'a JSON that is not JSON once its placeholders are filled, with the values in the %s',
+    (mode) => {
+      // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+      // is the one after the fill: a value of the state or of the process would reach the error, its causes and its stack
+      let restore: () => void = () => undefined;
+      afterEach(() => restore());
+
+      it.each(textsThatFailAfterTheFill(`"_id":"${ID}",`))(
+        'is refused by the merge, which names the file and shows no part of the value, for a file that is $name',
+        async ({ text }) => {
+          const given = newState();
+          restore = holdFillValues(given, mode);
+
+          const error = await merge({ [JSON_PATH]: text }, given).catch(
+            (e) => e
+          );
+
+          expect(error).toBeInstanceOf(FrodoError);
+          expect(error.message).toBe(`Error parsing JSON from ${JSON_PATH}`);
+          expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+          expect(chainOf(error).some((e) => e instanceof SyntaxError)).toBe(
+            false
+          );
+        }
+      );
+    }
+  );
 
   describe('a text that cannot be used', () => {
     it('rejects for a file that is not there, and names the text by its version and language, not by the path', async () => {

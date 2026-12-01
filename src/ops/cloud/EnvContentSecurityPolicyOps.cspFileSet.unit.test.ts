@@ -41,12 +41,15 @@ import {
   chainOf,
   countingReader,
   everythingOf,
+  FILL_SECRET_START,
+  holdFillValues,
   HOST,
   newState,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
   seen,
+  textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
 import { sourceText } from '../../test/utils/SourceText';
 import { readJsonFile, saveJsonToFile } from '../../utils/ExportImportUtils';
@@ -400,6 +403,60 @@ describe('mergeCspConfig', () => {
     ).rejects.toBeInstanceOf(FrodoError);
   });
 });
+
+describe.each(['state', 'environment'] as const)(
+  'a file of the policies that is not JSON once its placeholders are filled, with the values in the %s',
+  (mode) => {
+    // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+    // is the one after the fill: a value of the state or of the process would reach the error, its causes and its stack
+    let restore: () => void = () => undefined;
+    afterEach(() => restore());
+    const holding = () => {
+      const given = state();
+      restore = holdFillValues(given, mode);
+      return given;
+    };
+
+    it.each(textsThatFailAfterTheFill(''))(
+      'is refused by the merge, which names the file and shows no part of the value, for a file that is $name',
+      async ({ text }) => {
+        const error = await mergeCspConfig({
+          reader: readerOf({ [PATH]: text }),
+          state: holding(),
+        }).catch((e) => e);
+
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toBe(`Error parsing JSON from ${PATH}`);
+        expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+        expect(chainOf(error).some((e) => e instanceof SyntaxError)).toBe(
+          false
+        );
+      }
+    );
+
+    it.each(textsThatFailAfterTheFill(''))(
+      'is one outcome with the path of the file and no request, and no part of the value, for a file that is $name',
+      async ({ text }) => {
+        const requests = answer({ data: {} });
+
+        const outcomes = await pushCspConfig({
+          reader: readerOf({ [PATH]: text }),
+          state: holding(),
+        });
+
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(PATH);
+        expect(requests).toHaveLength(0);
+        expect(everythingOf(outcomes[0].error)).not.toContain(
+          FILL_SECRET_START
+        );
+        expect(
+          chainOf(outcomes[0].error).some((e) => e instanceof SyntaxError)
+        ).toBe(false);
+      }
+    );
+  }
+);
 
 describe('pullCspConfig', () => {
   it('reads the enforced policy and then the report-only policy, one GET each, the requests that the two reads make', async () => {
