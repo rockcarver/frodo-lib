@@ -2654,7 +2654,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "createInternalRole",
     signature: "createInternalRole( roleData: InternalRoleSkeleton ): Promise<InternalRoleSkeleton>",
-    description: "Create internal role",
+    description: "Create internal role. A role whose `_id` is the id of an internal system role is refused (see `frodo.roleSystem`).",
     params: [
       { name: "roleData", type: "InternalRoleSkeleton", description: "internal role data", required: true },
     ],
@@ -2664,7 +2664,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "readInternalRole",
     signature: "readInternalRole(roleId: string): Promise<InternalRoleSkeleton>",
-    description: "Read internal role",
+    description: "Read internal role. The id of an internal system role is refused (see `frodo.roleSystem`).",
     params: [
       { name: "roleId", type: "string", description: "internal role uuid", required: true },
     ],
@@ -2674,7 +2674,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "readInternalRoleByName",
     signature: "readInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>",
-    description: "Read internal role by name. Only a role whose name is the given name is returned.",
+    description: "Read internal role by name. Only a role whose name is the given name is returned. A name that is the id of an internal system role is refused (see `frodo.roleSystem`).",
     params: [
       { name: "roleName", type: "string", description: "internal role name", required: true },
     ],
@@ -2684,7 +2684,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "readInternalRoles",
     signature: "readInternalRoles(): Promise<InternalRoleSkeleton[]>",
-    description: "Read all internal roles. Results are sorted aphabetically.",
+    description: "Read all internal roles. Results are sorted aphabetically. The internal system roles (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) are left out: `frodo.roleSystem.readInternalSystemRoles` reads them.",
     params: [],
     returns: "{Promise<InternalRoleSkeleton[]>} a promise that resolves to an array of internal role objects",
   },
@@ -2692,7 +2692,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "updateInternalRole",
     signature: "updateInternalRole( roleId: string, roleData: InternalRoleSkeleton ): Promise<InternalRoleSkeleton>",
-    description: "Update internal role",
+    description: "Update internal role. The id of an internal system role is refused (see `frodo.roleSystem`). No function updates an internal system role.",
     params: [
       { name: "roleId", type: "string", description: "internal role uuid", required: true },
       { name: "roleData", type: "InternalRoleSkeleton", description: "internal role data", required: true },
@@ -2703,7 +2703,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "deleteInternalRole",
     signature: "deleteInternalRole(roleId: string): Promise<InternalRoleSkeleton>",
-    description: "Delete internal role",
+    description: "Delete internal role. The id of an internal system role is refused: only `frodo.roleSystem.deleteInternalSystemRole` deletes one.",
     params: [
       { name: "roleId", type: "string", description: "internal role uuid", required: true },
     ],
@@ -2713,7 +2713,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "deleteInternalRoleByName",
     signature: "deleteInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>",
-    description: "Delete internal role by name. Only a role whose name is the given name is deleted.",
+    description: "Delete internal role by name. Only a role whose name is the given name is deleted. A name that is the id of an internal system role is refused: only `frodo.roleSystem.deleteInternalSystemRole` deletes one.",
     params: [
       { name: "roleName", type: "string", description: "internal role name", required: true },
     ],
@@ -2723,7 +2723,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "deleteInternalRoles",
     signature: "deleteInternalRoles(): Promise<InternalRoleSkeleton[]>",
-    description: "Delete all internal roles",
+    description: "Delete all internal roles. The internal system roles (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) are never read as roles to delete and never requested: every other role is tried, with or without privileges.",
     params: [],
     returns: "{Promise<InternalRoleSkeleton[]>} a promise that resolves to an array of internal role objects",
   },
@@ -2731,7 +2731,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "queryInternalRoles",
     signature: "queryInternalRoles( filter: string, fields?: string[] ): Promise<InternalRoleSkeleton[]>",
-    description: "Query internal roles",
+    description: "Query internal roles. The internal system roles are left out of the result, also when the filter matches them.",
     params: [
       { name: "filter", type: "string", description: "CREST search filter", required: true },
       { name: "fields", type: "string[]", description: "array of fields to return", required: false },
@@ -2742,7 +2742,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "exportInternalRole",
     signature: "exportInternalRole(roleId: string): Promise<InternalRoleExportInterface>",
-    description: "Export internal role. The response can be saved to file as is.",
+    description: "Export internal role. The response can be saved to file as is. The id of an internal system role is refused (see `frodo.roleSystem`).",
     params: [
       { name: "roleId", type: "string", description: "internal role uuid", required: true },
     ],
@@ -2752,7 +2752,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "exportInternalRoleByName",
     signature: "exportInternalRoleByName( roleName: string ): Promise<InternalRoleExportInterface>",
-    description: "Export internal role by name. The response can be saved to file as is.",
+    description: "Export internal role by name. The response can be saved to file as is. A name that is the id of an internal system role is refused (see `frodo.roleSystem`).",
     params: [
       { name: "roleName", type: "string", description: "internal role name", required: true },
     ],
@@ -2762,7 +2762,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "exportInternalRoles",
     signature: "exportInternalRoles(): Promise<InternalRoleExportInterface>",
-    description: "Export all internal roles. The response can be saved to file as is.",
+    description: "Export all internal roles. The response can be saved to file as is. The export holds no internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`).",
     params: [],
     returns: "{Promise<InternalRoleExportInterface>} Promise resolving to an InternalRoleExportInterface object.",
   },
@@ -2770,7 +2770,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "importInternalRole",
     signature: "importInternalRole( roleId: string, importData: InternalRoleExportInterface ): Promise<InternalRoleSkeleton>",
-    description: "Import internal role. The import data is usually read from an internal role export file.",
+    description: "Import internal role. The import data is usually read from an internal role export file. The id of an internal system role is refused: it is not written (see `frodo.roleSystem`).",
     params: [
       { name: "roleId", type: "string", description: "internal role uuid", required: true },
       { name: "importData", type: "InternalRoleExportInterface", description: "internal role import data.", required: true },
@@ -2781,7 +2781,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "importInternalRoleByName",
     signature: "importInternalRoleByName( roleName: string, importData: InternalRoleExportInterface ): Promise<InternalRoleSkeleton>",
-    description: "Import internal role by name. The import data is usually read from an internal role export file.",
+    description: "Import internal role by name. The import data is usually read from an internal role export file. An entry that has the id of an internal system role is refused: it is not written (see `frodo.roleSystem`).",
     params: [
       { name: "roleName", type: "string", description: "internal role name", required: true },
       { name: "importData", type: "InternalRoleExportInterface", description: "internal role import data.", required: true },
@@ -2792,7 +2792,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "importFirstInternalRole",
     signature: "importFirstInternalRole( importData: InternalRoleExportInterface ): Promise<InternalRoleSkeleton[]>",
-    description: "Import first internal role. The import data is usually read from an internal role export file. Only the first role of the import data is imported.",
+    description: "Import first internal role. The import data is usually read from an internal role export file. Only the first role of the import data is imported. A first role that has the id of an internal system role is refused: it is not written (see `frodo.roleSystem`).",
     params: [
       { name: "importData", type: "InternalRoleExportInterface", description: "internal role import data.", required: true },
     ],
@@ -2802,7 +2802,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "importInternalRoles",
     signature: "importInternalRoles( importData: InternalRoleExportInterface, resultCallback?: ResultCallback<InternalRoleSkeleton> ): Promise<InternalRoleSkeleton[]>",
-    description: "Import internal roles. The import data is usually read from an internal role export file. Every role is tried: a role that cannot be imported does not stop the others.",
+    description: "Import internal roles. The import data is usually read from an internal role export file. Every role is tried: a role that cannot be imported does not stop the others. A role of the import data whose id is the id of an internal system role (see `frodo.roleSystem`) is one that failed, named in the error: it is not written, nothing is requested for it, and the other roles are imported.",
     params: [
       { name: "importData", type: "InternalRoleExportInterface", description: "internal role import data.", required: true },
       { name: "resultCallback", type: "ResultCallback<InternalRoleSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every role is passed to it as it happens (a failed role as an error that names it, with the cause nested) and a failed role does not throw: the roles that could be imported are returned. Without it, the failures are collected and thrown as one error after every role was tried.", required: false },
@@ -2813,7 +2813,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "pullInternalRolesConfig",
     signature: "pullInternalRolesConfig(): Promise<PullResult>",
-    description: "Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.",
+    description: "Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.",
     params: [],
     returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what the tenant answered with that is not in it",
   },
@@ -2821,11 +2821,39 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "pushInternalRolesConfig",
     signature: "pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>",
-    description: "Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name and must not hold `${`: a file that holds another id (`../managed/x`, `a/b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.",
+    description: "Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.",
     params: [
       { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
     ],
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the role (the path of the file when it could not be used) and the error, if there was one",
+  },
+  {
+    typeName: "InternalSystemRole",
+    methodName: "readInternalSystemRole",
+    signature: "readInternalSystemRole(roleId: string): Promise<InternalRoleSkeleton>",
+    description: "Read internal system role",
+    params: [
+      { name: "roleId", type: "string", description: "internal system role id: one of the seven ids, `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning` (case does not matter)", required: true },
+    ],
+    returns: "{Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object",
+  },
+  {
+    typeName: "InternalSystemRole",
+    methodName: "readInternalSystemRoles",
+    signature: "readInternalSystemRoles(): Promise<InternalRoleSkeleton[]>",
+    description: "Read all internal system roles. Only the roles with one of the seven ids that the tenant holds are returned, in the order that the tenant lists them. The request is the one of `frodo.role.readInternalRoles`, which leaves these roles out.",
+    params: [],
+    returns: "{Promise<InternalRoleSkeleton[]>} a promise that resolves to an array of internal role objects",
+  },
+  {
+    typeName: "InternalSystemRole",
+    methodName: "deleteInternalSystemRole",
+    signature: "deleteInternalSystemRole(roleId: string): Promise<InternalRoleSkeleton>",
+    description: "Delete internal system role. The role is deleted when this function is asked to: nothing here asks whether the platform needs it, and no other function deletes it.",
+    params: [
+      { name: "roleId", type: "string", description: "internal system role id: one of the seven ids, `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning` (case does not matter; the request is sent with the listed spelling)", required: true },
+    ],
+    returns: "{Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object",
   },
   {
     typeName: "Jose",

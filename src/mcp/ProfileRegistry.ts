@@ -73,7 +73,7 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
     name: 'authorization',
     description:
       'Authorization, access-control, policy, policy-set, resource-type, role, and user-adjacent operations.',
-    includePathPrefixes: ['authz', 'role', 'user'],
+    includePathPrefixes: ['authz', 'role', 'roleSystem', 'user'],
   },
   federation: {
     name: 'federation',

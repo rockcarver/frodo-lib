@@ -83,6 +83,9 @@ import IdmSystemOps, { IdmSystem } from '../ops/IdmSystemOps';
 import IdpOps, { Idp } from '../ops/IdpOps';
 import InfoOps, { Info } from '../ops/InfoOps';
 import InternalRoleOps, { InternalRole } from '../ops/InternalRoleOps';
+import InternalSystemRoleOps, {
+  InternalSystemRole,
+} from '../ops/InternalSystemRoleOps';
 import JoseOps, { Jose } from '../ops/JoseOps';
 import JourneyOps, { Journey } from '../ops/JourneyOps';
 import ManagedObjectOps, { ManagedObject } from '../ops/ManagedObjectOps';
@@ -259,6 +262,8 @@ export type Frodo = {
   realm: Realm;
 
   role: InternalRole;
+
+  roleSystem: InternalSystemRole;
 
   saml2: {
     circlesOfTrust: CirclesOfTrust;
@@ -606,6 +611,8 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
     realm: RealmOps(state),
 
     role: InternalRoleOps(state),
+
+    roleSystem: InternalSystemRoleOps(state),
 
     saml2: {
       circlesOfTrust: CirclesOfTrustOps(state),
