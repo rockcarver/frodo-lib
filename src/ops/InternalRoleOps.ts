@@ -12,7 +12,7 @@ import {
 } from '../api/InternalRoleApi';
 import {
   internalSystemRoleRefusal,
-  isInternalSystemRoleId,
+  listedInternalSystemRoleId,
 } from '../api/InternalSystemRoleApi';
 import { State } from '../shared/State';
 import {
@@ -55,12 +55,15 @@ const defaultFields = [
 
 /**
  * The internal roles, apart from the internal system roles. The internal system roles are the seven roles that the platform
- * defines itself: `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by its id (case does not matter), never by what it grants. No function of
+ * defines itself: `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by its id, never by what it grants; the case of the letters, the compatibility forms of the letters (full width letters, the long s, the Kelvin sign, the dotless i), combining marks, format characters and dashes do not matter, so an id that folds onto one of the seven is one of them. No function of
  * this module reads, lists, exports, writes, imports or deletes one: a function that is given the id of one refuses it, and every
  * list, export and delete of all roles leaves them out. An id that is not one name (it holds a slash, `?`, `#` or `%`, starts or ends
  * with a blank, and so on) is refused by every function that takes an id, so that no spelling of the id of a system role reaches one:
  * `openidm-admin `, `openidm%2Dadmin` and `x/../openidm-admin` are refused, and so is `openidm-admin;x`, which names the role before
- * the `;`. `frodo.roleSystem` reads and deletes them; no function updates one.
+ * the `;` (the part before a `;` has to be one name too). The comparison errs on the side of refusing, as the platform's own
+ * matching of ids is not verified: a custom role whose id folds onto one of the seven is refused by these functions and left out of
+ * their lists, and no function reads or deletes it. `frodo.roleSystem` reads and deletes them, for the seven ids as they are listed
+ * (in any case of the ASCII letters) and for no other spelling; no function updates one.
  */
 export type InternalRole = {
   /**
@@ -88,7 +91,7 @@ export type InternalRole = {
    * Read internal role by name. Only a role whose name is the given name is returned. A name that is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (case does not matter): nothing is requested then, so a custom role that has such a name and an id of its own is read by its id only. A role whose id is the id of an internal system role is never found, whatever its name.
+   * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (also in a folded spelling: see the type): nothing is requested then, so a custom role that has such a name and an id of its own is read by its id only. A role whose id is the id of an internal system role is never found, whatever its name.
    */
   readInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>;
   /**
@@ -118,7 +121,7 @@ export type InternalRole = {
    * Delete internal role by name. Only a role whose name is the given name is deleted. A name that is the id of an internal system role is refused: only `frodo.roleSystem.deleteInternalSystemRole` deletes one.
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (case does not matter): nothing is requested then, so a custom role that has such a name and an id of its own is deleted by its id only. If no role has the name, or more than one has: nothing is deleted then. A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (also in a folded spelling: see the type): nothing is requested then, so a custom role that has such a name and an id of its own is deleted by its id only. If no role has the name, or more than one has: nothing is deleted then. A role that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteInternalRoleByName(roleName: string): Promise<InternalRoleSkeleton>;
   /**
@@ -147,7 +150,7 @@ export type InternalRole = {
    * Export internal role by name. The response can be saved to file as is. A name that is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleName internal role name
    * @returns {Promise<InternalRoleExportInterface} Promise resolving to an InternalRoleExportInterface object.
-   * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (case does not matter). Nothing is requested then.
+   * @throws {FrodoError} If the name is the id of an internal system role (see `frodo.roleSystem`) (also in a folded spelling: see the type). Nothing is requested then.
    */
   exportInternalRoleByName(
     roleName: string
@@ -429,8 +432,9 @@ async function _findInternalRolesByName({
 }): Promise<InternalRoleSkeleton[]> {
   // a name that is the id of an internal system role is refused before any request: the role is not found by name, which is
   // read and deleted by the internal system role functions only
-  if (isInternalSystemRoleId(roleName)) {
-    throw new Error(internalSystemRoleRefusal(roleName));
+  const listed = listedInternalSystemRoleId(roleName);
+  if (listed !== undefined) {
+    throw new Error(internalSystemRoleRefusal(listed));
   }
   const asked =
     fields.length > 0 && !fields.includes('name') && !fields.includes('*')

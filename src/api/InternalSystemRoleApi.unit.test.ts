@@ -1,7 +1,10 @@
 import { jest } from '@jest/globals';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
-import { spellingsOf } from '../test/utils/InternalSystemRoleSpellings';
+import {
+  FOLDINGS,
+  spellingsOf,
+} from '../test/utils/InternalSystemRoleSpellings';
 
 /**
  * InternalSystemRoleApi: the internal system roles are the seven roles that the platform defines itself, known by id and
@@ -155,8 +158,8 @@ describe('the spellings of the seven ids: only the case of the letters makes the
       .map((spelling) => spelling.text)
   );
 
-  test('there are 15 such spellings of each of the seven ids', () => {
-    expect(NOT_THE_ID).toHaveLength(7 * 15);
+  test('there are 25 such spellings of each of the seven ids', () => {
+    expect(NOT_THE_ID).toHaveLength(7 * 25);
   });
 
   test('none of them is an internal system role id: the comparison does not trim, decode or cut', () => {
@@ -199,6 +202,100 @@ describe('the spellings of the seven ids: only the case of the letters makes the
   });
 });
 
+describe('the foldings of the seven ids: the system functions accept none, the regular functions name the role that each folds onto', () => {
+  const foldings = SEVEN.flatMap((id) =>
+    FOLDINGS.flatMap(({ name, make }) => {
+      const text = make(id);
+      return text === undefined ? [] : [{ name, id, text }];
+    })
+  );
+
+  test('there are foldings of every kind for every id', () => {
+    expect(foldings.length).toBeGreaterThanOrEqual(40 * 4);
+    for (const id of SEVEN) {
+      expect(
+        foldings.filter((folding) => folding.id === id).length
+      ).toBeGreaterThanOrEqual(35);
+    }
+  });
+
+  test('listedInternalSystemRoleId gives the role that each folding names, and the canonical form is the id', () => {
+    for (const { name, id, text } of foldings) {
+      expect([name, system.listedInternalSystemRoleId(text)]).toEqual([
+        name,
+        id,
+      ]);
+      expect([name, system.canonicalInternalRoleId(text)]).toEqual([name, id]);
+    }
+  });
+
+  test('none of them is an internal system role id for the system functions, and the strict test and the folded test differ only there', () => {
+    for (const { name, text } of foldings) {
+      expect([name, system.isInternalSystemRoleId(text)]).toEqual([
+        name,
+        false,
+      ]);
+    }
+  });
+
+  test('getInternalSystemRole and deleteInternalSystemRole refuse each of them with a FrodoError, and send nothing', async () => {
+    for (const { text } of foldings) {
+      for (const call of [
+        () => system.getInternalSystemRole({ id: text, state }),
+        () => system.deleteInternalSystemRole({ id: text, state }),
+      ]) {
+        const error = await rejection(call);
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toContain('Unsupported internal system role');
+      }
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('the Kelvin sign is not a k for the system functions, and is for the regular ones', async () => {
+    const kelvin = 'openidm-tas\u212As-manager';
+    expect(system.isInternalSystemRoleId(kelvin)).toBe(false);
+    expect(system.listedInternalSystemRoleId(kelvin)).toBe(
+      'openidm-tasks-manager'
+    );
+    await expect(
+      system.deleteInternalSystemRole({ id: kelvin, state })
+    ).rejects.toThrow('Unsupported internal system role');
+    expect(calls).toEqual([]);
+  });
+
+  test.each([
+    ['the case of the letters', 'OpenIDM-Admin', 'openidm-admin'],
+    ['a dotless i', 'openidm-admın', 'openidm-admin'],
+    ['a capital I with a dot', 'openİdm-admin', 'openidm-admin'],
+    ['a long s', 'platform-proviſioning', 'platform-provisioning'],
+    ['full width letters', 'ｏｐｅｎｉｄｍ－ａｄｍｉｎ', 'openidm-admin'],
+    ['an en dash', 'openidm\u2013reg', 'openidm-reg'],
+    ['a combining mark', 'openidm-cer\u0301t', 'openidm-cert'],
+    ['a control character', 'openidm\u0000-admin', 'openidm-admin'],
+    ['a format character', 'openidm\u200b-admin', 'openidm-admin'],
+    ['the minus sign', 'openidm\u2212admin', 'openidm-admin'],
+  ])('canonicalInternalRoleId folds %s', (_name, text, canonical) => {
+    expect(system.canonicalInternalRoleId(text)).toBe(canonical);
+  });
+
+  test('an id that is not a system role is not named, whatever it holds', () => {
+    for (const text of [
+      'a-custom-role',
+      'openidm-adminx',
+      'openidm admin',
+      'openidm\u00a0admin',
+      '4e62ab6c-f1a7-4d04-8d4d-1e25f1dba3a9',
+      '',
+    ]) {
+      expect(system.listedInternalSystemRoleId(text)).toBeUndefined();
+    }
+    for (const value of [undefined, null, 7, {}, ['openidm-admin']]) {
+      expect(system.listedInternalSystemRoleId(value)).toBeUndefined();
+    }
+  });
+});
+
 describe('the text that the regular module refuses a system role id with', () => {
   test('names the id and points at the system functions', () => {
     expect(system.internalSystemRoleRefusal('openidm-admin')).toBe(
@@ -236,7 +333,12 @@ describe('InternalSystemRoleApi: every function accepts only an internal system 
         system,
         [...rows, { name: LIST_FUNCTION }],
         // the two helpers that the regular module uses: the comparison of an id and the text of its refusal
-        ['isInternalSystemRoleId', 'internalSystemRoleRefusal']
+        [
+          'isInternalSystemRoleId',
+          'internalSystemRoleRefusal',
+          'canonicalInternalRoleId',
+          'listedInternalSystemRoleId',
+        ]
       )
     ).toEqual({ exportedWithoutRow: [], rowWithoutExport: [] });
     expect(rows).toHaveLength(2);
@@ -360,6 +462,18 @@ describe('queryAllInternalSystemRoles: the request of the regular list, the memb
     answer = page(['OpenIDM-Admin', 'openidm-adminx']);
     const result = await system.queryAllInternalSystemRoles({ state });
     expect(result.result.map((role) => role._id)).toEqual(['OpenIDM-Admin']);
+    expect(result.resultCount).toBe(1);
+  });
+
+  test('it keeps only the members, not a role whose id folds onto one: that role is in neither list', async () => {
+    answer = page([
+      'openidm-admın',
+      '\ufeffopenidm-cert',
+      'openidm\u2011reg',
+      'openidm-reg',
+    ]);
+    const result = await system.queryAllInternalSystemRoles({ state });
+    expect(result.result.map((role) => role._id)).toEqual(['openidm-reg']);
     expect(result.resultCount).toBe(1);
   });
 

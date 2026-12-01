@@ -328,7 +328,8 @@ describe('every function that takes a role id or a role name refuses each intern
         const error = await failureOf(run);
         const combined = error.getCombinedMessage();
         expect(error.message).toBe(message(spelled));
-        expect(combined).toContain(REFUSAL(spelled));
+        // the refusal names the role, in the spelling of the list, and never the spelling that was given
+        expect(combined).toContain(REFUSAL(id));
         expect(calls).toEqual([]);
       }
     }
@@ -545,7 +546,8 @@ describe('the imports, the pull and the push', () => {
     ]);
     for (const outcome of failed) {
       expect((outcome.error as FrodoError).getCombinedMessage()).toContain(
-        REFUSAL(outcome.id as string)
+        // the id of the outcome is the spelling of the file; the refusal names the role in the spelling of the list
+        REFUSAL((outcome.id as string).toLowerCase())
       );
     }
     expect(methods('PUT').map((call) => call.url)).toEqual([

@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import StateImpl from '../shared/State';
 import { readerOf } from '../test/utils/FileSetTestKit';
 import {
+  FOLDINGS,
   SEVEN_SYSTEM_ROLE_IDS,
   spellingsOf,
 } from '../test/utils/InternalSystemRoleSpellings';
@@ -15,7 +16,11 @@ import {
  * parameter is cut off). This test is the lenient server: the fake HTTP client of BaseApi tells, for every request that it is
  * asked to send, which role the request reaches once its path is decoded, resolved, cut and trimmed and its body is read. Every
  * function of `frodo.role` that takes an id or a name, each way an id can enter it (the path, the key of an import, the `_id` of a
- * body, the file of a push), is fed all 18 spellings of all seven ids, and no request may reach a system role.
+ * body, the file of a push), is fed every spelling of all seven ids (the spellings of a path, a blank, an escape, a dot segment, a
+ * `;`, and the foldings of Unicode: compatibility forms, combining marks, format characters, dashes), and no request may reach a
+ * system role. The model of the lenient server is its own and does not use the code under test: it cuts at the first `;`,
+ * decomposes (`NFKD`), drops combining marks and format characters, maps every dash to a hyphen, trims, and folds the case through
+ * the upper case and back, as Java `equalsIgnoreCase` and a Unicode string preparation do.
  * Mocked unit test: there are no recordings and no network.
  */
 
@@ -55,8 +60,25 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-/** the id that a lenient server takes a text for: trimmed, cut at the first `;`, in lower case */
-const lenient = (text: string) => text.split(';')[0].trim().toLowerCase();
+/** the id that a lenient server takes a text for: cut at the first `;`, normalised, trimmed and folded in case */
+const lenient = (text: string) =>
+  text
+    .split(';')[0]
+    .normalize('NFKD')
+    .replace(/[\p{M}\p{Cf}]/gu, '')
+    .replace(/[\p{Pd}\u2212]/gu, '-')
+    .trim()
+    .toUpperCase()
+    .toLowerCase();
+
+/** every spelling that a test feeds to a function: the spellings of a path and the foldings of Unicode, with what each is */
+const allSpellings = (id: string) => [
+  ...spellingsOf(id),
+  ...FOLDINGS.flatMap(({ make }) => {
+    const text = make(id);
+    return text === undefined ? [] : [{ text, kind: 'folded' as const }];
+  }),
+];
 
 /** the requests that reach a system role: by the path of the request or by the `_id` of a write */
 function reaching(): string[] {
@@ -225,10 +247,14 @@ const shapes: Shape[] = [
 ];
 
 describe('no spelling of an internal system role id reaches a system role through a regular function', () => {
-  test('the table has 18 shapes of the functions of frodo.role that take an id or a name, and 18 spellings of each of the seven ids', () => {
+  test('the table has 18 shapes of the functions of frodo.role that take an id or a name, 28 spellings of each of the seven ids and the table of the foldings', () => {
     expect(shapes).toHaveLength(18);
     expect(SEVEN_SYSTEM_ROLE_IDS).toHaveLength(7);
-    expect(spellingsOf('openidm-admin')).toHaveLength(18);
+    expect(spellingsOf('openidm-admin')).toHaveLength(28);
+    expect(FOLDINGS.length).toBeGreaterThanOrEqual(40);
+    expect(allSpellings('openidm-tasks-manager').length).toBeGreaterThan(
+      28 + 40
+    );
   });
 
   test('every function of frodo.role that takes an id or a name has a shape', () => {
@@ -247,11 +273,11 @@ describe('no spelling of an internal system role id reaches a system role throug
   });
 
   test.each(shapes)(
-    '$name: none of the 18 spellings of the seven ids reaches a system role',
+    '$name: no spelling and no folding of the seven ids reaches a system role',
     async ({ call }) => {
       const leaks: string[] = [];
       for (const id of SEVEN_SYSTEM_ROLE_IDS) {
-        for (const { text } of spellingsOf(id)) {
+        for (const { text } of allSpellings(id)) {
           calls.length = 0;
           await call(text).catch(() => undefined);
           leaks.push(
@@ -267,7 +293,7 @@ describe('no spelling of an internal system role id reaches a system role throug
     '$name: an id that is not one name sends no request at all',
     async ({ call }) => {
       for (const id of SEVEN_SYSTEM_ROLE_IDS) {
-        for (const { text, kind } of spellingsOf(id)) {
+        for (const { text, kind } of allSpellings(id)) {
           if (kind === 'case') continue;
           calls.length = 0;
           await call(text).catch(() => undefined);
@@ -311,6 +337,11 @@ describe('no spelling of an internal system role id reaches a system role throug
     expect(
       reachedBy('PUT', `${base}/a-custom-role`, { _id: 'a-custom-role' })
     ).toBe(0);
+    expect(reachedBy('PUT', `${base}/openidm-admin%20;x`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm-adm\u0131n`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm\u2011admin`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm-admin\u200b`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm-ad\u006d\u0301in`, {})).toBe(1);
     expect(reachedBy('GET', `${base}?_queryFilter=true`)).toBe(0);
   });
 });

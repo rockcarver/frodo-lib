@@ -11,7 +11,7 @@ import {
 import { generateIdmApi } from './BaseApi';
 import {
   internalSystemRoleRefusal,
-  isInternalSystemRoleId,
+  listedInternalSystemRoleId,
 } from './InternalSystemRoleApi';
 
 const createInternalRoleURLTemplate = '%s/internal/role?_action=create';
@@ -22,24 +22,41 @@ const queryInternalRolesURLTemplate = `%s/internal/role?_queryFilter=%s&_pageSiz
 export const DEFAULT_PAGE_SIZE: number = 1000;
 
 /**
+ * Whether the field of a patch operation is the id of the role: the pointer `/_id`, and the forms of it that a server may read the
+ * same way, without the slash (`_id`) and with a slash at the end (`/_id/`).
+ * @param {unknown} field the `field` of a patch operation
+ * @returns {boolean} true for a field that names `_id`
+ */
+function isIdField(field: unknown): boolean {
+  return typeof field === 'string' && field.replace(/^\/+|\/+$/g, '') === '_id';
+}
+
+/**
  * Refuse an id that a function of this module is about to put into the path of a request, or into the body of a write: the id of
- * a role is one name, and it is never the id of an internal system role. The two checks run in this order, and the first one is
- * what makes the second one enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a blank
+ * a role is one name, and it is never the id of an internal system role. The checks run in this order, and the first ones are
+ * what makes the last one enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a blank
  * at an end, decode `%2D` and resolve `..`, so a spelling of `openidm-admin` that is not exactly the id (`openidm-admin `,
  * `openidm%2Dadmin`, `x/../openidm-admin`) would reach the role through a function that only compared the id with the list. An id
- * that is not one name is refused, whatever it spells. One name that is followed by a `;` is the name before the `;` for a server
- * that cuts the path parameters off, so `openidm-admin;x` is refused as the system role.
+ * that is not one name is refused, whatever it spells. A `;` ends the name for a server that cuts the path parameters off, so the
+ * part before the first `;` has to be one name too (`openidm-admin ;x` is refused: a blank at the end of the name) and is the id
+ * that is compared with the list (`openidm-admin;x` is refused as the system role). The comparison folds the id in the way of
+ * `listedInternalSystemRoleId`: case, the compatibility forms of the letters, combining marks, format characters and the dashes.
  * @param {unknown} id the id of a role: the id of a request path, or the `_id` of a body
  * @throws {Error} if the id is not one name (the message never holds it), or names an internal system role (nothing is requested then)
  */
 function assertRegularRoleId(id: unknown): void {
+  const NOT_ONE_NAME =
+    'The internal role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts with `;`, or starts or ends with a blank, also before a `;`).';
   if (typeof id !== 'string' || !isRequestSegment(id)) {
-    throw new Error(
-      'The internal role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts with `;`, or starts or ends with a blank).'
-    );
+    throw new Error(NOT_ONE_NAME);
   }
-  if (isInternalSystemRoleId(id.split(';')[0])) {
-    throw new Error(internalSystemRoleRefusal(id));
+  const beforeParameter = id.split(';')[0];
+  if (!isRequestSegment(beforeParameter)) {
+    throw new Error(NOT_ONE_NAME);
+  }
+  const listed = listedInternalSystemRoleId(beforeParameter);
+  if (listed !== undefined) {
+    throw new Error(internalSystemRoleRefusal(listed));
   }
 }
 
@@ -56,7 +73,7 @@ function withoutInternalSystemRoles(
 ): PagedResult<IdObjectSkeletonInterface> {
   if (!Array.isArray(page?.result)) return page;
   const result = page.result.filter(
-    (role) => !isInternalSystemRoleId(role?._id)
+    (role) => listedInternalSystemRoleId(role?._id) === undefined
   );
   return {
     ...page,
@@ -175,7 +192,7 @@ export async function putInternalRole({
  * @param {string} rev revision
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
- * @throws {Error} if the id, or a text that an operation sets as `/_id`, is not one name or is the id of an internal system role (no request is sent): no function writes those
+ * @throws {Error} if the id, or a text that an operation sets as the field `_id`, is not one name or is the id of an internal system role (no request is sent): no function writes those
  */
 export async function patchInternalRole({
   id,
@@ -190,7 +207,7 @@ export async function patchInternalRole({
 }): Promise<IdObjectSkeletonInterface> {
   assertRegularRoleId(id);
   for (const operation of operations ?? []) {
-    if (operation?.field === '/_id' && typeof operation.value === 'string') {
+    if (isIdField(operation?.field) && typeof operation.value === 'string') {
       assertRegularRoleId(operation.value);
     }
   }
