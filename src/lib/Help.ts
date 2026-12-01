@@ -2270,6 +2270,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one",
   },
   {
+    typeName: "IdmConfig",
+    methodName: "pullTermsAndConditionsConfig",
+    signature: "pullTermsAndConditionsConfig(): Promise<PullResult>",
+    description: "Pull the terms and conditions (the config entity `selfservice.terms`: the versions of the terms, each with its text in one or more languages, and the texts that the user interface shows around them) as a file set. The file set holds the JSON of the entity, `terms-conditions/terms-conditions.json`, and one file for each text of each version, `terms-conditions/<version>/<language>.html`, which holds the text as it is, and owns the folder `terms-conditions`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. In the JSON of the entity each text is replaced by a reference to its file, `{ \"file\": \"<version>/<language>.html\" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The text of a file is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). A version or a language that is not a name that a file can have (`..` for one, a version that is not a text), a translation that is not a text, or two texts that would have one file name make the pull write no file at all and own no folder, and give one `refused` finding that holds the id of the entity: a pull is all or nothing, so that the folder is never written with some of the texts. A name that does not fit in a file name is shortened and ends with a checksum. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one `refused` finding and an empty file set",
+  },
+  {
+    typeName: "IdmConfig",
+    methodName: "pushTermsAndConditionsConfig",
+    signature: "pushTermsAndConditionsConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ \"file\": \"<version>/<language>.html\" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one",
+  },
+  {
     typeName: "IdmCrypto",
     methodName: "isEncrypted",
     signature: "isEncrypted(value: any): boolean",
@@ -2790,6 +2808,24 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "resultCallback", type: "ResultCallback<InternalRoleSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every role is passed to it as it happens (a failed role as an error that names it, with the cause nested) and a failed role does not throw: the roles that could be imported are returned. Without it, the failures are collected and thrown as one error after every role was tried.", required: false },
     ],
     returns: "",
+  },
+  {
+    typeName: "InternalRole",
+    methodName: "pullInternalRolesConfig",
+    signature: "pullInternalRolesConfig(): Promise<PullResult>",
+    description: "Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what the tenant answered with that is not in it",
+  },
+  {
+    typeName: "InternalRole",
+    methodName: "pushInternalRolesConfig",
+    signature: "pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name and must not hold `${`: a file that holds another id (`../managed/x`, `a/b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the role (the path of the file when it could not be used) and the error, if there was one",
   },
   {
     typeName: "Jose",
@@ -7097,6 +7133,27 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "policy", type: "ContentSecurityPolicy", description: "ContentSecurityPolicy object", required: true },
     ],
     returns: "{Promise<ContentSecurityPolicy>} a promise that resolves to a ContentSecurityPolicy object.",
+  },
+  {
+    typeName: "EnvContentSecurityPolicy",
+    methodName: "pullCspConfig",
+    signature: "pullCspConfig(overrides?: Record<string, unknown>): Promise<PullResult>",
+    description: "Pull the content security policies of the environment, the enforced policy and the report-only policy, as a file set. The file set holds one file, `csp/csp.json`, which holds both policies under their names (`enforced` and `report-only`), and owns the folder `csp`. The pull reads the policies with `readEnforcedContentSecurityPolicy` and `readReportOnlyContentSecurityPolicy`, one request each, the enforced policy first, as the tenant has them, and splits them. The file is the JSON of the two policies with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the two policies after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill: an object is merged key by key, the lists of the two are merged by position and never shortened, and any other value replaces what the policy has. The objects hold no `_id`, so the file holds none. Nothing is written: the caller writes the file set where it wants it.",
+    params: [
+      { name: "overrides", type: "Record<string, unknown>", description: "Optional. The values to merge into the file, under the names `enforced` and `report-only`; it has to be a JSON object", required: false },
+    ],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one file",
+  },
+  {
+    typeName: "EnvContentSecurityPolicy",
+    methodName: "pushCspConfig",
+    signature: "pushCspConfig( reader: FileSetReader, policy?: 'enforced' | 'report-only' ): Promise<PushOutcome[]>",
+    description: "Push the content security policies of the environment from a file set: read the file `csp/csp.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the enforced policy and then the report-only policy, with `updateEnforcedContentSecurityPolicy` and `updateReportOnlyContentSecurityPolicy`, one request (a PUT) each. The file holds no id, so none is compared: it is taken when it holds a JSON object, and a file that holds anything else (a list, a text, `null`, text that is not JSON) is refused and nothing is sent. A policy that the file does not hold, or that is not a JSON object, fails on its own and the other policy is still written. A `${NAME}` that the file holds escaped is sent as the text `${NAME}`. The name of the file is never read, and no other file of the reader is read or listed. The push changes what the browsers may load on the pages of the tenant. Whatever fails (a file that is not there or does not hold a JSON object, text that is not JSON, a placeholder that has no value, a policy that the file lacks, a refusal of the tenant) is the error of an outcome, and the push does not throw for it.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+      { name: "policy", type: "'enforced' | 'report-only'", description: "Optional. The name of the one policy to write; both are written when it is left out", required: false },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each policy that was written, in the order they were written, each with the name of the policy (`enforced` or `report-only`) and the error, if there was one; one outcome with the path of the file and the error when the file could not be used",
   },
   {
     typeName: "EnvCookieDomains",

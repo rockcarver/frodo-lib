@@ -1,0 +1,68 @@
+[
+  {
+    "temporalConstraints": [
+      { "duration": "2026-01-01T00:00:00.000Z/2100-01-01T00:00:00.000Z" }
+    ],
+    "privileges": [
+      {
+        "path": "managed/alpha_user",
+        "permissions": ["VIEW", "UPDATE"],
+        "actions": [],
+        "name": "Utilisateurs d’exemple",
+        "filter": null,
+        "accessFlags": [
+          { "attribute": "userName", "readOnly": false },
+          { "attribute": "description", "readOnly": true }
+        ]
+      }
+    ],
+    "name": "sample-reviewer",
+    "description": "Rôle d’exemple pour ${sampleTeam}",
+    "condition": null,
+    "_rev": "721f6d39-2996-4790-bc93-5df2012facff-12",
+    "_id": "6b1c2d3e-4f50-4a61-8b72-9c83d0e1f2a3"
+  },
+  {
+    "temporalConstraints": [],
+    "privileges": [],
+    "name": "openidm-sample-guest",
+    "description": "A role without privileges",
+    "condition": null,
+    "_rev": "0d9e8f7a-1b2c-4d3e-8f4a-5b6c7d8e9f01-3",
+    "_id": "openidm-sample-guest"
+  },
+  {
+    "temporalConstraints": [],
+    "privileges": [
+      {
+        "path": "internal/role",
+        "permissions": ["VIEW"],
+        "actions": [],
+        "name": "Internal roles",
+        "accessFlags": [{ "attribute": "name", "readOnly": true }]
+      }
+    ],
+    "name": "Auditors: 1/Q",
+    "description": "A name that needs encoding",
+    "condition": "/alpha/groups/sample-auditors",
+    "_rev": "5e4d3c2b-1a09-4f8e-9d7c-6b5a4e3d2c1b-7",
+    "_id": "a3d5f7b9-1c2e-4a60-8f12-3e5d7b9a1c4e"
+  },
+  {
+    "temporalConstraints": [],
+    "privileges": [
+      {
+        "path": "managed/alpha_role",
+        "permissions": ["VIEW"],
+        "actions": ["create"],
+        "name": "Roles",
+        "accessFlags": []
+      }
+    ],
+    "name": "openidm-sample-admin",
+    "description": "A role whose id is a word",
+    "condition": null,
+    "_rev": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d-1",
+    "_id": "openidm-sample-admin"
+  }
+]

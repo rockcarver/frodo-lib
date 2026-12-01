@@ -21,16 +21,32 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import {
+  parseExportJson,
+  withTrailingNewline,
+} from '../utils/ExportFileFormatUtils';
+import {
   findFailedRequest,
   getErrorCallback,
   getMetadata,
   getResult,
 } from '../utils/ExportImportUtils';
-import { type FileSetReader, type VirtualFileSet } from '../utils/FileSetUtils';
-import { stringify } from '../utils/JsonUtils';
+import {
+  nameInFolder,
+  nameInStem,
+  referencedFilePath,
+  sameOnAnyFileSystem,
+} from '../utils/FileSetPathUtils';
+import {
+  buildFileSet,
+  type FileSetReader,
+  type VirtualFile,
+  type VirtualFileSet,
+} from '../utils/FileSetUtils';
+import { cloneDeep, stringify } from '../utils/JsonUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
+  fileOfObject,
   mergeAndWriteList,
   mergeAndWriteSingleton,
   mergeList,
@@ -323,6 +339,18 @@ export type IdmConfig = {
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
   pushIdmAuthenticationConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the terms and conditions (the config entity `selfservice.terms`: the versions of the terms, each with its text in one or more languages, and the texts that the user interface shows around them) as a file set. The file set holds the JSON of the entity, `terms-conditions/terms-conditions.json`, and one file for each text of each version, `terms-conditions/<version>/<language>.html`, which holds the text as it is, and owns the folder `terms-conditions`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. In the JSON of the entity each text is replaced by a reference to its file, `{ "file": "<version>/<language>.html" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The text of a file is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). A version or a language that is not a name that a file can have (`..` for one, a version that is not a text), a translation that is not a text, or two texts that would have one file name make the pull write no file at all and own no folder, and give one `refused` finding that holds the id of the entity: a pull is all or nothing, so that the folder is never written with some of the texts. A name that does not fit in a file name is shortened and ends with a checksum. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one `refused` finding and an empty file set
+   * @throws {FrodoError} if the entity cannot be read
+   */
+  pullTermsAndConditionsConfig(): Promise<PullResult>;
+  /**
+   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one
+   */
+  pushTermsAndConditionsConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -497,6 +525,14 @@ export default (state: State): IdmConfig => {
       reader: FileSetReader
     ): Promise<PushOutcome[]> {
       return pushIdmAuthenticationConfig({ reader, state });
+    },
+    async pullTermsAndConditionsConfig(): Promise<PullResult> {
+      return pullTermsAndConditionsConfig({ state });
+    },
+    async pushTermsAndConditionsConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushTermsAndConditionsConfig({ reader, state });
     },
   };
 };
@@ -2373,6 +2409,21 @@ function showCharacter(character: string): string {
 }
 
 /**
+ * A name that came from the tenant as a message shows it: every character is written with `showCharacter`, a long name is cut
+ * at 64 characters and ends with a mark, and the name is between quotes.
+ * @param {string} name the name
+ * @returns {string} the name for a message
+ */
+function shownName(name: string): string {
+  const characters = [...name];
+  const shown = characters
+    .slice(0, NAME_IN_MESSAGE)
+    .map((character) => showCharacter(character))
+    .join('');
+  return `"${shown}${characters.length > NAME_IN_MESSAGE ? '...' : ''}"`;
+}
+
+/**
  * Say which entry of `remoteConnectorServers` a message is about, by its name, and in a form that a terminal shows safely:
  * the name is text that came from the tenant, so it is written with `showCharacter`, and a long name is cut. An entry without
  * a name is told by its position. Nothing else of the entry is in the text, and never its key.
@@ -2386,12 +2437,7 @@ function describeServerEntry(
 ): string {
   const { name } = entry;
   if (typeof name !== 'string' || name === '') return `number ${index + 1}`;
-  const characters = [...name];
-  const shown = characters
-    .slice(0, NAME_IN_MESSAGE)
-    .map((character) => showCharacter(character))
-    .join('');
-  return `"${shown}${characters.length > NAME_IN_MESSAGE ? '...' : ''}"`;
+  return shownName(name);
 }
 
 /**
@@ -2862,4 +2908,400 @@ export const idmAuthenticationConfigType: ConfigTypeDescriptor = {
   importOrder: 125,
   pull: pullIdmAuthenticationConfig,
   push: pushIdmAuthenticationConfig,
+};
+
+// ── The terms and conditions ────────────────────────────────────────────────────────────────────────────────────────
+//
+// One config entity, `selfservice.terms`, with the versions of the terms, each with its text in one or more languages. The
+// type has one object, in one file, `terms-conditions/terms-conditions.json`; each text is in a file of its own beside it,
+// `terms-conditions/<version>/<language>.html`, which the JSON refers to with `{ "file": "<version>/<language>.html" }`. The
+// files hold HTML that a person wrote: it is written and read as it is, with no `${` escaped and no placeholder filled, and the
+// pull is all or nothing, so that the folder is never written with some of the texts.
+
+/** The config entity of the terms and conditions. */
+const TERMS_ENTITY_ID = 'selfservice.terms';
+
+/** The folder of the terms and conditions in a file set: the JSON, and the folders of the versions below it. */
+const TERMS_FOLDER = 'terms-conditions';
+
+/** The path of the JSON of the terms and conditions in a file set. */
+const TERMS_PATH = 'terms-conditions/terms-conditions.json';
+
+/** A reason that the terms and conditions cannot be written, in the words of a finding. It never holds the answer of the tenant. */
+class TermsRefusal extends Error {}
+
+/**
+ * Make the files of the texts of the terms and conditions and put a reference to each in a copy of the entity. All of them are
+ * made, and checked, before anything is returned, so that a name that cannot be a file name refuses the whole entity.
+ * @param {IdObjectSkeletonInterface} entity the config entity, as the tenant has it
+ * @returns {{ copy: Record<string, unknown>; texts: VirtualFile[] }} the entity with its references, and the files of the texts
+ * @throws {TermsRefusal} if the entity cannot be written: it is not an object, `versions` is not a list of objects, a text is not a text, a name cannot be a file name, or two texts would have one file name
+ */
+function extractTermsTexts(entity: unknown): {
+  copy: Record<string, unknown>;
+  texts: VirtualFile[];
+} {
+  if (!isObject(entity)) {
+    throw new TermsRefusal('the answer of the tenant is not an object');
+  }
+  const copy = cloneDeep(entity) as Record<string, unknown>;
+  const texts: VirtualFile[] = [];
+  const taken = new Set<string>();
+  if (copy.versions === undefined) return { copy, texts };
+  if (!Array.isArray(copy.versions)) {
+    throw new TermsRefusal('versions is not a list');
+  }
+  copy.versions.forEach((version: unknown, index: number) => {
+    if (!isObject(version)) {
+      throw new TermsRefusal(
+        `the version number ${index + 1} is not an object`
+      );
+    }
+    const translations = version.termsTranslations;
+    if (translations === undefined) return;
+    if (!isObject(translations)) {
+      throw new TermsRefusal(
+        `the texts of the version number ${index + 1} are not an object`
+      );
+    }
+    const languages = Object.keys(translations);
+    if (languages.length === 0) return;
+    if (typeof version.version !== 'string' || version.version === '') {
+      throw new TermsRefusal(
+        `the version number ${index + 1} has no name that is a text`
+      );
+    }
+    const stem = ((): string => {
+      try {
+        return nameInStem(version.version as string);
+      } catch {
+        throw new TermsRefusal(
+          `the version ${shownName(version.version as string)} is not a name that a file can have`
+        );
+      }
+    })();
+    for (const language of languages) {
+      const text = translations[language];
+      if (typeof text !== 'string') {
+        throw new TermsRefusal(
+          `the text in ${shownName(language)} of the version ${shownName(version.version as string)} is not a text`
+        );
+      }
+      const name = ((): string => {
+        try {
+          return nameInFolder(language);
+        } catch {
+          throw new TermsRefusal(
+            `the language ${shownName(language)} is not a name that a file can have`
+          );
+        }
+      })();
+      const reference = `${stem}/${name}.html`;
+      const path = `${TERMS_FOLDER}/${reference}`;
+      const same = sameOnAnyFileSystem(path);
+      if (taken.has(same)) {
+        throw new TermsRefusal(
+          `the text in ${shownName(language)} of the version ${shownName(version.version as string)} would have the file name of another text`
+        );
+      }
+      taken.add(same);
+      texts.push({ path, content: withTrailingNewline(text) });
+      translations[language] = { file: reference };
+    }
+  });
+  return { copy, texts };
+}
+
+/**
+ * Split the terms and conditions into a file set: the JSON of the entity, `terms-conditions/terms-conditions.json`, in which
+ * each text is a reference, `{ "file": "<version>/<language>.html" }`, and one file for each text,
+ * `terms-conditions/<version>/<language>.html`, which holds the text as it is, with a newline at the end (added when the text has
+ * none). The folder `terms-conditions` is owned by the set. The JSON keeps no `_rev` and no modified property, writes the keys
+ * in order and escapes every `${`; the texts are not touched. A version is named by `nameInStem` and a language by
+ * `nameInFolder`, and a name that does not fit in a file name is shortened and ends with a checksum. Pure: it reads no tenant
+ * and no file.
+ *
+ * The split is all or nothing: a name that cannot be a file name (`..`, a version that is not a text), a text that is not a
+ * text, two texts that would have one file name (also on a file system that ignores case or Unicode form), or an answer that is
+ * not an object give no file and no owned folder, so that a consumer that removes what a file set owns removes nothing, and
+ * one `refused` finding that holds the id of the entity and says what is wrong, naming a version or a language by
+ * its name, escaped and cut.
+ * @param {IdObjectSkeletonInterface} entity the config entity `selfservice.terms`, as the tenant has it; it is not changed
+ * @returns {PullResult} the file set and no findings, or no file and the finding that says why
+ */
+export function splitTermsAndConditionsConfig(
+  entity: IdObjectSkeletonInterface
+): PullResult {
+  const refused = (message: string): PullResult => ({
+    fileSet: { files: [], ownedFolders: [] },
+    findings: [
+      {
+        kind: 'refused',
+        id: TERMS_ENTITY_ID,
+        message: `No file was written for the terms and conditions: ${message}.`,
+      },
+    ],
+  });
+  let extracted: ReturnType<typeof extractTermsTexts>;
+  try {
+    extracted = extractTermsTexts(entity);
+  } catch (error) {
+    if (error instanceof TermsRefusal) return refused(error.message);
+    throw error;
+  }
+  try {
+    return {
+      fileSet: buildFileSet({
+        files: [
+          fileOfObject({
+            path: TERMS_PATH,
+            object: extracted.copy,
+            keepRev: false,
+            keepModifiedProperties: false,
+          }),
+          ...extracted.texts,
+        ],
+        ownedFolders: [TERMS_FOLDER],
+      }),
+      findings: [],
+    };
+  } catch {
+    // the builder of a file set refuses a path that a file system could not hold apart from another, or a file that is also a
+    // folder (a version that is called like the JSON): nothing of the answer is in the message
+    return refused(
+      'the names of the versions and languages do not make distinct files in the folder'
+    );
+  }
+}
+
+/**
+ * The text of one translation, as a push takes it: a text is the text, and a reference, an object that holds a `file` that is a
+ * path below the folder `terms-conditions`, is the content of that file as it is. Anything else cannot be used.
+ *
+ * A reference is never made by a placeholder. The JSON was filled before this runs, so a `file` of `${TOKEN}` holds the value
+ * of the name by now, and a path or a message made of it would carry a value of the state, or of the environment of the process,
+ * into a request of the reader and into an error. A pull writes every `${` escaped (`\\${` in the text of the file), so the
+ * reference that a pull wrote is the same after the fill as it is in the file, but for that escape, which the fill takes off. Any
+ * other difference between the reference as the file writes it and the reference after the fill means that a placeholder acted
+ * on it, however it was written, and the reference is refused: a `${` that stands bare in it, but also a backslash or a `$` that
+ * the file writes as a JSON escape (`\u005c`, `\u0024`), which the text of the file does not show to the fill as it shows it to a
+ * person who parses it, and a name of a text that the fill turned into another one. The check is made on the text of the file as
+ * the reader gave it, before the fill. No message holds the reference or the path it names: they name the text by the version
+ * and the language, which are written as they stand in the file, never as the fill made them.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {unknown} translation what the JSON holds for the translation, with its placeholders filled
+ * @param {unknown} unfilled what the file holds for the same translation, before the placeholders were filled
+ * @param {string} where the words that name the text in a message: its language and its version
+ * @returns {Promise<string>} the text
+ * @throws {FrodoError} if the translation is neither a text nor a reference, the reference holds a placeholder or leaves the folder, the file cannot be read or is not there
+ */
+async function textOfTranslation(
+  reader: FileSetReader,
+  translation: unknown,
+  unfilled: unknown,
+  where: string
+): Promise<string> {
+  if (typeof translation === 'string') return translation;
+  if (!isObject(translation) || typeof translation.file !== 'string') {
+    throw new FrodoError(
+      `${where} is neither a text nor a reference to a file.`
+    );
+  }
+  const written = isObject(unfilled) ? unfilled.file : undefined;
+  if (typeof written !== 'string') {
+    throw new FrodoError(
+      `${where} does not hold a reference to a file until its placeholders are filled, and a reference is never made by a placeholder.`
+    );
+  }
+  if (/(?<!\\)\$\{/.test(written)) {
+    throw new FrodoError(
+      `${where} refers to a file by a name that holds a placeholder, and a reference never does: a pull writes every \`\${\` escaped.`
+    );
+  }
+  // what the fill may do to a reference is to take the escape off a `\\${` that a pull wrote, and nothing else: a reference that is
+  // not that text any more was acted on by a placeholder that the check above does not see in the parsed text of the file
+  if (translation.file !== written.replaceAll('\\${', '${')) {
+    throw new FrodoError(
+      `${where} refers to a file by a name that the placeholders changed, and a reference is never made by a placeholder.`
+    );
+  }
+  let path: string;
+  try {
+    path = referencedFilePath(TERMS_FOLDER, translation.file);
+  } catch {
+    // the error of the check says which reference it refused: the message does not, and it is not the cause
+    throw new FrodoError(
+      `${where} refers to a file that is not inside the folder ${TERMS_FOLDER}.`
+    );
+  }
+  let content: string | undefined;
+  try {
+    content = await reader.readFile(path);
+  } catch (error) {
+    throw new FrodoError(`Error reading the file of ${where}`, error);
+  }
+  if (content === undefined) {
+    throw new FrodoError(`The file of ${where} does not exist.`);
+  }
+  if (typeof content !== 'string') {
+    throw new FrodoError(
+      `The reader did not return text for the file of ${where}.`
+    );
+  }
+  return content;
+}
+
+/**
+ * Merge a file set back into the terms and conditions, in the shape that an import takes. Pure but for what the reader reads:
+ * the file `terms-conditions/terms-conditions.json`, and each file that a text refers to. The file has to hold the id
+ * `selfservice.terms`: another id is refused, so that a file set cannot point a push at another config entity. The placeholders
+ * of the JSON are filled, and the files of the texts are read as they are. A reference that leaves the folder `terms-conditions`
+ * or holds a placeholder is refused, and a text that is a text in the JSON is taken as it is.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ConfigEntityExportInterface>} the entity under its id, with the text of every translation
+ * @throws {FrodoError} if the JSON is not there or cannot be read, a placeholder has no value, the text is not JSON, the id is not `selfservice.terms`, or a text cannot be used
+ */
+export async function mergeTermsAndConditionsConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ConfigEntityExportInterface> {
+  // the text of the JSON as the reader gave it, kept for the references: they are checked before the placeholders are filled
+  let given: unknown;
+  const watching: FileSetReader = {
+    listDirectory: (path) => reader.listDirectory(path),
+    async readFile(path) {
+      const content = await reader.readFile(path);
+      if (path === TERMS_PATH) given = content;
+      return content;
+    },
+  };
+  const entity = (await mergeSingleton({
+    reader: watching,
+    path: TERMS_PATH,
+    id: TERMS_ENTITY_ID,
+    state,
+  })) as Record<string, unknown>;
+  let unfilled: Record<string, unknown> | undefined;
+  const unfilledVersions = (): unknown[] => {
+    if (unfilled === undefined) {
+      try {
+        unfilled = parseExportJson(given as string) as Record<string, unknown>;
+      } catch (error) {
+        throw new FrodoError(
+          `The file ${TERMS_PATH} is not JSON until its placeholders are filled, so the references to the texts cannot be checked.`,
+          error
+        );
+      }
+    }
+    return Array.isArray(unfilled.versions) ? unfilled.versions : [];
+  };
+  if (Array.isArray(entity.versions)) {
+    for (const [at, version] of entity.versions.entries()) {
+      if (!isObject(version) || !isObject(version.termsTranslations)) continue;
+      const translations = version.termsTranslations;
+      const languages = Object.keys(translations);
+      // a text that is a text needs nothing of the file as it was written; any other value is a reference, or an error that names it
+      if (
+        languages.every(
+          (language) => typeof translations[language] === 'string'
+        )
+      ) {
+        continue;
+      }
+      const before = unfilledVersions()[at];
+      const writtenTranslations =
+        isObject(before) && isObject(before.termsTranslations)
+          ? before.termsTranslations
+          : {};
+      const written = Object.keys(writtenTranslations);
+      // the names in a message are the ones that the file holds, never what a placeholder in them was filled with
+      const versionWords =
+        isObject(before) && typeof before.version === 'string'
+          ? shownName(before.version)
+          : `number ${at + 1}`;
+      // the texts are paired with what the file wrote by their place, and a name that a placeholder changed is not the name that the file
+      // wrote, so it is refused; a number as a name (`8080`) goes first in an object, so a placeholder that makes one moves the others
+      if (
+        written.length !== languages.length ||
+        languages.some(
+          (language, place) =>
+            language !== written[place].replaceAll('\\${', '${')
+        )
+      ) {
+        throw new FrodoError(
+          `The texts of the version ${versionWords} are not the same after the placeholders are filled, so their references cannot be checked.`
+        );
+      }
+      for (const [place, language] of languages.entries()) {
+        translations[language] = await textOfTranslation(
+          reader,
+          translations[language],
+          writtenTranslations[written[place]],
+          `the text ${shownName(written[place])} of the version ${versionWords}`
+        );
+      }
+    }
+  }
+  return { idm: { [TERMS_ENTITY_ID]: entity as IdObjectSkeletonInterface } };
+}
+
+/**
+ * Pull the terms and conditions: read the config entity `selfservice.terms` with `readConfigEntity`, one request, as the tenant
+ * has it (no value of the state is put back as a placeholder, which an export would do), and split it. A name that cannot be a
+ * file name makes the pull give no file and one finding (see {@link splitTermsAndConditionsConfig}).
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and no findings, or no file and the finding that says why
+ * @throws {FrodoError} if the entity cannot be read
+ */
+export async function pullTermsAndConditionsConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitTermsAndConditionsConfig(
+    await readConfigEntity({ entityId: TERMS_ENTITY_ID, state })
+  );
+}
+
+/**
+ * Push the terms and conditions: merge the JSON and the files of the texts, and import the entity with `importConfigEntities`,
+ * one request. The push takes no result callback: the outcome says how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when the files could not be used, and the error
+ */
+export async function pushTermsAndConditionsConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return pushConfigEntity({
+    entityId: TERMS_ENTITY_ID,
+    path: TERMS_PATH,
+    merge: () => mergeTermsAndConditionsConfig({ reader, state }),
+    state,
+  });
+}
+
+/**
+ * The terms and conditions in the registry of the configuration types. The type is exported inside the config entities of a
+ * full export (`idm`), so it has no `export` and no `import` of its own. The order numbers are the place of the type in the
+ * Cloud list of the full pull (the 28th) and in the list of static types that the full static pull and push share (the 21st),
+ * in tens.
+ */
+export const termsAndConditionsConfigType: ConfigTypeDescriptor = {
+  key: 'terms-and-conditions',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 280,
+  importOrder: 210,
+  pull: pullTermsAndConditionsConfig,
+  push: pushTermsAndConditionsConfig,
 };

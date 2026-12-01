@@ -1,0 +1,33 @@
+{
+  "_id": "selfservice.terms",
+  "active": "0.1",
+  "uiConfig": {
+    "buttonText": "Accept",
+    "displayName": "We've updated our terms, \\${sampleUser}",
+    "purpose": "You must accept the updated terms in order to proceed."
+  },
+  "versions": [
+    {
+      "createDate": "2026-02-13T20:14:54.017Z",
+      "isDraft": false,
+      "termsTranslations": {
+        "en": {
+          "file": "0.1/en.html"
+        },
+        "fr": {
+          "file": "0.1/fr.html"
+        }
+      },
+      "version": "0.1"
+    },
+    {
+      "createDate": "2019-10-28T04:20:11.320Z",
+      "termsTranslations": {
+        "en": {
+          "file": "0.0/en.html"
+        }
+      },
+      "version": "0.0"
+    }
+  ]
+}

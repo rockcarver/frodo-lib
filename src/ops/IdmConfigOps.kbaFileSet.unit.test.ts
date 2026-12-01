@@ -546,8 +546,9 @@ describe('the module stays pure', () => {
     expect(imports.filter((s) => NODE_IO_MODULES.includes(s))).toEqual([]);
   });
 
-  it('reaches the file set only through the engine and the types of the file sets', () => {
+  it('reaches the file set only through the engine, the names of the files and the types of the file sets', () => {
     expect(imports.filter((s) => /FileSet/.test(s)).sort()).toEqual([
+      '../utils/FileSetPathUtils',
       '../utils/FileSetUtils',
       './internal/FileSetEngine',
     ]);

@@ -1,0 +1,24 @@
+{
+  "_id": "a3d5f7b9-1c2e-4a60-8f12-3e5d7b9a1c4e",
+  "_rev": "5e4d3c2b-1a09-4f8e-9d7c-6b5a4e3d2c1b-7",
+  "condition": "/alpha/groups/sample-auditors",
+  "description": "A name that needs encoding",
+  "name": "Auditors: 1/Q",
+  "privileges": [
+    {
+      "accessFlags": [
+        {
+          "attribute": "name",
+          "readOnly": true
+        }
+      ],
+      "actions": [],
+      "name": "Internal roles",
+      "path": "internal/role",
+      "permissions": [
+        "VIEW"
+      ]
+    }
+  ],
+  "temporalConstraints": []
+}
