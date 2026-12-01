@@ -470,6 +470,45 @@ describe('the imports, the pull and the push', () => {
     expect(methods('PUT')).toHaveLength(1);
   });
 
+  test('the section of a full import: an import file that holds a system role is one error, "Error Importing Internal Roles", with one nested error for each system role, and the other roles are imported first', async () => {
+    const { importWithErrorHandling } =
+      await import('../utils/ExportImportUtils');
+    const importData = fileOf([...SEVEN.map(builtIn), CUSTOM_WITH]) as any;
+
+    // as the full import calls it: without a callback for the roles, so that the failures are one error
+    const reported: Error[] = [];
+    const result = await importWithErrorHandling(
+      ops.importInternalRoles,
+      { importData, state },
+      'sample-indicator',
+      'Internal Roles',
+      (error: Error | undefined) => {
+        if (error) reported.push(error);
+      }
+    );
+    expect(result).toBeNull();
+    expect(reported).toHaveLength(1);
+    expect(reported[0].message).toBe('Error Importing Internal Roles');
+    const roles = (reported[0] as FrodoError).originalErrors[0] as FrodoError;
+    expect(roles.message).toBe('Error importing internal roles');
+    expect(roles.originalErrors).toHaveLength(7);
+    expect(methods('PUT').map((call) => call.url)).toEqual([
+      `${IDM_URL}/internal/role/${CUSTOM_WITH._id}`,
+    ]);
+
+    // without a callback for the sections, the error is thrown, as for any section that fails
+    calls.length = 0;
+    const thrown = await failureOf(
+      importWithErrorHandling(
+        ops.importInternalRoles,
+        { importData, state },
+        'sample-indicator',
+        'Internal Roles'
+      )
+    );
+    expect(thrown.message).toBe('Error Importing Internal Roles');
+  });
+
   test('pullInternalRolesConfig: a built-in role that has privileges is not pulled, no finding says so, and the request is the one of the list', async () => {
     const pulled = await ops.pullInternalRolesConfig({ state });
     expect(pulled.findings).toEqual([]);

@@ -945,6 +945,44 @@ releases missed):
   `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` looks only
   at the assignments of the workflow, application and request type ids that it
   is given (it also took those of every id that starts with the given one).
+- The internal system roles are kept apart from the other internal roles. They
+  are the seven roles that IDM defines when it first starts: `openidm-admin`,
+  `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`,
+  `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by
+  its id (case does not matter), never by what it grants. Before, `frodo.role`
+  read, wrote and deleted them like any other role. Now no function of
+  `frodo.role` reads, lists, exports, writes, imports or deletes one, and a new
+  namespace, `frodo.roleSystem`, reads and deletes them:
+  - `readInternalRoles`, `queryInternalRoles` (also when its filter matches one),
+    `exportInternalRoles`, `frodo.config.exportFullConfiguration` and
+    `pullInternalRolesConfig` leave them out. They send the request that they
+    always sent and drop the roles from the answer. A built-in role that a
+    tenant has given privileges is no longer pulled, and no finding says so.
+  - `readInternalRole`, `readInternalRoleByName`, `createInternalRole` (with an
+    `_id` that is one of them), `updateInternalRole`, `deleteInternalRole`,
+    `deleteInternalRoleByName`, `exportInternalRole`,
+    `exportInternalRoleByName`, `importInternalRole`,
+    `importInternalRoleByName` and `importFirstInternalRole` refuse the id (the
+    typed name, for the functions by name) with an error that points at the
+    system functions, and send no request. A custom role that is named like one
+    of the seven but has an id of its own is reached by its id only.
+  - `deleteInternalRoles` never requests them: it deletes every other role,
+    with or without privileges.
+  - `importInternalRoles` reports a system role in an import file as a role that
+    failed (an export that was made before this change holds them), and imports
+    the others. In a full import (`frodo.config.importFullConfiguration`) that is
+    one error, `Error Importing Internal Roles`, with one error nested for each
+    system role: it goes to the result callback and the import goes on with the
+    other sections; without a result callback it is thrown, after the other
+    roles were imported. `pushInternalRolesConfig` gives a file whose `_id` is
+    one of the seven an outcome with the error and sends nothing for it.
+  - `frodo.roleSystem` has `readInternalSystemRole`, `readInternalSystemRoles`
+    and `deleteInternalSystemRole`. The delete takes one of the seven ids and
+    deletes the role when it is asked to (as a capability of the MCP server it is
+    `critical`, which only the `admin` policy preset allows). No function
+    updates an internal system role any more: a built-in role that was changed
+    can be read with `readInternalSystemRole`, and no library function writes it
+    back.
 
 **Deprecation**:
 
