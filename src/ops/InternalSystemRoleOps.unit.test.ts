@@ -14,6 +14,8 @@ import { FrodoError } from './FrodoError';
 
 type Call = { method: string; url: string };
 
+const MAX_REQUESTS = 5;
+
 const calls: Call[] = [];
 /** the answers of the GETs, one for each request; the last one is repeated */
 let gets: Array<unknown | Error> = [];
@@ -25,6 +27,9 @@ function generate() {
     get: async (url: string): Promise<{ data: unknown }> => {
       calls.push({ method: 'GET', url });
       const requests = calls.filter((call) => call.method === 'GET').length;
+      // a read that does not stop at the repeated cookie ends here, with an empty page, so that it fails a request count
+      // instead of hanging the run
+      if (requests > MAX_REQUESTS) return { data: page([]) };
       const next = gets[Math.min(requests, gets.length) - 1];
       if (next instanceof Error) throw next;
       return { data: next };
