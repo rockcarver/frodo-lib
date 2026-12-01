@@ -9,10 +9,10 @@ import {
 } from './ApiTypes';
 import { generateIdmApi } from './BaseApi';
 
-const createInternalObjectURLTemplate = '%s/internal/%s?_action=create';
-const internalObjectByIdURLTemplate = '%s/internal/%s/%s';
-const queryAllInternalObjectURLTemplate = `%s/internal/%s?_queryFilter=true&_pageSize=%s`;
-const queryInternalObjectURLTemplate = `%s/internal/%s?_queryFilter=%s&_pageSize=%s`;
+const createInternalRoleURLTemplate = '%s/internal/%s?_action=create';
+const internalRoleByIdURLTemplate = '%s/internal/%s/%s';
+const queryAllInternalRolesURLTemplate = `%s/internal/%s?_queryFilter=true&_pageSize=%s`;
+const queryInternalRolesURLTemplate = `%s/internal/%s?_queryFilter=%s&_pageSize=%s`;
 
 export const DEFAULT_PAGE_SIZE: number = 1000;
 
@@ -24,7 +24,7 @@ export const DEFAULT_PAGE_SIZE: number = 1000;
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an ObjectSkeletonInterface
  */
-export async function getInternalObject({
+export async function getInternalRole({
   type,
   id,
   fields = ['*'],
@@ -37,7 +37,7 @@ export async function getInternalObject({
 }): Promise<IdObjectSkeletonInterface> {
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
-    `${internalObjectByIdURLTemplate}?${fieldsParam}`,
+    `${internalRoleByIdURLTemplate}?${fieldsParam}`,
     getIdmBaseUrl(state),
     type,
     id
@@ -57,7 +57,7 @@ export async function getInternalObject({
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a internal object
  */
-export async function createInternalObject({
+export async function createInternalRole({
   ioType,
   ioData,
   state,
@@ -67,7 +67,7 @@ export async function createInternalObject({
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
   const urlString = util.format(
-    createInternalObjectURLTemplate,
+    createInternalRoleURLTemplate,
     getIdmBaseUrl(state),
     ioType
   );
@@ -87,7 +87,7 @@ export async function createInternalObject({
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a internal object
  */
-export async function putInternalObject({
+export async function putInternalRole({
   type,
   id,
   ioData,
@@ -101,7 +101,7 @@ export async function putInternalObject({
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
   const urlString = util.format(
-    internalObjectByIdURLTemplate,
+    internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
     type,
     id
@@ -126,7 +126,7 @@ export async function putInternalObject({
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal object
  */
-export async function patchInternalObject({
+export async function patchInternalRole({
   type,
   id,
   operations: operations,
@@ -140,7 +140,7 @@ export async function patchInternalObject({
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
   const urlString = util.format(
-    internalObjectByIdURLTemplate,
+    internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
     type,
     id
@@ -163,7 +163,7 @@ export async function patchInternalObject({
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface[]>} a promise that resolves to an ObjectSkeletonInterface
  */
-export async function queryInternalObjects({
+export async function queryInternalRoles({
   type,
   filter,
   fields = ['*'],
@@ -181,10 +181,10 @@ export async function queryInternalObjects({
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     pageCookie
-      ? `${queryInternalObjectURLTemplate}&${fieldsParam}&_pagedResultsCookie=${encodeURIComponent(
+      ? `${queryInternalRolesURLTemplate}&${fieldsParam}&_pagedResultsCookie=${encodeURIComponent(
           pageCookie
         )}`
-      : `${queryInternalObjectURLTemplate}&${fieldsParam}`,
+      : `${queryInternalRolesURLTemplate}&${fieldsParam}`,
     getIdmBaseUrl(state),
     type,
     encodeURIComponent(filter),
@@ -205,7 +205,7 @@ export async function queryInternalObjects({
  * @param {string} pageCookie paged results cookie
  * @returns {Promise<{result: any[]; resultCount: number; pagedResultsCookie: any; totalPagedResultsPolicy: string; totalPagedResults: number; remainingPagedResults: number;}>} a promise that resolves to internal objects of the desired type
  */
-export async function queryAllInternalObjectsByType({
+export async function queryAllInternalRoles({
   type,
   fields = [],
   pageSize = DEFAULT_PAGE_SIZE,
@@ -221,10 +221,10 @@ export async function queryAllInternalObjectsByType({
   const fieldsParam =
     fields.length > 0 ? `&_fields=${fields.join(',')}` : '&_fields=_id';
   const urlTemplate = pageCookie
-    ? `${queryAllInternalObjectURLTemplate}${fieldsParam}&_pagedResultsCookie=${encodeURIComponent(
+    ? `${queryAllInternalRolesURLTemplate}${fieldsParam}&_pagedResultsCookie=${encodeURIComponent(
         pageCookie
       )}`
-    : `${queryAllInternalObjectURLTemplate}${fieldsParam}`;
+    : `${queryAllInternalRolesURLTemplate}${fieldsParam}`;
   const urlString = util.format(
     urlTemplate,
     getIdmBaseUrl(state),
@@ -244,7 +244,7 @@ export async function queryAllInternalObjectsByType({
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a internal object
  */
-export async function deleteInternalObject({
+export async function deleteInternalRole({
   type,
   id,
   state,
@@ -254,7 +254,7 @@ export async function deleteInternalObject({
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
   const urlString = util.format(
-    internalObjectByIdURLTemplate,
+    internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
     type,
     id

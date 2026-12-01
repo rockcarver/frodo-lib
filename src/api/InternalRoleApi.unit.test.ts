@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import StateImpl from '../shared/State';
 
 /**
- * InternalObjectApi: the URL of a page request.
+ * InternalRoleApi: the URL of a page request.
  *
  * The reads of internal roles follow the paged results cookie to the last page, so the URL that carries a cookie is
  * built in production for the first time. These tests pin it: the first request has no cookie parameter and its URL
@@ -18,7 +18,7 @@ jest.unstable_mockModule('./BaseApi', () => ({
   generateIdmApi: () => ({ get }),
 }));
 
-const api = await import('./InternalObjectApi');
+const api = await import('./InternalRoleApi');
 
 const state = StateImpl({});
 state.setHost('https://openam-matrix.example.com/am');
@@ -38,9 +38,9 @@ beforeEach(() => {
   get.mockResolvedValue({ data: { result: [], pagedResultsCookie: null } });
 });
 
-describe('queryAllInternalObjectsByType', () => {
+describe('queryAllInternalRoles', () => {
   test('the first page has no cookie parameter', async () => {
-    await api.queryAllInternalObjectsByType({
+    await api.queryAllInternalRoles({
       type: 'role',
       fields: ['name'],
       pageCookie: null,
@@ -53,7 +53,7 @@ describe('queryAllInternalObjectsByType', () => {
   });
 
   test('a later page carries the cookie percent-encoded, after the fields', async () => {
-    await api.queryAllInternalObjectsByType({
+    await api.queryAllInternalRoles({
       type: 'role',
       fields: ['name'],
       pageCookie: COOKIE,
@@ -66,9 +66,9 @@ describe('queryAllInternalObjectsByType', () => {
   });
 });
 
-describe('queryInternalObjects', () => {
+describe('queryInternalRoles', () => {
   test('the first page has no cookie parameter and the filter is encoded', async () => {
-    await api.queryInternalObjects({
+    await api.queryInternalRoles({
       type: 'role',
       filter: 'name sw "a b"',
       fields: ['name'],
@@ -81,7 +81,7 @@ describe('queryInternalObjects', () => {
   });
 
   test('a later page carries the cookie percent-encoded, after the fields', async () => {
-    await api.queryInternalObjects({
+    await api.queryInternalRoles({
       type: 'role',
       filter: 'name sw "a b"',
       fields: ['name'],

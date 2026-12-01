@@ -12,22 +12,22 @@ import { FrodoError } from './FrodoError';
  * `readInternalRoles` and `queryInternalRoles` used to send one request of at most one page and drop the cookie of the
  * answer, so every caller that reads all roles (the export, the delete of all roles, a full export of the
  * configuration) was cut at the size of one page without a word. A cookie, a second page and a failing second page
- * cannot be recorded without a tenant that holds that many roles, so these tests replace InternalObjectApi.
+ * cannot be recorded without a tenant that holds that many roles, so these tests replace InternalRoleApi.
  * Mocked unit test: there are no recordings and no network.
  *
  * Every answer is scripted. The mock ends any loop that asks more than MAX_REQUESTS times with an empty page, so a
  * loop that does not stop makes a request count fail instead of hanging the run.
  */
 
-const actualInternalObjectApi = await import('../api/InternalObjectApi');
-const internalObjectApi = {
-  queryAllInternalObjectsByType: jest.fn<(...args: any[]) => Promise<any>>(),
-  queryInternalObjects: jest.fn<(...args: any[]) => Promise<any>>(),
-  deleteInternalObject: jest.fn<(...args: any[]) => Promise<any>>(),
+const actualInternalRoleApi = await import('../api/InternalRoleApi');
+const internalRoleApi = {
+  queryAllInternalRoles: jest.fn<(...args: any[]) => Promise<any>>(),
+  queryInternalRoles: jest.fn<(...args: any[]) => Promise<any>>(),
+  deleteInternalRole: jest.fn<(...args: any[]) => Promise<any>>(),
 };
-jest.unstable_mockModule('../api/InternalObjectApi', () => ({
-  ...actualInternalObjectApi,
-  ...internalObjectApi,
+jest.unstable_mockModule('../api/InternalRoleApi', () => ({
+  ...actualInternalRoleApi,
+  ...internalRoleApi,
 }));
 
 const ops = await import('./InternalRoleOps');
@@ -106,11 +106,11 @@ const defaultFields = [
 ];
 
 beforeEach(() => {
-  for (const api of Object.values(internalObjectApi)) api.mockReset();
+  for (const api of Object.values(internalRoleApi)) api.mockReset();
 });
 
 describe('readInternalRoles follows the cookie to the last page', () => {
-  const api = internalObjectApi.queryAllInternalObjectsByType;
+  const api = internalRoleApi.queryAllInternalRoles;
 
   test('three pages: every role in order, one request per page, each carrying the cookie of the page before', async () => {
     api.mockImplementation(
@@ -218,7 +218,7 @@ describe('readInternalRoles follows the cookie to the last page', () => {
 });
 
 describe('queryInternalRoles follows the cookie to the last page', () => {
-  const api = internalObjectApi.queryInternalObjects;
+  const api = internalRoleApi.queryInternalRoles;
 
   test('three pages: every role in order, the filter and the fields on every request, each carrying the cookie of the page before', async () => {
     api.mockImplementation(
@@ -330,7 +330,7 @@ describe('queryInternalRoles follows the cookie to the last page', () => {
 describe('the functions that read all roles get all of them', () => {
   test('exportInternalRoles exports 1001 roles that arrive in two pages', async () => {
     const first = Array.from({ length: 1000 }, (_, index) => `r${index}`);
-    internalObjectApi.queryAllInternalObjectsByType.mockImplementation(
+    internalRoleApi.queryAllInternalRoles.mockImplementation(
       scripted([page(first, 'c1'), page(['r1000'])])
     );
 
@@ -340,16 +340,14 @@ describe('the functions that read all roles get all of them', () => {
     expect(exported.internalRole['r1000']).toMatchObject({
       name: 'name-r1000',
     });
-    expect(
-      internalObjectApi.queryAllInternalObjectsByType
-    ).toHaveBeenCalledTimes(2);
+    expect(internalRoleApi.queryAllInternalRoles).toHaveBeenCalledTimes(2);
   });
 
   test('deleteInternalRoles deletes every role of two pages', async () => {
-    internalObjectApi.queryAllInternalObjectsByType.mockImplementation(
+    internalRoleApi.queryAllInternalRoles.mockImplementation(
       scripted([page(['r1', 'r2'], 'c1'), page(['r3'])])
     );
-    internalObjectApi.deleteInternalObject.mockImplementation(
+    internalRoleApi.deleteInternalRole.mockImplementation(
       async ({ id }: { id: string }) => ({ _id: id })
     );
 
@@ -357,15 +355,13 @@ describe('the functions that read all roles get all of them', () => {
 
     expect(deleted.map((role) => role._id)).toEqual(['r1', 'r2', 'r3']);
     expect(
-      internalObjectApi.deleteInternalObject.mock.calls.map(
-        (call) => call[0].id
-      )
+      internalRoleApi.deleteInternalRole.mock.calls.map((call) => call[0].id)
     ).toEqual(['r1', 'r2', 'r3']);
   });
 
   test('deleteInternalRoles deletes nothing when a page cannot be read, and says so', async () => {
     const cause = failedRequest(500);
-    internalObjectApi.queryAllInternalObjectsByType.mockImplementation(
+    internalRoleApi.queryAllInternalRoles.mockImplementation(
       scripted([page(['r1', 'r2'], 'c1'), cause])
     );
 
@@ -376,15 +372,13 @@ describe('the functions that read all roles get all of them', () => {
       2
     );
 
-    expect(internalObjectApi.deleteInternalObject).not.toHaveBeenCalled();
-    expect(
-      internalObjectApi.queryAllInternalObjectsByType
-    ).toHaveBeenCalledTimes(2);
+    expect(internalRoleApi.deleteInternalRole).not.toHaveBeenCalled();
+    expect(internalRoleApi.queryAllInternalRoles).toHaveBeenCalledTimes(2);
   });
 
   test('exportInternalRoles returns nothing when a page cannot be read: the error reaches the caller', async () => {
     const cause = failedRequest(500);
-    internalObjectApi.queryAllInternalObjectsByType.mockImplementation(
+    internalRoleApi.queryAllInternalRoles.mockImplementation(
       scripted([page(['r1', 'r2'], 'c1'), cause])
     );
 
@@ -395,13 +389,11 @@ describe('the functions that read all roles get all of them', () => {
       2
     );
 
-    expect(
-      internalObjectApi.queryAllInternalObjectsByType
-    ).toHaveBeenCalledTimes(2);
+    expect(internalRoleApi.queryAllInternalRoles).toHaveBeenCalledTimes(2);
   });
 
   test('exportInternalRoles returns nothing when the server does not move on from a cookie: the error reaches the caller', async () => {
-    internalObjectApi.queryAllInternalObjectsByType.mockImplementation(
+    internalRoleApi.queryAllInternalRoles.mockImplementation(
       scripted([
         page(['r1', 'r2'], REPEATED_COOKIE),
         page(['r3'], REPEATED_COOKIE),
@@ -417,13 +409,11 @@ describe('the functions that read all roles get all of them', () => {
       'Error reading internal roles'
     );
     expect(error.getCombinedMessage()).not.toContain(REPEATED_COOKIE);
-    expect(
-      internalObjectApi.queryAllInternalObjectsByType
-    ).toHaveBeenCalledTimes(2);
+    expect(internalRoleApi.queryAllInternalRoles).toHaveBeenCalledTimes(2);
   });
 
   test('deleteInternalRoles deletes nothing when the server does not move on from a cookie, and says so', async () => {
-    internalObjectApi.queryAllInternalObjectsByType.mockImplementation(
+    internalRoleApi.queryAllInternalRoles.mockImplementation(
       scripted([
         page(['r1', 'r2'], REPEATED_COOKIE),
         page(['r3'], REPEATED_COOKIE),
@@ -439,9 +429,7 @@ describe('the functions that read all roles get all of them', () => {
       'Error reading internal roles'
     );
     expect(error.getCombinedMessage()).not.toContain(REPEATED_COOKIE);
-    expect(internalObjectApi.deleteInternalObject).not.toHaveBeenCalled();
-    expect(
-      internalObjectApi.queryAllInternalObjectsByType
-    ).toHaveBeenCalledTimes(2);
+    expect(internalRoleApi.deleteInternalRole).not.toHaveBeenCalled();
+    expect(internalRoleApi.queryAllInternalRoles).toHaveBeenCalledTimes(2);
   });
 });
