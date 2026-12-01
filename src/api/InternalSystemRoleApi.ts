@@ -65,20 +65,28 @@ export function isInternalSystemRoleId(id: unknown): boolean {
 /** The dashes that a platform may match with the hyphen-minus: every dash of Unicode (category Pd, the full width and small forms among them), the minus sign and the hyphen bullet. */
 const DASHES = /[\p{Pd}\u2043\u2212]/gu;
 
+/** The characters that a platform may ignore: combining marks, format and control characters, unassigned code points (the default ignorable ones among them) and the Hangul fillers. */
+const IGNORED = /[\p{M}\p{Cf}\p{Cc}\p{Cn}\u115F\u1160\u3164\uFFA0]/gu;
+
 /**
- * The canonical form of a role id, the form in which the regular functions compare an id with the list. It folds more than a
- * platform is known to fold, in the safe direction: a regular function may refuse an id that the platform would not match with a
- * system role, and never lets through one that it would. The id is decomposed in its compatibility form (`NFKD`: full width and
- * superscript letters, the long s and the Kelvin sign become the ASCII letters), the combining marks, the format characters (the
- * soft hyphen, the zero width space, the byte order mark, the bidirectional controls) and the control characters are removed, the
- * dashes and the minus sign become `-`, the dotless i (U+0131) becomes `i`, and the letters are put in lower case.
+ * The canonical form of a role id, the form in which the regular functions compare an id with the list. It folds the spellings that
+ * a platform that matches ids loosely may treat as the same id, and a few more: a regular function refuses an id that the
+ * platform may not match with a system role, which is the price of not knowing how the platform matches ids (it is not verified).
+ * What it folds: the id is decomposed in its compatibility form (`NFKD`: full width and superscript letters, the long s and the
+ * Kelvin sign become the ASCII letters), the combining marks, the format characters (the soft hyphen, the zero width space, the
+ * byte order mark, the bidirectional controls), the control characters, the unassigned code points (among them the default
+ * ignorable ones) and the Hangul fillers are removed, the dashes and the minus sign become `-`, the dotless i (U+0131) becomes `i`,
+ * and the letters are put in lower case. What it does not fold: a server that normalises the whole path before it parses it, for
+ * which U+037E, U+FF1B and U+FE54 act as `;` and U+FF0F as `/` (the checks of one name and of the `;` look at the id as it is
+ * typed), and every equivalence that a platform may have and that is not listed here. The Mongolian free variation sign U+1806 is a
+ * dash here (see `listedInternalSystemRoleId` for the other way a platform may read it).
  * @param {string} id the id
  * @returns {string} the canonical form of the id
  */
 export function canonicalInternalRoleId(id: string): string {
   return id
     .normalize('NFKD')
-    .replace(/[\p{M}\p{Cf}\p{Cc}]/gu, '')
+    .replace(IGNORED, '')
     .replace(DASHES, '-')
     .replace(/\u0131/g, 'i')
     .toLowerCase();
@@ -88,14 +96,18 @@ export function canonicalInternalRoleId(id: string): string {
  * The internal system role that an id names, in the spelling of the list: the id itself apart from case, and every spelling that
  * folds onto it (`canonicalInternalRoleId`). It is the test of the regular functions, which refuse such an id, and of the regular
  * lists, which leave such a role out: a custom role whose id folds onto a system role id is refused too, which is the price of not
- * knowing how the platform matches ids.
+ * knowing how the platform matches ids. U+1806 is read both ways: as a dash that stands for the hyphen, and as a character that a
+ * directory ignores, so an id that holds it is compared once with it as a dash and once without it.
  * @param {unknown} id the id to check
  * @returns {string | undefined} the listed id that the id names, or undefined when it names none
  */
 export function listedInternalSystemRoleId(id: unknown): string | undefined {
   if (typeof id !== 'string') return undefined;
   const canonical = canonicalInternalRoleId(id);
-  return INTERNAL_SYSTEM_ROLE_IDS.find((listed) => listed === canonical);
+  const withoutU1806 = canonicalInternalRoleId(id.replace(/\u1806/g, ''));
+  return INTERNAL_SYSTEM_ROLE_IDS.find(
+    (listed) => listed === canonical || listed === withoutU1806
+  );
 }
 
 /**

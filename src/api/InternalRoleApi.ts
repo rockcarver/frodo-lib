@@ -186,7 +186,10 @@ export async function putInternalRole({
 }
 
 /**
- * Partially update an internal role, with an array of operations.
+ * Partially update an internal role, with an array of operations. No function of the ops layer or of the `frodo` facade calls it.
+ * Of the operations it checks the ones that carry the new `_id` as a text in their `value` (the field `_id` in the forms `/_id`,
+ * `_id` and `/_id/`); a `copy` or a `move` takes the value from another field (`from`) and carries none, so it is not checked, nor
+ * is a `value` that is not a text.
  * @param {string} id internal role id
  * @param {PatchOperationInterface[]} operations array of operations
  * @param {string} rev revision

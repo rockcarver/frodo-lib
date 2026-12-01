@@ -58,11 +58,13 @@ const defaultFields = [
  * defines itself: `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by its id, never by what it grants; the case of the letters, the compatibility forms of the letters (full width letters, the long s, the Kelvin sign, the dotless i), combining marks, format characters and dashes do not matter, so an id that folds onto one of the seven is one of them. No function of
  * this module reads, lists, exports, writes, imports or deletes one: a function that is given the id of one refuses it, and every
  * list, export and delete of all roles leaves them out. An id that is not one name (it holds a slash, `?`, `#` or `%`, starts or ends
- * with a blank, and so on) is refused by every function that takes an id, so that no spelling of the id of a system role reaches one:
+ * with a blank, and so on) is refused by every function that takes an id, so that a spelling that a request layer or a server is known to read as the role does not reach one:
  * `openidm-admin `, `openidm%2Dadmin` and `x/../openidm-admin` are refused, and so is `openidm-admin;x`, which names the role before
- * the `;` (the part before a `;` has to be one name too). The comparison errs on the side of refusing, as the platform's own
- * matching of ids is not verified: a custom role whose id folds onto one of the seven is refused by these functions and left out of
- * their lists, and no function reads or deletes it. `frodo.roleSystem` reads and deletes them, for the seven ids as they are listed
+ * the `;` (the part before a `;` has to be one name too). The comparison folds the id (see `canonicalInternalRoleId`: case,
+ * compatibility forms, combining marks, format and control characters, dashes, Hangul fillers) because the platform's own matching
+ * of ids is not verified; it does not cover a server that normalises the path before it parses it. A custom role whose id folds
+ * onto one of the seven is refused by these functions and left out of their lists, and no function reads or deletes it.
+ * `frodo.roleSystem` reads and deletes them, for the seven ids as they are listed
  * (in any case of the ASCII letters) and for no other spelling; no function updates one.
  */
 export type InternalRole = {

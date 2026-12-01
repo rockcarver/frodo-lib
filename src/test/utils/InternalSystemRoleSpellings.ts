@@ -74,6 +74,12 @@ export function spellingsOf(id: string): Spelling[] {
     { text: `\uFEFF${id};x`, kind: 'folded' },
     { text: `${id}\u200B`, kind: 'folded' },
     { text: `${id}\u00AD;x`, kind: 'folded' },
+    // something that is not one name after a `;`: the whole id has to be one name, not only the part before the `;`
+    { text: `x;y/../${id}`, kind: 'not-one-name' },
+    { text: `x;y%2F..%2F${id}`, kind: 'not-one-name' },
+    { text: `${id};x/y`, kind: 'not-one-name' },
+    { text: `${id};x?y`, kind: 'not-one-name' },
+    { text: `${id};x;y/..`, kind: 'not-one-name' },
   ];
 }
 
@@ -108,9 +114,12 @@ const fullWidth = (id: string) =>
 
 /**
  * Spellings that fold onto an id although no letter of them is a case of it: the compatibility forms of the letters, the dashes,
- * the combining marks and the format characters. Each is one name (`isRequestSegment` accepts it), so only the comparison with
- * the list can stop it. The table is the safe direction of what a platform may match (Unicode string preparation, Java
- * `equalsIgnoreCase`): the regular functions refuse all of them, the system functions accept none.
+ * the combining marks (all kinds), the format characters, the Hangul fillers and the unassigned default ignorables, and the
+ * Mongolian free variation sign, inserted and as a dash. Each is one name (`isRequestSegment` accepts it), so only the comparison
+ * with the list can stop it. The table is what the regular functions fold (`canonicalInternalRoleId`), a documented superset of
+ * what a platform may match (Unicode string preparation, Java `equalsIgnoreCase`; the platform's own matching is not verified):
+ * the regular functions refuse all of them, the system functions accept none. What it does not hold, because the functions do not
+ * fold it, is a path that a server normalises before it parses it (U+037E, U+FF1B, U+FE54 as `;`, U+FF0F as `/`).
  */
 export const FOLDINGS: Folding[] = [
   {
@@ -242,6 +251,62 @@ export const FOLDINGS: Folding[] = [
   {
     name: 'a bidirectional isolate at the end',
     make: (id) => insertAt(id, 'end', '\u2066'),
+  },
+  {
+    name: 'a spacing mark (U+0903) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u0903'),
+  },
+  {
+    name: 'an enclosing mark (U+20DD) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u20DD'),
+  },
+  {
+    name: 'a Mongolian free variation sign (U+1806) at the start',
+    make: (id) => insertAt(id, 0, '\u1806'),
+  },
+  {
+    name: 'a Mongolian free variation sign (U+1806) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u1806'),
+  },
+  {
+    name: 'a Mongolian free variation sign (U+1806) at the end',
+    make: (id) => insertAt(id, 'end', '\u1806'),
+  },
+  {
+    name: 'a Mongolian free variation sign (U+1806) next to the hyphen',
+    make: (id) => insertAt(id, id.indexOf('-'), '\u1806'),
+  },
+  {
+    name: 'a Hangul choseong filler (U+115F) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u115F'),
+  },
+  {
+    name: 'a Hangul jungseong filler (U+1160) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u1160'),
+  },
+  {
+    name: 'a Hangul filler (U+3164) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u3164'),
+  },
+  {
+    name: 'a half width Hangul filler (U+FFA0) in the middle',
+    make: (id) => insertAt(id, 'middle', '\uFFA0'),
+  },
+  {
+    name: 'an unassigned default ignorable (U+2065) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u2065'),
+  },
+  {
+    name: 'an unassigned default ignorable (U+FFF0) in the middle',
+    make: (id) => insertAt(id, 'middle', '\uFFF0'),
+  },
+  {
+    name: 'an unassigned default ignorable (U+E0000) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u{E0000}'),
+  },
+  {
+    name: 'an unassigned default ignorable (U+E0080) in the middle',
+    make: (id) => insertAt(id, 'middle', '\u{E0080}'),
   },
 ];
 

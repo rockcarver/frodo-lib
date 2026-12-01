@@ -342,16 +342,16 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
     expect(listRows).toHaveLength(2);
   });
 
-  test('there are 28 spellings of each of the seven ids, and at least 40 foldings that apply to some of them; each folding is one name', () => {
+  test('there are 33 spellings of each of the seven ids, and at least 55 foldings that apply to some of them; each folding is one name', () => {
     expect(SEVEN_SYSTEM_ROLE_IDS).toHaveLength(7);
     for (const id of SEVEN_SYSTEM_ROLE_IDS) {
       const spellings = spellingsOf(id);
-      expect(spellings).toHaveLength(28);
-      expect(new Set(spellings.map((spelling) => spelling.text)).size).toBe(28);
+      expect(spellings).toHaveLength(33);
+      expect(new Set(spellings.map((spelling) => spelling.text)).size).toBe(33);
       expect(spellings.filter((s) => s.kind === 'case')).toHaveLength(3);
       expect(spellings.filter((s) => s.kind === 'parameter')).toHaveLength(1);
     }
-    expect(FOLDINGS.length).toBeGreaterThanOrEqual(40);
+    expect(FOLDINGS.length).toBeGreaterThanOrEqual(55);
     for (const { name, make } of FOLDINGS) {
       const made = SEVEN_SYSTEM_ROLE_IDS.map(make).filter(
         (text): text is string => text !== undefined

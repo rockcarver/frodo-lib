@@ -61,15 +61,28 @@ beforeEach(() => {
 });
 
 /** the id that a lenient server takes a text for: cut at the first `;`, normalised, trimmed and folded in case */
-const lenient = (text: string) =>
+const lenientForm = (text: string, directory: boolean) =>
   text
     .split(';')[0]
     .normalize('NFKD')
-    .replace(/[\p{M}\p{Cf}]/gu, '')
+    // a directory (RFC 4518, NFKC_Casefold) also ignores the Mongolian free variation sign, the Hangul fillers and the unassigned
+    // default ignorables, where a plain Unicode matcher keeps them
+    .replace(
+      directory
+        ? /[\p{M}\p{Cf}\p{Cn}\u115F\u1160\u3164\uFFA0\u1806]/gu
+        : /[\p{M}\p{Cf}]/gu,
+      ''
+    )
     .replace(/[\p{Pd}\u2212]/gu, '-')
     .trim()
     .toUpperCase()
     .toLowerCase();
+
+/** the ids that a lenient server may take a text for: with a plain Unicode matcher and with a directory */
+const lenient = (text: string) => [
+  lenientForm(text, false),
+  lenientForm(text, true),
+];
 
 /** every spelling that a test feeds to a function: the spellings of a path and the foldings of Unicode, with what each is */
 const allSpellings = (id: string) => [
@@ -91,7 +104,10 @@ function reaching(): string[] {
       path = call.url;
     }
     const [, id] = /\/internal\/role\/(.+)$/.exec(path) ?? [];
-    if (id && SEVEN_SYSTEM_ROLE_IDS.includes(lenient(id))) {
+    if (
+      id &&
+      lenient(id).some((form) => SEVEN_SYSTEM_ROLE_IDS.includes(form))
+    ) {
       reached.push(`${call.method} ${call.url}`);
     }
     const bodies: any[] = Array.isArray(call.body) ? call.body : [call.body];
@@ -102,7 +118,7 @@ function reaching(): string[] {
       if (
         call.method !== 'GET' &&
         typeof written === 'string' &&
-        SEVEN_SYSTEM_ROLE_IDS.includes(lenient(written))
+        lenient(written).some((form) => SEVEN_SYSTEM_ROLE_IDS.includes(form))
       ) {
         reached.push(`BODY ${call.method} ${call.url} _id=${written}`);
       }
@@ -247,13 +263,13 @@ const shapes: Shape[] = [
 ];
 
 describe('no spelling of an internal system role id reaches a system role through a regular function', () => {
-  test('the table has 18 shapes of the functions of frodo.role that take an id or a name, 28 spellings of each of the seven ids and the table of the foldings', () => {
+  test('the table has 18 shapes of the functions of frodo.role that take an id or a name, 33 spellings of each of the seven ids and the table of the foldings', () => {
     expect(shapes).toHaveLength(18);
     expect(SEVEN_SYSTEM_ROLE_IDS).toHaveLength(7);
-    expect(spellingsOf('openidm-admin')).toHaveLength(28);
-    expect(FOLDINGS.length).toBeGreaterThanOrEqual(40);
+    expect(spellingsOf('openidm-admin')).toHaveLength(33);
+    expect(FOLDINGS.length).toBeGreaterThanOrEqual(55);
     expect(allSpellings('openidm-tasks-manager').length).toBeGreaterThan(
-      28 + 40
+      33 + 55
     );
   });
 
@@ -342,6 +358,9 @@ describe('no spelling of an internal system role id reaches a system role throug
     expect(reachedBy('PUT', `${base}/openidm\u2011admin`, {})).toBe(1);
     expect(reachedBy('PUT', `${base}/openidm-admin\u200b`, {})).toBe(1);
     expect(reachedBy('PUT', `${base}/openidm-ad\u006d\u0301in`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm-admin\u1806`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm\u1160-admin`, {})).toBe(1);
+    expect(reachedBy('PUT', `${base}/openidm-admin\u2065`, {})).toBe(1);
     expect(reachedBy('GET', `${base}?_queryFilter=true`)).toBe(0);
   });
 });

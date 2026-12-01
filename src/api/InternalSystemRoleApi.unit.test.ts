@@ -158,8 +158,8 @@ describe('the spellings of the seven ids: only the case of the letters makes the
       .map((spelling) => spelling.text)
   );
 
-  test('there are 25 such spellings of each of the seven ids', () => {
-    expect(NOT_THE_ID).toHaveLength(7 * 25);
+  test('there are 30 such spellings of each of the seven ids', () => {
+    expect(NOT_THE_ID).toHaveLength(7 * 30);
   });
 
   test('none of them is an internal system role id: the comparison does not trim, decode or cut', () => {
@@ -211,7 +211,7 @@ describe('the foldings of the seven ids: the system functions accept none, the r
   );
 
   test('there are foldings of every kind for every id', () => {
-    expect(foldings.length).toBeGreaterThanOrEqual(40 * 4);
+    expect(foldings.length).toBeGreaterThanOrEqual(55 * 4);
     for (const id of SEVEN) {
       expect(
         foldings.filter((folding) => folding.id === id).length
@@ -225,7 +225,14 @@ describe('the foldings of the seven ids: the system functions accept none, the r
         name,
         id,
       ]);
-      expect([name, system.canonicalInternalRoleId(text)]).toEqual([name, id]);
+      // U+1806 is read both ways: as a dash that stands for the hyphen (the canonical form) and as a character that is ignored
+      expect([
+        name,
+        [
+          system.canonicalInternalRoleId(text),
+          system.canonicalInternalRoleId(text.replace(/\u1806/g, '')),
+        ].includes(id),
+      ]).toEqual([name, true]);
     }
   });
 
@@ -273,10 +280,38 @@ describe('the foldings of the seven ids: the system functions accept none, the r
     ['an en dash', 'openidm\u2013reg', 'openidm-reg'],
     ['a combining mark', 'openidm-cer\u0301t', 'openidm-cert'],
     ['a control character', 'openidm\u0000-admin', 'openidm-admin'],
+    ['a spacing mark', 'openidm\u0903-admin', 'openidm-admin'],
+    ['an enclosing mark', 'openidm\u20DD-admin', 'openidm-admin'],
+    ['a Hangul filler', 'openidm\u3164-admin', 'openidm-admin'],
+    ['a half width Hangul filler', 'openidm\uFFA0-admin', 'openidm-admin'],
+    ['an unassigned default ignorable', 'openidm\u2065-admin', 'openidm-admin'],
+    [
+      'the Mongolian free variation sign as a dash',
+      'openidm\u1806admin',
+      'openidm-admin',
+    ],
     ['a format character', 'openidm\u200b-admin', 'openidm-admin'],
     ['the minus sign', 'openidm\u2212admin', 'openidm-admin'],
   ])('canonicalInternalRoleId folds %s', (_name, text, canonical) => {
     expect(system.canonicalInternalRoleId(text)).toBe(canonical);
+  });
+
+  test('U+1806 is read both ways: for the hyphen, and ignored when it is inserted', () => {
+    expect(system.listedInternalSystemRoleId('openidm\u1806admin')).toBe(
+      'openidm-admin'
+    );
+    expect(system.listedInternalSystemRoleId('openidm-admin\u1806')).toBe(
+      'openidm-admin'
+    );
+    expect(system.listedInternalSystemRoleId('openidm-\u1806admin')).toBe(
+      'openidm-admin'
+    );
+    expect(system.listedInternalSystemRoleId('openidm\u1806-admin')).toBe(
+      'openidm-admin'
+    );
+    expect(
+      system.listedInternalSystemRoleId('openidm\u1806admin2')
+    ).toBeUndefined();
   });
 
   test('an id that is not a system role is not named, whatever it holds', () => {

@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../shared/State';
 import { readerOf } from '../test/utils/FileSetTestKit';
+import { FOLDINGS } from '../test/utils/InternalSystemRoleSpellings';
 import { FrodoError } from './FrodoError';
 
 /**
@@ -333,6 +334,57 @@ describe('every function that takes a role id or a role name refuses each intern
         expect(calls).toEqual([]);
       }
     }
+  });
+});
+
+describe('a name that folds onto one of the seven ids is refused before any request, as a name that is one of them', () => {
+  const byName = [
+    {
+      name: 'readInternalRoleByName',
+      call: (roleName: string) =>
+        ops.readInternalRoleByName({ roleName, state }),
+    },
+    {
+      name: 'deleteInternalRoleByName',
+      call: (roleName: string) =>
+        ops.deleteInternalRoleByName({ roleName, state }),
+    },
+    {
+      name: 'exportInternalRoleByName',
+      call: (roleName: string) =>
+        ops.exportInternalRoleByName({ roleName, state }),
+    },
+  ];
+
+  test.each(byName)(
+    '$name refuses every folding of each of the seven ids with the refusal of the role that it names, and sends nothing',
+    async ({ call }) => {
+      let tried = 0;
+      for (const id of SEVEN) {
+        for (const { name, make } of FOLDINGS) {
+          const text = make(id);
+          if (text === undefined) continue;
+          tried++;
+          const error = await failureOf(call(text));
+          expect([name, error.getCombinedMessage()]).toEqual([
+            name,
+            expect.stringContaining(REFUSAL(id)),
+          ]);
+          expect(calls).toEqual([]);
+        }
+      }
+      expect(tried).toBeGreaterThanOrEqual(55 * 4);
+    }
+  );
+
+  test('a name with a character that is no folding is looked up as before: one request', async () => {
+    await ops
+      .readInternalRoleByName({ roleName: 'openidm-admin2', state })
+      .catch(() => undefined);
+    await ops
+      .readInternalRoleByName({ roleName: 'r\u00F4le-admin', state })
+      .catch(() => undefined);
+    expect(calls).toHaveLength(2);
   });
 });
 
