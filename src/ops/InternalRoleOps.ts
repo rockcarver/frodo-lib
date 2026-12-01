@@ -57,7 +57,10 @@ const defaultFields = [
  * The internal roles, apart from the internal system roles. The internal system roles are the seven roles that the platform
  * defines itself: `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by its id (case does not matter), never by what it grants. No function of
  * this module reads, lists, exports, writes, imports or deletes one: a function that is given the id of one refuses it, and every
- * list, export and delete of all roles leaves them out. `frodo.roleSystem` reads and deletes them; no function updates one.
+ * list, export and delete of all roles leaves them out. An id that is not one name (it holds a slash, `?`, `#` or `%`, starts or ends
+ * with a blank, and so on) is refused by every function that takes an id, so that no spelling of the id of a system role reaches one:
+ * `openidm-admin `, `openidm%2Dadmin` and `x/../openidm-admin` are refused, and so is `openidm-admin;x`, which names the role before
+ * the `;`. `frodo.roleSystem` reads and deletes them; no function updates one.
  */
 export type InternalRole = {
   /**
@@ -69,7 +72,7 @@ export type InternalRole = {
    * Create internal role. A role whose `_id` is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {InternalRoleSkeleton} roleData internal role data
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the data holds the id of an internal system role (see `frodo.roleSystem`) as its `_id`. Nothing is requested then.
+   * @throws {FrodoError} If the data holds an `_id` that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   createInternalRole(
     roleData: InternalRoleSkeleton
@@ -78,7 +81,7 @@ export type InternalRole = {
    * Read internal role. The id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the id is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
+   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   readInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
@@ -98,7 +101,7 @@ export type InternalRole = {
    * @param {string} roleId internal role uuid
    * @param {InternalRoleSkeleton} roleData internal role data
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the id is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then: no function updates one.
+   * @throws {FrodoError} If the id, or the `_id` of the data, is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then: no function updates one.
    */
   updateInternalRole(
     roleId: string,
@@ -137,7 +140,7 @@ export type InternalRole = {
    * Export internal role. The response can be saved to file as is. The id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleExportInterface} Promise resolving to an InternalRoleExportInterface object.
-   * @throws {FrodoError} If the id is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
+   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   exportInternalRole(roleId: string): Promise<InternalRoleExportInterface>;
   /**
@@ -159,7 +162,7 @@ export type InternalRole = {
    * @param {string} roleId internal role uuid
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton>} Promise resolving to an internal role object.
-   * @throws {FrodoError} If the id is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
+   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
    */
   importInternalRole(
     roleId: string,
@@ -170,7 +173,7 @@ export type InternalRole = {
    * @param {string} roleName internal role name
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton>} Promise resolving to an internal role object.
-   * @throws {FrodoError} If the entry of the import data that has the name has the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
+   * @throws {FrodoError} If the entry of the import data that has the name has an id that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
    */
   importInternalRoleByName(
     roleName: string,
@@ -180,7 +183,7 @@ export type InternalRole = {
    * Import first internal role. The import data is usually read from an internal role export file. Only the first role of the import data is imported. A first role that has the id of an internal system role is refused: it is not written (see `frodo.roleSystem`).
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton[]>} a promise resolving to an array that holds the imported internal role
-   * @throws {FrodoError} If the import data holds no internal role, or the first role cannot be imported, which is the case when its id is the id of an internal system role (see `frodo.roleSystem`) (nothing is requested for it).
+   * @throws {FrodoError} If the import data holds no internal role, or the first role cannot be imported, which is the case when its id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`) (nothing is requested for it).
    */
   importFirstInternalRole(
     importData: InternalRoleExportInterface

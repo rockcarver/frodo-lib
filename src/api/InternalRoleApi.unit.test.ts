@@ -1,6 +1,11 @@
 import { jest } from '@jest/globals';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
+import {
+  NOT_ONE_NAME_MESSAGE,
+  SEVEN_SYSTEM_ROLE_IDS,
+  spellingsOf,
+} from '../test/utils/InternalSystemRoleSpellings';
 
 /**
  * InternalRoleApi: the URL of a request, for each of the seven functions.
@@ -176,23 +181,23 @@ describe('the functions that read, create, write and delete one role', () => {
  * The guards of the internal system roles. The seven roles that the platform defines itself (`openidm-admin`,
  * `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and
  * `platform-provisioning`) are read, listed and deleted by `InternalSystemRoleApi` only, and nothing writes them. Every
- * function of this module that takes a role id (5) refuses the id of one with a plain Error that points at the system
- * module, before any request; the two list functions (2) leave the roles out of the page, and every other function that
- * the module exports must have a row. The ids are compared without regard to case. The coverage check compares the
- * functions that the module exports with the rows, so a function that is added without a guard row is a failing test.
+ * function of this module that takes a role id (5), as the id of a request path or as the `_id` of a write, refuses the id of one
+ * with a plain Error that points at the system module, before any request; the two list functions (2) leave the roles out of the
+ * page, and every other function that the module exports must have a row. The guard compares the id with the list, so an id that
+ * is not exactly one of the seven (`openidm-admin `, `openidm%2Dadmin`, `x/../openidm-admin`) would get through it: every id is
+ * first checked to be one name, and each row runs over the 18 spellings of each of the seven ids (three in the case of the
+ * letters, fifteen that are not exactly the id). The coverage check compares the functions that the module exports with the
+ * rows, so a function that is added without a guard row is a failing test.
  */
 describe('InternalRoleApi: every function refuses an internal system role id or leaves the role out', () => {
-  type Row = { name: string; call: (id: string) => Promise<unknown> };
-
-  const SEVEN = [
-    'openidm-admin',
-    'openidm-authorized',
-    'openidm-cert',
-    'openidm-prometheus',
-    'openidm-reg',
-    'openidm-tasks-manager',
-    'platform-provisioning',
-  ];
+  type Row = {
+    name: string;
+    /** what the row feeds the spelling to: the id of the path, the `_id` of the body, or the field of an operation */
+    shape: string;
+    /** the request that the call sends for an id that is not a system role id: the method of the fake HTTP client */
+    method: 'get' | 'post' | 'put' | 'patch' | 'del';
+    call: (id: string) => Promise<unknown>;
+  };
 
   /** ids that are not internal system role ids: a custom role needs no privilege to be one of these */
   const REGULAR_IDS = [
@@ -200,31 +205,66 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
     '4e62ab6c-f1a7-4d04-8d4d-1e25f1dba3a9',
     'openidm-adminx',
     'xplatform-provisioning',
+    'My Role',
+    'sample;role',
   ];
 
-  const operations = [
-    { operation: 'replace' as const, field: '/name', value: 'b' },
+  const operations = (value: string) => [
+    { operation: 'replace' as const, field: '/_id', value },
   ];
 
   const idRows: Row[] = [
     {
       name: 'getInternalRole',
+      shape: 'path id',
+      method: 'get',
       call: (id) => api.getInternalRole({ id, fields: ['*'], state }),
     },
     {
       name: 'createInternalRole',
+      shape: 'body _id',
+      method: 'post',
       call: (id) => api.createInternalRole({ ioData: { _id: id }, state }),
     },
     {
       name: 'putInternalRole',
-      call: (id) => api.putInternalRole({ id, ioData: { _id: id }, state }),
+      shape: 'path id',
+      method: 'put',
+      call: (id) => api.putInternalRole({ id, ioData: { name: 'x' }, state }),
+    },
+    {
+      name: 'putInternalRole',
+      shape: 'body _id',
+      method: 'put',
+      call: (id) =>
+        api.putInternalRole({
+          id: 'a-custom-role',
+          ioData: { _id: id },
+          state,
+        }),
     },
     {
       name: 'patchInternalRole',
-      call: (id) => api.patchInternalRole({ id, operations, state }),
+      shape: 'path id',
+      method: 'patch',
+      call: (id) =>
+        api.patchInternalRole({ id, operations: operations('x'), state }),
+    },
+    {
+      name: 'patchInternalRole',
+      shape: 'value of an operation on /_id',
+      method: 'patch',
+      call: (id) =>
+        api.patchInternalRole({
+          id: 'a-custom-role',
+          operations: operations(id),
+          state,
+        }),
     },
     {
       name: 'deleteInternalRole',
+      shape: 'path id',
+      method: 'del',
       call: (id) => api.deleteInternalRole({ id, state }),
     },
   ];
@@ -267,31 +307,46 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
         (key) => typeof (api as Record<string, unknown>)[key] === 'function'
       )
       .sort();
-    const named = [...idRows, ...listRows].map((row) => row.name).sort();
+    const named = [
+      ...new Set([...idRows, ...listRows].map((row) => row.name)),
+    ].sort();
     expect(exported.filter((name) => !named.includes(name))).toEqual([]);
     expect(named.filter((name) => !exported.includes(name))).toEqual([]);
-    expect(idRows).toHaveLength(5);
+    expect(idRows).toHaveLength(7);
     expect(listRows).toHaveLength(2);
   });
 
+  test('the spellings are 18 for each of the seven ids, and each kind is in them', () => {
+    expect(SEVEN_SYSTEM_ROLE_IDS).toHaveLength(7);
+    for (const id of SEVEN_SYSTEM_ROLE_IDS) {
+      const spellings = spellingsOf(id);
+      expect(spellings).toHaveLength(18);
+      expect(new Set(spellings.map((spelling) => spelling.text)).size).toBe(18);
+      expect(spellings.filter((s) => s.kind === 'case')).toHaveLength(3);
+      expect(spellings.filter((s) => s.kind === 'parameter')).toHaveLength(1);
+    }
+  });
+
   test.each(idRows)(
-    '$name refuses each of the seven ids, in any case, with a plain error that points at the system functions, before any request',
+    '$name ($shape) refuses all 18 spellings of each of the seven ids with a plain error, before any request: in any case as a system role, any other as an id that is not one name',
     async ({ call }) => {
-      for (const id of SEVEN) {
-        for (const spelled of [
-          id,
-          id.toUpperCase(),
-          `${id[0].toUpperCase()}${id.slice(1)}`,
-        ]) {
-          const error = await call(spelled).then(
+      for (const id of SEVEN_SYSTEM_ROLE_IDS) {
+        for (const { text, kind } of spellingsOf(id)) {
+          const error = await call(text).then(
             () => undefined,
             (e: unknown) => e as Error
           );
           expect(error).toBeInstanceOf(Error);
           expect(error).not.toBeInstanceOf(FrodoError);
-          expect(error.message).toBe(
-            `Internal role '${spelled}' is an internal system role. Use the internal system role functions for this role.`
-          );
+          if (kind === 'not-one-name') {
+            expect(error.message).toContain(NOT_ONE_NAME_MESSAGE);
+            // the message never holds the id
+            expect(error.message).not.toContain(text);
+          } else {
+            expect(error.message).toBe(
+              `Internal role '${text}' is an internal system role. Use the internal system role functions for this role.`
+            );
+          }
         }
       }
       expect(requests()).toBe(0);
@@ -299,15 +354,69 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
   );
 
   test.each(idRows)(
-    '$name lets an id that is not one of the seven through: one request',
-    async ({ call }) => {
+    '$name ($shape) lets an id that is one name and not a system role id through: one request',
+    async ({ call, method }) => {
       for (const id of REGULAR_IDS) {
         for (const client of [get, put, post, patch, del]) client.mockClear();
         await call(id);
         expect(requests()).toBe(1);
+        const clients = { get, put, post, patch, del };
+        expect(clients[method]).toHaveBeenCalledTimes(1);
       }
     }
   );
+
+  test.each([
+    ['an empty id', ''],
+    ['an id that is a dot', '.'],
+    ['an id that is not a text', undefined],
+  ])(
+    'the check of the id runs first: %s is refused as not one name by every function that takes an id in the path',
+    async (_name, id) => {
+      for (const call of [
+        () => api.getInternalRole({ id: id as string, fields: ['*'], state }),
+        () =>
+          api.putInternalRole({
+            id: id as string,
+            ioData: { name: 'x' },
+            state,
+          }),
+        () =>
+          api.patchInternalRole({
+            id: id as string,
+            operations: operations('x'),
+            state,
+          }),
+        () => api.deleteInternalRole({ id: id as string, state }),
+      ]) {
+        await expect(call()).rejects.toThrow(NOT_ONE_NAME_MESSAGE);
+      }
+      expect(requests()).toBe(0);
+    }
+  );
+
+  test('a role without an `_id` is created by the server: createInternalRole sends one request', async () => {
+    await api.createInternalRole({ ioData: { name: 'x' }, state });
+    expect(post).toHaveBeenCalledTimes(1);
+    for (const _id of ['', ' ', 'a/b']) {
+      await expect(
+        api.createInternalRole({ ioData: { _id }, state })
+      ).rejects.toThrow(NOT_ONE_NAME_MESSAGE);
+    }
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  test('an operation on a field other than /_id is not checked as an id', async () => {
+    await api.patchInternalRole({
+      id: 'a-custom-role',
+      operations: [
+        { operation: 'replace', field: '/description', value: 'openidm-admin' },
+        { operation: 'replace', field: '/_id', value: 7 },
+      ],
+      state,
+    });
+    expect(patch).toHaveBeenCalledTimes(1);
+  });
 
   test.each(listRows)(
     '$name leaves the seven out of the page, keeps the others in the order of the answer, adjusts resultCount and leaves the cookie and the totals as they were',
@@ -338,7 +447,7 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
   test.each(listRows)(
     '$name returns an empty page, and the cookie, when the page holds nothing but system roles: a reader goes on to the next page',
     async ({ call }) => {
-      get.mockResolvedValue({ data: pageOf(SEVEN) });
+      get.mockResolvedValue({ data: pageOf(SEVEN_SYSTEM_ROLE_IDS) });
       const result = (await call()) as ReturnType<typeof pageOf>;
       expect(result.result).toEqual([]);
       expect(result.resultCount).toBe(0);

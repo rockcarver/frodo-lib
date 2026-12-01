@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
+import { isRequestSegment } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   PagedResult,
@@ -19,6 +20,28 @@ const queryAllInternalRolesURLTemplate = `%s/internal/role?_queryFilter=true&_pa
 const queryInternalRolesURLTemplate = `%s/internal/role?_queryFilter=%s&_pageSize=%s`;
 
 export const DEFAULT_PAGE_SIZE: number = 1000;
+
+/**
+ * Refuse an id that a function of this module is about to put into the path of a request, or into the body of a write: the id of
+ * a role is one name, and it is never the id of an internal system role. The two checks run in this order, and the first one is
+ * what makes the second one enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a blank
+ * at an end, decode `%2D` and resolve `..`, so a spelling of `openidm-admin` that is not exactly the id (`openidm-admin `,
+ * `openidm%2Dadmin`, `x/../openidm-admin`) would reach the role through a function that only compared the id with the list. An id
+ * that is not one name is refused, whatever it spells. One name that is followed by a `;` is the name before the `;` for a server
+ * that cuts the path parameters off, so `openidm-admin;x` is refused as the system role.
+ * @param {unknown} id the id of a role: the id of a request path, or the `_id` of a body
+ * @throws {Error} if the id is not one name (the message never holds it), or names an internal system role (nothing is requested then)
+ */
+function assertRegularRoleId(id: unknown): void {
+  if (typeof id !== 'string' || !isRequestSegment(id)) {
+    throw new Error(
+      'The internal role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts with `;`, or starts or ends with a blank).'
+    );
+  }
+  if (isInternalSystemRoleId(id.split(';')[0])) {
+    throw new Error(internalSystemRoleRefusal(id));
+  }
+}
 
 /**
  * Leave the internal system roles out of one page of the role list: they are read, listed and deleted by `InternalSystemRoleApi`
@@ -50,7 +73,7 @@ function withoutInternalSystemRoles(
  * @param {string[]} fields array of fields to include
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
- * @throws {Error} if the id is the id of an internal system role (no request is sent): `InternalSystemRoleApi` reads those
+ * @throws {Error} if the id is not one name, or is the id of an internal system role (no request is sent): `InternalSystemRoleApi` reads those
  */
 export async function getInternalRole({
   id,
@@ -61,9 +84,7 @@ export async function getInternalRole({
   fields: string[];
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (isInternalSystemRoleId(id)) {
-    throw new Error(internalSystemRoleRefusal(id));
-  }
+  assertRegularRoleId(id);
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     `${internalRoleByIdURLTemplate}?${fieldsParam}`,
@@ -83,7 +104,7 @@ export async function getInternalRole({
  * @param {IdObjectSkeletonInterface} ioData internal role data
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
- * @throws {Error} if the data holds the id of an internal system role as its `_id` (no request is sent)
+ * @throws {Error} if the data holds an `_id` that is not one name, or is the id of an internal system role (no request is sent)
  */
 export async function createInternalRole({
   ioData,
@@ -92,8 +113,8 @@ export async function createInternalRole({
   ioData: IdObjectSkeletonInterface;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (isInternalSystemRoleId(ioData?._id)) {
-    throw new Error(internalSystemRoleRefusal(ioData._id));
+  if (ioData?._id !== undefined && ioData._id !== null) {
+    assertRegularRoleId(ioData._id);
   }
   const urlString = util.format(
     createInternalRoleURLTemplate,
@@ -114,7 +135,7 @@ export async function createInternalRole({
  * @param {boolean} failIfExists fail if exists
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
- * @throws {Error} if the id is the id of an internal system role (no request is sent): no function writes those
+ * @throws {Error} if the id, or the `_id` of the data, is not one name or is the id of an internal system role (no request is sent): no function writes those
  */
 export async function putInternalRole({
   id,
@@ -127,8 +148,9 @@ export async function putInternalRole({
   failIfExists?: boolean;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (isInternalSystemRoleId(id)) {
-    throw new Error(internalSystemRoleRefusal(id));
+  assertRegularRoleId(id);
+  if (ioData?._id !== undefined && ioData._id !== null) {
+    assertRegularRoleId(ioData._id);
   }
   const urlString = util.format(
     internalRoleByIdURLTemplate,
@@ -153,7 +175,7 @@ export async function putInternalRole({
  * @param {string} rev revision
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
- * @throws {Error} if the id is the id of an internal system role (no request is sent): no function writes those
+ * @throws {Error} if the id, or a text that an operation sets as `/_id`, is not one name or is the id of an internal system role (no request is sent): no function writes those
  */
 export async function patchInternalRole({
   id,
@@ -166,8 +188,11 @@ export async function patchInternalRole({
   rev?: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (isInternalSystemRoleId(id)) {
-    throw new Error(internalSystemRoleRefusal(id));
+  assertRegularRoleId(id);
+  for (const operation of operations ?? []) {
+    if (operation?.field === '/_id' && typeof operation.value === 'string') {
+      assertRegularRoleId(operation.value);
+    }
   }
   const urlString = util.format(
     internalRoleByIdURLTemplate,
@@ -264,7 +289,7 @@ export async function queryAllInternalRoles({
  * @param {string} id internal role id
  * @param {State} state library state
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing the deleted internal role
- * @throws {Error} if the id is the id of an internal system role (no request is sent): `InternalSystemRoleApi` deletes those
+ * @throws {Error} if the id is not one name, or is the id of an internal system role (no request is sent): `InternalSystemRoleApi` deletes those
  */
 export async function deleteInternalRole({
   id,
@@ -273,9 +298,7 @@ export async function deleteInternalRole({
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (isInternalSystemRoleId(id)) {
-    throw new Error(internalSystemRoleRefusal(id));
-  }
+  assertRegularRoleId(id);
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),

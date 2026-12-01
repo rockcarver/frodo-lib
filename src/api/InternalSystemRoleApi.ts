@@ -32,7 +32,11 @@ export const INTERNAL_SYSTEM_ROLE_IDS: readonly string[] = [
 
 /**
  * Whether an id is the id of an internal system role. The comparison ignores case, so `OpenIDM-Admin` is the role `openidm-admin`;
- * it does not trim: an id with a blank at an end is not a system role id (and no request path takes it, either).
+ * it compares the id as it is given and does not trim, decode or cut it, so `openidm-admin ` and `openidm%2Dadmin` are not system
+ * role ids. No function puts such a spelling into the path of a request or the body of a write as an id: the functions of this
+ * module refuse it, because it is not a member, and the functions of the regular module refuse it, because it is not one name
+ * (`InternalRoleApi`). A name that a caller types to look a role up by its name goes into a query filter, and the roles that the
+ * query answers with are filtered by their ids.
  * @param {unknown} id the id to check
  * @returns {boolean} true if the id is a text that is, apart from case, one of `INTERNAL_SYSTEM_ROLE_IDS`
  */

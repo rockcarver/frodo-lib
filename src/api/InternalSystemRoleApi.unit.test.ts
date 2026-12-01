@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
+import { spellingsOf } from '../test/utils/InternalSystemRoleSpellings';
 
 /**
  * InternalSystemRoleApi: the internal system roles are the seven roles that the platform defines itself, known by id and
@@ -144,6 +145,58 @@ describe('the list of internal system role ids', () => {
       expect(system.isInternalSystemRoleId(id)).toBe(false);
     }
   );
+});
+
+describe('the spellings of the seven ids: only the case of the letters makes the same id', () => {
+  /** every spelling of every id that is not the id apart from case: a blank, an escape, a dot segment, a query, a `;` */
+  const NOT_THE_ID = SEVEN.flatMap((id) =>
+    spellingsOf(id)
+      .filter((spelling) => spelling.kind !== 'case')
+      .map((spelling) => spelling.text)
+  );
+
+  test('there are 15 such spellings of each of the seven ids', () => {
+    expect(NOT_THE_ID).toHaveLength(7 * 15);
+  });
+
+  test('none of them is an internal system role id: the comparison does not trim, decode or cut', () => {
+    for (const text of NOT_THE_ID) {
+      expect(system.isInternalSystemRoleId(text)).toBe(false);
+    }
+  });
+
+  test('getInternalSystemRole and deleteInternalSystemRole refuse each of them with a FrodoError that lists the seven, and send nothing', async () => {
+    for (const text of NOT_THE_ID) {
+      for (const call of [
+        () => system.getInternalSystemRole({ id: text, state }),
+        () => system.deleteInternalSystemRole({ id: text, state }),
+      ]) {
+        const error = await rejection(call);
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toContain('Unsupported internal system role');
+      }
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('the three spellings in the case of the letters are the id: each sends the listed spelling, whatever case was typed', async () => {
+    for (const id of SEVEN) {
+      for (const { text, kind } of spellingsOf(id)) {
+        if (kind !== 'case') continue;
+        calls.length = 0;
+        await system.getInternalSystemRole({
+          id: text,
+          fields: ['name'],
+          state,
+        });
+        await system.deleteInternalSystemRole({ id: text, state });
+        expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+          `GET ${BASE}/internal/role/${id}?_fields=name`,
+          `DELETE ${BASE}/internal/role/${id}`,
+        ]);
+      }
+    }
+  });
 });
 
 describe('the text that the regular module refuses a system role id with', () => {
