@@ -3,13 +3,13 @@ import {
   type PagedResult,
 } from '../api/ApiTypes';
 import {
-  createInternalObject,
-  deleteInternalObject,
-  getInternalObject,
-  putInternalObject,
-  queryAllInternalObjectsByType,
-  queryInternalObjects,
-} from '../api/InternalObjectApi';
+  createInternalRole as _createInternalRole,
+  deleteInternalRole as _deleteInternalRole,
+  getInternalRole as _getInternalRole,
+  putInternalRole as _putInternalRole,
+  queryAllInternalRoles as _queryAllInternalRoles,
+  queryInternalRoles as _queryInternalRoles,
+} from '../api/InternalRoleApi';
 import { State } from '../shared/State';
 import {
   createProgressIndicator,
@@ -47,8 +47,6 @@ const defaultFields = [
   'privileges',
   'temporalConstraints',
 ];
-
-const INTERNAL_ROLE_TYPE = 'role';
 
 export type InternalRole = {
   /**
@@ -359,8 +357,7 @@ export async function createInternalRole({
     ) {
       delete roleData.temporalConstraints;
     }
-    const role = await createInternalObject({
-      ioType: INTERNAL_ROLE_TYPE,
+    const role = await _createInternalRole({
       ioData: roleData,
       state,
     });
@@ -380,8 +377,7 @@ export async function readInternalRole({
   state: State;
 }): Promise<InternalRoleSkeleton> {
   try {
-    const role = await getInternalObject({
-      type: INTERNAL_ROLE_TYPE,
+    const role = await _getInternalRole({
       id: roleId,
       fields,
       state,
@@ -483,8 +479,7 @@ export async function readInternalRoles({
     };
     do {
       const sent = page.pagedResultsCookie;
-      page = await queryAllInternalObjectsByType({
-        type: INTERNAL_ROLE_TYPE,
+      page = await _queryAllInternalRoles({
         fields,
         pageCookie: sent,
         state,
@@ -515,8 +510,7 @@ export async function updateInternalRole({
     ) {
       delete roleData.temporalConstraints;
     }
-    const role = await putInternalObject({
-      type: INTERNAL_ROLE_TYPE,
+    const role = await _putInternalRole({
       id: roleId,
       ioData: roleData,
       failIfExists: false,
@@ -541,8 +535,7 @@ export async function deleteInternalRole({
       message: `InternalRoleOps.deleteInternalRole: start`,
       state,
     });
-    const roleData: InternalRoleSkeleton = (await deleteInternalObject({
-      type: INTERNAL_ROLE_TYPE,
+    const roleData: InternalRoleSkeleton = (await _deleteInternalRole({
       id: roleId,
       state,
     })) as InternalRoleSkeleton;
@@ -653,8 +646,7 @@ export async function queryInternalRoles({
     };
     do {
       const sent = page.pagedResultsCookie;
-      page = await queryInternalObjects({
-        type: INTERNAL_ROLE_TYPE,
+      page = await _queryInternalRoles({
         filter,
         fields,
         pageCookie: sent,

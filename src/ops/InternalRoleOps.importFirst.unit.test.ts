@@ -9,13 +9,13 @@ import { jest } from '@jest/globals';
  * Mocked unit test: no recordings.
  */
 
-const putInternalObject = jest.fn(async (args?: any): Promise<any> => ({
+const putInternalRole = jest.fn(async (args?: any): Promise<any> => ({
   _id: args?.id,
 }));
-const actualApi = await import('../api/InternalObjectApi');
-jest.unstable_mockModule('../api/InternalObjectApi', () => ({
+const actualApi = await import('../api/InternalRoleApi');
+jest.unstable_mockModule('../api/InternalRoleApi', () => ({
   ...actualApi,
-  putInternalObject,
+  putInternalRole,
 }));
 
 const actualConsole = await import('../utils/Console');
@@ -51,8 +51,8 @@ function importData(): any {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  putInternalObject.mockReset();
-  putInternalObject.mockImplementation(async (args: any) => ({
+  putInternalRole.mockReset();
+  putInternalRole.mockImplementation(async (args: any) => ({
     _id: args.id,
   }));
 });
@@ -62,21 +62,21 @@ describe('the importFirstInternalRole facade method', () => {
     const result =
       await InternalRoleOps(state).importFirstInternalRole(importData());
 
-    expect(putInternalObject).toHaveBeenCalledTimes(1);
-    expect(putInternalObject.mock.calls[0][0]).toMatchObject({ id: 'id-1' });
+    expect(putInternalRole).toHaveBeenCalledTimes(1);
+    expect(putInternalRole.mock.calls[0][0]).toMatchObject({ id: 'id-1' });
     expect(Array.isArray(result)).toBe(true);
     expect(result.map((it) => it._id)).toEqual(['id-1']);
   });
 
   test('does not go on to the second role when the first fails', async () => {
-    putInternalObject.mockImplementation(async () => {
+    putInternalRole.mockImplementation(async () => {
       throw new Error('HTTP 400');
     });
 
     await expect(
       InternalRoleOps(state).importFirstInternalRole(importData())
     ).rejects.toThrow();
-    expect(putInternalObject).toHaveBeenCalledTimes(1);
+    expect(putInternalRole).toHaveBeenCalledTimes(1);
   });
 
   test('agrees with the module function of the same name', async () => {
@@ -100,6 +100,6 @@ describe('the importFirstInternalRole facade method', () => {
     await expect(
       InternalRoleOps(state).importFirstInternalRole(empty())
     ).rejects.toThrow(fromFunction.message);
-    expect(putInternalObject).not.toHaveBeenCalled();
+    expect(putInternalRole).not.toHaveBeenCalled();
   });
 });

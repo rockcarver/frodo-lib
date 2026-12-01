@@ -9,13 +9,13 @@ import { jest } from '@jest/globals';
  * Mocked unit test: no recordings.
  */
 
-const putInternalObject = jest.fn(async (args?: any): Promise<any> => ({
+const putInternalRole = jest.fn(async (args?: any): Promise<any> => ({
   _id: args?.id,
 }));
-const actualApi = await import('../api/InternalObjectApi');
-jest.unstable_mockModule('../api/InternalObjectApi', () => ({
+const actualApi = await import('../api/InternalRoleApi');
+jest.unstable_mockModule('../api/InternalRoleApi', () => ({
   ...actualApi,
-  putInternalObject,
+  putInternalRole,
 }));
 
 const actualConsole = await import('../utils/Console');
@@ -62,7 +62,7 @@ let failure: Error;
 
 /** the write of the role is rejected */
 const failRole = (roleId: string, error: Error = failure) =>
-  putInternalObject.mockImplementation(async (args: any) => {
+  putInternalRole.mockImplementation(async (args: any) => {
     if (args.id === roleId) throw error;
     return { _id: args.id };
   });
@@ -72,8 +72,8 @@ const ids = (roles: any[]) => roles.map((it) => it._id);
 beforeEach(() => {
   failure = new Error('HTTP 400');
   jest.clearAllMocks();
-  putInternalObject.mockReset();
-  putInternalObject.mockImplementation(async (args: any) => ({
+  putInternalRole.mockReset();
+  putInternalRole.mockImplementation(async (args: any) => ({
     _id: args.id,
   }));
 });
@@ -108,7 +108,7 @@ describe('importInternalRoles', () => {
   test('writes the role without provider and revision', async () => {
     await importInternalRoles({ importData: importData(), state });
 
-    const written = putInternalObject.mock.calls.map(([args]) => args);
+    const written = putInternalRole.mock.calls.map(([args]) => args);
     expect(written.map((args) => args.id)).toEqual(['id-1', 'id-2', 'id-3']);
     expect(written[0].ioData._provider).toBeUndefined();
     expect(written[0].ioData._rev).toBeUndefined();
@@ -136,7 +136,7 @@ describe('importInternalRoles', () => {
     expect(rootCause(outcomes[1][0])).toBe(failure);
     expect(outcomes[2][0]).toBeUndefined();
     expect(outcomes[2][1]._id).toBe('id-3');
-    expect(putInternalObject).toHaveBeenCalledTimes(3);
+    expect(putInternalRole).toHaveBeenCalledTimes(3);
   });
 
   test('a role without a name is named by its id', async () => {
@@ -155,7 +155,7 @@ describe('importInternalRoles', () => {
   });
 
   test('with a callback and every role failing nothing is thrown and nothing is returned', async () => {
-    putInternalObject.mockRejectedValue(failure);
+    putInternalRole.mockRejectedValue(failure);
     const outcomes: any[] = [];
 
     const result = await importInternalRoles({
@@ -174,7 +174,7 @@ describe('importInternalRoles', () => {
   });
 
   test('without a callback every role is tried, then one combined error is thrown with the error of each failure', async () => {
-    putInternalObject.mockImplementation(async (args: any) => {
+    putInternalRole.mockImplementation(async (args: any) => {
       if (args.id === 'id-1' || args.id === 'id-3') throw failure;
       return { _id: args.id };
     });
@@ -192,7 +192,7 @@ describe('importInternalRoles', () => {
     ]);
     expect(rootCause(error.originalErrors[0])).toBe(failure);
     expect(rootCause(error.originalErrors[1])).toBe(failure);
-    expect(putInternalObject).toHaveBeenCalledTimes(3);
+    expect(putInternalRole).toHaveBeenCalledTimes(3);
   });
 
   test('every role is reported exactly once, in order, also when the callback throws', async () => {
@@ -213,7 +213,7 @@ describe('importInternalRoles', () => {
     // a failed role
     expect(calls).toEqual(['id-1']);
     expect(rootCause(error)).toBe(boom);
-    expect(putInternalObject).toHaveBeenCalledTimes(1);
+    expect(putInternalRole).toHaveBeenCalledTimes(1);
   });
 
   test('import data without roles still throws, with a callback too', async () => {
@@ -255,6 +255,6 @@ describe('importInternalRoles on the facade', () => {
       .catch((e) => e);
 
     expect(error.message).toBe('Error importing internal roles');
-    expect(putInternalObject).toHaveBeenCalledTimes(3);
+    expect(putInternalRole).toHaveBeenCalledTimes(3);
   });
 });
