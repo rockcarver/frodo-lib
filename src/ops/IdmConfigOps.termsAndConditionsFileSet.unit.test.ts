@@ -638,20 +638,18 @@ describe('mergeTermsAndConditionsConfig', () => {
     expect(asked.read).toEqual([JSON_PATH, `${FOLDER}/1.0/fr.html`]);
   });
 
-  it('sends the entity as the JSON holds it when it has no versions or no texts', async () => {
-    const merged = await merge({
-      [JSON_PATH]: JSON.stringify({
-        _id: ID,
-        active: '1',
-        versions: [{ version: '1.0' }, 'odd'],
-      }),
-    });
-
-    expect(merged.idm[ID]).toEqual({
-      _id: ID,
-      active: '1',
-      versions: [{ version: '1.0' }, 'odd'],
-    });
+  it('refuses a version without translations while merging', async () => {
+    await expect(
+      merge({
+        [JSON_PATH]: JSON.stringify({
+          _id: ID,
+          active: '1',
+          versions: [{ version: '1.0' }],
+        }),
+      })
+    ).rejects.toThrow(
+      'Version number 1 must hold an object of terms translations.'
+    );
   });
 
   describe('a reference that does not name a file below the folder', () => {
@@ -1440,6 +1438,34 @@ describe('pushTermsAndConditionsConfig', () => {
 
   describe('a file that cannot be used: all or nothing', () => {
     it.each([
+      ['no versions', { _id: ID }],
+      ['versions is not a list', { _id: ID, versions: {} }],
+      ['a version without translations', { _id: ID, versions: [{}] }],
+      [
+        'translations is a list',
+        { _id: ID, versions: [{ termsTranslations: [] }] },
+      ],
+      ['a version is not an object', { _id: ID, versions: [null] }],
+      [
+        'translations is null',
+        { _id: ID, versions: [{ termsTranslations: null }] },
+      ],
+    ])('refuses %s without sending a request', async (_name, entity) => {
+      const requests = answer({ data: {} });
+
+      const outcomes = await pushTermsAndConditionsConfig({
+        reader: readerOf({ [JSON_PATH]: JSON.stringify(entity) }),
+        state: newState(),
+      });
+
+      expect(requests).toHaveLength(0);
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].id).toBe(JSON_PATH);
+      expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+      expect(everythingOf(outcomes[0].error)).toMatch(/versions|translations/i);
+    });
+
+    it.each([
       [
         'a text file that is not there',
         { [JSON_PATH]: jsonRefering({ en: { file: '1.0/en.html' } }) },
@@ -1513,6 +1539,24 @@ describe('pushTermsAndConditionsConfig', () => {
 
       expect(asked.read).toEqual([JSON_PATH]);
     });
+  });
+
+  it.each([
+    ['an empty versions list', { _id: ID, versions: [] }],
+    [
+      'an empty translations object',
+      { _id: ID, versions: [{ termsTranslations: {} }] },
+    ],
+  ])('allows %s', async (_name, entity) => {
+    const requests = answer({ data: {} });
+
+    const outcomes = await pushTermsAndConditionsConfig({
+      reader: readerOf({ [JSON_PATH]: JSON.stringify(entity) }),
+      state: newState(),
+    });
+
+    expect(outcomes).toEqual([{ id: ID }]);
+    expect(sentBody(requests)).toEqual(entity);
   });
 
   it('is the error of the outcome of an entity that the tenant refuses, with the status in its causes', async () => {

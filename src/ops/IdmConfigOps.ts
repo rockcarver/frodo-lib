@@ -3160,7 +3160,7 @@ async function textOfTranslation(
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ConfigEntityExportInterface>} the entity under its id, with the text of every translation
- * @throws {FrodoError} if the JSON is not there or cannot be read, a placeholder has no value, the text is not JSON, the id is not `selfservice.terms`, or a text cannot be used
+ * @throws {FrodoError} if the JSON is not there or cannot be read, a placeholder has no value, the text is not JSON, the id is not `selfservice.terms`, versions or translations have the wrong shape, or a text cannot be used
  */
 export async function mergeTermsAndConditionsConfig({
   reader,
@@ -3201,7 +3201,11 @@ export async function mergeTermsAndConditionsConfig({
   };
   if (Array.isArray(entity.versions)) {
     for (const [at, version] of entity.versions.entries()) {
-      if (!isObject(version) || !isObject(version.termsTranslations)) continue;
+      if (!isObject(version) || !isObject(version.termsTranslations)) {
+        throw new FrodoError(
+          `Version number ${at + 1} must hold an object of terms translations.`
+        );
+      }
       const translations = version.termsTranslations;
       const languages = Object.keys(translations);
       // a text that is a text needs nothing of the file as it was written; any other value is a reference, or an error that names it
@@ -3245,6 +3249,10 @@ export async function mergeTermsAndConditionsConfig({
         );
       }
     }
+  } else {
+    throw new FrodoError(
+      'The terms and conditions file must hold a list of versions.'
+    );
   }
   return { idm: { [TERMS_ENTITY_ID]: entity as IdObjectSkeletonInterface } };
 }
