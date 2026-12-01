@@ -9,28 +9,25 @@ import {
 } from './ApiTypes';
 import { generateIdmApi } from './BaseApi';
 
-const createInternalRoleURLTemplate = '%s/internal/%s?_action=create';
-const internalRoleByIdURLTemplate = '%s/internal/%s/%s';
-const queryAllInternalRolesURLTemplate = `%s/internal/%s?_queryFilter=true&_pageSize=%s`;
-const queryInternalRolesURLTemplate = `%s/internal/%s?_queryFilter=%s&_pageSize=%s`;
+const createInternalRoleURLTemplate = '%s/internal/role?_action=create';
+const internalRoleByIdURLTemplate = '%s/internal/role/%s';
+const queryAllInternalRolesURLTemplate = `%s/internal/role?_queryFilter=true&_pageSize=%s`;
+const queryInternalRolesURLTemplate = `%s/internal/role?_queryFilter=%s&_pageSize=%s`;
 
 export const DEFAULT_PAGE_SIZE: number = 1000;
 
 /**
- * Get internal object
- * @param {string} type internal object type, e.g. alpha_user or user
- * @param {string} id internal object id
- * @param {string[]} id array of fields to include
+ * Get internal role
+ * @param {string} id internal role id
+ * @param {string[]} fields array of fields to include
  * @param {State} state library state
- * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an ObjectSkeletonInterface
+ * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
  */
 export async function getInternalRole({
-  type,
   id,
   fields = ['*'],
   state,
 }: {
-  type: string;
   id: string;
   fields: string[];
   state: State;
@@ -39,7 +36,6 @@ export async function getInternalRole({
   const urlString = util.format(
     `${internalRoleByIdURLTemplate}?${fieldsParam}`,
     getIdmBaseUrl(state),
-    type,
     id
   );
   const { data } = await generateIdmApi({
@@ -51,25 +47,21 @@ export async function getInternalRole({
 }
 
 /**
- * Create internal object with server-generated id
- * @param {string} ioType internal object type
- * @param {IdObjectSkeletonInterface} ioData internal object data
+ * Create internal role with server-generated id
+ * @param {IdObjectSkeletonInterface} ioData internal role data
  * @param {State} state library state
- * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a internal object
+ * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
  */
 export async function createInternalRole({
-  ioType,
   ioData,
   state,
 }: {
-  ioType: string;
   ioData: IdObjectSkeletonInterface;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
   const urlString = util.format(
     createInternalRoleURLTemplate,
-    getIdmBaseUrl(state),
-    ioType
+    getIdmBaseUrl(state)
   );
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],
@@ -80,21 +72,19 @@ export async function createInternalRole({
 }
 
 /**
- * Create or update internal object
- * @param {string} id internal object id
- * @param {IdObjectSkeletonInterface} ioData internal object
+ * Create or update internal role
+ * @param {string} id internal role id
+ * @param {IdObjectSkeletonInterface} ioData internal role
  * @param {boolean} failIfExists fail if exists
  * @param {State} state library state
- * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a internal object
+ * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
  */
 export async function putInternalRole({
-  type,
   id,
   ioData,
   failIfExists = false,
   state,
 }: {
-  type: string;
   id: string;
   ioData: IdObjectSkeletonInterface;
   failIfExists?: boolean;
@@ -103,7 +93,6 @@ export async function putInternalRole({
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
-    type,
     id
   );
   const requestOverride = failIfExists
@@ -118,22 +107,19 @@ export async function putInternalRole({
 }
 
 /**
- * Partially update an internal object, with an array of operations.
- * @param {string} type internal object type
- * @param {string} id internal object id
+ * Partially update an internal role, with an array of operations.
+ * @param {string} id internal role id
  * @param {PatchOperationInterface[]} operations array of operations
  * @param {string} rev revision
  * @param {State} state library state
- * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal object
+ * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing an internal role
  */
 export async function patchInternalRole({
-  type,
   id,
   operations: operations,
   rev = null,
   state,
 }: {
-  type: string;
   id: string;
   operations: PatchOperationInterface[];
   rev?: string;
@@ -142,7 +128,6 @@ export async function patchInternalRole({
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
-    type,
     id
   );
   const requestOverride = rev ? { headers: { 'If-Match': rev } } : {};
@@ -155,23 +140,21 @@ export async function patchInternalRole({
 }
 
 /**
- * Query internal object
- * @param {string} type internal object type, e.g. alpha_user or user
+ * Query internal roles
  * @param {string} filter CREST search filter
- * @param {string[]} id array of fields to include
+ * @param {string[]} fields array of fields to include
+ * @param {number} pageSize page size
  * @param {string} pageCookie paged results cookie
  * @param {State} state library state
- * @returns {Promise<IdObjectSkeletonInterface[]>} a promise that resolves to an ObjectSkeletonInterface
+ * @returns {Promise<PagedResult<IdObjectSkeletonInterface>>} a promise that resolves to one page of internal roles
  */
 export async function queryInternalRoles({
-  type,
   filter,
   fields = ['*'],
   pageSize = DEFAULT_PAGE_SIZE,
   pageCookie,
   state,
 }: {
-  type: string;
   filter: string;
   fields?: string[];
   pageSize?: number;
@@ -186,7 +169,6 @@ export async function queryInternalRoles({
         )}`
       : `${queryInternalRolesURLTemplate}&${fieldsParam}`,
     getIdmBaseUrl(state),
-    type,
     encodeURIComponent(filter),
     pageSize
   );
@@ -199,20 +181,18 @@ export async function queryInternalRoles({
 }
 
 /**
- * Query internal objects
- * @param {string} type internal object type
+ * Query all internal roles
  * @param {string[]} fields fields to retrieve
+ * @param {number} pageSize page size
  * @param {string} pageCookie paged results cookie
- * @returns {Promise<{result: any[]; resultCount: number; pagedResultsCookie: any; totalPagedResultsPolicy: string; totalPagedResults: number; remainingPagedResults: number;}>} a promise that resolves to internal objects of the desired type
+ * @returns {Promise<{result: any[]; resultCount: number; pagedResultsCookie: any; totalPagedResultsPolicy: string; totalPagedResults: number; remainingPagedResults: number;}>} a promise that resolves to one page of internal roles
  */
 export async function queryAllInternalRoles({
-  type,
   fields = [],
   pageSize = DEFAULT_PAGE_SIZE,
   pageCookie = undefined,
   state,
 }: {
-  type: string;
   fields?: string[];
   pageSize?: number;
   pageCookie?: string;
@@ -225,12 +205,7 @@ export async function queryAllInternalRoles({
         pageCookie
       )}`
     : `${queryAllInternalRolesURLTemplate}${fieldsParam}`;
-  const urlString = util.format(
-    urlTemplate,
-    getIdmBaseUrl(state),
-    type,
-    pageSize
-  );
+  const urlString = util.format(urlTemplate, getIdmBaseUrl(state), pageSize);
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],
     state,
@@ -239,24 +214,21 @@ export async function queryAllInternalRoles({
 }
 
 /**
- * Delete internal object
- * @param {string} id internal object id
+ * Delete internal role
+ * @param {string} id internal role id
  * @param {State} state library state
- * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a internal object
+ * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing the deleted internal role
  */
 export async function deleteInternalRole({
-  type,
   id,
   state,
 }: {
-  type: string;
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
   const urlString = util.format(
     internalRoleByIdURLTemplate,
     getIdmBaseUrl(state),
-    type,
     id
   );
   const { data } = await generateIdmApi({

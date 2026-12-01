@@ -48,8 +48,6 @@ const defaultFields = [
   'temporalConstraints',
 ];
 
-const INTERNAL_ROLE_TYPE = 'role';
-
 export type InternalRole = {
   /**
    * Create an empty internal role export template
@@ -360,7 +358,6 @@ export async function createInternalRole({
       delete roleData.temporalConstraints;
     }
     const role = await _createInternalRole({
-      ioType: INTERNAL_ROLE_TYPE,
       ioData: roleData,
       state,
     });
@@ -381,7 +378,6 @@ export async function readInternalRole({
 }): Promise<InternalRoleSkeleton> {
   try {
     const role = await _getInternalRole({
-      type: INTERNAL_ROLE_TYPE,
       id: roleId,
       fields,
       state,
@@ -484,7 +480,6 @@ export async function readInternalRoles({
     do {
       const sent = page.pagedResultsCookie;
       page = await _queryAllInternalRoles({
-        type: INTERNAL_ROLE_TYPE,
         fields,
         pageCookie: sent,
         state,
@@ -516,7 +511,6 @@ export async function updateInternalRole({
       delete roleData.temporalConstraints;
     }
     const role = await _putInternalRole({
-      type: INTERNAL_ROLE_TYPE,
       id: roleId,
       ioData: roleData,
       failIfExists: false,
@@ -542,7 +536,6 @@ export async function deleteInternalRole({
       state,
     });
     const roleData: InternalRoleSkeleton = (await _deleteInternalRole({
-      type: INTERNAL_ROLE_TYPE,
       id: roleId,
       state,
     })) as InternalRoleSkeleton;
@@ -654,7 +647,6 @@ export async function queryInternalRoles({
     do {
       const sent = page.pagedResultsCookie;
       page = await _queryInternalRoles({
-        type: INTERNAL_ROLE_TYPE,
         filter,
         fields,
         pageCookie: sent,

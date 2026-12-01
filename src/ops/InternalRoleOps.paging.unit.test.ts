@@ -133,7 +133,7 @@ describe('readInternalRoles follows the cookie to the last page', () => {
     expect(api).toHaveBeenCalledTimes(3);
     expect(cookiesOf(api)).toEqual([null, 'c1', 'c2']);
     for (const call of api.mock.calls) {
-      expect(call[0]).toMatchObject({ type: 'role', fields: defaultFields });
+      expect(call[0]).toMatchObject({ fields: defaultFields });
     }
   });
 
@@ -245,7 +245,6 @@ describe('queryInternalRoles follows the cookie to the last page', () => {
     expect(cookiesOf(api)).toEqual([null, 'c1', 'c2']);
     for (const call of api.mock.calls) {
       expect(call[0]).toMatchObject({
-        type: 'role',
         filter: 'name sw "r"',
         fields: defaultFields,
       });
