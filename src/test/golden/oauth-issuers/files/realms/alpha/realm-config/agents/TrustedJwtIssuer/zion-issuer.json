@@ -6,8 +6,8 @@
     "name": "OAuth2 Trusted JWT Issuer"
   },
   "allowedSubjects": [
-    "neo@matrix.example.com",
-    "trinity@matrix.example.com"
+    "neo-subject",
+    "trinity-subject"
   ],
   "consentedScopesClaim": "scope",
   "issuer": "https://issuer.zion.example.com",

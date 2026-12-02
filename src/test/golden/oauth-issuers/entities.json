@@ -15,8 +15,8 @@
       "allowedSubjects": {
         "inherited": false,
         "value": [
-          "neo@matrix.example.com",
-          "trinity@matrix.example.com"
+          "neo-subject",
+          "trinity-subject"
         ]
       },
       "consentedScopesClaim": {
@@ -62,7 +62,7 @@
       "allowedSubjects": {
         "inherited": false,
         "value": [
-          "alice@matrix.example.com"
+          "alice-subject"
         ]
       },
       "consentedScopesClaim": {
@@ -104,7 +104,7 @@
       "allowedSubjects": {
         "inherited": false,
         "value": [
-          "alice@matrix.example.com"
+          "alice-subject"
         ]
       },
       "consentedScopesClaim": {
@@ -148,7 +148,7 @@
       "allowedSubjects": {
         "inherited": false,
         "value": [
-          "alice@matrix.example.com"
+          "alice-subject"
         ]
       },
       "consentedScopesClaim": {

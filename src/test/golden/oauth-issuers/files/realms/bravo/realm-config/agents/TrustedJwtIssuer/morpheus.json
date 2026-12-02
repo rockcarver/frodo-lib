@@ -6,7 +6,7 @@
     "name": "OAuth2 Trusted JWT Issuer"
   },
   "allowedSubjects": [
-    "alice@matrix.example.com"
+    "alice-subject"
   ],
   "consentedScopesClaim": "scope",
   "issuer": "https://morpheus.matrix.example.com",
