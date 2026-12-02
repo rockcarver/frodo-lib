@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
+import { REQUEST_SEGMENT_REFUSED } from '../test/requestPathRows';
 
 /**
  * The managed system object types (`svcacct`, `teammember`) are kept apart from every other managed object type, in both
@@ -13,6 +14,11 @@ import StateImpl from '../shared/State';
  * - the config functions that read, import and remove one entry of a config entity (3, in `IdmConfigOps`) refuse an entry
  *   of the entity `managed` that is named like a managed system object type, because that path reaches the types around
  *   both api modules.
+ *
+ * The key is checked as it is addressed (the decision record of the platform-defined objects): a regular function first
+ * refuses a type that is not one name (a slash, `..`, `?`, `#`, `%`, a blank at an end, ...), with a plain `Error`, and only
+ * then compares it with the list; a system function refuses every type that is not a member, which a type that is not one
+ * name never is. The tables below pin it for every function of both modules and for the facade functions that reach them.
  *
  * Before this file, only the three config functions had a test of their guard. All 26 guards (13, 10 and 3) are pinned
  * here, so that a guard that is removed from a function, a function that is added to a module without one, and a change
@@ -53,6 +59,8 @@ jest.unstable_mockModule('./BaseApi', () => ({
 const managed = await import('./ManagedObjectApi');
 const system = await import('./ManagedSystemObjectApi');
 const idmConfig = await import('../ops/IdmConfigOps');
+const managedOps = await import('../ops/ManagedObjectOps');
+const schemaOps = await import('../ops/ManagedObjectSchemaOps');
 
 const state = StateImpl({});
 state.setHost('https://openam-matrix.example.com/am');
@@ -400,4 +408,369 @@ describe('IdmConfigOps: the functions of one entry of a config entity refuse a m
       }
     }
   );
+});
+
+/** What the regular functions say of a type that is not one name; the message never holds the type. */
+const NOT_ONE_NAME_MESSAGE = 'The managed object type is not one name';
+
+/**
+ * Types that are not one name, each with the reason in words. A regular function refuses each before any request: a server
+ * may read the path that such a type makes as a path to a system type (`x/../svcacct`), or cut off a part of it.
+ */
+const NOT_ONE_NAME: [string, unknown][] = [
+  ['a path that goes up to a system type', 'x/../svcacct'],
+  ['a path that goes up to the other system type', 'alpha_user/../teammember'],
+  ['a slash inside', 'a/b'],
+  ['the parent folder', '..'],
+  ['the current folder', '.'],
+  ['an escape of the parent folder', '%2e%2e'],
+  ['an escape inside a system type', 'svcacc%74'],
+  ['a query', 'a?b'],
+  ['a query behind a system type', 'svcacct?x'],
+  ['a fragment', 'a#b'],
+  ['the empty text', ''],
+  ['a trailing slash', 'alpha_user/'],
+  ['a leading slash before a system type', '/svcacct'],
+  ['a backslash path to a system type', '..\\svcacct'],
+  ['a blank at the end of a system type', 'svcacct '],
+  ['a blank at the start of a system type', ' teammember'],
+  ['a blank before a path parameter of a system type', 'svcacct ;x'],
+  ['a path parameter and no name', ';x'],
+  [
+    'a system type and a path parameter that is not one name (the check runs first)',
+    'svcacct;a/b',
+  ],
+  ['a value that is not text', undefined],
+];
+
+/** Types that are one name, and that no function refuses: the platform decides whether such a type exists. */
+const ONE_NAME_TYPES = ['a b', 'a;b', '${x}', 'alpha_user', 'user'];
+
+/** Types that read as a system type with a path parameter behind it: a server may cut the parameter off. */
+const SYSTEM_TYPES_WITH_PARAMETER = ['svcacct;x', 'teammember;a=b'];
+
+describe('ManagedObjectApi: every function refuses a type that is not one name, before any request', () => {
+  const cases = regularRows.flatMap((row) =>
+    NOT_ONE_NAME.map(([why, type]) => ({
+      name: row.name,
+      why,
+      type,
+      call: row.call,
+    }))
+  );
+
+  test.each(cases)(
+    '$name refuses $why with a plain error that says the type is not one name',
+    async ({ call, type }) => {
+      const error = await rejection(() => call(type as string));
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(FrodoError);
+      expect(error.message).toContain(NOT_ONE_NAME_MESSAGE);
+      expect(error.message).not.toContain('system object type');
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(regularRows)(
+    '$name refuses every value that isRequestSegment refuses, and the message never holds the type',
+    async ({ call }) => {
+      for (const [value, why] of REQUEST_SEGMENT_REFUSED) {
+        const error = await rejection(() => call(value)).catch(() => {
+          throw new Error(`not refused: ${why}`);
+        });
+        expect(error.message).toContain(NOT_ONE_NAME_MESSAGE);
+      }
+      const error = await rejection(() => call('zz-token/../x'));
+      expect(error.message).not.toContain('zz-token');
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(regularRows)(
+    '$name refuses a system type with a path parameter as the system type that it names',
+    async ({ call }) => {
+      for (const type of SYSTEM_TYPES_WITH_PARAMETER) {
+        const error = await rejection(() => call(type));
+        expect(error).not.toBeInstanceOf(FrodoError);
+        expect(error.message).toBe(
+          `${type.split(';')[0]} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
+        );
+      }
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(regularRows)(
+    '$name lets a type that is one name through (a blank inside, a path parameter after a name, a dollar and braces): one request',
+    async ({ call }) => {
+      for (const type of ONE_NAME_TYPES) {
+        calls.length = 0;
+        await call(type);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].url).toContain(`/${type}`);
+      }
+    }
+  );
+});
+
+describe('ManagedSystemObjectApi: every function refuses a type that is not one name, as a type that is not a member, before any request', () => {
+  const lookalikes: [string, unknown][] = [
+    ...NOT_ONE_NAME,
+    ['the type in capitals', 'SVCACCT'],
+    ['a system type and a path parameter', 'svcacct;x'],
+    ['the other system type and a path parameter', 'teammember;a=b'],
+  ];
+  const cases = systemRows.flatMap((row) =>
+    lookalikes.map(([why, type]) => ({
+      name: row.name,
+      why,
+      type,
+      call: row.call,
+    }))
+  );
+
+  test.each(cases)(
+    '$name refuses $why with a FrodoError that names the members',
+    async ({ call, type }) => {
+      const error = await rejection(() => call(type as string));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toContain('Unsupported managed system object type');
+      expect(error.message).toContain(
+        'Supported types are: svcacct, teammember'
+      );
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(systemRows)(
+    '$name sends the listed spelling of each member, as it is given: one request',
+    async ({ call }) => {
+      for (const type of SYSTEM_TYPES) {
+        calls.length = 0;
+        await call(type);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].url).toContain(`/managed/${type}`);
+      }
+    }
+  );
+});
+
+describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes a type reaches the guard, before any request', () => {
+  const idArgs = { id: 'id-1' };
+  const rows: Row[] = [
+    {
+      name: 'createManagedObject',
+      call: (type) => managedOps.createManagedObject({ type, moData, state }),
+    },
+    {
+      name: 'findOrCreateManagedObject',
+      call: (type) =>
+        managedOps.findOrCreateManagedObject({
+          type,
+          filter: 'true',
+          moData,
+          state,
+        }),
+    },
+    {
+      name: 'readManagedObject',
+      call: (type) =>
+        managedOps.readManagedObject({ type, ...idArgs, fields: ['*'], state }),
+    },
+    {
+      name: 'readManagedObjects',
+      call: (type) =>
+        managedOps.readManagedObjects({ type, fields: ['*'], state }),
+    },
+    {
+      name: 'countManagedObjects',
+      call: (type) => managedOps.countManagedObjects({ type, state }),
+    },
+    {
+      name: 'updateManagedObject',
+      call: (type) =>
+        managedOps.updateManagedObject({ type, ...idArgs, moData, state }),
+    },
+    {
+      name: 'updateManagedObjectProperties',
+      call: (type) =>
+        managedOps.updateManagedObjectProperties({
+          type,
+          ...idArgs,
+          operations,
+          state,
+        }),
+    },
+    {
+      name: 'updateManagedObjectsProperties',
+      call: (type) =>
+        managedOps.updateManagedObjectsProperties({
+          type,
+          filter: 'true',
+          operations,
+          state,
+        }),
+    },
+    {
+      name: 'queryManagedObjects',
+      call: (type) => managedOps.queryManagedObjects({ type, state }),
+    },
+    {
+      name: 'queryRelatedManagedObjects',
+      call: (type) =>
+        managedOps.queryRelatedManagedObjects({
+          type,
+          ...idArgs,
+          relationship: 'members',
+          state,
+        }),
+    },
+    {
+      name: 'readRelationship',
+      call: (type) =>
+        managedOps.readRelationship({
+          type,
+          ...idArgs,
+          field: 'manager',
+          state,
+        }),
+    },
+    {
+      name: 'addRelationship',
+      call: (type) =>
+        managedOps.addRelationship({
+          type,
+          ...idArgs,
+          field: 'roles',
+          target: { type: 'alpha_role', id: 'role-1' },
+          state,
+        }),
+    },
+    {
+      name: 'removeRelationship',
+      call: (type) =>
+        managedOps.removeRelationship({
+          type,
+          ...idArgs,
+          field: 'roles',
+          target: { type: 'alpha_role', id: 'role-1' },
+          state,
+        }),
+    },
+    {
+      name: 'replaceRelationship',
+      call: (type) =>
+        managedOps.replaceRelationship({
+          type,
+          ...idArgs,
+          field: 'manager',
+          target: null,
+          state,
+        }),
+    },
+  ];
+  const schemaRows: Row[] = [
+    {
+      name: 'readManagedObjectSchema',
+      call: (type) => schemaOps.readManagedObjectSchema({ type, state }),
+    },
+    {
+      name: 'readManagedObjectSchemaProperty',
+      call: (type) =>
+        schemaOps.readManagedObjectSchemaProperty({
+          type,
+          propertyName: 'p',
+          state,
+        }),
+    },
+    {
+      name: 'updateManagedObjectSchemaProperty',
+      call: (type) =>
+        schemaOps.updateManagedObjectSchemaProperty({
+          type,
+          propertyName: 'p',
+          propertyData: { type: 'string' },
+          state,
+        }),
+    },
+    {
+      name: 'removeManagedObjectSchemaProperty',
+      call: (type) =>
+        schemaOps.removeManagedObjectSchemaProperty({
+          type,
+          propertyName: 'p',
+          state,
+        }),
+    },
+  ];
+  /** the functions of ManagedObjectOps that no row covers, and why */
+  const notInThisTable = [
+    'default', // the factory of the facade
+    'deleteManagedObject', // the check of lib#1217 and its own test: DeleteFunctions.requestPath.unit.test.ts
+    'deleteManagedObjects',
+    'resolveUserName', // they never throw: see the test below
+    'resolveFullName',
+    'resolveIdentity', // it builds the type from a realm: see the test below
+  ];
+
+  test('the table has a row for every function of ManagedObjectOps that takes a type, and no other row', () => {
+    expect(
+      coverage(managedOps, rows, (name) => !notInThisTable.includes(name))
+    ).toEqual({ exportedWithoutRow: [], rowWithoutExport: [] });
+    expect(rows).toHaveLength(14);
+  });
+
+  test('the table of the schema functions has a row for every function that reads or writes a schema through the api', () => {
+    expect(
+      coverage(schemaOps, schemaRows, (name) =>
+        [
+          'readManagedObjectSchema',
+          'readManagedObjectSchemaProperty',
+          'updateManagedObjectSchemaProperty',
+          'removeManagedObjectSchemaProperty',
+        ].includes(name)
+      )
+    ).toEqual({ exportedWithoutRow: [], rowWithoutExport: [] });
+  });
+
+  test.each(
+    [...rows, ...schemaRows].flatMap((row) =>
+      NOT_ONE_NAME.filter(([, type]) => typeof type === 'string').map(
+        ([why, type]) => ({ name: row.name, why, type, call: row.call })
+      )
+    )
+  )(
+    '$name refuses $why: no request, and the error holds the message of the guard',
+    async ({ call, type }) => {
+      const error = await rejection(() => call(type as string));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).getCombinedMessage()).toContain(
+        NOT_ONE_NAME_MESSAGE
+      );
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(['resolveUserName', 'resolveFullName'] as const)(
+    '%s returns the id and sends no request for a type that is not one name',
+    async (name) => {
+      expect(
+        await managedOps[name]({ type: 'x/../svcacct', id: 'id-1', state })
+      ).toBe('id-1');
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test('resolveIdentity builds the type from the realm: a realm that is not one name finds nothing and sends no request', async () => {
+    const cloud = StateImpl({});
+    cloud.setHost('https://openam-matrix.example.com/am');
+    cloud.setDeploymentType('cloud');
+    const result = await managedOps.resolveIdentity({
+      idOrDn: 'id-1',
+      realm: 'x/../svcacct',
+      state: cloud,
+    });
+    expect(result.kind).toBe('unknown');
+    expect(calls).toEqual([]);
+  });
 });

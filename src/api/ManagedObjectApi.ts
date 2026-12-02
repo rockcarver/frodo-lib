@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
+import { isRequestSegment } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   PagedResult,
@@ -24,6 +25,35 @@ const queryManagedObjectURLTemplate = `%s/managed/%s?_queryFilter=%s&_pageSize=%
 const countManagedObjectURLTemplate = `%s/managed/%s?_queryFilter=%s&_pageSize=0&_totalPagedResultsPolicy=EXACT`;
 
 export const DEFAULT_PAGE_SIZE: number = 1000;
+
+/**
+ * Refuse a managed object type that a function of this module is about to put into the path of a request: the type is one
+ * name, and it is never a managed system object type. The checks run in this order, and the first ones are what makes the last
+ * one enough. A server may read more than one name in a type that holds a slash, `?`, `#` or `%`, trim a blank at an end and
+ * resolve `..`, so a spelling of `svcacct` that is not exactly the type (`svcacct `, `svcacc%74`, `x/../svcacct`) would reach
+ * the system type through a function that only compared the type with the list. A type that is not one name is refused,
+ * whatever it spells. A `;` ends the name for a server that cuts the path parameters off, so the part before the first `;` has
+ * to be one name too (`svcacct ;x` is refused: a blank at the end of the name) and is the type that is compared with the list
+ * (`svcacct;x` is refused as the system type). The comparison is exact: the platform fixes the names of the system types.
+ * @param {unknown} type the managed object type that goes into a request path
+ * @throws {Error} if the type is not one name (the message never holds it), or is a managed system object type (nothing is requested then)
+ */
+function assertRegularManagedObjectType(type: unknown): void {
+  const NOT_ONE_NAME =
+    'The managed object type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts with `;`, or starts or ends with a blank, also before a `;`).';
+  if (typeof type !== 'string' || !isRequestSegment(type)) {
+    throw new Error(NOT_ONE_NAME);
+  }
+  const beforeParameter = type.split(';')[0];
+  if (!isRequestSegment(beforeParameter)) {
+    throw new Error(NOT_ONE_NAME);
+  }
+  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(beforeParameter)) {
+    throw new Error(
+      `${beforeParameter} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
+    );
+  }
+}
 
 export type ManagedObjectSchemaPropertyType =
   | 'string'
@@ -127,11 +157,7 @@ export async function getManagedObjectSchema({
   type: string;
   state: State;
 }): Promise<ManagedObjectSchema> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     `${managedObjectSchemaURLTemplate}`,
     getIdmBaseUrl(state),
@@ -166,11 +192,7 @@ export async function getManagedObjectSchemaProperty({
   propertyName: string;
   state: State;
 }): Promise<ManagedObjectSchemaProperty> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     managedObjectSchemaPropertyURLTemplate,
     getIdmBaseUrl(state),
@@ -208,11 +230,7 @@ export async function putManagedObjectSchemaProperty({
   wait?: boolean;
   state: State;
 }): Promise<ManagedObjectSchemaProperty> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     wait
       ? `${managedObjectSchemaPropertyURLTemplate}?waitForCompletion=true`
@@ -249,11 +267,7 @@ export async function deleteManagedObjectSchemaProperty({
   wait?: boolean;
   state: State;
 }): Promise<ManagedObjectSchemaProperty> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     wait
       ? `${managedObjectSchemaPropertyURLTemplate}?waitForCompletion=true`
@@ -289,11 +303,7 @@ export async function getManagedObject({
   fields: string[];
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     `${managedObjectByIdURLTemplate}?${fieldsParam}`,
@@ -325,11 +335,7 @@ export async function createManagedObject({
   moData: IdObjectSkeletonInterface;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     createManagedObjectURLTemplate,
     getIdmBaseUrl(state),
@@ -364,11 +370,7 @@ export async function putManagedObject({
   failIfExists?: boolean;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
@@ -408,11 +410,7 @@ export async function patchManagedObject({
   rev?: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
@@ -452,11 +450,7 @@ export async function queryManagedObjects({
   pageCookie?: string;
   state: State;
 }): Promise<PagedResult<IdObjectSkeletonInterface>> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     pageCookie
@@ -505,11 +499,7 @@ export async function queryRelatedManagedObjects({
   pageCookie?: string;
   state: State;
 }): Promise<PagedResult<IdObjectSkeletonInterface>> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     pageCookie
@@ -548,11 +538,7 @@ export async function countManagedObjects({
   filter?: string;
   state: State;
 }): Promise<number> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
 
   const urlString = util.format(
     countManagedObjectURLTemplate,
@@ -598,11 +584,7 @@ export async function queryAllManagedObjectsByType({
   pageCookie?: string;
   state: State;
 }): Promise<PagedResult<IdObjectSkeletonInterface>> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const fieldsParam =
     fields.length > 0 ? `&_fields=${fields.join(',')}` : '&_fields=_id';
   const urlTemplate = pageCookie
@@ -638,11 +620,7 @@ export async function deleteManagedObject({
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  if (MANAGED_SYSTEM_OBJECT_TYPES.includes(type)) {
-    throw new Error(
-      `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-    );
-  }
+  assertRegularManagedObjectType(type);
   const urlString = util.format(
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
