@@ -227,6 +227,43 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
     ]);
   });
 
+  it('says for an object that was refused before any request that it is refused, and for an object that was asked for in a realm that does not offer the type that it is unreadable, and not that the realm is a notice', () => {
+    const result = splitOf([
+      {
+        realm: 'alpha',
+        read: {
+          lists: [
+            {
+              objects: [],
+              failed: [
+                { kind: 'refused', id: 'a/b', message: 'its id is refused' },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        realm: 'bravo',
+        read: {
+          offered: false,
+          failed: [
+            { id: 'Zion', message: 'its realm does not offer this type' },
+          ],
+        },
+      },
+    ]);
+
+    expect(result.findings).toEqual([
+      { kind: 'refused', id: 'alpha/a/b', message: 'its id is refused' },
+      {
+        kind: 'unreadable',
+        id: 'bravo/Zion',
+        message: 'its realm does not offer this type',
+      },
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/toys']);
+  });
+
   it('puts the realm folder into every id of a finding of the split, firstId included, and into the message of an entry that has no id', () => {
     const result = splitOf([
       {

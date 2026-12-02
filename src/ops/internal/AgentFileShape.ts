@@ -172,3 +172,68 @@ export function plainRealmOverrides(
     ])
   );
 }
+
+/**
+ * The folder of the files of one agent type in one realm of a file set, `realms/<realm folder>/realm-config/agents/<agent
+ * type>`, which is where the files of the agent types lie (the layout of the tools that keep a tenant's configuration in files:
+ * the root realm is the folder `root`).
+ * @param {string} realmFolder the folder of the realm below `realms`
+ * @param {string} agentType the agent type, one name
+ * @returns {string} the folder
+ */
+export function agentFolderOf(realmFolder: string, agentType: string): string {
+  return `realms/${realmFolder}/realm-config/agents/${agentType}`;
+}
+
+/**
+ * The ids that a selection names for one realm: the selection is the ids to read for each realm, and a realm that it does not
+ * name has none, so nothing is read for it. No selection at all means that every object is read.
+ * @param {Record<string, string[]> | undefined} select the ids for each realm, if a selection was given
+ * @param {string} realm the realm, as the state names it
+ * @returns {string[] | undefined} the ids without repeats, none for a realm that the selection does not name, and undefined when there is no selection
+ */
+export function selectedIds(
+  select: Record<string, string[]> | undefined,
+  realm: string
+): string[] | undefined {
+  if (select === undefined) return undefined;
+  const ids = Object.hasOwn(select, realm) ? select[realm] : [];
+  return [...new Set(Array.isArray(ids) ? ids : [])];
+}
+
+/**
+ * The objects that a tenant answered, each in the plain shape (see {@link toPlainShape}); an entry that is not an object stays as
+ * it is, so that the split can report it.
+ * @param {unknown[]} objects what the tenant answered
+ * @returns {unknown[]} the entries, new objects where they were objects
+ */
+export function plainObjects(objects: unknown[]): unknown[] {
+  return objects.map((object) =>
+    isObject(object) ? toPlainShape(object).value : object
+  );
+}
+
+/** The members that the tenant keeps for an object and that a write never sends. */
+const OPERATIONAL_ATTRIBUTES = [
+  '_id',
+  '_rev',
+  '_pushApiVersion',
+  'createdBy',
+  'creationDate',
+  'lastModifiedBy',
+  'lastModifiedDate',
+];
+
+/**
+ * The object of a file as a write sends it: a copy without the members that the tenant keeps for an object (its id, which is
+ * named by the url, its revision and the creation and modification data).
+ * @param {Record<string, unknown>} object the object of a file, as a push read it
+ * @returns {Record<string, unknown>} a new object
+ */
+export function withoutOperationalAttributes(
+  object: Record<string, unknown>
+): Record<string, unknown> {
+  const copy = structuredClone(object);
+  for (const attribute of OPERATIONAL_ATTRIBUTES) delete copy[attribute];
+  return copy;
+}

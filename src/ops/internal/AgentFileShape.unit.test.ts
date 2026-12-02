@@ -11,9 +11,13 @@
  */
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
 import {
+  agentFolderOf,
+  plainObjects,
   plainOverrides,
   plainRealmOverrides,
+  selectedIds,
   toPlainShape,
+  withoutOperationalAttributes,
 } from './AgentFileShape';
 import { type RealmOverrides } from './FileSetEngine';
 
@@ -268,6 +272,84 @@ describe('plainRealmOverrides: the overrides of every realm', () => {
 
   it('gives nothing for no overrides', () => {
     expect(plainRealmOverrides(undefined)).toBeUndefined();
+  });
+});
+
+describe('agentFolderOf', () => {
+  it('is the folder of the files of one agent type in one realm', () => {
+    expect(agentFolderOf('alpha', 'CIMDProfile')).toBe(
+      'realms/alpha/realm-config/agents/CIMDProfile'
+    );
+    expect(agentFolderOf('root', '2.2_Agent')).toBe(
+      'realms/root/realm-config/agents/2.2_Agent'
+    );
+  });
+});
+
+describe('selectedIds: the ids that a selection names for a realm', () => {
+  it('is nothing when there is no selection: every object is read', () => {
+    expect(selectedIds(undefined, 'alpha')).toBeUndefined();
+  });
+
+  it('is the ids of the realm without repeats, and none for a realm that the selection does not name', () => {
+    const select = { alpha: ['a', 'b', 'a'], bravo: [] };
+    expect(selectedIds(select, 'alpha')).toEqual(['a', 'b']);
+    expect(selectedIds(select, 'bravo')).toEqual([]);
+    expect(selectedIds(select, 'charlie')).toEqual([]);
+  });
+
+  it('does not take a name that every object has for a realm that the selection names', () => {
+    expect(selectedIds({ alpha: ['a'] }, 'constructor')).toEqual([]);
+    expect(selectedIds({ alpha: ['a'] }, 'toString')).toEqual([]);
+    expect(selectedIds({ alpha: ['a'] }, '__proto__')).toEqual([]);
+  });
+
+  it('is nothing for a realm whose entry is not a list', () => {
+    expect(selectedIds({ alpha: 'a' as never }, 'alpha')).toEqual([]);
+  });
+});
+
+describe('plainObjects', () => {
+  it('turns every object into the plain shape and leaves an entry that is not an object as it is, for the split to report', () => {
+    const entries = [
+      { _id: 'a', x: { inherited: false, value: 1 }, y: null },
+      'text',
+      null,
+      ['list'],
+    ];
+
+    expect(plainObjects(entries)).toEqual([
+      { _id: 'a', x: 1 },
+      'text',
+      null,
+      ['list'],
+    ]);
+  });
+});
+
+describe('withoutOperationalAttributes', () => {
+  it('is a copy without what the tenant keeps for an object, and keeps every other member at every depth', () => {
+    const object = {
+      _id: 'zion',
+      _rev: '3',
+      _pushApiVersion: 1,
+      createdBy: 'x',
+      creationDate: 1,
+      lastModifiedBy: 'y',
+      lastModifiedDate: 2,
+      nested: { _id: 'kept', _rev: 'kept' },
+      kept: [1],
+    };
+    const before = JSON.stringify(object);
+
+    const copy = withoutOperationalAttributes(object);
+
+    expect(copy).toEqual({
+      nested: { _id: 'kept', _rev: 'kept' },
+      kept: [1],
+    });
+    expect(JSON.stringify(object)).toBe(before);
+    expect(copy.nested).not.toBe(object.nested);
   });
 });
 

@@ -1221,19 +1221,31 @@ export function refusalOfListId(
  * What a read of one kind of object in one realm gave: the objects, and the ones that could not be read.
  * @property {string} group Optional. The kind of the objects, when a realm holds several in folders of their own (the agent types); none for a type with one folder
  * @property {unknown[]} objects what the tenant answered, one entry for each object, as {@link splitList} takes them
- * @property {{ id: string; message: string }[]} failed Optional. The objects that were named, or listed, and could not be read, each with the reason (which never holds the id); each is a finding of the kind `unreadable`, and the others are still split
+ * @property {RealmObjectFailure[]} failed Optional. The objects that were named, or listed, and could not be read or must not be, each with the reason (which never holds the id); each is a finding, and the others are still split
  */
 export type RealmObjects = {
   group?: string;
   objects: unknown[];
-  failed?: { id: string; message: string }[];
+  failed?: RealmObjectFailure[];
 };
 
 /**
- * What a type gives back for the read of one realm: that the realm does not offer the type, or the objects of the realm.
+ * An object that a read was asked for and could not give: the id as it was asked for, why, and whether it was refused before any
+ * request (an id that is not an id of the type) or could not be read (the tenant has none, or answered with an error).
+ */
+export type RealmObjectFailure = {
+  kind?: 'unreadable' | 'refused';
+  id: string;
+  message: string;
+};
+
+/**
+ * What a type gives back for the read of one realm: that the realm does not offer the type, or the objects of the realm. A realm
+ * that does not offer the type can still have `failed` objects: the ones that were asked for by id, which cannot exist there.
  */
 export type RealmRead =
-  { offered: false } | { offered?: true; lists: RealmObjects[] };
+  | { offered: false; failed?: RealmObjectFailure[] }
+  | { offered?: true; lists: RealmObjects[] };
 
 /**
  * What a type tells the engine about the folder of one kind of object in one realm.
@@ -1294,6 +1306,23 @@ function httpStatusBelow(error: unknown, depth = 0): number | undefined {
 export function statusWords(error: unknown): string {
   const status = httpStatusBelow(error);
   return status === undefined ? '' : ` (HTTP ${status})`;
+}
+
+/**
+ * The finding for an object that a read could not give.
+ * @param {RealmObjectFailure} failed the object, with the reason
+ * @param {string} realmFolder the folder of the realm
+ * @returns {PullFinding} the finding, with `<realm folder>/<id>` for its id
+ */
+function failureFinding(
+  failed: RealmObjectFailure,
+  realmFolder: string
+): PullFinding {
+  return {
+    kind: failed.kind ?? 'unreadable',
+    id: `${realmFolder}/${failed.id}`,
+    message: failed.message,
+  };
 }
 
 /**
@@ -1391,20 +1420,24 @@ export function splitRealmList({
       continue;
     }
     if (answer.read.offered === false) {
-      findings.push({
-        kind: 'notice',
-        id: realmFolder,
-        message: 'the realm does not offer this type of object',
-      });
+      // an object that was asked for by id cannot exist in a realm that does not offer the type: that is a finding for the
+      // object, and the realm is a notice only when nothing was asked for
+      const asked = answer.read.failed ?? [];
+      if (asked.length === 0) {
+        findings.push({
+          kind: 'notice',
+          id: realmFolder,
+          message: 'the realm does not offer this type of object',
+        });
+      }
+      for (const failed of asked) {
+        findings.push(failureFinding(failed, realmFolder));
+      }
       continue;
     }
     for (const list of answer.read.lists) {
       for (const failed of list.failed ?? []) {
-        findings.push({
-          kind: 'unreadable',
-          id: `${realmFolder}/${failed.id}`,
-          message: failed.message,
-        });
+        findings.push(failureFinding(failed, realmFolder));
       }
       const result = splitList({
         ...specOf({ realmFolder, group: list.group }),
