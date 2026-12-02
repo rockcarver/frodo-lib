@@ -346,7 +346,7 @@ export type IdmConfig = {
    */
   pullTermsAndConditionsConfig(): Promise<PullResult>;
   /**
-   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * Push the terms and conditions from a file set: read the file `terms-conditions/terms-conditions.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the file that each text refers to (`{ "file": "<version>/<language>.html" }`, a path below the folder `terms-conditions`: a reference that leaves the folder, is empty or is an absolute path is refused and nothing is read for it; a reference that a placeholder acted on in any way is refused too, because a pull writes every `${` escaped and a path made of the value of a name would carry that value into a request and an error) as it is, with no placeholder filled and no `${` unescaped, and import the entity with `importConfigEntities`, one request. No message of a refused or missing text holds a reference or a path: it names the text by its language and its version, as the file writes them. A text that the JSON holds as a text and not as a reference is taken as the text. The file has to hold the id `selfservice.terms`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. A file without a list of versions, or with a version without an object of translations, is refused and nothing is sent. The name of the file is never read, and no other file of the reader is read or listed. The push is all or nothing: a file that is not there or a reference that cannot be used is the error of the one outcome, and nothing is sent. The push changes the terms that the users of the tenant have to accept. A `${NAME}` that a text holds stays text, unless the state holds a value for `NAME`: the import fills it in again.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the files could not be used) and the error, if there was one
    */
@@ -3160,7 +3160,7 @@ async function textOfTranslation(
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ConfigEntityExportInterface>} the entity under its id, with the text of every translation
- * @throws {FrodoError} if the JSON is not there or cannot be read, a placeholder has no value, the text is not JSON, the id is not `selfservice.terms`, or a text cannot be used
+ * @throws {FrodoError} if the JSON is not there or cannot be read, a placeholder has no value, the text is not JSON, the id is not `selfservice.terms`, versions or translations have the wrong shape, or a text cannot be used
  */
 export async function mergeTermsAndConditionsConfig({
   reader,
@@ -3201,7 +3201,11 @@ export async function mergeTermsAndConditionsConfig({
   };
   if (Array.isArray(entity.versions)) {
     for (const [at, version] of entity.versions.entries()) {
-      if (!isObject(version) || !isObject(version.termsTranslations)) continue;
+      if (!isObject(version) || !isObject(version.termsTranslations)) {
+        throw new FrodoError(
+          `Version number ${at + 1} must hold an object of terms translations.`
+        );
+      }
       const translations = version.termsTranslations;
       const languages = Object.keys(translations);
       // a text that is a text needs nothing of the file as it was written; any other value is a reference, or an error that names it
@@ -3245,6 +3249,10 @@ export async function mergeTermsAndConditionsConfig({
         );
       }
     }
+  } else {
+    throw new FrodoError(
+      'The terms and conditions file must hold a list of versions.'
+    );
   }
   return { idm: { [TERMS_ENTITY_ID]: entity as IdObjectSkeletonInterface } };
 }
