@@ -1089,10 +1089,13 @@ releases missed):
   `readManagedObject('x/../svcacct', 'x')` did the same through the type, and
   `readManagedSystemObject('svcacct', '../../config/managed')` read the managed
   configuration. Now the function throws an error that says which value is not
-  one name and does not repeat it (wrapped in a `FrodoError` by the functions
-  that wrap errors: the first line of that wrapper still names the type, the id,
-  the name of the property or the name of the relationship, as it always did).
-  `resolveIdentity` answers an unknown identity for such a value and
+  one name and does not repeat it (the one message that still names a value is
+  the refusal of a type that is not a member by a function of
+  `frodo.idm.managedSystem`, `Unsupported managed system object type: <type>`,
+  which is unchanged); the error is wrapped in a `FrodoError` by the functions
+  that wrap errors (the first line of that wrapper still names the type, the
+  id, the name of the property or the name of the relationship, as it always
+  did). `resolveIdentity` answers an unknown identity for such a value and
   `getServiceAccount` throws the error; neither sends a request. A type that
   names a system type before a path parameter (`svcacct;x`) is refused as that
   system type; apart from that the comparison with the two names is exact
