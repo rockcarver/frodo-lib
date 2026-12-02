@@ -403,7 +403,7 @@ export interface FullRealmExportInterface extends AmConfigEntitiesInterface {
   /**
    * The AI agents of the realm, keyed by id, each as the section `agent` holds an AI agent (the object of Access Management, with
    * `_aiAgentIdentity` when the export has the identity). A full import reads the key when it is there; a full export does not
-   * write it yet: the AI agents stay in the section `agent` until the generic agent code lets go of them.
+   * write it yet: the AI agents stay in the section `agent` until the agent code that handles every agent type lets go of them.
    */
   aiAgent?: Record<string, AgentSkeleton>;
   application: Record<string, OAuth2ClientSkeleton> | undefined;
@@ -1792,7 +1792,7 @@ export async function importFullConfiguration({
         )
       );
       // AI agents that an export holds under the key `aiAgent` are written through the module of the AI agents, after the journeys
-      // and the scripts that they name. An export that holds an AI agent only under `agent` is written by the generic agent
+      // and the scripts that they name. An export that holds an AI agent only under `agent` is written by the agent
       // import above, once, as it always was; an id that both sections hold is written by that import and skipped here. The step
       // makes no entry in the progress bar of the realm: the bar is the one of the steps that every export has.
       const aiAgents = Object.fromEntries(

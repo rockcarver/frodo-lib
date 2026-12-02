@@ -200,7 +200,7 @@ describe('importFullConfiguration: AI agents', () => {
     }
   });
 
-  test('2: an export that holds an AI agent only under agent, as every export that exists, writes it once through the generic agent import', async () => {
+  test('2: an export that holds an AI agent only under agent, as every export that exists, writes it once through the agent import that routes by `_type`', async () => {
     const { errors } = await runImport({
       agent: {
         'banking-assistant': aiAgent('banking-assistant'),

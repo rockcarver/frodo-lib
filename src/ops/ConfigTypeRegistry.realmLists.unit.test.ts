@@ -1173,6 +1173,34 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });
 
+    it('does not say that a variable is shared by two objects of two realms: a push fills one realm at a time', async () => {
+      // `zion-issuer` and `zion_issuer` name one variable, but they are in two realms
+      const alpha = row.pullTenant('alpha', [
+        { _id: 'zion-issuer', jwkSet: privateKeySet },
+      ]);
+      const bravo = row.pullTenant('bravo', [
+        { _id: 'zion_issuer', jwkSet: privateKeySet },
+      ]);
+      const tenant = routedTenant({
+        ...alpha.routes,
+        ...bravo.routes,
+        [REALMS_ROUTE]: realmsAnswer('/', 'alpha', 'bravo'),
+      });
+
+      const result = await row.pull({ state: tenant.state });
+
+      expect(result.findings.map(({ id }) => id)).toEqual([
+        'alpha/zion-issuer',
+        'bravo/zion_issuer',
+      ]);
+      expect(result.findings.every(({ kind }) => kind === 'notice')).toBe(true);
+      expect(
+        result.findings.some(({ message }) =>
+          message.includes('is also the variable')
+        )
+      ).toBe(false);
+    });
+
     it('is in no part of the outcome of a write that the tenant refused: the error of the write holds no request', async () => {
       const text = `{ "_id": "zion", "jwkSet": "\${ZION_JWKSET}" }`;
       const expectation = row.pushTenant('alpha', ['zion']);

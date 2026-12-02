@@ -2,7 +2,7 @@
  * Private and secret key material in the agent files that a pull writes (the rule is the one of
  * https://github.com/rockcarver/frodo-cli/blob/main/docs/decisions/0055-a-pull-never-writes-private-or-secret-key-material-into-an-agent-file.md,
  * which applies https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md
- * to key sets; the CLI keeps a copy of this module for the applications).
+ * to key sets; a consumer of the library keeps a copy of this module for the applications).
  *
  * A trusted JWT issuer, a software publisher, a remote consent agent and an OAuth2 client have a `jwkSet`: the JSON Web Key Set of
  * the other party, which AM uses to verify what that party signs. It is meant to hold public keys. When it holds a private or a

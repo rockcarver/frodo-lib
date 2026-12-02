@@ -499,6 +499,38 @@ describe('the push', () => {
     expect(tenant.seen()).toEqual([PUT('alpha', 'WebAgent', 'z')]);
   });
 
+  it('says that the variable of a key set is shared by two agents of one realm whose ids are one, also when their types differ', async () => {
+    const secret = JSON.stringify({
+      keys: [{ kty: 'oct', k: 'canary-private-part-4711' }],
+    });
+    const tenant = routedTenant({
+      [typesRoute('alpha')]: typesAnswer('WebAgent', 'J2EEAgent') as never,
+      [LIST('alpha', 'J2EEAgent')]: listAnswer({ _id: 'zion' }) as never,
+      [LIST('alpha', 'WebAgent')]: listAnswer({ _id: 'zion' }) as never,
+      [ONE('alpha', 'J2EEAgent', 'zion')]: {
+        data: { _id: 'zion', jwkSet: secret },
+      } as never,
+      [ONE('alpha', 'WebAgent', 'zion')]: {
+        data: { _id: 'zion', jwkSet: secret },
+      } as never,
+    });
+
+    const result = await pullAgentsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['notice', 'alpha/zion'],
+      ['notice', 'alpha/zion'],
+      ['notice', 'alpha/zion'],
+    ]);
+    expect(result.findings[2].message).toContain(
+      'the variable ZION_JWKSET is also the variable of another object of this realm'
+    );
+    expect(JSON.stringify(result)).not.toContain('canary-private-part-4711');
+  });
+
   it('refuses a folder of an agent type whose name holds `C:` instead of throwing in the pull', async () => {
     const tenant = routedTenant({
       [typesRoute('alpha')]: typesAnswer('WebAgent', 'aC:b') as never,

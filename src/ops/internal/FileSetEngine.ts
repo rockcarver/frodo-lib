@@ -1216,15 +1216,15 @@ export function refusalOfListId(
 // ── A type with a list of objects in every realm ────────────────────────────────────────────────────────────────────
 //
 // The first type that is visited by realm is `ToyType` of the tests; the functions below are what the real ones use. A type of
-// this kind has one folder of files for each realm (and, for a type that holds several kinds of objects in a realm, one for each
-// kind: a group), `realms/<realm folder>/...`. The engine knows one folder at a time, so these functions ask it once for each
+// this sort has one folder of files for each realm (and, for a type that holds several groups of objects in a realm, one for each
+// group), `realms/<realm folder>/...`. The engine knows one folder at a time, so these functions ask it once for each
 // realm and each group, and they keep what is about the realms: which realms are visited, that a realm that fails leaves the
 // others, that the root realm of a Cloud deployment is answered and not visited, that a realm that does not offer the type is a
 // notice, the realm of the state while a realm is worked on, and the ids of the findings and of the outcomes, which name the realm.
 
 /**
- * What a read of one kind of object in one realm gave: the objects, and the ones that could not be read.
- * @property {string} group Optional. The kind of the objects, when a realm holds several in folders of their own (the agent types); none for a type with one folder
+ * What a read of one group of objects in one realm gave: the objects, and the ones that could not be read.
+ * @property {string} group Optional. The group of the objects (the agent type, for the agents), when a realm holds several in folders of their own; none for a type with one folder
  * @property {unknown[]} objects what the tenant answered, one entry for each object, as {@link splitList} takes them
  * @property {RealmObjectFailure[]} failed Optional. The objects that were named, or listed, and could not be read or must not be, each with the reason (which never holds the id); each is a finding, and the others are still split
  */
@@ -1256,9 +1256,9 @@ export type RealmRead =
   | { offered?: true; lists: RealmObjects[]; failed?: RealmObjectFailure[] };
 
 /**
- * What a type tells the engine about the folder of one kind of object in one realm.
+ * What a type tells the engine about the folder of one group of objects in one realm.
  * @param {string} realmFolder the folder of the realm below `realms` (`root` for the root realm)
- * @param {string} group Optional. The kind of the objects (see {@link RealmObjects}), none for a type with one folder
+ * @param {string} group Optional. The group of the objects (see {@link RealmObjects}), none for a type with one folder
  * @returns {ListSpec} the spec for the folder, with the realm in its path
  */
 export type RealmSpecOf = (parameters: {
@@ -1699,7 +1699,7 @@ export type RealmFiles = {
  * @property {FileSetReader} reader the reader of the file set
  * @property {string} realm Optional. The one realm to read; none, or the default key, means every realm that the file set has a folder for
  * @property {RealmSpecOf} specOf tells the engine the folder of a list in a realm
- * @property {(parameters: { realmFolder: string; reader: FileSetReader }) => Promise<string[]>} groupsOf Optional. The kinds of the objects that the realm holds folders for, when it holds several (the folders of the files are `specOf` of each). Default: one folder, with no group
+ * @property {(parameters: { realmFolder: string; reader: FileSetReader }) => Promise<string[]>} groupsOf Optional. The groups of the objects that the realm holds folders for, when it holds several (the folders of the files are `specOf` of each). Default: one folder, with no group
  * @property {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @property {State} state the state
  */

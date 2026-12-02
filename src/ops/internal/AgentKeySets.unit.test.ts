@@ -404,7 +404,8 @@ describe('keySetFillValues: the values for the names that stand for a whole key 
 
 describe('the value of a name, as the fill of a file takes it', () => {
   // the fill of a key set takes its value by the rule of the fill of the import (`replaceEnvSpecificValues`): the same value for the
-  // same state, so a push never fills a key set from a variable that the other fill does not see, and the other way round
+  // same state, so a push never fills a key set from a variable that the other fill does not see, and the other way round. Not a
+  // case: a name such as `constructor`, for which `state.getEnv` answers the inherited function in both fills; a function is no key set
   const KEY_SET = JSON.stringify({ keys: [{ kty: 'oct', k: 'x' }] });
   const cases: [string, string, Record<string, string>, boolean][] = [
     ['a value of the state', 'KEYS', { KEYS: KEY_SET }, false],

@@ -14,7 +14,7 @@
  * named with one request for each chunk of them), a user or an application that no longer exists, a realm that has no identity
  * (a classic deployment) or has its feature closed; the push in the order of its parts and what happens when one fails, a user
  * or an application that is found by name and has no match or several, a privilege that exists and is updated and never removed;
- * the functions that find names, and what the generic functions of the agents still do for an AI agent.
+ * the functions that find names, and what the functions that handle every agent type still do for an AI agent.
  *
  * Hermetic: made-up agents, users and applications, a tenant that is an axios adapter, a reader over memory; no tenant, no
  * recording.
@@ -661,6 +661,47 @@ describe('the push', () => {
     ).toEqual(new Set([PRIVILEGE_ONE, PRIVILEGE_TWO]));
   });
 
+  it('writes the privileges in the order of their ids, whatever the order of the file', async () => {
+    const object = bankingObject();
+    const identity = object._aiAgentIdentity as { _privileges: unknown[] };
+    identity._privileges.reverse();
+    const tenant = routedTenant(pushRoutes());
+
+    await ONE_PUSH(tenant, bankingReader(object));
+
+    expect(
+      tenant
+        .seen()
+        .filter(
+          (line) => line.startsWith('PUT') && line.includes('aiagentprivilege')
+        )
+    ).toEqual([PUT_PRIVILEGE(PRIVILEGE_ONE), PUT_PRIVILEGE(PRIVILEGE_TWO)]);
+  });
+
+  it('leaves the owners of an identity as they are when the file names none, and removes no privilege that the file does not name', async () => {
+    const object = bankingObject();
+    (object._aiAgentIdentity as { owners?: string[] }).owners = [];
+    const tenant = routedTenant(
+      pushRoutes({
+        [USERS(['neo'])]: answerOf({ _id: 'u-neo', userName: 'neo' }),
+      })
+    );
+
+    const outcomes = await ONE_PUSH(tenant, bankingReader(object));
+
+    expect(outcomes).toEqual([{ id: 'alpha/banking-assistant' }]);
+    expect(
+      tenant
+        .requests()
+        .filter(
+          ({ method, path }) => path.endsWith(IDENTITY) && method !== 'GET'
+        )
+    ).toEqual([]);
+    expect(
+      tenant.requests().filter(({ method }) => method === 'DELETE')
+    ).toEqual([]);
+  });
+
   it('writes the agent only, and no request goes to IDM, when the file has no identity', async () => {
     const { _aiAgentIdentity: _identity, ...agentOnly } = bankingObject();
     void _identity;
@@ -745,6 +786,28 @@ describe('the push', () => {
         );
       expect(JSON.stringify(owners?.body)).toContain('u-neo');
       expect(JSON.stringify(owners?.body)).not.toContain('trinity');
+    });
+
+    it('that no user has, for every owner: the owners of the identity are left as they are, not replaced with none', async () => {
+      const tenant = routedTenant(
+        pushRoutes({ [USERS(['neo', 'trinity'])]: answerOf() })
+      );
+
+      const outcomes = await ONE_PUSH(tenant);
+
+      expect(everythingOf(outcomes[0].error)).toContain(
+        "The user 'neo' matches no user of the realm"
+      );
+      expect(everythingOf(outcomes[0].error)).toContain(
+        "The user 'trinity' matches no user of the realm"
+      );
+      expect(
+        tenant
+          .requests()
+          .filter(
+            ({ method, path }) => method === 'PATCH' && path.endsWith(IDENTITY)
+          )
+      ).toEqual([]);
     });
 
     it('that several users have: nothing is guessed, the outcome names the user, and no link is made to either', async () => {
@@ -1108,7 +1171,7 @@ describe('the merge', () => {
   });
 });
 
-describe('what the generic functions of the agents still do for an AI agent', () => {
+describe('what the functions that handle every agent type still do for an AI agent', () => {
   // A full export written by an earlier version has the AI agents in the key `agent`, and `importAgent` reads the type from the
   // object: a library that has the AI agents as a type of their own must keep that working, so that nothing a person has stays
   // behind.

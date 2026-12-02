@@ -4027,15 +4027,15 @@ export function createAgentGroupExportTemplate({
 //
 // Two types that are visited by realm, one folder of files for each realm and agent type, `realms/<realm folder>/realm-config/
 // agents/<agent type>`, one file for each object. The functions for a realm are the engine's. A type that has an owner module of
-// its own (trusted JWT issuers, CIMD profiles) is pulled and pushed by that owner; the software publishers are the generic agent
-// code's, and the `agents` type is every other agent type: the five types below are left out of its pull and its push, so that
+// its own (trusted JWT issuers, CIMD profiles) is pulled and pushed by that owner; the software publishers are the code of the
+// agents that handles every agent type, and the `agents` type is every other agent type: the five types below are left out of its pull and its push, so that
 // one object has one writer (a configuration type has one owner in every layer).
 
 /** The agent type of a software publisher, which names the folder of its files. */
 const SOFTWARE_PUBLISHER_AGENT_TYPE = 'SoftwarePublisher';
 
 /**
- * The `_type` of a software publisher as the server reports it, which the generic import reads to decide where an object goes:
+ * The `_type` of a software publisher as the server reports it, which the import of an agent reads to decide where an object goes:
  * added to a file that has none, so that a small hand-written file works. A file that has one keeps its own.
  */
 const SOFTWARE_PUBLISHER_TYPE = {
@@ -4047,8 +4047,8 @@ const SOFTWARE_PUBLISHER_TYPE = {
 /**
  * The agent types that the pull and the push of the `agents` type leave to another owner: the trusted JWT issuers, the CIMD
  * profiles and the software publishers have a type of their own in the registry, the AI agents are written by the type of the AI
- * agents, and the OAuth2 clients are the clients' (their file-set type does not exist yet, so they are written by the command line
- * from the generic code until it does). Every agent type that a deployment lists belongs to exactly one registry type, or to the
+ * agents, and the OAuth2 clients are the clients' (their file-set type does not exist yet, so they are written by the agent import
+ * that routes by `_type` until it does). Every agent type that a deployment lists belongs to exactly one registry type, or to the
  * OAuth2 clients: the test `AgentOps.fileSetOwners.unit.test.ts` walks the types that the recordings hold.
  */
 export const AGENT_TYPES_OUTSIDE_AGENTS_CONFIG: readonly string[] = [
@@ -4062,7 +4062,7 @@ export const AGENT_TYPES_OUTSIDE_AGENTS_CONFIG: readonly string[] = [
 /**
  * The software publishers in the registry of the configuration types. The type is dynamic and is visited by realm. Its
  * `exportOrder` is the place in the Cloud list of the full pull (the 34th), in tens (340); its `importOrder` is 1000 plus its
- * `exportOrder`, as for every type that is not static. The owner is the module of the generic agent code, which reads, writes
+ * `exportOrder`, as for every type that is not static. The owner is the agent code of this module, which reads, writes
  * and deletes the type.
  */
 export const softwarePublishersConfigType: ConfigTypeDescriptor = {

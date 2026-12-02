@@ -75,7 +75,7 @@ function goldenAgentTypes(key: string): string[] {
 }
 
 /** The four types of the registry that have one agent type each, with the agent type that their golden files have. */
-const DEDICATED = [
+const OWN_MODULE_TYPES = [
   'oauth-cimd-profiles',
   'oauth-issuers',
   'oauth-software-publishers',
@@ -84,17 +84,17 @@ const DEDICATED = [
 
 /** What each owner claims: the agent types that it pulls and pushes. */
 function claimsOf(): Record<string, (agentType: string) => boolean> {
-  const dedicated = Object.fromEntries(
-    DEDICATED.map((key) => {
+  const own = Object.fromEntries(
+    OWN_MODULE_TYPES.map((key) => {
       const [only] = goldenAgentTypes(key);
       return [key, (agentType: string) => agentType === only];
     })
   );
   return {
-    ...dedicated,
+    ...own,
     agents: (agentType) =>
       !AGENT_TYPES_OUTSIDE_AGENTS_CONFIG.includes(agentType),
-    // the file-set type of the OAuth2 clients is not in the registry yet: their commands use the generic code until it is
+    // the file-set type of the OAuth2 clients is not in the registry yet: their commands use the agent code that routes by `_type` until it is
     'OAuth2Client (not in the registry yet)': (agentType) =>
       agentType === 'OAuth2Client',
   };
@@ -166,7 +166,7 @@ describe('the agent types of the file sets have one owner each', () => {
 
   it('names five agent types that the pull of the agents leaves out, once each, and the four types of the registry are among them', () => {
     expect(new Set(AGENT_TYPES_OUTSIDE_AGENTS_CONFIG).size).toBe(5);
-    for (const key of DEDICATED) {
+    for (const key of OWN_MODULE_TYPES) {
       for (const type of goldenAgentTypes(key)) {
         expect(AGENT_TYPES_OUTSIDE_AGENTS_CONFIG).toContain(type);
       }

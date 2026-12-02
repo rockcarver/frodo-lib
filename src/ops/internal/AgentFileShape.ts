@@ -1,5 +1,5 @@
 /**
- * The shape of the agent files that a pull writes (the CLI keeps a copy of this module for the applications; the rules are the
+ * The shape of the agent files that a pull writes (a consumer of the library keeps a copy of this module for the applications; the rules are the
  * ones of its decision record
  * https://github.com/rockcarver/frodo-cli/blob/main/docs/decisions/0054-a-config-manager-object-has-one-writer-and-agent-files-are-written-in-the-plain-shape.md,
  * rule 6): files under `realms/<realm>/realm-config/agents/**` hold the plain value of every property that is set on the object,
