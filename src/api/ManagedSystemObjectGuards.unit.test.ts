@@ -105,87 +105,90 @@ describe('the list of managed system object types', () => {
   });
 });
 
+/** one row for each function of ManagedObjectApi (13) */
+const regularRows: Row[] = [
+  {
+    name: 'getManagedObjectSchema',
+    call: (type) => managed.getManagedObjectSchema({ type, state }),
+  },
+  {
+    name: 'getManagedObjectSchemaProperty',
+    call: (type) =>
+      managed.getManagedObjectSchemaProperty({
+        type,
+        propertyName: 'p',
+        state,
+      }),
+  },
+  {
+    name: 'putManagedObjectSchemaProperty',
+    call: (type) =>
+      managed.putManagedObjectSchemaProperty({
+        type,
+        propertyName: 'p',
+        propertyData: { type: 'string' },
+        state,
+      }),
+  },
+  {
+    name: 'deleteManagedObjectSchemaProperty',
+    call: (type) =>
+      managed.deleteManagedObjectSchemaProperty({
+        type,
+        propertyName: 'p',
+        state,
+      }),
+  },
+  {
+    name: 'getManagedObject',
+    call: (type) =>
+      managed.getManagedObject({ type, id: 'id-1', fields: ['*'], state }),
+  },
+  {
+    name: 'createManagedObject',
+    call: (type) => managed.createManagedObject({ type, moData, state }),
+  },
+  {
+    name: 'putManagedObject',
+    call: (type) =>
+      managed.putManagedObject({ type, id: 'id-1', moData, state }),
+  },
+  {
+    name: 'patchManagedObject',
+    call: (type) =>
+      managed.patchManagedObject({ type, id: 'id-1', operations, state }),
+  },
+  {
+    name: 'queryManagedObjects',
+    call: (type) =>
+      managed.queryManagedObjects({ type, filter: 'true', state }),
+  },
+  {
+    name: 'queryRelatedManagedObjects',
+    call: (type) =>
+      managed.queryRelatedManagedObjects({
+        type,
+        id: 'id-1',
+        relationship: 'members',
+        state,
+      }),
+  },
+  {
+    name: 'countManagedObjects',
+    call: (type) => managed.countManagedObjects({ type, state }),
+  },
+  {
+    name: 'queryAllManagedObjectsByType',
+    call: (type) => managed.queryAllManagedObjectsByType({ type, state }),
+  },
+  {
+    name: 'deleteManagedObject',
+    call: (type) => managed.deleteManagedObject({ type, id: 'id-1', state }),
+  },
+];
+
 describe('ManagedObjectApi: every function refuses a managed system object type', () => {
-  const rows: Row[] = [
-    {
-      name: 'getManagedObjectSchema',
-      call: (type) => managed.getManagedObjectSchema({ type, state }),
-    },
-    {
-      name: 'getManagedObjectSchemaProperty',
-      call: (type) =>
-        managed.getManagedObjectSchemaProperty({
-          type,
-          propertyName: 'p',
-          state,
-        }),
-    },
-    {
-      name: 'putManagedObjectSchemaProperty',
-      call: (type) =>
-        managed.putManagedObjectSchemaProperty({
-          type,
-          propertyName: 'p',
-          propertyData: { type: 'string' },
-          state,
-        }),
-    },
-    {
-      name: 'deleteManagedObjectSchemaProperty',
-      call: (type) =>
-        managed.deleteManagedObjectSchemaProperty({
-          type,
-          propertyName: 'p',
-          state,
-        }),
-    },
-    {
-      name: 'getManagedObject',
-      call: (type) =>
-        managed.getManagedObject({ type, id: 'id-1', fields: ['*'], state }),
-    },
-    {
-      name: 'createManagedObject',
-      call: (type) => managed.createManagedObject({ type, moData, state }),
-    },
-    {
-      name: 'putManagedObject',
-      call: (type) =>
-        managed.putManagedObject({ type, id: 'id-1', moData, state }),
-    },
-    {
-      name: 'patchManagedObject',
-      call: (type) =>
-        managed.patchManagedObject({ type, id: 'id-1', operations, state }),
-    },
-    {
-      name: 'queryManagedObjects',
-      call: (type) =>
-        managed.queryManagedObjects({ type, filter: 'true', state }),
-    },
-    {
-      name: 'queryRelatedManagedObjects',
-      call: (type) =>
-        managed.queryRelatedManagedObjects({
-          type,
-          id: 'id-1',
-          relationship: 'members',
-          state,
-        }),
-    },
-    {
-      name: 'countManagedObjects',
-      call: (type) => managed.countManagedObjects({ type, state }),
-    },
-    {
-      name: 'queryAllManagedObjectsByType',
-      call: (type) => managed.queryAllManagedObjectsByType({ type, state }),
-    },
-    {
-      name: 'deleteManagedObject',
-      call: (type) => managed.deleteManagedObject({ type, id: 'id-1', state }),
-    },
-  ];
+  const rows = regularRows;
 
   test('the table has a row for every function that the module exports, and no other row', () => {
     expect(coverage(managed, rows)).toEqual({
@@ -223,71 +226,73 @@ describe('ManagedObjectApi: every function refuses a managed system object type'
   );
 });
 
+/** one row for each function of ManagedSystemObjectApi (10) */
+const systemRows: Row[] = [
+  {
+    name: 'getManagedSystemObjectSchema',
+    call: (type) => system.getManagedSystemObjectSchema({ type, state }),
+  },
+  {
+    name: 'getManagedSystemObject',
+    call: (type) =>
+      system.getManagedSystemObject({
+        type,
+        id: 'id-1',
+        fields: ['*'],
+        state,
+      }),
+  },
+  {
+    name: 'createManagedSystemObject',
+    call: (type) => system.createManagedSystemObject({ type, moData, state }),
+  },
+  {
+    name: 'putManagedSystemObject',
+    call: (type) =>
+      system.putManagedSystemObject({ type, id: 'id-1', moData, state }),
+  },
+  {
+    name: 'patchManagedSystemObject',
+    call: (type) =>
+      system.patchManagedSystemObject({
+        type,
+        id: 'id-1',
+        operations,
+        state,
+      }),
+  },
+  {
+    name: 'queryManagedSystemObjects',
+    call: (type) =>
+      system.queryManagedSystemObjects({ type, filter: 'true', state }),
+  },
+  {
+    name: 'queryRelatedManagedSystemObjects',
+    call: (type) =>
+      system.queryRelatedManagedSystemObjects({
+        type,
+        id: 'id-1',
+        relationship: 'members',
+        state,
+      }),
+  },
+  {
+    name: 'countManagedSystemObjects',
+    call: (type) => system.countManagedSystemObjects({ type, state }),
+  },
+  {
+    name: 'queryAllManagedSystemObjectsByType',
+    call: (type) => system.queryAllManagedSystemObjectsByType({ type, state }),
+  },
+  {
+    name: 'deleteManagedSystemObject',
+    call: (type) =>
+      system.deleteManagedSystemObject({ type, id: 'id-1', state }),
+  },
+];
+
 describe('ManagedSystemObjectApi: every function refuses a type that is not a managed system object type', () => {
-  const rows: Row[] = [
-    {
-      name: 'getManagedSystemObjectSchema',
-      call: (type) => system.getManagedSystemObjectSchema({ type, state }),
-    },
-    {
-      name: 'getManagedSystemObject',
-      call: (type) =>
-        system.getManagedSystemObject({
-          type,
-          id: 'id-1',
-          fields: ['*'],
-          state,
-        }),
-    },
-    {
-      name: 'createManagedSystemObject',
-      call: (type) => system.createManagedSystemObject({ type, moData, state }),
-    },
-    {
-      name: 'putManagedSystemObject',
-      call: (type) =>
-        system.putManagedSystemObject({ type, id: 'id-1', moData, state }),
-    },
-    {
-      name: 'patchManagedSystemObject',
-      call: (type) =>
-        system.patchManagedSystemObject({
-          type,
-          id: 'id-1',
-          operations,
-          state,
-        }),
-    },
-    {
-      name: 'queryManagedSystemObjects',
-      call: (type) =>
-        system.queryManagedSystemObjects({ type, filter: 'true', state }),
-    },
-    {
-      name: 'queryRelatedManagedSystemObjects',
-      call: (type) =>
-        system.queryRelatedManagedSystemObjects({
-          type,
-          id: 'id-1',
-          relationship: 'members',
-          state,
-        }),
-    },
-    {
-      name: 'countManagedSystemObjects',
-      call: (type) => system.countManagedSystemObjects({ type, state }),
-    },
-    {
-      name: 'queryAllManagedSystemObjectsByType',
-      call: (type) =>
-        system.queryAllManagedSystemObjectsByType({ type, state }),
-    },
-    {
-      name: 'deleteManagedSystemObject',
-      call: (type) =>
-        system.deleteManagedSystemObject({ type, id: 'id-1', state }),
-    },
-  ];
+  const rows = systemRows;
 
   test('the table has a row for every function that the module exports, and no other row', () => {
     expect(coverage(system, rows)).toEqual({
