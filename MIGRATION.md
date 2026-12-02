@@ -1110,6 +1110,47 @@ releases missed):
   state whose realm is the root realm `/` builds the types `/_user` and
   `/_organization`, which no tenant has: a function that reads them now fails on
   the client, before any request, and failed on the answer of the tenant before.
+- The functions that put the id of an IDM config entity into the path
+  `config/<id>` of a request refuse an id that is not one name, or two names
+  joined by one `/`, before they send any request. Which functions: the four
+  functions of the api layer that build that path (read, write, patch and delete
+  of a config entity), and so every function that calls them: the functions of
+  `frodo.idm.config` that take an entity id (`readConfigEntity`,
+  `exportConfigEntity`, `createConfigEntity`, `updateConfigEntity`,
+  `readSubConfigEntity`, `importSubConfigEntity`, `removeSubConfigEntity`),
+  `importConfigEntities` for each key of the data that it imports,
+  `exportConfigEntities` for each id that the tenant lists, the functions of
+  `frodo.idm.connector`, `frodo.email.template`, `frodo.idm.remoteProxy`,
+  `frodo.idm.mapping`, `frodo.cloud.adminFed` and `frodo.theme` that build an
+  entity id from a name, the repair of the AI agent feature, and the
+  capabilities `idm.config.*` of the MCP server. The deletes already refused
+  such an id (see the entry on `delete*` functions above); the api now refuses
+  it too. An entity id of a good shape is `sync` or `managed` (one name), and
+  `ui/themerealm`, `endpoint/xyz`, `emailTemplate/welcome` or
+  `provisioner.openicf/x` (two names): the recordings of the library and of the
+  CLI hold no id with three names. A name is what the delete functions already
+  accept: not empty, not `.` or `..`, with no `\`, `?`, `#`, `%`, control
+  character or lone surrogate, not starting with a `;`, and no blank at either
+  end. Before, an id was put into the path as it was given, and the request
+  layer resolves `..`, so `readConfigEntity('../managed/svcacct/x')` read the
+  object `x` of the managed system object type `svcacct`, and
+  `updateConfigEntity` with the same id wrote it. Now the function throws an
+  error that says what an id is and does not repeat it (wrapped in a
+  `FrodoError` by the functions that wrap errors: the first line of that wrapper
+  still names the id, as it always did). A key of the data of
+  `importConfigEntities`, or an id that `exportConfigEntities` finds in the
+  listing of the tenant, that is not an id is one failed entity: nothing is
+  requested for it, its error does not hold the key or the id, and the other
+  entities are handled as before. `createConfigEntity` throws the error and
+  creates nothing: it does not read a refused id as an entity that is not there.
+  A caller whose entity ids are the ids that the platform keeps is not affected.
+  An id with three names, with an empty name (`a//b`, `/a`, `a/`) or with a `.`
+  or `..` is refused: the id `/OrgPrivileges` that an older CLI built for the
+  organization privileges of the root realm of Identity Cloud (the realm name
+  `/` and `OrgPrivileges`) now fails on the client, before any request, and
+  failed on the answer of the tenant before. `frodo.rawConfig` takes a path that
+  the caller names and is not changed, and neither are the functions of the AM
+  configuration.
 
 **Deprecation**:
 
