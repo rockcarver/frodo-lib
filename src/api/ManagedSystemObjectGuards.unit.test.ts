@@ -928,6 +928,7 @@ const VALUE_NOT_ONE_NAME: [string, unknown][] = [
   ['the current folder and a path parameter', '.;x'],
   ['the parent folder and a path parameter', '..;x'],
   ['a blank before a path parameter', 'a ;x'],
+  ['a slash behind a path parameter', 'a;b/c'],
   ['a control character', 'a\u0000b'],
   ['a lone surrogate', 'a\ud800'],
   ['undefined', undefined],
