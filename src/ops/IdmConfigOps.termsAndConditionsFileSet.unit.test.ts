@@ -1438,32 +1438,53 @@ describe('pushTermsAndConditionsConfig', () => {
 
   describe('a file that cannot be used: all or nothing', () => {
     it.each([
-      ['no versions', { _id: ID }],
-      ['versions is not a list', { _id: ID, versions: {} }],
-      ['a version without translations', { _id: ID, versions: [{}] }],
       [
-        'translations is a list',
+        'no versions',
+        { _id: ID },
+        'The terms and conditions file must hold a list of versions.',
+      ],
+      [
+        'versions that are not a list',
+        { _id: ID, versions: {} },
+        'The terms and conditions file must hold a list of versions.',
+      ],
+      [
+        'a version without translations',
+        { _id: ID, versions: [{}] },
+        'Version number 1 must hold an object of terms translations.',
+      ],
+      [
+        'translations that are a list',
         { _id: ID, versions: [{ termsTranslations: [] }] },
+        'Version number 1 must hold an object of terms translations.',
       ],
-      ['a version is not an object', { _id: ID, versions: [null] }],
       [
-        'translations is null',
-        { _id: ID, versions: [{ termsTranslations: null }] },
+        'a version that is not an object',
+        { _id: ID, versions: [null] },
+        'Version number 1 must hold an object of terms translations.',
       ],
-    ])('refuses %s without sending a request', async (_name, entity) => {
-      const requests = answer({ data: {} });
+      [
+        'translations that are null',
+        { _id: ID, versions: [{ termsTranslations: null }] },
+        'Version number 1 must hold an object of terms translations.',
+      ],
+    ])(
+      'refuses %s without sending a request',
+      async (_name, entity, message) => {
+        const requests = answer({ data: {} });
 
-      const outcomes = await pushTermsAndConditionsConfig({
-        reader: readerOf({ [JSON_PATH]: JSON.stringify(entity) }),
-        state: newState(),
-      });
+        const outcomes = await pushTermsAndConditionsConfig({
+          reader: readerOf({ [JSON_PATH]: JSON.stringify(entity) }),
+          state: newState(),
+        });
 
-      expect(requests).toHaveLength(0);
-      expect(outcomes).toHaveLength(1);
-      expect(outcomes[0].id).toBe(JSON_PATH);
-      expect(outcomes[0].error).toBeInstanceOf(FrodoError);
-      expect(everythingOf(outcomes[0].error)).toMatch(/versions|translations/i);
-    });
+        expect(requests).toHaveLength(0);
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(JSON_PATH);
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        expect(messagesOf(outcomes[0].error)).toContain(message);
+      }
+    );
 
     it.each([
       [
@@ -1705,6 +1726,12 @@ describe('the methods of the facade', () => {
   };
   const helpOf = (name: string) =>
     getHelpMetadata().find((doc) => doc.methodName === name);
+
+  it('documents the refusal of malformed versions and translations in generated help', () => {
+    expect(helpOf('pushTermsAndConditionsConfig')?.description).toContain(
+      'A file without a list of versions, or with a version without an object of translations, is refused and nothing is sent.'
+    );
+  });
 
   it('pulls with the state of the instance: one GET, the golden file set, no findings', async () => {
     const requests = answer({ data: entity() });
