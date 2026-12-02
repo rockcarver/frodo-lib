@@ -1039,6 +1039,32 @@ releases missed):
     function updates an internal system role any more: a built-in role that was
     changed can be read with `readInternalSystemRole`, and no library function
     writes it back.
+- The functions of `frodo.idm.managed` that put a managed object type into the
+  path of a request refuse a type that is not one name before they compare it
+  with the managed system object types (`svcacct`, `teammember`), and send no
+  request: `createManagedObject`, `findOrCreateManagedObject`,
+  `readManagedObject`, `readManagedObjects`, `countManagedObjects`,
+  `updateManagedObject`, `updateManagedObjectProperties`,
+  `updateManagedObjectsProperties`, `queryManagedObjects`,
+  `queryRelatedManagedObjects`, `readRelationship`, `addRelationship`,
+  `removeRelationship` and `replaceRelationship` (the deletes already refused
+  such a type, see the entry on `delete*` functions above), and the functions
+  `readManagedObjectSchema`, `readManagedObjectSchemaProperty`,
+  `updateManagedObjectSchemaProperty` and `removeManagedObjectSchemaProperty`
+  of `frodo.idm.managed.schema`, and the capability of the MCP server that
+  queries managed objects. A type that is not one name is empty, `.` or `..`,
+  starts with `;`, holds `/`, `\`, `?`, `#`, `%`, a control character or a lone
+  surrogate, or starts or ends with a blank (also before a `;`). Before, such a
+  type was put into the path as it was given, so `x/../svcacct` could reach the
+  managed system object type that the function refuses by its name; now the
+  function throws an error that says the type is not one name (wrapped in a
+  `FrodoError` by the functions that wrap errors). A type that names a
+  system type with a path parameter (`svcacct;x`) is refused as that system
+  type. The comparison with the two names stays exact. A caller whose types are
+  names such as `alpha_user` or `user` is not affected, and a type with a blank
+  inside (`a b`) or a `;` after a name (`a;b`) is not refused. The functions of
+  `frodo.idm.managedSystem` already refused every type that is not one of the
+  two.
 
 **Deprecation**:
 
