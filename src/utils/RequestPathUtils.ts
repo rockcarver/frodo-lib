@@ -43,6 +43,21 @@ export function isRequestSegment(value: string): boolean {
   );
 }
 
+/**
+ * Whether a value is the id of an IDM configuration entity: one name, or two names joined by one `/`, where a name is what
+ * `isRequestSegment` accepts. A configuration entity is one document of the IDM `config` endpoint, and the platform keeps the
+ * ids of its entities as `sync` or `managed` (one name) and as `ui/themerealm`, `endpoint/xyz`, `emailTemplate/welcome` or
+ * `provisioner.openicf/x` (two names): the recordings of the library and of the CLI hold no id with a third name. A third name,
+ * an empty one (`a//b`, `/a`, `a/`) and a `.` or `..` are refused, so the request layer cannot resolve the id to another object.
+ * @param {string} value the id, as it is about to be put into the path `config/<id>`
+ * @returns {boolean} true if the value is one name, or two names joined by one slash
+ */
+export function isConfigEntityId(value: string): boolean {
+  if (typeof value !== 'string') return false;
+  const names = value.split('/');
+  return names.length <= 2 && names.every((name) => isRequestSegment(name));
+}
+
 /** What one name is, in the words of a message. The message says which value is wrong and never holds it. */
 const NOT_ONE_NAME_RULE =
   '(it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`)';

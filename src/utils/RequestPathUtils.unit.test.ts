@@ -17,7 +17,11 @@ import {
   REQUEST_SEGMENT_REFUSED,
 } from '../test/requestPathRows';
 import { isOneSafeSegment } from './FileSetPathUtils';
-import { assertOneName, isRequestSegment } from './RequestPathUtils';
+import {
+  assertOneName,
+  isConfigEntityId,
+  isRequestSegment,
+} from './RequestPathUtils';
 
 describe('isRequestSegment', () => {
   it.each(REQUEST_SEGMENT_ACCEPTED)(
@@ -305,6 +309,83 @@ describe('assertOneName', () => {
       'The managed system object id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`).'
     );
   });
+});
+
+describe('isConfigEntityId', () => {
+  /** the rows of the segment test that hold no slash: each is refused as a whole and as either name of two */
+  const WITHOUT_SLASH = REQUEST_SEGMENT_REFUSED.filter(
+    ([candidate]) => !candidate.includes('/')
+  );
+
+  it.each(REQUEST_SEGMENT_ACCEPTED)('accepts the one name %j', (candidate) => {
+    expect(isConfigEntityId(candidate)).toBe(true);
+  });
+
+  it.each(REQUEST_SEGMENT_ACCEPTED)(
+    'accepts two names joined by one slash: ui/%j and %j/ui',
+    (candidate) => {
+      expect(isConfigEntityId(`ui/${candidate}`)).toBe(true);
+      expect(isConfigEntityId(`${candidate}/ui`)).toBe(true);
+    }
+  );
+
+  it.each(WITHOUT_SLASH)(
+    'refuses %j (%s), alone and as either name of two',
+    (candidate) => {
+      expect(isConfigEntityId(candidate)).toBe(false);
+      expect(isConfigEntityId(`ui/${candidate}`)).toBe(false);
+      expect(isConfigEntityId(`${candidate}/ui`)).toBe(false);
+    }
+  );
+
+  it.each([
+    'sync',
+    'managed',
+    'repo.ds',
+    'selfservice.terms',
+    'ui/themerealm',
+    'ui.context/admin',
+    'endpoint/validateQueryFilter',
+    'emailTemplate/welcome',
+    'provisioner.openicf/Azure',
+    'fidc/federation-EntraID',
+    'custom/config.metadata',
+    'external.idm/FrodoTestRemoteProxy3',
+    'schedule/My Schedule',
+    'a;b/c;d',
+  ])('accepts the id of a config entity: %j', (candidate) => {
+    expect(isConfigEntityId(candidate)).toBe(true);
+  });
+
+  it.each([
+    ['a/b/c', 'three names'],
+    ['a/b/', 'a third, empty name'],
+    ['a//b', 'an empty name inside'],
+    ['/a', 'an empty first name (the root realm)'],
+    ['a/', 'an empty second name'],
+    ['/', 'two empty names'],
+    ['', 'the empty text'],
+    [
+      '../managed/svcacct/x',
+      'a path that goes up, with three names after the dots',
+    ],
+    ['../managed', 'two names, the first is the parent folder'],
+    ['x/..', 'the second name is the parent folder'],
+    ['./x', 'the current folder'],
+    ['a\\b/c', 'a backslash'],
+    ['a?b/c', 'a query'],
+    ['a/b#c', 'a fragment'],
+    ['a%2fb', 'an escape'],
+  ])('refuses %j (%s)', (candidate) => {
+    expect(isConfigEntityId(candidate)).toBe(false);
+  });
+
+  it.each([undefined, null, 42, true, {}, ['a'], { toString: () => 'a' }])(
+    'refuses %j: it is not text',
+    (candidate) => {
+      expect(isConfigEntityId(candidate as unknown as string)).toBe(false);
+    }
+  );
 });
 
 describe('the module of the segment test', () => {

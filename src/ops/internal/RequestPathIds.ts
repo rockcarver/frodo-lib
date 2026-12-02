@@ -1,4 +1,7 @@
-import { isRequestSegment } from '../../utils/RequestPathUtils';
+import {
+  isConfigEntityId,
+  isRequestSegment,
+} from '../../utils/RequestPathUtils';
 import { FrodoError } from '../FrodoError';
 
 /**
@@ -135,14 +138,7 @@ export function assertConfigEntityId(
   value: unknown,
   what: string
 ): asserts value is string {
-  if (typeof value !== 'string') {
-    throw configEntityIdError(what);
-  }
-  const segments = value.split('/');
-  if (
-    segments.length > 2 ||
-    !segments.every((segment) => isRequestSegment(segment))
-  ) {
+  if (typeof value !== 'string' || !isConfigEntityId(value)) {
     throw configEntityIdError(what);
   }
 }
