@@ -17,6 +17,7 @@ import { replaceEnvSpecificValues } from '../../utils/ExportImportUtils';
 import {
   holdsSecretKeyMaterial,
   keySetFillValues,
+  keySetState,
   keySetVariable,
   redactedKeySetNotice,
   redactKeySets,
@@ -105,7 +106,9 @@ describe('holdsSecretKeyMaterial', () => {
 
       const redacted = redactKeySets(config, 'zion');
 
-      expect(redacted).toEqual([{ field: 'jwkSet', variable: 'ZION_JWKSET' }]);
+      expect(redacted).toEqual([
+        { field: 'jwkSet', variable: 'ZION_JWKSET', reason: 'secret' },
+      ]);
       expect(config.jwkSet).toBe('${ZION_JWKSET}');
     });
   });
@@ -157,19 +160,23 @@ describe('holdsSecretKeyMaterial', () => {
 
       const redacted = redactKeySets(config, 'zion');
 
-      expect(redacted).toEqual([{ field: 'jwkSet', variable: 'ZION_JWKSET' }]);
+      expect(redacted).toEqual([
+        { field: 'jwkSet', variable: 'ZION_JWKSET', reason: 'secret' },
+      ]);
       expect(config.jwkSet).toBe('${ZION_JWKSET}');
     });
 
-    it('is left as it is when it does not parse', () => {
+    it('is replaced when it does not parse, because it could hold a private key: see keySetState', () => {
       const config = { jwkSet: 'a text that is no key set' };
 
-      expect(redactKeySets(config, 'zion')).toEqual([]);
-      expect(config.jwkSet).toBe('a text that is no key set');
+      expect(redactKeySets(config, 'zion')).toEqual([
+        { field: 'jwkSet', variable: 'ZION_JWKSET', reason: 'unreadable' },
+      ]);
+      expect(config.jwkSet).toBe('${ZION_JWKSET}');
     });
   });
 
-  it('is false for what is not a key set', () => {
+  it('is false for what is not a key set that could be read: nothing, and what keySetState says is unset, unreadable or public', () => {
     for (const value of [
       undefined,
       null,
@@ -183,6 +190,120 @@ describe('holdsSecretKeyMaterial', () => {
     ]) {
       expect(holdsSecretKeyMaterial(value)).toBe(false);
     }
+  });
+});
+
+describe('keySetState: what a jwkSet is', () => {
+  const secret = { kty: 'RSA', n: 'x', e: 'AQAB', d: 'private-part' };
+
+  it.each([
+    ['nothing', undefined],
+    ['null', null],
+    ['an empty text', ''],
+    [
+      'an unset wrapper that has a value of null',
+      { inherited: false, value: null },
+    ],
+    ['a whole placeholder', '${ZION_ISSUER_JWKSET}'],
+    [
+      'a wrapped whole placeholder',
+      { inherited: false, value: '${ZION_JWKSET}' },
+    ],
+  ])('is unset for %s', (_what, value) => {
+    expect(keySetState(value)).toBe('unset');
+  });
+
+  it.each([
+    ['a set as an object', { keys: [publicRsa] }],
+    ['a set as a text', jwks(publicRsa)],
+    ['a plain list', [publicRsa]],
+    ['one key', publicRsa],
+    ['a text of a text', JSON.stringify(jwks(publicRsa))],
+    ['three levels of text', JSON.stringify(JSON.stringify(jwks(publicRsa)))],
+    ['a wrapper that has no value', { inherited: false }],
+    ['an empty object', {}],
+    [
+      'a key with a certificate chain',
+      { kty: 'RSA', n: 'x', e: 'AQAB', x5c: ['MIIB'] },
+    ],
+    ['a text with blanks around it', `  ${jwks(publicRsa)}\n`],
+  ])('is public for %s', (_what, value) => {
+    expect(keySetState(value)).toBe('public');
+  });
+
+  it.each([
+    ['a set as an object', { keys: [secret] }],
+    ['a text of a text', JSON.stringify(jwks(secret))],
+    ['three levels of text', JSON.stringify(JSON.stringify(jwks(secret)))],
+    ['a symmetric key', jwks({ kty: 'oct', k: 'x' })],
+    // the member is not at the place of a key: a key inside a key, and a set under another name
+    ['a key set inside a key', { keys: [{ keys: [secret] }] }],
+    ['a set under jwks', { jwks: { keys: [secret] } }],
+    [
+      'one public key and one private among texts',
+      [JSON.stringify(publicRsa), JSON.stringify(secret)],
+    ],
+  ])('is secret for %s', (_what, value) => {
+    expect(keySetState(value)).toBe('secret');
+  });
+
+  describe('is unreadable for a text that is not a key set that strict JSON gives', () => {
+    const complete = jwks(secret);
+    it.each([
+      ['a text that is cut off', complete.slice(0, complete.length - 12)],
+      ['a trailing comma', complete.replace(/}]}$/, '},]}')],
+      ['single quotes', complete.replace(/"/g, "'")],
+      ['a leading byte order mark', `\uFEFF${complete}`],
+      [
+        'a PEM private key',
+        '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----',
+      ],
+      [
+        'a PEM RSA private key',
+        '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----',
+      ],
+      ['base64', Buffer.from(complete).toString('base64')],
+      [
+        'four levels of text',
+        JSON.stringify(JSON.stringify(JSON.stringify(complete))),
+      ],
+      [
+        'five levels of text',
+        JSON.stringify(
+          JSON.stringify(JSON.stringify(JSON.stringify(complete)))
+        ),
+      ],
+      ['a text that is no key set', 'not json'],
+      ['a text of a word', '"text"'],
+      ['a number as a text', '5'],
+      ['a boolean as a text', 'true'],
+      ['a number', 5],
+      ['a boolean', false],
+      [
+        'a wrapped text that is cut off',
+        { inherited: false, value: complete.slice(0, 20) },
+      ],
+      ['keys that are a text that is cut off', { keys: complete.slice(0, 20) }],
+      [
+        'an item of a list that is a text that is cut off',
+        [complete.slice(0, 20)],
+      ],
+      ['a text with a placeholder inside it', `x\${ZION_JWKSET}y`],
+    ])('%s', (_what, value) => {
+      expect(keySetState(value)).toBe('unreadable');
+    });
+  });
+
+  it('is secret before it is unreadable: a key that has a private member and a part that cannot be read', () => {
+    expect(keySetState({ keys: [secret, '{ cut'] })).toBe('secret');
+  });
+
+  it('is no more than public for a certificate chain and other texts inside a key, which are not read as JSON', () => {
+    expect(
+      keySetState({
+        keys: [{ kty: 'RSA', n: 'x', e: 'AQAB', x5c: ['not json', 'MIIB'] }],
+      })
+    ).toBe('public');
   });
 });
 
@@ -212,7 +333,7 @@ describe('redactKeySets', () => {
     const redacted = redactKeySets(config, 'zion-issuer');
 
     expect(redacted).toEqual([
-      { field: 'jwkSet', variable: 'ZION_ISSUER_JWKSET' },
+      { field: 'jwkSet', variable: 'ZION_ISSUER_JWKSET', reason: 'secret' },
     ]);
     expect(config).toEqual({
       _id: 'zion-issuer',
@@ -243,6 +364,7 @@ describe('redactKeySets', () => {
       {
         field: 'signEncOAuth2ClientConfig.jwkSet',
         variable: 'ZION_CLIENT_JWKSET',
+        reason: 'secret',
       },
     ]);
     expect(config.signEncOAuth2ClientConfig).toEqual({
@@ -310,6 +432,18 @@ describe('the sentence for a key set that was not written', () => {
 
     expect(sentence).toBe(
       'jwkSet holds private or secret key material, so it is not written: the file has ${ZION_ISSUER_JWKSET} in its place, and a push fills it from the variable of that name'
+    );
+  });
+
+  it('says for a key set that could not be read that it is not a key set that could be read as JSON, and that it could hold a key', () => {
+    const sentence = redactedKeySetNotice({
+      field: 'signEncOAuth2ClientConfig.jwkSet',
+      variable: 'ZION_CLIENT_JWKSET',
+      reason: 'unreadable',
+    });
+
+    expect(sentence).toBe(
+      'signEncOAuth2ClientConfig.jwkSet is not a key set that could be read as JSON, and could hold private or secret key material, so it is not written: the file has ${ZION_CLIENT_JWKSET} in its place, and a push fills it from the variable of that name'
     );
   });
 

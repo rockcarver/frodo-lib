@@ -531,6 +531,46 @@ describe('the push', () => {
     expect(JSON.stringify(result)).not.toContain('canary-private-part-4711');
   });
 
+  it('ignores the folders of the agent types that another type owns, as the tree of the old command line and of every full pull has them: no outcome, and the reader is never asked for them', async () => {
+    const tenant = routedTenant({
+      [PUT('alpha', 'WebAgent', 'z')]: { status: 200, data: {} } as never,
+    });
+    const asked: string[] = [];
+    const entry = (name: string, isDirectory = true) => ({ name, isDirectory });
+    const owned = [...AGENT_TYPES_OUTSIDE_AGENTS_CONFIG];
+    const reader = {
+      listDirectory: async (path: string) => {
+        asked.push(path);
+        if (path === 'realms') return [entry('alpha')];
+        if (path === 'realms/alpha/realm-config/agents') {
+          return [...owned.map((name) => entry(name)), entry('WebAgent')];
+        }
+        if (path === FOLDER('alpha', 'WebAgent'))
+          return [entry('z.json', false)];
+        return undefined;
+      },
+      readFile: async (path: string) => {
+        asked.push(path);
+        return path === `${FOLDER('alpha', 'WebAgent')}/z.json`
+          ? file('z')
+          : undefined;
+      },
+    };
+
+    const outcomes = await pushAgentsConfig({
+      reader,
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    // one outcome, for the one file that this type writes; nothing for the five folders that other types write
+    expect(outcomes).toEqual([{ id: 'alpha/z' }]);
+    expect(
+      asked.filter((path) => owned.some((type) => path.includes(`/${type}`)))
+    ).toEqual([]);
+    expect(tenant.seen()).toEqual([PUT('alpha', 'WebAgent', 'z')]);
+  });
+
   it('refuses a folder of an agent type whose name holds `C:` instead of throwing in the pull', async () => {
     const tenant = routedTenant({
       [typesRoute('alpha')]: typesAnswer('WebAgent', 'aC:b') as never,

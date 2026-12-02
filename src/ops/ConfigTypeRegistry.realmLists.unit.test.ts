@@ -1180,19 +1180,143 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         ]);
         expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
       });
+    });
 
-      it('is left as it is when it does not parse', async () => {
+    describe('a key set that is a text that is not strict JSON, or is a text four levels deep', () => {
+      const secretKey = {
+        kty: 'RSA',
+        kid: 'b',
+        n: 'x',
+        e: 'AQAB',
+        d: PRIVATE_KEY_CANARY,
+        p: `${PRIVATE_KEY_CANARY}-p`,
+      };
+      const complete = JSON.stringify({ keys: [secretKey] });
+      const forms: [string, string][] = [
+        ['a text that is cut off', complete.slice(0, complete.length - 14)],
+        ['a trailing comma', complete.replace(/}]}$/, '},]}')],
+        ['single quotes', complete.replace(/"/g, "'")],
+        ['a leading byte order mark', `\uFEFF${complete}`],
+        [
+          'a PEM private key',
+          `-----BEGIN PRIVATE KEY-----\n${PRIVATE_KEY_CANARY}\n-----END PRIVATE KEY-----`,
+        ],
+        ['base64', Buffer.from(complete).toString('base64')],
+        [
+          'four levels of text',
+          JSON.stringify(JSON.stringify(JSON.stringify(complete))),
+        ],
+        [
+          'five levels of text',
+          JSON.stringify(
+            JSON.stringify(JSON.stringify(JSON.stringify(complete)))
+          ),
+        ],
+      ];
+      const reasonOf = (field: string) =>
+        `${field} is not a key set that could be read as JSON, and could hold private or secret key material, so it is not written: the file has \${ZION_JWKSET} in its place, and a push fills it from the variable of that name`;
+
+      it.each(forms)(
+        'is never written, as the answer of the tenant: %s, and a notice says that it could not be read',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', jwkSet },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+            _id: 'zion',
+            jwkSet: '${ZION_JWKSET}',
+          });
+          expect(result.findings).toEqual([
+            { kind: 'notice', id: 'alpha/zion', message: reasonOf('jwkSet') },
+          ]);
+          // the key is in no file and no finding, and the notice names the part and holds no part of the value
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+
+      it.each(forms)(
+        'is never written, as an override: %s',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [{ _id: 'zion' }]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            overrides: { alpha: [{ id: 'zion', overrides: { jwkSet } }] },
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+            '${ZION_JWKSET}'
+          );
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+
+      it('is never written, in the group of signing and encryption of a client either', async () => {
         const expectation = row.pullTenant('alpha', [
-          { _id: 'zion', jwkSet: 'a text that is no key set' },
+          {
+            _id: 'zion',
+            signEncOAuth2ClientConfig: { jwkSet: forms[0][1] },
+          },
         ]);
         const tenant = routedTenant(expectation.routes);
 
         const result = await row.pull({ realm: 'alpha', state: tenant.state });
 
-        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
-          'a text that is no key set'
-        );
+        expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+          _id: 'zion',
+          signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+        });
+        expect(result.findings).toEqual([
+          {
+            kind: 'notice',
+            id: 'alpha/zion',
+            message: reasonOf('signEncOAuth2ClientConfig.jwkSet'),
+          },
+        ]);
+        expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+      });
+
+      it('is left as it is when it is a key set of public keys, also with a certificate chain and as a text of a text', async () => {
+        const publicKey = { kty: 'RSA', n: 'x', e: 'AQAB', x5c: ['MIIB'] };
+        const jwkSet = JSON.stringify(JSON.stringify({ keys: [publicKey] }));
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion', jwkSet }]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(jwkSet);
         expect(result.findings).toEqual([]);
+      });
+
+      it('is left as it is when it is an empty text or already a placeholder: there is nothing to hide', async () => {
+        const expectation = row.pullTenant('alpha', [
+          { _id: 'zion', jwkSet: '' },
+        ]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(result.findings).toEqual([]);
+        const withPlaceholder = await row.pull({
+          realm: 'alpha',
+          overrides: {
+            alpha: [{ id: 'zion', overrides: { jwkSet: '${MY_KEYS}' } }],
+          },
+          state: routedTenant(expectation.routes).state,
+        });
+        expect(
+          JSON.parse(withPlaceholder.fileSet.files[0].content).jwkSet
+        ).toBe('${MY_KEYS}');
+        expect(withPlaceholder.findings).toEqual([]);
       });
     });
 

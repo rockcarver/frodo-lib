@@ -8,7 +8,9 @@
  * the other party, which AM uses to verify what that party signs. It is meant to hold public keys. When it holds a private or a
  * symmetric key (a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth` or `k`) a pull must not write it into a file that goes into
  * version control: it writes the placeholder `${<ID>_JWKSET}` instead and says so, and a push fills the placeholder from the
- * variable of that name.
+ * variable of that name. A `jwkSet` is always a key set, so a text in its place that is not strict JSON (cut off, a trailing comma,
+ * single quotes, a byte order mark, a PEM key, base64) or is a text after three levels cannot be looked into and could hold a private
+ * key: it is not written either, and the finding says that it could not be read.
  *
  * Pure: no file, no output. What needs the state (the values of the placeholders) is passed in.
  */
@@ -28,11 +30,12 @@ const KEY_SET_FIELDS: string[][] = [
 ];
 
 /**
- * A text that holds JSON, read as the value that it holds. A text inside a text (JSON that was written as a string into JSON, once
- * or twice more) is read too, up to three levels: a key set that was escaped by mistake is still a key set. A value that is not a
- * text is returned as it is.
+ * A text that holds JSON, read as the value that it holds, strictly: the parser of JSON, no repair of a text that is almost JSON
+ * (a trailing comma, single quotes, a byte order mark, a text that was cut off). A text inside a text (JSON that was written as a
+ * string into JSON, once or twice more) is read too, up to three levels: a key set that was escaped by mistake is still a key set.
+ * A value that is not a text is returned as it is.
  * @param {unknown} value the value
- * @returns {unknown} what the text holds; undefined for a text that is not JSON, or that still is a text after three levels
+ * @returns {unknown} what the text holds; undefined for a text that is not strict JSON, or that still is a text after three levels
  */
 function readJsonText(value: unknown): unknown {
   let current = value;
@@ -46,35 +49,90 @@ function readJsonText(value: unknown): unknown {
   return typeof current === 'string' ? undefined : current;
 }
 
+/** What a `jwkSet` is: not set, a key set of public keys, a key set with private or secret key material, or not a key set that could be read. */
+export type KeySetState = 'unset' | 'public' | 'secret' | 'unreadable';
+
+/** The worse of two states of a part of a key set: secret, then unreadable, then public. */
+const worse = (
+  a: Exclude<KeySetState, 'unset'>,
+  b: Exclude<KeySetState, 'unset'>
+): Exclude<KeySetState, 'unset'> =>
+  a === 'secret' || b === 'secret'
+    ? 'secret'
+    : a === 'unreadable' || b === 'unreadable'
+      ? 'unreadable'
+      : 'public';
+
+/** Whether a value or anything in it, at any depth, has a member that only a private or a symmetric key has. Texts are not read. */
+function hasSecretMember(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasSecretMember);
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.entries(value).some(
+    ([name, member]) =>
+      SECRET_JWK_MEMBERS.includes(name) || hasSecretMember(member)
+  );
+}
+
 /**
- * Whether the `jwkSet` of an object holds private or secret key material: a JWK with a private or a symmetric member. The value may
- * be wrapped (`{ inherited, value }`), and is a string of JSON, the way AM stores it, or already an object; a string inside a string
- * is read as the string it holds (as are the keys of a list that are strings). The key set is `{ "keys": [...] }`, a plain list of
- * keys, or one key. A key set that cannot be read as JSON holds nothing that can be told apart (a text that does not parse is left as
- * it is). Nothing of the key is returned or printed.
- * @param {unknown} jwkSet the `jwkSet` property of the object
- * @returns {boolean} true if a key in it is private or symmetric
+ * The state of a part of a key set that stands where a key set stands: a text (read as JSON, or not readable), a list of keys or of
+ * texts, one key, or `{ "keys": [...] }` (also `keys` as a text). A number or a boolean is no key set.
+ * @param {unknown} node the part
+ * @returns {Exclude<KeySetState, 'unset'>} secret when a key in it has a private or symmetric member, anywhere; else unreadable when a text in it that has to be a key set could not be read; else public
  */
-export function holdsSecretKeyMaterial(jwkSet: unknown): boolean {
+function stateOfSet(node: unknown): Exclude<KeySetState, 'unset'> {
+  if (typeof node === 'string') {
+    const read = readJsonText(node);
+    return read === undefined ? 'unreadable' : stateOfSet(read);
+  }
+  if (node === null) return 'public';
+  if (Array.isArray(node)) {
+    return node.reduce<Exclude<KeySetState, 'unset'>>(
+      (state, item) => worse(state, stateOfSet(item)),
+      'public'
+    );
+  }
+  if (typeof node !== 'object') return 'unreadable';
+  if (hasSecretMember(node)) return 'secret';
+  return 'keys' in node
+    ? stateOfSet((node as { keys: unknown }).keys)
+    : 'public';
+}
+
+/** A key set in a file that is only a placeholder: `${NAME}` as a whole. */
+const WHOLE_PLACEHOLDER = /^\$\{[A-Za-z0-9_]+\}$/;
+
+/**
+ * What the `jwkSet` of an object is. The value may be wrapped (`{ inherited, value }`), a text of JSON, the way AM stores it, or
+ * already an object; a text inside a text is read as the text it holds (up to three levels), as are the keys of a list and `keys`
+ * when they are texts. The key set is `{ "keys": [...] }`, a plain list of keys, or one key; a private or symmetric member (`d`,
+ * `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`) anywhere in it makes it `secret`. A `jwkSet` is always a key set: a text that is not strict
+ * JSON (cut off, a trailing comma, single quotes, a byte order mark, a PEM key, base64), or is a text after three levels, or holds a
+ * number or a boolean, is `unreadable`, because it could hold a private key and nothing can be told about it. An empty text, a value
+ * that is not set and a whole placeholder (`${NAME}`) are `unset`: there is nothing to write or to hide. Nothing of the value is
+ * returned or printed.
+ * @param {unknown} jwkSet the `jwkSet` property of the object
+ * @returns {KeySetState} what it is
+ */
+export function keySetState(jwkSet: unknown): KeySetState {
   let value: unknown = jwkSet;
   if (value && typeof value === 'object' && 'value' in value) {
     value = (value as { value: unknown }).value;
   }
-  value = readJsonText(value);
-  if (!value || typeof value !== 'object') return false;
-  // `{ "keys": [...] }` is the key set of the standard; a plain list of keys is read as a list of keys, and one JWK as itself
-  const listed = Array.isArray(value)
-    ? value
-    : readJsonText((value as { keys?: unknown }).keys);
-  const keys = Array.isArray(listed) ? (listed as unknown[]) : [value];
-  return keys.some((item) => {
-    const key = readJsonText(item);
-    return (
-      key !== null &&
-      typeof key === 'object' &&
-      SECRET_JWK_MEMBERS.some((member) => member in (key as object))
-    );
-  });
+  if (value === undefined || value === null || value === '') return 'unset';
+  if (typeof value === 'string' && WHOLE_PLACEHOLDER.test(value))
+    return 'unset';
+  return stateOfSet(value);
+}
+
+/**
+ * Whether the `jwkSet` of an object holds private or secret key material that could be read: a JWK with a private or a symmetric
+ * member, in a key set that is read as described for {@link keySetState}. A key set that cannot be read is not this (it is
+ * `unreadable`, and is not written either).
+ * @param {unknown} jwkSet the `jwkSet` property of the object
+ * @returns {boolean} true if a key in it is private or symmetric
+ */
+export function holdsSecretKeyMaterial(jwkSet: unknown): boolean {
+  return keySetState(jwkSet) === 'secret';
 }
 
 /**
@@ -96,15 +154,18 @@ export interface RedactedKeySet {
   field: string;
   /** The name of the variable the file refers to, for example `ZION_ISSUER_JWKSET`. */
   variable: string;
+  /** Why it was not written: it holds private or secret key material, or it is not a key set that could be read. Default: secret. */
+  reason?: 'secret' | 'unreadable';
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * Replace every key set of an object that holds private or secret key material with the placeholder of its variable, in place. A
- * key set with public keys only, one that is unset, and one that already is a placeholder (an override may have put one there) are
- * not touched. A key set with one private key among public ones is replaced as a whole: half of a secret is not written either.
+ * Replace every key set of an object that holds private or secret key material, or that is a text that is not a key set that could be
+ * read (see {@link keySetState}), with the placeholder of its variable, in place. A key set with public keys only, one that is unset,
+ * and one that already is a placeholder (an override may have put one there) are not touched. A key set with one private key among
+ * public ones is replaced as a whole: half of a secret is not written either.
  * @param {Record<string, unknown>} config the object in the plain shape, after the overrides were merged; it is changed
  * @param {string} id the id of the object, which names the variable
  * @param {string} variable Optional. The variable of the first key set, for a type that has its own convention for the names of its variables. Default: the one that the id names
@@ -122,12 +183,14 @@ export function redactKeySets(
       holder = isRecord(holder) ? holder[step] : undefined;
     }
     const field = path[path.length - 1];
-    if (!isRecord(holder) || !holdsSecretKeyMaterial(holder[field])) continue;
+    if (!isRecord(holder)) continue;
+    const state = keySetState(holder[field]);
+    if (state !== 'secret' && state !== 'unreadable') continue;
     // an object has its key set in one place; a second one gets a variable of its own, never the same
     const name =
       redacted.length === 0 ? variable : `${variable}_${redacted.length + 1}`;
     holder[field] = `\${${name}}`;
-    redacted.push({ field: path.join('.'), variable: name });
+    redacted.push({ field: path.join('.'), variable: name, reason: state });
   }
   return redacted;
 }
@@ -139,7 +202,11 @@ export function redactKeySets(
  * @returns {string} the sentence
  */
 export function redactedKeySetNotice(redacted: RedactedKeySet): string {
-  return `${redacted.field} holds private or secret key material, so it is not written: the file has \${${redacted.variable}} in its place, and a push fills it from the variable of that name`;
+  const why =
+    redacted.reason === 'unreadable'
+      ? 'is not a key set that could be read as JSON, and could hold private or secret key material'
+      : 'holds private or secret key material';
+  return `${redacted.field} ${why}, so it is not written: the file has \${${redacted.variable}} in its place, and a push fills it from the variable of that name`;
 }
 
 /**

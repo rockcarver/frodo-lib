@@ -55,14 +55,18 @@ const hasNoValue = (value: unknown): boolean =>
  */
 function secretsIn(value: unknown, byName: boolean, path = ''): string[] {
   if (typeof value === 'string') {
-    try {
-      const inside: unknown = JSON.parse(value);
-      return typeof inside === 'object' && inside !== null
-        ? secretsIn(inside, byName, `${path}(text)`)
-        : [];
-    } catch {
-      return [];
+    // a text that holds JSON, and a text inside a text, down to five levels: the pull reads three, and this is the net under it
+    let inside: unknown = value;
+    for (let level = 0; level < 5 && typeof inside === 'string'; level += 1) {
+      try {
+        inside = JSON.parse(inside);
+      } catch {
+        return [];
+      }
     }
+    return typeof inside === 'object' && inside !== null
+      ? secretsIn(inside, byName, `${path}(text)`)
+      : [];
   }
   if (Array.isArray(value)) {
     return value.flatMap((item, index) =>
@@ -104,6 +108,28 @@ describe('the walk proves what it looks for, on made-up values', () => {
       ).toEqual([`/jwkSet(text)/keys[0]/${member}`]);
     }
   );
+
+  it.each([1, 2, 3, 4])(
+    'finds a private member in a text that is a text %i levels deep',
+    (levels) => {
+      let text = JSON.stringify({ keys: [{ kty: 'RSA', d: 'x' }] });
+      for (let level = 1; level < levels; level += 1)
+        text = JSON.stringify(text);
+
+      expect(secretsIn({ jwkSet: text }, false)).toEqual([
+        '/jwkSet(text)/keys[0]/d',
+      ]);
+    }
+  );
+
+  it('finds a private member in a list of texts and in keys that are a text', () => {
+    expect(
+      secretsIn({ jwkSet: [JSON.stringify({ kty: 'oct', k: 'x' })] }, false)
+    ).toEqual(['/jwkSet[0](text)/k']);
+    expect(
+      secretsIn({ keys: JSON.stringify([{ kty: 'RSA', qi: 'x' }]) }, false)
+    ).toEqual(['/keys(text)[0]/qi']);
+  });
 
   it('finds a member whose name says that it holds a secret and that has a value, in any case', () => {
     expect(

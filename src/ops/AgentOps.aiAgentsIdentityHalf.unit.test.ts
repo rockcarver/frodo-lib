@@ -784,6 +784,294 @@ describe('the names of all the files of a realm', () => {
   });
 });
 
+describe('the names of the files of a realm, when a lookup fails or a file asks for nothing', () => {
+  const agent = (n: number, half: Record<string, unknown>) => ({
+    _id: `agent-${n}`,
+    _type: { _id: 'AIAgent' },
+    _aiAgentIdentity: half,
+  });
+  const filesOf = (...objects: Record<string, unknown>[]) =>
+    Object.fromEntries(
+      objects.map((object, index) => [
+        `${FOLDER('alpha')}/f${index + 1}.json`,
+        `${JSON.stringify(object)}\n`,
+      ])
+    );
+  const base = (
+    more: Record<string, Route>,
+    count: number
+  ): Record<string, Route> => {
+    const routes: Record<string, Route> = {
+      [typesRoute('alpha')]: typesAnswer('AIAgent'),
+      [LIST('alpha')]: listAnswer(),
+      [SCHEMA_PRIVILEGE]: { data: AI_PRIVILEGE_SCHEMA },
+      'PUT /openidm/managed/alpha_aiagentprivilege/*': { data: {} },
+      'PATCH /openidm/managed/*': { data: {} },
+    };
+    for (let n = 1; n <= count; n += 1) {
+      routes[PUT_AGENT('alpha', `agent-${n}`)] = WRITTEN(
+        `agent-${n}`,
+        `c1c1c1c1-00${n}0-4000-8000-00000000000${n}`
+      );
+    }
+    return { ...routes, ...more };
+  };
+
+  it('that cannot be found for the applications fail every file that names one, with the cause, once for the realm; the users are found, once', async () => {
+    const half = (n: number) => ({
+      owners: [`owner-${n}`],
+      _privileges: [{ _id: `privilege-${n}`, resource: `App ${n}` }],
+    });
+    const tenant = routedTenant(
+      base(
+        {
+          [USERS(['owner-1', 'owner-2', 'owner-3'])]: answerOf(
+            { _id: 'id-1', userName: 'owner-1' },
+            { _id: 'id-2', userName: 'owner-2' },
+            { _id: 'id-3', userName: 'owner-3' }
+          ),
+          [APPLICATIONS(['App 1', 'App 2', 'App 3'])]: {
+            status: 500,
+            data: {},
+          },
+        },
+        3
+      )
+    );
+
+    const outcomes = await pushAiAgentsConfig({
+      reader: readerOf(
+        filesOf(agent(1, half(1)), agent(2, half(2)), agent(3, half(3)))
+      ),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes).toHaveLength(3);
+    for (const outcome of outcomes) {
+      expect(everythingOf(outcome.error)).toContain(
+        'Error finding the applications of the alpha realm by their names'
+      );
+    }
+    const lines = tenant.seen();
+    expect(
+      lines.filter((line) => line.includes('alpha_application?'))
+    ).toHaveLength(1);
+    expect(lines.filter((line) => line.includes('alpha_user?'))).toHaveLength(
+      1
+    );
+    // the objects of Access Management stand
+    expect(lines).toContain(PUT_AGENT('alpha', 'agent-3'));
+  });
+
+  it('that cannot be found for the users fail the files that name a user, and not the one that names none', async () => {
+    const tenant = routedTenant(
+      base(
+        {
+          [USERS(['owner-2'])]: { status: 500, data: {} },
+          [APPLICATIONS(['App 1', 'App 2'])]: answerOf(
+            { _id: 'id-a1', name: 'App 1' },
+            { _id: 'id-a2', name: 'App 2' }
+          ),
+        },
+        2
+      )
+    );
+
+    const outcomes = await pushAiAgentsConfig({
+      reader: readerOf(
+        filesOf(
+          agent(1, {
+            _privileges: [{ _id: 'privilege-1', resource: 'App 1' }],
+          }),
+          agent(2, {
+            owners: ['owner-2'],
+            _privileges: [{ _id: 'privilege-2', resource: 'App 2' }],
+          })
+        )
+      ),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes.map(({ id, error }) => [id, error !== undefined])).toEqual([
+      ['alpha/agent-1', false],
+      ['alpha/agent-2', true],
+    ]);
+    expect(everythingOf(outcomes[1].error)).toContain(
+      'Error finding the users of the alpha realm by their names'
+    );
+    // the file that needs no user was written to the end: its privilege is there
+    expect(tenant.seen()).toContain(PUT_PRIVILEGE('privilege-1'));
+    expect(
+      tenant.seen().filter((line) => line.includes('alpha_user?'))
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    ['the identity of the answer', 'a${x}b'],
+    ['the id of a user', 'a${x}b'],
+    ['the id of an application', 'a${x}b'],
+  ])(
+    'refuses %s that holds a placeholder inside it: %s',
+    async (what, value) => {
+      const answers: Record<string, Route> =
+        what === 'the identity of the answer'
+          ? {
+              [PUT_AGENT('alpha', 'banking-assistant')]: WRITTEN(
+                'banking-assistant',
+                value
+              ),
+            }
+          : what === 'the id of a user'
+            ? {
+                [USERS(['neo', 'trinity'])]: answerOf(
+                  { _id: value, userName: 'neo' },
+                  { _id: 'u-trinity', userName: 'trinity' }
+                ),
+              }
+            : {
+                [APPLICATIONS(['Zion Portal'])]: answerOf({
+                  _id: value,
+                  name: 'Zion Portal',
+                }),
+              };
+      const tenant = routedTenant(pushRoutes(answers));
+
+      const outcomes = await ONE_PUSH(tenant);
+
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'holds a placeholder, so it is not used.'
+      );
+      expect(
+        requestLines(tenant).filter((line) => line.includes(value))
+      ).toEqual([]);
+    }
+  );
+
+  it('are not asked for a file of another type or whose type is no object: it is refused when it is written, and nothing of it leaves the process', async () => {
+    const named = (type: unknown) => ({
+      _id: 'agent-1',
+      _type: type,
+      _aiAgentIdentity: {
+        owners: ['owner-1'],
+        _privileges: [{ _id: 'privilege-1', resource: 'App 1' }],
+      },
+    });
+    for (const type of [{ _id: 'WebAgent' }, 'AIAgent', null, ['AIAgent'], 7]) {
+      const tenant = routedTenant(base({}, 1));
+
+      const outcomes = await pushAiAgentsConfig({
+        reader: readerOf(filesOf(named(type))),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].error).toBeDefined();
+      expect(
+        tenant.seen().filter((line) => line.includes('/openidm/'))
+      ).toEqual([]);
+      expect(writesOf(tenant)).toEqual([]);
+    }
+  });
+
+  it('are asked for a file whose type is the type of the folder, or has none: the file is written', async () => {
+    const withType = (type: unknown) => ({
+      _id: 'agent-1',
+      ...(type === undefined ? {} : { _type: type }),
+      _aiAgentIdentity: { owners: ['owner-1'], _privileges: [] },
+    });
+    for (const type of [undefined, { _id: 'AIAgent' }, {}]) {
+      const tenant = routedTenant(
+        base(
+          {
+            [USERS(['owner-1'])]: answerOf({
+              _id: 'id-1',
+              userName: 'owner-1',
+            }),
+          },
+          1
+        )
+      );
+
+      const outcomes = await pushAiAgentsConfig({
+        reader: readerOf(filesOf(withType(type))),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: 'alpha/agent-1' }]);
+      expect(
+        tenant.seen().filter((line) => line.includes('alpha_user?'))
+      ).toHaveLength(1);
+    }
+  });
+});
+
+describe('a user name or an application name that holds a control character', () => {
+  const named = (name: string) => ({
+    ...bankingObject(),
+    _aiAgentIdentity: { owners: [name], _privileges: [] },
+  });
+
+  it.each([
+    ['the escape of a terminal', 'ne\u001b[31mo'],
+    [
+      'a control of the second block, which the terminal reads as a start of a sequence',
+      'ne\u009b31mo',
+    ],
+    ['a line separator', 'ne\u2028o'],
+    ['a bidirectional mark', 'ne\u202eo'],
+    ['a zero-width space', 'ne\u200bo'],
+    ['a backslash', 'ne\\o'],
+  ])(
+    'is shown as an escape in the message and in no other form, and no query is sent for it: %s',
+    async (_what, name) => {
+      // the tenant has no user with any name
+      const tenant = routedTenant(
+        pushRoutes({ 'GET /openidm/managed/alpha_user*': answerOf() })
+      );
+
+      const outcomes = await ONE_PUSH(tenant, bankingReader(named(name)));
+
+      const text = everythingOf(outcomes[0].error);
+      expect(text).toContain("The user 'ne");
+      expect(text).toContain('matches no user of the realm');
+      // no control, format or separator character reaches the message, raw
+      expect(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text.replace(/\n/g, ''))).toBe(
+        false
+      );
+      expect(text).not.toContain(name);
+      if (!name.includes('\\')) expect(text).toContain('\\u{');
+      // a name with a control character is not looked up: no query holds it (the other names of the file are)
+      if (/\p{Cc}/u.test(name)) {
+        expect(
+          requestLines(tenant).filter((line) => line.includes(name))
+        ).toEqual([]);
+      }
+    }
+  );
+
+  it('is shown the same in the message for an application', async () => {
+    const object = {
+      ...bankingObject(),
+      _aiAgentIdentity: {
+        _privileges: [{ _id: PRIVILEGE_ONE, resource: 'Zion\u001bPortal' }],
+      },
+    };
+    const tenant = routedTenant(pushRoutes());
+
+    const outcomes = await ONE_PUSH(tenant, bankingReader(object));
+
+    const text = everythingOf(outcomes[0].error);
+    expect(text).toContain(
+      "The application 'Zion\\u{1b}Portal' matches no application of the realm"
+    );
+    expect(text).not.toContain('\u001b');
+  });
+});
+
 describe('a file whose identity half is malformed is refused whole, with no request', () => {
   const identityOf = (more: unknown) => ({
     ...bankingObject(),
