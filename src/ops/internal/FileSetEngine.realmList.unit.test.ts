@@ -264,6 +264,25 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
     expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/toys']);
   });
 
+  it('says for an object that belongs to no list of a realm that offers the type what the read said, after the findings of the lists', () => {
+    const result = splitOf([
+      {
+        realm: 'alpha',
+        read: {
+          lists: [{ objects: [{ _id: 'a/b' }] }],
+          failed: [
+            { kind: 'refused', id: 'Odd', message: 'its type is not a name' },
+          ],
+        },
+      },
+    ]);
+
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['refused', 'alpha/a/b'],
+      ['refused', 'alpha/Odd'],
+    ]);
+  });
+
   it('puts the realm folder into every id of a finding of the split, firstId included, and into the message of an entry that has no id', () => {
     const result = splitOf([
       {

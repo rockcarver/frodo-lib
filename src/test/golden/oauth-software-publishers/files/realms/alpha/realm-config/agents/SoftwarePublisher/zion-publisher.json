@@ -1,0 +1,14 @@
+{
+  "_id": "zion-publisher",
+  "_type": {
+    "_id": "SoftwarePublisher",
+    "collection": true,
+    "name": "OAuth2 Software Publisher"
+  },
+  "issuer": "https://publisher.zion.example.com",
+  "jwksCacheTimeout": 3600000,
+  "jwksUri": "https://publisher.matrix.example.com/jwks.json",
+  "note": "uses \\${HOST}",
+  "publicKeyLocation": "jwks",
+  "softwareStatementTTL": 300
+}

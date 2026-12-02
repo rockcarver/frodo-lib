@@ -1241,11 +1241,13 @@ export type RealmObjectFailure = {
 
 /**
  * What a type gives back for the read of one realm: that the realm does not offer the type, or the objects of the realm. A realm
- * that does not offer the type can still have `failed` objects: the ones that were asked for by id, which cannot exist there.
+ * that does not offer the type can still have `failed` objects: the ones that were asked for by id, which cannot exist there. A
+ * realm that does offer it can have `failed` objects that belong to no list (an agent type that is not a name, so that no folder
+ * can be made for it).
  */
 export type RealmRead =
   | { offered: false; failed?: RealmObjectFailure[] }
-  | { offered?: true; lists: RealmObjects[] };
+  | { offered?: true; lists: RealmObjects[]; failed?: RealmObjectFailure[] };
 
 /**
  * What a type tells the engine about the folder of one kind of object in one realm.
@@ -1454,6 +1456,9 @@ export function splitRealmList({
           inRealmFinding(finding, realmFolder)
         )
       );
+    }
+    for (const failed of answer.read.failed ?? []) {
+      findings.push(failureFinding(failed, realmFolder));
     }
   }
   for (const { realm: entryRealm, id } of unmatchedOverrides(

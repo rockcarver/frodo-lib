@@ -23,6 +23,14 @@ import {
 import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
 import {
+  agentsConfigType,
+  pullAgentsConfig,
+  pullSoftwarePublishersConfig,
+  pushAgentsConfig,
+  pushSoftwarePublishersConfig,
+  softwarePublishersConfigType,
+} from './AgentOps';
+import {
   cspConfigType,
   pullCspConfig,
   pushCspConfig,
@@ -315,6 +323,8 @@ describe('the registry of configuration types', () => {
       cookieDomainsConfigType,
       cimdProfilesConfigType,
       trustedJwtIssuersConfigType,
+      softwarePublishersConfigType,
+      agentsConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -581,7 +591,39 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles and the trusted JWT issuers', () => {
+  it('lists the software publishers, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === softwarePublishersConfigType)
+    ).toHaveLength(1);
+    expect(softwarePublishersConfigType).toEqual({
+      key: 'oauth-software-publishers',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 340,
+      importOrder: 1340,
+      pull: pullSoftwarePublishersConfig,
+      push: pushSoftwarePublishersConfig,
+    });
+  });
+
+  it('lists the agents, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === agentsConfigType)
+    ).toHaveLength(1);
+    expect(agentsConfigType).toEqual({
+      key: 'agents',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 360,
+      importOrder: 1360,
+      pull: pullAgentsConfig,
+      push: pushAgentsConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers and the agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -603,6 +645,8 @@ describe('the registry of configuration types', () => {
       ['ui-config', 300, 230],
       ['oauth-cimd-profiles', 320, 1320],
       ['oauth-issuers', 330, 1330],
+      ['oauth-software-publishers', 340, 1340],
+      ['agents', 360, 1360],
     ]);
   });
 
@@ -656,6 +700,10 @@ describe('the registry of configuration types', () => {
         'pushCimdProfilesConfig',
         'pullTrustedJwtIssuersConfig',
         'pushTrustedJwtIssuersConfig',
+        'pullSoftwarePublishersConfig',
+        'pushSoftwarePublishersConfig',
+        'pullAgentsConfig',
+        'pushAgentsConfig',
       ])
     );
   });
@@ -765,6 +813,7 @@ describe('the module stays pure', () => {
     // a type that is added with a module of its own adds that module to this list; a sibling that is not an owner (the
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
+      './AgentOps',
       './IdmConfigOps',
       './InternalRoleOps',
       './OAuth2CIMDProfileOps',
@@ -775,6 +824,7 @@ describe('the module stays pure', () => {
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
 
+    expect(imports).toContain('./AgentOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');

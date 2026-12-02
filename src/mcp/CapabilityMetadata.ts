@@ -816,6 +816,10 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'oauth2oidc.cimd.pushCimdProfilesConfig': { excluded: true },
   'oauth2oidc.issuer.pullTrustedJwtIssuersConfig': { excluded: true },
   'oauth2oidc.issuer.pushTrustedJwtIssuersConfig': { excluded: true },
+  'agent.pullSoftwarePublishersConfig': { excluded: true },
+  'agent.pushSoftwarePublishersConfig': { excluded: true },
+  'agent.pullAgentsConfig': { excluded: true },
+  'agent.pushAgentsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

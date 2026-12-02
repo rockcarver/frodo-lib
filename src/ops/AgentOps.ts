@@ -21,11 +21,42 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { encodedName } from '../utils/FileSetPathUtils';
+import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
+import { isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
-import { readAgentTypeItems } from './internal/AgentTypeHelpers';
+import {
+  agentFolderOf,
+  plainObjects,
+  plainRealmOverrides,
+  selectedIds,
+  withoutOperationalAttributes,
+} from './internal/AgentFileShape';
+import {
+  keySetFillValues,
+  redactKeySetsAfterOverrides,
+} from './internal/AgentKeySets';
+import {
+  isAgentTypeOffered,
+  readAgentTypeItems,
+} from './internal/AgentTypeHelpers';
 import { keepExactMatches } from './internal/ExactMatch';
+import {
+  mergeAndWriteRealmList,
+  mergeRealmList,
+  readAndSplitRealmList,
+  refusalOfListId,
+  splitRealmList,
+  statusWords,
+  type ListRead,
+  type RealmObjectFailure,
+  type RealmObjects,
+  type RealmOverrides,
+  type RealmRead,
+  type RealmSpecOf,
+} from './internal/FileSetEngine';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   addRelationship,
@@ -37,7 +68,14 @@ import {
   replaceRelationship,
 } from './ManagedObjectOps';
 import { readManagedObjectSchema } from './ManagedObjectSchemaOps';
-import { type ExportMetaData, type ResultCallback } from './OpsTypes';
+import {
+  type ConfigTypeDescriptor,
+  type ExportMetaData,
+  type PullResult,
+  type PushOutcome,
+  type ResultCallback,
+} from './OpsTypes';
+import { getRealms } from './RealmOps';
 
 export type Agent = {
   /**
@@ -495,6 +533,53 @@ export type Agent = {
    * @returns {AgentGroupExportInterface} an empty agent export template
    */
   createAgentGroupExportTemplate(): AgentGroupExportInterface;
+  // File sets
+  /**
+   * Pull the software publishers of every realm (or of one realm, or the ones that are named) as a file set. A software publisher is a trust anchor: a software statement that it signs is accepted when a client registers itself, so what the files hold decides who may register clients after the next push. The file set holds one file for each publisher, `realms/<realm folder>/realm-config/agents/SoftwarePublisher/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no publisher. The pull asks the realm for its agent types (a realm that does not list the type has no publisher), lists the publishers of the realm with one request, and reads each of them by its id, in the realm, and splits what it read. The file is the publisher in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the publisher after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a publisher by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. The name of a file is the id of the publisher, made into a name that a file can have. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a publisher whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another publisher has (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. A realm that does not offer the type, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no publisher are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, string[]>} select Optional. The ids of the publishers to read, for each realm; the list is not read, each publisher is read by its id, and a realm that it does not name is not read. An id that no publisher of the realm has, or that is not an id of the type, is a finding for it
+   * @param {RealmOverrides} overrides Optional. The overrides of the publishers, for each realm: a list of entries, each with the id of a publisher and the values to merge into it
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullSoftwarePublishersConfig(
+    realm?: string,
+    select?: Record<string, string[]>,
+    overrides?: RealmOverrides
+  ): Promise<PullResult>;
+  /**
+   * Push the software publishers from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/SoftwarePublisher` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each publisher with `importAgent`, with the state set to its realm: a publisher that does not exist is created and one that does is replaced by the file. A publisher is a trust anchor, so a push changes who may register clients: read the files before pushing them. The server may complete a publisher that it creates with its defaults, so a publisher that did not exist is written a second time; the realm is asked for its agent types and for its publishers once, before the first write. A publisher is never deleted. The id of a publisher is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. The publishers are written in the order of their ids, realm by realm. A realm that does not offer the type receives none of its files, and the root realm of a Cloud deployment is not visited. Whatever fails for a publisher (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant, the second write) is the error of its outcome, and the push does not throw for it: the other publishers are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushSoftwarePublishersConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
+  /**
+   * Pull the agents of every realm (or of one realm, or the ones that are named) as a file set: every agent type that no other type of the file sets pulls (the identity gateway, Java, web and 2.2 agents, the shared and the remote consent agents, the Soap STS agents of a classic deployment, the OAuth2 things, and any type that a later deployment adds). The trusted JWT issuers, the CIMD profiles, the software publishers, the AI agents and the OAuth2 clients are never listed or read here: each has another owner, so that an object is written by one type. The file set holds one file for each agent, `realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every agent type that the realm lists. The pull asks the realm for its agent types, lists each type that it pulls with one request, and reads each agent by its type and id, in the realm, and splits what it read. The file is the agent in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text; a password is not in it, because the tenant does not answer with one: an override can put a placeholder in its place. The overrides, if there are any, are merged into the agent after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names an agent by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an agent whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another agent of its type has. An agent type that is not a name is a finding and has no folder. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. The root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no agent are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, Record<string, string[]>>} select Optional. The ids of the agents to read, for each realm and agent type; the types are not listed, each agent is read by its type and id, and a realm that it does not name is not read. An id that no agent of the realm has, that is not an id of the type, or that is named for an agent type that another owner pulls, is a finding for it
+   * @param {RealmOverrides} overrides Optional. The overrides of the agents, for each realm: a list of entries, each with the id of an agent and the values to merge into it
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullAgentsConfig(
+    realm?: string,
+    select?: Record<string, Record<string, string[]>>,
+    overrides?: RealmOverrides
+  ): Promise<PullResult>;
+  /**
+   * Push the agents from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folders below `realms/<realm folder>/realm-config/agents` through the reader (the folders of the agent types that another owner writes are not read), read every file of each whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each agent with `importAgent`, with the state set to its realm: an agent that does not exist is created and one that does is replaced by the file. The agent type of an agent is the name of its folder: a file whose `_type` names another type is refused and nothing is sent for it, so that a file cannot make this push write an object that another type owns; a file without a `_type` is written with the type of its folder. An agent is never deleted. The id of an agent is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. The agents are written in the order of their ids, folder by folder, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for an agent (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other agents are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the folders and the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushAgentsConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Agent => {
@@ -701,6 +786,20 @@ export default (state: State): Agent => {
     },
     createAgentGroupExportTemplate() {
       return createAgentGroupExportTemplate({ state });
+    },
+
+    // File sets
+    async pullSoftwarePublishersConfig(realm, select, overrides) {
+      return pullSoftwarePublishersConfig({ realm, select, overrides, state });
+    },
+    async pushSoftwarePublishersConfig(reader, realm) {
+      return pushSoftwarePublishersConfig({ reader, realm, state });
+    },
+    async pullAgentsConfig(realm, select, overrides) {
+      return pullAgentsConfig({ realm, select, overrides, state });
+    },
+    async pushAgentsConfig(reader, realm) {
+      return pushAgentsConfig({ reader, realm, state });
     },
   };
 };
@@ -3889,4 +3988,743 @@ export function createAgentGroupExportTemplate({
     meta: getMetadata({ state }),
     agentGroup: {},
   } as AgentGroupExportInterface;
+}
+
+// ── The software publishers and the agents as a file set ────────────────────────────────────────────────────────────
+//
+// Two types that are visited by realm, one folder of files for each realm and agent type, `realms/<realm folder>/realm-config/
+// agents/<agent type>`, one file for each object. The functions for a realm are the engine's. A type that has an owner module of
+// its own (trusted JWT issuers, CIMD profiles) is pulled and pushed by that owner; the software publishers are the generic agent
+// code's, and the `agents` type is every other agent type: the five types below are left out of its pull and its push, so that
+// one object has one writer (a configuration type has one owner in every layer).
+
+/** The agent type of a software publisher, which names the folder of its files. */
+const SOFTWARE_PUBLISHER_AGENT_TYPE = 'SoftwarePublisher';
+
+/**
+ * The `_type` of a software publisher as the server reports it, which the generic import reads to decide where an object goes:
+ * added to a file that has none, so that a small hand-written file works. A file that has one keeps its own.
+ */
+const SOFTWARE_PUBLISHER_TYPE = {
+  _id: SOFTWARE_PUBLISHER_AGENT_TYPE,
+  name: 'OAuth2 Software Publisher',
+  collection: true,
+};
+
+/**
+ * The agent types that the pull and the push of the `agents` type leave to another owner: the trusted JWT issuers, the CIMD
+ * profiles and the software publishers have a type of their own in the registry, the AI agents are written by the type of the AI
+ * agents, and the OAuth2 clients are the clients' (their file-set type does not exist yet, so they are written by the command line
+ * from the generic code until it does). Every agent type that a deployment lists belongs to exactly one registry type, or to the
+ * OAuth2 clients: the test `AgentOps.fileSetOwners.unit.test.ts` walks the types that the recordings hold.
+ */
+export const AGENT_TYPES_OUTSIDE_AGENTS_CONFIG: readonly string[] = [
+  'TrustedJwtIssuer',
+  'CIMDProfile',
+  'SoftwarePublisher',
+  'AIAgent',
+  'OAuth2Client',
+];
+
+/**
+ * The software publishers in the registry of the configuration types. The type is dynamic and is visited by realm. Its
+ * `exportOrder` is the place in the Cloud list of the full pull (the 34th), in tens (340); its `importOrder` is 1000 plus its
+ * `exportOrder`, as for every type that is not static. The owner is the module of the generic agent code, which reads, writes
+ * and deletes the type.
+ */
+export const softwarePublishersConfigType: ConfigTypeDescriptor = {
+  key: 'oauth-software-publishers',
+  scope: 'realm',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 340,
+  importOrder: 1340,
+  pull: pullSoftwarePublishersConfig,
+  push: pushSoftwarePublishersConfig,
+};
+
+/**
+ * The agents (every agent type that no other registry type pulls) in the registry of the configuration types. The type is
+ * dynamic and is visited by realm, and every agent type of a realm has a folder of its own. Its `exportOrder` is the place in
+ * the Cloud list of the full pull (the 36th), in tens (360); its `importOrder` is 1000 plus its `exportOrder`.
+ */
+export const agentsConfigType: ConfigTypeDescriptor = {
+  key: 'agents',
+  scope: 'realm',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 360,
+  importOrder: 1360,
+  pull: pullAgentsConfig,
+  push: pushAgentsConfig,
+};
+
+/**
+ * What the engine needs to know about the folder of the software publishers of a realm: where it is, that an id is one name, and
+ * that a file is called after its id with every character of a path written as `%XX`, the colon too (the way that these files
+ * were always named).
+ */
+const softwarePublishersSpecOf: RealmSpecOf = ({ realmFolder }) => ({
+  folder: agentFolderOf(realmFolder, SOFTWARE_PUBLISHER_AGENT_TYPE),
+  idPrefix: '',
+  type: softwarePublishersConfigType,
+  nameOf: encodedName,
+});
+
+/**
+ * What the engine needs to know about the folder of one agent type of a realm: where it is, and that an id is one name. A file is
+ * called after its id as one name of a file when it is one (`Login:SSO` keeps its colon), the way that these files were always
+ * named.
+ */
+const agentsSpecOf: RealmSpecOf = ({ realmFolder, group }) => ({
+  folder: agentFolderOf(realmFolder, group as string),
+  idPrefix: '',
+  type: agentsConfigType,
+});
+
+/**
+ * Whether an agent type is the name of one folder and one request segment, which the type of an agent that goes into a url has to be.
+ * @param {string} agentType the agent type, as the tenant or a file set names it
+ * @returns {boolean} true for a type that can be used
+ */
+function isUsableAgentType(agentType: string): boolean {
+  return isRequestSegment(agentType) && !agentType.includes('${');
+}
+
+/**
+ * Split the software publishers that a tenant answered into a file set: one file for each publisher in the folder of its realm,
+ * the plain shape of the publisher (see `pullSoftwarePublishersConfig`). Pure: it reads no tenant and no file, and prints nothing.
+ * @param {Record<string, unknown[]>} publishers what the tenant answered for each realm, as `readAgentByTypeAndId` gives each publisher; they are not changed
+ * @param {RealmOverrides} overrides Optional. The overrides of the publishers, for each realm
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitSoftwarePublishersConfig({
+  publishers,
+  overrides,
+}: {
+  publishers: Record<string, unknown[]>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  return splitRealmList({
+    answers: Object.entries(publishers).map(([realm, objects]) => ({
+      realm,
+      read: { lists: [{ objects: plainObjects(objects) }] },
+    })),
+    specOf: softwarePublishersSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides,
+  });
+}
+
+/**
+ * Split the agents that a tenant answered into a file set: one file for each agent in the folder of its agent type in the folder of
+ * its realm, the plain shape of the agent (see `pullAgentsConfig`). An agent type that another owner pulls is not split: its
+ * agents are not written here. Pure: it reads no tenant and no file, and prints nothing.
+ * @param {Record<string, Record<string, unknown[]>>} agents what the tenant answered for each realm and agent type, as `readAgentByTypeAndId` gives each agent; they are not changed
+ * @param {RealmOverrides} overrides Optional. The overrides of the agents, for each realm; an entry names an agent by its id
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitAgentsConfig({
+  agents,
+  overrides,
+}: {
+  agents: Record<string, Record<string, unknown[]>>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  return splitRealmList({
+    answers: Object.entries(agents).map(([realm, byType]) => ({
+      realm,
+      read: agentsRead(byType),
+    })),
+    specOf: agentsSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides,
+  });
+}
+
+/**
+ * The read of the agents of one realm, as the engine takes it, for the objects of each agent type: a list for each type that this
+ * type pulls, in the order of the type names, and a failure for an agent type that this type does not pull or that is not a name.
+ * @param {Record<string, unknown[]>} byType the objects of each agent type
+ * @returns {RealmRead} the lists, and the failures
+ */
+function agentsRead(byType: Record<string, unknown[]>): RealmRead {
+  const lists: RealmObjects[] = [];
+  const failed: RealmObjectFailure[] = [];
+  for (const agentType of Object.keys(byType).sort(compareOrdinal)) {
+    if (AGENT_TYPES_OUTSIDE_AGENTS_CONFIG.includes(agentType)) continue;
+    if (!isUsableAgentType(agentType)) {
+      failed.push({
+        kind: 'refused',
+        id: agentType,
+        message: 'it is not the name of an agent type that a request can have',
+      });
+      continue;
+    }
+    lists.push({ group: agentType, objects: plainObjects(byType[agentType]) });
+  }
+  return { lists, failed };
+}
+
+/**
+ * Merge a file set back into the software publishers of every realm that it has a folder for: the `.json` files of the folder of
+ * each realm are read, in the order of their paths, and nothing else is listed or read. The id of a publisher is the `_id` that its
+ * file holds, never the name of the file. A file that cannot be used is a result of its own with its path and the error, which never
+ * holds the id that the file holds. Pure but for what the reader reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, ListRead[]>>} the files of each realm, with the publisher of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeSoftwarePublishersConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, ListRead[]>> {
+  const merged: [string, ListRead[]][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: softwarePublishersSpecOf,
+    fillValuesOf: keySetFillValues,
+    state,
+  })) {
+    merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * Merge a file set back into the agents of every realm that it has a folder for: the `.json` files of the folder of each agent type
+ * of each realm are read, in the order of the paths, and nothing else is listed or read. The folders of the agent types that another
+ * owner writes are not read. The id of an agent is the `_id` that its file holds, never the name of the file. A file that cannot be
+ * used is a result of its own with its path and the error, which never holds the id that the file holds. Pure but for what the
+ * reader reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, Record<string, ListRead[]>>>} the files of each realm and agent type, with the agent of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeAgentsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, Record<string, ListRead[]>>> {
+  const merged: [string, Record<string, ListRead[]>][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: agentsSpecOf,
+    groupsOf: agentTypesOfFolders,
+    fillValuesOf: keySetFillValues,
+    state,
+  })) {
+    merged.push([
+      files.realm,
+      Object.fromEntries(
+        files.lists.map((list) => [list.group as string, list.reads])
+      ),
+    ]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * The agent types that a realm of a file set has folders for, as the folders say: the folders below `agents`, in ordinal order,
+ * without the agent types that another owner writes.
+ * @param {string} realmFolder the folder of the realm
+ * @param {FileSetReader} reader the reader of the file set
+ * @returns {Promise<string[]>} the names of the folders
+ */
+async function agentTypesOfFolders({
+  realmFolder,
+  reader,
+}: {
+  realmFolder: string;
+  reader: FileSetReader;
+}): Promise<string[]> {
+  return (
+    (await reader.listDirectory(`realms/${realmFolder}/realm-config/agents`)) ??
+    []
+  )
+    .filter(
+      (entry) =>
+        entry.isDirectory &&
+        !AGENT_TYPES_OUTSIDE_AGENTS_CONFIG.includes(entry.name)
+    )
+    .map((entry) => entry.name)
+    .sort(compareOrdinal);
+}
+
+/**
+ * What a read of the software publishers of one realm gives the engine: the realm is asked for its agent types first (a realm
+ * that does not list the type has none), then the ids come from the list of the type, or from the selection, and each publisher is
+ * read by its id. An id that is not one name is refused before any request.
+ * @param {string} realm the realm, which the state is set to
+ * @param {Record<string, string[]>} select Optional. The ids to read, for each realm
+ * @param {State} state the state
+ * @returns {Promise<RealmRead>} that the realm does not offer the type, or the publishers in the plain shape and the ones that were not read
+ */
+async function readSoftwarePublishersOfRealm({
+  realm,
+  select,
+  state,
+}: {
+  realm: string;
+  select?: Record<string, string[]>;
+  state: State;
+}): Promise<RealmRead> {
+  const named = selectedIds(select, realm);
+  const failed: RealmObjectFailure[] = [];
+  let asked: string[] | undefined;
+  if (named !== undefined) {
+    // an id that is not one name is refused before any request, and with nothing left to ask for nothing is requested
+    asked = named.filter((id) => {
+      const refusal = refusalOfListId(id, '');
+      if (refusal) {
+        failed.push({ kind: 'refused', id, message: refusal.message });
+      }
+      return !refusal;
+    });
+    if (asked.length === 0) return { lists: [{ objects: [], failed }] };
+  }
+  if (
+    !(await isAgentTypeOffered({
+      agentType: SOFTWARE_PUBLISHER_AGENT_TYPE,
+      state,
+    }))
+  ) {
+    return asked === undefined
+      ? { offered: false }
+      : {
+          offered: false,
+          failed: [
+            ...failed,
+            ...asked.map((id) => ({
+              id,
+              message: 'its realm does not offer this type of object',
+            })),
+          ],
+        };
+  }
+  const ids =
+    asked ??
+    (
+      await _getAgentsByType({
+        agentType: SOFTWARE_PUBLISHER_AGENT_TYPE,
+        state,
+      })
+    ).result.map((agent) => agent._id);
+  const read = await readAgentsByIds({
+    agentType: SOFTWARE_PUBLISHER_AGENT_TYPE,
+    ids,
+    state,
+  });
+  return {
+    lists: [{ ...read, failed: [...failed, ...(read.failed ?? [])] }],
+  };
+}
+
+/**
+ * Read agents of one type by their ids, one request each. An id that is not one name is refused before any request, and an agent
+ * that cannot be read is reported with the status of the answer, and the others are read.
+ * @param {string} agentType the agent type, which names the folder (it is left out of the list when it is not asked for as a group)
+ * @param {string[]} ids the ids to read
+ * @param {boolean} grouped true when the list is the list of one agent type of several, which the type names
+ * @param {State} state the state
+ * @returns {Promise<RealmObjects>} the agents in the plain shape, and the ones that were not read
+ */
+async function readAgentsByIds({
+  agentType,
+  ids,
+  grouped = false,
+  state,
+}: {
+  agentType: string;
+  ids: string[];
+  grouped?: boolean;
+  state: State;
+}): Promise<RealmObjects> {
+  const objects: unknown[] = [];
+  const failed: RealmObjectFailure[] = [];
+  for (const id of ids) {
+    // a request is never sent for an id that is not one name: it is the finding that the split would give for it
+    const refusal = refusalOfListId(id, '');
+    if (refusal) {
+      failed.push({ kind: 'refused', id, message: refusal.message });
+      continue;
+    }
+    try {
+      objects.push(
+        await readAgentByTypeAndId({
+          agentType: agentType as AgentType,
+          agentId: id,
+          state,
+        })
+      );
+    } catch (error) {
+      failed.push({
+        id,
+        message: `it could not be read from the tenant${statusWords(error)}`,
+      });
+    }
+  }
+  return {
+    ...(grouped ? { group: agentType } : {}),
+    objects: plainObjects(objects),
+    failed,
+  };
+}
+
+/**
+ * What a read of the agents of one realm gives the engine, when ids were named: for each agent type that the selection names for
+ * the realm, each id is read by the type and the id, with no list. A type that another owner pulls, or that is not a name, is
+ * refused for each of its ids, and no request is sent.
+ * @param {Record<string, string[]>} asked the ids to read, for each agent type
+ * @param {State} state the state
+ * @returns {Promise<RealmRead>} the agents in the plain shape, and the ones that were not read
+ */
+async function readSelectedAgents(
+  asked: Record<string, string[]>,
+  state: State
+): Promise<RealmRead> {
+  const lists: RealmObjects[] = [];
+  const failed: RealmObjectFailure[] = [];
+  for (const [agentType, ids] of Object.entries(asked)) {
+    const unique = [...new Set(Array.isArray(ids) ? ids : [])];
+    if (AGENT_TYPES_OUTSIDE_AGENTS_CONFIG.includes(agentType)) {
+      failed.push(
+        ...unique.map((id) => ({
+          kind: 'refused' as const,
+          id,
+          message: 'its agent type is pulled by another type of the registry',
+        }))
+      );
+    } else if (!isUsableAgentType(agentType)) {
+      failed.push(
+        ...unique.map((id) => ({
+          kind: 'refused' as const,
+          id,
+          message: 'its agent type is not a name that a request can have',
+        }))
+      );
+    } else {
+      lists.push(
+        await readAgentsByIds({ agentType, ids: unique, grouped: true, state })
+      );
+    }
+  }
+  return { lists, failed };
+}
+
+/**
+ * What a read of the agents of one realm gives the engine: the realm is asked for its agent types, the list of each type that this
+ * type pulls is read (one request for each, the types that another owner pulls and the Soap STS agent outside a classic
+ * deployment are not asked for, so no request is sent for the AI agents and no 501 comes from them), and each agent is read by its
+ * type and id. A type whose list answers 501 has no agent here and no folder; any other failure of a list fails the realm, after
+ * every list was tried.
+ * @param {string} realm the realm, which the state is set to
+ * @param {Record<string, Record<string, string[]>>} select Optional. The ids to read, for each realm and agent type
+ * @param {State} state the state
+ * @returns {Promise<RealmRead>} the agents in the plain shape, a list for each agent type, and the ones that were not read
+ * @throws {FrodoError} if the list of an agent type fails (other than with 501)
+ */
+async function readAgentsOfRealm({
+  realm,
+  select,
+  state,
+}: {
+  realm: string;
+  select?: Record<string, Record<string, string[]>>;
+  state: State;
+}): Promise<RealmRead> {
+  if (select !== undefined) {
+    return readSelectedAgents(
+      Object.hasOwn(select, realm) ? select[realm] : {},
+      state
+    );
+  }
+  const skipped = new Set<string>(AGENT_TYPES_OUTSIDE_AGENTS_CONFIG);
+  if (state.getDeploymentType() !== Constants.CLASSIC_DEPLOYMENT_TYPE_KEY) {
+    skipped.add('SoapSTSAgent');
+  }
+  const types = (await readAgentTypeItems({ state }))
+    .map((item) => item._id as string)
+    .filter((agentType) => !skipped.has(agentType));
+  const lists: RealmObjects[] = [];
+  const failed: RealmObjectFailure[] = [];
+  const errors: Error[] = [];
+  for (const agentType of types) {
+    if (!isUsableAgentType(agentType)) {
+      failed.push({
+        kind: 'refused',
+        id: agentType,
+        message: 'it is not the name of an agent type that a request can have',
+      });
+      continue;
+    }
+    let ids: string[];
+    try {
+      ids = (
+        await _getAgentsByType({ agentType: agentType as AgentType, state })
+      ).result
+        .map((agent) => agent._id)
+        .filter((id) => typeof id === 'string');
+    } catch (error) {
+      // the type is listed and the gate of the realm for it is closed: it has no agent here
+      if (statusOf(error) !== 501) errors.push(error as Error);
+      continue;
+    }
+    lists.push(await readAgentsByIds({ agentType, ids, grouped: true, state }));
+  }
+  if (errors.length > 0) {
+    throw new FrodoError(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} agents`,
+      errors
+    );
+  }
+  return { lists, failed };
+}
+
+/**
+ * The status of the answer that an error stands for, if it has one.
+ * @param {unknown} error what a request threw
+ * @returns {number | undefined} the status
+ */
+function statusOf(error: unknown): number | undefined {
+  const withStatus = error as {
+    httpStatus?: number;
+    response?: { status?: number };
+  };
+  return withStatus?.httpStatus ?? withStatus?.response?.status;
+}
+
+/**
+ * Pull the software publishers: for every realm that is visited, ask the realm for its agent types, list the publishers and read
+ * each one (in the realm), and split them. A read of the list that fails is the finding of its realm and gives no file set for it:
+ * an empty file set would own the folder, and a caller that cleans an owned folder would remove every publisher that it holds.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, string[]>} select Optional. The ids of the publishers to read, for each realm
+ * @param {RealmOverrides} overrides Optional. The overrides of the publishers, for each realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullSoftwarePublishersConfig({
+  realm,
+  select,
+  overrides,
+  state,
+}: {
+  realm?: string;
+  select?: Record<string, string[]>;
+  overrides?: RealmOverrides;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmList({
+    realm,
+    selectedRealms: select === undefined ? undefined : Object.keys(select),
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: (visit) =>
+      readSoftwarePublishersOfRealm({ realm: visit, select, state }),
+    specOf: softwarePublishersSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides,
+    state,
+  });
+}
+
+/**
+ * Pull the agents: for every realm that is visited, ask the realm for its agent types, list each type that this type pulls and read
+ * each agent (in the realm), and split them, one folder for each agent type. The agent types that another owner pulls are never
+ * listed or read. A realm that fails is the finding of that realm and owns no folder.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, Record<string, string[]>>} select Optional. The ids of the agents to read, for each realm and agent type; the types are not listed, each agent is read by its type and id
+ * @param {RealmOverrides} overrides Optional. The overrides of the agents, for each realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullAgentsConfig({
+  realm,
+  select,
+  overrides,
+  state,
+}: {
+  realm?: string;
+  select?: Record<string, Record<string, string[]>>;
+  overrides?: RealmOverrides;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmList({
+    realm,
+    selectedRealms: select === undefined ? undefined : Object.keys(select),
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: (visit) => readAgentsOfRealm({ realm: visit, select, state }),
+    specOf: agentsSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides,
+    state,
+  });
+}
+
+/**
+ * Push the software publishers: merge the files of the folder of every realm and write each publisher with `importAgent`, one
+ * after the other, in the order of the ids. The realm is asked for its agent types once, and for its publishers once, before the
+ * first write. A publisher that did not exist is written a second time, because the server may complete what it creates. A file of
+ * another `_type` is refused before a request. A realm that does not offer the type receives nothing. The push takes no result
+ * callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushSoftwarePublishersConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the ids that a realm has, asked once for the realm, the first time that a file of it is written
+  const existingOf = new Map<string, Promise<Set<string>>>();
+  const existing = (visit: string): Promise<Set<string>> => {
+    if (!existingOf.has(visit)) {
+      existingOf.set(
+        visit,
+        _getAgentsByType({
+          agentType: SOFTWARE_PUBLISHER_AGENT_TYPE,
+          state,
+        }).then(({ result }) => new Set(result.map((i) => i._id.toLowerCase())))
+      );
+    }
+    return existingOf.get(visit) as Promise<Set<string>>;
+  };
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: softwarePublishersSpecOf,
+    fillValuesOf: keySetFillValues,
+    isOffered: () =>
+      isAgentTypeOffered({ agentType: SOFTWARE_PUBLISHER_AGENT_TYPE, state }),
+    state,
+    write: async ({ realm: visit, id, object }) => {
+      const body = withoutOperationalAttributes(object);
+      const type = (body._type as { _id?: unknown } | undefined)?._id;
+      if (type !== undefined && type !== SOFTWARE_PUBLISHER_AGENT_TYPE) {
+        throw new FrodoError(
+          `The _type of the file is not the agent type ${SOFTWARE_PUBLISHER_AGENT_TYPE}.`
+        );
+      }
+      if (type === undefined) body._type = { ...SOFTWARE_PUBLISHER_TYPE };
+      const importData = () =>
+        ({
+          agent: { [id]: structuredClone(body) },
+        }) as unknown as AgentExportInterface;
+      const known = await existing(visit);
+      await importAgent({
+        agentId: id,
+        importData: importData(),
+        globalConfig: false,
+        state,
+      });
+      // the server may complete what it creates: a publisher that did not exist is written again, so that it equals the file
+      if (!known.has(id.toLowerCase())) {
+        try {
+          await importAgent({
+            agentId: id,
+            importData: importData(),
+            globalConfig: false,
+            state,
+          });
+        } catch (error) {
+          throw new FrodoError(
+            'The publisher was created, but the second write that makes it equal to its file failed',
+            error
+          );
+        }
+      }
+    },
+  });
+}
+
+/**
+ * Push the agents: merge the files of the folder of every agent type of every realm (the folders of the agent types that another
+ * owner writes are not read) and write each agent with `importAgent`, one after the other, in the order of the ids, folder by
+ * folder. The agent type of an agent is the one of its folder: a file whose `_type` names another type is refused before a
+ * request, so that a file cannot make this type write an object that another type owns, and a file that has none is written with the
+ * type of its folder. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushAgentsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: agentsSpecOf,
+    groupsOf: agentTypesOfFolders,
+    fillValuesOf: keySetFillValues,
+    state,
+    write: async ({ group, id, object }) => {
+      const agentType = group as string;
+      if (!isUsableAgentType(agentType)) {
+        throw new FrodoError(
+          'The folder of the file is not the name of an agent type.'
+        );
+      }
+      const body = withoutOperationalAttributes(object);
+      const declared = (body._type as { _id?: unknown } | undefined)?._id;
+      if (declared !== undefined && declared !== agentType) {
+        throw new FrodoError(
+          'The _type of the file is not the agent type of its folder.'
+        );
+      }
+      if (declared === undefined) {
+        body._type = {
+          ...(typeof body._type === 'object' && body._type !== null
+            ? body._type
+            : {}),
+          _id: agentType,
+        };
+      }
+      return importAgent({
+        agentId: id,
+        importData: {
+          agent: { [id]: body },
+        } as unknown as AgentExportInterface,
+        globalConfig: false,
+        state,
+      });
+    },
+  });
 }

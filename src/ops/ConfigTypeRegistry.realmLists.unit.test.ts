@@ -18,7 +18,7 @@
  *   folder (the name of the key) and the descriptor that its owner gave it.
  * - `facade`, `pullName`, `pushName`: where its two methods are on the facade, and their names.
  * - `pull`, `push`, `split`, `merge`: the functions of its owner module.
- * - `asksTypes`: whether a pull asks the realm for the agent types it offers (the realm may not offer the type).
+ * - `canBeUnavailable`: whether a realm may not offer the type, which a pull and a push ask the realm for.
  * - `pullTenant`, `selectTenant`, `pushTenant`: what the tenant answers, and the requests that are expected, for a pull of the
  *   objects of a realm, for a pull of the ids that were selected, and for a push of files.
  * - `writeBodies`: the bodies that a push wrote, from the requests that the tenant saw.
@@ -47,11 +47,24 @@ import {
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
   everythingOf,
+  facadePaths,
   readerOf,
   ROUND_TRIP_TEXTS,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
+import {
+  agentsConfigType,
+  mergeAgentsConfig,
+  mergeSoftwarePublishersConfig,
+  pullAgentsConfig,
+  pullSoftwarePublishersConfig,
+  pushAgentsConfig,
+  pushSoftwarePublishersConfig,
+  softwarePublishersConfigType,
+  splitAgentsConfig,
+  splitSoftwarePublishersConfig,
+} from './AgentOps';
 import { type RealmOverrides } from './internal/FileSetEngine';
 import {
   cimdProfilesConfigType,
@@ -94,7 +107,7 @@ type Row = {
   ownerModule: string;
   pull(arguments_: {
     realm?: string;
-    select?: Record<string, string[]>;
+    select?: unknown;
     overrides?: RealmOverrides;
     state: State;
   }): Promise<PullResult>;
@@ -103,11 +116,10 @@ type Row = {
     realm?: string;
     state: State;
   }): Promise<PushOutcome[]>;
-  split(arguments_: {
-    objects: Record<string, unknown[]>;
-    overrides?: RealmOverrides;
-  }): PullResult;
-  asksTypes: boolean;
+  split(arguments_: { objects: never; overrides?: RealmOverrides }): PullResult;
+  pullGolden?(entities: never): Expectation;
+  selectOf(select: Record<string, string[]>): unknown;
+  canBeUnavailable: boolean;
   pullTenant(
     realm: string,
     objects: Tenant[],
@@ -142,7 +154,8 @@ const CIMD_ROW: Row = {
   push: pushCimdProfilesConfig,
   split: ({ objects, overrides }) =>
     splitCimdProfilesConfig({ profiles: objects, overrides }),
-  asksTypes: true,
+  canBeUnavailable: true,
+  selectOf: (select) => select,
   pullTenant: (realm, objects, { offered = true } = {}) => {
     const list = `GET ${amRealm(realm)}/realm-config/agents/CIMDProfile?_queryFilter=true`;
     return {
@@ -198,7 +211,8 @@ const ISSUER_ROW: Row = {
   push: pushTrustedJwtIssuersConfig,
   split: ({ objects, overrides }) =>
     splitTrustedJwtIssuersConfig({ issuers: objects, overrides }),
-  asksTypes: false,
+  canBeUnavailable: false,
+  selectOf: (select) => select,
   pullTenant: (realm, objects) => {
     const base = `${amRealm(realm)}/realm-config/agents/TrustedJwtIssuer`;
     const list = `GET ${base}?_queryFilter=true`;
@@ -255,15 +269,214 @@ const ISSUER_ROW: Row = {
       })),
 };
 
-const ROWS: Row[] = [CIMD_ROW, ISSUER_ROW];
+/** Whether an id is one that no request is sent for. */
+const isHostileId = (id: string): boolean =>
+  /[/\\?#%]|^\.\.?$|\$\{|^;/.test(id);
 
-const entitiesOf = (row: Row): Record<string, Tenant[]> =>
+const PUBLISHER_ROW: Row = {
+  key: 'oauth-software-publishers',
+  agentType: 'SoftwarePublisher',
+  golden: 'oauth-software-publishers',
+  descriptor: softwarePublishersConfigType,
+  facade: () => frodo.agent as never,
+  pullName: 'pullSoftwarePublishersConfig',
+  pushName: 'pushSoftwarePublishersConfig',
+  ownerModule: 'src/ops/AgentOps.ts',
+  pull: pullSoftwarePublishersConfig,
+  push: pushSoftwarePublishersConfig,
+  split: ({ objects, overrides }) =>
+    splitSoftwarePublishersConfig({ publishers: objects, overrides }),
+  canBeUnavailable: true,
+  selectOf: (select) => select,
+  pullTenant: (realm, objects, { offered = true } = {}) => {
+    const base = `${amRealm(realm)}/realm-config/agents/SoftwarePublisher`;
+    const types = typesRoute(realm);
+    if (!offered) {
+      return {
+        routes: { [types]: typesAnswer('WebAgent') },
+        requests: [types],
+      };
+    }
+    const list = `GET ${base}?_queryFilter=true`;
+    const routes: Record<string, Route> = {
+      [types]: typesAnswer('WebAgent', 'SoftwarePublisher'),
+      [list]: listAnswer(...objects.map(({ _id }) => ({ _id }))),
+    };
+    const requests = [types, list];
+    for (const object of objects) {
+      if (isHostileId(object._id)) continue;
+      const single = `GET ${base}/${object._id}`;
+      routes[single] = { data: object };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  selectTenant: (realm, ids, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/SoftwarePublisher`;
+    const types = typesRoute(realm);
+    const routes: Record<string, Route> = {
+      [types]: typesAnswer('SoftwarePublisher'),
+    };
+    const valid = [...new Set(ids)].filter((id) => !isHostileId(id));
+    // a realm is asked for its types only when there is an id to read
+    const requests = valid.length > 0 ? [types] : [];
+    for (const id of valid) {
+      const single = `GET ${base}/${id}`;
+      const found = objects.find((object) => object._id === id);
+      routes[single] = found
+        ? { data: found }
+        : { status: 404, data: { message: 'Not Found' } };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  pushTenant: (realm, ids, { existing = ids, offered = true } = {}) => {
+    const base = `${amRealm(realm)}/realm-config/agents/SoftwarePublisher`;
+    const types = typesRoute(realm);
+    const routes: Record<string, Route> = {
+      [types]: offered
+        ? typesAnswer('SoftwarePublisher')
+        : typesAnswer('WebAgent'),
+    };
+    const requests = [types];
+    if (!offered) return { routes, requests };
+    const list = `GET ${base}?_queryFilter=true`;
+    routes[list] = listAnswer(...existing.map((_id) => ({ _id })));
+    requests.push(list);
+    for (const id of ids) {
+      const put = `PUT ${base}/${id}`;
+      routes[put] = { status: 200, data: { _id: id } };
+      requests.push(put);
+      if (!existing.map((e) => e.toLowerCase()).includes(id.toLowerCase())) {
+        requests.push(put);
+      }
+    }
+    return { routes, requests };
+  },
+  writeBodies: (requests) =>
+    requests
+      .filter(({ method }) => method === 'PUT')
+      .map(({ path, body }) => ({
+        id: decodeURIComponent(path.split('?')[0].split('/').pop() as string),
+        body: body as Record<string, unknown>,
+      })),
+};
+
+/** The agent types that the types of the other owners pull, which the `agents` type never lists. */
+const OTHER_OWNERS = [
+  'TrustedJwtIssuer',
+  'CIMDProfile',
+  'SoftwarePublisher',
+  'AIAgent',
+  'OAuth2Client',
+];
+
+const AGENTS_ROW: Row = {
+  key: 'agents',
+  agentType: 'WebAgent',
+  golden: 'agents',
+  descriptor: agentsConfigType,
+  facade: () => frodo.agent as never,
+  pullName: 'pullAgentsConfig',
+  pushName: 'pushAgentsConfig',
+  ownerModule: 'src/ops/AgentOps.ts',
+  pull: pullAgentsConfig,
+  push: pushAgentsConfig,
+  split: ({ objects, overrides }) =>
+    splitAgentsConfig({ agents: objects, overrides }),
+  canBeUnavailable: false,
+  selectOf: (select) =>
+    Object.fromEntries(
+      Object.entries(select).map(([realm, ids]) => [realm, { WebAgent: ids }])
+    ),
+  pullTenant: (realm, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents`;
+    const types = typesRoute(realm);
+    const list = `GET ${base}/WebAgent?_queryFilter=true`;
+    const routes: Record<string, Route> = {
+      [types]: typesAnswer('WebAgent', ...OTHER_OWNERS, 'SoapSTSAgent'),
+      [list]: listAnswer(...objects.map(({ _id }) => ({ _id }))),
+    };
+    const requests = [types, list];
+    for (const object of objects) {
+      if (isHostileId(object._id)) continue;
+      const single = `GET ${base}/WebAgent/${object._id}`;
+      routes[single] = { data: object };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  pullGolden: (entities: Record<string, Record<string, Tenant[]>>) => {
+    const routes: Record<string, Route> = {
+      [REALMS_ROUTE]: realmsAnswer('/', ...Object.keys(entities)),
+    };
+    const requests = [REALMS_ROUTE];
+    for (const [realm, byType] of Object.entries(entities)) {
+      const base = `${amRealm(realm)}/realm-config/agents`;
+      routes[typesRoute(realm)] = typesAnswer(
+        ...Object.keys(byType),
+        ...OTHER_OWNERS
+      );
+      requests.push(typesRoute(realm));
+      for (const [agentType, objects] of Object.entries(byType)) {
+        const list = `GET ${base}/${agentType}?_queryFilter=true`;
+        routes[list] = listAnswer(...objects.map(({ _id }) => ({ _id })));
+        requests.push(list);
+        for (const object of objects) {
+          const single = `GET ${base}/${agentType}/${object._id}`;
+          routes[single] = { data: object };
+          requests.push(single);
+        }
+      }
+    }
+    return { routes, requests };
+  },
+  selectTenant: (realm, ids, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/WebAgent`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      if (isHostileId(id)) continue;
+      const single = `GET ${base}/${id}`;
+      const found = objects.find((object) => object._id === id);
+      routes[single] = found
+        ? { data: found }
+        : { status: 404, data: { message: 'Not Found' } };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  pushTenant: (realm, ids) => {
+    const base = `${amRealm(realm)}/realm-config/agents/WebAgent`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of ids) {
+      const put = `PUT ${base}/${id}`;
+      routes[put] = { status: 200, data: { _id: id } };
+      requests.push(put);
+    }
+    return { routes, requests };
+  },
+  writeBodies: (requests) =>
+    requests
+      .filter(({ method }) => method === 'PUT')
+      .map(({ path, body }) => ({
+        id: decodeURIComponent(path.split('?')[0].split('/').pop() as string),
+        body: body as Record<string, unknown>,
+      })),
+};
+
+const ROWS: Row[] = [CIMD_ROW, ISSUER_ROW, PUBLISHER_ROW, AGENTS_ROW];
+
+const entitiesOf = (row: Row): never =>
   JSON.parse(
     readFileSync(join(GOLDEN_ROOT, row.golden, 'entities.json'), 'utf8')
   );
 
-/** The routes and the requests of a pull of every realm: the list of realms, then each realm. */
-function allRealms(row: Row, objects: Record<string, Tenant[]>): Expectation {
+/** The routes and the requests of a pull of every realm of the golden entities: the list of realms, then each realm. */
+function allRealms(row: Row, entities: never): Expectation {
+  if (row.pullGolden) return row.pullGolden(entities);
+  const objects = entities as Record<string, Tenant[]>;
   const routes: Record<string, Route> = {
     [REALMS_ROUTE]: realmsAnswer('/', ...Object.keys(objects)),
   };
@@ -298,7 +511,7 @@ const privateKeySet = JSON.stringify({
 });
 
 describe.each(ROWS)('the type $key: shared rows', (row) => {
-  const objects = (): Record<string, Tenant[]> => entitiesOf(row);
+  const objects = (): never => entitiesOf(row);
 
   describe('the descriptor and the facade', () => {
     it('is a type of every realm, dynamic, with the order numbers that follow the rule of the types that are not static', () => {
@@ -388,8 +601,10 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('reads the one realm that was asked for, and never asks for the list of realms', async () => {
-      const entities = objects();
-      const expectation = row.pullTenant('alpha', entities.alpha);
+      const expectation = row.pullTenant('alpha', [
+        { _id: 'Zion' },
+        { _id: 'Login' },
+      ]);
       const tenant = routedTenant(expectation.routes);
 
       const result = await row.pull({ realm: 'alpha', state: tenant.state });
@@ -498,8 +713,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('sends no request for a realm that the tenant lists with a name that is not one', async () => {
-      const entities = objects();
-      const expectation = allRealms(row, { alpha: entities.alpha });
+      const expectation = row.pullTenant('alpha', [{ _id: 'Zion' }]);
       const tenant = routedTenant({
         ...expectation.routes,
         [REALMS_ROUTE]: realmsAnswer('/', '..', 'alpha'),
@@ -529,7 +743,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('reports a realm that does not offer the type as a notice, and owns no folder for it', async () => {
-      if (!row.asksTypes) return;
+      if (!row.canBeUnavailable) return;
       const expectation = row.pullTenant('alpha', [], { offered: false });
       const tenant = routedTenant(expectation.routes);
 
@@ -749,7 +963,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const result = await row.pull({
         realm: 'alpha',
-        select: { alpha: ['zion', 'gone'] },
+        select: row.selectOf({ alpha: ['zion', 'gone'] }),
         state: tenant.state,
       });
 
@@ -768,7 +982,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const result = await row.pull({
         realm: 'alpha',
-        select: { alpha: ['a/b', '..', '${X}'] },
+        select: row.selectOf({ alpha: ['a/b', '..', '${X}'] }),
         state: tenant.state,
       });
 
@@ -789,7 +1003,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       const tenant = routedTenant(expectation.routes);
 
       const result = await row.pull({
-        select: { alpha: ['zion'] },
+        select: row.selectOf({ alpha: ['zion'] }),
         state: tenant.state,
       });
       expect(tenant.seen()).toEqual(expectation.requests);
@@ -800,7 +1014,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       const other = routedTenant({});
       const nothing = await row.pull({
         realm: 'bravo',
-        select: { alpha: ['zion'] },
+        select: row.selectOf({ alpha: ['zion'] }),
         state: other.state,
       });
       expect(other.seen()).toEqual([]);
@@ -817,7 +1031,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
       const result = await row.pull({
         realm: 'alpha',
-        select: { alpha: ['zion', 'zion'] },
+        select: row.selectOf({ alpha: ['zion', 'zion'] }),
         state: tenant.state,
       });
 
@@ -826,13 +1040,13 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('says for an id that was named in a realm that does not offer the type that it could not be read', async () => {
-      if (!row.asksTypes) return;
+      if (!row.canBeUnavailable) return;
       const expectation = row.pullTenant('alpha', [], { offered: false });
       const tenant = routedTenant(expectation.routes);
 
       const result = await row.pull({
         realm: 'alpha',
-        select: { alpha: ['zion'] },
+        select: row.selectOf({ alpha: ['zion'] }),
         state: tenant.state,
       });
 
@@ -963,7 +1177,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       // a type that asks the realm for its types fails the realm; the others fail the file
       expect(
         outcomes.map(({ id, error }) => [id, error !== undefined])
-      ).toEqual([[row.asksTypes ? 'alpha' : 'alpha/Zion', true]]);
+      ).toEqual([[row.canBeUnavailable ? 'alpha' : 'alpha/Zion', true]]);
       expect(tenant.seen()).toEqual([]);
     });
 
@@ -1015,7 +1229,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
     });
 
     it('does not write to a realm that does not offer the type, and fails the files that cannot be used all the same', async () => {
-      if (!row.asksTypes) return;
+      if (!row.canBeUnavailable) return;
       const expectation = row.pushTenant('alpha', ['Zion'], { offered: false });
       const tenant = routedTenant(expectation.routes);
 
@@ -1062,5 +1276,36 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         text
       );
     });
+  });
+});
+
+describe('the namespaces of the facade that the types of the realms live in', () => {
+  it('hold exactly the pull and push names of their types, and each name once on the whole facade', () => {
+    const pullsAndPushes = (namespace: object): string[] =>
+      Object.keys(namespace)
+        .filter((name) => /^(pull|push)[A-Z]/.test(name))
+        .sort();
+
+    expect(pullsAndPushes(frodo.oauth2oidc.cimd)).toEqual([
+      'pullCimdProfilesConfig',
+      'pushCimdProfilesConfig',
+    ]);
+    expect(pullsAndPushes(frodo.oauth2oidc.issuer)).toEqual([
+      'pullTrustedJwtIssuersConfig',
+      'pushTrustedJwtIssuersConfig',
+    ]);
+    expect(pullsAndPushes(frodo.agent)).toEqual([
+      'pullAgentsConfig',
+      'pullSoftwarePublishersConfig',
+      'pushAgentsConfig',
+      'pushSoftwarePublishersConfig',
+    ]);
+    for (const row of ROWS) {
+      for (const name of [row.pullName, row.pushName]) {
+        expect(
+          facadePaths(frodo).filter((path) => path.split('.').pop() === name)
+        ).toHaveLength(1);
+      }
+    }
   });
 });

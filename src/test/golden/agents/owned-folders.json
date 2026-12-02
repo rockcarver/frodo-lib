@@ -1,0 +1,7 @@
+[
+  "realms/alpha/realm-config/agents/IdentityGatewayAgent",
+  "realms/alpha/realm-config/agents/J2EEAgent",
+  "realms/alpha/realm-config/agents/RemoteConsentAgent",
+  "realms/alpha/realm-config/agents/WebAgent",
+  "realms/bravo/realm-config/agents/WebAgent"
+]
