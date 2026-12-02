@@ -1,0 +1,17 @@
+{
+  "_id": "morpheus",
+  "_type": {
+    "_id": "TrustedJwtIssuer",
+    "collection": true,
+    "name": "OAuth2 Trusted JWT Issuer"
+  },
+  "allowedSubjects": [
+    "alice@matrix.example.com"
+  ],
+  "consentedScopesClaim": "scope",
+  "issuer": "https://morpheus.matrix.example.com",
+  "jwkSet": "{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"sample-key-1\",\"alg\":\"RS256\",\"n\":\"c2FtcGxlLW1vZHVsdXM\"}]}",
+  "jwkStoreCacheMissCacheTime": 60000,
+  "jwksCacheTimeout": 3600000,
+  "resourceOwnerIdentityClaim": "sub"
+}

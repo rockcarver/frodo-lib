@@ -76,6 +76,11 @@ import {
   pushCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
 import {
+  pullTrustedJwtIssuersConfig,
+  pushTrustedJwtIssuersConfig,
+  trustedJwtIssuersConfigType,
+} from './OAuth2TrustedJwtIssuerOps';
+import {
   type FileSetPull,
   type PullResult,
   type PushOutcome,
@@ -309,6 +314,7 @@ describe('the registry of configuration types', () => {
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
       cimdProfilesConfigType,
+      trustedJwtIssuersConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -559,7 +565,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions and the CIMD profiles', () => {
+  it('lists the trusted JWT issuers, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === trustedJwtIssuersConfigType)
+    ).toHaveLength(1);
+    expect(trustedJwtIssuersConfigType).toEqual({
+      key: 'oauth-issuers',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 330,
+      importOrder: 1330,
+      pull: pullTrustedJwtIssuersConfig,
+      push: pushTrustedJwtIssuersConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles and the trusted JWT issuers', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -580,6 +602,7 @@ describe('the registry of configuration types', () => {
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
       ['oauth-cimd-profiles', 320, 1320],
+      ['oauth-issuers', 330, 1330],
     ]);
   });
 
@@ -631,6 +654,8 @@ describe('the registry of configuration types', () => {
         'pushInternalRolesConfig',
         'pullCimdProfilesConfig',
         'pushCimdProfilesConfig',
+        'pullTrustedJwtIssuersConfig',
+        'pushTrustedJwtIssuersConfig',
       ])
     );
   });
@@ -743,6 +768,7 @@ describe('the module stays pure', () => {
       './IdmConfigOps',
       './InternalRoleOps',
       './OAuth2CIMDProfileOps',
+      './OAuth2TrustedJwtIssuerOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
@@ -752,6 +778,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
+    expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

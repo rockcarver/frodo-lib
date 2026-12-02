@@ -61,6 +61,13 @@ import {
   splitCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
 import {
+  mergeTrustedJwtIssuersConfig,
+  pullTrustedJwtIssuersConfig,
+  pushTrustedJwtIssuersConfig,
+  splitTrustedJwtIssuersConfig,
+  trustedJwtIssuersConfigType,
+} from './OAuth2TrustedJwtIssuerOps';
+import {
   type ConfigTypeDescriptor,
   type PullResult,
   type PushOutcome,
@@ -178,7 +185,77 @@ const CIMD_ROW: Row = {
       })),
 };
 
-const ROWS: Row[] = [CIMD_ROW];
+const ISSUER_ROW: Row = {
+  key: 'oauth-issuers',
+  agentType: 'TrustedJwtIssuer',
+  golden: 'oauth-issuers',
+  descriptor: trustedJwtIssuersConfigType,
+  facade: () => frodo.oauth2oidc.issuer as never,
+  pullName: 'pullTrustedJwtIssuersConfig',
+  pushName: 'pushTrustedJwtIssuersConfig',
+  ownerModule: 'src/ops/OAuth2TrustedJwtIssuerOps.ts',
+  pull: pullTrustedJwtIssuersConfig,
+  push: pushTrustedJwtIssuersConfig,
+  split: ({ objects, overrides }) =>
+    splitTrustedJwtIssuersConfig({ issuers: objects, overrides }),
+  asksTypes: false,
+  pullTenant: (realm, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/TrustedJwtIssuer`;
+    const list = `GET ${base}?_queryFilter=true`;
+    const routes: Record<string, Route> = {
+      [list]: listAnswer(...objects.map(({ _id }) => ({ _id }))),
+    };
+    const requests = [list];
+    for (const object of objects) {
+      const single = `GET ${base}/${object._id}`;
+      // a request is never sent for an id that is not one name
+      if (/[/\\?#%]|^\.\.?$|\$\{|^;/.test(object._id)) continue;
+      routes[single] = { data: object };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  selectTenant: (realm, ids, objects) => {
+    const base = `${amRealm(realm)}/realm-config/agents/TrustedJwtIssuer`;
+    const routes: Record<string, Route> = {};
+    const requests: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      const single = `GET ${base}/${id}`;
+      const found = objects.find((object) => object._id === id);
+      routes[single] = found
+        ? { data: found }
+        : { status: 404, data: { message: 'Not Found' } };
+      requests.push(single);
+    }
+    return { routes, requests };
+  },
+  pushTenant: (realm, ids, { existing = ids } = {}) => {
+    const base = `${amRealm(realm)}/realm-config/agents/TrustedJwtIssuer`;
+    const list = `GET ${base}?_queryFilter=true`;
+    const routes: Record<string, Route> = {
+      [list]: listAnswer(...existing.map((_id) => ({ _id }))),
+    };
+    const requests = [list];
+    for (const id of ids) {
+      const put = `PUT ${base}/${id}`;
+      routes[put] = { status: 200, data: { _id: id } };
+      requests.push(put);
+      if (!existing.map((e) => e.toLowerCase()).includes(id.toLowerCase())) {
+        requests.push(put);
+      }
+    }
+    return { routes, requests };
+  },
+  writeBodies: (requests) =>
+    requests
+      .filter(({ method }) => method === 'PUT')
+      .map(({ path, body }) => ({
+        id: decodeURIComponent(path.split('?')[0].split('/').pop() as string),
+        body: body as Record<string, unknown>,
+      })),
+};
+
+const ROWS: Row[] = [CIMD_ROW, ISSUER_ROW];
 
 const entitiesOf = (row: Row): Record<string, Tenant[]> =>
   JSON.parse(
@@ -471,29 +548,20 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
 
     it('refuses an id that the tenant lists and that is not one name, and sends no request for it', async () => {
       const hostile = ['a/b', '..', '${X}', 'a%2fb', ';x'];
-      const objectsOfRealm: Tenant[] = [
+      const full = row.pullTenant('alpha', [
         { _id: 'fine' },
         ...hostile.map((_id) => ({ _id })),
-      ];
-      const expectation = row.pullTenant('alpha', objectsOfRealm);
-      const tenant = routedTenant(expectation.routes);
+      ]);
+      const onlyFine = row.pullTenant('alpha', [{ _id: 'fine' }]);
+      const tenant = routedTenant(full.routes);
 
       const result = await row.pull({ realm: 'alpha', state: tenant.state });
 
       expect(result.findings.map(({ kind, id }) => [kind, id]).sort()).toEqual(
         hostile.map((id) => ['refused', `alpha/${id}`]).sort()
       );
-      expect(
-        tenant
-          .seen()
-          .filter((line) =>
-            hostile.some(
-              (id) =>
-                line.includes(encodeURIComponent(id)) &&
-                line !== typesRoute('alpha')
-            )
-          )
-      ).toEqual([]);
+      // the requests are the ones for the object that is fine and none for the others
+      expect(tenant.seen()).toEqual(onlyFine.requests);
       expect(result.fileSet.files.map((file) => file.path)).toHaveLength(1);
     });
 

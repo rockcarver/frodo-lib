@@ -814,6 +814,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'cloud.env.pushCspConfig': { excluded: true },
   'oauth2oidc.cimd.pullCimdProfilesConfig': { excluded: true },
   'oauth2oidc.cimd.pushCimdProfilesConfig': { excluded: true },
+  'oauth2oidc.issuer.pullTrustedJwtIssuersConfig': { excluded: true },
+  'oauth2oidc.issuer.pushTrustedJwtIssuersConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',
