@@ -2117,3 +2117,53 @@ describe('ManagedObjectOps.createManagedObject: an id that is not given creates 
     expect(calls).toEqual([]);
   });
 });
+
+describe('ManagedSystemObjectOps.createManagedSystemObject: an id that is not given creates the object, an id that is given is checked', () => {
+  test.each([
+    ['an empty text', ''],
+    ['null', null],
+    ['zero', 0],
+    ['undefined', undefined],
+  ])('%s means no id: one POST, and no id in the path', async (_why, id) => {
+    await systemOps.createManagedSystemObject({
+      type: 'svcacct',
+      id: id as unknown as string,
+      moData,
+      state,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('POST');
+    expect(calls[0].url).toContain('/managed/svcacct?_action=create');
+  });
+
+  test.each([
+    ['a number that is not zero', 5],
+    ['an object', { toString: () => 'x' }],
+    ['a path to the managed configuration', '../../config/managed'],
+  ])('%s is an id, and it is not one name: no request', async (_why, id) => {
+    const error = await rejection(() =>
+      systemOps.createManagedSystemObject({
+        type: 'svcacct',
+        id: id as unknown as string,
+        moData,
+        state,
+      })
+    );
+    expect((error as FrodoError).getCombinedMessage()).toContain(
+      'The managed system object id is not one name'
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test('an id that is one name is written with a PUT that fails if the object exists', async () => {
+    await systemOps.createManagedSystemObject({
+      type: 'svcacct',
+      id: 'ok-1',
+      moData,
+      state,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('PUT');
+    expect(calls[0].url).toContain('/managed/svcacct/ok-1');
+  });
+});
