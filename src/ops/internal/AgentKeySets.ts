@@ -1,0 +1,183 @@
+/**
+ * Private and secret key material in the agent files that a pull writes (the rule is the one of
+ * https://github.com/rockcarver/frodo-cli/blob/main/docs/decisions/0055-a-pull-never-writes-private-or-secret-key-material-into-an-agent-file.md,
+ * which applies https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md
+ * to key sets; the CLI keeps a copy of this module for the applications).
+ *
+ * A trusted JWT issuer, a software publisher, a remote consent agent and an OAuth2 client have a `jwkSet`: the JSON Web Key Set of
+ * the other party, which AM uses to verify what that party signs. It is meant to hold public keys. When it holds a private or a
+ * symmetric key (a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth` or `k`) a pull must not write it into a file that goes into
+ * version control: it writes the placeholder `${<ID>_JWKSET}` instead and says so, and a push fills the placeholder from the
+ * variable of that name.
+ *
+ * Pure: no file, no output. What needs the state (the values of the placeholders) is passed in.
+ */
+import { type State } from '../../shared/State';
+import { type AfterOverrides, type FillValuesOf } from './FileSetEngine';
+
+/** The members of a JWK (RFC 7517 and 7518) that only a private or a symmetric key has. */
+const SECRET_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+
+/**
+ * Where an agent file keeps a key set, as the path of the property: the top level (trusted JWT issuers, software publishers, remote
+ * consent agents) and the signing and encryption group of an OAuth2 client or a CIMD profile.
+ */
+const KEY_SET_FIELDS: string[][] = [
+  ['jwkSet'],
+  ['signEncOAuth2ClientConfig', 'jwkSet'],
+];
+
+/**
+ * Whether the `jwkSet` of an object holds private or secret key material: a JWK with a private or a symmetric member. The value may
+ * be wrapped (`{ inherited, value }`), and is a string of JSON, the way AM stores it, or already an object. A key set that cannot be
+ * read as JSON holds nothing that can be told apart. Nothing of the key is returned or printed.
+ * @param {unknown} jwkSet the `jwkSet` property of the object
+ * @returns {boolean} true if a key in it is private or symmetric
+ */
+export function holdsSecretKeyMaterial(jwkSet: unknown): boolean {
+  let value: unknown = jwkSet;
+  if (value && typeof value === 'object' && 'value' in value) {
+    value = (value as { value: unknown }).value;
+  }
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return false;
+    }
+  }
+  if (!value || typeof value !== 'object') return false;
+  const keys = Array.isArray((value as { keys?: unknown }).keys)
+    ? ((value as { keys: unknown[] }).keys as unknown[])
+    : [value];
+  return keys.some(
+    (key) =>
+      key &&
+      typeof key === 'object' &&
+      SECRET_JWK_MEMBERS.some((member) => member in (key as object))
+  );
+}
+
+/**
+ * The name of the variable that holds the key set of an object: the id in upper case with `-` as `_`, every other character that a
+ * variable name cannot have as `_`, and `_JWKSET`.
+ * @param {string} id the id of the object
+ * @returns {string} the name of the variable, for example `ZION_ISSUER_JWKSET`
+ */
+export function keySetVariable(id: string): string {
+  return `${id
+    .toUpperCase()
+    .replace(/-/g, '_')
+    .replace(/[^A-Z0-9_]/g, '_')}_JWKSET`;
+}
+
+/** A key set that was not written, and the variable that stands for it. */
+export interface RedactedKeySet {
+  /** The property that held the key set, for example `jwkSet`. */
+  field: string;
+  /** The name of the variable the file refers to, for example `ZION_ISSUER_JWKSET`. */
+  variable: string;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Replace every key set of an object that holds private or secret key material with the placeholder of its variable, in place. A
+ * key set with public keys only, one that is unset, and one that already is a placeholder (an override may have put one there) are
+ * not touched. A key set with one private key among public ones is replaced as a whole: half of a secret is not written either.
+ * @param {Record<string, unknown>} config the object in the plain shape, after the overrides were merged; it is changed
+ * @param {string} id the id of the object, which names the variable
+ * @param {string} variable Optional. The variable of the first key set, for a type that has its own convention for the names of its variables. Default: the one that the id names
+ * @returns {RedactedKeySet[]} what was replaced, none if the object holds no private key material
+ */
+export function redactKeySets(
+  config: Record<string, unknown>,
+  id: string,
+  variable: string = keySetVariable(id)
+): RedactedKeySet[] {
+  const redacted: RedactedKeySet[] = [];
+  for (const path of KEY_SET_FIELDS) {
+    let holder: unknown = config;
+    for (const step of path.slice(0, -1)) {
+      holder = isRecord(holder) ? holder[step] : undefined;
+    }
+    const field = path[path.length - 1];
+    if (!isRecord(holder) || !holdsSecretKeyMaterial(holder[field])) continue;
+    // an object has its key set in one place; a second one gets a variable of its own, never the same
+    const name =
+      redacted.length === 0 ? variable : `${variable}_${redacted.length + 1}`;
+    holder[field] = `\${${name}}`;
+    redacted.push({ field: path.join('.'), variable: name });
+  }
+  return redacted;
+}
+
+/**
+ * The sentence for an object whose key set was not written. It names the property and the variable, and never a part of the key
+ * or the id.
+ * @param {RedactedKeySet} redacted what was replaced
+ * @returns {string} the sentence
+ */
+export function redactedKeySetNotice(redacted: RedactedKeySet): string {
+  return `${redacted.field} holds private or secret key material, so it is not written: the file has \${${redacted.variable}} in its place, and a push fills it from the variable of that name`;
+}
+
+/**
+ * The step of a pull after the overrides are merged in: every key set of the object that holds private or secret key material is
+ * replaced by its placeholder, and each replacement is a notice. It is the last step before the file is written, so a key set that
+ * an override put in is replaced too.
+ */
+export const redactKeySetsAfterOverrides: AfterOverrides = ({ id, data }) =>
+  redactKeySets(data, id).map(redactedKeySetNotice);
+
+/** A key set in a file that is only a placeholder: `"jwkSet": "${NAME}"`. */
+const KEY_SET_PLACEHOLDER = /"jwkSet"\s*:\s*"\$\{([A-Za-z0-9_]+)\}"/g;
+
+/** Whether a variable holds a key set as JSON text: an object, not text that merely parses. */
+function isJsonObject(value: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'object' && parsed !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The value of a placeholder as a fill takes it: the value that the state holds and, only when the state's switch is on, the
+ * variable of the process of that name (an own variable, never one that every object has).
+ * @param {string} name the name of the placeholder
+ * @param {State} state the state
+ * @returns {string | undefined} the value, if there is one
+ */
+function valueOfName(name: string, state: State): string | undefined {
+  const fromState = state.getEnv(name);
+  if (fromState !== undefined) return fromState;
+  if (!state.getUseProcessEnvironmentForPlaceholders?.()) return undefined;
+  return Object.prototype.hasOwnProperty.call(process.env, name)
+    ? process.env[name]
+    : undefined;
+}
+
+/**
+ * The step of a push before the placeholders of a file are filled. A placeholder is filled into the text of the file before it is
+ * parsed, so a key set (JSON text, with quotes) in a variable would break the string it is put into. For the names that stand
+ * for a whole `jwkSet`, and only for them, the value to fill is the JSON-escaped form of the key set, so that the variable holds the
+ * key set as it is, as the pull asks. A value that is not a JSON object (one that was already escaped by hand, or a name that has no
+ * value) is left to the fill: it is filled as it is, or the fill fails and names the variable.
+ * @param {string} text the text of the file, as it is written
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Record<string, string>} the escaped key set for each name that stands for a whole key set and whose value is one
+ */
+export const keySetFillValues: FillValuesOf = ({ text, state }) => {
+  // a name such as `__proto__` is a key like any other
+  const values: Record<string, string> = Object.create(null);
+  for (const [, name] of text.matchAll(KEY_SET_PLACEHOLDER)) {
+    const value = valueOfName(name, state);
+    if (value !== undefined && isJsonObject(value)) {
+      values[name] = JSON.stringify(value).slice(1, -1);
+    }
+  }
+  return values;
+};
