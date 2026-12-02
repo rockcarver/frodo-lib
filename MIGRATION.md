@@ -1039,32 +1039,53 @@ releases missed):
     function updates an internal system role any more: a built-in role that was
     changed can be read with `readInternalSystemRole`, and no library function
     writes it back.
-- The functions of `frodo.idm.managed` that put a managed object type into the
-  path of a request refuse a type that is not one name before they compare it
-  with the managed system object types (`svcacct`, `teammember`), and send no
-  request: `createManagedObject`, `findOrCreateManagedObject`,
+- The functions that put a managed object type, an object id, the name of a
+  schema property or the name of a relationship into the path of a request
+  refuse a value that is not one name before they send any request, and they
+  refuse a type before they compare it with the managed system object types
+  (`svcacct`, `teammember`). Which functions: the functions of
+  `frodo.idm.managed` (`createManagedObject`, `findOrCreateManagedObject`,
   `readManagedObject`, `readManagedObjects`, `countManagedObjects`,
   `updateManagedObject`, `updateManagedObjectProperties`,
   `updateManagedObjectsProperties`, `queryManagedObjects`,
   `queryRelatedManagedObjects`, `readRelationship`, `addRelationship`,
-  `removeRelationship` and `replaceRelationship` (the deletes already refused
-  such a type, see the entry on `delete*` functions above), and the functions
-  `readManagedObjectSchema`, `readManagedObjectSchemaProperty`,
-  `updateManagedObjectSchemaProperty` and `removeManagedObjectSchemaProperty`
-  of `frodo.idm.managed.schema`, and the capability of the MCP server that
-  queries managed objects. A type that is not one name is empty, `.` or `..`,
-  starts with `;`, holds `/`, `\`, `?`, `#`, `%`, a control character or a lone
-  surrogate, or starts or ends with a blank (also before a `;`). Before, such a
-  type was put into the path as it was given, so `x/../svcacct` could reach the
-  managed system object type that the function refuses by its name; now the
-  function throws an error that says the type is not one name (wrapped in a
-  `FrodoError` by the functions that wrap errors). A type that names a
-  system type with a path parameter (`svcacct;x`) is refused as that system
-  type. The comparison with the two names stays exact. A caller whose types are
-  names such as `alpha_user` or `user` is not affected, and a type with a blank
-  inside (`a b`) or a `;` after a name (`a;b`) is not refused. The functions of
+  `removeRelationship` and `replaceRelationship`), the functions of
+  `frodo.idm.managed.schema` that read, write or remove a schema or one of its
+  properties (the functions of the relationship properties among them), the
+  capabilities of the MCP server that call them, and every function that builds
+  a type from the name of a realm and calls them, such as
+  `frodo.idm.organization.readOrganizations` and the functions of the AI agents.
+  The deletes already refused such a value (see the entry on `delete*` functions
+  above). Which value: the type in every one of them; the id in
+  `readManagedObject`, `createManagedObject` (when it is given an id),
+  `updateManagedObject`, `updateManagedObjectProperties`,
+  `queryRelatedManagedObjects` and the four relationship functions, and the ids
+  that a query returns in `updateManagedObjectsProperties`; the name of a
+  property in `readManagedObjectSchemaProperty`,
+  `updateManagedObjectSchemaProperty` and `removeManagedObjectSchemaProperty`;
+  the name of a relationship in `queryRelatedManagedObjects`. A value that is
+  not one name is empty, `.` or `..`, has no name before a `;` (`;x`, `.;x`,
+  `..;x`), holds `/`, `\`, `?`, `#`, `%`, a control character or a lone
+  surrogate, starts or ends with a blank (also before a `;`), or is not text.
+  Before, such a value was put into the path as it was given and the request
+  layer resolves `..`, so `readManagedObject('alpha_user', '../svcacct/x')` read
+  the object `x` of the managed system object type `svcacct`, and
+  `readManagedObject('x/../svcacct', 'x')` did the same through the type. Now
+  the function throws an error that says which value is not one name and does
+  not repeat it (wrapped in a `FrodoError` by the functions that wrap errors:
+  the first line of that wrapper still names the type, as it always did). A type
+  that names a system type before a path parameter (`svcacct;x`) is refused as
+  that system type; apart from that the comparison with the two names is exact
+  (`SVCACCT` is another type). A caller whose ids are uuids, user names, e-mail
+  addresses or names such as `a.b`, and whose types are names such as
+  `alpha_user`, is not affected. A value with a blank inside (`a b`) or a `;`
+  after a name (`a;b`) is not refused and is put into the path as it is given,
+  so that a server may read `a;b` as `a`. A Cloud state whose realm is the root
+  realm `/` builds the types `/_user` and `/_organization`, which no tenant has:
+  a function that reads them now fails on the client, before any request, and
+  failed on the answer of the tenant before. The functions of
   `frodo.idm.managedSystem` already refused every type that is not one of the
-  two.
+  two, and they still put the id into the path as it is given.
 
 **Deprecation**:
 
