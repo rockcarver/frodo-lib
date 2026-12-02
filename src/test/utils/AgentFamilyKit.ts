@@ -32,12 +32,6 @@ export type RoutedTenant = {
 };
 
 let hostCounter = 0;
-const originalAdapter = axios.defaults.adapter;
-
-/** Put the adapter of axios back; a test file calls it after each test. */
-export function restoreAxios(): void {
-  axios.defaults.adapter = originalAdapter;
-}
 
 /** The text of a url without its origin: the path and the query, as they were sent. */
 const pathOf = (url: string): string => {
@@ -59,13 +53,13 @@ const bodyOf = (data: unknown): unknown => {
  * A tenant with a host of its own (the list of agent types is kept for each host, realm and deployment for the life of the
  * process, so that two tests never share it), a bearer token with the scope given, and a table of routes. A request that no route
  * answers is answered with 599, which no code of the library treats as a normal answer, and is kept like every other request.
- * @param {Record<string, Route>} routes what the tenant answers, by `VERB path`; the path is the url without its origin
- * @param {{ scope?: string; deployment?: string }} options the scope of the token (default: all of Access Management) and the deployment type (default: `cloud`)
+ * @param {Record<string, Route>} routes what the tenant answers, by `VERB path`; the path is the url without its origin (a key that ends with `*` answers every request that starts with the text before it, when no exact key does)
+ * @param {{ scope?: string; deployment?: string }} options the scope of the token (default: all of Access Management and of IDM) and the deployment type (default: `cloud`)
  * @returns {RoutedTenant} the tenant
  */
 export function routedTenant(
   routes: Record<string, Route | undefined>,
-  { scope = 'fr:am:*', deployment = 'cloud' } = {}
+  { scope = 'fr:am:* fr:idm:*', deployment = 'cloud' } = {}
 ): RoutedTenant {
   hostCounter += 1;
   const state = StateImpl({
@@ -88,7 +82,14 @@ export function routedTenant(
     const path = pathOf(config.url as string);
     const request = { method, path, body: bodyOf(config.data) };
     requests.push(request);
-    const route = table.get(`${method} ${path}`);
+    // a key that ends with `*` answers every request whose line starts with the text before it, when no exact key answers
+    const key = `${method} ${path}`;
+    const route =
+      table.get(key) ??
+      [...table.entries()].find(
+        ([candidate]) =>
+          candidate.endsWith('*') && key.startsWith(candidate.slice(0, -1))
+      )?.[1];
     const answer: StubAnswer =
       route === undefined
         ? { status: 599, data: { message: 'no route for this request' } }
@@ -184,3 +185,161 @@ export const listAnswer = (...objects: unknown[]): StubAnswer => ({
     pagedResultsCookie: null,
   },
 });
+
+// ── The AI agents: an Access Management object and an IDM identity with privileges ──────────────────────────────────
+
+/** The answer of the schema of the identity of an AI agent, as far as the code reads it. */
+export const AI_IDENTITY_SCHEMA = {
+  properties: {
+    _id: { type: 'string' },
+    name: { type: 'string' },
+    description: { type: 'string' },
+    oauth2ClientId: { type: 'string' },
+    customAttributes: { type: 'object' },
+    owners: { type: 'array', items: { type: 'relationship' } },
+    privileges: { type: 'array', items: { type: 'relationship' } },
+  },
+};
+
+/** The answer of the schema of a privilege of an AI agent: the members that the tenant derives are virtual. */
+export const AI_PRIVILEGE_SCHEMA = {
+  properties: {
+    _id: { type: 'string' },
+    description: { type: 'string' },
+    permissions: { type: 'array' },
+    agent: { type: 'relationship' },
+    resource: { type: 'relationship' },
+    subjectGroups: { type: 'array', items: { type: 'relationship' } },
+    subjects: { type: 'array', items: { type: 'relationship' } },
+    agentID: { type: 'string', isVirtual: true },
+    agentOAuth2ClientId: { type: 'string', isVirtual: true },
+    resourceData: { type: 'object', isVirtual: true },
+    subjectIDs: { type: 'array', isVirtual: true },
+  },
+};
+
+/** What a tenant holds of the AI agents of a realm: the golden entities of a realm are this. */
+export type AiAgentsOfRealm = {
+  agents: { _id: string; [key: string]: unknown }[];
+  identities: { _id: string; [key: string]: unknown }[];
+  privileges: { _id: string; [key: string]: unknown }[];
+  users: Record<string, string>;
+  applications: Record<string, string>;
+};
+
+/** The path of an IDM request for the managed objects of a type of a realm, with the query that the library sends. */
+export const idmQueryPath = (
+  type: string,
+  filter: string,
+  fields: string[]
+): string =>
+  `/openidm/managed/${type}?_queryFilter=${encodeURIComponent(filter)}&_pageSize=1000&_fields=${fields.join(',')}`;
+
+/**
+ * The routes of a pull of the AI agents of one realm, and the requests that the pull makes, in the order that it makes them: the
+ * question about the agent types, the list of the AI agents, each agent by its id, then (only when an agent has an identity) the
+ * two schemas and the two lists of the identities and the privileges, and the names of the users and the applications that they
+ * name, one request for each kind.
+ * @param {string} realm the realm
+ * @param {AiAgentsOfRealm} data what the realm holds
+ * @param {{ ids?: string[] }} options the ids that were asked for (no list is read then)
+ * @returns {{ routes: Record<string, Route>; requests: string[] }} what the tenant answers, and what is asked of it
+ */
+export function aiAgentPullRoutes(
+  realm: string,
+  data: AiAgentsOfRealm,
+  { ids }: { ids?: string[] } = {}
+): { routes: Record<string, Route>; requests: string[] } {
+  const base = `${amRealm(realm)}/realm-config/agents/AIAgent`;
+  const types = typesRoute(realm);
+  const list = `GET ${base}?_queryFilter=true`;
+  const routes: Record<string, Route> = {
+    [types]: typesAnswer('AIAgent', 'WebAgent'),
+    [list]: listAnswer(...data.agents.map(({ _id }) => ({ _id }))),
+  };
+  const requests = [types];
+  if (ids === undefined) requests.push(list);
+  const read = ids ?? data.agents.map(({ _id }) => _id);
+  const found: typeof data.agents = [];
+  for (const id of read) {
+    const single = `GET ${base}/${id}`;
+    const agent = data.agents.find((candidate) => candidate._id === id);
+    routes[single] = agent
+      ? { data: agent }
+      : { status: 404, data: { message: 'Not Found' } };
+    requests.push(single);
+    if (agent) found.push(agent);
+  }
+  const uidOf = (agent: Record<string, unknown>): string | undefined => {
+    const uid = agent['aiAgentIdentityUid'] as
+      string | { value?: string } | undefined;
+    return typeof uid === 'string' ? uid : uid?.value;
+  };
+  if (!found.some((agent) => uidOf(agent))) return { routes, requests };
+  const identityType = `${realm}_aiagent`;
+  const privilegeType = `${realm}_aiagentprivilege`;
+  const identityFields = Object.keys(AI_IDENTITY_SCHEMA.properties);
+  const privilegeFields = Object.keys(AI_PRIVILEGE_SCHEMA.properties);
+  const identityList = `GET ${idmQueryPath(identityType, 'true', identityFields)}`;
+  const privilegeList = `GET ${idmQueryPath(privilegeType, 'true', privilegeFields)}`;
+  routes[`GET /openidm/schema/managed/${identityType}`] = {
+    data: AI_IDENTITY_SCHEMA,
+  };
+  routes[identityList] = {
+    data: { result: data.identities, pagedResultsCookie: null },
+  };
+  routes[`GET /openidm/schema/managed/${privilegeType}`] = {
+    data: AI_PRIVILEGE_SCHEMA,
+  };
+  routes[privilegeList] = {
+    data: { result: data.privileges, pagedResultsCookie: null },
+  };
+  requests.push(
+    `GET /openidm/schema/managed/${identityType}`,
+    identityList,
+    `GET /openidm/schema/managed/${privilegeType}`,
+    privilegeList
+  );
+  const userIds = new Set<string>();
+  const applicationIds = new Set<string>();
+  const refIdOf = (reference: unknown): string | undefined =>
+    (reference as { _refResourceId?: string } | null)?._refResourceId;
+  for (const agent of found) {
+    const identity = data.identities.find((i) => i._id === uidOf(agent));
+    if (!identity) continue;
+    for (const owner of (identity.owners as unknown[]) ?? [])
+      userIds.add(refIdOf(owner) as string);
+    for (const privilege of data.privileges) {
+      if (privilege.agentID !== identity._id) continue;
+      for (const subject of (privilege.subjects as unknown[]) ?? [])
+        userIds.add(refIdOf(subject) as string);
+      const resource = refIdOf(privilege.resource);
+      if (resource) applicationIds.add(resource);
+    }
+  }
+  const named = (
+    type: string,
+    field: string,
+    ids: Set<string>,
+    names: Record<string, string>
+  ) => {
+    const sorted = [...ids].sort();
+    if (sorted.length === 0) return;
+    const filter = sorted
+      .map((id) => `_id eq ${JSON.stringify(id)}`)
+      .join(' or ');
+    const path = `GET ${idmQueryPath(type, filter, ['_id', field])}`;
+    routes[path] = {
+      data: {
+        result: sorted
+          .filter((id) => names[id] !== undefined)
+          .map((id) => ({ _id: id, [field]: names[id] })),
+        pagedResultsCookie: null,
+      },
+    };
+    requests.push(path);
+  };
+  named(`${realm}_user`, 'userName', userIds, data.users);
+  named(`${realm}_application`, 'name', applicationIds, data.applications);
+  return { routes, requests };
+}

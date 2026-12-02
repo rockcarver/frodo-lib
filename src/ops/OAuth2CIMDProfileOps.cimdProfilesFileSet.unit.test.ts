@@ -21,12 +21,15 @@ import { FrodoLib } from '../lib/FrodoLib';
 import {
   amRealm,
   listAnswer,
-  restoreAxios,
   routedTenant,
   typesAnswer,
   typesRoute,
 } from '../test/utils/AgentFamilyKit';
-import { everythingOf, readerOf } from '../test/utils/FileSetTestKit';
+import {
+  everythingOf,
+  readerOf,
+  restoreAdapter,
+} from '../test/utils/FileSetTestKit';
 import { FrodoError } from './FrodoError';
 import {
   cimdProfilesConfigType,
@@ -36,7 +39,7 @@ import {
   splitCimdProfilesConfig,
 } from './OAuth2CIMDProfileOps';
 
-afterEach(restoreAxios);
+afterEach(restoreAdapter);
 
 const GOLDEN = join(
   fileURLToPath(new URL('../test/golden', import.meta.url)),

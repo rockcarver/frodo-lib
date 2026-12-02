@@ -24,9 +24,12 @@ import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
 import {
   agentsConfigType,
+  aiAgentsConfigType,
   pullAgentsConfig,
+  pullAiAgentsConfig,
   pullSoftwarePublishersConfig,
   pushAgentsConfig,
+  pushAiAgentsConfig,
   pushSoftwarePublishersConfig,
   softwarePublishersConfigType,
 } from './AgentOps';
@@ -325,6 +328,7 @@ describe('the registry of configuration types', () => {
       trustedJwtIssuersConfigType,
       softwarePublishersConfigType,
       agentsConfigType,
+      aiAgentsConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -623,7 +627,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers and the agents', () => {
+  it('lists the AI agents, once, with the fields that their owner gave them: a type of every realm, not static, after the applications, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === aiAgentsConfigType)
+    ).toHaveLength(1);
+    expect(aiAgentsConfigType).toEqual({
+      key: 'aiagents',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 395,
+      importOrder: 1395,
+      pull: pullAiAgentsConfig,
+      push: pushAiAgentsConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -647,6 +667,7 @@ describe('the registry of configuration types', () => {
       ['oauth-issuers', 330, 1330],
       ['oauth-software-publishers', 340, 1340],
       ['agents', 360, 1360],
+      ['aiagents', 395, 1395],
     ]);
   });
 
@@ -704,6 +725,8 @@ describe('the registry of configuration types', () => {
         'pushSoftwarePublishersConfig',
         'pullAgentsConfig',
         'pushAgentsConfig',
+        'pullAiAgentsConfig',
+        'pushAiAgentsConfig',
       ])
     );
   });

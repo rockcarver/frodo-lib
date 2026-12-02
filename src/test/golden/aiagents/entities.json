@@ -1,0 +1,410 @@
+{
+  "alpha": {
+    "agents": [
+      {
+        "_id": "banking-assistant",
+        "_rev": "-1001",
+        "_type": {
+          "_id": "AIAgent",
+          "name": "AI Agent",
+          "collection": true
+        },
+        "aiAgentIdentityUid": {
+          "inherited": false,
+          "value": "c1c1c1c1-0001-4001-8001-000000000001"
+        },
+        "aiAgentIdentityAttributes": {
+          "_id": "c1c1c1c1-0001-4001-8001-000000000001",
+          "_rev": "2",
+          "name": "Banking Assistant",
+          "description": "Banking Assistant of the sample",
+          "oauth2ClientId": "banking-assistant",
+          "customAttributes": {
+            "tier": "gold"
+          }
+        },
+        "coreOAuth2ClientConfig": {
+          "status": {
+            "inherited": false,
+            "value": "Active"
+          },
+          "userpassword": {
+            "inherited": false
+          },
+          "scopes": {
+            "inherited": false,
+            "value": [
+              "openid"
+            ]
+          },
+          "clientName": {
+            "inherited": false,
+            "value": [
+              "Banking Assistant"
+            ]
+          }
+        },
+        "coreOpenIDClientConfig": {
+          "claims": {
+            "inherited": false,
+            "value": []
+          }
+        },
+        "coreUmaClientConfig": {},
+        "advancedOAuth2ClientConfig": {
+          "tokenEndpointAuthMethod": {
+            "inherited": false,
+            "value": "private_key_jwt"
+          },
+          "descriptions": {
+            "inherited": false
+          }
+        },
+        "overrideOAuth2ClientConfig": {
+          "issueRefreshToken": {
+            "inherited": false,
+            "value": true
+          }
+        },
+        "signEncOAuth2ClientConfig": {
+          "jwkSet": {
+            "inherited": false
+          },
+          "tokenEndpointAuthSigningAlgorithm": {
+            "inherited": false,
+            "value": "RS256"
+          },
+          "clientJwtPublicKey": {
+            "inherited": false
+          }
+        }
+      },
+      {
+        "_id": "lending-agent",
+        "_rev": "-1001",
+        "_type": {
+          "_id": "AIAgent",
+          "name": "AI Agent",
+          "collection": true
+        },
+        "aiAgentIdentityUid": {
+          "inherited": false,
+          "value": "c1c1c1c1-0002-4002-8002-000000000002"
+        },
+        "aiAgentIdentityAttributes": {
+          "_id": "c1c1c1c1-0002-4002-8002-000000000002",
+          "_rev": "2",
+          "name": "Lending Agent",
+          "description": "Lending Agent of the sample",
+          "oauth2ClientId": "lending-agent",
+          "customAttributes": {
+            "tier": "gold"
+          }
+        },
+        "coreOAuth2ClientConfig": {
+          "status": {
+            "inherited": false,
+            "value": "Active"
+          },
+          "userpassword": {
+            "inherited": false
+          },
+          "scopes": {
+            "inherited": false,
+            "value": [
+              "openid"
+            ]
+          },
+          "clientName": {
+            "inherited": false,
+            "value": [
+              "Lending Agent"
+            ]
+          }
+        },
+        "coreOpenIDClientConfig": {
+          "claims": {
+            "inherited": false,
+            "value": []
+          }
+        },
+        "coreUmaClientConfig": {},
+        "advancedOAuth2ClientConfig": {
+          "tokenEndpointAuthMethod": {
+            "inherited": false,
+            "value": "private_key_jwt"
+          },
+          "descriptions": {
+            "inherited": false
+          }
+        },
+        "overrideOAuth2ClientConfig": {
+          "issueRefreshToken": {
+            "inherited": false,
+            "value": true
+          }
+        },
+        "signEncOAuth2ClientConfig": {
+          "jwkSet": {
+            "inherited": false
+          },
+          "tokenEndpointAuthSigningAlgorithm": {
+            "inherited": false,
+            "value": "RS256"
+          },
+          "clientJwtPublicKey": {
+            "inherited": false
+          }
+        }
+      }
+    ],
+    "identities": [
+      {
+        "_id": "c1c1c1c1-0001-4001-8001-000000000001",
+        "_rev": "3",
+        "name": "Banking Assistant",
+        "description": "Banking Assistant of the sample",
+        "oauth2ClientId": null,
+        "customAttributes": {
+          "tier": "gold"
+        },
+        "owners": [
+          {
+            "_ref": "managed/alpha_user/22222222-2222-4222-8222-222222222222",
+            "_refResourceCollection": "managed/alpha_user",
+            "_refResourceId": "22222222-2222-4222-8222-222222222222",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          },
+          {
+            "_ref": "managed/alpha_user/11111111-1111-4111-8111-111111111111",
+            "_refResourceCollection": "managed/alpha_user",
+            "_refResourceId": "11111111-1111-4111-8111-111111111111",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          }
+        ],
+        "privileges": [
+          {
+            "_ref": "managed/alpha_aiagentprivilege/f0f0f0f0-0002-4002-8002-000000000002",
+            "_refResourceCollection": "managed/alpha_aiagentprivilege",
+            "_refResourceId": "f0f0f0f0-0002-4002-8002-000000000002",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          },
+          {
+            "_ref": "managed/alpha_aiagentprivilege/f0f0f0f0-0001-4001-8001-000000000001",
+            "_refResourceCollection": "managed/alpha_aiagentprivilege",
+            "_refResourceId": "f0f0f0f0-0001-4001-8001-000000000001",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          }
+        ]
+      },
+      {
+        "_id": "c1c1c1c1-0002-4002-8002-000000000002",
+        "_rev": "3",
+        "name": "Lending Agent",
+        "description": "Lending Agent of the sample",
+        "oauth2ClientId": null,
+        "customAttributes": {
+          "tier": "gold"
+        },
+        "owners": [],
+        "privileges": []
+      }
+    ],
+    "privileges": [
+      {
+        "_id": "f0f0f0f0-0002-4002-8002-000000000002",
+        "_rev": "1",
+        "agentID": "c1c1c1c1-0001-4001-8001-000000000001",
+        "agentOAuth2ClientId": "x",
+        "description": "second",
+        "permissions": [
+          {
+            "type": "scopes",
+            "values": [
+              "banking:transactions:read",
+              "banking:accounts:read"
+            ]
+          }
+        ],
+        "agent": {
+          "_ref": "managed/alpha_aiagent/c1c1c1c1-0001-4001-8001-000000000001",
+          "_refResourceCollection": "managed/alpha_aiagent",
+          "_refResourceId": "c1c1c1c1-0001-4001-8001-000000000001",
+          "_refProperties": {
+            "_id": "e-1"
+          }
+        },
+        "resource": {
+          "_ref": "managed/alpha_application/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "_refResourceCollection": "managed/alpha_application",
+          "_refResourceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "_refProperties": {
+            "_id": "e-1"
+          }
+        },
+        "resourceData": {
+          "_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "ssoEntities": {
+            "idpLoginUrl": "https://portal.matrix.example.com/callback",
+            "oidcId": "portal-client"
+          }
+        },
+        "subjectGroups": [
+          {
+            "_ref": "managed/alpha_group/Customers",
+            "_refResourceCollection": "managed/alpha_group",
+            "_refResourceId": "Customers",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          },
+          {
+            "_ref": "managed/alpha_group/Advisors",
+            "_refResourceCollection": "managed/alpha_group",
+            "_refResourceId": "Advisors",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          }
+        ],
+        "subjectIDs": [
+          "11111111-1111-4111-8111-111111111111",
+          "33333333-3333-4333-8333-333333333333"
+        ],
+        "subjects": [
+          {
+            "_ref": "managed/alpha_user/11111111-1111-4111-8111-111111111111",
+            "_refResourceCollection": "managed/alpha_user",
+            "_refResourceId": "11111111-1111-4111-8111-111111111111",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          },
+          {
+            "_ref": "managed/alpha_user/33333333-3333-4333-8333-333333333333",
+            "_refResourceCollection": "managed/alpha_user",
+            "_refResourceId": "33333333-3333-4333-8333-333333333333",
+            "_refProperties": {
+              "_id": "e-1"
+            }
+          }
+        ]
+      },
+      {
+        "_id": "f0f0f0f0-0001-4001-8001-000000000001",
+        "_rev": "1",
+        "agentID": "c1c1c1c1-0001-4001-8001-000000000001",
+        "agentOAuth2ClientId": "x",
+        "description": null,
+        "permissions": [
+          {
+            "type": "scopes",
+            "values": [
+              "banking:profile:read"
+            ]
+          }
+        ],
+        "agent": {
+          "_ref": "managed/alpha_aiagent/c1c1c1c1-0001-4001-8001-000000000001",
+          "_refResourceCollection": "managed/alpha_aiagent",
+          "_refResourceId": "c1c1c1c1-0001-4001-8001-000000000001",
+          "_refProperties": {
+            "_id": "e-1"
+          }
+        },
+        "resource": null,
+        "resourceData": null,
+        "subjectGroups": [],
+        "subjectIDs": [],
+        "subjects": []
+      }
+    ],
+    "users": {
+      "11111111-1111-4111-8111-111111111111": "neo",
+      "22222222-2222-4222-8222-222222222222": "trinity"
+    },
+    "applications": {
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": "Zion Portal"
+    }
+  },
+  "bravo": {
+    "agents": [
+      {
+        "_id": "morpheus-agent",
+        "_rev": "-1001",
+        "_type": {
+          "_id": "AIAgent",
+          "name": "AI Agent",
+          "collection": true
+        },
+        "coreOAuth2ClientConfig": {
+          "status": {
+            "inherited": false,
+            "value": "Active"
+          },
+          "userpassword": {
+            "inherited": false
+          },
+          "scopes": {
+            "inherited": false,
+            "value": [
+              "openid"
+            ]
+          },
+          "clientName": {
+            "inherited": false,
+            "value": [
+              "Morpheus Agent"
+            ]
+          }
+        },
+        "coreOpenIDClientConfig": {
+          "claims": {
+            "inherited": false,
+            "value": []
+          }
+        },
+        "coreUmaClientConfig": {},
+        "advancedOAuth2ClientConfig": {
+          "tokenEndpointAuthMethod": {
+            "inherited": false,
+            "value": "private_key_jwt"
+          },
+          "descriptions": {
+            "inherited": false
+          }
+        },
+        "overrideOAuth2ClientConfig": {
+          "issueRefreshToken": {
+            "inherited": false,
+            "value": true
+          }
+        },
+        "signEncOAuth2ClientConfig": {
+          "jwkSet": {
+            "inherited": false
+          },
+          "tokenEndpointAuthSigningAlgorithm": {
+            "inherited": false,
+            "value": "RS256"
+          },
+          "clientJwtPublicKey": {
+            "inherited": false
+          }
+        }
+      }
+    ],
+    "identities": [],
+    "privileges": [],
+    "users": {},
+    "applications": {}
+  }
+}

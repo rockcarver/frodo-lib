@@ -21,7 +21,6 @@ import { FrodoLib } from '../lib/FrodoLib';
 import {
   amRealm,
   listAnswer,
-  restoreAxios,
   routedTenant,
   typesAnswer,
   typesRoute,
@@ -30,6 +29,7 @@ import {
   countingReader,
   everythingOf,
   readerOf,
+  restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import {
   AGENT_TYPES_OUTSIDE_AGENTS_CONFIG,
@@ -40,7 +40,7 @@ import {
   splitAgentsConfig,
 } from './AgentOps';
 
-afterEach(restoreAxios);
+afterEach(restoreAdapter);
 
 const GOLDEN = join(
   fileURLToPath(new URL('../test/golden', import.meta.url)),
@@ -294,10 +294,8 @@ describe('the pull', () => {
           message: 'it could not be read from the tenant (HTTP 404)',
         },
       ]);
-      expect(result.fileSet.ownedFolders).toEqual([
-        FOLDER('alpha', 'J2EEAgent'),
-        FOLDER('alpha', 'WebAgent'),
-      ]);
+      // a read that was narrowed to the ids that were named cannot say what the tenant no longer has: nothing is owned
+      expect(result.fileSet.ownedFolders).toEqual([]);
     });
 
     it('refuses an id of a type that another owner pulls, and a type that is not a name, without a request', async () => {
@@ -447,23 +445,79 @@ describe('the push', () => {
     ).toEqual([{ _id: 'WebAgent' }, { _id: 'WebAgent', name: 'Mine' }]);
   });
 
-  it('sends nothing for a folder that is not the name of an agent type, and says so in the outcome of each of its files', async () => {
-    const tenant = state();
+  it('never gives the reader a folder that is not the name of an agent type: the folder is one failed outcome, and the folders of the other types are pushed', async () => {
+    const tenant = routedTenant({
+      [PUT('alpha', 'WebAgent', 'z')]: { status: 200, data: {} } as never,
+    });
+    const asked: string[] = [];
+    const entry = (name: string, isDirectory = true) => ({ name, isDirectory });
+    const hostile = ['..', '.', '${x}', ';x', 'a%2fb', 'C:x', '%2e'];
+    const reader = {
+      listDirectory: async (path: string) => {
+        asked.push(`list ${path}`);
+        if (path === 'realms') return [entry('alpha')];
+        if (path === 'realms/alpha/realm-config/agents') {
+          return [...hostile.map((name) => entry(name)), entry('WebAgent')];
+        }
+        if (path === FOLDER('alpha', 'WebAgent'))
+          return [entry('z.json', false)];
+        return undefined;
+      },
+      readFile: async (path: string) => {
+        asked.push(`read ${path}`);
+        return path === `${FOLDER('alpha', 'WebAgent')}/z.json`
+          ? file('z')
+          : undefined;
+      },
+    };
 
     const outcomes = await pushAgentsConfig({
-      reader: readerOf({
-        'realms/alpha/realm-config/agents/%2e/x.json': file('x'),
-        'realms/alpha/realm-config/agents/;y/y.json': file('y'),
-      }),
+      reader,
       realm: 'alpha',
       state: tenant.state,
     });
 
-    expect(outcomes.map(({ id, error }) => [id, error !== undefined])).toEqual([
-      ['alpha/x', true],
-      ['alpha/y', true],
+    // no path with the name of a folder that is not an agent type reached the reader, and nothing reached the tenant for it
+    expect(asked).toEqual([
+      'list realms/alpha/realm-config/agents',
+      `list ${FOLDER('alpha', 'WebAgent')}`,
+      `read ${FOLDER('alpha', 'WebAgent')}/z.json`,
     ]);
-    expect(tenant.seen()).toEqual([]);
+    expect(outcomes.map(({ id, error }) => [id, error !== undefined])).toEqual([
+      ['alpha/${x}', true],
+      ['alpha/%2e', true],
+      ['alpha/.', true],
+      ['alpha/..', true],
+      ['alpha/;x', true],
+      ['alpha/C:x', true],
+      ['alpha/z', false],
+      ['alpha/a%2fb', true],
+    ]);
+    expect(everythingOf(outcomes[0].error)).toContain(
+      'The folder is not the name of an agent type'
+    );
+    expect(tenant.seen()).toEqual([PUT('alpha', 'WebAgent', 'z')]);
+  });
+
+  it('refuses a folder of an agent type whose name holds `C:` instead of throwing in the pull', async () => {
+    const tenant = routedTenant({
+      [typesRoute('alpha')]: typesAnswer('WebAgent', 'aC:b') as never,
+      [LIST('alpha', 'WebAgent')]: listAnswer() as never,
+    });
+
+    const result = await pullAgentsConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({ kind: 'refused', id: 'alpha/aC:b' }),
+    ]);
+    // a request was never sent for the type whose name no folder can have
+    expect(tenant.seen()).toEqual([
+      typesRoute('alpha'),
+      LIST('alpha', 'WebAgent'),
+    ]);
   });
 
   it('writes the Soap STS agent on a deployment that cannot take it as the failure of the file, not of the push', async () => {

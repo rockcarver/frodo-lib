@@ -12,6 +12,7 @@ import {
   type AgentType,
 } from '../api/AgentApi';
 import { IdObjectSkeletonInterface } from '../api/ApiTypes';
+import { putManagedObject as _putManagedObject } from '../api/ManagedObjectApi';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import {
@@ -21,7 +22,7 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
-import { encodedName } from '../utils/FileSetPathUtils';
+import { encodedName, isOneSafeSegment } from '../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
@@ -29,6 +30,7 @@ import { isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   agentFolderOf,
+  declaredAgentType,
   plainObjects,
   plainRealmOverrides,
   selectedIds,
@@ -44,6 +46,7 @@ import {
 } from './internal/AgentTypeHelpers';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
+  httpStatusBelow,
   mergeAndWriteRealmList,
   mergeRealmList,
   readAndSplitRealmList,
@@ -66,6 +69,7 @@ import {
   readManagedObject,
   readManagedObjects,
   replaceRelationship,
+  type RelationshipTarget,
 } from './ManagedObjectOps';
 import { readManagedObjectSchema } from './ManagedObjectSchemaOps';
 import {
@@ -535,7 +539,7 @@ export type Agent = {
   createAgentGroupExportTemplate(): AgentGroupExportInterface;
   // File sets
   /**
-   * Pull the software publishers of every realm (or of one realm, or the ones that are named) as a file set. A software publisher is a trust anchor: a software statement that it signs is accepted when a client registers itself, so what the files hold decides who may register clients after the next push. The file set holds one file for each publisher, `realms/<realm folder>/realm-config/agents/SoftwarePublisher/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no publisher. The pull asks the realm for its agent types (a realm that does not list the type has no publisher), lists the publishers of the realm with one request, and reads each of them by its id, in the realm, and splits what it read. The file is the publisher in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the publisher after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a publisher by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. The name of a file is the id of the publisher, made into a name that a file can have. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a publisher whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another publisher has (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. A realm that does not offer the type, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no publisher are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the software publishers of every realm (or of one realm, or the ones that are named) as a file set. A software publisher is a trust anchor: a software statement that it signs is accepted when a client registers itself, so what the files hold decides who may register clients after the next push. The file set holds one file for each publisher, `realms/<realm folder>/realm-config/agents/SoftwarePublisher/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no publisher. When the read was narrowed to the objects that were named, the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull asks the realm for its agent types (a realm that does not list the type has no publisher), lists the publishers of the realm with one request (the list of the agent type `SoftwarePublisher` that `getAgentsByType` makes; it does not call `readAgents`, which lists every agent type), and reads each of them with `readAgentByTypeAndId`, in the realm, and splits what it read. The file is the publisher in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the publisher after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a publisher by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. The name of a file is the id of the publisher, made into a name that a file can have. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a publisher whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another publisher has (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`), with the status. A realm that does not offer the type, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no publisher are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {Record<string, string[]>} select Optional. The ids of the publishers to read, for each realm; the list is not read, each publisher is read by its id, and a realm that it does not name is not read. An id that no publisher of the realm has, or that is not an id of the type, is a finding for it
    * @param {RealmOverrides} overrides Optional. The overrides of the publishers, for each realm: a list of entries, each with the id of a publisher and the values to merge into it
@@ -547,7 +551,7 @@ export type Agent = {
     overrides?: RealmOverrides
   ): Promise<PullResult>;
   /**
-   * Push the software publishers from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/SoftwarePublisher` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each publisher with `importAgent`, with the state set to its realm: a publisher that does not exist is created and one that does is replaced by the file. A publisher is a trust anchor, so a push changes who may register clients: read the files before pushing them. The server may complete a publisher that it creates with its defaults, so a publisher that did not exist is written a second time; the realm is asked for its agent types and for its publishers once, before the first write. A publisher is never deleted. The id of a publisher is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. The publishers are written in the order of their ids, realm by realm. A realm that does not offer the type receives none of its files, and the root realm of a Cloud deployment is not visited. Whatever fails for a publisher (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant, the second write) is the error of its outcome, and the push does not throw for it: the other publishers are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * Push the software publishers from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/SoftwarePublisher` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each publisher with `importAgent`, with the state set to its realm: a publisher that does not exist is created and one that does is replaced by the file. A publisher is a trust anchor, so a push changes who may register clients: read the files before pushing them. The server may complete a publisher that it creates with its defaults, so a publisher that did not exist is written a second time; the realm is asked for its agent types and for its publishers once, before the first write. A publisher is never deleted. The id of a publisher is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. A `_type` that is not an object (a text, `null`, a list) is refused like a `_type` of another type. Two files of one folder whose ids differ only in case are not both pushed: the server holds one object for them, so the later file (in the order of the paths) fails with an error that names the path of the earlier one. The publishers are written in the order of their ids, realm by realm. A realm that does not offer the type receives none of its files: one outcome for the realm, with `skipped` and no error, says so, and the run does not fail for it. The root realm of a Cloud deployment is not visited. Whatever fails for a publisher (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant, the second write) is the error of its outcome, and the push does not throw for it: the other publishers are pushed. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request can hold a key set. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
@@ -558,7 +562,7 @@ export type Agent = {
     realm?: string
   ): Promise<PushOutcome[]>;
   /**
-   * Pull the agents of every realm (or of one realm, or the ones that are named) as a file set: every agent type that no other type of the file sets pulls (the identity gateway, Java, web and 2.2 agents, the shared and the remote consent agents, the Soap STS agents of a classic deployment, the OAuth2 things, and any type that a later deployment adds). The trusted JWT issuers, the CIMD profiles, the software publishers, the AI agents and the OAuth2 clients are never listed or read here: each has another owner, so that an object is written by one type. The file set holds one file for each agent, `realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every agent type that the realm lists. The pull asks the realm for its agent types, lists each type that it pulls with one request, and reads each agent by its type and id, in the realm, and splits what it read. The file is the agent in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text; a password is not in it, because the tenant does not answer with one: an override can put a placeholder in its place. The overrides, if there are any, are merged into the agent after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names an agent by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an agent whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another agent of its type has. An agent type that is not a name is a finding and has no folder. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. The root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no agent are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the agents of every realm (or of one realm, or the ones that are named) as a file set: every agent type that no other type of the file sets pulls (the identity gateway, Java, web and 2.2 agents, the shared and the remote consent agents, the Soap STS agents of a classic deployment, the OAuth2 things, and any type that a later deployment adds). The trusted JWT issuers, the CIMD profiles, the software publishers, the AI agents and the OAuth2 clients are never listed or read here: each has another owner, so that an object is written by one type. The file set holds one file for each agent, `realms/<realm folder>/realm-config/agents/<agent type>/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every agent type that the realm lists. When the read was narrowed to the objects that were named, the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull asks the realm for its agent types, lists each type that it pulls with one request (the list of an agent type that `getAgentsByType` makes; it does not call `readAgents`, which lists the types that other owners pull too), and reads each agent with `readAgentByTypeAndId`, in the realm, and splits what it read. The file is the agent in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text; a password is not in it, because the tenant does not answer with one: an override can put a placeholder in its place. The overrides, if there are any, are merged into the agent after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names an agent by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an agent whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another agent of its type has. An agent type that is not a name is a finding and has no folder. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`), with the status. The root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no agent are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {Record<string, Record<string, string[]>>} select Optional. The ids of the agents to read, for each realm and agent type; the types are not listed, each agent is read by its type and id, and a realm that it does not name is not read. An id that no agent of the realm has, that is not an id of the type, or that is named for an agent type that another owner pulls, is a finding for it
    * @param {RealmOverrides} overrides Optional. The overrides of the agents, for each realm: a list of entries, each with the id of an agent and the values to merge into it
@@ -570,13 +574,36 @@ export type Agent = {
     overrides?: RealmOverrides
   ): Promise<PullResult>;
   /**
-   * Push the agents from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folders below `realms/<realm folder>/realm-config/agents` through the reader (the folders of the agent types that another owner writes are not read), read every file of each whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each agent with `importAgent`, with the state set to its realm: an agent that does not exist is created and one that does is replaced by the file. The agent type of an agent is the name of its folder: a file whose `_type` names another type is refused and nothing is sent for it, so that a file cannot make this push write an object that another type owns; a file without a `_type` is written with the type of its folder. An agent is never deleted. The id of an agent is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. The agents are written in the order of their ids, folder by folder, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for an agent (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other agents are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * Push the agents from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folders below `realms/<realm folder>/realm-config/agents` through the reader (the folders of the agent types that another owner writes are not read), read every file of each whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each agent with `importAgent`, with the state set to its realm: an agent that does not exist is created and one that does is replaced by the file. The agent type of an agent is the name of its folder: a file whose `_type` names another type is refused and nothing is sent for it, so that a file cannot make this push write an object that another type owns; a file without a `_type` is written with the type of its folder. A `_type` that is not an object (a text, `null`, a list) is refused like a `_type` of another type. A folder whose name is not an agent type is never listed or read: it is one failed outcome, and the folders of the other types are pushed. Two files of one folder whose ids differ only in case are not both pushed: the server holds one object for them, so the later file (in the order of the paths) fails with an error that names the path of the earlier one. An agent is never deleted. The id of an agent is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. The agents are written in the order of their ids, folder by folder, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for an agent (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other agents are pushed. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request can hold a key set. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the folders and the ids, each with the id and the error, if there was one
    * @throws {FrodoError} if the reader cannot list the folder `realms`
    */
   pushAgentsConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
+  /**
+   * Pull the AI agents of every realm (or of one realm, or the ones that are named) as a file set. An AI agent is an object of Access Management and, on Cloud and ForgeOps, an identity with its owners and its privileges in IDM, and one file holds both: `realms/<realm folder>/realm-config/agents/AIAgent/<name>.json`, where the folder of the root realm is `root`. The file holds the object of Access Management in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text, and a member `_aiAgentIdentity` with the `owners` of the identity and its `_privileges`; the name, the description and the custom attributes of the identity are not in it twice (they are the `aiAgentIdentityAttributes` of the object), and neither are what the tenant derives or mints (the edges, the virtual members). A privilege holds its `_id`, its `description` and `permissions`, its `resource`, its `subjectGroups` and its `subjects`. A reference to a thing that is data of a tenant is written by name, so that the file makes sense on another tenant: a user by its `userName` (an owner and a subject), an application by its name, and a group is its own id. The users and the applications are named with one request for each chunk of them for all the agents of a realm. The `userName` of a user can be an e-mail address, and it is data of the tenant: it is in the file. The privileges and the owners are in the order of their ids. The pull reads the identities and the privileges of the realm once for all the agents, and reads each agent once, so the file of an agent that was named is the file of the same agent in the pull of the whole realm. The overrides, if there are any, are merged into the object after the escaping and written as they are; an entry names an agent by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others. A realm that does not list the agent type, or lists it and has its feature closed (the platform answers 501), is a finding of the kind `notice` and owns no folder: the pull never enables the feature and never repairs it. A user or an application that an agent names and that no longer exists is a finding of the kind `notice` for the agent, and is not in its file. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, string[]>} select Optional. The ids of the AI agents to read, for each realm; the list of the agents is not read, each agent is read by its id, and a realm that it does not name is not read. An id that no agent of the realm has, or that is not an id of the type, is a finding for it
+   * @param {RealmOverrides} overrides Optional. The overrides of the AI agents, for each realm: a list of entries, each with the id of an agent and the values to merge into it
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullAiAgentsConfig(
+    realm?: string,
+    select?: Record<string, string[]>,
+    overrides?: RealmOverrides
+  ): Promise<PullResult>;
+  /**
+   * Push the AI agents from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/AIAgent` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each AI agent with the state set to its realm: the object of Access Management first (a PUT, which creates the agent or replaces it), then, on Cloud and ForgeOps, each privilege of the file, and then the owners. A privilege that the file names is created, or, when it exists, updated to what the file says: it is written with a PUT (its description and its permissions are replaced), and then the links that the file names are set. The file is the truth for each privilege that it names; what the tenant does with a link that the file does not name, when the PUT replaces the privilege, has not been checked against a tenant. A privilege that the file does not name is NOT removed, and the owners of an identity are replaced only when the file names owners; nothing is ever deleted. The users and the applications that the file names are found by name in the realm (one request for each kind for all the names of a realm that are not known yet); a name that matches no user or application, or more than one, fails that link and nothing is guessed, and the outcome names it. A group is linked by its id. The agent of Access Management stands when a later part fails: the outcome of the file has an error that names each part that failed. The id of an AI agent is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it. A `_type` that is not an object (a text, `null`, a list) is refused like a `_type` of another type. Two files of one folder whose ids differ only in case are not both pushed: the server holds one object for them, so the later file (in the order of the paths) fails with an error that names the path of the earlier one. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request can hold a key set. The AI agents are written in the order of their ids, realm by realm. A realm that does not list the agent type receives nothing (one outcome for the realm, with `skipped` and no error, says so), and the root realm of a Cloud deployment is not visited; a realm that lists the type and has its feature closed fails with an error that says so, and nothing is enabled or repaired. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushAiAgentsConfig(
     reader: FileSetReader,
     realm?: string
   ): Promise<PushOutcome[]>;
@@ -800,6 +827,12 @@ export default (state: State): Agent => {
     },
     async pushAgentsConfig(reader, realm) {
       return pushAgentsConfig({ reader, realm, state });
+    },
+    async pullAiAgentsConfig(realm, select, overrides) {
+      return pullAiAgentsConfig({ realm, select, overrides, state });
+    },
+    async pushAiAgentsConfig(reader, realm) {
+      return pushAiAgentsConfig({ reader, realm, state });
     },
   };
 };
@@ -4083,12 +4116,35 @@ const agentsSpecOf: RealmSpecOf = ({ realmFolder, group }) => ({
 });
 
 /**
- * Whether an agent type is the name of one folder and one request segment, which the type of an agent that goes into a url has to be.
+ * The folder of an agent type of a file set that is read for a push: the folder of a name that is not an agent type is not read. The
+ * name comes from the reader, which a person or a tool made, and a name that is not one (`..`, `a%2fb`, `;x`, `${x}`, `C:`) is
+ * never given to it as a path: the folder is the failed result of its own, and the other folders are read.
+ * @param {string} realmFolder the folder of the realm
+ * @param {string} group the name of the folder below `agents`
+ * @returns {ListSpec} the spec of the folder
+ * @throws {FrodoError} if the name is not an agent type
+ */
+const agentsFolderSpecOf: RealmSpecOf = ({ realmFolder, group }) => {
+  if (!isUsableAgentType(group as string)) {
+    throw new FrodoError(
+      'The folder is not the name of an agent type, so it is not read.'
+    );
+  }
+  return agentsSpecOf({ realmFolder, group });
+};
+
+/**
+ * Whether an agent type is the name of one folder and one request segment, which the type of an agent that goes into a url and into
+ * the path of a file has to be (a name that holds `C:` is a request segment, and no folder can have it).
  * @param {string} agentType the agent type, as the tenant or a file set names it
  * @returns {boolean} true for a type that can be used
  */
 function isUsableAgentType(agentType: string): boolean {
-  return isRequestSegment(agentType) && !agentType.includes('${');
+  return (
+    isRequestSegment(agentType) &&
+    isOneSafeSegment(agentType) &&
+    !agentType.includes('${')
+  );
 }
 
 /**
@@ -4114,7 +4170,7 @@ export function splitSoftwarePublishersConfig({
     keepRev: false,
     keepModifiedProperties: true,
     overrides: plainRealmOverrides(overrides),
-    afterOverrides: redactKeySetsAfterOverrides,
+    afterOverrides: redactKeySetsAfterOverrides(),
   });
 }
 
@@ -4142,7 +4198,7 @@ export function splitAgentsConfig({
     keepRev: false,
     keepModifiedProperties: true,
     overrides: plainRealmOverrides(overrides),
-    afterOverrides: redactKeySetsAfterOverrides,
+    afterOverrides: redactKeySetsAfterOverrides(),
   });
 }
 
@@ -4228,7 +4284,7 @@ export async function mergeAgentsConfig({
   for (const files of await mergeRealmList({
     reader,
     realm,
-    specOf: agentsSpecOf,
+    specOf: agentsFolderSpecOf,
     groupsOf: agentTypesOfFolders,
     fillValuesOf: keySetFillValues,
     state,
@@ -4486,7 +4542,7 @@ async function readAgentsOfRealm({
         .filter((id) => typeof id === 'string');
     } catch (error) {
       // the type is listed and the gate of the realm for it is closed: it has no agent here
-      if (statusOf(error) !== 501) errors.push(error as Error);
+      if (httpStatusBelow(error) !== 501) errors.push(error as Error);
       continue;
     }
     lists.push(await readAgentsByIds({ agentType, ids, grouped: true, state }));
@@ -4498,19 +4554,6 @@ async function readAgentsOfRealm({
     );
   }
   return { lists, failed };
-}
-
-/**
- * The status of the answer that an error stands for, if it has one.
- * @param {unknown} error what a request threw
- * @returns {number | undefined} the status
- */
-function statusOf(error: unknown): number | undefined {
-  const withStatus = error as {
-    httpStatus?: number;
-    response?: { status?: number };
-  };
-  return withStatus?.httpStatus ?? withStatus?.response?.status;
 }
 
 /**
@@ -4544,7 +4587,8 @@ export async function pullSoftwarePublishersConfig({
     keepRev: false,
     keepModifiedProperties: true,
     overrides: plainRealmOverrides(overrides),
-    afterOverrides: redactKeySetsAfterOverrides,
+    afterOverrides: redactKeySetsAfterOverrides(),
+    partial: select !== undefined,
     state,
   });
 }
@@ -4579,7 +4623,8 @@ export async function pullAgentsConfig({
     keepRev: false,
     keepModifiedProperties: true,
     overrides: plainRealmOverrides(overrides),
-    afterOverrides: redactKeySetsAfterOverrides,
+    afterOverrides: redactKeySetsAfterOverrides(),
+    partial: select !== undefined,
     state,
   });
 }
@@ -4629,7 +4674,7 @@ export async function pushSoftwarePublishersConfig({
     state,
     write: async ({ realm: visit, id, object }) => {
       const body = withoutOperationalAttributes(object);
-      const type = (body._type as { _id?: unknown } | undefined)?._id;
+      const type = declaredAgentType(body);
       if (type !== undefined && type !== SOFTWARE_PUBLISHER_AGENT_TYPE) {
         throw new FrodoError(
           `The _type of the file is not the agent type ${SOFTWARE_PUBLISHER_AGENT_TYPE}.`
@@ -4691,7 +4736,7 @@ export async function pushAgentsConfig({
   return mergeAndWriteRealmList({
     reader,
     realm,
-    specOf: agentsSpecOf,
+    specOf: agentsFolderSpecOf,
     groupsOf: agentTypesOfFolders,
     fillValuesOf: keySetFillValues,
     state,
@@ -4703,7 +4748,7 @@ export async function pushAgentsConfig({
         );
       }
       const body = withoutOperationalAttributes(object);
-      const declared = (body._type as { _id?: unknown } | undefined)?._id;
+      const declared = declaredAgentType(body);
       if (declared !== undefined && declared !== agentType) {
         throw new FrodoError(
           'The _type of the file is not the agent type of its folder.'
@@ -4723,6 +4768,1086 @@ export async function pushAgentsConfig({
           agent: { [id]: body },
         } as unknown as AgentExportInterface,
         globalConfig: false,
+        state,
+      });
+    },
+  });
+}
+
+// ── The AI agents as a file set ─────────────────────────────────────────────────────────────────────────────────────
+//
+// An AI agent is two objects that the library joins under one key: the Access Management object `.../realm-config/agents/AIAgent/
+// <id>` and, on Cloud and ForgeOps, the IDM identity `<realm>_aiagent` with its privileges `<realm>_aiagentprivilege`. One file
+// holds both, `realms/<realm folder>/realm-config/agents/AIAgent/<name>.json`: the Access Management object in the plain shape,
+// and a member `_aiAgentIdentity` that holds only what the identity has of its own, the owners and the privileges (the name, the
+// description and the custom attributes of the identity are a mirror of `aiAgentIdentityAttributes` of the object, and what the
+// tenant derives, the edges and the identifiers that it mints are not written). A reference to something that is data of a
+// tenant is written by name, so that a file makes sense on another tenant: a user by its `userName`, an application by its name;
+// a group is its own id.
+
+/** The agent type of an AI agent, which names the folder of its files. */
+const AI_AGENT_TYPE = 'AIAgent';
+
+/**
+ * The AI agents in the registry of the configuration types. The type is dynamic and is visited by realm. Its `exportOrder` is the
+ * place in the Cloud list of the full pull that follows the applications (395: the privilege of an AI agent names an
+ * application), and its `importOrder` is 1000 plus its `exportOrder`, as for every type that is not static. On a classic
+ * deployment only the Access Management object exists.
+ */
+export const aiAgentsConfigType: ConfigTypeDescriptor = {
+  key: 'aiagents',
+  scope: 'realm',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 395,
+  importOrder: 1395,
+  pull: pullAiAgentsConfig,
+  push: pushAiAgentsConfig,
+};
+
+/** What the engine needs to know about the folder of the AI agents of a realm: where it is, and that an id is one name. */
+const aiAgentsSpecOf: RealmSpecOf = ({ realmFolder }) => ({
+  folder: agentFolderOf(realmFolder, AI_AGENT_TYPE),
+  idPrefix: '',
+  type: aiAgentsConfigType,
+});
+
+/** Whether the deployment of the state has the IDM identity of an AI agent: Cloud and ForgeOps do, a classic deployment does not. */
+const hasAiAgentIdentity = (state: State): boolean =>
+  state.getDeploymentType() !== Constants.CLASSIC_DEPLOYMENT_TYPE_KEY;
+
+/** The managed object types of the AI agents of the realm that the state is set to. */
+const aiAgentManagedTypes = (state: State) => ({
+  identity: `${getCurrentRealmName(state)}_aiagent`,
+  privilege: `${getCurrentRealmName(state)}_aiagentprivilege`,
+  user: `${getCurrentRealmName(state)}_user`,
+  application: `${getCurrentRealmName(state)}_application`,
+  group: `${getCurrentRealmName(state)}_group`,
+});
+
+/** The id of what a reference of a managed object points to, or nothing. */
+const refId = (reference: unknown): string | undefined => {
+  const id = (reference as { _refResourceId?: unknown } | null)?._refResourceId;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+};
+
+/** The ids of what a relationship of many values points to, in the order given. */
+const refIds = (references: unknown): string[] =>
+  (Array.isArray(references) ? references : [])
+    .map(refId)
+    .filter((id): id is string => id !== undefined);
+
+/**
+ * The values of a field of the managed objects that have given ids, found with as few requests as possible: one request for each
+ * chunk of the ids, whatever the number of agents that name them.
+ * @param {string} type the managed object type
+ * @param {string} field the field that holds the name (`userName` or `name`)
+ * @param {string[]} ids the ids, without repeats
+ * @param {State} state the state
+ * @returns {Promise<Map<string, string>>} the name of each id that exists
+ */
+async function readNamesByIds({
+  type,
+  field,
+  ids,
+  state,
+}: {
+  type: string;
+  field: string;
+  ids: string[];
+  state: State;
+}): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const quoted = (text: string) => JSON.stringify(text);
+  for (let start = 0; start < ids.length; start += 40) {
+    const chunk = ids.slice(start, start + 40);
+    for (const object of await queryManagedObjects({
+      type,
+      filter: chunk.map((id) => `_id eq ${quoted(id)}`).join(' or '),
+      fields: ['_id', field],
+      state,
+    })) {
+      const name = object[field];
+      if (typeof name === 'string' && name !== '') {
+        names.set(object._id, name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * The ids of the managed objects that have given names, for a push: for each name, every id that has it. A name that matches no
+ * object has no id and a name that matches several has several: the caller decides what that is, nothing is guessed. A name
+ * matches by equality, character for character (the query that finds the candidates may ignore case, and a candidate whose name
+ * differs is not an answer).
+ * @param {string} type the managed object type
+ * @param {string} field the field that holds the name
+ * @param {string[]} names the names
+ * @param {State} state the state
+ * @returns {Promise<Map<string, string[]>>} the ids of each name, in the order of the names
+ */
+async function readIdsByNames({
+  type,
+  field,
+  names,
+  state,
+}: {
+  type: string;
+  field: string;
+  names: string[];
+  state: State;
+}): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>(names.map((name) => [name, []]));
+  const unique = [...new Set(names)];
+  for (let start = 0; start < unique.length; start += 40) {
+    const chunk = unique.slice(start, start + 40);
+    for (const object of await queryManagedObjects({
+      type,
+      filter: chunk
+        .map((name) => `${field} eq ${JSON.stringify(name)}`)
+        .join(' or '),
+      fields: ['_id', field],
+      state,
+    })) {
+      const ids = found.get(object[field] as string);
+      if (ids && !ids.includes(object._id)) ids.push(object._id);
+    }
+  }
+  return found;
+}
+
+/**
+ * Find the users of the realm by their names, for a push.
+ * @param {object} params structured and named parameters
+ * @param {string[]} params.names the `userName` of each user
+ * @param {State} params.state state object
+ * @returns {Promise<Map<string, string[]>>} for each name, the ids of the users that have it: none when no user has it, several when more than one does
+ * @throws {FrodoError} if the users cannot be queried
+ */
+export async function resolveUserIdsByName({
+  names,
+  state,
+}: {
+  names: string[];
+  state: State;
+}): Promise<Map<string, string[]>> {
+  try {
+    return await readIdsByNames({
+      type: aiAgentManagedTypes(state).user,
+      field: 'userName',
+      names,
+      state,
+    });
+  } catch (error) {
+    throw new FrodoError(
+      `Error finding the users of the ${getCurrentRealmName(state) + ' realm'} by their names`,
+      error
+    );
+  }
+}
+
+/**
+ * Find the applications of the realm by their names, for a push: applications are matched by name, as everywhere else in the
+ * library, and never by the id that a tenant minted.
+ * @param {object} params structured and named parameters
+ * @param {string[]} params.names the name of each application
+ * @param {State} params.state state object
+ * @returns {Promise<Map<string, string[]>>} for each name, the ids of the applications that have it: none when no application has it, several when more than one does
+ * @throws {FrodoError} if the applications cannot be queried
+ */
+export async function resolveApplicationIdsByName({
+  names,
+  state,
+}: {
+  names: string[];
+  state: State;
+}): Promise<Map<string, string[]>> {
+  try {
+    return await readIdsByNames({
+      type: aiAgentManagedTypes(state).application,
+      field: 'name',
+      names,
+      state,
+    });
+  } catch (error) {
+    throw new FrodoError(
+      `Error finding the applications of the ${getCurrentRealmName(state) + ' realm'} by their names`,
+      error
+    );
+  }
+}
+
+/**
+ * Say whether the realm offers AI agents, without installing or repairing anything: `absent` when the realm does not list the
+ * agent type, `closed` when it lists it and the platform answers 501 to the list (the feature of the realm is not enabled),
+ * `open` otherwise. It asks the realm for its agent types (kept for the life of the process) and, when the type is listed, for the
+ * list of the AI agents.
+ * @param {object} params structured and named parameters
+ * @param {State} params.state state object
+ * @returns {Promise<'absent' | 'closed' | 'open'>} the state of the type in the realm
+ * @throws {FrodoError} if the realm cannot be asked
+ */
+export async function readAiAgentTypeState({
+  state,
+}: {
+  state: State;
+}): Promise<'absent' | 'closed' | 'open'> {
+  try {
+    if (!(await isAgentTypeOffered({ agentType: AI_AGENT_TYPE, state }))) {
+      return 'absent';
+    }
+    try {
+      await _getAgentsByType({ agentType: AI_AGENT_TYPE, state });
+      return 'open';
+    } catch (error) {
+      if (httpStatusBelow(error) === 501) return 'closed';
+      throw error;
+    }
+  } catch (error) {
+    throw new FrodoError(
+      `Error finding out whether the ${getCurrentRealmName(state) + ' realm'} offers AI agents`,
+      error
+    );
+  }
+}
+
+/** What the file of an AI agent holds of a privilege: the members that the privilege has of its own, with names for references. */
+type AiAgentPrivilegeFile = {
+  _id: string;
+  description?: string;
+  permissions?: unknown;
+  resource?: string;
+  subjectGroups?: string[];
+  subjects?: string[];
+};
+
+/**
+ * Make the file object of one AI agent: the object of Access Management as it answered, and, when the agent has an identity, the
+ * member `_aiAgentIdentity` with the owners and the privileges of the identity. Pure. A user and an application are named, and the
+ * arrays that the tenant answers in no stable order are sorted; what the tenant derives and mints (the virtual members, the edges
+ * and the mirror of the attributes of the agent) is left out.
+ * @param {AgentSkeleton} agent the object of Access Management, as `readAgentByTypeAndId` gives it
+ * @param {Record<string, unknown> | undefined} identity the identity of the agent, as the list of the identities gives it
+ * @param {Record<string, unknown>[]} privileges the privileges of the identity, as the list of the privileges gives them
+ * @param {Map<string, string>} users the `userName` of each user id that is known
+ * @param {Map<string, string>} applications the name of each application id that is known
+ * @returns {{ object: Record<string, unknown>; missing: { users: boolean; applications: boolean } }} the object, and whether a user or an application that it names could not be named
+ */
+function aiAgentFileObject({
+  agent,
+  identity,
+  privileges,
+  users,
+  applications,
+}: {
+  agent: AgentSkeleton;
+  identity?: Record<string, unknown>;
+  privileges: Record<string, unknown>[];
+  users: Map<string, string>;
+  applications: Map<string, string>;
+}): {
+  object: Record<string, unknown>;
+  missing: { users: boolean; applications: boolean };
+} {
+  const missing = { users: false, applications: false };
+  const namesOf = (
+    ids: string[],
+    names: Map<string, string>,
+    what: 'users' | 'applications'
+  ): string[] =>
+    ids
+      .map((id) => {
+        const name = names.get(id);
+        if (name === undefined) missing[what] = true;
+        return name;
+      })
+      .filter((name): name is string => name !== undefined)
+      .sort(compareOrdinal);
+  const uid = resolveAiAgentIdentityUid(agent['aiAgentIdentityUid']);
+  const object: Record<string, unknown> = {
+    ...cloneDeep(agent),
+    ...(uid === undefined ? {} : { aiAgentIdentityUid: uid }),
+  };
+  if (identity === undefined) return { object, missing };
+  const owners = namesOf(refIds(identity['owners']), users, 'users');
+  const files: AiAgentPrivilegeFile[] = [];
+  for (const privilege of privileges) {
+    if (typeof privilege._id !== 'string') continue;
+    const file: AiAgentPrivilegeFile = { _id: privilege._id };
+    if (typeof privilege['description'] === 'string') {
+      file.description = privilege['description'];
+    }
+    if (
+      privilege['permissions'] !== undefined &&
+      privilege['permissions'] !== null
+    ) {
+      file.permissions = cloneDeep(privilege['permissions']);
+    }
+    const resource = refId(privilege['resource']);
+    if (resource !== undefined) {
+      const [name] = namesOf([resource], applications, 'applications');
+      if (name !== undefined) file.resource = name;
+    }
+    const groups = refIds(privilege['subjectGroups']).sort(compareOrdinal);
+    if (groups.length > 0) file.subjectGroups = groups;
+    const subjects = namesOf(refIds(privilege['subjects']), users, 'users');
+    if (subjects.length > 0) file.subjects = subjects;
+    files.push(file);
+  }
+  files.sort((a, b) => compareOrdinal(a._id, b._id));
+  object['_aiAgentIdentity'] = {
+    ...(owners.length > 0 ? { owners } : {}),
+    _privileges: files,
+  };
+  return { object, missing };
+}
+
+/**
+ * Read the AI agents of the realm that the state is set to, for a file set. The ids come from the list of the agents, or are the
+ * ones that were given and then no list is read. Each agent is read by its id, once, in the shape that a single read gives (the
+ * list answers a shape of its own, so the realm-wide and the one-id read give one file). On Cloud and ForgeOps the identities
+ * and the privileges are read for all of them together, whatever their number: the two schemas and the two lists, one request each
+ * after the first read of the process, and only when an agent has an identity. The users and the applications that the identities
+ * and the privileges point to are named, with one request for each chunk of them. Nothing is installed or repaired: a realm that
+ * does not list the type is `absent`, and one that lists it and answers 501 is `closed`, and both have no agent and no error.
+ * @param {object} params structured and named parameters
+ * @param {string[]} params.ids Optional. The ids to read; every AI agent of the realm when it is left out
+ * @param {State} params.state state object
+ * @returns {Promise<{ typeState: 'absent' | 'closed' | 'open'; agents: Record<string, unknown>[]; failed: RealmObjectFailure[] }>} the state of the type, the file object of each agent that was read, and what could not be read, or was read with something missing, each with a reason that holds no id
+ * @throws {FrodoError} if the list of the agents or the identities and privileges cannot be read
+ */
+export async function readAiAgentsOfRealm({
+  ids,
+  state,
+}: {
+  ids?: string[];
+  state: State;
+}): Promise<{
+  typeState: 'absent' | 'closed' | 'open';
+  agents: Record<string, unknown>[];
+  failed: RealmObjectFailure[];
+}> {
+  const failed: RealmObjectFailure[] = [];
+  // an id that was asked for and is not one name is refused before any request, and with nothing left to ask for nothing is requested
+  let asked: string[] = [];
+  if (ids !== undefined) {
+    asked = [...new Set(ids)].filter((id) => {
+      const refusal = refusalOfListId(id, '');
+      if (refusal) {
+        failed.push({ kind: 'refused', id, message: refusal.message });
+      }
+      return !refusal;
+    });
+    if (asked.length === 0) return { typeState: 'open', agents: [], failed };
+  }
+  try {
+    if (!(await isAgentTypeOffered({ agentType: AI_AGENT_TYPE, state }))) {
+      return { typeState: 'absent', agents: [], failed };
+    }
+    if (ids === undefined) {
+      try {
+        asked = (
+          await _getAgentsByType({ agentType: AI_AGENT_TYPE, state })
+        ).result
+          .map((agent) => agent._id)
+          .filter((id) => typeof id === 'string');
+      } catch (error) {
+        if (httpStatusBelow(error) === 501) {
+          return { typeState: 'closed', agents: [], failed };
+        }
+        throw error;
+      }
+    }
+    const agents: AgentSkeleton[] = [];
+    for (const id of asked) {
+      // a request is never sent for an id that is not one name: it is the finding that the split would give for it
+      const refusal = refusalOfListId(id, '');
+      if (refusal) {
+        failed.push({ kind: 'refused', id, message: refusal.message });
+        continue;
+      }
+      try {
+        agents.push(
+          await readAgentByTypeAndId({
+            agentType: AI_AGENT_TYPE,
+            agentId: id,
+            state,
+          })
+        );
+      } catch (error) {
+        // the realm lists the type and its gate is closed: no AI agent can be read in it
+        if (httpStatusBelow(error) === 501) {
+          return { typeState: 'closed', agents: [], failed: [] };
+        }
+        failed.push({
+          id,
+          message: `it could not be read from the tenant${statusWords(error)}`,
+        });
+      }
+    }
+    const identities: Record<string, unknown>[] = [];
+    const privileges: Record<string, unknown>[] = [];
+    if (
+      hasAiAgentIdentity(state) &&
+      agents.some((agent) =>
+        resolveAiAgentIdentityUid(agent['aiAgentIdentityUid'])
+      )
+    ) {
+      const types = aiAgentManagedTypes(state);
+      const identitySchema = await readManagedObjectSchema({
+        type: types.identity,
+        state,
+      });
+      identities.push(
+        ...(await readManagedObjects({
+          type: types.identity,
+          fields: identitySchema
+            ? Object.keys(identitySchema.properties)
+            : ['*'],
+          state,
+        }))
+      );
+      const privilegeSchema = await readManagedObjectSchema({
+        type: types.privilege,
+        state,
+      });
+      privileges.push(
+        ...(await queryManagedObjects({
+          type: types.privilege,
+          fields: privilegeSchema
+            ? Object.keys(privilegeSchema.properties)
+            : ['*'],
+          state,
+        }))
+      );
+    }
+    const joined = agents.map((agent) => {
+      const uid = resolveAiAgentIdentityUid(agent['aiAgentIdentityUid']);
+      const identity = identities.find((candidate) => candidate._id === uid);
+      return { agent, identity };
+    });
+    const userIds = new Set<string>();
+    const applicationIds = new Set<string>();
+    for (const { identity } of joined) {
+      if (!identity) continue;
+      refIds(identity['owners']).forEach((id) => userIds.add(id));
+      for (const privilege of privileges) {
+        if (privilege['agentID'] !== identity._id) continue;
+        refIds(privilege['subjects']).forEach((id) => userIds.add(id));
+        const resource = refId(privilege['resource']);
+        if (resource) applicationIds.add(resource);
+      }
+    }
+    const types = aiAgentManagedTypes(state);
+    const users =
+      userIds.size > 0
+        ? await readNamesByIds({
+            type: types.user,
+            field: 'userName',
+            ids: [...userIds].sort(compareOrdinal),
+            state,
+          })
+        : new Map<string, string>();
+    const applications =
+      applicationIds.size > 0
+        ? await readNamesByIds({
+            type: types.application,
+            field: 'name',
+            ids: [...applicationIds].sort(compareOrdinal),
+            state,
+          })
+        : new Map<string, string>();
+    const objects: Record<string, unknown>[] = [];
+    for (const { agent, identity } of joined) {
+      const made = aiAgentFileObject({
+        agent,
+        identity,
+        privileges: identity
+          ? privileges.filter(
+              (privilege) => privilege['agentID'] === identity._id
+            )
+          : [],
+        users,
+        applications,
+      });
+      objects.push(made.object);
+      if (made.missing.users) {
+        failed.push({
+          kind: 'notice',
+          id: agent._id,
+          message:
+            'a user that it names does not exist in the realm, so the user is not in the file',
+        });
+      }
+      if (made.missing.applications) {
+        failed.push({
+          kind: 'notice',
+          id: agent._id,
+          message:
+            'an application that a privilege names does not exist in the realm, so the privilege has no resource in the file',
+        });
+      }
+    }
+    return { typeState: 'open', agents: objects, failed };
+  } catch (error) {
+    throw new FrodoError(
+      `Error reading the ${getCurrentRealmName(state) + ' realm'} AI agents`,
+      error
+    );
+  }
+}
+
+/**
+ * Write one privilege of an AI agent, and link it: create the privilege, or, when a privilege with the id exists, update it to what
+ * the file says (the file is the truth for each privilege that it names: its description and its permissions are replaced by a
+ * PUT of the privilege, and the links that the file names are set; what the tenant does with a link that the PUT leaves out has
+ * not been checked against a tenant; a privilege that the file does not name is not touched and never removed). The
+ * privilege is linked to its agent identity, to its application, to its groups and to its users, and the reverse links of the
+ * application and the groups are made on a best effort. A link that fails is an error of the result, and does not stop the others.
+ * @param {object} params structured and named parameters
+ * @param {IdObjectSkeletonInterface} params.privilege the privilege as the tenant has it: its `_id`, its `description` and `permissions`, and its references, each with the id of what it points to (`agent`, `resource`, `subjectGroups` and `subjects`)
+ * @param {State} params.state state object
+ * @returns {Promise<{ outcome: 'created' | 'updated'; errors: FrodoError[] }>} whether the privilege was created or updated, and the links that failed
+ * @throws {FrodoError} if the privilege cannot be created or updated
+ */
+export async function putAiAgentPrivilege({
+  privilege,
+  state,
+}: {
+  privilege: IdObjectSkeletonInterface;
+  state: State;
+}): Promise<{ outcome: 'created' | 'updated'; errors: FrodoError[] }> {
+  const types = aiAgentManagedTypes(state);
+  const errors: FrodoError[] = [];
+  const identityId = refId(privilege['agent']);
+  try {
+    if (identityId === undefined) {
+      throw new FrodoError('The privilege names no AI agent identity.');
+    }
+    const schema = await readManagedObjectSchema({
+      type: types.privilege,
+      options: { excludeVirtual: true, excludeRelationships: true },
+      state,
+    });
+    // what the privilege has of its own, with the reference to its agent that the IDM policy requires when one is written
+    const moData: IdObjectSkeletonInterface = { _id: privilege._id };
+    for (const [member, value] of Object.entries(privilege)) {
+      if (schema.properties[member]) moData[member] = cloneDeep(value);
+    }
+    moData['agent'] = {
+      _ref: `managed/${types.identity}/${identityId}`,
+      _refResourceCollection: `managed/${types.identity}`,
+      _refResourceId: identityId,
+    };
+    let outcome: 'created' | 'updated' = 'created';
+    try {
+      await createManagedObject({
+        type: types.privilege,
+        id: privilege._id,
+        moData,
+        state,
+      });
+    } catch (error) {
+      if (!isAlreadyExistsError(error)) throw error;
+      outcome = 'updated';
+      await _putManagedObject({
+        type: types.privilege,
+        id: privilege._id,
+        moData,
+        state,
+      });
+    }
+    const link = async (
+      field: string,
+      target: RelationshipTarget | RelationshipTarget[],
+      part: string
+    ) => {
+      try {
+        await replaceRelationship({
+          type: types.privilege,
+          id: privilege._id,
+          field,
+          target,
+          state,
+        });
+      } catch (error) {
+        errors.push(
+          new FrodoError(
+            `Error linking privilege ${privilege._id} to its ${part}`,
+            error
+          )
+        );
+        return false;
+      }
+      return true;
+    };
+    await link(
+      'agent',
+      { type: types.identity, id: identityId },
+      'AI agent identity'
+    );
+    const resource = refId(privilege['resource']);
+    if (resource !== undefined) {
+      if (
+        await link(
+          'resource',
+          { type: types.application, id: resource },
+          'application'
+        )
+      ) {
+        try {
+          await addRelationship({
+            type: types.application,
+            id: resource,
+            field: 'aiagentprivileges',
+            target: { type: types.privilege, id: privilege._id },
+            state,
+          });
+        } catch {
+          debugMessage({
+            message: `AgentOps.putAiAgentPrivilege: the reverse link of the application of privilege ${privilege._id} failed`,
+            state,
+          });
+        }
+      }
+    }
+    const groups = refIds(privilege['subjectGroups']);
+    if (groups.length > 0) {
+      if (
+        await link(
+          'subjectGroups',
+          groups.map((id) => ({ type: types.group, id })),
+          'groups'
+        )
+      ) {
+        for (const id of groups) {
+          try {
+            await addRelationship({
+              type: types.group,
+              id,
+              field: 'aiagentprivileges',
+              target: { type: types.privilege, id: privilege._id },
+              state,
+            });
+          } catch {
+            debugMessage({
+              message: `AgentOps.putAiAgentPrivilege: the reverse link of a group of privilege ${privilege._id} failed`,
+              state,
+            });
+          }
+        }
+      }
+    }
+    const subjects = refIds(privilege['subjects']);
+    if (subjects.length > 0) {
+      await link(
+        'subjects',
+        subjects.map((id) => ({ type: types.user, id })),
+        'users'
+      );
+    }
+    return { outcome, errors };
+  } catch (error) {
+    throw new FrodoError(
+      `Error writing privilege ${privilege._id} of AI agent identity ${identityId}`,
+      error
+    );
+  }
+}
+
+/** The ids that a push found for the names of the users and the applications of the files of one realm, kept for the realm. */
+type AiAgentNamesCache = {
+  users: Map<string, string[]>;
+  applications: Map<string, string[]>;
+};
+
+/**
+ * The ids of the names that are not known yet, found with one request for each kind, and put into the cache.
+ * @param {Map<string, string[]>} known what is known: the ids of each name asked for earlier
+ * @param {string[]} names the names that the file needs
+ * @param {(names: string[]) => Promise<Map<string, string[]>>} resolve finds the ids of names
+ */
+async function knowNames(
+  known: Map<string, string[]>,
+  names: string[],
+  resolve: (names: string[]) => Promise<Map<string, string[]>>
+): Promise<void> {
+  const unknown = [...new Set(names)].filter((name) => !known.has(name));
+  if (unknown.length === 0) return;
+  for (const [name, ids] of await resolve(unknown)) known.set(name, ids);
+}
+
+/**
+ * The one id that a name stands for, or the error that says why there is none: the name of the user or the application is in the
+ * message, and nothing is guessed.
+ * @param {Map<string, string[]>} known what is known: the ids of each name
+ * @param {string} name the name
+ * @param {string} what what the name is, for the message (`user`, `application`)
+ * @returns {string | FrodoError} the id, or the error
+ */
+function idOfName(
+  known: Map<string, string[]>,
+  name: string,
+  what: 'user' | 'application'
+): string | FrodoError {
+  const ids = known.get(name) ?? [];
+  if (ids.length === 1) return ids[0];
+  return new FrodoError(
+    ids.length === 0
+      ? `The ${what} '${name}' matches no ${what} of the realm, so it is not linked.`
+      : `The ${what} '${name}' matches more than one ${what} of the realm, so it is not linked.`
+  );
+}
+
+/**
+ * Write one AI agent from the object of its file: the object of Access Management first (a PUT, whose answer says the id of the
+ * identity), then each privilege of the file, and then the owners. The users and the applications that the file names are found
+ * by name in the realm, with one request for each kind for all the names of the file that are not known yet. Whatever fails after
+ * the object of Access Management was written is an error of a part, and the others are still written: the object stands, and
+ * every error is collected and thrown together at the end, each naming its part. A privilege that the file names is created or
+ * updated to what the file says; a privilege that it does not name, and an owner that it does not name, are left as they are.
+ * @param {object} params structured and named parameters
+ * @param {string} params.id the id of the AI agent, as its file holds it
+ * @param {Record<string, unknown>} params.object the object of the file, with its placeholders filled: the object of Access Management, and `_aiAgentIdentity` with `owners` and `_privileges` when the agent has an identity
+ * @param {AiAgentNamesCache} params.names Optional. What an earlier call found for the names of the users and the applications, which the call adds to
+ * @param {State} params.state state object
+ * @returns {Promise<AgentSkeleton>} the object of Access Management as the tenant answered the write
+ * @throws {FrodoError} if the object of Access Management cannot be written, or a part of the identity cannot (the agent is stored then, and the error names each part that failed)
+ */
+export async function importAiAgentConfig({
+  id,
+  object,
+  names = { users: new Map(), applications: new Map() },
+  state,
+}: {
+  id: string;
+  object: Record<string, unknown>;
+  names?: AiAgentNamesCache;
+  state: State;
+}): Promise<AgentSkeleton> {
+  const type = declaredAgentType(object);
+  if (type !== undefined && type !== AI_AGENT_TYPE) {
+    throw new FrodoError(
+      `The _type of the file is not the agent type ${AI_AGENT_TYPE}.`
+    );
+  }
+  const body = withoutOperationalAttributes(object);
+  const identity = body['_aiAgentIdentity'] as
+    Record<string, unknown> | undefined;
+  delete body['_aiAgentIdentity'];
+  if (type === undefined) body._type = { _id: AI_AGENT_TYPE };
+  const written = await updateAIAgent({
+    agentId: id,
+    agentData: body as AgentSkeleton,
+    includeAgentIdentity: false,
+    state,
+  });
+  if (identity === undefined) return written;
+  const errors: FrodoError[] = [];
+  const parts = async (): Promise<void> => {
+    if (!hasAiAgentIdentity(state)) {
+      throw new FrodoError(
+        'The identity of an AI agent exists on Cloud and ForgeOps only, so the owners and the privileges of the file are not written.'
+      );
+    }
+    const identityId =
+      resolveAiAgentIdentityUid(written['aiAgentIdentityUid']) ??
+      resolveAiAgentIdentityUid(body['aiAgentIdentityUid']);
+    if (identityId === undefined) {
+      throw new FrodoError(
+        'The tenant gave the AI agent no identity, so the owners and the privileges of the file are not written.'
+      );
+    }
+    const types = aiAgentManagedTypes(state);
+    const privileges = (
+      Array.isArray(identity['_privileges']) ? identity['_privileges'] : []
+    ) as Record<string, unknown>[];
+    const owners = (
+      Array.isArray(identity['owners']) ? identity['owners'] : []
+    ) as string[];
+    const stringsOf = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string')
+        : [];
+    await knowNames(
+      names.users,
+      [...owners, ...privileges.flatMap((p) => stringsOf(p['subjects']))],
+      (unknown) => resolveUserIdsByName({ names: unknown, state })
+    );
+    await knowNames(
+      names.applications,
+      privileges.flatMap((p) =>
+        typeof p['resource'] === 'string' ? [p['resource']] : []
+      ),
+      (unknown) => resolveApplicationIdsByName({ names: unknown, state })
+    );
+    // each reference of a name is made an id, or the error that says why not, and the others of the privilege are still linked
+    const idsOf = (
+      list: string[],
+      known: Map<string, string[]>,
+      what: 'user' | 'application'
+    ) =>
+      list.flatMap((name) => {
+        const found = idOfName(known, name, what);
+        if (found instanceof FrodoError) {
+          errors.push(found);
+          return [];
+        }
+        return [found];
+      });
+    for (const privilege of [...privileges].sort((a, b) =>
+      compareOrdinal(String(a._id), String(b._id))
+    )) {
+      if (typeof privilege._id !== 'string' || privilege._id === '') {
+        errors.push(new FrodoError('A privilege of the file has no _id.'));
+        continue;
+      }
+      const resource =
+        typeof privilege['resource'] === 'string'
+          ? idsOf([privilege['resource']], names.applications, 'application')
+          : [];
+      const tenantPrivilege = {
+        _id: privilege._id,
+        ...(privilege['description'] === undefined
+          ? {}
+          : { description: privilege['description'] }),
+        ...(privilege['permissions'] === undefined
+          ? {}
+          : { permissions: privilege['permissions'] }),
+        agent: { _refResourceId: identityId },
+        ...(resource.length > 0
+          ? { resource: { _refResourceId: resource[0] } }
+          : {}),
+        subjectGroups: stringsOf(privilege['subjectGroups']).map((group) => ({
+          _refResourceId: group,
+        })),
+        subjects: idsOf(
+          stringsOf(privilege['subjects']),
+          names.users,
+          'user'
+        ).map((user) => ({
+          _refResourceId: user,
+        })),
+      };
+      try {
+        errors.push(
+          ...(
+            await putAiAgentPrivilege({
+              privilege: tenantPrivilege as IdObjectSkeletonInterface,
+              state,
+            })
+          ).errors
+        );
+      } catch (error) {
+        errors.push(error as FrodoError);
+      }
+    }
+    if (owners.length > 0) {
+      const ownerIds = idsOf(owners, names.users, 'user');
+      if (ownerIds.length > 0) {
+        try {
+          await replaceRelationship({
+            type: types.identity,
+            id: identityId,
+            field: 'owners',
+            target: ownerIds.map((owner) => ({ type: types.user, id: owner })),
+            state,
+          });
+        } catch (error) {
+          errors.push(
+            new FrodoError(
+              `Error linking AI agent identity ${identityId} to its owners`,
+              error
+            )
+          );
+        }
+      }
+    }
+  };
+  try {
+    await parts();
+  } catch (error) {
+    errors.push(error as FrodoError);
+  }
+  if (errors.length > 0) {
+    throw new FrodoError(
+      `The AI agent was written, but ${errors.length === 1 ? 'a part' : `${errors.length} parts`} of it failed: ${errors
+        .map((e) => e.getCombinedMessage())
+        .join(' | ')}`,
+      errors
+    );
+  }
+  return written;
+}
+
+/**
+ * Split the AI agents that a tenant answered into a file set: one file for each AI agent in the folder of its realm (see
+ * `pullAiAgentsConfig`). Pure: it reads no tenant and no file, and prints nothing. What it is given is what `readAiAgentsOfRealm`
+ * gives: the object of Access Management and the member `_aiAgentIdentity` with names for users and applications.
+ * @param {Record<string, unknown[]>} agents the file objects of each realm; they are not changed
+ * @param {RealmOverrides} overrides Optional. The overrides of the AI agents, for each realm
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitAiAgentsConfig({
+  agents,
+  overrides,
+}: {
+  agents: Record<string, unknown[]>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  return splitRealmList({
+    answers: Object.entries(agents).map(([realm, objects]) => ({
+      realm,
+      read: { lists: [{ objects: plainObjects(objects) }] },
+    })),
+    specOf: aiAgentsSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides(),
+  });
+}
+
+/**
+ * Merge a file set back into the AI agents of every realm that it has a folder for: the `.json` files of the folder of each
+ * realm are read, in the order of their paths, and nothing else is listed or read. The id of an AI agent is the `_id` that its file
+ * holds, never the name of the file. A file that cannot be used is a result of its own with its path and the error, which never
+ * holds the id that the file holds. Pure but for what the reader reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, ListRead[]>>} the files of each realm, with the object of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeAiAgentsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, ListRead[]>> {
+  const merged: [string, ListRead[]][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: aiAgentsSpecOf,
+    fillValuesOf: keySetFillValues,
+    state,
+  })) {
+    merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * Pull the AI agents: for every realm that is visited, read the AI agents of the realm (`readAiAgentsOfRealm`, in the realm) and
+ * split them. A realm that does not list the type, or lists it and has its feature closed, is a finding of the kind `notice` and
+ * owns no folder; the pull never enables the feature or repairs it. A read that fails is the finding of its realm.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, string[]>} select Optional. The ids of the AI agents to read, for each realm
+ * @param {RealmOverrides} overrides Optional. The overrides of the AI agents, for each realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullAiAgentsConfig({
+  realm,
+  select,
+  overrides,
+  state,
+}: {
+  realm?: string;
+  select?: Record<string, string[]>;
+  overrides?: RealmOverrides;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmList({
+    realm,
+    selectedRealms: select === undefined ? undefined : Object.keys(select),
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: async (visit) => {
+      const named = selectedIds(select, visit);
+      // nothing is asked for in this realm: nothing is requested
+      if (named?.length === 0) return { lists: [{ objects: [] }] };
+      const read = await readAiAgentsOfRealm({ ids: named, state });
+      if (read.typeState !== 'open') {
+        const refused = new Set(read.failed.map((failure) => failure.id));
+        return named === undefined
+          ? { offered: false }
+          : {
+              offered: false,
+              failed: [
+                ...read.failed,
+                ...named
+                  .filter((id) => !refused.has(id))
+                  .map((id) => ({
+                    id,
+                    message: 'its realm does not offer this type of object',
+                  })),
+              ],
+            };
+      }
+      return {
+        lists: [{ objects: plainObjects(read.agents), failed: read.failed }],
+      };
+    },
+    specOf: aiAgentsSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides(),
+    partial: select !== undefined,
+    state,
+  });
+}
+
+/**
+ * Push the AI agents: merge the files of the folder of every realm and write each AI agent with `importAiAgentConfig`, one after
+ * the other, in the order of the ids. A realm that does not list the type receives nothing; a realm that lists it and has its
+ * feature closed fails with an error that says so, and nothing is enabled or repaired. The users and the applications that the files
+ * name are found by name once for the realm. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushAiAgentsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the ids that a push found for the names of a realm, kept for the realm
+  const namesOf = new Map<string, AiAgentNamesCache>();
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: aiAgentsSpecOf,
+    fillValuesOf: keySetFillValues,
+    isOffered: async () => {
+      const typeState = await readAiAgentTypeState({ state });
+      if (typeState === 'closed') {
+        throw new FrodoError(
+          'The realm lists AI agents, but the feature is not enabled in it.'
+        );
+      }
+      return typeState === 'open';
+    },
+    state,
+    write: async ({ realm: visit, id, object }) => {
+      if (!namesOf.has(visit)) {
+        namesOf.set(visit, { users: new Map(), applications: new Map() });
+      }
+      return importAiAgentConfig({
+        id,
+        object,
+        names: namesOf.get(visit),
         state,
       });
     },

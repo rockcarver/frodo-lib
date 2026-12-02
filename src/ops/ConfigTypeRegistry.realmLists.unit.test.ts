@@ -29,16 +29,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { frodo } from '../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
 import { type State } from '../shared/State';
 import { importSpecifiersOf } from '../test/exportFileFormat/importsOf';
 import {
+  aiAgentPullRoutes,
   amRealm,
   listAnswer,
   REALMS_ROUTE,
   realmsAnswer,
-  restoreAxios,
   routedTenant,
   typesAnswer,
   typesRoute,
@@ -49,20 +50,26 @@ import {
   everythingOf,
   facadePaths,
   readerOf,
+  restoreAdapter,
   ROUND_TRIP_TEXTS,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
 import {
   agentsConfigType,
+  aiAgentsConfigType,
   mergeAgentsConfig,
+  mergeAiAgentsConfig,
   mergeSoftwarePublishersConfig,
   pullAgentsConfig,
+  pullAiAgentsConfig,
   pullSoftwarePublishersConfig,
   pushAgentsConfig,
+  pushAiAgentsConfig,
   pushSoftwarePublishersConfig,
   softwarePublishersConfigType,
   splitAgentsConfig,
+  splitAiAgentsConfig,
   splitSoftwarePublishersConfig,
 } from './AgentOps';
 import { type RealmOverrides } from './internal/FileSetEngine';
@@ -86,7 +93,7 @@ import {
   type PushOutcome,
 } from './OpsTypes';
 
-afterEach(restoreAxios);
+afterEach(restoreAdapter);
 
 const GOLDEN_ROOT = fileURLToPath(new URL('../test/golden', import.meta.url));
 
@@ -118,6 +125,10 @@ type Row = {
   }): Promise<PushOutcome[]>;
   split(arguments_: { objects: never; overrides?: RealmOverrides }): PullResult;
   pullGolden?(entities: never): Expectation;
+  /** What a pull of the golden entities finds besides the files (default: nothing). */
+  goldenFindings?: unknown[];
+  /** False for a type whose golden entities are not what its split takes: the answers of several requests, which the pull joins. */
+  splitsTheAnswers?: false;
   selectOf(select: Record<string, string[]>): unknown;
   canBeUnavailable: boolean;
   pullTenant(
@@ -466,12 +477,112 @@ const AGENTS_ROW: Row = {
       })),
 };
 
-const ROWS: Row[] = [CIMD_ROW, ISSUER_ROW, PUBLISHER_ROW, AGENTS_ROW];
+const AI_AGENTS_ROW: Row = {
+  key: 'aiagents',
+  agentType: 'AIAgent',
+  golden: 'aiagents',
+  descriptor: aiAgentsConfigType,
+  facade: () => frodo.agent as never,
+  pullName: 'pullAiAgentsConfig',
+  pushName: 'pushAiAgentsConfig',
+  ownerModule: 'src/ops/AgentOps.ts',
+  pull: pullAiAgentsConfig,
+  push: pushAiAgentsConfig,
+  split: ({ objects, overrides }) =>
+    splitAiAgentsConfig({ agents: objects, overrides }),
+  canBeUnavailable: true,
+  splitsTheAnswers: false,
+  // the golden agent names a user that the tenant does not have: the file lacks it, and the pull says so
+  goldenFindings: [
+    {
+      kind: 'notice',
+      id: 'alpha/banking-assistant',
+      message:
+        'a user that it names does not exist in the realm, so the user is not in the file',
+    },
+  ],
+  selectOf: (select) => select,
+  pullTenant: (realm, objects, { offered = true } = {}) => {
+    if (!offered) {
+      return {
+        routes: { [typesRoute(realm)]: typesAnswer('WebAgent') },
+        requests: [typesRoute(realm)],
+      };
+    }
+    return aiAgentPullRoutes(realm, {
+      agents: objects,
+      identities: [],
+      privileges: [],
+      users: {},
+      applications: {},
+    });
+  },
+  pullGolden: (entities: Record<string, never>) => {
+    const routes: Record<string, Route> = {
+      [REALMS_ROUTE]: realmsAnswer('/', ...Object.keys(entities)),
+    };
+    const requests = [REALMS_ROUTE];
+    for (const [realm, data] of Object.entries(entities)) {
+      const expectation = aiAgentPullRoutes(realm, data);
+      Object.assign(routes, expectation.routes);
+      requests.push(...expectation.requests);
+    }
+    return { routes, requests };
+  },
+  selectTenant: (realm, ids, objects) =>
+    aiAgentPullRoutes(
+      realm,
+      {
+        agents: objects,
+        identities: [],
+        privileges: [],
+        users: {},
+        applications: {},
+      },
+      { ids: ids.filter((id) => !isHostileId(id)) }
+    ),
+  pushTenant: (realm, ids, { offered = true } = {}) => {
+    const base = `${amRealm(realm)}/realm-config/agents/AIAgent`;
+    const types = typesRoute(realm);
+    const routes: Record<string, Route> = {
+      [types]: offered ? typesAnswer('AIAgent') : typesAnswer('WebAgent'),
+    };
+    const requests = [types];
+    if (!offered) return { routes, requests };
+    const list = `GET ${base}?_queryFilter=true`;
+    routes[list] = listAnswer();
+    requests.push(list);
+    for (const id of ids) {
+      const put = `PUT ${base}/${id}`;
+      routes[put] = { status: 200, data: { _id: id } };
+      requests.push(put);
+    }
+    return { routes, requests };
+  },
+  writeBodies: (requests) =>
+    requests
+      .filter(
+        ({ method, path }) =>
+          method === 'PUT' && path.includes('/realm-config/agents/AIAgent/')
+      )
+      .map(({ path, body }) => ({
+        id: decodeURIComponent(path.split('?')[0].split('/').pop() as string),
+        body: body as Record<string, unknown>,
+      })),
+};
+
+const ROWS: Row[] = [
+  CIMD_ROW,
+  ISSUER_ROW,
+  PUBLISHER_ROW,
+  AGENTS_ROW,
+  AI_AGENTS_ROW,
+];
 
 const entitiesOf = (row: Row): never =>
   JSON.parse(
     readFileSync(join(GOLDEN_ROOT, row.golden, 'entities.json'), 'utf8')
-  );
+  ) as never;
 
 /** The routes and the requests of a pull of every realm of the golden entities: the list of realms, then each realm. */
 function allRealms(row: Row, entities: never): Expectation {
@@ -556,7 +667,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       for (const name of [row.pullName, row.pushName]) {
         const paths = path(name);
         expect(paths).toHaveLength(1);
-        expect(resolveCapabilityMeta(paths[0], 'export')).toMatchObject({
+        expect(resolveCapabilityMeta(paths[0])).toMatchObject({
           excluded: true,
         });
       }
@@ -585,13 +696,14 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       expect(
         goldenDifferences(result.fileSet, join(GOLDEN_ROOT, row.golden))
       ).toEqual([]);
-      expect(result.findings).toEqual([]);
+      expect(result.findings).toEqual(row.goldenFindings ?? []);
       expect(tenant.seen()).toEqual(
         expectation.requests.map((r) => r.replace(/^(\w+) /, '$1 '))
       );
     });
 
     it('is the split of the same answers, as the pure function gives it', async () => {
+      if (row.splitsTheAnswers === false) return;
       const entities = objects();
       const tenant = routedTenant(allRealms(row, entities).routes);
 
@@ -632,7 +744,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         },
       ]);
       const listed = await row.pull({ state: tenant.state });
-      expect(listed.findings).toEqual([]);
+      expect(listed.findings).toEqual(row.goldenFindings ?? []);
       expect(
         tenant
           .seen()
@@ -725,6 +837,80 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
         ['refused', '..'],
       ]);
+    });
+
+    describe('a realm whose name no folder can have: a part of more than 255 bytes', () => {
+      const long = 'x'.repeat(256);
+      const refusal = {
+        kind: 'refused',
+        id: long,
+        message:
+          'it is not the name of a realm: a request is never sent for it',
+      };
+
+      it('is a finding for the realm that was asked for, with no request and no throw', async () => {
+        const tenant = routedTenant({});
+
+        const result = await row.pull({ realm: long, state: tenant.state });
+
+        expect(tenant.seen()).toEqual([]);
+        expect(result.findings).toEqual([refusal]);
+        expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
+      });
+
+      it('is a finding for a realm that a selection names, and the other realms of the selection are pulled', async () => {
+        const expectation = row.selectTenant(
+          'alpha',
+          ['zion'],
+          [{ _id: 'zion' }]
+        );
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({
+          select: row.selectOf({ alpha: ['zion'], [long]: ['zion'] }),
+          state: tenant.state,
+        });
+
+        expect(tenant.seen()).toEqual(expectation.requests);
+        expect(result.findings).toEqual([refusal]);
+        expect(result.fileSet.files).toHaveLength(1);
+      });
+
+      it('is a finding for a realm that the tenant lists, and the other realms are pulled', async () => {
+        const expectation = row.pullTenant('alpha', [{ _id: 'Zion' }]);
+        const tenant = routedTenant({
+          ...expectation.routes,
+          [REALMS_ROUTE]: realmsAnswer('/', long, 'alpha'),
+        });
+
+        const result = await row.pull({ state: tenant.state });
+
+        expect(tenant.seen().filter((line) => line.includes(long))).toEqual([]);
+        expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+          ['refused', long],
+        ]);
+        expect(result.fileSet.files).toHaveLength(1);
+      });
+    });
+
+    it('is one finding that names the list of realms, with the status and nothing of the request, when the list of realms cannot be read', async () => {
+      const tenant = routedTenant({
+        [REALMS_ROUTE]: { status: 500, data: { message: 'secret detail' } },
+      });
+
+      const result = await row.pull({ state: tenant.state });
+
+      expect(tenant.seen()).toEqual([REALMS_ROUTE]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'unreadable',
+          id: 'realms',
+          message: 'the list of realms could not be read (HTTP 500)',
+        },
+      ]);
+      expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
+      expect(JSON.stringify(result)).not.toContain('secret detail');
+      expect(tenant.state.getRealm()).not.toBe('realms');
     });
 
     it('puts the realm of the caller back, whatever the pull did', async () => {
@@ -913,6 +1099,127 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
     });
 
+    describe('a key set that is a plain list of keys', () => {
+      const listOfKeys = [
+        { kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB' },
+        { kty: 'RSA', kid: 'b', n: 'x', e: 'AQAB', d: PRIVATE_KEY_CANARY },
+      ];
+
+      it.each([
+        ['as the answer of the tenant, a list', listOfKeys],
+        [
+          'as the answer of the tenant, a string of JSON',
+          JSON.stringify(listOfKeys),
+        ],
+      ])('is never written either: %s', async (_how, jwkSet) => {
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion', jwkSet }]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+          _id: 'zion',
+          jwkSet: '${ZION_JWKSET}',
+        });
+        expect(result.findings).toEqual([
+          {
+            kind: 'notice',
+            id: 'alpha/zion',
+            message:
+              'jwkSet holds private or secret key material, so it is not written: the file has ${ZION_JWKSET} in its place, and a push fills it from the variable of that name',
+          },
+        ]);
+        expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+      });
+
+      it('is replaced when an override put it there', async () => {
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion' }]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({
+          realm: 'alpha',
+          overrides: {
+            alpha: [{ id: 'zion', overrides: { jwkSet: listOfKeys } }],
+          },
+          state: tenant.state,
+        });
+
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+          '${ZION_JWKSET}'
+        );
+        expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+      });
+    });
+
+    it('says for the second of two objects of a realm that name one variable that the variable is shared, because a push would fill both from it', async () => {
+      const expectation = row.pullTenant('alpha', [
+        { _id: 'zion-issuer', jwkSet: privateKeySet },
+        { _id: 'zion_issuer', jwkSet: privateKeySet },
+      ]);
+      const tenant = routedTenant(expectation.routes);
+
+      const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+      const own = (id: string) =>
+        result.findings.filter((finding) => finding.id === id);
+      expect(own('alpha/zion-issuer')).toHaveLength(1);
+      expect(own('alpha/zion_issuer').map(({ kind }) => kind)).toEqual([
+        'notice',
+        'notice',
+      ]);
+      expect(own('alpha/zion_issuer')[1].message).toBe(
+        'the variable ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
+      );
+      expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+    });
+
+    it('is in no part of the outcome of a write that the tenant refused: the error of the write holds no request', async () => {
+      const text = `{ "_id": "zion", "jwkSet": "\${ZION_JWKSET}" }`;
+      const expectation = row.pushTenant('alpha', ['zion']);
+      const routes = Object.fromEntries(
+        Object.entries(expectation.routes).map(([key, route]) => [
+          key,
+          key.startsWith('PUT ')
+            ? { status: 400, data: { message: 'Invalid attribute specified.' } }
+            : route,
+        ])
+      );
+      const tenant = routedTenant(routes);
+      tenant.state.setEnv('ZION_JWKSET', privateKeySet);
+
+      const outcomes = await row.push({
+        reader: readerOf({
+          [`realms/alpha/realm-config/agents/${row.agentType}/zion.json`]: text,
+        }),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      // the request was sent, with the key set in its body, and the tenant refused it
+      expect(
+        row
+          .writeBodies(tenant.requests())
+          .some(({ body }) => JSON.stringify(body).includes(PRIVATE_KEY_CANARY))
+      ).toBe(true);
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].error).toBeDefined();
+      // the key set is nowhere that a caller can look: the error, its causes, their serializations
+      for (const view of [
+        everythingOf(outcomes[0].error),
+        JSON.stringify(outcomes),
+        inspect(outcomes, { depth: null, showHidden: true }),
+        inspect(outcomes[0].error, { depth: null }),
+        String(outcomes[0].error),
+      ]) {
+        expect(view).not.toContain(PRIVATE_KEY_CANARY);
+      }
+      // what the tenant said stays
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'Invalid attribute specified.'
+      );
+      expect(everythingOf(outcomes[0].error)).toContain('400');
+    });
+
     it('is filled on a push from the variable of that name as the key set it is, quotes and all', async () => {
       const text = `{ "_id": "zion", "jwkSet": "\${ZION_JWKSET}" }`;
       const expectation = row.pushTenant('alpha', ['zion']);
@@ -1007,9 +1314,10 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         state: tenant.state,
       });
       expect(tenant.seen()).toEqual(expectation.requests);
-      expect(result.fileSet.ownedFolders).toEqual([
-        `realms/alpha/realm-config/agents/${row.agentType}`,
-      ]);
+      // a read that was narrowed to the ids that were named cannot say what the tenant no longer has: it owns no folder, so that a
+      // consumer that cleans the owned folders removes nothing that the selection did not name
+      expect(result.fileSet.ownedFolders).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(1);
 
       const other = routedTenant({});
       const nothing = await row.pull({
@@ -1019,6 +1327,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       });
       expect(other.seen()).toEqual([]);
       expect(nothing.fileSet.files).toEqual([]);
+      expect(nothing.fileSet.ownedFolders).toEqual([]);
     });
 
     it('does not read the name of an id twice', async () => {
@@ -1150,6 +1459,62 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       }
     });
 
+    it.each([
+      ['a text', 'WebAgent'],
+      ['null', null],
+      ['a list', [{ _id: row.agentType }]],
+      ['a number', 7],
+    ])(
+      'refuses a file whose `_type` is %s, without a request: it is no declaration of this type',
+      async (_what, type) => {
+        const expectation = row.pushTenant('alpha', []);
+        const tenant = routedTenant(expectation.routes);
+
+        const outcomes = await row.push({
+          reader: readerOf({
+            [`${folder('alpha')}/t.json`]: objectFile('Zion', { _type: type }),
+          }),
+          realm: 'alpha',
+          state: tenant.state,
+        });
+
+        expect(
+          outcomes.map(({ id, error }) => [id, error !== undefined])
+        ).toEqual([['alpha/Zion', true]]);
+        expect(everythingOf(outcomes[0].error)).toContain(
+          'The _type of the file is not an object that names an agent type.'
+        );
+        expect(row.writeBodies(tenant.requests())).toEqual([]);
+      }
+    );
+
+    it('refuses the later of two files whose ids differ only in case, naming the path of the earlier one, and writes the object once', async () => {
+      const expectation = row.pushTenant('alpha', ['Zion']);
+      const tenant = routedTenant(expectation.routes);
+
+      const outcomes = await row.push({
+        reader: readerOf({
+          [`${folder('alpha')}/a.json`]: objectFile('Zion', { first: true }),
+          [`${folder('alpha')}/b.json`]: objectFile('zion', { second: true }),
+        }),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(
+        outcomes.map(({ id, error }) => [id, error !== undefined])
+      ).toEqual([
+        ['alpha/Zion', false],
+        [`${folder('alpha')}/b.json`, true],
+      ]);
+      expect(everythingOf(outcomes[1].error)).toContain(
+        `The file ${folder('alpha')}/b.json holds an _id that differs from the _id of the file ${folder('alpha')}/a.json only in case, which the server takes for one object: the file is not pushed.`
+      );
+      const writes = row.writeBodies(tenant.requests());
+      expect(writes.map(({ id }) => id)).toEqual(['Zion']);
+      expect(writes[0].body).toHaveProperty('first', true);
+    });
+
     it('sends nothing for a realm that is not a name: its outcome names the realm', async () => {
       const tenant = routedTenant({});
 
@@ -1242,9 +1607,17 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         state: tenant.state,
       });
 
+      // the realm that does not offer the type is one outcome that says so, and it is no failure: nothing was sent for its files
       expect(
-        outcomes.map(({ id, error }) => [id, error !== undefined])
-      ).toEqual([[`${folder('alpha')}/bad.json`, true]]);
+        outcomes.map(({ id, error, skipped }) => [
+          id,
+          error !== undefined,
+          skipped,
+        ])
+      ).toEqual([
+        [`${folder('alpha')}/bad.json`, true, undefined],
+        ['alpha', false, 'the realm does not offer this type of object'],
+      ]);
       expect(tenant.seen()).toEqual(expectation.requests);
     });
   });
@@ -1296,8 +1669,10 @@ describe('the namespaces of the facade that the types of the realms live in', ()
     ]);
     expect(pullsAndPushes(frodo.agent)).toEqual([
       'pullAgentsConfig',
+      'pullAiAgentsConfig',
       'pullSoftwarePublishersConfig',
       'pushAgentsConfig',
+      'pushAiAgentsConfig',
       'pushSoftwarePublishersConfig',
     ]);
     for (const row of ROWS) {

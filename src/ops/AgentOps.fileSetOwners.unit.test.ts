@@ -5,9 +5,9 @@
  *
  * The walk of the core record that a configuration type has one owner in every layer, for the agent types of the file sets:
  * every agent type that a deployment lists is pulled and pushed by exactly one type of the registry, or by the OAuth2 clients,
- * whose file-set type does not exist yet, or by the AI agents, whose file-set type is not in the registry yet. Three types of the
- * registry have one agent type each (the CIMD profiles, the trusted JWT issuers and the software publishers: the folder of their
- * golden files says which), the `agents` type has every other agent type, and the constant that says which are "every other" has
+ * whose file-set type does not exist yet. Four types of the
+ * registry have one agent type each (the CIMD profiles, the trusted JWT issuers, the software publishers and the AI agents: the
+ * folder of their golden files says which), the `agents` type has every other agent type, and the constant that says which are "every other" has
  * to leave out exactly the types that the others claim.
  *
  * The agent types are the ones that the recordings of the library hold in their answers of `realm-config/agents?_action=getAllTypes`,
@@ -74,11 +74,12 @@ function goldenAgentTypes(key: string): string[] {
   return [...types].sort();
 }
 
-/** The three types of the registry that have one agent type each, with the agent type that their golden files have. */
+/** The four types of the registry that have one agent type each, with the agent type that their golden files have. */
 const DEDICATED = [
   'oauth-cimd-profiles',
   'oauth-issuers',
   'oauth-software-publishers',
+  'aiagents',
 ] as const;
 
 /** What each owner claims: the agent types that it pulls and pushes. */
@@ -96,8 +97,6 @@ function claimsOf(): Record<string, (agentType: string) => boolean> {
     // the file-set type of the OAuth2 clients is not in the registry yet: their commands use the generic code until it is
     'OAuth2Client (not in the registry yet)': (agentType) =>
       agentType === 'OAuth2Client',
-    // the file-set type of the AI agents is added later in the same series of pull requests
-    'AIAgent (not in the registry yet)': (agentType) => agentType === 'AIAgent',
   };
 }
 
@@ -147,12 +146,13 @@ describe('the agent types of the file sets have one owner each', () => {
     expect(owners('SoftwarePublisher')).toEqual(['oauth-software-publishers']);
   });
 
-  it('has a golden folder for each of the three types that holds the files of one agent type, the one that it claims', () => {
+  it('has a golden folder for each of the four types that holds the files of one agent type, the one that it claims', () => {
     expect(goldenAgentTypes('oauth-cimd-profiles')).toEqual(['CIMDProfile']);
     expect(goldenAgentTypes('oauth-issuers')).toEqual(['TrustedJwtIssuer']);
     expect(goldenAgentTypes('oauth-software-publishers')).toEqual([
       'SoftwarePublisher',
     ]);
+    expect(goldenAgentTypes('aiagents')).toEqual(['AIAgent']);
   });
 
   it('has no file of the agents type in the folder of an agent type that another owner pulls, and has files for several types', () => {
@@ -164,7 +164,7 @@ describe('the agent types of the file sets have one owner each', () => {
     ).toEqual([]);
   });
 
-  it('names five agent types that the pull of the agents leaves out, once each, and the three types of the registry are among them', () => {
+  it('names five agent types that the pull of the agents leaves out, once each, and the four types of the registry are among them', () => {
     expect(new Set(AGENT_TYPES_OUTSIDE_AGENTS_CONFIG).size).toBe(5);
     for (const key of DEDICATED) {
       for (const type of goldenAgentTypes(key)) {

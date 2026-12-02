@@ -21,10 +21,13 @@ import { FrodoLib } from '../lib/FrodoLib';
 import {
   amRealm,
   listAnswer,
-  restoreAxios,
   routedTenant,
 } from '../test/utils/AgentFamilyKit';
-import { everythingOf, readerOf } from '../test/utils/FileSetTestKit';
+import {
+  everythingOf,
+  readerOf,
+  restoreAdapter,
+} from '../test/utils/FileSetTestKit';
 import { FrodoError } from './FrodoError';
 import {
   mergeTrustedJwtIssuersConfig,
@@ -34,7 +37,7 @@ import {
   trustedJwtIssuersConfigType,
 } from './OAuth2TrustedJwtIssuerOps';
 
-afterEach(restoreAxios);
+afterEach(restoreAdapter);
 
 const GOLDEN = join(
   fileURLToPath(new URL('../test/golden', import.meta.url)),
@@ -166,10 +169,10 @@ describe('the pull', () => {
     });
 
     expect(tenant.seen()).toEqual([ONE('alpha', 'zion')]);
-    expect(result.fileSet.ownedFolders).toEqual([
-      FOLDER('alpha'),
-      FOLDER('bravo'),
-    ]);
+    // a read that was narrowed to the ids that were named cannot say what the tenant no longer has: no folder is owned, for the
+    // realm that was read and for the one that was named with no ids
+    expect(result.fileSet.ownedFolders).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(1);
   });
 });
 
