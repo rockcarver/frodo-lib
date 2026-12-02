@@ -13,7 +13,8 @@ const protectedIds = [
   'emailTemplate/frUsernameUpdated',
 ];
 const customTemplate = { _id: 'emailTemplate/customWelcome', enabled: true };
-const realmTemplate = { _id: 'emailTemplate/alpha/frResetPassword' };
+// an id that ends like a protected one and is not in the list: the protected ids are matched whole (an id has one name, or two joined by one slash)
+const realmTemplate = { _id: 'emailTemplate/alpha_frResetPassword' };
 const managedConfig = { _id: 'managed', objects: [] };
 const configurations = [
   ...protectedIds.map((_id) => ({ _id })),
