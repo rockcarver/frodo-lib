@@ -13,7 +13,7 @@ import { FrodoError } from './FrodoError';
  *
  * - with a result callback, each error goes to the callback, the imported roles are returned, and the sections after it are
  *   imported (here: the themes of a realm);
- * - without one, the first error is thrown and leaves `importFullConfiguration`, so no section after it is
+ * - without one, all roles are tried, then a collected error leaves `importFullConfiguration`, so no section after it is
  *   imported. The test shows it for the realm (no theme is requested); the
  *   global sections that follow the internal roles are not reached for the same reason, which is the control flow of the function
  *   and not something that the data of this test could witness (it holds no later global section).
@@ -113,17 +113,17 @@ const roleRequests = () =>
 const themeRequests = () => calls.filter((call) => /theme/i.test(call.url));
 
 describe('importFullConfiguration of an export that holds the seven internal system roles', () => {
-  test('without a result callback it throws on the first refused role, and imports no section after the roles', async () => {
+  test('without a result callback it imports custom roles, then throws the collected error and imports no later section', async () => {
     const error = await fullImport(exportData(true));
 
     expect(error).toBeInstanceOf(FrodoError);
     expect(error?.message).toBe('Error Importing Internal Roles');
     const section = error?.originalErrors[0] as FrodoError;
     expect(section.message).toBe('Error importing internal roles');
-    expect(section.originalErrors[0].message).toBe(
-      `Error importing internal role ${SEVEN_SYSTEM_ROLE_IDS[0]}`
+    expect(section.originalErrors.map((error) => error.message)).toEqual(
+      SEVEN_SYSTEM_ROLE_IDS.map((id) => `Error updating internal role ${id}`)
     );
-    expect(calls).toHaveLength(0);
+    expect(roleRequests()).toEqual(['PUT /openidm/internal/role/custom-1']);
     expect(themeRequests()).toEqual([]);
   });
 
