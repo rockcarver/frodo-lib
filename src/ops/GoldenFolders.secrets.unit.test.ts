@@ -89,7 +89,8 @@ function jsonFilesOf(folder: string): string[] {
 }
 
 describe('the walk proves what it looks for, on made-up values', () => {
-  it.each(PRIVATE_JWK_MEMBERS)(
+  // the members are listed here and not taken from the constant that the walk uses: a member dropped from it must be found missing
+  it.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'])(
     'finds the JWK member %s, also in a text',
     (member) => {
       expect(
