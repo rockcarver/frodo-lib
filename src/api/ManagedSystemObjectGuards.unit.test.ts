@@ -943,7 +943,7 @@ const ONE_NAME_VALUES = [
   '03f4f90e-d1fa-433d-bc67-6349a8a6ca77',
   'a.b',
   'a b',
-  'john.doe@example.com',
+  'john.doe@matrix', // an id in the form of a user name with an at sign
   'a;b',
   '${x}',
   'a:b',
