@@ -1049,43 +1049,64 @@ releases missed):
   `updateManagedObject`, `updateManagedObjectProperties`,
   `updateManagedObjectsProperties`, `queryManagedObjects`,
   `queryRelatedManagedObjects`, `readRelationship`, `addRelationship`,
-  `removeRelationship` and `replaceRelationship`), the functions of
-  `frodo.idm.managed.schema` that read, write or remove a schema or one of its
-  properties (the functions of the relationship properties among them), the
-  capabilities of the MCP server that call them, and every function that builds
-  a type from the name of a realm and calls them, such as
-  `frodo.idm.organization.readOrganizations` and the functions of the AI agents.
-  The deletes already refused such a value (see the entry on `delete*` functions
-  above). Which value: the type in every one of them; the id in
-  `readManagedObject`, `createManagedObject` (when it is given an id),
-  `updateManagedObject`, `updateManagedObjectProperties`,
-  `queryRelatedManagedObjects` and the four relationship functions, and the ids
-  that a query returns in `updateManagedObjectsProperties`; the name of a
-  property in `readManagedObjectSchemaProperty`,
-  `updateManagedObjectSchemaProperty` and `removeManagedObjectSchemaProperty`;
-  the name of a relationship in `queryRelatedManagedObjects`. A value that is
-  not one name is empty, `.` or `..`, has no name before a `;` (`;x`, `.;x`,
-  `..;x`), holds `/`, `\`, `?`, `#`, `%`, a control character or a lone
+  `removeRelationship`, `replaceRelationship`, and `resolveIdentity` for an
+  identity that has no realm), the functions of `frodo.idm.managed.schema` that
+  read, write or remove a schema or one of its properties (the functions of the
+  relationship properties among them), the functions of
+  `frodo.idm.managedSystem` that take an id or a relationship name
+  (`readManagedSystemObject`, `createManagedSystemObject` when it is given an
+  id, `updateManagedSystemObject`, `updateManagedSystemObjectProperties`,
+  `updateManagedSystemObjectsProperties`, `queryRelatedManagedSystemObjects` and
+  the four relationship functions),
+  `frodo.cloud.serviceAccount.getServiceAccount`, the capabilities of the MCP
+  server that call them, and every function that builds a type from the name of
+  a realm and calls them, such as `frodo.idm.organization.readOrganizations` and
+  the functions of the AI agents. The deletes already refused such a value (see
+  the entry on `delete*` functions above). The functions of
+  `frodo.idm.managed.schema` that use no path
+  (`createManagedObjectSchemaFlatProperty`,
+  `updateManagedObjectSchemaFlatProperty`,
+  `removeManagedObjectSchemaFlatProperty`, `createManagedObjectType`,
+  `updateManagedObjectType` and `removeManagedObjectType`: they compare the type
+  and the property name with the entries of the configuration in memory) are not
+  changed. Which value: the type in every function that takes one; the id in
+  `readManagedObject`, `createManagedObject` (when it is given an id: an empty
+  text, `null` and `0` mean that no id is given, and the object is created with
+  an id that the server chooses), `updateManagedObject`,
+  `updateManagedObjectProperties`, `queryRelatedManagedObjects`, the four
+  relationship functions and their system twins, and the ids that a query
+  returns in `updateManagedObjectsProperties` and in
+  `updateManagedSystemObjectsProperties`; the name of a property in
+  `readManagedObjectSchemaProperty`, `updateManagedObjectSchemaProperty` and
+  `removeManagedObjectSchemaProperty`; the name of a relationship in
+  `queryRelatedManagedObjects` and `queryRelatedManagedSystemObjects`. A value
+  that is not one name is empty, `.` or `..`, has no name before a `;` (`;x`,
+  `.;x`, `..;x`), holds `/`, `\`, `?`, `#`, `%`, a control character or a lone
   surrogate, starts or ends with a blank (also before a `;`), or is not text.
   Before, such a value was put into the path as it was given and the request
   layer resolves `..`, so `readManagedObject('alpha_user', '../svcacct/x')` read
-  the object `x` of the managed system object type `svcacct`, and
-  `readManagedObject('x/../svcacct', 'x')` did the same through the type. Now
-  the function throws an error that says which value is not one name and does
-  not repeat it (wrapped in a `FrodoError` by the functions that wrap errors:
-  the first line of that wrapper still names the type, as it always did). A type
-  that names a system type before a path parameter (`svcacct;x`) is refused as
-  that system type; apart from that the comparison with the two names is exact
+  the object `x` of the managed system object type `svcacct`,
+  `readManagedObject('x/../svcacct', 'x')` did the same through the type, and
+  `readManagedSystemObject('svcacct', '../../config/managed')` read the managed
+  configuration. Now the function throws an error that says which value is not
+  one name and does not repeat it (wrapped in a `FrodoError` by the functions
+  that wrap errors: the first line of that wrapper still names the type, the id,
+  the name of the property or the name of the relationship, as it always did).
+  `resolveIdentity` answers an unknown identity for such a value and
+  `getServiceAccount` throws the error; neither sends a request. A type that
+  names a system type before a path parameter (`svcacct;x`) is refused as that
+  system type; apart from that the comparison with the two names is exact
   (`SVCACCT` is another type). A caller whose ids are uuids, user names, e-mail
   addresses or names such as `a.b`, and whose types are names such as
   `alpha_user`, is not affected. A value with a blank inside (`a b`) or a `;`
   after a name (`a;b`) is not refused and is put into the path as it is given,
-  so that a server may read `a;b` as `a`. A Cloud state whose realm is the root
-  realm `/` builds the types `/_user` and `/_organization`, which no tenant has:
-  a function that reads them now fails on the client, before any request, and
-  failed on the answer of the tenant before. The functions of
-  `frodo.idm.managedSystem` already refused every type that is not one of the
-  two, and they still put the id into the path as it is given.
+  so that a server may read `a;b` as `a`. In `updateManagedObjectsProperties` an
+  object whose id is refused is reported in the error that the function throws
+  after it has patched the others; in `deleteManagedObjects` the rest of that
+  page is not deleted, as for any other failure of a delete in the loop. A Cloud
+  state whose realm is the root realm `/` builds the types `/_user` and
+  `/_organization`, which no tenant has: a function that reads them now fails on
+  the client, before any request, and failed on the answer of the tenant before.
 
 **Deprecation**:
 
