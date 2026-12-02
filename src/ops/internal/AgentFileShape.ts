@@ -15,6 +15,7 @@
  *
  * Pure: no file, no state, no output.
  */
+import { FrodoError } from '../FrodoError';
 import { type RealmOverrides } from './FileSetEngine';
 
 /** What {@link toPlainShape} answers. */
@@ -236,4 +237,26 @@ export function withoutOperationalAttributes(
   const copy = structuredClone(object);
   for (const attribute of OPERATIONAL_ATTRIBUTES) delete copy[attribute];
   return copy;
+}
+
+/**
+ * The agent type that a file of an agent declares in its `_type`, for a push that refuses a file of another type. The `_type` of
+ * an object is an object with the agent type as its `_id`. A file without a `_type`, and one whose `_type` has no `_id`, declares
+ * none (a hand-written file: the push fills the type of its folder). A `_type` that is not an object (a text, a number, `null`, a
+ * list) is not read as no `_type`: it is a declaration that is not one of this type, and the file is refused.
+ * @param {Record<string, unknown>} object the object of a file, as a push read it
+ * @returns {string | undefined} the declared agent type; undefined when the file declares none
+ * @throws {FrodoError} if the `_type` of the file is there and is not an object
+ */
+export function declaredAgentType(
+  object: Record<string, unknown>
+): string | undefined {
+  const type = object._type;
+  if (type === undefined) return undefined;
+  if (!isObject(type)) {
+    throw new FrodoError(
+      'The _type of the file is not an object that names an agent type.'
+    );
+  }
+  return type._id === undefined ? undefined : String(type._id);
 }

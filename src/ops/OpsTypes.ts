@@ -32,12 +32,18 @@ export type LeftOutAttributesCallback = (
  * object it was asked to push, in the order it was given them, so that one failure never hides the others. The error is the
  * failure of the whole object. A failure of a part of the object that the push reported to the result callback and then went
  * on from is told to that callback and is not in the outcome.
- * - `id`: the id of the object, as the file of the object holds it; when the file could not be used, the path of the file.
+ * - `id`: the id of the object, as the file of the object holds it; when the file could not be used, the path of the file. A type
+ *   that is visited by realm gives `<realm folder>/<id>`, and `<realm folder>` for an outcome about the realm itself.
  * - `error`: why the object was not pushed, with the cause nested. It is not there when the push of the object succeeded.
+ * - `skipped`: why nothing was pushed for the object, or for the realm that the id names, although nothing failed: the realm does
+ *   not offer the type, so its files were not sent. It is a notice and never an error: the object was not pushed, and the run does
+ *   not fail for it (a tree that was made for a newer deployment can be pushed to an older one). An outcome has either an `error`
+ *   or `skipped`, never both, and an outcome of an object that was pushed has neither.
  */
 export type PushOutcome = {
   id: string;
   error?: FrodoError;
+  skipped?: string;
 };
 
 export type ErrorFilter = (error: FrodoError) => boolean;

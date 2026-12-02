@@ -10,6 +10,7 @@ import {
   replaceEnvSpecificValues,
 } from '../../utils/ExportImportUtils';
 import {
+  assertFileSetPath,
   fileNameOf,
   nameInFolder,
   realmFolderOf,
@@ -428,11 +429,15 @@ export function fileOfObject(parameters: {
  * override put in is still seen by it).
  * @param {string} id the id of the object
  * @param {Record<string, unknown>} data the data of the file, with the placeholders escaped and the overrides merged in
+ * @param {string} realm Optional. The folder of the realm of the object, for a type that is visited by realm
+ * @param {string} group Optional. The group of the object in its realm (for an agent, its agent type), for a type that has groups
  * @returns {string[]} what the step did, one sentence for each thing, which never holds the id: each becomes a finding of the kind `notice`
  */
 export type AfterOverrides = (parameters: {
   id: string;
   data: Record<string, unknown>;
+  realm?: string;
+  group?: string;
 }) => string[];
 
 /**
@@ -1230,11 +1235,12 @@ export type RealmObjects = {
 };
 
 /**
- * An object that a read was asked for and could not give: the id as it was asked for, why, and whether it was refused before any
- * request (an id that is not an id of the type) or could not be read (the tenant has none, or answered with an error).
+ * An object that a read was asked for and could not give, or that it gave with something missing: the id as it was asked for, why,
+ * and whether it was refused before any request (an id that is not an id of the type), could not be read (the tenant has none, or
+ * answered with an error), or is only a notice (the object is written, and the caller is told what is missing from it).
  */
 export type RealmObjectFailure = {
-  kind?: 'unreadable' | 'refused';
+  kind?: 'unreadable' | 'refused' | 'notice';
   id: string;
   message: string;
 };
@@ -1262,25 +1268,32 @@ export type RealmSpecOf = (parameters: {
 
 /**
  * The folder of a realm, if the realm is a name or a path of names that a request and a folder can have: `/` or each part is one
- * name (see `isRequestSegment`), with no `${`. A realm that is not one reaches no request.
+ * name (see `isRequestSegment`), with no `${`, and a folder of a file set (no part of more than 255 bytes). A realm that is not one
+ * reaches no request.
  * @param {string} realm the realm, as the state names it
  * @returns {string | undefined} the folder below `realms`, or undefined when the realm is not a name that can be used
  */
 function realmFolderIfName(realm: string): string | undefined {
   try {
     const folder = realmFolderOf(realm);
-    return folder
-      .split('/')
-      .every((part) => isRequestSegment(part) && !part.includes('${'))
-      ? folder
-      : undefined;
+    if (
+      !folder
+        .split('/')
+        .every((part) => isRequestSegment(part) && !part.includes('${'))
+    ) {
+      return undefined;
+    }
+    // the folder has to be a folder of a file set: a part of more than 255 bytes cannot be one, and it is not cut, because the
+    // push takes the realm back from the name of the folder (an id keeps its name in its file, and a cut name loses nothing)
+    assertFileSetPath(`realms/${folder}`);
+    return folder;
   } catch {
     return undefined;
   }
 }
 
 /** The status of the answer that made an error, found in the error or in the errors below it. */
-function httpStatusBelow(error: unknown, depth = 0): number | undefined {
+export function httpStatusBelow(error: unknown, depth = 0): number | undefined {
   if (depth > 8 || typeof error !== 'object' || error === null) {
     return undefined;
   }
@@ -1377,6 +1390,7 @@ export type RealmAnswer =
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
+ * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named: the file set owns no folder then, for a realm that was read or one that was not. Default: false
  * @returns {PullResult} the file set of every realm that was read, and the findings
  */
 export function splitRealmList({
@@ -1386,6 +1400,7 @@ export function splitRealmList({
   keepModifiedProperties,
   overrides,
   afterOverrides,
+  partial = false,
 }: {
   answers: RealmAnswer[];
   specOf: RealmSpecOf;
@@ -1393,6 +1408,7 @@ export function splitRealmList({
   keepModifiedProperties: boolean;
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
+  partial?: boolean;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -1447,7 +1463,15 @@ export function splitRealmList({
         keepRev,
         keepModifiedProperties,
         overridesFor: (id) => overridesOf(overrides, answer.realm, id, matched),
-        afterOverrides,
+        afterOverrides:
+          afterOverrides &&
+          (({ id, data }) =>
+            afterOverrides({
+              id,
+              data,
+              realm: realmFolder,
+              group: list.group,
+            })),
       });
       files.push(...result.fileSet.files);
       ownedFolders.push(...result.fileSet.ownedFolders);
@@ -1473,7 +1497,12 @@ export function splitRealmList({
         'this entry of the overrides matched no object, so its overrides were not applied',
     });
   }
-  return { fileSet: buildFileSet({ files, ownedFolders }), findings };
+  // a read that was narrowed to the objects that were named cannot say what the tenant no longer has: it owns no folder, so that a
+  // caller that cleans owned folders removes nothing that the selection did not name
+  return {
+    fileSet: buildFileSet({ files, ownedFolders: partial ? [] : ownedFolders }),
+    findings,
+  };
 }
 
 /**
@@ -1484,7 +1513,8 @@ export function splitRealmList({
  * - The root realm of a Cloud deployment is never visited: when it was asked for, the answer is one finding of the kind `notice`
  *   and an empty set, and no request; when it came from the list of realms, it is left out.
  * - A realm that is not a name reaches no request. A realm whose read throws is the finding of that realm, and the other realms
- *   are still read.
+ *   are still read. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`),
+ *   with the status and nothing else of the request, and an empty set.
  * @param {string} realm Optional. The one realm to pull; none, or the default key, means every realm
  * @param {string[]} selectedRealms Optional. The realms that a selection names, which are visited instead of every realm of the deployment when no one realm was asked for
  * @param {() => Promise<string[]>} realmNames gives the names of every realm of the deployment; it is called only when no realm was asked for and none is selected
@@ -1494,6 +1524,7 @@ export function splitRealmList({
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
+ * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named (a selection): the file set owns no folder then (see {@link splitRealmList}). Default: false
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
  */
@@ -1507,6 +1538,7 @@ export async function readAndSplitRealmList({
   keepModifiedProperties,
   overrides,
   afterOverrides,
+  partial = false,
   state,
 }: {
   realm?: string;
@@ -1518,6 +1550,7 @@ export async function readAndSplitRealmList({
   keepModifiedProperties: boolean;
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
+  partial?: boolean;
   state: State;
 }): Promise<PullResult> {
   if (isCloudRootRealm({ realm, state })) {
@@ -1534,11 +1567,27 @@ export async function readAndSplitRealmList({
     };
   }
   const answers: RealmAnswer[] = [];
-  for (const visit of await realmsToVisit({
-    realm,
-    realmNames: async () => selectedRealms ?? (await realmNames()),
-    state,
-  })) {
+  let visits: string[];
+  try {
+    visits = await realmsToVisit({
+      realm,
+      realmNames: async () => selectedRealms ?? (await realmNames()),
+      state,
+    });
+  } catch (error) {
+    // the list of realms is the one read that no realm can stand for: the finding names the list, and nothing was read
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [
+        {
+          kind: 'unreadable',
+          id: 'realms',
+          message: `the list of realms could not be read${statusWords(error)}`,
+        },
+      ],
+    };
+  }
+  for (const visit of visits) {
     // a realm that is not a name is not read: the split says so
     if (realmFolderIfName(visit) === undefined) {
       answers.push({ realm: visit, error: undefined });
@@ -1564,7 +1613,71 @@ export async function readAndSplitRealmList({
     keepModifiedProperties,
     overrides,
     afterOverrides,
+    partial,
   });
+}
+
+/**
+ * An error as a caller of a push may keep it, without the request that failed. The error of a failed request holds the request:
+ * its body and its headers, and the body of a write of an object that can hold a key set holds the key set, which the error view
+ * redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError` keeps its message,
+ * its code and its transaction id and holds the copies of its errors; the error of a request keeps its message, its code, the
+ * method and the url of the request and the answer of the server (its status, its text and its body, which is the server's and
+ * not ours) and nothing else; any other error is kept as it is. The object that was passed in is not changed.
+ * @param {unknown} error what the write threw
+ * @param {number} depth how deep in the chain the error is, for the recursion
+ * @returns {Error} the copy
+ */
+export function withoutRequest(error: unknown, depth = 0): Error {
+  if (!(error instanceof Error)) return new Error(String(error));
+  if (depth > 12) return error;
+  if (error instanceof FrodoError) {
+    const copy = new FrodoError(
+      error.message,
+      error.originalErrors.length > 0
+        ? error.originalErrors.map((original) =>
+            withoutRequest(original, depth + 1)
+          )
+        : undefined,
+      error.code
+    );
+    copy.stack = error.stack;
+    if (error.httpTransactionId !== undefined) {
+      copy.httpTransactionId = error.httpTransactionId;
+    }
+    return copy;
+  }
+  const request = error as Error & {
+    config?: { url?: string; method?: string };
+    response?: {
+      status?: number;
+      statusText?: string;
+      data?: unknown;
+      headers?: unknown;
+    };
+    code?: string;
+  };
+  if (error.name !== 'AxiosError') return error;
+  const config = {
+    url: request.config?.url,
+    method: request.config?.method,
+    headers: {},
+  };
+  const copy = Object.assign(new Error(error.message), {
+    name: 'AxiosError',
+    isAxiosError: true,
+    code: request.code,
+    config,
+    response: request.response && {
+      status: request.response.status,
+      statusText: request.response.statusText,
+      data: request.response.data,
+      headers: request.response.headers,
+      config,
+    },
+  });
+  copy.stack = error.stack;
+  return copy;
 }
 
 /**
@@ -1615,6 +1728,35 @@ async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
 }
 
 /**
+ * Refuse the later of two files of one folder whose ids differ only in case. The servers of these types hold one object for ids
+ * that differ only in case, so two such files would be two writes to one object, the second over the first, and a person who
+ * wrote both has made a mistake that a push must not hide. The files are taken in the order of their paths: the first keeps its
+ * place, and each later one becomes a result with an error that names the path of the first (and its own), never an id. A file
+ * that could not be used is left as it is.
+ * @param {ListRead[]} reads the files of a folder, in the order of their paths
+ * @returns {ListRead[]} the same results, with the later of two files of one id in different case replaced by a failure
+ */
+function refuseIdsOfOneCase(reads: ListRead[]): ListRead[] {
+  const first = new Map<string, string>();
+  return reads.map((read) => {
+    if (read.error || !read.object) return read;
+    const key = read.id.toLowerCase();
+    const earlier = first.get(key);
+    if (earlier === undefined) {
+      first.set(key, read.path);
+      return read;
+    }
+    return {
+      id: read.path,
+      path: read.path,
+      error: new FrodoError(
+        `The file ${read.path} holds an _id that differs from the _id of the file ${earlier} only in case, which the server takes for one object: the file is not pushed.`
+      ),
+    };
+  });
+}
+
+/**
  * Merge a file set back, realm by realm: for each realm that is visited, the files of every list that the realm has a folder
  * for, read as {@link mergeList} reads them (the id of an object is the `_id` that its file holds, a file that cannot be used is a
  * result of its own with its error). Pure but for what the reader reads: only the folders of the lists are listed, and only their
@@ -1635,7 +1777,6 @@ export async function mergeRealmList({
   fillValuesOf,
   state,
 }: RealmFolders): Promise<RealmFiles[]> {
-  if (isCloudRootRealm({ realm, state })) return [];
   const results: RealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
@@ -1659,15 +1800,30 @@ export async function mergeRealmList({
         : [undefined];
       const lists: RealmFiles['lists'] = [];
       for (const group of groups) {
-        lists.push({
-          group,
-          reads: await mergeList({
-            ...specOf({ realmFolder, group }),
-            reader,
-            state,
-            fillValuesOf,
-          }),
-        });
+        let reads: ListRead[];
+        let folder =
+          group === undefined ? realmFolder : `${realmFolder}/${group}`;
+        try {
+          const spec = specOf({ realmFolder, group });
+          folder = spec.folder;
+          reads = refuseIdsOfOneCase(
+            await mergeList({ ...spec, reader, state, fillValuesOf })
+          );
+        } catch (error) {
+          // a folder that is not a folder of the type, or cannot be listed, is one failed result of its own (its path, the cause
+          // under it): the other folders of the realm are still read
+          reads = [
+            {
+              id: folder,
+              path: folder,
+              error: new FrodoError(
+                `Error reading the folder ${folder}`,
+                error
+              ),
+            },
+          ];
+        }
+        lists.push({ group, reads });
       }
       results.push({ realm: visit, realmFolder, lists });
     } catch (error) {
@@ -1693,9 +1849,12 @@ export async function mergeRealmList({
  * - The id of an outcome is `<realm folder>/<id>`; for a file that could not be used it is the path of the file; for a realm that
  *   failed as a whole (it is not a name, the reader cannot list a folder, the check whether it offers the type failed) it is the
  *   realm folder, or the realm when it is not a name.
- * - A realm that does not offer the type (`isOffered`) receives none of its files, and the files that could not be used are still
- *   outcomes with their error. The question is asked with the state set to the realm, and only when the realm has a file that
- *   can be used.
+ * - A realm that does not offer the type (`isOffered`) receives none of its files: one outcome for the realm, with `skipped` and no
+ *   error, says so, and the files that could not be used are still outcomes with their error. The question is asked with the
+ *   state set to the realm, and only when the realm has a file that can be used.
+ * - Two files of one folder whose ids differ only in case are not both pushed: the later one fails with an error that names the
+ *   earlier file.
+ * - An error of a write is given back as a copy without the request that failed (`withoutRequest`).
  * @param {RealmFolders} folders where the files are
  * @param {() => Promise<boolean>} isOffered Optional. Whether the realm offers the type. Default: every realm offers it
  * @param {(parameters: { realm: string; group?: string; id: string; object: Record<string, unknown> }) => Promise<R>} write writes one object to the tenant, with the state set to its realm
@@ -1729,6 +1888,7 @@ export async function mergeAndWriteRealmList<R>({
     );
     const failures: PushOutcome[] = [];
     let offered = true;
+    let skipped = false;
     if (isOffered && reads.some(({ read }) => !read.error)) {
       try {
         offered = await inRealm({
@@ -1736,6 +1896,7 @@ export async function mergeAndWriteRealmList<R>({
           state: folders.state,
           work: isOffered,
         });
+        skipped = !offered;
       } catch (error) {
         offered = false;
         failures.push({
@@ -1762,16 +1923,30 @@ export async function mergeAndWriteRealmList<R>({
               })),
             work: async ({ object }) => {
               if (object.read.error) throw object.read.error;
-              return write({
-                realm,
-                group: object.group,
-                id: object.read.id,
-                object: object.read.object as Record<string, unknown>,
-              });
+              try {
+                return await write({
+                  realm,
+                  group: object.group,
+                  id: object.read.id,
+                  object: object.read.object as Record<string, unknown>,
+                });
+              } catch (error) {
+                // the request that failed holds the body of the write, which can hold a key set from a variable
+                throw withoutRequest(error);
+              }
             },
           }),
       })),
-      ...failures
+      ...failures,
+      // the files of a realm that does not offer the type are not sent: one outcome for the realm says so, and it is no failure
+      ...(skipped
+        ? [
+            {
+              id: realmFolder as string,
+              skipped: 'the realm does not offer this type of object',
+            },
+          ]
+        : [])
     );
   }
   return outcomes;

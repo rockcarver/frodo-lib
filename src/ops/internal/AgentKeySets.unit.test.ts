@@ -13,6 +13,7 @@ import { jest } from '@jest/globals';
 import StateImpl, { type State } from '../../shared/State';
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
 import { FILL_SECRET } from '../../test/utils/FileSetTestKit';
+import { replaceEnvSpecificValues } from '../../utils/ExportImportUtils';
 import {
   holdsSecretKeyMaterial,
   keySetFillValues,
@@ -74,6 +75,39 @@ describe('holdsSecretKeyMaterial', () => {
     ).toBe(true);
     expect(holdsSecretKeyMaterial({ keys: [secret] })).toBe(true);
     expect(holdsSecretKeyMaterial(JSON.stringify(secret))).toBe(true);
+  });
+
+  describe('a key set that is a plain list of keys', () => {
+    const secret = { kty: 'RSA', n: 'x', e: 'AQAB', d: 'private-part' };
+
+    it.each([
+      ['an array', [secret]],
+      ['a string of JSON', JSON.stringify([secret])],
+      ['a wrapped array', { inherited: false, value: [secret] }],
+      [
+        'a wrapped string of JSON',
+        { inherited: false, value: JSON.stringify([secret]) },
+      ],
+      ['an array with a public key first', [publicRsa, secret]],
+      ['a symmetric key', [{ kty: 'oct', k: 'x' }]],
+    ])('is true for %s with a private key in it', (_what, value) => {
+      expect(holdsSecretKeyMaterial(value)).toBe(true);
+    });
+
+    it('is false for a list of public keys and for an empty list', () => {
+      expect(holdsSecretKeyMaterial([publicRsa])).toBe(false);
+      expect(holdsSecretKeyMaterial(JSON.stringify([publicRsa]))).toBe(false);
+      expect(holdsSecretKeyMaterial([])).toBe(false);
+    });
+
+    it('is replaced by the placeholder, like the key set of the standard', () => {
+      const config = { jwkSet: [publicRsa, secret] };
+
+      const redacted = redactKeySets(config, 'zion');
+
+      expect(redacted).toEqual([{ field: 'jwkSet', variable: 'ZION_JWKSET' }]);
+      expect(config.jwkSet).toBe('${ZION_JWKSET}');
+    });
   });
 
   it('is false for what is not a key set', () => {
@@ -223,17 +257,58 @@ describe('the sentence for a key set that was not written', () => {
   it('is what the step after the overrides says for each key set that it replaced, and nothing for an object that has none', () => {
     const secretSet = jwks({ kty: 'oct', k: 'private-part' });
     const data = { jwkSet: secretSet, other: 1 };
+    const step = redactKeySetsAfterOverrides();
 
-    expect(redactKeySetsAfterOverrides({ id: 'zion-issuer', data })).toEqual([
+    expect(step({ id: 'zion-issuer', data })).toEqual([
       redactedKeySetNotice({
         field: 'jwkSet',
         variable: 'ZION_ISSUER_JWKSET',
       }),
     ]);
     expect(data.jwkSet).toBe('${ZION_ISSUER_JWKSET}');
-    expect(
-      redactKeySetsAfterOverrides({ id: 'zion', data: { other: 1 } })
-    ).toEqual([]);
+    expect(step({ id: 'zion', data: { other: 1 } })).toEqual([]);
+  });
+
+  describe('two objects of one realm that name one variable', () => {
+    const shared = (id: string) => ({
+      id,
+      data: { jwkSet: jwks({ kty: 'oct', k: 'private-part' }) },
+      realm: 'alpha',
+      group: 'TrustedJwtIssuer',
+    });
+
+    it('get a notice for the second, which says the variable is shared: `zion-issuer`, `zion_issuer` and `zion.issuer` all give one name', () => {
+      const step = redactKeySetsAfterOverrides();
+
+      const first = step(shared('zion-issuer'));
+      const second = step(shared('zion_issuer'));
+      const third = step(shared('zion.issuer'));
+
+      expect(first).toHaveLength(1);
+      for (const notices of [second, third]) {
+        expect(notices).toHaveLength(2);
+        expect(notices[1]).toBe(
+          'the variable ZION_ISSUER_JWKSET is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id'
+        );
+      }
+    });
+
+    it('are not told twice for the same object, and the same id in two realms or in two groups is told only when it is one realm', () => {
+      const step = redactKeySetsAfterOverrides();
+
+      expect(step(shared('zion'))).toHaveLength(1);
+      // the same object again (a second key set of it is its own variable, and the first one is not shared)
+      expect(step(shared('zion'))).toHaveLength(1);
+      // another realm: its own variable
+      expect(step({ ...shared('zion'), realm: 'bravo' })).toHaveLength(1);
+      // another group of the same realm: one variable, so it is told
+      expect(step({ ...shared('zion'), group: 'WebAgent' })).toHaveLength(2);
+    });
+
+    it('is a step of its own for each pull: nothing is remembered from another', () => {
+      expect(redactKeySetsAfterOverrides()(shared('zion'))).toHaveLength(1);
+      expect(redactKeySetsAfterOverrides()(shared('zion'))).toHaveLength(1);
+    });
   });
 });
 
@@ -324,6 +399,61 @@ describe('keySetFillValues: the values for the names that stand for a whole key 
     expect(
       JSON.stringify(keySetFillValues({ text: FILE, state }))
     ).not.toContain(FILL_SECRET);
+  });
+});
+
+describe('the value of a name, as the fill of a file takes it', () => {
+  // the fill of a key set takes its value by the rule of the fill of the import (`replaceEnvSpecificValues`): the same value for the
+  // same state, so a push never fills a key set from a variable that the other fill does not see, and the other way round
+  const KEY_SET = JSON.stringify({ keys: [{ kty: 'oct', k: 'x' }] });
+  const cases: [string, string, Record<string, string>, boolean][] = [
+    ['a value of the state', 'KEYS', { KEYS: KEY_SET }, false],
+    ['no value anywhere', 'KEYS', {}, false],
+    [
+      'a name that the process environment holds, the switch off',
+      'ZZ_AGT_ENV',
+      {},
+      false,
+    ],
+    [
+      'a name that the process environment holds, the switch on',
+      'ZZ_AGT_ENV',
+      {},
+      true,
+    ],
+    [
+      'a name that the state and the process both hold',
+      'ZZ_AGT_ENV',
+      { ZZ_AGT_ENV: KEY_SET },
+      true,
+    ],
+  ];
+
+  beforeEach(() => {
+    process.env.ZZ_AGT_ENV = KEY_SET;
+  });
+  afterEach(() => {
+    delete process.env.ZZ_AGT_ENV;
+  });
+
+  it.each(cases)('is the same for %s', (_what, name, env, useProcess) => {
+    const state = StateImpl({ host: 'https://openam-matrix.example.com/am' });
+    state.setEnvs(env);
+    state.setUseProcessEnvironmentForPlaceholders(useProcess);
+    const text = `{ "jwkSet": "\${${name}}" }`;
+
+    let filled: string | undefined;
+    try {
+      filled = replaceEnvSpecificValues({ content: `\${${name}}`, state });
+    } catch {
+      filled = undefined;
+    }
+    const values = keySetFillValues({ text, state });
+
+    expect(name in values).toBe(filled !== undefined);
+    if (filled !== undefined) {
+      expect(values[name]).toBe(JSON.stringify(filled).slice(1, -1));
+    }
   });
 });
 

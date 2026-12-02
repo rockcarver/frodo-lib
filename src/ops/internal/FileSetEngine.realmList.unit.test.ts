@@ -32,6 +32,7 @@ import {
   splitList,
   splitRealmList,
   statusWords,
+  withoutRequest,
   type AfterOverrides,
   type FillValuesOf,
   type RealmAnswer,
@@ -473,6 +474,41 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
   });
 });
 
+describe('a read that gave an object with something missing', () => {
+  it('says so as a notice for the object, which the run does not fail for, and the object is written', () => {
+    const result = splitOf([
+      {
+        realm: 'alpha',
+        read: {
+          lists: [
+            {
+              objects: [{ _id: 'zion' }],
+              failed: [
+                {
+                  kind: 'notice',
+                  id: 'zion',
+                  message: 'a user that it names does not exist',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+
+    expect(result.fileSet.files.map((file) => file.path)).toEqual([
+      'realms/alpha/toys/zion.json',
+    ]);
+    expect(result.findings).toEqual([
+      {
+        kind: 'notice',
+        id: 'alpha/zion',
+        message: 'a user that it names does not exist',
+      },
+    ]);
+  });
+});
+
 describe('statusWords', () => {
   it('finds the status of the answer in the error, or in an error below it', () => {
     expect(statusWords({ httpStatus: 404 })).toBe(' (HTTP 404)');
@@ -547,7 +583,7 @@ describe('readAndSplitRealmList: the reads of the realms', () => {
   it('visits the root realm of a deployment that is not Cloud', async () => {
     const state = StateImpl({ host: 'https://openam-matrix.example.com/am' });
     state.setDeploymentType('classic');
-    const read = jest.fn(async () => lists());
+    const read = jest.fn(async (_realm: string) => lists());
 
     await pull(state, read);
 
@@ -559,7 +595,7 @@ describe('readAndSplitRealmList: the reads of the realms', () => {
   });
 
   it('answers the root realm of a Cloud deployment, when it was asked for, with one notice, an empty set and no read', async () => {
-    const read = jest.fn(async () => lists({ _id: 'x' }));
+    const read = jest.fn(async (_realm: string) => lists({ _id: 'x' }));
     const names = jest.fn(async () => ['alpha']);
 
     const result = await pull(newState(), read, {
@@ -582,7 +618,7 @@ describe('readAndSplitRealmList: the reads of the realms', () => {
 
   it('visits the one realm that was asked for and never asks for the names of the realms', async () => {
     const names = jest.fn(async () => ['alpha', 'bravo']);
-    const read = jest.fn(async () => lists());
+    const read = jest.fn(async (_realm: string) => lists());
 
     await pull(newState(), read, { realm: 'bravo', realmNames: names });
 
@@ -592,7 +628,7 @@ describe('readAndSplitRealmList: the reads of the realms', () => {
 
   it('visits the realms of a selection instead of every realm, and the realm that was asked for instead of the selection', async () => {
     const names = jest.fn(async () => ['alpha', 'bravo']);
-    const read = jest.fn(async () => lists());
+    const read = jest.fn(async (_realm: string) => lists());
 
     await pull(newState(), read, {
       selectedRealms: ['charlie', '/'],
@@ -612,7 +648,7 @@ describe('readAndSplitRealmList: the reads of the realms', () => {
   });
 
   it('treats the default key as no realm', async () => {
-    const read = jest.fn(async () => lists());
+    const read = jest.fn(async (_realm: string) => lists());
 
     await pull(newState(), read, { realm: Constants.DEFAULT_REALM_KEY });
 
@@ -640,7 +676,7 @@ describe('readAndSplitRealmList: the reads of the realms', () => {
   });
 
   it('sends no read for a realm that is not a name', async () => {
-    const read = jest.fn(async () => lists());
+    const read = jest.fn(async (_realm: string) => lists());
 
     const result = await pull(newState(), read, {
       realmNames: async () => ['..', '${X}', 'alpha'],
@@ -758,7 +794,7 @@ describe('mergeRealmList and mergeAndWriteRealmList: the files of the realms', (
     expect(counting.asked.listed).toEqual([]);
   });
 
-  it('gives a realm whose folder the reader cannot list a result of its own with the cause, and reads the others', async () => {
+  it('gives a folder that the reader cannot list a failed result of its own with the cause and its path, and reads the other folders and realms', async () => {
     const inner = readerOf(tree);
     const reader: FileSetReader = {
       readFile: (path) => inner.readFile(path),
@@ -771,12 +807,110 @@ describe('mergeRealmList and mergeAndWriteRealmList: the files of the realms', (
     const result = await mergeRealmList(folders(reader, newState()));
 
     expect(result.map(({ realm, error }) => [realm, Boolean(error)])).toEqual([
-      ['alpha', true],
+      ['alpha', false],
       ['bravo', false],
     ]);
+    const [failed] = result[0].lists[0].reads;
+    expect(failed.id).toBe('realms/alpha/toys');
+    expect(failed.path).toBe('realms/alpha/toys');
     expect(
-      chainOf(result[0].error).map((error) => (error as Error).message)
+      chainOf(failed.error).map((error) => (error as Error).message)
     ).toContain('disk on fire');
+    expect(result[1].lists[0].reads.map((read) => read.id)).toEqual(['Other']);
+  });
+
+  it('keeps the other folders of a realm when one of its groups cannot be listed, and pushes them', async () => {
+    const inner = readerOf({
+      'realms/alpha/toys/A/a1.json': file('a1'),
+      'realms/alpha/toys/B/b1.json': file('b1'),
+      'realms/alpha/toys/C/c1.json': file('c1'),
+    });
+    const reader: FileSetReader = {
+      readFile: (path) => inner.readFile(path),
+      listDirectory: async (path) => {
+        if (path === 'realms/alpha/toys/B') throw new Error('refused');
+        return inner.listDirectory(path);
+      },
+    };
+    const written: string[] = [];
+
+    const outcomes = await mergeAndWriteRealmList({
+      reader,
+      specOf: groupedSpecOf,
+      groupsOf: async () => ['A', 'B', 'C'],
+      state: newState(),
+      write: async ({ group, id }) => {
+        written.push(`${group}/${id}`);
+      },
+    });
+
+    expect(written).toEqual(['A/a1', 'C/c1']);
+    expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+      ['alpha/a1', false],
+      ['realms/alpha/toys/B', true],
+      ['alpha/c1', false],
+    ]);
+  });
+
+  describe('two files whose ids differ only in case', () => {
+    const twins = {
+      'realms/alpha/toys/a.json': file('Zion'),
+      'realms/alpha/toys/b.json': file('zion'),
+      'realms/alpha/toys/c.json': file('Other'),
+    };
+
+    it('are not both read as objects of the type: the later file, in the order of the paths, is a failed result that names the earlier path and no id', async () => {
+      const [alpha] = await mergeRealmList(
+        folders(readerOf(twins), newState(), { realm: 'alpha' })
+      );
+
+      const reads = alpha.lists[0].reads;
+      expect(reads.map((read) => [read.path, Boolean(read.error)])).toEqual([
+        ['realms/alpha/toys/a.json', false],
+        ['realms/alpha/toys/b.json', true],
+        ['realms/alpha/toys/c.json', false],
+      ]);
+      expect(reads[1].error?.message).toBe(
+        'The file realms/alpha/toys/b.json holds an _id that differs from the _id of the file realms/alpha/toys/a.json only in case, which the server takes for one object: the file is not pushed.'
+      );
+    });
+
+    it('are written once: the second is a failed outcome and nothing is written for it', async () => {
+      const written: string[] = [];
+
+      const outcomes = await mergeAndWriteRealmList({
+        ...folders(readerOf(twins), newState(), { realm: 'alpha' }),
+        write: async ({ id }) => {
+          written.push(id);
+        },
+      });
+
+      expect(written).toEqual(['Other', 'Zion']);
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['alpha/Other', false],
+        ['alpha/Zion', false],
+        ['realms/alpha/toys/b.json', true],
+      ]);
+    });
+
+    it('are not taken for one when they are in different folders of a realm', async () => {
+      const written: string[] = [];
+
+      await mergeAndWriteRealmList({
+        reader: readerOf({
+          'realms/alpha/toys/A/a.json': file('Zion'),
+          'realms/alpha/toys/B/b.json': file('zion'),
+        }),
+        specOf: groupedSpecOf,
+        groupsOf: async () => ['A', 'B'],
+        state: newState(),
+        write: async ({ group, id }) => {
+          written.push(`${group}/${id}`);
+        },
+      });
+
+      expect(written).toEqual(['A/Zion', 'B/zion']);
+    });
   });
 
   it('merges the groups that the realm has folders for, one list for each', async () => {
@@ -915,9 +1049,15 @@ describe('mergeRealmList and mergeAndWriteRealmList: the files of the realms', (
       expect(asked).toEqual(['alpha', 'bravo']);
       expect(written).toEqual(['bravo/Other']);
       expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['alpha', false],
         ['bravo/Other', false],
         ['realms/charlie/toys/bad.json', true],
       ]);
+      // the realm that was skipped says so, in one outcome that is no failure
+      expect(outcomes[0]).toEqual({
+        id: 'alpha',
+        skipped: 'the realm does not offer this type of object',
+      });
     });
 
     it('fails the realm when the question fails, keeps the failures of its files, and goes on with the other realms', async () => {
@@ -1044,5 +1184,128 @@ describe('mergeRealmList and mergeAndWriteRealmList: the files of the realms', (
 
       expect(setEnv).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a read that was narrowed to the objects that were named', () => {
+  it('owns no folder, for the realms that were read and for the others, so that a caller that cleans owned folders removes nothing', () => {
+    const answers: RealmAnswer[] = [
+      { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+      { realm: 'bravo', read: lists() },
+    ];
+
+    const whole = splitOf(answers);
+    const narrowed = splitOf(answers, { partial: true });
+
+    expect(whole.fileSet.ownedFolders).toEqual([
+      'realms/alpha/toys',
+      'realms/bravo/toys',
+    ]);
+    expect(narrowed.fileSet.ownedFolders).toEqual([]);
+    expect(narrowed.fileSet.files).toEqual(whole.fileSet.files);
+  });
+
+  it('is what the read of the realms hands on', async () => {
+    const result = await readAndSplitRealmList({
+      realm: 'bravo',
+      realmNames: async () => [],
+      readRealm: async () => lists({ _id: 'x' }),
+      specOf: toySpecOf,
+      keepRev: false,
+      keepModifiedProperties: true,
+      partial: true,
+      state: newState(),
+    });
+
+    expect(result.fileSet.files).toHaveLength(1);
+    expect(result.fileSet.ownedFolders).toEqual([]);
+  });
+});
+
+describe('withoutRequest: the error of a failed write without the request', () => {
+  const failed = () =>
+    Object.assign(new Error('Request failed with status code 400'), {
+      name: 'AxiosError',
+      isAxiosError: true,
+      code: 'ERR_BAD_REQUEST',
+      config: {
+        url: 'https://openam-matrix.example.com/am/json/x',
+        method: 'put',
+        data: JSON.stringify({ jwkSet: FILL_SECRET }),
+        headers: { Authorization: `Bearer ${FILL_SECRET}` },
+      },
+      response: {
+        status: 400,
+        statusText: 'Bad Request',
+        data: { message: 'Invalid attribute specified.' },
+        headers: {},
+        config: { data: JSON.stringify({ jwkSet: FILL_SECRET }) },
+      },
+    });
+
+  it('keeps the status, the answer of the server, the method and the url, and nothing of the request body or the headers, at any depth', () => {
+    const outer = new FrodoError('outer', [
+      new FrodoError('inner', failed(), 'AIR_GAPPED' as never),
+    ]);
+
+    const copy = withoutRequest(outer) as FrodoError;
+
+    expect(everythingOf(copy)).not.toContain(FILL_SECRET);
+    expect(JSON.stringify(copy)).not.toContain(FILL_SECRET);
+    expect(copy.message).toBe('outer');
+    expect(copy.originalErrors[0].message).toBe('inner');
+    const request = (copy.originalErrors[0] as FrodoError)
+      .originalErrors[0] as unknown as {
+      config: { url: string; method: string };
+      response: { status: number; data: { message: string } };
+    };
+    expect(request.config.url).toBe(
+      'https://openam-matrix.example.com/am/json/x'
+    );
+    expect(request.config.method).toBe('put');
+    expect(request.response.status).toBe(400);
+    expect(request.response.data.message).toBe('Invalid attribute specified.');
+    // the first error of the chain gives its status to the wrapper, as it did
+    expect(copy.originalErrors[0]).toBeInstanceOf(FrodoError);
+    expect((copy.originalErrors[0] as FrodoError).httpStatus).toBe(400);
+    // what was passed in is not changed
+    expect(JSON.stringify(failed().config)).toContain(FILL_SECRET);
+  });
+
+  it('keeps the transaction id and the code of a FrodoError, and an error that holds no request as it is', () => {
+    const plain = new Error('plain');
+    const error = new FrodoError('wrapper', plain, 'AIR_GAPPED');
+    error.httpTransactionId = 'transaction-1';
+
+    const copy = withoutRequest(error) as FrodoError;
+
+    expect(copy.code).toBe('AIR_GAPPED');
+    expect(copy.httpTransactionId).toBe('transaction-1');
+    expect(copy.originalErrors[0]).toBe(plain);
+    expect(withoutRequest('text').message).toBe('text');
+  });
+
+  it('is what a failed write of a push gives: the outcome holds no body of the request', async () => {
+    const state = newState();
+    state.setEnvs({ KEY: FILL_SECRET });
+
+    const outcomes = await mergeAndWriteRealmList({
+      reader: readerOf({
+        'realms/alpha/toys/z.json': JSON.stringify({ _id: 'Zion' }),
+      }),
+      realm: 'alpha',
+      specOf: toySpecOf,
+      state,
+      write: async () => {
+        throw new FrodoError('Error writing', failed());
+      },
+    });
+
+    expect(outcomes).toHaveLength(1);
+    expect(everythingOf(outcomes[0].error)).not.toContain(FILL_SECRET);
+    expect(JSON.stringify(outcomes)).not.toContain(FILL_SECRET);
+    expect((outcomes[0].error as FrodoError).getCombinedMessage()).toContain(
+      'Status: 400'
+    );
   });
 });

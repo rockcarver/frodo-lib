@@ -12,6 +12,7 @@
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
 import {
   agentFolderOf,
+  declaredAgentType,
   plainObjects,
   plainOverrides,
   plainRealmOverrides,
@@ -353,9 +354,42 @@ describe('withoutOperationalAttributes', () => {
   });
 });
 
+describe('declaredAgentType: what the _type of a file declares', () => {
+  it('is the _id of a _type that is an object', () => {
+    expect(declaredAgentType({ _type: { _id: 'WebAgent' } })).toBe('WebAgent');
+  });
+
+  it('is nothing for a file without a _type and for a _type without an _id: the push fills the type of the folder', () => {
+    expect(declaredAgentType({})).toBeUndefined();
+    expect(declaredAgentType({ _type: {} })).toBeUndefined();
+    expect(declaredAgentType({ _type: { name: 'Web' } })).toBeUndefined();
+  });
+
+  it.each([
+    ['a text', 'WebAgent'],
+    ['an empty text', ''],
+    ['null', null],
+    ['a number', 7],
+    ['a list', [{ _id: 'WebAgent' }]],
+    ['false', false],
+  ])(
+    'refuses a _type that is %s, which is no declaration of this type',
+    (_, type) => {
+      expect(() => declaredAgentType({ _type: type })).toThrow(
+        'The _type of the file is not an object that names an agent type.'
+      );
+    }
+  );
+
+  it('reads an _id that is not a text as the text it is, which is no type of any owner', () => {
+    expect(declaredAgentType({ _type: { _id: 5 } })).toBe('5');
+  });
+});
+
 describe('the module stays pure', () => {
-  it('imports nothing but the type of the overrides: no file system, no state, no output', () => {
+  it('imports nothing but the error class and the type of the overrides: no file system, no state, no output', () => {
     expect(importSpecifiersOf('src/ops/internal/AgentFileShape.ts')).toEqual([
+      '../FrodoError',
       './FileSetEngine',
     ]);
   });

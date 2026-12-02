@@ -29,7 +29,8 @@ const KEY_SET_FIELDS: string[][] = [
 
 /**
  * Whether the `jwkSet` of an object holds private or secret key material: a JWK with a private or a symmetric member. The value may
- * be wrapped (`{ inherited, value }`), and is a string of JSON, the way AM stores it, or already an object. A key set that cannot be
+ * be wrapped (`{ inherited, value }`), and is a string of JSON, the way AM stores it, or already an object. The key set is
+ * `{ "keys": [...] }`, a plain list of keys, or one key. A key set that cannot be
  * read as JSON holds nothing that can be told apart. Nothing of the key is returned or printed.
  * @param {unknown} jwkSet the `jwkSet` property of the object
  * @returns {boolean} true if a key in it is private or symmetric
@@ -47,9 +48,12 @@ export function holdsSecretKeyMaterial(jwkSet: unknown): boolean {
     }
   }
   if (!value || typeof value !== 'object') return false;
-  const keys = Array.isArray((value as { keys?: unknown }).keys)
-    ? ((value as { keys: unknown[] }).keys as unknown[])
-    : [value];
+  // `{ "keys": [...] }` is the key set of the standard; a plain list of keys is read as a list of keys, and one JWK as itself
+  const keys = Array.isArray(value)
+    ? value
+    : Array.isArray((value as { keys?: unknown }).keys)
+      ? ((value as { keys: unknown[] }).keys as unknown[])
+      : [value];
   return keys.some(
     (key) =>
       key &&
@@ -126,10 +130,32 @@ export function redactedKeySetNotice(redacted: RedactedKeySet): string {
 /**
  * The step of a pull after the overrides are merged in: every key set of the object that holds private or secret key material is
  * replaced by its placeholder, and each replacement is a notice. It is the last step before the file is written, so a key set that
- * an override put in is replaced too.
+ * an override put in is replaced too. The step remembers the variable of every replacement: the name of a variable is made of the
+ * id (`zion-issuer`, `zion_issuer` and `zion.issuer` all give `ZION_ISSUER_JWKSET`), so two objects of one pull can name one
+ * variable, and a push would then fill the key set of the one into the other (a wrong key into a trust anchor). The second object
+ * gets a notice that says the variable is shared. The variable is the one of a realm: the same id in two realms is no collision.
+ * Make one step for each pull and each split.
+ * @returns {AfterOverrides} the step
  */
-export const redactKeySetsAfterOverrides: AfterOverrides = ({ id, data }) =>
-  redactKeySets(data, id).map(redactedKeySetNotice);
+export function redactKeySetsAfterOverrides(): AfterOverrides {
+  const owners = new Map<string, string>();
+  return ({ id, data, realm = '', group = '' }) =>
+    redactKeySets(data, id).flatMap((redacted) => {
+      const notices = [redactedKeySetNotice(redacted)];
+      // a variable is the variable of a realm: the same id in two realms is the same variable of two tenants' realms, which a
+      // push fills one realm at a time, with the values that the state holds for it
+      const variable = `${realm}\u0000${redacted.variable}`;
+      const owner = `${group}\u0000${id}`;
+      const earlier = owners.get(variable);
+      if (earlier === undefined) owners.set(variable, owner);
+      else if (earlier !== owner) {
+        notices.push(
+          `the variable ${redacted.variable} is also the variable of another object of this realm: a push fills both from it, so they would get the same key set, and one of them has to be given another id`
+        );
+      }
+      return notices;
+    });
+}
 
 /** A key set in a file that is only a placeholder: `"jwkSet": "${NAME}"`. */
 const KEY_SET_PLACEHOLDER = /"jwkSet"\s*:\s*"\$\{([A-Za-z0-9_]+)\}"/g;
