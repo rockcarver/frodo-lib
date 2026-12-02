@@ -86,15 +86,20 @@ export type ConfigType = string;
  * - `kind`: why the entry is not in the file set. `collision`: another object has the same file name (`firstId` is the id that
  *   keeps the name). `refused`: the entity or the entry is not written, for a reason that the message names: an id that the
  *   engine refuses (it is not an id of the type, leaves no file name or holds a placeholder), or a secret that is in the clear.
- *   `unreadable`: the entry is not an object that holds an id that is a text (it has no `id`). `not-of-type`: the id does not
- *   start with the prefix of the type, so the entry is not an object of this type, which a query for the prefix can return; it
- *   is a notice and not a failure.
- * - `id`: the id of the entry, as the tenant gave it; not there for an entry that holds none.
+ *   `unreadable`: the entry is not an object that holds an id that is a text (it has no `id`), or the tenant could not give it
+ *   (the read of the object or of its realm failed). `not-of-type`: the id does not start with the prefix of the type, so the
+ *   entry is not an object of this type, which a query for the prefix can return; it is a notice and not a failure. `notice`:
+ *   something that the caller should be told and that is not a failure: a key set that was replaced by a placeholder, an
+ *   overrides entry that matched no object, a realm that does not offer the type. The object is written, or there was none to
+ *   write; the run does not fail for it.
+ * - `id`: the id of the entry, as the tenant gave it; not there for an entry that holds none. A type that is visited by realm
+ *   gives `<realm folder>/<id>` for an object, and `<realm folder>` for a finding about the realm itself (`root` for the root
+ *   realm).
  * - `firstId`: only for a `collision`, the id of the object that has the file name.
  * - `message`: the reason, without the id.
  */
 export type PullFinding = {
-  kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type';
+  kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type' | 'notice';
   id?: string;
   firstId?: string;
   message: string;

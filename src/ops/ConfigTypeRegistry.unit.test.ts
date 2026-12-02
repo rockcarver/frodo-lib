@@ -268,7 +268,7 @@ describe('the registry of configuration types', () => {
         .replace(/\s+/g, ' ');
 
     expect(text('kind')).toBe(
-      "kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type';"
+      "kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type' | 'notice';"
     );
     expect(text('id')).toBe('id?: string;');
     expect(text('firstId')).toBe('firstId?: string;');
@@ -332,7 +332,7 @@ describe('the registry of configuration types', () => {
         findings: [{ kind: 'collision', message: 'a message' }],
       });
       write((await pull({ state })).fileSet);
-      // a finding has one of the four reasons
+      // a finding has one of the five reasons
       const unknown: PullResult['findings'] = [
         // @ts-expect-error an unknown reason
         { kind: 'skipped', message: 'x' },

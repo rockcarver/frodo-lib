@@ -12,6 +12,7 @@ import {
 import {
   fileNameOf,
   nameInFolder,
+  realmFolderOf,
   sameOnAnyFileSystem,
 } from '../../utils/FileSetPathUtils';
 import {
@@ -320,6 +321,34 @@ function notJson(error: unknown): FrodoError {
 }
 
 /**
+ * Fill the placeholders of a text from the state. The names in `fillValues` have the values that it gives for the fill of this one
+ * text, in the place of the values of the state: the state holds its own values again as soon as the fill is done, whatever
+ * happens, and a value of `fillValues` is never kept.
+ * @param {string} content the text
+ * @param {State} state the state, which holds the values of the placeholders
+ * @param {Record<string, string>} fillValues Optional. The values for the names that the text of this file needs in a form of their own
+ * @returns {string} the text with the placeholders filled
+ * @throws {FrodoError} if a placeholder has no value
+ */
+function replaceWithValues(
+  content: string,
+  state: State,
+  fillValues?: Record<string, string>
+): string {
+  const names = fillValues === undefined ? [] : Object.keys(fillValues);
+  if (fillValues === undefined || names.length === 0) {
+    return replaceEnvSpecificValues({ content, state });
+  }
+  const before = { ...state.getEnvs() };
+  try {
+    for (const name of names) state.setEnv(name, fillValues[name]);
+    return replaceEnvSpecificValues({ content, state });
+  } finally {
+    state.setEnvs(before, true);
+  }
+}
+
+/**
  * Fill the placeholders of the text of a file and parse it. A text that is not JSON after the fill is an error that names the
  * file and gives where the text fails, when the parser says so, and never a part of the text: the text holds what the
  * placeholders were filled with.
@@ -329,8 +358,13 @@ function notJson(error: unknown): FrodoError {
  * @returns {object} the data of the file, with the placeholders filled
  * @throws {FrodoError} if a placeholder has no value, or the text is not JSON ("Error parsing JSON from", with the position as its cause when there is one)
  */
-function parseFileSetText(content: string, path: string, state: State): object {
-  const resolved = replaceEnvSpecificValues({ content, state });
+function parseFileSetText(
+  content: string,
+  path: string,
+  state: State,
+  fillValues?: Record<string, string>
+): object {
+  const resolved = replaceWithValues(content, state, fillValues);
   try {
     return parseExportJson(resolved);
   } catch (error) {
@@ -377,31 +411,82 @@ export async function readFileSetJson({
  * @param {boolean} keepModifiedProperties false to leave out the modified properties (`lastModifiedBy`, `lastModifiedDate`, `modified`, `modifiedDate`, `lastChangeDate`, `lastChangedBy`, `lastChanged`, `createdBy`, `creationDate`, `createdDate`) at every depth. Default: true, the rule of the agent files; {@link splitSingleton} has the opposite default (false, the rule of the files of the single-object types), so a type that writes a file with this function passes the option it means
  * @returns {VirtualFile} the file
  */
-export function fileOfObject({
-  path,
-  object,
-  overrides,
-  keepRev = false,
-  keepModifiedProperties = true,
-}: {
+export function fileOfObject(parameters: {
   path: string;
   object: object;
   overrides?: Record<string, unknown>;
   keepRev?: boolean;
   keepModifiedProperties?: boolean;
 }): VirtualFile {
+  return fileAndNoticesOfObject({ ...parameters, id: '' }).file;
+}
+
+/**
+ * A step of a pull that changes the data of one object after its overrides are merged in and before the file is serialized, and
+ * says what it did. The data is a copy that the engine owns: the step changes it in place. Whatever it puts into the data is
+ * written as it is, so the step is the last word on what a file holds, which is what a rule about a secret needs (a value that an
+ * override put in is still seen by it).
+ * @param {string} id the id of the object
+ * @param {Record<string, unknown>} data the data of the file, with the placeholders escaped and the overrides merged in
+ * @returns {string[]} what the step did, one sentence for each thing, which never holds the id: each becomes a finding of the kind `notice`
+ */
+export type AfterOverrides = (parameters: {
+  id: string;
+  data: Record<string, unknown>;
+}) => string[];
+
+/**
+ * A step of a push that gives the values for placeholders of a file before they are filled, for the names that stand for more
+ * than a plain value: a name that stands for a whole key set holds JSON text, which has to be put into a string of the file in
+ * its escaped form. The values are used for the fill of this one text and never kept.
+ * @param {string} text the text of the file, as it is written, with its placeholders
+ * @param {State} state the state, which holds the values that the placeholders are filled from
+ * @returns {Record<string, string>} the value to fill for each name, none for a name that takes the value of the state
+ */
+export type FillValuesOf = (parameters: {
+  text: string;
+  state: State;
+}) => Record<string, string>;
+
+/**
+ * {@link fileOfObject}, with the step after the overrides: the file, and what the step said.
+ * @param {string} id the id of the object, which the step is told
+ * @param {AfterOverrides} afterOverrides Optional. The step after the overrides are merged in
+ * @returns {{ file: VirtualFile; notices: string[] }} the file, and the sentences of the step
+ */
+function fileAndNoticesOfObject({
+  path,
+  id,
+  object,
+  overrides,
+  afterOverrides,
+  keepRev = false,
+  keepModifiedProperties = true,
+}: {
+  path: string;
+  id: string;
+  object: object;
+  overrides?: Record<string, unknown>;
+  afterOverrides?: AfterOverrides;
+  keepRev?: boolean;
+  keepModifiedProperties?: boolean;
+}): { file: VirtualFile; notices: string[] } {
   const escaped = escapePlaceholders(object) as Record<string, unknown>;
   const data =
     overrides === undefined ? escaped : applyOverrides(escaped, overrides);
+  const notices = afterOverrides?.({ id, data }) ?? [];
   return {
-    path,
-    content: serializeExportJson({
-      data,
-      metadata: {},
-      includeMeta: false,
-      keepRev,
-      keepModifiedProperties,
-    }),
+    file: {
+      path,
+      content: serializeExportJson({
+        data,
+        metadata: {},
+        includeMeta: false,
+        keepRev,
+        keepModifiedProperties,
+      }),
+    },
+    notices,
   };
 }
 
@@ -775,6 +860,7 @@ function findingOfVerdict(
  * @param {boolean} keepRev true if the files keep the `_rev` keys; there is no default, because the defaults of the files of the types differ
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties; there is no default, as for `keepRev`
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
+ * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if the type is unbounded
  * @throws {Error} if the folder is not a path of a file set, or the name function gives a name that is not one
@@ -788,11 +874,13 @@ export function splitList({
   keepRev,
   keepModifiedProperties,
   overridesFor,
+  afterOverrides,
 }: ListSpec & {
   objects: unknown[];
   keepRev: boolean;
   keepModifiedProperties: boolean;
   overridesFor?: (id: string) => Record<string, unknown> | undefined;
+  afterOverrides?: AfterOverrides;
 }): PullResult {
   assertBounded(type);
   const unreadable: PullFinding[] = [];
@@ -854,17 +942,20 @@ export function splitList({
 
   const files = kept.flatMap((entry) => {
     const name = named.names.get(entry.id);
-    return name === undefined
-      ? []
-      : [
-          fileOfObject({
-            path: `${folder}/${name}.json`,
-            object: entry.object,
-            overrides: overridesFor?.(entry.id),
-            keepRev,
-            keepModifiedProperties,
-          }),
-        ];
+    if (name === undefined) return [];
+    const { file, notices } = fileAndNoticesOfObject({
+      path: `${folder}/${name}.json`,
+      id: entry.id,
+      object: entry.object,
+      overrides: overridesFor?.(entry.id),
+      afterOverrides,
+      keepRev,
+      keepModifiedProperties,
+    });
+    for (const message of notices) {
+      others.push({ kind: 'notice', id: entry.id, message });
+    }
+    return [file];
   });
   others.sort((a, b) => compareOrdinal(a.id as string, b.id as string));
   return {
@@ -887,6 +978,7 @@ export function splitList({
  * @param {string} path the path of the file
  * @param {string | null} idPrefix what the id of the type looks like
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {FillValuesOf} fillValuesOf Optional. Gives the values for the names that need a form of their own (see {@link FillValuesOf}); asked once, with the text as it is written
  * @returns {Record<string, unknown>} the object with its placeholders filled
  * @throws {FrodoError} if the file cannot be used; the message names the path and never an id
  */
@@ -894,7 +986,8 @@ function objectOfListFile(
   text: string,
   path: string,
   idPrefix: string | null,
-  state: State
+  state: State,
+  fillValuesOf?: FillValuesOf
 ): Record<string, unknown> {
   let rawId: unknown;
   let isRawJson = true;
@@ -909,7 +1002,12 @@ function objectOfListFile(
       `The file ${path} holds an _id with a placeholder opener, which an id never holds.`
     );
   }
-  const object = parseFileSetText(text, path, state) as unknown;
+  const object = parseFileSetText(
+    text,
+    path,
+    state,
+    fillValuesOf?.({ text, state })
+  ) as unknown;
   if (!isRawJson) {
     throw new FrodoError(
       `The file ${path} is not JSON until its placeholders are filled, so its _id cannot be checked.`
@@ -959,6 +1057,7 @@ function objectOfListFile(
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before anything is listed or read
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject
  */
@@ -968,7 +1067,12 @@ export async function mergeList({
   type,
   reader,
   state,
-}: ListSpec & { reader: FileSetReader; state: State }): Promise<ListRead[]> {
+  fillValuesOf,
+}: ListSpec & {
+  reader: FileSetReader;
+  state: State;
+  fillValuesOf?: FillValuesOf;
+}): Promise<ListRead[]> {
   assertBounded(type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
@@ -994,7 +1098,8 @@ export async function mergeList({
         textOfContent(content, path),
         path,
         idPrefix,
-        state
+        state,
+        fillValuesOf
       );
       const id = object._id as string;
       const earlier = holders.get(id);
@@ -1029,6 +1134,7 @@ export async function mergeList({
  * @param {(object: Record<string, unknown>, id: string, leftOutCallback?: LeftOutAttributesCallback) => Promise<R>} write writes one object to the tenant, and gives what the tenant answered; its result goes to the callback
  * @param {ResultCallback<R>} resultCallback Optional. Told how the push of every object ended; the callback of the push of the type that was shipped before the engine took lists
  * @param {LeftOutAttributesCallback} leftOutCallback Optional. Passed on to every write
+ * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @returns {Promise<PushOutcome[]>} one outcome for every file, in the order of the ids; the id is the `_id` of the file, or its path when the file could not be used, which a file that the reader cannot read is too
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder; a `resultCallback` that throws ends the push with its own error
  */
@@ -1041,9 +1147,11 @@ export async function mergeAndWriteList<R>({
   write,
   resultCallback,
   leftOutCallback,
+  fillValuesOf,
 }: ListSpec & {
   reader: FileSetReader;
   state: State;
+  fillValuesOf?: FillValuesOf;
   write: (
     object: Record<string, unknown>,
     id: string,
@@ -1053,7 +1161,14 @@ export async function mergeAndWriteList<R>({
   leftOutCallback?: LeftOutAttributesCallback;
 }): Promise<PushOutcome[]> {
   // `mergeList` refuses an unbounded type before it lists or reads anything
-  const reads = await mergeList({ folder, idPrefix, type, reader, state });
+  const reads = await mergeList({
+    folder,
+    idPrefix,
+    type,
+    reader,
+    state,
+    fillValuesOf,
+  });
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
   return runPerObject({
     objects: reads,
@@ -1068,4 +1183,558 @@ export async function mergeAndWriteList<R>({
     resultCallback,
     leftOutCallback,
   });
+}
+
+/**
+ * Give the finding of an id that is not an id of a type, for a caller that has an id before it reaches a request (the id that a
+ * person asked for), with the same reasons and the same words as the split of a list: the id is not the prefix and one name, or
+ * it holds `${`, or it is not text.
+ * @param {string} id the id
+ * @param {string | null} idPrefix what the id of the type looks like (see {@link ListSpec})
+ * @returns {PullFinding | undefined} the finding, or undefined when the id is an id of the type
+ */
+export function refusalOfListId(
+  id: string,
+  idPrefix: string | null
+): PullFinding | undefined {
+  if (id === '') {
+    return {
+      kind: 'refused',
+      id,
+      message: `its id is not an id of this type: it is not ${shapeOfId(idPrefix)}`,
+    };
+  }
+  const verdict = judgeId(id, idPrefix);
+  return verdict === 'ok' ? undefined : findingOfVerdict(id, verdict, idPrefix);
+}
+
+// ── A type with a list of objects in every realm ────────────────────────────────────────────────────────────────────
+//
+// The first type that is visited by realm is `ToyType` of the tests; the functions below are what the real ones use. A type of
+// this kind has one folder of files for each realm (and, for a type that holds several kinds of objects in a realm, one for each
+// kind: a group), `realms/<realm folder>/...`. The engine knows one folder at a time, so these functions ask it once for each
+// realm and each group, and they keep what is about the realms: which realms are visited, that a realm that fails leaves the
+// others, that the root realm of a Cloud deployment is answered and not visited, that a realm that does not offer the type is a
+// notice, the realm of the state while a realm is worked on, and the ids of the findings and of the outcomes, which name the realm.
+
+/**
+ * What a read of one kind of object in one realm gave: the objects, and the ones that could not be read.
+ * @property {string} group Optional. The kind of the objects, when a realm holds several in folders of their own (the agent types); none for a type with one folder
+ * @property {unknown[]} objects what the tenant answered, one entry for each object, as {@link splitList} takes them
+ * @property {{ id: string; message: string }[]} failed Optional. The objects that were named, or listed, and could not be read, each with the reason (which never holds the id); each is a finding of the kind `unreadable`, and the others are still split
+ */
+export type RealmObjects = {
+  group?: string;
+  objects: unknown[];
+  failed?: { id: string; message: string }[];
+};
+
+/**
+ * What a type gives back for the read of one realm: that the realm does not offer the type, or the objects of the realm.
+ */
+export type RealmRead =
+  { offered: false } | { offered?: true; lists: RealmObjects[] };
+
+/**
+ * What a type tells the engine about the folder of one kind of object in one realm.
+ * @param {string} realmFolder the folder of the realm below `realms` (`root` for the root realm)
+ * @param {string} group Optional. The kind of the objects (see {@link RealmObjects}), none for a type with one folder
+ * @returns {ListSpec} the spec for the folder, with the realm in its path
+ */
+export type RealmSpecOf = (parameters: {
+  realmFolder: string;
+  group?: string;
+}) => ListSpec;
+
+/**
+ * The folder of a realm, if the realm is a name or a path of names that a request and a folder can have: `/` or each part is one
+ * name (see `isRequestSegment`), with no `${`. A realm that is not one reaches no request.
+ * @param {string} realm the realm, as the state names it
+ * @returns {string | undefined} the folder below `realms`, or undefined when the realm is not a name that can be used
+ */
+function realmFolderIfName(realm: string): string | undefined {
+  try {
+    const folder = realmFolderOf(realm);
+    return folder
+      .split('/')
+      .every((part) => isRequestSegment(part) && !part.includes('${'))
+      ? folder
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The status of the answer that made an error, found in the error or in the errors below it. */
+function httpStatusBelow(error: unknown, depth = 0): number | undefined {
+  if (depth > 8 || typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const own = error as {
+    httpStatus?: unknown;
+    response?: { status?: unknown };
+    originalErrors?: unknown[];
+  };
+  for (const status of [own.httpStatus, own.response?.status]) {
+    if (typeof status === 'number') return status;
+  }
+  for (const original of own.originalErrors ?? []) {
+    const found = httpStatusBelow(original, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The words that say why something could not be read from the tenant, for a finding: the status of the answer when there is one,
+ * and never the text of the error, which holds ids and whatever the tenant said.
+ * @param {unknown} error what the read threw
+ * @returns {string} the end of the message: ` (HTTP 404)`, or nothing
+ */
+export function statusWords(error: unknown): string {
+  const status = httpStatusBelow(error);
+  return status === undefined ? '' : ` (HTTP ${status})`;
+}
+
+/**
+ * Make the finding of a pull of a type that is visited by realm: the id names the realm folder and then the object.
+ * @param {PullFinding} finding a finding of the split of one folder
+ * @param {string} realmFolder the folder of the realm
+ * @returns {PullFinding} the finding with `<realm folder>/<id>` for its id (`firstId` too), and the realm in the message of an entry that has no id
+ */
+function inRealmFinding(
+  finding: PullFinding,
+  realmFolder: string
+): PullFinding {
+  const result: PullFinding = { ...finding };
+  if (finding.id === undefined) {
+    result.message = `${finding.message} (in the realm ${realmFolder})`;
+  } else {
+    result.id = `${realmFolder}/${finding.id}`;
+  }
+  if (finding.firstId !== undefined) {
+    result.firstId = `${realmFolder}/${finding.firstId}`;
+  }
+  return result;
+}
+
+/**
+ * What the tenant answered for one realm of a pull: the realm, and what the type read in it or why it could not.
+ */
+export type RealmAnswer =
+  { realm: string; read: RealmRead } | { realm: string; error: unknown };
+
+/**
+ * Split what the tenant answered, realm by realm, into a file set, and say what could not be written. Pure: it reads no tenant and
+ * no file and prints nothing, and the answers are not changed. Everything that is about the realms is here, so that a type tells
+ * the engine only what is its own.
+ * - A realm that is not a name or a path of names (`..`, `a%2fb`, `;x`, `${x}`) is a finding of the kind `refused` and leaves no
+ *   file. A realm whose read failed (`error`) is a finding of the kind `unreadable` with the status of the answer, and the realm
+ *   leaves no file and no owned folder: a consumer that cleans owned folders has nothing to remove for it. A realm that does not
+ *   offer the type is a finding of the kind `notice`, and owns no folder either.
+ * - Every list of a realm is split by {@link splitList}, so an object that cannot be written is a finding of its own, and an
+ *   object that the type could not read (`failed`) is a finding of the kind `unreadable`. The overrides are merged in object by
+ *   object (an entry matches the id of an object ignoring case) and an entry that matched no object of a realm that was looked at
+ *   is a finding of the kind `notice`.
+ * - The id of a finding is `<realm folder>/<id>`, and `<realm folder>` when it is about the realm. No message holds an id.
+ * The findings are in this order: for each realm in the order given, the finding of the realm or the findings of its lists (the
+ * objects that could not be read, then the findings of the split of the list); then the entries of the overrides that matched
+ * nothing.
+ * @param {RealmAnswer[]} answers what the tenant answered, realm by realm
+ * @param {RealmSpecOf} specOf tells the engine the folder of a list in a realm
+ * @param {boolean} keepRev true if the files keep the `_rev` keys
+ * @param {boolean} keepModifiedProperties true if the files keep the modified properties
+ * @param {RealmOverrides} overrides Optional. The overrides, for each realm
+ * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
+ * @returns {PullResult} the file set of every realm that was read, and the findings
+ */
+export function splitRealmList({
+  answers,
+  specOf,
+  keepRev,
+  keepModifiedProperties,
+  overrides,
+  afterOverrides,
+}: {
+  answers: RealmAnswer[];
+  specOf: RealmSpecOf;
+  keepRev: boolean;
+  keepModifiedProperties: boolean;
+  overrides?: RealmOverrides;
+  afterOverrides?: AfterOverrides;
+}): PullResult {
+  const files: VirtualFile[] = [];
+  const ownedFolders: string[] = [];
+  const findings: PullFinding[] = [];
+  const matched = new Set<string>();
+  const visited = new Set<string>();
+  const folderOfVisited = new Map<string, string>();
+  for (const answer of answers) {
+    const realmFolder = realmFolderIfName(answer.realm);
+    if (realmFolder === undefined) {
+      findings.push({
+        kind: 'refused',
+        id: answer.realm,
+        message:
+          'it is not the name of a realm: a request is never sent for it',
+      });
+      continue;
+    }
+    visited.add(answer.realm);
+    folderOfVisited.set(answer.realm, realmFolder);
+    if ('error' in answer) {
+      findings.push({
+        kind: 'unreadable',
+        id: realmFolder,
+        message: `the realm could not be read${statusWords(answer.error)}`,
+      });
+      continue;
+    }
+    if (answer.read.offered === false) {
+      findings.push({
+        kind: 'notice',
+        id: realmFolder,
+        message: 'the realm does not offer this type of object',
+      });
+      continue;
+    }
+    for (const list of answer.read.lists) {
+      for (const failed of list.failed ?? []) {
+        findings.push({
+          kind: 'unreadable',
+          id: `${realmFolder}/${failed.id}`,
+          message: failed.message,
+        });
+      }
+      const result = splitList({
+        ...specOf({ realmFolder, group: list.group }),
+        objects: list.objects,
+        keepRev,
+        keepModifiedProperties,
+        overridesFor: (id) => overridesOf(overrides, answer.realm, id, matched),
+        afterOverrides,
+      });
+      files.push(...result.fileSet.files);
+      ownedFolders.push(...result.fileSet.ownedFolders);
+      findings.push(
+        ...result.findings.map((finding) =>
+          inRealmFinding(finding, realmFolder)
+        )
+      );
+    }
+  }
+  for (const { realm: entryRealm, id } of unmatchedOverrides(
+    overrides,
+    matched,
+    visited
+  )) {
+    findings.push({
+      kind: 'notice',
+      id: `${folderOfVisited.get(entryRealm)}/${id}`,
+      message:
+        'this entry of the overrides matched no object, so its overrides were not applied',
+    });
+  }
+  return { fileSet: buildFileSet({ files, ownedFolders }), findings };
+}
+
+/**
+ * Pull the objects of a type that has a list of objects in every realm, and split them (see {@link splitRealmList}): read what the
+ * type reads in each realm that is visited, with the state set to the realm and put back afterwards, even when the read throws.
+ * - The realms are the realm that was asked for, or the realms of the type's selection (`selectedRealms`), or every realm of the
+ *   deployment (`realmNames`, which is called only when it is needed: the engine reads no tenant).
+ * - The root realm of a Cloud deployment is never visited: when it was asked for, the answer is one finding of the kind `notice`
+ *   and an empty set, and no request; when it came from the list of realms, it is left out.
+ * - A realm that is not a name reaches no request. A realm whose read throws is the finding of that realm, and the other realms
+ *   are still read.
+ * @param {string} realm Optional. The one realm to pull; none, or the default key, means every realm
+ * @param {string[]} selectedRealms Optional. The realms that a selection names, which are visited instead of every realm of the deployment when no one realm was asked for
+ * @param {() => Promise<string[]>} realmNames gives the names of every realm of the deployment; it is called only when no realm was asked for and none is selected
+ * @param {(realm: string) => Promise<RealmRead>} readRealm reads what the type reads in a realm, with the state set to the realm
+ * @param {RealmSpecOf} specOf tells the engine the folder of a list in a realm
+ * @param {boolean} keepRev true if the files keep the `_rev` keys
+ * @param {boolean} keepModifiedProperties true if the files keep the modified properties
+ * @param {RealmOverrides} overrides Optional. The overrides, for each realm
+ * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
+ */
+export async function readAndSplitRealmList({
+  realm,
+  selectedRealms,
+  realmNames,
+  readRealm,
+  specOf,
+  keepRev,
+  keepModifiedProperties,
+  overrides,
+  afterOverrides,
+  state,
+}: {
+  realm?: string;
+  selectedRealms?: string[];
+  realmNames: () => Promise<string[]>;
+  readRealm: (realm: string) => Promise<RealmRead>;
+  specOf: RealmSpecOf;
+  keepRev: boolean;
+  keepModifiedProperties: boolean;
+  overrides?: RealmOverrides;
+  afterOverrides?: AfterOverrides;
+  state: State;
+}): Promise<PullResult> {
+  if (isCloudRootRealm({ realm, state })) {
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [
+        {
+          kind: 'notice',
+          id: 'root',
+          message:
+            'the root realm of a Cloud deployment has no objects of this type',
+        },
+      ],
+    };
+  }
+  const answers: RealmAnswer[] = [];
+  for (const visit of await realmsToVisit({
+    realm,
+    realmNames: async () => selectedRealms ?? (await realmNames()),
+    state,
+  })) {
+    // a realm that is not a name is not read: the split says so
+    if (realmFolderIfName(visit) === undefined) {
+      answers.push({ realm: visit, error: undefined });
+      continue;
+    }
+    try {
+      answers.push({
+        realm: visit,
+        read: await inRealm({
+          realm: visit,
+          state,
+          work: () => readRealm(visit),
+        }),
+      });
+    } catch (error) {
+      answers.push({ realm: visit, error });
+    }
+  }
+  return splitRealmList({
+    answers,
+    specOf,
+    keepRev,
+    keepModifiedProperties,
+    overrides,
+    afterOverrides,
+  });
+}
+
+/**
+ * The files of one realm of a file set, read for a push or a merge.
+ * @property {string} realm the realm, as the state names it
+ * @property {string} realmFolder Optional. The folder of the realm below `realms`; not there when the realm is not a name
+ * @property {{ group?: string; reads: ListRead[] }[]} lists the files of each list of the realm, in the order of their paths
+ * @property {FrodoError} error Optional. Why the realm could not be read as a whole: it is not a name, or the reader cannot list a folder
+ */
+export type RealmFiles = {
+  realm: string;
+  realmFolder?: string;
+  lists: { group?: string; reads: ListRead[] }[];
+  error?: FrodoError;
+};
+
+/**
+ * What a type tells the engine about where its files are, for a merge and a push.
+ * @property {FileSetReader} reader the reader of the file set
+ * @property {string} realm Optional. The one realm to read; none, or the default key, means every realm that the file set has a folder for
+ * @property {RealmSpecOf} specOf tells the engine the folder of a list in a realm
+ * @property {(parameters: { realmFolder: string; reader: FileSetReader }) => Promise<string[]>} groupsOf Optional. The kinds of the objects that the realm holds folders for, when it holds several (the folders of the files are `specOf` of each). Default: one folder, with no group
+ * @property {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
+ * @property {State} state the state
+ */
+export type RealmFolders = {
+  reader: FileSetReader;
+  realm?: string;
+  specOf: RealmSpecOf;
+  groupsOf?: (parameters: {
+    realmFolder: string;
+    reader: FileSetReader;
+  }) => Promise<string[]>;
+  fillValuesOf?: FillValuesOf;
+  state: State;
+};
+
+/**
+ * The realms that a file set has folders for: the folders below `realms`, as realms, in ordinal order.
+ * @param {FileSetReader} reader the reader of the file set
+ * @returns {Promise<string[]>} the realms
+ */
+async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
+  return ((await reader.listDirectory('realms')) ?? [])
+    .filter((entry) => entry.isDirectory)
+    .map((entry) => realmOfDir(entry.name))
+    .sort(compareOrdinal);
+}
+
+/**
+ * Merge a file set back, realm by realm: for each realm that is visited, the files of every list that the realm has a folder
+ * for, read as {@link mergeList} reads them (the id of an object is the `_id` that its file holds, a file that cannot be used is a
+ * result of its own with its error). Pure but for what the reader reads: only the folders of the lists are listed, and only their
+ * `.json` files are read.
+ * - The realms are the realm that was asked for, or the folders below `realms`. The root realm of a Cloud deployment is never
+ *   visited, and gives nothing.
+ * - A realm that is not a name or a path of names reaches nothing: its result has the error. A realm whose folder the reader
+ *   cannot list is a result with the error, and the other realms are still read.
+ * @param {RealmFolders} folders where the files are
+ * @returns {Promise<RealmFiles[]>} one result for each realm that was visited
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeRealmList({
+  reader,
+  realm,
+  specOf,
+  groupsOf,
+  fillValuesOf,
+  state,
+}: RealmFolders): Promise<RealmFiles[]> {
+  if (isCloudRootRealm({ realm, state })) return [];
+  const results: RealmFiles[] = [];
+  for (const visit of await realmsToVisit({
+    realm,
+    realmNames: () => realmsOfTree(reader),
+    state,
+  })) {
+    const realmFolder = realmFolderIfName(visit);
+    if (realmFolder === undefined) {
+      results.push({
+        realm: visit,
+        lists: [],
+        error: new FrodoError(
+          'It is not the name of a realm: a request is never sent for it.'
+        ),
+      });
+      continue;
+    }
+    try {
+      const groups = groupsOf
+        ? await groupsOf({ realmFolder, reader })
+        : [undefined];
+      const lists: RealmFiles['lists'] = [];
+      for (const group of groups) {
+        lists.push({
+          group,
+          reads: await mergeList({
+            ...specOf({ realmFolder, group }),
+            reader,
+            state,
+            fillValuesOf,
+          }),
+        });
+      }
+      results.push({ realm: visit, realmFolder, lists });
+    } catch (error) {
+      results.push({
+        realm: visit,
+        realmFolder,
+        lists: [],
+        error: new FrodoError(
+          `Error reading the files of the realm ${realmFolder}`,
+          error
+        ),
+      });
+    }
+  }
+  return results;
+}
+
+/**
+ * Push the objects of a type that has a list of objects in every realm: merge the files with {@link mergeRealmList}, then write
+ * each object with the state set to its realm (put back afterwards). The rules of a list are those of {@link mergeAndWriteList}:
+ * whatever fails for an object is the error of its outcome and the others are written, and an object is written in the order of
+ * the ids of its list. Lists are written one after the other, in the order that `groupsOf` gave them.
+ * - The id of an outcome is `<realm folder>/<id>`; for a file that could not be used it is the path of the file; for a realm that
+ *   failed as a whole (it is not a name, the reader cannot list a folder, the check whether it offers the type failed) it is the
+ *   realm folder, or the realm when it is not a name.
+ * - A realm that does not offer the type (`isOffered`) receives none of its files, and the files that could not be used are still
+ *   outcomes with their error. The question is asked with the state set to the realm, and only when the realm has a file that
+ *   can be used.
+ * @param {RealmFolders} folders where the files are
+ * @param {() => Promise<boolean>} isOffered Optional. Whether the realm offers the type. Default: every realm offers it
+ * @param {(parameters: { realm: string; group?: string; id: string; object: Record<string, unknown> }) => Promise<R>} write writes one object to the tenant, with the state set to its realm
+ * @returns {Promise<PushOutcome[]>} the outcomes, realm by realm
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeAndWriteRealmList<R>({
+  isOffered,
+  write,
+  ...folders
+}: RealmFolders & {
+  isOffered?: () => Promise<boolean>;
+  write: (parameters: {
+    realm: string;
+    group?: string;
+    id: string;
+    object: Record<string, unknown>;
+  }) => Promise<R>;
+}): Promise<PushOutcome[]> {
+  const outcomes: PushOutcome[] = [];
+  for (const files of await mergeRealmList(folders)) {
+    const { realm, realmFolder } = files;
+    if (files.error) {
+      outcomes.push({ id: realmFolder ?? realm, error: files.error });
+      continue;
+    }
+    const reads = files.lists.flatMap(({ group, reads: list }) =>
+      [...list]
+        .sort((a, b) => compareOrdinal(a.id, b.id))
+        .map((read) => ({ group, read }))
+    );
+    const failures: PushOutcome[] = [];
+    let offered = true;
+    if (isOffered && reads.some(({ read }) => !read.error)) {
+      try {
+        offered = await inRealm({
+          realm,
+          state: folders.state,
+          work: isOffered,
+        });
+      } catch (error) {
+        offered = false;
+        failures.push({
+          id: realmFolder as string,
+          error: new FrodoError(
+            `Error finding out whether the realm ${realmFolder} offers this type`,
+            error
+          ),
+        });
+      }
+    }
+    outcomes.push(
+      ...(await inRealm({
+        realm,
+        state: folders.state,
+        work: () =>
+          runPerObject({
+            objects: reads
+              .filter(({ read }) => offered || read.error)
+              .map(({ group, read }) => ({
+                id: read.object ? `${realmFolder}/${read.id}` : read.path,
+                group,
+                read,
+              })),
+            work: async ({ object }) => {
+              if (object.read.error) throw object.read.error;
+              return write({
+                realm,
+                group: object.group,
+                id: object.read.id,
+                object: object.read.object as Record<string, unknown>,
+              });
+            },
+          }),
+      })),
+      ...failures
+    );
+  }
+  return outcomes;
 }
