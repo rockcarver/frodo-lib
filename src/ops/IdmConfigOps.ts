@@ -43,6 +43,7 @@ import {
   type VirtualFileSet,
 } from '../utils/FileSetUtils';
 import { cloneDeep, stringify } from '../utils/JsonUtils';
+import { isConfigEntityId } from '../utils/RequestPathUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
@@ -98,16 +99,18 @@ export type IdmConfig = {
    * Read config entity
    * @param {string} entityId config entity id/name
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
    */
   readConfigEntity(entityId: string): Promise<IdObjectSkeletonInterface>;
   /**
    * Export a single IDM config entity
    * @param {string} entityId config entity id
    * @returns {ConfigEntityExportInterface} promise resolving to a ConfigEntityExportInterface object
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
    */
   exportConfigEntity(entityId: string): Promise<ConfigEntityExportInterface>;
   /**
-   * Export all IDM config entities
+   * Export all IDM config entities. A listed entity whose id is not one name, or two names joined by one `/`, is a failed entity: it is not read, and its error does not hold the id.
    * @param {ConfigEntityExportOptions} options export options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {ConfigEntityExportInterface} promise resolving to a ConfigEntityExportInterface object
@@ -122,6 +125,7 @@ export type IdmConfig = {
    * @param {IdObjectSkeletonInterface} entityData config entity data
    * @param {boolean} wait delay the response until an OSGi service event confirms the change has been consumed by the corresponding service or the request times out.
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
    */
   createConfigEntity(
     entityId: string,
@@ -134,6 +138,7 @@ export type IdmConfig = {
    * @param {IdObjectSkeletonInterface} entityData config entity data
    * @param {boolean} wait delay the response until an OSGi service event confirms the change has been consumed by the corresponding service or the request times out.
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
    */
   updateConfigEntity(
     entityId: string,
@@ -147,6 +152,7 @@ export type IdmConfig = {
    * @param {ConfigEntityImportOptions} options import options
    * @param {ResultCallback<IdObjectSkeletonInterface>} resultCallback Optional callback to process individual results. When given, the outcome of every entity is passed to it as it happens (a failed entity as an error that names it, with the cause nested) and a failed entity does not throw: the entities that could be imported are returned. Without it, the failures are collected and thrown as one error after every entity was tried.
    * An entity that is protected in PingOne Advanced Identity Cloud (the tenant answers 403) is skipped: it is neither a result nor a failure, and the debug output names it.
+   * A key of the importData that is not one name, or two names joined by one `/`, is a failed entity: no request is sent for it, and its error does not hold the key.
    * @returns {Promise<IdObjectSkeletonInterface[]>} a promise resolving to an array of the imported config entity objects
    * @throws {FrodoError} If one or more entities cannot be imported and there is no result callback. The error carries one nested error per failed entity.
    */
@@ -770,6 +776,24 @@ function hasHttpAnswer(
 }
 
 /**
+ * The read of a listed config entity whose id is not one name, or two names joined by one `/`: there is no read, the call fails
+ * with the error of the check, which does not hold the id. It stands where `readConfigEntity` stands for an id that is good, so
+ * that an id that is refused is one failed item of an export, handled where a failed request of that entity is.
+ * @param {object} params the parameters of the call
+ * @param {string} params.entityId the id as the tenant listed it
+ * @returns {Promise<never>} never: it throws
+ * @throws {FrodoError} always: the id is not one name, or two names joined by one `/`
+ */
+async function refuseListedConfigEntity({
+  entityId,
+}: {
+  entityId: string;
+}): Promise<never> {
+  assertConfigEntityId(entityId, 'config entity id');
+  throw new FrodoError('The config entity id was not refused.');
+}
+
+/**
  * Find out if the failure to read a config entity is an answer that the export skips without a word instead of
  * reporting it as a failed item: the entity is one that the tenant cannot have, or the operation is not available in
  * the tenant.
@@ -877,9 +901,13 @@ export async function exportConfigEntities({
   });
   const entityPromises: Promise<void | IdObjectSkeletonInterface>[] = [];
   for (const configEntity of configurations) {
+    // an id that is not one name, or two names joined by one slash, is one failed item that does not hold the id
+    const listedIdIsRefused = !isConfigEntityId(configEntity._id);
     updateProgressIndicator({
       id: indicatorId,
-      message: `Exporting config entity ${configEntity._id}`,
+      message: listedIdIsRefused
+        ? 'Skipping a config entity whose id is not valid'
+        : `Exporting config entity ${configEntity._id}`,
       state,
     });
     entityPromises.push(
@@ -896,8 +924,10 @@ export async function exportConfigEntities({
           }
           return true;
         }),
-        `Error exporting idm config entity ${configEntity._id}`,
-        readConfigEntity,
+        listedIdIsRefused
+          ? 'Error exporting an idm config entity whose id is not one name, or two names joined by one "/"'
+          : `Error exporting idm config entity ${configEntity._id}`,
+        listedIdIsRefused ? refuseListedConfigEntity : readConfigEntity,
         { entityId: configEntity._id, state }
       )
     );
@@ -1026,7 +1056,11 @@ export async function importConfigEntities({
     let imported: IdObjectSkeletonInterface;
     let failed = false;
     let failure: unknown;
+    // a key that is not one name, or two names joined by one slash, is one failed item that does not hold the key
+    const idIsRefused = !isConfigEntityId(id);
     try {
+      // the check comes first: nothing is requested, and nothing shows the key
+      assertConfigEntityId(id, 'config entity id');
       debugMessage({
         message: `IdmConfigOps.importConfigEntities: ${id}`,
         state,
@@ -1073,7 +1107,9 @@ export async function importConfigEntities({
       });
     } else {
       const itemError = new FrodoError(
-        `Error importing idm config entity ${id}`,
+        idIsRefused
+          ? 'Error importing an idm config entity whose id is not one name, or two names joined by one "/"'
+          : `Error importing idm config entity ${id}`,
         failure as Error
       );
       if (resultCallback) {

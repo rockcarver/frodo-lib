@@ -2014,7 +2014,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "IdmConfig",
     methodName: "exportConfigEntities",
     signature: "exportConfigEntities( options?: ConfigEntityExportOptions, resultCallback?: ResultCallback<IdObjectSkeletonInterface> ): Promise<ConfigEntityExportInterface>",
-    description: "Export all IDM config entities",
+    description: "Export all IDM config entities. A listed entity whose id is not one name, or two names joined by one `/`, is a failed entity: it is not read, and its error does not hold the id.",
     params: [
       { name: "options", type: "ConfigEntityExportOptions", description: "export options", required: false },
       { name: "resultCallback", type: "ResultCallback", description: "Optional callback to process individual results", required: false },

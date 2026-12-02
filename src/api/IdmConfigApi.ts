@@ -3,6 +3,7 @@ import { EMAIL_TEMPLATE_TYPE } from '../ops/EmailTemplateOps';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
+import { isConfigEntityId } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   NoIdObjectSkeletonInterface,
@@ -14,6 +15,22 @@ import { generateIdmApi } from './BaseApi';
 const idmAllConfigURLTemplate = '%s/config';
 const idmConfigURLTemplate = '%s/config/%s';
 const idmConfigEntityQueryTemplate = '%s/config?_queryFilter=%s';
+
+/**
+ * Refuse an id that a function of this module is about to put into the path `config/<id>` of a request, and that is not the id
+ * of a config entity: one name, or two names joined by one `/` (`sync`, `ui/themerealm`, `endpoint/xyz`). The request layer
+ * resolves `..`, so an id such as `../managed/svcacct/x` would read or write another object than the entity that it names.
+ * The message never holds the id.
+ * @param {unknown} entityId the id, as it is given
+ * @throws {Error} if the id is not text that is one name, or two names joined by one slash; nothing is requested then
+ */
+function assertConfigEntityPath(entityId: unknown): asserts entityId is string {
+  if (typeof entityId !== 'string' || !isConfigEntityId(entityId)) {
+    throw new Error(
+      'The config entity id is not one name, or two names joined by one "/" (a name is not empty, not "." or "..", not a ";" with no name before it, and holds no backslash, "?", "#", "%", control character or lone surrogate, and no blank at either end).'
+    );
+  }
+}
 
 export type IdmConfigStub = IdObjectSkeletonInterface & {
   _id: string;
@@ -106,6 +123,7 @@ export async function getConfigEntitiesByType({
 /**
  * Get an IDM config entity
  * @param {string} entityId the desired config entity
+ * @throws {Error} if the id is not one name, or two names joined by one `/` (nothing is requested then)
  * @returns {Promise<unknown>} a promise that resolves to an IDM config entity
  */
 export async function getConfigEntity({
@@ -115,6 +133,7 @@ export async function getConfigEntity({
   entityId: string;
   state: State;
 }) {
+  assertConfigEntityPath(entityId);
   const urlString = util.format(
     idmConfigURLTemplate,
     getIdmBaseUrl(state),
@@ -133,6 +152,7 @@ export async function getConfigEntity({
  * @param {string} params.entityId config entity id
  * @param {string} params.entityData config entity object
  * @param {boolean} params.wait delay the response until an OSGi service event confirms the change has been consumed by the corresponding service or the request times out.
+ * @throws {Error} if the id is not one name, or two names joined by one `/` (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an IDM config entity
  */
 export async function putConfigEntity({
@@ -146,6 +166,7 @@ export async function putConfigEntity({
   wait?: boolean;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  assertConfigEntityPath(entityId);
   const urlString = util.format(
     idmConfigURLTemplate,
     getIdmBaseUrl(state),
@@ -164,6 +185,7 @@ export async function putConfigEntity({
  * @param {string} params.entityId config entity id
  * @param {PatchOperationInterface[]} params.operations the patch operations
  * @param {boolean} params.wait delay the response until an OSGi service event confirms the change has been consumed by the corresponding service or the request times out.
+ * @throws {Error} if the id is not one name, or two names joined by one `/` (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to the IDM config entity after the patch
  */
 export async function patchConfigEntity({
@@ -177,6 +199,7 @@ export async function patchConfigEntity({
   wait?: boolean;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  assertConfigEntityPath(entityId);
   const urlString = util.format(
     idmConfigURLTemplate,
     getIdmBaseUrl(state),
@@ -192,6 +215,7 @@ export async function patchConfigEntity({
 /**
  * Delete IDM config entity
  * @param {string} entityId config entity id
+ * @throws {Error} if the id is not one name, or two names joined by one `/` (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an IDM config entity
  */
 export async function deleteConfigEntity({
@@ -201,6 +225,7 @@ export async function deleteConfigEntity({
   entityId: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
+  assertConfigEntityPath(entityId);
   const urlString = util.format(
     idmConfigURLTemplate,
     getIdmBaseUrl(state),
