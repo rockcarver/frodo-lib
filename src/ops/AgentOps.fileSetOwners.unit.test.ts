@@ -3,8 +3,7 @@
  *
  *        npm run test:only -- src/ops/AgentOps.fileSetOwners
  *
- * The walk of the one-owner rule for the agent types of the file sets
- * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md):
+ * The walk of the core record that a configuration type has one owner in every layer, for the agent types of the file sets:
  * every agent type that a deployment lists is pulled and pushed by exactly one type of the registry, or by the OAuth2 clients,
  * whose file-set type does not exist yet, or by the AI agents, whose file-set type is not in the registry yet. Three types of the
  * registry have one agent type each (the CIMD profiles, the trusted JWT issuers and the software publishers: the folder of their
