@@ -1,0 +1,29 @@
+{
+  "_id": "Neo Portal [dev]",
+  "_type": {
+    "_id": "CIMDProfile",
+    "collection": true,
+    "name": "CIMD Profile"
+  },
+  "advancedOAuth2ClientConfig": {
+    "customProperties": [],
+    "tokenEndpointAuthMethod": "private_key_jwt"
+  },
+  "cimdConfig": {
+    "cimdClientIdUrlPatterns": [
+      "https://portal.matrix.example.com/client.json"
+    ],
+    "cimdMetadataDenyList": [
+      "scope"
+    ],
+    "cimdSsrfProtectionEnabled": true
+  },
+  "coreOAuth2ClientConfig": {
+    "scopes": [],
+    "status": "Active"
+  },
+  "signEncOAuth2ClientConfig": {
+    "publicKeyLocation": "jwks_uri",
+    "tokenEndpointAuthSigningAlgorithm": "RS256"
+  }
+}

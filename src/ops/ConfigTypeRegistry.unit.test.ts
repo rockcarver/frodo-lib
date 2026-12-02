@@ -71,6 +71,11 @@ import {
   pushInternalRolesConfig,
 } from './InternalRoleOps';
 import {
+  cimdProfilesConfigType,
+  pullCimdProfilesConfig,
+  pushCimdProfilesConfig,
+} from './OAuth2CIMDProfileOps';
+import {
   type FileSetPull,
   type PullResult,
   type PushOutcome,
@@ -303,6 +308,7 @@ describe('the registry of configuration types', () => {
       connectorServersConfigType,
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
+      cimdProfilesConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -537,7 +543,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers and the terms and conditions', () => {
+  it('lists the CIMD profiles, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === cimdProfilesConfigType)
+    ).toHaveLength(1);
+    expect(cimdProfilesConfigType).toEqual({
+      key: 'oauth-cimd-profiles',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 320,
+      importOrder: 1320,
+      pull: pullCimdProfilesConfig,
+      push: pushCimdProfilesConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions and the CIMD profiles', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -557,6 +579,7 @@ describe('the registry of configuration types', () => {
       ['connector-servers', 210, 190],
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
+      ['oauth-cimd-profiles', 320, 1320],
     ]);
   });
 
@@ -606,6 +629,8 @@ describe('the registry of configuration types', () => {
         'pushTermsAndConditionsConfig',
         'pullInternalRolesConfig',
         'pushInternalRolesConfig',
+        'pullCimdProfilesConfig',
+        'pushCimdProfilesConfig',
       ])
     );
   });
@@ -717,6 +742,7 @@ describe('the module stays pure', () => {
     const OWNER_MODULES = [
       './IdmConfigOps',
       './InternalRoleOps',
+      './OAuth2CIMDProfileOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
@@ -725,6 +751,7 @@ describe('the module stays pure', () => {
 
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
+    expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

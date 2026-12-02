@@ -1,0 +1,156 @@
+{
+  "alpha": [
+    {
+      "_id": "zion-clients",
+      "_rev": "-1122334455",
+      "_type": {
+        "_id": "CIMDProfile",
+        "name": "CIMD Profile",
+        "collection": true
+      },
+      "cimdConfig": {
+        "cimdClientIdUrlPatterns": [
+          "https://clients.zion.example.com/*",
+          "https://${HOST}/meta"
+        ],
+        "cimdMetadataDenyList": [
+          "scope"
+        ],
+        "cimdSsrfProtectionEnabled": true
+      },
+      "coreOAuth2ClientConfig": {
+        "status": "Active",
+        "scopes": [],
+        "defaultScopes": null,
+        "userpassword": null,
+        "clientName": null
+      },
+      "advancedOAuth2ClientConfig": {
+        "tokenEndpointAuthMethod": "private_key_jwt",
+        "descriptions": null,
+        "customProperties": []
+      },
+      "signEncOAuth2ClientConfig": {
+        "jwkSet": null,
+        "jwksUri": null,
+        "tokenEndpointAuthSigningAlgorithm": "RS256",
+        "publicKeyLocation": "jwks_uri"
+      },
+      "modifiedDate": 1700000000000
+    },
+    {
+      "_id": "Neo Portal [dev]",
+      "_rev": "-1122334455",
+      "_type": {
+        "_id": "CIMDProfile",
+        "name": "CIMD Profile",
+        "collection": true
+      },
+      "cimdConfig": {
+        "cimdClientIdUrlPatterns": [
+          "https://portal.matrix.example.com/client.json"
+        ],
+        "cimdMetadataDenyList": [
+          "scope"
+        ],
+        "cimdSsrfProtectionEnabled": true
+      },
+      "coreOAuth2ClientConfig": {
+        "status": "Active",
+        "scopes": [],
+        "defaultScopes": null,
+        "userpassword": null,
+        "clientName": null
+      },
+      "advancedOAuth2ClientConfig": {
+        "tokenEndpointAuthMethod": "private_key_jwt",
+        "descriptions": null,
+        "customProperties": []
+      },
+      "signEncOAuth2ClientConfig": {
+        "jwkSet": null,
+        "jwksUri": null,
+        "tokenEndpointAuthSigningAlgorithm": "RS256",
+        "publicKeyLocation": "jwks_uri"
+      }
+    },
+    {
+      "_id": "login:sso",
+      "_rev": "-1122334455",
+      "_type": {
+        "_id": "CIMDProfile",
+        "name": "CIMD Profile",
+        "collection": true
+      },
+      "cimdConfig": {
+        "cimdClientIdUrlPatterns": [
+          "https://sso.matrix.example.com/*"
+        ],
+        "cimdMetadataDenyList": [
+          "scope"
+        ],
+        "cimdSsrfProtectionEnabled": true
+      },
+      "coreOAuth2ClientConfig": {
+        "status": "Inactive",
+        "scopes": [
+          "openid",
+          "profile"
+        ],
+        "defaultScopes": [
+          "openid"
+        ],
+        "userpassword": null
+      },
+      "advancedOAuth2ClientConfig": {
+        "tokenEndpointAuthMethod": "private_key_jwt",
+        "descriptions": null,
+        "customProperties": []
+      },
+      "signEncOAuth2ClientConfig": {
+        "jwkSet": null,
+        "jwksUri": null,
+        "tokenEndpointAuthSigningAlgorithm": "RS256",
+        "publicKeyLocation": "jwks_uri"
+      }
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "morpheus",
+      "_rev": "-1122334455",
+      "_type": {
+        "_id": "CIMDProfile",
+        "name": "CIMD Profile",
+        "collection": true
+      },
+      "cimdConfig": {
+        "cimdClientIdUrlPatterns": [
+          "https://clients.morpheus.example.com/*"
+        ],
+        "cimdMetadataDenyList": [
+          "scope"
+        ],
+        "cimdSsrfProtectionEnabled": true
+      },
+      "coreOAuth2ClientConfig": {
+        "status": "Active",
+        "scopes": [],
+        "defaultScopes": null,
+        "userpassword": null,
+        "clientName": null
+      },
+      "advancedOAuth2ClientConfig": {
+        "tokenEndpointAuthMethod": "private_key_jwt",
+        "descriptions": null,
+        "customProperties": []
+      },
+      "signEncOAuth2ClientConfig": {
+        "jwkSet": null,
+        "jwksUri": null,
+        "tokenEndpointAuthSigningAlgorithm": "RS256",
+        "publicKeyLocation": "jwks_uri"
+      }
+    }
+  ]
+}
