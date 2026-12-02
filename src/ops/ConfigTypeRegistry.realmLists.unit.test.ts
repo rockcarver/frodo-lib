@@ -1151,6 +1151,51 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       });
     });
 
+    describe('a key set that is a text inside a text', () => {
+      const secretKey = {
+        kty: 'RSA',
+        kid: 'b',
+        n: 'x',
+        e: 'AQAB',
+        d: PRIVATE_KEY_CANARY,
+      };
+      const once = JSON.stringify({ keys: [secretKey] });
+
+      it.each([
+        ['the text of the text of a key set', JSON.stringify(once)],
+        ['a list of texts, one for each key', [JSON.stringify(secretKey)]],
+        ['keys that are a text', { keys: JSON.stringify([secretKey]) }],
+      ])('is never written either: %s', async (_how, jwkSet) => {
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion', jwkSet }]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+          _id: 'zion',
+          jwkSet: '${ZION_JWKSET}',
+        });
+        expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+          ['notice', 'alpha/zion'],
+        ]);
+        expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+      });
+
+      it('is left as it is when it does not parse', async () => {
+        const expectation = row.pullTenant('alpha', [
+          { _id: 'zion', jwkSet: 'a text that is no key set' },
+        ]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+          'a text that is no key set'
+        );
+        expect(result.findings).toEqual([]);
+      });
+    });
+
     it('says for the second of two objects of a realm that name one variable that the variable is shared, because a push would fill both from it', async () => {
       const expectation = row.pullTenant('alpha', [
         { _id: 'zion-issuer', jwkSet: privateKeySet },

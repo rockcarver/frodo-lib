@@ -1855,18 +1855,33 @@ export async function mergeRealmList({
  * - Two files of one folder whose ids differ only in case are not both pushed: the later one fails with an error that names the
  *   earlier file.
  * - An error of a write is given back as a copy without the request that failed (`withoutRequest`).
+ * - `beforeWrites` is asked once for each realm that offers the type and has a file that can be used, with the state set to the
+ *   realm, after the question about the type and before the first write, with the objects of those files (in the order of the
+ *   writes). A type that needs something of all the files of a realm at once (the ids of the names that all its files use) finds it
+ *   there with one request, instead of one for each file. What it throws is not an outcome: the writes go on as if it had done
+ *   nothing, so the hook keeps for itself what it could not do.
  * @param {RealmFolders} folders where the files are
  * @param {() => Promise<boolean>} isOffered Optional. Whether the realm offers the type. Default: every realm offers it
+ * @param {(parameters: { realm: string; objects: { group?: string; id: string; object: Record<string, unknown> }[] }) => Promise<void>} beforeWrites Optional. A step before the writes of a realm (see above). Default: none
  * @param {(parameters: { realm: string; group?: string; id: string; object: Record<string, unknown> }) => Promise<R>} write writes one object to the tenant, with the state set to its realm
  * @returns {Promise<PushOutcome[]>} the outcomes, realm by realm
  * @throws {FrodoError} if the reader cannot list the folder `realms`
  */
 export async function mergeAndWriteRealmList<R>({
   isOffered,
+  beforeWrites,
   write,
   ...folders
 }: RealmFolders & {
   isOffered?: () => Promise<boolean>;
+  beforeWrites?: (parameters: {
+    realm: string;
+    objects: {
+      group?: string;
+      id: string;
+      object: Record<string, unknown>;
+    }[];
+  }) => Promise<void>;
   write: (parameters: {
     realm: string;
     group?: string;
@@ -1912,8 +1927,22 @@ export async function mergeAndWriteRealmList<R>({
       ...(await inRealm({
         realm,
         state: folders.state,
-        work: () =>
-          runPerObject({
+        work: async () => {
+          const usable = reads
+            .filter(({ read }) => !read.error)
+            .map(({ group, read }) => ({
+              group,
+              id: read.id,
+              object: read.object as Record<string, unknown>,
+            }));
+          if (offered && beforeWrites && usable.length > 0) {
+            try {
+              await beforeWrites({ realm, objects: usable });
+            } catch {
+              // the step keeps for itself what it could not do: the writes go on
+            }
+          }
+          return runPerObject({
             objects: reads
               .filter(({ read }) => offered || read.error)
               .map(({ group, read }) => ({
@@ -1935,7 +1964,8 @@ export async function mergeAndWriteRealmList<R>({
                 throw withoutRequest(error);
               }
             },
-          }),
+          });
+        },
       })),
       ...failures,
       // the files of a realm that does not offer the type are not sent: one outcome for the realm says so, and it is no failure

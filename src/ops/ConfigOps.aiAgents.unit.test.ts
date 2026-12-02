@@ -7,8 +7,8 @@
  *
  * A full import reads the key `aiAgent` of a realm when the file has it, and writes each AI agent in it through the AI agent code
  * (`importAIAgents`), after the journeys and the scripts that an agent can name. A full export does not write the key yet: the AI
- * agents stay in the section `agent` until the generic agent code lets go of them, so an export that holds an AI agent only under
- * `agent` is written by the generic agent import, once, as it always was, and an id that both sections hold is written once, from
+ * agents stay in the section `agent` until the agent code that handles every agent type lets go of them, so an export that holds an
+ * AI agent only under `agent` is written by the agent import that routes by `_type`, once, as it always was, and an id that both sections hold is written once, from
  * `agent`. The step makes no entry in the progress bar of the realm.
  *
  * The HTTP layer (`BaseApi`) is replaced by a fake tenant that records every request. A classic deployment keeps it small: an AI

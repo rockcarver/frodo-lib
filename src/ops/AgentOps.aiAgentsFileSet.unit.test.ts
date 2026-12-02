@@ -38,6 +38,29 @@ import {
   type Route,
 } from '../test/utils/AgentFamilyKit';
 import {
+  answerOf,
+  APPLICATIONS,
+  bankingObject,
+  bankingReader,
+  BASE,
+  file,
+  FOLDER,
+  IDENTITY,
+  LIST,
+  ONE_PUSH,
+  PATCH_IDENTITY,
+  PATCH_PRIVILEGE,
+  PRIVILEGE_ONE,
+  PRIVILEGE_TWO,
+  pushRoutes,
+  PUT_AGENT,
+  PUT_PRIVILEGE,
+  SCHEMA_PRIVILEGE,
+  USERS,
+  writesOf,
+  WRITTEN,
+} from '../test/utils/AiAgentPushKit';
+import {
   everythingOf,
   readerOf,
   restoreAdapter,
@@ -66,93 +89,6 @@ const GOLDEN = join(
 const ENTITIES: Record<string, AiAgentsOfRealm> = JSON.parse(
   readFileSync(join(GOLDEN, 'entities.json'), 'utf8')
 );
-
-const BASE = (realm: string) => `${amRealm(realm)}/realm-config/agents/AIAgent`;
-const LIST = (realm: string) => `GET ${BASE(realm)}?_queryFilter=true`;
-const PUT_AGENT = (realm: string, id: string) =>
-  `PUT ${BASE(realm)}/${id}` as const;
-const FOLDER = (realm: string) => `realms/${realm}/realm-config/agents/AIAgent`;
-const IDENTITY = 'c1c1c1c1-0001-4001-8001-000000000001';
-const PRIVILEGE_ONE = 'f0f0f0f0-0001-4001-8001-000000000001';
-const PRIVILEGE_TWO = 'f0f0f0f0-0002-4002-8002-000000000002';
-const SCHEMA_PRIVILEGE = 'GET /openidm/schema/managed/alpha_aiagentprivilege';
-const PUT_PRIVILEGE = (id: string) =>
-  `PUT /openidm/managed/alpha_aiagentprivilege/${id}`;
-const PATCH_PRIVILEGE = (id: string) =>
-  `PATCH /openidm/managed/alpha_aiagentprivilege/${id}`;
-const PATCH_IDENTITY = `PATCH /openidm/managed/alpha_aiagent/${IDENTITY}`;
-const USERS = (names: string[]) =>
-  `GET ${idmQueryPath('alpha_user', names.map((n) => `userName eq ${JSON.stringify(n)}`).join(' or '), ['_id', 'userName'])}`;
-const APPLICATIONS = (names: string[]) =>
-  `GET ${idmQueryPath('alpha_application', names.map((n) => `name eq ${JSON.stringify(n)}`).join(' or '), ['_id', 'name'])}`;
-
-const file = (id: string, more: Record<string, unknown> = {}) =>
-  `${JSON.stringify({ _id: id, ...more })}\n`;
-const answerOf = (...objects: Record<string, unknown>[]): Route => ({
-  data: { result: objects, pagedResultsCookie: null },
-});
-
-/** What the tenant answers to the write of the object of Access Management: the agent with the id of its identity. */
-const WRITTEN = (id: string, identity: string = IDENTITY): Route => ({
-  data: {
-    _id: id,
-    aiAgentIdentityUid: { inherited: false, value: identity },
-  },
-});
-
-/**
- * The routes of a push of one AI agent whose file is `banking-assistant` of the golden folder: the realm offers the type, the
- * agent is written, the privileges are created, and every link is accepted. The users `neo` and `trinity` and the application
- * `Zion Portal` exist once each. A test replaces the routes it is about.
- * @param {Record<string, Route>} more routes that replace these
- * @returns {Record<string, Route>} the routes
- */
-function pushRoutes(more: Record<string, Route> = {}): Record<string, Route> {
-  return {
-    [typesRoute('alpha')]: typesAnswer('AIAgent'),
-    [LIST('alpha')]: listAnswer(),
-    [PUT_AGENT('alpha', 'banking-assistant')]: WRITTEN('banking-assistant'),
-    [SCHEMA_PRIVILEGE]: { data: AI_PRIVILEGE_SCHEMA },
-    [PUT_PRIVILEGE(PRIVILEGE_ONE)]: { data: {} },
-    [PUT_PRIVILEGE(PRIVILEGE_TWO)]: { data: {} },
-    [PATCH_PRIVILEGE(PRIVILEGE_ONE)]: { data: {} },
-    [PATCH_PRIVILEGE(PRIVILEGE_TWO)]: { data: {} },
-    'PATCH /openidm/managed/alpha_application/*': { data: {} },
-    'PATCH /openidm/managed/alpha_group/*': { data: {} },
-    [PATCH_IDENTITY]: { data: {} },
-    [USERS(['neo', 'trinity'])]: answerOf(
-      { _id: 'u-neo', userName: 'neo' },
-      { _id: 'u-trinity', userName: 'trinity' }
-    ),
-    [APPLICATIONS(['Zion Portal'])]: answerOf({
-      _id: 'a-zion',
-      name: 'Zion Portal',
-    }),
-    ...more,
-  };
-}
-
-const bankingFile = () =>
-  readFileSync(
-    join(GOLDEN, 'files', FOLDER('alpha'), 'banking-assistant.json'),
-    'utf8'
-  );
-const bankingObject = () =>
-  JSON.parse(bankingFile()) as Record<string, unknown>;
-const bankingReader = (object: Record<string, unknown> = bankingObject()) =>
-  readerOf({ [`${FOLDER('alpha')}/b.json`]: `${JSON.stringify(object)}\n` });
-
-/** The requests that wrote something to IDM or to Access Management, as lines. */
-const writesOf = (tenant: {
-  requests: () => { method: string; path: string; body: unknown }[];
-}) =>
-  tenant
-    .requests()
-    .filter(({ method }) => method !== 'GET' && method !== 'POST')
-    .map(({ method, path }) => `${method} ${path}`);
-
-const ONE_PUSH = async (tenant: { state: State }, reader = bankingReader()) =>
-  pushAiAgentsConfig({ reader, realm: 'alpha', state: tenant.state });
 
 describe('the descriptor', () => {
   it('lists the AI agents after the applications, with the fields that their owner gave them: every deployment, a realm each, not static', () => {
@@ -590,9 +526,10 @@ describe('the push', () => {
     expect(tenant.seen()).toEqual([
       typesRoute('alpha'),
       LIST('alpha'),
-      PUT_AGENT('alpha', 'banking-assistant'),
+      // the names of all the files of the realm are found before the first write
       USERS(['neo', 'trinity']),
       APPLICATIONS(['Zion Portal']),
+      PUT_AGENT('alpha', 'banking-assistant'),
       SCHEMA_PRIVILEGE,
       PUT_PRIVILEGE(PRIVILEGE_ONE),
       PATCH_PRIVILEGE(PRIVILEGE_ONE),
@@ -920,9 +857,10 @@ describe('the push', () => {
 
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0].error).toBeDefined();
-    expect(tenant.seen().filter((line) => line.includes('/openidm/'))).toEqual(
-      []
-    );
+    // the names were asked for, and nothing was written to IDM
+    expect(
+      writesOf(tenant).filter((line) => line.includes('/openidm/'))
+    ).toEqual([]);
   });
 
   it('says on a classic deployment that the identity does not exist there, and writes the object of Access Management', async () => {
@@ -956,12 +894,12 @@ describe('the push', () => {
     expect(everythingOf(outcomes[0].error)).toContain(
       'The tenant gave the AI agent no identity'
     );
-    expect(tenant.seen().filter((line) => line.includes('/openidm/'))).toEqual(
-      []
-    );
+    expect(
+      writesOf(tenant).filter((line) => line.includes('/openidm/'))
+    ).toEqual([]);
   });
 
-  it('fails a privilege that has no id, and writes the others', async () => {
+  it('refuses a file with a privilege that has no id before any write: a malformed file is not written in part', async () => {
     const object = bankingObject();
     (object._aiAgentIdentity as { _privileges: unknown[] })._privileges.push({
       description: 'no id',
@@ -971,9 +909,9 @@ describe('the push', () => {
     const outcomes = await ONE_PUSH(tenant, bankingReader(object));
 
     expect(everythingOf(outcomes[0].error)).toContain(
-      'A privilege of the file has no _id.'
+      'Privilege 3 of the file has no _id.'
     );
-    expect(tenant.seen()).toContain(PUT_PRIVILEGE(PRIVILEGE_ONE));
+    expect(writesOf(tenant)).toEqual([]);
   });
 
   it('fails the realm, with no write, when the realm lists the type and has its feature closed, and says so', async () => {

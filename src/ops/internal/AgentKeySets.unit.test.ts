@@ -110,6 +110,65 @@ describe('holdsSecretKeyMaterial', () => {
     });
   });
 
+  describe('a key set that is a text inside a text', () => {
+    const secret = { kty: 'RSA', n: 'x', e: 'AQAB', d: 'private-part' };
+    const once = JSON.stringify({ keys: [secret] });
+
+    it.each([
+      ['the text of the text of a key set', JSON.stringify(once)],
+      ['the text of a text of a text', JSON.stringify(JSON.stringify(once))],
+      [
+        'a wrapped text of a text',
+        { inherited: false, value: JSON.stringify(once) },
+      ],
+      ['a list of texts, one for each key', [JSON.stringify(secret)]],
+      ['a list of texts of texts', [JSON.stringify(JSON.stringify(secret))]],
+      ['keys that are a text', { keys: JSON.stringify([secret]) }],
+      [
+        'keys that are a text of a text',
+        { keys: JSON.stringify(JSON.stringify([secret])) },
+      ],
+      ['one key that is a text', JSON.stringify(JSON.stringify(secret))],
+    ])('is true for %s', (_what, value) => {
+      expect(holdsSecretKeyMaterial(value)).toBe(true);
+    });
+
+    it('is false for a text of a text of public keys, and for a text that does not parse, which is left as it is', () => {
+      expect(
+        holdsSecretKeyMaterial(
+          JSON.stringify(JSON.stringify({ keys: [publicRsa] }))
+        )
+      ).toBe(false);
+      expect(holdsSecretKeyMaterial(JSON.stringify('not json at all'))).toBe(
+        false
+      );
+      expect(holdsSecretKeyMaterial('"{ not json }"')).toBe(false);
+      expect(holdsSecretKeyMaterial(['not json'])).toBe(false);
+      // four levels are not read: a text that is still a text after three levels holds nothing that can be told apart
+      expect(
+        holdsSecretKeyMaterial(
+          JSON.stringify(JSON.stringify(JSON.stringify(JSON.stringify(secret))))
+        )
+      ).toBe(false);
+    });
+
+    it('is replaced by the placeholder', () => {
+      const config = { jwkSet: JSON.stringify(once) };
+
+      const redacted = redactKeySets(config, 'zion');
+
+      expect(redacted).toEqual([{ field: 'jwkSet', variable: 'ZION_JWKSET' }]);
+      expect(config.jwkSet).toBe('${ZION_JWKSET}');
+    });
+
+    it('is left as it is when it does not parse', () => {
+      const config = { jwkSet: 'a text that is no key set' };
+
+      expect(redactKeySets(config, 'zion')).toEqual([]);
+      expect(config.jwkSet).toBe('a text that is no key set');
+    });
+  });
+
   it('is false for what is not a key set', () => {
     for (const value of [
       undefined,

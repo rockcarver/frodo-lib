@@ -28,10 +28,30 @@ const KEY_SET_FIELDS: string[][] = [
 ];
 
 /**
+ * A text that holds JSON, read as the value that it holds. A text inside a text (JSON that was written as a string into JSON, once
+ * or twice more) is read too, up to three levels: a key set that was escaped by mistake is still a key set. A value that is not a
+ * text is returned as it is.
+ * @param {unknown} value the value
+ * @returns {unknown} what the text holds; undefined for a text that is not JSON, or that still is a text after three levels
+ */
+function readJsonText(value: unknown): unknown {
+  let current = value;
+  for (let level = 0; level < 3 && typeof current === 'string'; level += 1) {
+    try {
+      current = JSON.parse(current);
+    } catch {
+      return undefined;
+    }
+  }
+  return typeof current === 'string' ? undefined : current;
+}
+
+/**
  * Whether the `jwkSet` of an object holds private or secret key material: a JWK with a private or a symmetric member. The value may
- * be wrapped (`{ inherited, value }`), and is a string of JSON, the way AM stores it, or already an object. The key set is
- * `{ "keys": [...] }`, a plain list of keys, or one key. A key set that cannot be
- * read as JSON holds nothing that can be told apart. Nothing of the key is returned or printed.
+ * be wrapped (`{ inherited, value }`), and is a string of JSON, the way AM stores it, or already an object; a string inside a string
+ * is read as the string it holds (as are the keys of a list that are strings). The key set is `{ "keys": [...] }`, a plain list of
+ * keys, or one key. A key set that cannot be read as JSON holds nothing that can be told apart (a text that does not parse is left as
+ * it is). Nothing of the key is returned or printed.
  * @param {unknown} jwkSet the `jwkSet` property of the object
  * @returns {boolean} true if a key in it is private or symmetric
  */
@@ -40,26 +60,21 @@ export function holdsSecretKeyMaterial(jwkSet: unknown): boolean {
   if (value && typeof value === 'object' && 'value' in value) {
     value = (value as { value: unknown }).value;
   }
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return false;
-    }
-  }
+  value = readJsonText(value);
   if (!value || typeof value !== 'object') return false;
   // `{ "keys": [...] }` is the key set of the standard; a plain list of keys is read as a list of keys, and one JWK as itself
-  const keys = Array.isArray(value)
+  const listed = Array.isArray(value)
     ? value
-    : Array.isArray((value as { keys?: unknown }).keys)
-      ? ((value as { keys: unknown[] }).keys as unknown[])
-      : [value];
-  return keys.some(
-    (key) =>
-      key &&
+    : readJsonText((value as { keys?: unknown }).keys);
+  const keys = Array.isArray(listed) ? (listed as unknown[]) : [value];
+  return keys.some((item) => {
+    const key = readJsonText(item);
+    return (
+      key !== null &&
       typeof key === 'object' &&
       SECRET_JWK_MEMBERS.some((member) => member in (key as object))
-  );
+    );
+  });
 }
 
 /**

@@ -47,7 +47,7 @@ const toySpecOf: RealmSpecOf = ({ realmFolder }) => ({
   type: { key: 'toys' },
 });
 
-/** A toy that keeps several kinds of objects in a realm, a folder for each. */
+/** A toy that keeps several groups of objects in a realm, a folder for each. */
 const groupedSpecOf: RealmSpecOf = ({ realmFolder, group }) => ({
   folder: `realms/${realmFolder}/toys/${group}`,
   idPrefix: '',
@@ -1103,6 +1103,107 @@ describe('mergeRealmList and mergeAndWriteRealmList: the files of the realms', (
       });
 
       expect(written).toEqual(['B/a0', 'B/b1', 'A/a1']);
+    });
+  });
+
+  describe('the step before the writes of a realm', () => {
+    it('is asked once for each realm that offers the type, with the state set to the realm, after the question about the type and before the first write, with the objects that can be used in the order of the writes', async () => {
+      const state = newState();
+      const seen: string[] = [];
+
+      await mergeAndWriteRealmList({
+        ...folders(
+          readerOf({
+            ...tree,
+            'realms/alpha/toys/bad.json': '{ not json',
+          }),
+          state
+        ),
+        isOffered: async () => {
+          seen.push(`offered ${state.getRealm()}`);
+          return true;
+        },
+        beforeWrites: async ({ realm, objects }) => {
+          seen.push(
+            `before ${realm} (${state.getRealm()}): ${objects.map(({ id }) => id).join(',')}`
+          );
+        },
+        write: async ({ realm, id }) => {
+          seen.push(`write ${realm}/${id}`);
+        },
+      });
+
+      expect(seen).toEqual([
+        'offered alpha',
+        'before alpha (alpha): Login,Zion',
+        'write alpha/Login',
+        'write alpha/Zion',
+        'offered bravo',
+        'before bravo (bravo): Other',
+        'write bravo/Other',
+      ]);
+    });
+
+    it('is not asked for a realm that does not offer the type, or one that has no file that can be used', async () => {
+      const asked: string[] = [];
+
+      await mergeAndWriteRealmList({
+        ...folders(
+          readerOf({
+            'realms/alpha/toys/z.json': file('Zion'),
+            'realms/bravo/toys/bad.json': '{ not json',
+          }),
+          newState()
+        ),
+        isOffered: async () => false,
+        beforeWrites: async ({ realm }) => {
+          asked.push(realm);
+        },
+        write: async () => undefined,
+      });
+      await mergeAndWriteRealmList({
+        ...folders(
+          readerOf({ 'realms/bravo/toys/bad.json': '{ not json' }),
+          newState()
+        ),
+        beforeWrites: async ({ realm }) => {
+          asked.push(realm);
+        },
+        write: async () => undefined,
+      });
+
+      expect(asked).toEqual([]);
+    });
+
+    it('is asked for the realms of a type that asks no question about the type', async () => {
+      const asked: string[] = [];
+
+      await mergeAndWriteRealmList({
+        ...folders(readerOf(tree), newState()),
+        beforeWrites: async ({ realm }) => {
+          asked.push(realm);
+        },
+        write: async () => undefined,
+      });
+
+      expect(asked).toEqual(['alpha', 'bravo']);
+    });
+
+    it('does not decide the outcomes: what it throws is not an outcome, and every file is written', async () => {
+      const written: string[] = [];
+
+      const outcomes = await mergeAndWriteRealmList({
+        ...folders(readerOf(tree), newState()),
+        beforeWrites: async () => {
+          throw new Error('could not prepare');
+        },
+        write: async ({ realm, id }) => {
+          written.push(`${realm}/${id}`);
+        },
+      });
+
+      expect(written).toEqual(['alpha/Login', 'alpha/Zion', 'bravo/Other']);
+      expect(outcomes.every(({ error }) => error === undefined)).toBe(true);
     });
   });
 
