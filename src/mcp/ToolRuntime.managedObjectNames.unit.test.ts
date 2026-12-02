@@ -79,19 +79,22 @@ function idmInstance() {
 /** The outcome of one invocation: what the runtime returned, or the error that it threw. */
 async function invoke(
   skillId: string,
-  namedArgs: Record<string, unknown>
-): Promise<{ ok: true } | { ok: false; error: FrodoError }> {
+  namedArgs: Record<string, unknown>,
+  options: { positionalArgs?: unknown[]; toolName?: string } = {}
+): Promise<{ ok: true; value: unknown } | { ok: false; error: FrodoError }> {
   const instance = idmInstance();
   const runtime = createToolRuntime(manifest, inventory, {} as any, {
     resolveFrodoForRequest: () => instance,
   });
   try {
-    await runtime.executeTool({
-      toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId, namedArgs },
+    const value = await runtime.executeTool({
+      toolName: options.toolName ?? 'frodo_dispatch_read_only',
+      arguments: options.positionalArgs
+        ? { skillId, positionalArgs: options.positionalArgs }
+        : { skillId, namedArgs },
       context,
     });
-    return { ok: true };
+    return { ok: true, value };
   } catch (error) {
     return { ok: false, error: error as FrodoError };
   }
@@ -219,6 +222,114 @@ describe('the capabilities that put an id, a property name or a relationship nam
       expect(outcome.ok).toBe(true);
       expect(seen).toHaveLength(1);
       expect(seen[0]).toContain('ok-1');
+    }
+  );
+});
+
+describe('idm.managed.resolveIdentity (a capability of the default policy: it reads a system object by the id that it is given)', () => {
+  test.each([
+    [
+      'a DN whose id steers to the managed configuration',
+      'id=../../config/managed,ou=user,ou=am-config',
+    ],
+    [
+      'a bare id that steers to the managed configuration',
+      '../../config/managed',
+    ],
+    ['a bare id that is a path to another type', '../alpha_user/x'],
+    ['the parent folder', '..'],
+    ['a query', 'a?b'],
+  ])(
+    'with %s the identity is unknown and the server sees nothing',
+    async (_why, idOrDn) => {
+      const outcome = await invoke(
+        'idm.managed.resolveIdentity',
+        {},
+        { positionalArgs: [idOrDn] }
+      );
+      expect(outcome.ok).toBe(true);
+      expect(JSON.stringify((outcome as { value: unknown }).value)).toContain(
+        '"kind":"unknown"'
+      );
+      expect(seen).toEqual([]);
+    }
+  );
+
+  test.each([
+    ['a uuid', '03f4f90e-d1fa-433d-bc67-6349a8a6ca77'],
+    [
+      'a DN without a realm',
+      'id=03f4f90e-d1fa-433d-bc67-6349a8a6ca77,ou=user,ou=am-config',
+    ],
+  ])(
+    'with %s it reads the service account: one request to the type svcacct',
+    async (_why, idOrDn) => {
+      const outcome = await invoke(
+        'idm.managed.resolveIdentity',
+        {},
+        { positionalArgs: [idOrDn] }
+      );
+      expect(outcome.ok).toBe(true);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain(
+        'GET /openidm/managed/svcacct/03f4f90e-d1fa-433d-bc67-6349a8a6ca77?'
+      );
+    }
+  );
+});
+
+describe('idm.managedSystem capabilities that take an id (critical: only the admin policy reaches them)', () => {
+  const CAPABILITIES: [
+    string,
+    (id: string) => Record<string, unknown>,
+    string,
+  ][] = [
+    [
+      'idm.managedSystem.readManagedSystemObject',
+      (id) => ({ type: 'svcacct', id, fields: ['*'] }),
+      'frodo_dispatch_read_only',
+    ],
+    [
+      'idm.managedSystem.updateManagedSystemObjectProperties',
+      (id) => ({
+        type: 'svcacct',
+        id,
+        operations: [
+          { operation: 'replace', field: '/description', value: 'x' },
+        ],
+      }),
+      'frodo_dispatch',
+    ],
+  ];
+
+  test.each(
+    CAPABILITIES.flatMap(([skillId, args, toolName]) =>
+      [
+        ['a path to the managed configuration', '../../config/managed'],
+        ['the parent folder', '..'],
+        ['a path to another type', '../alpha_user/x'],
+        ['a query', 'a?b'],
+      ].map(([why, id]) => ({ skillId, args, toolName, why, id }))
+    )
+  )(
+    '$skillId refuses $why as the id, and the server sees nothing',
+    async ({ skillId, args, toolName, id }) => {
+      const outcome = await invoke(skillId, args(id), { toolName });
+      expect(outcome.ok).toBe(false);
+      expect(
+        (outcome as { error: FrodoError }).error.getCombinedMessage()
+      ).toContain('The managed system object id is not one name');
+      expect(seen).toEqual([]);
+    }
+  );
+
+  test.each(CAPABILITIES)(
+    '%s lets a service account id through: one request',
+    async (skillId, args, toolName) => {
+      const outcome = await invoke(skillId, args('ok-1'), { toolName });
+      expect(outcome.ok).toBe(true);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain('/openidm/managed/svcacct/ok-1');
     }
   );
 });

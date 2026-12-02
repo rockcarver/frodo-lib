@@ -62,6 +62,7 @@ jest.unstable_mockModule('./BaseApi', () => ({
   ...actualBaseApi,
   generateIdmApi: generate,
   generateIdmSystemApi: generate,
+  generateAmApi: generate,
 }));
 
 const managed = await import('./ManagedObjectApi');
@@ -69,6 +70,13 @@ const system = await import('./ManagedSystemObjectApi');
 const idmConfig = await import('../ops/IdmConfigOps');
 const managedOps = await import('../ops/ManagedObjectOps');
 const schemaOps = await import('../ops/ManagedObjectSchemaOps');
+const systemOps = await import('../ops/ManagedSystemObjectOps');
+// AuthenticateOps first: it and ServiceAccountOps import each other, and only this order evaluates them
+await import('../ops/AuthenticateOps');
+const serviceAccountOps = await import('../ops/cloud/ServiceAccountOps');
+const organizationOps = await import('../ops/OrganizationOps');
+const applicationOps = await import('../ops/ApplicationOps');
+const agentOps = await import('../ops/AgentOps');
 
 const state = StateImpl({});
 state.setHost('https://openam-matrix.example.com/am');
@@ -332,10 +340,12 @@ describe('ManagedObjectApi: every function refuses a managed system object type'
 const systemRows: Row[] = [
   {
     name: 'getManagedSystemObjectSchema',
+    method: 'GET',
     call: (type) => system.getManagedSystemObjectSchema({ type, state }),
   },
   {
     name: 'getManagedSystemObject',
+    method: 'GET',
     call: (type) =>
       system.getManagedSystemObject({
         type,
@@ -343,18 +353,35 @@ const systemRows: Row[] = [
         fields: ['*'],
         state,
       }),
+    byId: (id) =>
+      system.getManagedSystemObject({
+        type: 'svcacct',
+        id: id as string,
+        fields: ['*'],
+        state,
+      }),
   },
   {
     name: 'createManagedSystemObject',
+    method: 'POST',
     call: (type) => system.createManagedSystemObject({ type, moData, state }),
   },
   {
     name: 'putManagedSystemObject',
+    method: 'PUT',
     call: (type) =>
       system.putManagedSystemObject({ type, id: 'id-1', moData, state }),
+    byId: (id) =>
+      system.putManagedSystemObject({
+        type: 'svcacct',
+        id: id as string,
+        moData,
+        state,
+      }),
   },
   {
     name: 'patchManagedSystemObject',
+    method: 'PATCH',
     call: (type) =>
       system.patchManagedSystemObject({
         type,
@@ -362,14 +389,23 @@ const systemRows: Row[] = [
         operations,
         state,
       }),
+    byId: (id) =>
+      system.patchManagedSystemObject({
+        type: 'svcacct',
+        id: id as string,
+        operations,
+        state,
+      }),
   },
   {
     name: 'queryManagedSystemObjects',
+    method: 'GET',
     call: (type) =>
       system.queryManagedSystemObjects({ type, filter: 'true', state }),
   },
   {
     name: 'queryRelatedManagedSystemObjects',
+    method: 'GET',
     call: (type) =>
       system.queryRelatedManagedSystemObjects({
         type,
@@ -377,19 +413,42 @@ const systemRows: Row[] = [
         relationship: 'members',
         state,
       }),
+    byId: (id) =>
+      system.queryRelatedManagedSystemObjects({
+        type: 'teammember',
+        id: id as string,
+        relationship: 'members',
+        state,
+      }),
+    byRelationship: (relationship) =>
+      system.queryRelatedManagedSystemObjects({
+        type: 'teammember',
+        id: 'id-1',
+        relationship: relationship as string,
+        state,
+      }),
   },
   {
     name: 'countManagedSystemObjects',
+    method: 'GET',
     call: (type) => system.countManagedSystemObjects({ type, state }),
   },
   {
     name: 'queryAllManagedSystemObjectsByType',
+    method: 'GET',
     call: (type) => system.queryAllManagedSystemObjectsByType({ type, state }),
   },
   {
     name: 'deleteManagedSystemObject',
+    method: 'DELETE',
     call: (type) =>
       system.deleteManagedSystemObject({ type, id: 'id-1', state }),
+    byId: (id) =>
+      system.deleteManagedSystemObject({
+        type: 'svcacct',
+        id: id as string,
+        state,
+      }),
   },
 ];
 
@@ -953,40 +1012,47 @@ const ONE_NAME_VALUES = [
   'SVCACCT',
 ];
 
-/** What a function says of each value: the message names the value that is wrong, and never holds it. */
-const PARAMETERS = [
-  {
-    key: 'byId' as const,
-    parameter: 'id',
-    message: 'The managed object id is not one name',
-  },
+/** The values that a function puts into a path besides the type, with the word that a message uses for each. */
+const VALUE_PARAMETERS = [
+  { key: 'byId' as const, parameter: 'id', label: 'id' },
   {
     key: 'byProperty' as const,
     parameter: 'propertyName',
-    message: 'The managed object schema property name is not one name',
+    label: 'schema property name',
   },
   {
     key: 'byRelationship' as const,
     parameter: 'relationship',
-    message: 'The managed object relationship name is not one name',
+    label: 'relationship name',
   },
 ];
 
-describe('ManagedObjectApi: every function refuses an id, a property name and a relationship name that is not one name, before any request', () => {
-  test.each(PARAMETERS)(
+/**
+ * The tests of the values that the functions of one api module put into a request path, for the rows that have a caller for
+ * them. A message names the value that is wrong (`The managed object id is not one name`) and never holds it.
+ */
+function valueChecks(
+  module: Record<string, unknown>,
+  rows: Row[],
+  noun: 'managed object' | 'managed system object'
+) {
+  test.each(VALUE_PARAMETERS)(
     'the rows that test the $parameter are the functions of the module that take a $parameter',
     ({ key, parameter }) => {
       expect(
-        regularRows
+        rows
           .filter((row) => row[key] !== undefined)
           .map((row) => row.name)
           .sort()
-      ).toEqual(takes(managed, parameter));
+      ).toEqual(takes(module, parameter));
     }
   );
 
-  for (const { key, parameter, message } of PARAMETERS) {
-    const cases = regularRows
+  for (const { key, parameter, label } of VALUE_PARAMETERS.filter(({ key }) =>
+    rows.some((row) => row[key] !== undefined)
+  )) {
+    const message = `The ${noun} ${label} is not one name`;
+    const cases = rows
       .filter((row) => row[key] !== undefined)
       .flatMap((row) =>
         VALUE_NOT_ONE_NAME.map(([why, value]) => ({
@@ -1009,7 +1075,7 @@ describe('ManagedObjectApi: every function refuses an id, a property name and a 
       }
     );
 
-    test.each(regularRows.filter((row) => row[key] !== undefined))(
+    test.each(rows.filter((row) => row[key] !== undefined))(
       `$name refuses every value that isRequestSegment refuses as the ${parameter}, and the message never holds it`,
       async (row) => {
         const call = row[key] as (value: unknown) => Promise<unknown>;
@@ -1025,8 +1091,8 @@ describe('ManagedObjectApi: every function refuses an id, a property name and a 
       }
     );
 
-    test.each(regularRows.filter((row) => row[key] !== undefined))(
-      `$name lets a $parameter that is one name through, with the method of the function: one request`,
+    test.each(rows.filter((row) => row[key] !== undefined))(
+      `$name lets a ${parameter} that is one name through, with the method of the function: one request`,
       async (row) => {
         const call = row[key] as (value: unknown) => Promise<unknown>;
         for (const value of ONE_NAME_VALUES) {
@@ -1039,6 +1105,10 @@ describe('ManagedObjectApi: every function refuses an id, a property name and a 
       }
     );
   }
+}
+
+describe('ManagedObjectApi: every function refuses an id, a property name and a relationship name that is not one name, before any request', () => {
+  valueChecks(managed, regularRows, 'managed object');
 
   test('the type is checked before the id, the property name and the relationship name', async () => {
     const hostile = 'x/../svcacct';
@@ -1082,6 +1152,213 @@ describe('ManagedObjectApi: every function refuses an id, a property name and a 
     expect(error.message).toContain('The managed object id is not one name');
     expect(calls).toEqual([]);
   });
+});
+
+describe('ManagedSystemObjectApi: every function refuses an id and a relationship name that is not one name, before any request', () => {
+  valueChecks(system, systemRows, 'managed system object');
+
+  test('the type is checked before the id and the relationship name: a type that is not a member is the reason, as a FrodoError', async () => {
+    for (const call of [
+      () =>
+        system.getManagedSystemObject({
+          type: 'alpha_user',
+          id: '../config/managed',
+          fields: ['*'],
+          state,
+        }),
+      () =>
+        system.queryRelatedManagedSystemObjects({
+          type: 'alpha_user',
+          id: '../config/managed',
+          relationship: '../config/managed',
+          state,
+        }),
+    ]) {
+      const error = await rejection(call);
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toContain('Unsupported managed system object type');
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('the id is checked before the relationship name, when both are not one name', async () => {
+    const error = await rejection(() =>
+      system.queryRelatedManagedSystemObjects({
+        type: 'teammember',
+        id: '../config/managed',
+        relationship: '../config/managed',
+        state,
+      })
+    );
+    expect(error.message).toContain(
+      'The managed system object id is not one name'
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test('an id that steers the request out of the type is refused, not sent: the managed configuration is never reached', async () => {
+    for (const id of ['../../config/managed', '..', '../alpha_user/x']) {
+      await rejection(() =>
+        system.getManagedSystemObject({
+          type: 'svcacct',
+          id,
+          fields: ['*'],
+          state,
+        })
+      );
+      await rejection(() =>
+        system.putManagedSystemObject({ type: 'svcacct', id, moData, state })
+      );
+      await rejection(() =>
+        system.patchManagedSystemObject({
+          type: 'svcacct',
+          id,
+          operations,
+          state,
+        })
+      );
+    }
+    expect(calls).toEqual([]);
+  });
+});
+
+/**
+ * A function that changes the request when it is given a revision, an exclusive create or a page cookie is tested in that
+ * variant too: the check of the id and of the relationship name does not depend on it.
+ */
+describe('the variants of a function that takes an id: a revision, an exclusive create, a page cookie', () => {
+  type Variant = {
+    name: string;
+    method: 'GET' | 'PUT' | 'PATCH';
+    byId?: (id: unknown) => Promise<unknown>;
+    byRelationship?: (relationship: unknown) => Promise<unknown>;
+  };
+  const variants: Variant[] = [
+    {
+      name: 'ManagedObjectApi.patchManagedObject with a revision',
+      method: 'PATCH',
+      byId: (id) =>
+        managed.patchManagedObject({
+          type: 'alpha_user',
+          id: id as string,
+          operations,
+          rev: '1',
+          state,
+        }),
+    },
+    {
+      name: 'ManagedObjectApi.putManagedObject that fails if the object exists',
+      method: 'PUT',
+      byId: (id) =>
+        managed.putManagedObject({
+          type: 'alpha_user',
+          id: id as string,
+          moData,
+          failIfExists: true,
+          state,
+        }),
+    },
+    {
+      name: 'ManagedObjectApi.queryRelatedManagedObjects with a page cookie',
+      method: 'GET',
+      byId: (id) =>
+        managed.queryRelatedManagedObjects({
+          type: 'alpha_role',
+          id: id as string,
+          relationship: 'members',
+          pageCookie: 'c=1',
+          state,
+        }),
+      byRelationship: (relationship) =>
+        managed.queryRelatedManagedObjects({
+          type: 'alpha_role',
+          id: 'id-1',
+          relationship: relationship as string,
+          pageCookie: 'c=1',
+          state,
+        }),
+    },
+    {
+      name: 'ManagedSystemObjectApi.patchManagedSystemObject with a revision',
+      method: 'PATCH',
+      byId: (id) =>
+        system.patchManagedSystemObject({
+          type: 'svcacct',
+          id: id as string,
+          operations,
+          rev: '1',
+          state,
+        }),
+    },
+    {
+      name: 'ManagedSystemObjectApi.putManagedSystemObject that fails if the object exists',
+      method: 'PUT',
+      byId: (id) =>
+        system.putManagedSystemObject({
+          type: 'svcacct',
+          id: id as string,
+          moData,
+          failIfExists: true,
+          state,
+        }),
+    },
+    {
+      name: 'ManagedSystemObjectApi.queryRelatedManagedSystemObjects with a page cookie',
+      method: 'GET',
+      byId: (id) =>
+        system.queryRelatedManagedSystemObjects({
+          type: 'teammember',
+          id: id as string,
+          relationship: 'members',
+          pageCookie: 'c=1',
+          state,
+        }),
+      byRelationship: (relationship) =>
+        system.queryRelatedManagedSystemObjects({
+          type: 'teammember',
+          id: 'id-1',
+          relationship: relationship as string,
+          pageCookie: 'c=1',
+          state,
+        }),
+    },
+  ];
+
+  for (const key of ['byId', 'byRelationship'] as const) {
+    const withKey = variants.filter((variant) => variant[key] !== undefined);
+
+    test.each(
+      withKey.flatMap((variant) =>
+        VALUE_NOT_ONE_NAME.map(([why, value]) => ({
+          name: variant.name,
+          why,
+          value,
+          call: variant[key] as (value: unknown) => Promise<unknown>,
+        }))
+      )
+    )(
+      `$name refuses $why as the ${key === 'byId' ? 'id' : 'relationship name'}: no request`,
+      async ({ call, value }) => {
+        const error = await rejection(() => call(value));
+        expect(error.message).toContain('is not one name');
+        expect(calls).toEqual([]);
+      }
+    );
+
+    test.each(withKey)(
+      `$name lets a value that is one name through as the ${key === 'byId' ? 'id' : 'relationship name'}: one request`,
+      async (variant) => {
+        const call = variant[key] as (value: unknown) => Promise<unknown>;
+        for (const value of ONE_NAME_VALUES) {
+          calls.length = 0;
+          await call(value);
+          expect(calls).toHaveLength(1);
+          expect(calls[0].method).toBe(variant.method);
+          expect(calls[0].url).toContain(`/${value}`);
+        }
+      }
+    );
+  }
 });
 
 describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an id, a property name or a relationship name reaches the guard, before any request', () => {
@@ -1359,5 +1636,484 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
     );
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
     expect(calls.some((call) => call.url.includes('svcacct'))).toBe(false);
+  });
+});
+
+describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an id reaches the guard of the system api, before any request', () => {
+  const idRows: {
+    name: string;
+    call: (id: unknown) => Promise<unknown>;
+    mayCreate?: boolean;
+  }[] = [
+    {
+      name: 'createManagedSystemObject',
+      // without an id the function creates the object and the server gives the id
+      mayCreate: true,
+      call: (id) =>
+        systemOps.createManagedSystemObject({
+          type: 'svcacct',
+          id: id as string,
+          moData,
+          state,
+        }),
+    },
+    {
+      name: 'readManagedSystemObject',
+      call: (id) =>
+        systemOps.readManagedSystemObject({
+          type: 'svcacct',
+          id: id as string,
+          fields: ['*'],
+          state,
+        }),
+    },
+    {
+      name: 'updateManagedSystemObject',
+      call: (id) =>
+        systemOps.updateManagedSystemObject({
+          type: 'svcacct',
+          id: id as string,
+          moData,
+          state,
+        }),
+    },
+    {
+      name: 'updateManagedSystemObjectProperties',
+      call: (id) =>
+        systemOps.updateManagedSystemObjectProperties({
+          type: 'svcacct',
+          id: id as string,
+          operations,
+          state,
+        }),
+    },
+    {
+      name: 'queryRelatedManagedSystemObjects',
+      call: (id) =>
+        systemOps.queryRelatedManagedSystemObjects({
+          type: 'teammember',
+          id: id as string,
+          relationship: 'members',
+          state,
+        }),
+    },
+    {
+      name: 'readRelationship',
+      call: (id) =>
+        systemOps.readRelationship({
+          type: 'svcacct',
+          id: id as string,
+          field: 'owner',
+          state,
+        }),
+    },
+    {
+      name: 'addRelationship',
+      call: (id) =>
+        systemOps.addRelationship({
+          type: 'svcacct',
+          id: id as string,
+          field: 'roles',
+          target: { type: 'alpha_role', id: 'role-1' },
+          state,
+        }),
+    },
+    {
+      name: 'removeRelationship',
+      call: (id) =>
+        systemOps.removeRelationship({
+          type: 'svcacct',
+          id: id as string,
+          field: 'roles',
+          target: { type: 'alpha_role', id: 'role-1' },
+          state,
+        }),
+    },
+    {
+      name: 'replaceRelationship',
+      call: (id) =>
+        systemOps.replaceRelationship({
+          type: 'svcacct',
+          id: id as string,
+          field: 'owner',
+          target: null,
+          state,
+        }),
+    },
+  ];
+  /** the functions of ManagedSystemObjectOps that take an id and that no row covers, and why */
+  const noIdRow = [
+    'deleteManagedSystemObject', // the check of lib#1218 and its own test: DeleteFunctions.requestPath.unit.test.ts
+    'deleteManagedSystemObjects',
+    'updateManagedSystemObjectsProperties', // the ids come from the tenant: see the test below
+  ];
+
+  test('the table has a row for every function of ManagedSystemObjectOps that takes an id, and no other row', () => {
+    expect(
+      takes(systemOps, 'id').filter((name) => !noIdRow.includes(name))
+    ).toEqual(idRows.map((row) => row.name).sort());
+  });
+
+  test.each(
+    idRows.flatMap((row) =>
+      VALUE_NOT_ONE_NAME.filter(([, value]) => !(row.mayCreate && !value)).map(
+        ([why, value]) => ({
+          name: row.name,
+          why,
+          value,
+          call: row.call,
+        })
+      )
+    )
+  )(
+    '$name refuses $why as the id: no request, and the error holds the message of the guard',
+    async ({ call, value }) => {
+      const error = await rejection(() => call(value));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).getCombinedMessage()).toContain(
+        'The managed system object id is not one name'
+      );
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test('queryRelatedManagedSystemObjects refuses a relationship name that is not one name: no request', async () => {
+    for (const [, value] of VALUE_NOT_ONE_NAME) {
+      const error = await rejection(() =>
+        systemOps.queryRelatedManagedSystemObjects({
+          type: 'teammember',
+          id: 'id-1',
+          relationship: value as string,
+          state,
+        })
+      );
+      expect((error as FrodoError).getCombinedMessage()).toContain(
+        'The managed system object relationship name is not one name'
+      );
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('an id that the tenant returns is checked as well: updateManagedSystemObjectsProperties sends nothing for it, and goes on with the others', async () => {
+    answer = (method) =>
+      method === 'GET'
+        ? {
+            result: [{ _id: '../../config/managed' }, { _id: 'ok-1' }],
+            resultCount: 2,
+            pagedResultsCookie: null,
+            totalPagedResults: 2,
+          }
+        : {};
+    const error = await rejection(() =>
+      systemOps.updateManagedSystemObjectsProperties({
+        type: 'svcacct',
+        filter: 'true',
+        operations,
+        state,
+      })
+    );
+    expect((error as FrodoError).getCombinedMessage()).toContain(
+      'The managed system object id is not one name'
+    );
+    const sent = calls.filter((call) => call.method !== 'GET');
+    expect(sent.map((call) => call.method)).toEqual(['PATCH']);
+    expect(sent[0].url).toContain('/svcacct/ok-1');
+    expect(calls.some((call) => call.url.includes('config'))).toBe(false);
+  });
+
+  test('getServiceAccount refuses an id that is not one name: no request, and the id of a service account (a uuid) is read', async () => {
+    for (const [, value] of VALUE_NOT_ONE_NAME) {
+      const error = await rejection(() =>
+        serviceAccountOps.getServiceAccount({
+          serviceAccountId: value as string,
+          state,
+        })
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).getCombinedMessage()).toContain(
+        'The managed system object id is not one name'
+      );
+    }
+    expect(calls).toEqual([]);
+    await serviceAccountOps.getServiceAccount({
+      serviceAccountId: '03f4f90e-d1fa-433d-bc67-6349a8a6ca77',
+      state,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('GET');
+    expect(calls[0].url).toContain(
+      '/managed/svcacct/03f4f90e-d1fa-433d-bc67-6349a8a6ca77'
+    );
+  });
+});
+
+describe('resolveIdentity without a realm reads a system object by the id that it is given: an id that is not one name is not sent', () => {
+  const cloudWithoutRealm = () => {
+    const cloud = StateImpl({});
+    cloud.setHost('https://openam-matrix.example.com/am');
+    cloud.setDeploymentType('cloud');
+    return cloud;
+  };
+
+  test.each([
+    [
+      'a DN whose id steers to the managed configuration',
+      'id=../../config/managed,ou=user,ou=am-config',
+    ],
+    [
+      'a DN whose id is a path to another type',
+      'id=../alpha_user/x,ou=user,ou=am-config',
+    ],
+    [
+      'a bare id that steers to the managed configuration',
+      '../../config/managed',
+    ],
+    ['a bare id that is a path to another type', '../svcacct/x'],
+    ['the parent folder', '..'],
+    ['a slash inside', 'a/b'],
+    ['a query', 'a?b'],
+    ['a blank at the end', 'a '],
+  ])(
+    'refuses %s: the identity is unknown and nothing is sent',
+    async (_why, idOrDn) => {
+      const result = await managedOps.resolveIdentity({
+        idOrDn,
+        state: cloudWithoutRealm(),
+      });
+      expect(result.kind).toBe('unknown');
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each([
+    ['a uuid', '03f4f90e-d1fa-433d-bc67-6349a8a6ca77'],
+    [
+      'a DN without a realm',
+      'id=03f4f90e-d1fa-433d-bc67-6349a8a6ca77,ou=user,ou=am-config',
+    ],
+  ])(
+    'reads %s as a service account: one request, to the type svcacct',
+    async (_why, idOrDn) => {
+      const result = await managedOps.resolveIdentity({
+        idOrDn,
+        state: cloudWithoutRealm(),
+      });
+      expect(result.kind).toBe('service');
+      expect(calls).toHaveLength(1);
+      expect(calls[0].method).toBe('GET');
+      expect(calls[0].url).toContain(
+        '/managed/svcacct/03f4f90e-d1fa-433d-bc67-6349a8a6ca77?'
+      );
+    }
+  );
+});
+
+describe('the functions that read a relationship property of a schema, and the functions that build a type from a realm', () => {
+  const fields = {
+    targetObject: 'alpha_role',
+    many: false,
+    queryFields: ['name'],
+  };
+  const relationshipRows: {
+    name: string;
+    byType: (type: string) => Promise<unknown>;
+    byProperty: (propertyName: string) => Promise<unknown>;
+  }[] = [
+    {
+      name: 'createManagedObjectSchemaRelationshipProperty',
+      byType: (type) =>
+        schemaOps.createManagedObjectSchemaRelationshipProperty({
+          type,
+          propertyName: 'agent',
+          fields,
+          state,
+        }),
+      byProperty: (propertyName) =>
+        schemaOps.createManagedObjectSchemaRelationshipProperty({
+          type: 'alpha_user',
+          propertyName,
+          fields,
+          state,
+        }),
+    },
+    {
+      name: 'updateManagedObjectSchemaRelationshipProperty',
+      byType: (type) =>
+        schemaOps.updateManagedObjectSchemaRelationshipProperty({
+          type,
+          propertyName: 'agent',
+          changedFields: { title: 't' },
+          state,
+        } as never),
+      byProperty: (propertyName) =>
+        schemaOps.updateManagedObjectSchemaRelationshipProperty({
+          type: 'alpha_user',
+          propertyName,
+          changedFields: { title: 't' },
+          state,
+        } as never),
+    },
+    {
+      name: 'removeManagedObjectSchemaRelationshipProperty',
+      byType: (type) =>
+        schemaOps.removeManagedObjectSchemaRelationshipProperty({
+          type,
+          propertyName: 'agent',
+          state,
+        } as never),
+      byProperty: (propertyName) =>
+        schemaOps.removeManagedObjectSchemaRelationshipProperty({
+          type: 'alpha_user',
+          propertyName,
+          state,
+        } as never),
+    },
+    {
+      name: 'readManagedObjectSchemaRelationshipPropertyOrNull',
+      byType: (type) =>
+        schemaOps.readManagedObjectSchemaRelationshipPropertyOrNull({
+          type,
+          propertyName: 'agent',
+          state,
+        }),
+      byProperty: (propertyName) =>
+        schemaOps.readManagedObjectSchemaRelationshipPropertyOrNull({
+          type: 'alpha_user',
+          propertyName,
+          state,
+        }),
+    },
+  ];
+
+  test.each(
+    relationshipRows.flatMap((row) => [
+      ...['x/../svcacct', 'a/b', '..', 'a?b', ''].map((value) => ({
+        name: row.name,
+        parameter: 'type',
+        value,
+        call: row.byType,
+      })),
+      ...['../svcacct/x', 'a/b', '..', 'a?b', ''].map((value) => ({
+        name: row.name,
+        parameter: 'property name',
+        value,
+        call: row.byProperty,
+      })),
+    ])
+  )(
+    '$name refuses the $parameter "$value" as not one name: an error and no request, never "not found"',
+    async ({ call, value }) => {
+      const error = await rejection(() => call(value));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).getCombinedMessage()).toContain(
+        'is not one name'
+      );
+      expect(calls).toEqual([]);
+    }
+  );
+
+  const cloud = (realm: string) => {
+    const cloudState = StateImpl({});
+    cloudState.setHost('https://openam-matrix.example.com/am');
+    cloudState.setDeploymentType('cloud');
+    cloudState.setRealm(realm);
+    return cloudState;
+  };
+  const managedRequests = () =>
+    calls.filter((call) => /\/(schema\/)?managed\//.test(call.url));
+  const readers: {
+    name: string;
+    call: (realm: string) => Promise<unknown>;
+    type: string;
+  }[] = [
+    {
+      name: 'OrganizationOps.readOrganizations',
+      call: (realm) =>
+        organizationOps.readOrganizations({ state: cloud(realm) }),
+      type: 'organization',
+    },
+    {
+      name: 'ApplicationOps.readApplications',
+      call: (realm) => applicationOps.readApplications({ state: cloud(realm) }),
+      type: 'application',
+    },
+    {
+      name: 'AgentOps.readAIAgents (with the identities)',
+      call: (realm) =>
+        agentOps.readAIAgents({
+          includeAgentIdentity: true,
+          state: cloud(realm),
+        }),
+      type: 'aiagent',
+    },
+  ];
+
+  test.each(
+    readers.flatMap((reader) =>
+      ['/a?b', '/a#b', '/a%2fb', '/a\\b'].map((realm) => ({
+        ...reader,
+        realm,
+      }))
+    )
+  )(
+    '$name builds a type that is not one name from the realm "$realm": no request for it',
+    async ({ call, realm }) => {
+      await call(realm).catch(() => undefined);
+      expect(managedRequests()).toEqual([]);
+    }
+  );
+
+  test.each(readers)(
+    '$name builds a type that is one name from the realm /alpha: it reads the type alpha_$type',
+    async ({ call, type }) => {
+      await call('/alpha').catch(() => undefined);
+      expect(managedRequests().length).toBeGreaterThan(0);
+      expect(managedRequests()[0].url).toContain(`/managed/alpha_${type}`);
+    }
+  );
+
+  test('OrganizationOps.readOrganizations on the root realm of a Cloud deployment builds a type that is not one name: no request', async () => {
+    await organizationOps
+      .readOrganizations({ state: cloud('/') })
+      .catch(() => undefined);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('ManagedObjectOps.createManagedObject: an id that is not given creates the object, an id that is given is checked', () => {
+  test.each([
+    ['an empty text', ''],
+    ['null', null],
+    ['zero', 0],
+    ['undefined', undefined],
+  ])('%s means no id: one POST, and no id in the path', async (_why, id) => {
+    await managedOps.createManagedObject({
+      type: 'alpha_user',
+      id: id as unknown as string,
+      moData,
+      state,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('POST');
+    expect(calls[0].url).toContain('/managed/alpha_user?_action=create');
+  });
+
+  test.each([
+    ['a number that is not zero', 5],
+    ['an object', { toString: () => 'x' }],
+    ['a path to a system type', '../svcacct/x'],
+  ])('%s is an id, and it is not one name: no request', async (_why, id) => {
+    const error = await rejection(() =>
+      managedOps.createManagedObject({
+        type: 'alpha_user',
+        id: id as unknown as string,
+        moData,
+        state,
+      })
+    );
+    expect((error as FrodoError).getCombinedMessage()).toContain(
+      'The managed object id is not one name'
+    );
+    expect(calls).toEqual([]);
   });
 });
