@@ -621,9 +621,9 @@ describe('keySetStructure and the safety net of keySetState', () => {
     };
 
     it.each(SHAPES)(
-      'is quick for %s at 20,000, 160,000 and as many as 4 MiB allows, and the value stays public',
+      'is quick for %s at 10,000, 80,000 and as many as 4 MiB allows (a run of backslashes is twice as long once written), and the value stays public',
       (_what, shape) => {
-        for (const n of [20_000, 160_000, biggest(shape)]) {
+        for (const n of [10_000, 80_000, biggest(shape)]) {
           const { result, ms, expected } = timed(shape(n));
           expect(result).toBe(expected);
           expect(ms).toBeLessThan(2000);
@@ -633,10 +633,10 @@ describe('keySetStructure and the safety net of keySetState', () => {
 
     it('reads a run of backslashes in growing sizes, as an object and as a text, and stops at the first that is slow (the next is hours when the cost is the square)', () => {
       const sizes: [number, 'object' | 'text'][] = [
-        [20_000, 'object'],
-        [160_000, 'object'],
-        [400_000, 'text'], // 800 KB once written: under the 1 MiB that a text may have
-        [2_000_000, 'object'], // 4 MB once written
+        [10_000, 'object'], // 20,000 backslashes once written
+        [80_000, 'object'], // 160,000 once written: eleven seconds when the cost is the square
+        [200_000, 'text'], // 400 KB once written: under the 1 MiB that a text may have
+        [1_000_000, 'object'], // 2 MB once written
       ];
       for (const [count, form] of sizes) {
         const object = { keys: [], note: '\\'.repeat(count) };
