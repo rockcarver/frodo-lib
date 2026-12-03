@@ -17,7 +17,7 @@ import {
   REQUEST_SEGMENT_REFUSED,
 } from '../test/requestPathRows';
 import { isOneSafeSegment } from './FileSetPathUtils';
-import { isRequestSegment } from './RequestPathUtils';
+import { assertOneName, isRequestSegment } from './RequestPathUtils';
 
 describe('isRequestSegment', () => {
   it.each(REQUEST_SEGMENT_ACCEPTED)(
@@ -237,6 +237,73 @@ describe('isRequestSegment', () => {
         ).toBe(path);
       }
     });
+  });
+});
+
+describe('assertOneName', () => {
+  it.each(REQUEST_SEGMENT_REFUSED)(
+    'refuses %j (%s) with a plain error that names the value and never holds it',
+    (candidate) => {
+      let error: unknown;
+      try {
+        assertOneName(candidate, 'managed object id');
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).constructor).toBe(Error);
+      expect((error as Error).message).toMatch(
+        /^The managed object id is not one name \(it is empty, /
+      );
+      if (candidate.length > 3) {
+        expect((error as Error).message).not.toContain(candidate);
+      }
+    }
+  );
+
+  it.each([undefined, null, 42, true, {}, ['a'], { toString: () => 'a' }])(
+    'refuses %j: it is not text',
+    (candidate) => {
+      expect(() => assertOneName(candidate, 'managed object id')).toThrow(
+        'The managed object id is not one name'
+      );
+    }
+  );
+
+  it.each(REQUEST_SEGMENT_ACCEPTED)(
+    'accepts %j, as isRequestSegment does',
+    (candidate) => {
+      // the part before the first `;` has to be one name too: a row that has no name before a `;` is refused by both
+      const expected = isRequestSegment(candidate.split(';')[0]);
+      if (expected) {
+        expect(() => assertOneName(candidate, 'x')).not.toThrow();
+      } else {
+        expect(() => assertOneName(candidate, 'x')).toThrow('is not one name');
+      }
+    }
+  );
+
+  it.each([
+    ['a ;x', 'a blank at the end of the name before a path parameter'],
+    ['a;b/c', 'a slash behind a path parameter'],
+    ['.;x', 'the current folder before a path parameter'],
+    ['..;x', 'the parent folder before a path parameter'],
+    [';x', 'no name before a path parameter'],
+  ])('refuses %j (%s)', (candidate) => {
+    expect(() => assertOneName(candidate, 'x')).toThrow('is not one name');
+  });
+
+  it.each(['a;b', 'a b', '${x}', 'svcacct', 'SVCACCT', 'a.b'])(
+    'accepts %j: one name',
+    (candidate) => {
+      expect(() => assertOneName(candidate, 'x')).not.toThrow();
+    }
+  );
+
+  it('says in words what a value that is not one name is, and names the value with the words that it is given', () => {
+    expect(() => assertOneName('..', 'managed system object id')).toThrow(
+      'The managed system object id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`).'
+    );
   });
 });
 
