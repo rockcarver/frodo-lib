@@ -469,6 +469,17 @@ describe('keySetStructure and the safety net of keySetState', () => {
       expect(keySetState(`${jwks(secret)}\${A}`)).not.toBe('unset');
     });
 
+    it('says unreadable for a list that has a text that cannot be read, wherever it stands in the list', () => {
+      const cut = '{ cut';
+      expect(keySetStructure([cut, JSON.stringify(publicRsa)])).toBe(
+        'unreadable'
+      );
+      expect(keySetStructure([JSON.stringify(publicRsa), cut])).toBe(
+        'unreadable'
+      );
+      expect(keySetStructure([publicRsa, cut, publicRsa])).toBe('unreadable');
+    });
+
     it('reads a null as nothing: a list or a set that holds one is public', () => {
       expect(keySetStructure([null])).toBe('public');
       expect(keySetStructure({ keys: [null] })).toBe('public');
@@ -545,6 +556,8 @@ describe('keySetStructure and the safety net of keySetState', () => {
         },
       };
       expect(keySetState(hostile)).toBe('unreadable');
+      // the structure answers for itself too, and does not leave the answer to the net
+      expect(keySetStructure(hostile)).toBe('unreadable');
     });
 
     it('is quick for a value that is wide: 20,000 keys in a set', () => {
