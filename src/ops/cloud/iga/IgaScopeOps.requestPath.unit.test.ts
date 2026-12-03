@@ -133,8 +133,15 @@ const BARE = REQUEST_SEGMENT_REFUSED.map(([value]) => value);
 /** What a refusal looks like: the fixed sentence of the helper, which says what the id is and never holds it. */
 const REFUSAL = /^The scope id is not one name /;
 
+const forceUpdateAtStart = frodo.state.getForceUpdate();
+
 beforeEach(() => {
   calls.length = 0;
+});
+
+afterEach(() => {
+  // a test that turns the force update option on gives it back
+  frodo.state.setForceUpdate(forceUpdateAtStart);
 });
 
 describe('the ids of the tests', () => {
@@ -151,6 +158,14 @@ const ONE_ID_FUNCTIONS: [string, (id: string) => Promise<unknown>][] = [
   [
     'updateScope',
     (id) => scope().updateScope(id, scopeOf('zion-a', 'as the caller has it')),
+  ],
+  [
+    // no read comes before the write, so the check of the id is the only guard before the PUT
+    'updateScope with the force update option on',
+    (id) => {
+      frodo.state.setForceUpdate(true);
+      return scope().updateScope(id, scopeOf('zion-a', 'as the caller has it'));
+    },
   ],
 ];
 
@@ -319,6 +334,23 @@ describe('ids that are one name are sent, as they were', () => {
 
       expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
         `GET ${SCOPES}/${id}`,
+        `PUT ${SCOPES}/${id}`,
+      ]);
+      expect(updated.description).toBe('as the caller has it');
+    }
+  );
+
+  test.each(REQUEST_SEGMENT_ACCEPTED)(
+    'updateScope(%j) with the force update option on writes without reading',
+    async (id) => {
+      frodo.state.setForceUpdate(true);
+
+      const updated = await scope().updateScope(
+        id,
+        scopeOf(id, 'as the caller has it')
+      );
+
+      expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
         `PUT ${SCOPES}/${id}`,
       ]);
       expect(updated.description).toBe('as the caller has it');
