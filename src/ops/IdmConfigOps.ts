@@ -884,6 +884,8 @@ export async function exportConfigEntities({
 }): Promise<ConfigEntityExportInterface> {
   const exportData = createConfigEntityExportTemplate({ state });
   let configurations = await readConfigEntities({ state });
+  // what the tenant listed, before the protected entities and the entities that were not asked for are left out: the place of a refused entity is counted here
+  const listing = configurations;
   if (state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY) {
     configurations = configurations.filter(
       (c) => !AIC_PROTECTED_ENTITIES.includes(c._id)
@@ -900,10 +902,12 @@ export async function exportConfigEntities({
     state,
   });
   const entityPromises: Promise<void | IdObjectSkeletonInterface>[] = [];
-  for (const [position, configEntity] of configurations.entries()) {
-    // an id that is not one name, or two names joined by one slash, is one failed item: it is named by its place in the listing, never by the id
+  for (const configEntity of configurations) {
+    // an id that is not one name, or two names joined by one slash, is one failed item: it is named by its place in what the tenant listed, never by the id
     const listedIdIsRefused = !isConfigEntityId(configEntity._id);
-    const placeInListing = `number ${position + 1} of ${configurations.length} in the listing`;
+    const placeInListing = listedIdIsRefused
+      ? `number ${listing.indexOf(configEntity) + 1} of ${listing.length} in the listing`
+      : '';
     updateProgressIndicator({
       id: indicatorId,
       message: listedIdIsRefused
@@ -1045,12 +1049,14 @@ export async function importConfigEntities({
 }): Promise<IdObjectSkeletonInterface[]> {
   debugMessage({ message: `IdmConfigOps.importConfigEntities: start`, state });
   const response = [];
-  let ids = Object.keys(importData.idm);
+  // the keys of the data, before the entities that were not asked for are left out: the place of a refused key is counted here
+  const keys = Object.keys(importData.idm);
+  let ids = keys;
   if (options.entitiesToImport && options.entitiesToImport.length > 0) {
     ids = ids.filter((id) => options.entitiesToImport.includes(id));
   }
   const errors: Error[] = [];
-  for (const [position, id] of ids.entries()) {
+  for (const id of ids) {
     if (entityId && id !== entityId) {
       continue;
     }
@@ -1109,7 +1115,7 @@ export async function importConfigEntities({
     } else {
       const itemError = new FrodoError(
         idIsRefused
-          ? `Error importing an idm config entity (key number ${position + 1} of ${ids.length} in the data) whose id is not one name, or two names joined by one "/"`
+          ? `Error importing an idm config entity (key number ${keys.indexOf(id) + 1} of ${keys.length} in the data) whose id is not one name, or two names joined by one "/"`
           : `Error importing idm config entity ${id}`,
         failure as Error
       );

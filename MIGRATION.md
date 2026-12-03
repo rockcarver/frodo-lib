@@ -1144,10 +1144,12 @@ releases missed):
   data of `importConfigEntities`, or an id that `exportConfigEntities` finds in
   the listing of the tenant, that is not an id is one failed entity: nothing is
   requested for it, its error does not hold the key or the id and says the place
-  of the entity in the listing or in the data, and the other entities are
-  handled as before. `createConfigEntity` throws the error and creates nothing:
-  it does not read a refused id as an entity that is not there. A caller whose
-  entity ids are the ids that the platform keeps is not affected. An id with
+  of the entity in what the tenant listed or in the keys of the data (counted
+  before the entities that the caller did not ask for, or that Identity Cloud
+  protects, are left out), and the other entities are handled as before.
+  `createConfigEntity` throws the error and creates nothing: it does not read a
+  refused id as an entity that is not there. A caller whose entity ids are the
+  ids that the platform keeps is not affected. An id with
   three names, with an empty name (`a//b`, `/a`, `a/`) or with a `.` or `..` is
   refused: the id `/OrgPrivileges` that an older CLI built for the organization
   privileges of the root realm of Identity Cloud (the realm name `/` and

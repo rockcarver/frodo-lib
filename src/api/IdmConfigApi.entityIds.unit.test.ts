@@ -782,6 +782,132 @@ describe('what a refused id shows: the progress line, the debug line and the pla
     expect(failures[0].getCombinedMessage()).not.toContain('zz-token');
   });
 
+  test('the place of a refused listed id is its place in what the tenant listed, also on a Cloud tenant where the protected templates are left out', async () => {
+    const { withHandlers, progress } = stateWithHandlers();
+    withHandlers.setDeploymentType('cloud');
+    answer = (_method, url) =>
+      url.includes('_queryFilter')
+        ? {
+            result: [
+              { _id: 'emailTemplate/frResetPassword' },
+              { _id: '../managed/svcacct/zz-token' },
+              { _id: 'sync' },
+              { _id: 'a\u001b[31mb' },
+              { _id: 'endpoint/xyz' },
+            ],
+            resultCount: 5,
+            pagedResultsCookie: null,
+          }
+        : { _id: url.split('/config/')[1] };
+    const failures: FrodoError[] = [];
+    await ops.exportConfigEntities({
+      resultCallback: (error) => {
+        if (error) failures.push(error as FrodoError);
+      },
+      state: withHandlers,
+    });
+    expect(
+      failures.map((failure) => failure.getCombinedMessage().split('\n')[0])
+    ).toEqual([
+      'Error exporting an idm config entity (number 2 of 5 in the listing) whose id is not one name, or two names joined by one "/"',
+      'Error exporting an idm config entity (number 4 of 5 in the listing) whose id is not one name, or two names joined by one "/"',
+    ]);
+    expect(progress).toContain(
+      'update: Failed: the config entity number 2 of 5 in the listing has an id that is not valid'
+    );
+    expect(progress).toContain(
+      'update: Failed: the config entity number 4 of 5 in the listing has an id that is not valid'
+    );
+    expect(progress.join('\n')).not.toContain('zz-token');
+  });
+
+  test('the place of a refused listed id is its place in the listing, also when only some entities are to be exported', async () => {
+    answer = (_method, url) =>
+      url.includes('_queryFilter')
+        ? {
+            result: [
+              { _id: 'access' },
+              { _id: '../managed/svcacct/zz-token' },
+              { _id: 'sync' },
+              { _id: 'managed' },
+              { _id: 'endpoint/xyz' },
+            ],
+            resultCount: 5,
+            pagedResultsCookie: null,
+          }
+        : { _id: url.split('/config/')[1] };
+    const failures: FrodoError[] = [];
+    await ops.exportConfigEntities({
+      options: {
+        entitiesToExport: ['sync', '../managed/svcacct/zz-token'],
+      },
+      resultCallback: (error) => {
+        if (error) failures.push(error as FrodoError);
+      },
+      state,
+    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0].getCombinedMessage()).toContain(
+      '(number 2 of 5 in the listing)'
+    );
+    expect(failures[0].getCombinedMessage()).not.toContain('zz-token');
+  });
+
+  test('the place of a refused key of an import is its place among the keys of the data, also when only some entities are to be imported', async () => {
+    answer = (_method, url) => ({ _id: url.split('/config/')[1] });
+    const failures: FrodoError[] = [];
+    await ops.importConfigEntities({
+      importData: {
+        meta: {},
+        idm: {
+          sync: { _id: 'sync' },
+          '../managed/svcacct/zz-token': { _id: 'x' },
+          'a/b/c': { _id: 'y' },
+          'endpoint/xyz': { _id: 'endpoint/xyz' },
+        },
+      } as never,
+      options: {
+        entitiesToImport: ['../managed/svcacct/zz-token', 'endpoint/xyz'],
+        validate: false,
+      },
+      resultCallback: (error) => {
+        if (error) failures.push(error as FrodoError);
+      },
+      state,
+    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0].getCombinedMessage().split('\n')[0]).toBe(
+      'Error importing an idm config entity (key number 2 of 4 in the data) whose id is not one name, or two names joined by one "/"'
+    );
+    expect(failures[0].getCombinedMessage()).not.toContain('zz-token');
+  });
+
+  test('the place of a refused key of an import is its place among the keys of the data, also when one entity is named', async () => {
+    answer = (_method, url) => ({ _id: url.split('/config/')[1] });
+    const failures: FrodoError[] = [];
+    await ops.importConfigEntities({
+      entityId: 'a/b/c',
+      importData: {
+        meta: {},
+        idm: {
+          sync: { _id: 'sync' },
+          'endpoint/xyz': { _id: 'endpoint/xyz' },
+          'a/b/c': { _id: 'y' },
+          'ui/themerealm': { _id: 'ui/themerealm' },
+        },
+      } as never,
+      options: { entitiesToImport: undefined, validate: false },
+      resultCallback: (error) => {
+        if (error) failures.push(error as FrodoError);
+      },
+      state,
+    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0].getCombinedMessage().split('\n')[0]).toBe(
+      'Error importing an idm config entity (key number 3 of 4 in the data) whose id is not one name, or two names joined by one "/"'
+    );
+  });
+
   test('the api and the ops layer say what a name is with the same words', async () => {
     const apiError = await rejection(() =>
       api.getConfigEntity({ entityId: '..', state })
