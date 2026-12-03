@@ -34,6 +34,7 @@ export type Scope = {
    * Read scope
    * @param {string} id the scope id
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
+   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   readScope(id: string): Promise<ScopeSkeleton>;
   /**
@@ -51,6 +52,7 @@ export type Scope = {
    * Export scope
    * @param {string} id the scope id
    * @returns {Promise<ScopeExportInterface>} a promise that resolves to a scope export object
+   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   exportScope(id: string): Promise<ScopeExportInterface>;
   /**
@@ -69,6 +71,7 @@ export type Scope = {
    * @param {string} id the scope id
    * @param {ScopeSkeleton} scopeData the scope object
    * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object, or null if no update was made
+   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   updateScope(
     id: string,
@@ -81,6 +84,7 @@ export type Scope = {
    * @param {string} name The scope name. If supplied, only the scope of that name is imported.
    * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<ScopeSkeleton[]>} the imported scopes
+   * @throws {FrodoError} A scope of the file whose id is not one name is not imported and counts as one that failed, as an import that fails does: no request is sent for it.
    */
   importScopes(
     importData: ScopeExportInterface,
@@ -240,6 +244,7 @@ export async function createScope({
  * Read scope
  * @param {string} id the scope id
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
+ * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
  */
 export async function readScope({
   id,
@@ -248,6 +253,8 @@ export async function readScope({
   id: string;
   state: State;
 }): Promise<ScopeSkeleton> {
+  // the id goes into the path of the request: an empty one would read the list, a slash or a query would read another object
+  assertRequestSegment(id, 'scope id');
   try {
     return await getScope({ id, state });
   } catch (error) {
@@ -304,6 +311,7 @@ export async function readScopes({
  * Export scope
  * @param {string} id the scope id
  * @returns {Promise<ScopeExportInterface>} a promise that resolves to a scope export object
+ * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
  */
 export async function exportScope({
   id,
@@ -312,6 +320,7 @@ export async function exportScope({
   id: string;
   state: State;
 }): Promise<ScopeExportInterface> {
+  assertRequestSegment(id, 'scope id');
   try {
     debugMessage({
       message: `IgaScopeOps.exportScope: start`,
@@ -423,6 +432,7 @@ export async function exportScopes({
  * @param {string} id the scope id
  * @param {ScopeSkeleton} scopeData the scope object
  * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object
+ * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
  */
 export async function updateScope({
   id,
@@ -433,6 +443,7 @@ export async function updateScope({
   scopeData: ScopeSkeleton;
   state: State;
 }): Promise<ScopeSkeleton | null> {
+  assertRequestSegment(id, 'scope id');
   try {
     return await updateRemote({
       data: scopeData,
@@ -459,6 +470,7 @@ export async function updateScope({
  * @param {ScopeExportInterface} importData scope import data
  * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<ScopeSkeleton[]>} the imported scopes
+ * @throws {FrodoError} A scope of the file whose id is not one name is not imported and counts as one that failed, as an import that fails does: no request is sent for it.
  */
 export async function importScopes({
   id,
@@ -486,7 +498,11 @@ export async function importScopes({
       await getResult(
         resultCallback,
         `Error importing scope ${scope.name}`,
-        updateRemote,
+        // the id of the file goes into the path of the read and of the write: a refused id is one failed item, and nothing is requested for it
+        async (item: Parameters<typeof updateRemote<ScopeSkeleton>>[0]) => {
+          assertRequestSegment(scope.id, 'scope id');
+          return await updateRemote(item);
+        },
         {
           data: scope,
           type: 'scope',
