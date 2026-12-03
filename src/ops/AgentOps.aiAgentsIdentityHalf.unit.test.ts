@@ -1084,6 +1084,45 @@ describe('a user name or an application name that holds a control character', ()
     }
   );
 
+  // an emoji is one character and two UTF-16 units: 101 to 200 of them are 202 to 400 units, and are not cut
+  it.each([
+    [1, false],
+    [100, false],
+    [101, false],
+    [150, false],
+    [199, false],
+    [200, false],
+    [201, true],
+    [300, true],
+    [50_000, true],
+  ])(
+    'counts the characters of a name, not its UTF-16 units, for the cap and the length that it shows: %i emoji',
+    async (count, cut) => {
+      const emoji = '\u{1F600}';
+      const name = emoji.repeat(count);
+      const tenant = routedTenant(
+        pushRoutes({ 'GET /openidm/managed/alpha_user*': answerOf() })
+      );
+
+      const outcomes = await ONE_PUSH(tenant, bankingReader(named(name)));
+
+      const text = everythingOf(outcomes[0].error);
+      expect(text).toContain('matches no user of the realm');
+      if (cut) {
+        expect(text).toContain(
+          `'${emoji.repeat(200)}... (${count} characters)'`
+        );
+        expect(text).not.toContain(emoji.repeat(201));
+      } else {
+        // shown whole, and no cut mark and no length
+        expect(text).toContain(`The user '${name}' matches no user`);
+        expect(text).not.toContain('characters)');
+      }
+      expect(text.isWellFormed()).toBe(true);
+      expect(text.length).toBeLessThan(12_000);
+    }
+  );
+
   it('is shown cut in the message about the id that a name stands for, and is shown by code points, not by halves of a pair', async () => {
     const name = '\u{1F600}'.repeat(300);
     const tenant = routedTenant(
@@ -1098,7 +1137,9 @@ describe('a user name or an application name that holds a control character', ()
     const outcomes = await ONE_PUSH(tenant, bankingReader(named(name)));
 
     const text = everythingOf(outcomes[0].error);
-    expect(text).toContain(`'${'\u{1F600}'.repeat(200)}... (600 characters)'`);
+    // 300 characters (code points), which are 600 UTF-16 units: the length shown is 300
+    expect(text).toContain(`'${'\u{1F600}'.repeat(200)}... (300 characters)'`);
+    expect(text).not.toContain('600 characters');
     expect(text).toContain('is not one name');
     expect(text.isWellFormed()).toBe(true);
   });

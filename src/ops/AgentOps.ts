@@ -4844,13 +4844,15 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
 /**
  * A name from a file or a tenant (a user name, an application name) as it is shown in a message: a control or a format character
  * (the escape of a terminal, a bidirectional mark, a zero-width space) and the backslash are written as `\u{..}` escapes, so that
- * what the name holds cannot change what a terminal shows, and a name of more than 200 characters is shown as its first 200
- * and its length (a name of two million characters would make a message of eight million). An id is never put in a message.
+ * what the name holds cannot change what a terminal shows, and a name of more than 200 characters (code points, not the halves of
+ * a pair) is shown as its first 200 and its length (a name of two million characters would make a message of eight million). A
+ * name of 200 characters or fewer is shown whole, with no mark. An id is never put in a message.
  * @param {string} name the name
  * @returns {string} the name, written so that it can be shown
  */
 function shownName(name: string): string {
-  const shown = Array.from(name.slice(0, 400))
+  const points = Array.from(name);
+  const shown = points
     .slice(0, 200)
     .join('')
     .replace(/[\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) =>
@@ -4858,7 +4860,9 @@ function shownName(name: string): string {
         ? '\\\\'
         : `\\u{${(char.codePointAt(0) as number).toString(16)}}`
     );
-  return name.length > 200 ? `${shown}... (${name.length} characters)` : shown;
+  return points.length > 200
+    ? `${shown}... (${points.length} characters)`
+    : shown;
 }
 
 /**
