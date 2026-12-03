@@ -72,6 +72,7 @@ export type Scope = {
    * @param {ScopeSkeleton} scopeData the scope object
    * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object, or null if no update was made
    * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @see https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md The `update` row of that record says that an update creates an object that does not exist. This function does not, like the update functions of the other IGA types.
    */
   updateScope(
     id: string,
@@ -436,6 +437,7 @@ export async function exportScopes({
  * @param {ScopeSkeleton} scopeData the scope object
  * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object
  * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+ * @see https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md The `update` row of that record says that an update creates an object that does not exist. This function does not, like the update functions of the other IGA types.
  */
 export async function updateScope({
   id,
