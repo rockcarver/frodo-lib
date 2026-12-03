@@ -1,0 +1,30 @@
+{
+  "_id": "morpheus-agent",
+  "_type": {
+    "_id": "AIAgent",
+    "collection": true,
+    "name": "AI Agent"
+  },
+  "advancedOAuth2ClientConfig": {
+    "tokenEndpointAuthMethod": "private_key_jwt"
+  },
+  "coreOAuth2ClientConfig": {
+    "clientName": [
+      "Morpheus Agent"
+    ],
+    "scopes": [
+      "openid"
+    ],
+    "status": "Active"
+  },
+  "coreOpenIDClientConfig": {
+    "claims": []
+  },
+  "coreUmaClientConfig": {},
+  "overrideOAuth2ClientConfig": {
+    "issueRefreshToken": true
+  },
+  "signEncOAuth2ClientConfig": {
+    "tokenEndpointAuthSigningAlgorithm": "RS256"
+  }
+}

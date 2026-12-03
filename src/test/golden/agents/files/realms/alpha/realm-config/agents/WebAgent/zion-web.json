@@ -1,0 +1,19 @@
+{
+  "_id": "zion-web",
+  "_type": {
+    "_id": "WebAgent",
+    "collection": true,
+    "name": "Web Agent"
+  },
+  "applicationWebAgentConfig": {
+    "ignorePathInfo": false
+  },
+  "globalWebAgentConfig": {
+    "debugLevel": "error",
+    "jwtName": "am-auth-jwt",
+    "status": "Active"
+  },
+  "miscWebAgentConfig": {
+    "agentConfigChangeNotificationsEnabled": true
+  }
+}

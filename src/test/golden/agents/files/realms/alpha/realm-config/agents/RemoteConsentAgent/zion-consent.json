@@ -1,0 +1,10 @@
+{
+  "_id": "zion-consent",
+  "_type": {
+    "_id": "RemoteConsentAgent",
+    "collection": true,
+    "name": "OAuth2 Remote Consent Service"
+  },
+  "remoteConsentRedirectUrl": "https://consent.zion.example.com/redirect",
+  "remoteConsentRequestEncryptionAlgorithm": "RSA-OAEP-256"
+}

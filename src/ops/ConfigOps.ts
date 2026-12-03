@@ -9,6 +9,7 @@ import { EventSkeleton } from '../api/cloud/iga/IgaEventApi';
 import { GlossarySchemaItemSkeleton } from '../api/cloud/iga/IgaGlossaryApi';
 import { RequestFormSkeleton } from '../api/cloud/iga/IgaRequestFormApi';
 import { RequestTypeSkeleton } from '../api/cloud/iga/IgaRequestTypeApi';
+import { ScopeSkeleton } from '../api/cloud/iga/IgaScopeApi';
 import { SecretSkeleton } from '../api/cloud/SecretsApi';
 import { TelemetryExporters } from '../api/cloud/TelemetryApi';
 import { VariableSkeleton } from '../api/cloud/VariablesApi';
@@ -35,6 +36,7 @@ import {
   exportWithErrorHandling,
   getErrorCallback,
   getMetadata,
+  getResult,
   importWithErrorHandling,
 } from '../utils/ExportImportUtils';
 import {
@@ -47,6 +49,7 @@ import {
   exportAgents,
   importAgentGroups,
   importAgents,
+  importAIAgents,
 } from './AgentOps';
 import {
   ConfigEntityExportInterface,
@@ -90,6 +93,7 @@ import {
   exportRequestTypes,
   importRequestTypes,
 } from './cloud/iga/IgaRequestTypeOps';
+import { exportScopes, importScopes } from './cloud/iga/IgaScopeOps';
 import {
   exportWorkflows,
   importWorkflows,
@@ -164,7 +168,8 @@ export type Config = {
     resultCallback: ResultCallback<any>
   ): Promise<FullExportInterface>;
   /**
-   * Import full configuration
+   * Import full configuration.
+   * With a result callback, internal role failures are reported individually and successfully imported roles are included in the result.
    * @param {FullExportInterface} importData import data
    * @param {FullImportOptions} options import options
    * @param {ResultCallback} resultCallback Optional callback to process individual results. A section that cannot be imported, also for lack of a scope of the credential, is reported to it as an error that names the section (code INSUFFICIENT_SCOPE for a missing scope) and the other sections are still imported; without a callback the error is thrown.
@@ -288,7 +293,7 @@ export interface FullExportOptions {
    * circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
-   * forms and types, workflows).
+   * forms and types, scopes, workflows).
    */
   includeDynamic?: boolean;
 }
@@ -357,7 +362,7 @@ export interface FullImportOptions {
    * circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
-   * forms and types, workflows).
+   * forms and types, scopes, workflows).
    */
   includeDynamic?: boolean;
 }
@@ -383,6 +388,7 @@ export interface FullGlobalExportInterface extends AmConfigEntitiesInterface {
   realm: Record<string, RealmSkeleton> | undefined;
   requestForm: Record<string, RequestFormSkeleton> | undefined;
   requestType: Record<string, RequestTypeSkeleton> | undefined;
+  scope: Record<string, ScopeSkeleton> | undefined;
   scripttype: Record<string, ScriptTypeExportSkeleton> | undefined;
   secret: Record<string, SecretSkeleton> | undefined;
   secretstore: Record<string, SecretStoreExportSkeleton> | undefined;
@@ -398,6 +404,12 @@ export interface FullGlobalExportInterface extends AmConfigEntitiesInterface {
 export interface FullRealmExportInterface extends AmConfigEntitiesInterface {
   agentGroup: Record<string, AgentGroupSkeleton> | undefined;
   agent: Record<string, AgentSkeleton> | undefined;
+  /**
+   * The AI agents of the realm, keyed by id, each as the section `agent` holds an AI agent (the object of Access Management, with
+   * `_aiAgentIdentity` when the export has the identity). A full import reads the key when it is there; a full export does not
+   * write it yet: the AI agents stay in the section `agent` until the agent code that handles every agent type lets go of them.
+   */
+  aiAgent?: Record<string, AgentSkeleton>;
   application: Record<string, OAuth2ClientSkeleton> | undefined;
   authentication: AuthenticationSettingsSkeleton | undefined;
   /**
@@ -679,6 +691,15 @@ export async function exportFullConfiguration({
           !!state.getIsIGA() && includeDynamic
         )
       )?.requestType,
+      scope: (
+        await exportWithErrorHandling(
+          exportScopes,
+          stateObj,
+          'Scopes',
+          resultCallback,
+          !!state.getIsIGA() && includeDynamic
+        )
+      )?.scope,
       scripttype: (
         await exportWithErrorHandling(
           exportScriptTypes,
@@ -1130,7 +1151,7 @@ export async function importFullConfiguration({
   const errorCallback = getErrorCallback(resultCallback);
   // Import to global
   let indicatorId = createProgressIndicator({
-    total: 22,
+    total: 23,
     message: `Importing everything for global...`,
     state,
   });
@@ -1367,6 +1388,7 @@ export async function importFullConfiguration({
       importInternalRoles,
       {
         importData: importData.global,
+        resultCallback: resultCallback ? errorCallback : undefined,
         state,
       },
       indicatorId,
@@ -1458,6 +1480,20 @@ export async function importFullConfiguration({
       'Events',
       resultCallback,
       !!state.getIsIGA() && includeDynamic && !!importData.global.event
+    )
+  );
+  response.push(
+    await importWithErrorHandling(
+      importScopes,
+      {
+        importData: importData.global,
+        resultCallback: errorCallback,
+        state,
+      },
+      indicatorId,
+      'Scopes',
+      resultCallback,
+      !!state.getIsIGA() && includeDynamic && !!importData.global.scope
     )
   );
   response.push(
@@ -1782,6 +1818,42 @@ export async function importFullConfiguration({
           resultCallback,
           includeDynamic && !!routing.routed.cimdProfile
         )
+      );
+      // AI agents that an export holds under the key `aiAgent` are written through the module of the AI agents, after the journeys
+      // and the scripts that they name. An export that holds an AI agent only under `agent` is written by the agent
+      // import above, once, as it always was; an id that both sections hold is written by that import and skipped here. The step
+      // makes no entry in the progress bar of the realm: the bar is the one of the steps that every export has.
+      const aiAgents = Object.fromEntries(
+        Object.entries(importData.realm[realm].aiAgent ?? {}).filter(([id]) => {
+          const alsoUnderAgent =
+            importData.realm[realm].agent?.[id]?._type?._id === 'AIAgent';
+          if (alsoUnderAgent) {
+            debugMessage({
+              message: `ConfigOps.importFullConfiguration: skipped the aiAgent copy of ${id}: the agent section has it`,
+              state,
+            });
+          }
+          return !alsoUnderAgent;
+        })
+      );
+      response.push(
+        includeDynamic && Object.keys(aiAgents).length > 0
+          ? await getResult(
+              resultCallback,
+              'Error Importing AI Agents',
+              // the import of the AI agents answers nothing: the step answers an empty list, as an import of nothing does
+              async (parameters: Parameters<typeof importAIAgents>[0]) => {
+                await importAIAgents(parameters);
+                return [] as object[];
+              },
+              {
+                importData: { agent: aiAgents },
+                // only a callback of the caller makes the agents items of their own, as for the journeys
+                resultCallback: resultCallback ? errorCallback : undefined,
+                state,
+              }
+            )
+          : null
       );
       stopProgressIndicator({
         id: indicatorId,

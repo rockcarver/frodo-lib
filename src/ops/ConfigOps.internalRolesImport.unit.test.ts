@@ -9,13 +9,12 @@ import { FrodoError } from './FrodoError';
  *
  * Every export of the configuration that was made before the internal system roles were kept out of the regular role functions
  * holds the seven of them in `internalRole`. The section of the internal roles of a full import imports every role that is not one
- * of the seven, and the seven are failed roles that the section reports as one error, `Error Importing Internal Roles`, with one
- * error nested for each of them (a section that fails is an error for the section, as it is for every section). What the full
- * import does with that error is what it does with the error of any section:
+ * of the seven. The refused roles are reported individually through the error-only callback of the section:
  *
- * - with a result callback, the error goes to the callback and the sections after it are imported (here: the themes of a realm);
- * - without one, the error is thrown at the end of the section and leaves `importFullConfiguration`, so no section after it is
- *   imported. The test shows it for the realm (no theme is requested, and the only request is the one of the other role); the
+ * - with a result callback, each error goes to the callback, the imported roles are returned, and the sections after it are
+ *   imported (here: the themes of a realm);
+ * - without one, all roles are tried, then a collected error leaves `importFullConfiguration`, so no section after it is
+ *   imported. The test shows it for the realm (no theme is requested); the
  *   global sections that follow the internal roles are not reached for the same reason, which is the control flow of the function
  *   and not something that the data of this test could witness (it holds no later global section).
  * The test calls `importFullConfiguration` itself, against a fake HTTP client that answers every request and keeps it.
@@ -78,7 +77,10 @@ const OPTIONS = {
   includeDynamic: true,
 } as any;
 
-async function fullImport(data: any, resultCallback?: (error?: Error) => void) {
+async function fullImport(
+  data: any,
+  resultCallback?: (error?: Error, result?: unknown) => void
+) {
   const frodo = FrodoLib({
     host: 'https://openam-matrix.example.com/am',
     deploymentType: 'cloud',
@@ -92,7 +94,7 @@ async function fullImport(data: any, resultCallback?: (error?: Error) => void) {
     },
   } as any);
   try {
-    await frodo.config.importFullConfiguration(
+    return await frodo.config.importFullConfiguration(
       data,
       OPTIONS,
       resultCallback as any
@@ -100,7 +102,6 @@ async function fullImport(data: any, resultCallback?: (error?: Error) => void) {
   } catch (error) {
     return error as FrodoError;
   }
-  return undefined;
 }
 
 const roleRequests = () =>
@@ -112,47 +113,76 @@ const roleRequests = () =>
 const themeRequests = () => calls.filter((call) => /theme/i.test(call.url));
 
 describe('importFullConfiguration of an export that holds the seven internal system roles', () => {
-  test('without a result callback it throws Error Importing Internal Roles after the other role was imported, and imports no section after the roles', async () => {
+  test('without a result callback it imports custom roles, then throws the collected error and imports no later section', async () => {
     const error = await fullImport(exportData(true));
 
     expect(error).toBeInstanceOf(FrodoError);
     expect(error?.message).toBe('Error Importing Internal Roles');
     const section = error?.originalErrors[0] as FrodoError;
     expect(section.message).toBe('Error importing internal roles');
-    expect(section.originalErrors).toHaveLength(7);
+    expect(section.originalErrors.map((error) => error.message)).toEqual(
+      SEVEN_SYSTEM_ROLE_IDS.map((id) => `Error updating internal role ${id}`)
+    );
     expect(roleRequests()).toEqual(['PUT /openidm/internal/role/custom-1']);
-    // nothing after the section: the realm is not imported, and the only request is the one of the other role
-    expect(calls).toHaveLength(1);
     expect(themeRequests()).toEqual([]);
   });
 
-  test('with a result callback it reports the same error once, and goes on with the realm', async () => {
-    const reported: FrodoError[] = [];
-    const error = await fullImport(exportData(true), (e) => {
-      if (e) reported.push(e as FrodoError);
-    });
+  test.each([true, false])(
+    'with a result callback it retains imported roles and reports each refusal separately (with realm: %s)',
+    async (withRealm) => {
+      const reported: FrodoError[] = [];
+      const successes: unknown[] = [];
+      const data = exportData(true);
+      if (!withRealm) data.realm = {};
+      const result = await fullImport(data, (e, value) => {
+        if (e) reported.push(e as FrodoError);
+        else successes.push(value);
+      });
 
-    expect(error).toBeUndefined();
-    const roles = reported.filter(
-      (e) => e.message === 'Error Importing Internal Roles'
-    );
-    expect(roles).toHaveLength(1);
-    expect(
-      (roles[0].originalErrors[0] as FrodoError).originalErrors
-    ).toHaveLength(7);
-    expect(roleRequests()).toEqual(['PUT /openidm/internal/role/custom-1']);
-    expect(themeRequests().length).toBeGreaterThan(0);
-  });
+      expect(result).not.toBeInstanceOf(FrodoError);
+      expect(
+        reported
+          .filter((e) => /internal role/i.test(e.message))
+          .map((e) => e.message)
+      ).toEqual(
+        SEVEN_SYSTEM_ROLE_IDS.map((id) => `Error importing internal role ${id}`)
+      );
+      const importedRoles = [expect.objectContaining({ _id: 'x' })];
+      expect(result).toContainEqual(importedRoles);
+      expect(successes).toContainEqual(importedRoles);
+      expect(successes).not.toContainEqual(
+        expect.objectContaining({ _id: 'x' })
+      );
+      expect(roleRequests()).toEqual(['PUT /openidm/internal/role/custom-1']);
+      expect(themeRequests().length > 0).toBe(withRealm);
+    }
+  );
 
   test('an export without the seven (made after the change) is not an error of the section', async () => {
     const reported: FrodoError[] = [];
-    await fullImport(exportData(false), (e) => {
+    const result = await fullImport(exportData(false), (e) => {
       if (e) reported.push(e as FrodoError);
     });
 
-    expect(
-      reported.filter((e) => e.message === 'Error Importing Internal Roles')
-    ).toEqual([]);
+    expect(reported.filter((e) => /internal role/i.test(e.message))).toEqual(
+      []
+    );
+    expect(result).toContainEqual([expect.objectContaining({ _id: 'x' })]);
     expect(roleRequests()).toEqual(['PUT /openidm/internal/role/custom-1']);
+  });
+
+  test('an export with only refused roles reports them without returning a successful role section', async () => {
+    const data = exportData(true);
+    delete data.global.internalRole['custom-1'];
+    data.realm = {};
+    const reported: Error[] = [];
+
+    const result = await fullImport(data, (error) => {
+      if (error) reported.push(error);
+    });
+
+    expect(result).toEqual([]);
+    expect(reported).toHaveLength(7);
+    expect(roleRequests()).toEqual([]);
   });
 });

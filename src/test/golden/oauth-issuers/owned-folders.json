@@ -1,0 +1,4 @@
+[
+  "realms/alpha/realm-config/agents/TrustedJwtIssuer",
+  "realms/bravo/realm-config/agents/TrustedJwtIssuer"
+]

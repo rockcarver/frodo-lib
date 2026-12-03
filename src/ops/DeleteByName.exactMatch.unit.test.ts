@@ -246,6 +246,19 @@ const FAMILIES: Family[] = [
       `Expected to find a single request type named '${name}', but 2 were found.`,
     wrapper: (name) => `Error deleting request type ${name}`,
   },
+  {
+    fn: 'deleteScopeByName',
+    lookup: new RegExp(`^${GOV}/scope\\?`),
+    object: (id, name) => ({ id, name }),
+    answer: iga,
+    deleteUrl: (id) => `${GOV}/scope/${id}`,
+    run: (name) => frodo.cloud.iga.scope.deleteScopeByName(name),
+    notFound: (name) =>
+      `Expected to find a single scope named '${name}', but 0 were found.`,
+    several: (name) =>
+      `Expected to find a single scope named '${name}', but 2 were found.`,
+    wrapper: (name) => `Error deleting scope ${name}`,
+  },
 ];
 
 /** The tenant holds these objects, and every lookup answers all of them. */

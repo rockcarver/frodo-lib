@@ -1,0 +1,17 @@
+{
+  "_id": "Neo Issuer",
+  "_type": {
+    "_id": "TrustedJwtIssuer",
+    "collection": true,
+    "name": "OAuth2 Trusted JWT Issuer"
+  },
+  "allowedSubjects": [
+    "alice-subject"
+  ],
+  "consentedScopesClaim": "scope",
+  "issuer": "https://neo.matrix.example.com",
+  "jwkStoreCacheMissCacheTime": 60000,
+  "jwksCacheTimeout": 3600000,
+  "jwksUri": "https://neo.matrix.example.com/.well-known/jwks.json",
+  "resourceOwnerIdentityClaim": "sub"
+}

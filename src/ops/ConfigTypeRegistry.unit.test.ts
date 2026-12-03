@@ -23,6 +23,17 @@ import {
 import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
 import {
+  agentsConfigType,
+  aiAgentsConfigType,
+  pullAgentsConfig,
+  pullAiAgentsConfig,
+  pullSoftwarePublishersConfig,
+  pushAgentsConfig,
+  pushAiAgentsConfig,
+  pushSoftwarePublishersConfig,
+  softwarePublishersConfigType,
+} from './AgentOps';
+import {
   cspConfigType,
   pullCspConfig,
   pushCspConfig,
@@ -70,6 +81,16 @@ import {
   pullInternalRolesConfig,
   pushInternalRolesConfig,
 } from './InternalRoleOps';
+import {
+  cimdProfilesConfigType,
+  pullCimdProfilesConfig,
+  pushCimdProfilesConfig,
+} from './OAuth2CIMDProfileOps';
+import {
+  pullTrustedJwtIssuersConfig,
+  pushTrustedJwtIssuersConfig,
+  trustedJwtIssuersConfigType,
+} from './OAuth2TrustedJwtIssuerOps';
 import {
   type FileSetPull,
   type PullResult,
@@ -268,7 +289,7 @@ describe('the registry of configuration types', () => {
         .replace(/\s+/g, ' ');
 
     expect(text('kind')).toBe(
-      "kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type';"
+      "kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type' | 'notice';"
     );
     expect(text('id')).toBe('id?: string;');
     expect(text('firstId')).toBe('firstId?: string;');
@@ -303,6 +324,11 @@ describe('the registry of configuration types', () => {
       connectorServersConfigType,
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
+      cimdProfilesConfigType,
+      trustedJwtIssuersConfigType,
+      softwarePublishersConfigType,
+      agentsConfigType,
+      aiAgentsConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -332,7 +358,7 @@ describe('the registry of configuration types', () => {
         findings: [{ kind: 'collision', message: 'a message' }],
       });
       write((await pull({ state })).fileSet);
-      // a finding has one of the four reasons
+      // a finding has one of the five reasons
       const unknown: PullResult['findings'] = [
         // @ts-expect-error an unknown reason
         { kind: 'skipped', message: 'x' },
@@ -537,7 +563,87 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers and the terms and conditions', () => {
+  it('lists the CIMD profiles, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === cimdProfilesConfigType)
+    ).toHaveLength(1);
+    expect(cimdProfilesConfigType).toEqual({
+      key: 'oauth-cimd-profiles',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 320,
+      importOrder: 1320,
+      pull: pullCimdProfilesConfig,
+      push: pushCimdProfilesConfig,
+    });
+  });
+
+  it('lists the trusted JWT issuers, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === trustedJwtIssuersConfigType)
+    ).toHaveLength(1);
+    expect(trustedJwtIssuersConfigType).toEqual({
+      key: 'oauth-issuers',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 330,
+      importOrder: 1330,
+      pull: pullTrustedJwtIssuersConfig,
+      push: pushTrustedJwtIssuersConfig,
+    });
+  });
+
+  it('lists the software publishers, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === softwarePublishersConfigType)
+    ).toHaveLength(1);
+    expect(softwarePublishersConfigType).toEqual({
+      key: 'oauth-software-publishers',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 340,
+      importOrder: 1340,
+      pull: pullSoftwarePublishersConfig,
+      push: pushSoftwarePublishersConfig,
+    });
+  });
+
+  it('lists the agents, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === agentsConfigType)
+    ).toHaveLength(1);
+    expect(agentsConfigType).toEqual({
+      key: 'agents',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 360,
+      importOrder: 1360,
+      pull: pullAgentsConfig,
+      push: pushAgentsConfig,
+    });
+  });
+
+  it('lists the AI agents, once, with the fields that their owner gave them: a type of every realm, not static, after the applications, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === aiAgentsConfigType)
+    ).toHaveLength(1);
+    expect(aiAgentsConfigType).toEqual({
+      key: 'aiagents',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 395,
+      importOrder: 1395,
+      pull: pullAiAgentsConfig,
+      push: pushAiAgentsConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -557,6 +663,11 @@ describe('the registry of configuration types', () => {
       ['connector-servers', 210, 190],
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
+      ['oauth-cimd-profiles', 320, 1320],
+      ['oauth-issuers', 330, 1330],
+      ['oauth-software-publishers', 340, 1340],
+      ['agents', 360, 1360],
+      ['aiagents', 395, 1395],
     ]);
   });
 
@@ -606,6 +717,16 @@ describe('the registry of configuration types', () => {
         'pushTermsAndConditionsConfig',
         'pullInternalRolesConfig',
         'pushInternalRolesConfig',
+        'pullCimdProfilesConfig',
+        'pushCimdProfilesConfig',
+        'pullTrustedJwtIssuersConfig',
+        'pushTrustedJwtIssuersConfig',
+        'pullSoftwarePublishersConfig',
+        'pushSoftwarePublishersConfig',
+        'pullAgentsConfig',
+        'pushAgentsConfig',
+        'pullAiAgentsConfig',
+        'pushAiAgentsConfig',
       ])
     );
   });
@@ -715,16 +836,22 @@ describe('the module stays pure', () => {
     // a type that is added with a module of its own adds that module to this list; a sibling that is not an owner (the
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
+      './AgentOps',
       './IdmConfigOps',
       './InternalRoleOps',
+      './OAuth2CIMDProfileOps',
+      './OAuth2TrustedJwtIssuerOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
 
+    expect(imports).toContain('./AgentOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
+    expect(imports).toContain('./OAuth2CIMDProfileOps');
+    expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

@@ -1,0 +1,80 @@
+{
+  "_aiAgentIdentity": {
+    "_privileges": [
+      {
+        "_id": "f0f0f0f0-0001-4001-8001-000000000001",
+        "permissions": [
+          {
+            "type": "scopes",
+            "values": [
+              "banking:profile:read"
+            ]
+          }
+        ]
+      },
+      {
+        "_id": "f0f0f0f0-0002-4002-8002-000000000002",
+        "description": "second",
+        "permissions": [
+          {
+            "type": "scopes",
+            "values": [
+              "banking:transactions:read",
+              "banking:accounts:read"
+            ]
+          }
+        ],
+        "resource": "Zion Portal",
+        "subjectGroups": [
+          "Advisors",
+          "Customers"
+        ],
+        "subjects": [
+          "neo"
+        ]
+      }
+    ],
+    "owners": [
+      "neo",
+      "trinity"
+    ]
+  },
+  "_id": "banking-assistant",
+  "_type": {
+    "_id": "AIAgent",
+    "collection": true,
+    "name": "AI Agent"
+  },
+  "advancedOAuth2ClientConfig": {
+    "tokenEndpointAuthMethod": "private_key_jwt"
+  },
+  "aiAgentIdentityAttributes": {
+    "_id": "c1c1c1c1-0001-4001-8001-000000000001",
+    "customAttributes": {
+      "tier": "gold"
+    },
+    "description": "Banking Assistant of the sample",
+    "name": "Banking Assistant",
+    "oauth2ClientId": "banking-assistant"
+  },
+  "aiAgentIdentityUid": "c1c1c1c1-0001-4001-8001-000000000001",
+  "coreOAuth2ClientConfig": {
+    "clientName": [
+      "Banking Assistant"
+    ],
+    "scopes": [
+      "openid"
+    ],
+    "status": "Active"
+  },
+  "coreOpenIDClientConfig": {
+    "claims": []
+  },
+  "coreUmaClientConfig": {},
+  "overrideOAuth2ClientConfig": {
+    "issueRefreshToken": true
+  },
+  "signEncOAuth2ClientConfig": {
+    "tokenEndpointAuthSigningAlgorithm": "RS256"
+  }
+}

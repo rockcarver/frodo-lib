@@ -695,6 +695,32 @@ SCENARIOS.push(
     run: (f) => f.cloud.iga.requestType.deleteRequestTypeByName('a type'),
   },
   {
+    method: 'cloud.iga.scope.deleteScopes',
+    items: 3,
+    tenant: (ids) =>
+      tenant([
+        [
+          'GET',
+          new RegExp(`^${GOV}/scope\\?`),
+          iga(ids.map((id) => ({ id, name: `scope ${id}` }))),
+        ],
+      ]),
+    run: (f, _ids, onError) => f.cloud.iga.scope.deleteScopes(onError),
+  },
+  {
+    method: 'cloud.iga.scope.deleteScopeByName',
+    items: 1,
+    tenant: (ids) =>
+      tenant([
+        [
+          'GET',
+          new RegExp(`^${GOV}/scope\\?`),
+          iga([{ id: ids[0], name: 'a scope' }]),
+        ],
+      ]),
+    run: (f) => f.cloud.iga.scope.deleteScopeByName('a scope'),
+  },
+  {
     method: 'cloud.iga.workflow.deleteWorkflows',
     items: 3,
     tenant: (ids) =>

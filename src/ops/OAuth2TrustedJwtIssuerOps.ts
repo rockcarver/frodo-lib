@@ -9,17 +9,48 @@ import {
 import { State } from '../shared/State';
 import { debugMessage, printMessage } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { encodedName } from '../utils/FileSetPathUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { type AgentExportInterface } from './AgentOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import {
+  agentFolderOf,
+  declaredAgentType,
+  plainObjects,
+  plainRealmOverrides,
+  selectedIds,
+  withoutOperationalAttributes,
+} from './internal/AgentFileShape';
+import {
+  keySetFillValues,
+  redactKeySetsAfterOverrides,
+} from './internal/AgentKeySets';
 import { routeAgentSection } from './internal/AgentSectionRouting';
+import {
+  mergeAndWriteRealmList,
+  mergeRealmList,
+  readAndSplitRealmList,
+  refusalOfListId,
+  splitRealmList,
+  statusWords,
+  type ListRead,
+  type RealmObjectFailure,
+  type RealmOverrides,
+  type RealmRead,
+  type RealmSpecOf,
+} from './internal/FileSetEngine';
 import { assertRequestSegment } from './internal/RequestPathIds';
 import {
+  type ConfigTypeDescriptor,
   type ExportMetaData,
   type LeftOutAttributesCallback,
+  type PullResult,
+  type PushOutcome,
   type ResultCallback,
 } from './OpsTypes';
+import { getRealms } from './RealmOps';
 
 /**
  * Callback that tells the caller which attributes of a trusted jwt issuer were left out. The server refuses an attribute
@@ -161,6 +192,29 @@ export type OAuth2TrustedJwtIssuer = {
     resultCallback?: ResultCallback<OAuth2TrustedJwtIssuerSkeleton>,
     leftOutCallback?: OAuth2TrustedJwtIssuerLeftOutAttributesCallback
   ): Promise<OAuth2TrustedJwtIssuerSkeleton[]>;
+  /**
+   * Pull the trusted JWT issuers of every realm (or of one realm, or the ones that are named) as a file set. An issuer is a trust anchor: a JWT that it signs is accepted as a grant, so what the files hold decides who may obtain tokens after the next push. The file set holds one file for each issuer, `realms/<realm folder>/realm-config/agents/TrustedJwtIssuer/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no issuer. When the read was narrowed to the objects that were named, the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull lists the issuers of a realm with `readOAuth2TrustedJwtIssuers` and reads each of them with `readOAuth2TrustedJwtIssuer`, one request for the list and one for each issuer, in the realm, and splits what it read. The file is the issuer in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the issuer after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names an issuer by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. A `jwkSet` that is a text that is not strict JSON (cut off, a trailing comma, single quotes, a byte order mark, a PEM key, base64), is a text more than three levels deep, or is deeper than 16 levels, longer than 1 MiB or larger than 100,000 parts could hold a private key and cannot be looked into: it is not written either, the file has the same placeholder, and the notice says that it could not be read. The raw text of a key set that looks public is looked at as well: a private or symmetric member name (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, in any case or spelling) or a PEM block anywhere in it, also in a member that is not a key or in a text inside a text, makes it secret. The name of a file is the id of the issuer, made into a name that a file can have. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an issuer whose id is not one name or holds `${` (no request is sent for it), one that cannot be read, one that leaves no file name, and one whose file name another issuer has (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`), with the status. The root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no issuer are findings of the kind `notice`. Two issuers whose ids differ only in case and leave one file name have one file (the id that sorts first, in ordinal order, keeps it), and the other is a finding of the kind `collision`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, string[]>} select Optional. The ids of the issuers to read, for each realm; the list is not read, each issuer is read by its id, and a realm that it does not name is not read. An id that no issuer of the realm has, or that is not an id of the type, is a finding for it
+   * @param {RealmOverrides} overrides Optional. The overrides of the issuers, for each realm: a list of entries, each with the id of an issuer and the values to merge into it
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullTrustedJwtIssuersConfig(
+    realm?: string,
+    select?: Record<string, string[]>,
+    overrides?: RealmOverrides
+  ): Promise<PullResult>;
+  /**
+   * Push the trusted JWT issuers from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/TrustedJwtIssuer` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each issuer with `updateOAuth2TrustedJwtIssuer`, with the state set to its realm: an issuer that does not exist is created and one that does is replaced by the file. An issuer is a trust anchor (a JWT signed by it is accepted as a grant), so a push changes who may obtain tokens: read the files before pushing them. The server completes an issuer that it creates with its defaults, so an issuer that did not exist is written a second time, to make the tenant equal to the file; the realm is asked for its issuers once, before the first write. An issuer is never deleted. The id of an issuer is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file of another `_type` is refused and nothing is sent for it; a file without a `_type` is accepted. A `_type` that is not an object (a text, `null`, a list) is refused like a `_type` of another type. Two files of one folder whose ids differ only in case are not both pushed: the server holds one object for them, so the later file (in the order of the paths) fails with an error that names the path of the earlier one. The server refuses an attribute that it does not know and the library then leaves it out and stores the issuer without it: that is the error of the outcome, which names the attributes (the issuer stays stored without them). The issuers are written in the order of their ids, realm by realm. The root realm of a Cloud deployment is not visited. Whatever fails for an issuer (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant, the second write) is the error of its outcome, and the push does not throw for it: the other issuers are pushed. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request can hold a key set. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushTrustedJwtIssuersConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): OAuth2TrustedJwtIssuer => {
@@ -259,6 +313,12 @@ export default (state: State): OAuth2TrustedJwtIssuer => {
         leftOutCallback,
         state,
       });
+    },
+    async pullTrustedJwtIssuersConfig(realm, select, overrides) {
+      return pullTrustedJwtIssuersConfig({ realm, select, overrides, state });
+    },
+    async pushTrustedJwtIssuersConfig(reader, realm) {
+      return pushTrustedJwtIssuersConfig({ reader, realm, state });
     },
   };
 };
@@ -909,4 +969,268 @@ export async function importOAuth2TrustedJwtIssuers({
     state,
   });
   return response;
+}
+
+// ── The trusted JWT issuers as a file set ───────────────────────────────────────────────────────────────────────────
+//
+// A type that is visited by realm: one folder of files for each realm, `realms/<realm folder>/realm-config/agents/
+// TrustedJwtIssuer`, one file for each issuer. The functions for a realm are the engine's. What this type tells them: where the
+// files are, that an id is one name, what the files keep (not `_rev`, the modified properties), that an issuer is read by its id
+// after the list (the list item is not the single read that the files were always made from), that a key set with private
+// material is replaced last and filled again by a push, and what a write is: the update of the issuer, twice for one that did
+// not exist.
+
+/** The agent type of a trusted JWT issuer, which names the folder of its files. */
+const TRUSTED_JWT_ISSUER_AGENT_TYPE = 'TrustedJwtIssuer';
+
+/**
+ * The trusted JWT issuers in the registry of the configuration types. The type is dynamic and is visited by realm. Its
+ * `exportOrder` is the place in the Cloud list of the full pull (the 33rd), in tens (330); its `importOrder` is 1000 plus its
+ * `exportOrder`, as for every type that is not static. The type exists on every deployment, so a realm is never "without" it.
+ */
+export const trustedJwtIssuersConfigType: ConfigTypeDescriptor = {
+  key: 'oauth-issuers',
+  scope: 'realm',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 330,
+  importOrder: 1330,
+  pull: pullTrustedJwtIssuersConfig,
+  push: pushTrustedJwtIssuersConfig,
+};
+
+/**
+ * What the engine needs to know about the folder of the issuers of a realm: where it is, that an id is one name, and that a file
+ * is called after its id with every character of a path written as `%XX`, the colon too (the way that these files were always named).
+ */
+const trustedJwtIssuersSpecOf: RealmSpecOf = ({ realmFolder }) => ({
+  folder: agentFolderOf(realmFolder, TRUSTED_JWT_ISSUER_AGENT_TYPE),
+  idPrefix: '',
+  type: trustedJwtIssuersConfigType,
+  nameOf: encodedName,
+});
+
+/**
+ * Split the trusted JWT issuers that a tenant answered into a file set: one file for each issuer in the folder of its realm, the
+ * plain shape of the issuer (see `pullTrustedJwtIssuersConfig`). Pure: it reads no tenant and no file, and prints nothing.
+ * @param {Record<string, unknown[]>} issuers what the tenant answered for each realm, as `readOAuth2TrustedJwtIssuer` gives each issuer; they are not changed
+ * @param {RealmOverrides} overrides Optional. The overrides of the issuers, for each realm
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitTrustedJwtIssuersConfig({
+  issuers,
+  overrides,
+}: {
+  issuers: Record<string, unknown[]>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  return splitRealmList({
+    answers: Object.entries(issuers).map(([realm, objects]) => ({
+      realm,
+      read: { lists: [{ objects: plainObjects(objects) }] },
+    })),
+    specOf: trustedJwtIssuersSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides(),
+  });
+}
+
+/**
+ * Merge a file set back into the trusted JWT issuers of every realm that it has a folder for: the `.json` files of the folder of
+ * each realm are read, in the order of their paths, and nothing else is listed or read. The id of an issuer is the `_id` that its
+ * file holds, never the name of the file. A file that cannot be used is a result of its own with its path and the error, which
+ * never holds the id that the file holds. Pure but for what the reader reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, ListRead[]>>} the files of each realm, with the issuer of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeTrustedJwtIssuersConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, ListRead[]>> {
+  const merged: [string, ListRead[]][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: trustedJwtIssuersSpecOf,
+    fillValuesOf: keySetFillValues,
+    state,
+  })) {
+    merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * What a read of the trusted JWT issuers of one realm gives the engine: the ids come from the list, or from the selection, and
+ * each issuer is read by its id. An id that is not one name is refused before any request; an issuer that cannot be read is one
+ * that is reported, and the others are read.
+ * @param {string} realm the realm, which the state is set to
+ * @param {Record<string, string[]>} select Optional. The ids to read, for each realm
+ * @param {State} state the state
+ * @returns {Promise<RealmRead>} the issuers in the plain shape, and the ones that were not read
+ */
+async function readTrustedJwtIssuersOfRealm({
+  realm,
+  select,
+  state,
+}: {
+  realm: string;
+  select?: Record<string, string[]>;
+  state: State;
+}): Promise<RealmRead> {
+  // a realm that a selection does not name has no id, so nothing is requested for it
+  const named = selectedIds(select, realm);
+  const ids =
+    named ?? (await readOAuth2TrustedJwtIssuers({ state })).map((i) => i._id);
+  const objects: unknown[] = [];
+  const failed: RealmObjectFailure[] = [];
+  for (const id of ids) {
+    // a request is never sent for an id that is not one name: it is the finding that the split would give for it
+    const refusal = refusalOfListId(id, '');
+    if (refusal) {
+      failed.push({ kind: 'refused', id, message: refusal.message });
+      continue;
+    }
+    try {
+      objects.push(await readOAuth2TrustedJwtIssuer({ issuerId: id, state }));
+    } catch (error) {
+      failed.push({
+        id,
+        message: `it could not be read from the tenant${statusWords(error)}`,
+      });
+    }
+  }
+  return { lists: [{ objects: plainObjects(objects), failed }] };
+}
+
+/**
+ * Pull the trusted JWT issuers: for every realm that is visited, list the issuers and read each one (in the realm), and split
+ * them. A read of the list that fails is the finding of its realm and gives no file set for it: an empty file set would own the
+ * folder, and a caller that cleans an owned folder would remove every issuer that it holds.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, string[]>} select Optional. The ids of the issuers to read, for each realm
+ * @param {RealmOverrides} overrides Optional. The overrides of the issuers, for each realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullTrustedJwtIssuersConfig({
+  realm,
+  select,
+  overrides,
+  state,
+}: {
+  realm?: string;
+  select?: Record<string, string[]>;
+  overrides?: RealmOverrides;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmList({
+    realm,
+    selectedRealms: select === undefined ? undefined : Object.keys(select),
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: (visit) =>
+      readTrustedJwtIssuersOfRealm({ realm: visit, select, state }),
+    specOf: trustedJwtIssuersSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides(),
+    partial: select !== undefined,
+    state,
+  });
+}
+
+/**
+ * Push the trusted JWT issuers: merge the files of the folder of every realm and write each issuer with the update of the issuer,
+ * one after the other, in the order of the ids. The realm is asked for its issuers once, before the first write (the answer is
+ * kept for the realm, and so is a failure of the question). An issuer that did not exist is written a second time, because the
+ * server completes what it creates; the attributes that the server refused, which the library leaves out, are the error of the
+ * outcome. A file of another `_type` is refused before a request. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushTrustedJwtIssuersConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the ids that a realm has, asked once for the realm, the first time that a file of it is written
+  const existingOf = new Map<string, Promise<Set<string>>>();
+  const existing = (visit: string): Promise<Set<string>> => {
+    if (!existingOf.has(visit)) {
+      existingOf.set(
+        visit,
+        readOAuth2TrustedJwtIssuers({ state }).then(
+          (issuers) => new Set(issuers.map((i) => i._id.toLowerCase()))
+        )
+      );
+    }
+    return existingOf.get(visit) as Promise<Set<string>>;
+  };
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: trustedJwtIssuersSpecOf,
+    fillValuesOf: keySetFillValues,
+    state,
+    write: async ({ realm: visit, id, object }) => {
+      const body = withoutOperationalAttributes(object);
+      const type = declaredAgentType(body);
+      if (type !== undefined && type !== TRUSTED_JWT_ISSUER_AGENT_TYPE) {
+        throw new FrodoError(
+          `The _type of the file is not the agent type ${TRUSTED_JWT_ISSUER_AGENT_TYPE}.`
+        );
+      }
+      const known = await existing(visit);
+      const left = new Set<string>();
+      const leftOutCallback = (_id: string, attributes: string[]): void => {
+        for (const attribute of attributes) left.add(attribute);
+      };
+      await updateOAuth2TrustedJwtIssuer({
+        issuerId: id,
+        issuerData: body as unknown as OAuth2TrustedJwtIssuerSkeleton,
+        leftOutCallback,
+        state,
+      });
+      // the server completes what it creates: an issuer that did not exist is written again, so that it equals the file
+      if (!known.has(id.toLowerCase())) {
+        try {
+          await updateOAuth2TrustedJwtIssuer({
+            issuerId: id,
+            issuerData: body as unknown as OAuth2TrustedJwtIssuerSkeleton,
+            leftOutCallback,
+            state,
+          });
+        } catch (error) {
+          throw new FrodoError(
+            'The issuer was created, but the second write that makes it equal to its file failed',
+            error
+          );
+        }
+      }
+      // an issuer that is stored with less than its file says is a failure: the push may not succeed and store less
+      if (left.size > 0) {
+        throw new FrodoError(
+          `The server refused the attributes ${[...left].join(', ')}: the issuer is stored without them`
+        );
+      }
+    },
+  });
 }

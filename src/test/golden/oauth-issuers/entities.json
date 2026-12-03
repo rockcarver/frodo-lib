@@ -1,0 +1,179 @@
+{
+  "alpha": [
+    {
+      "_id": "zion-issuer",
+      "_rev": "-443270862",
+      "_type": {
+        "_id": "TrustedJwtIssuer",
+        "name": "OAuth2 Trusted JWT Issuer",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://issuer.zion.example.com"
+      },
+      "allowedSubjects": {
+        "inherited": false,
+        "value": [
+          "neo-subject",
+          "trinity-subject"
+        ]
+      },
+      "consentedScopesClaim": {
+        "inherited": false,
+        "value": "scope"
+      },
+      "resourceOwnerIdentityClaim": {
+        "inherited": false,
+        "value": "sub"
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      },
+      "jwkStoreCacheMissCacheTime": {
+        "inherited": false,
+        "value": 60000
+      },
+      "jwksUri": {
+        "inherited": false
+      },
+      "jwkSet": {
+        "inherited": false,
+        "value": "{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"sample-key-1\",\"alg\":\"RS256\",\"n\":\"c2FtcGxlLW1vZHVsdXM\"}]}"
+      },
+      "note": {
+        "inherited": false,
+        "value": "uses ${HOST}"
+      }
+    },
+    {
+      "_id": "Neo Issuer",
+      "_rev": "-443270862",
+      "_type": {
+        "_id": "TrustedJwtIssuer",
+        "name": "OAuth2 Trusted JWT Issuer",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://neo.matrix.example.com"
+      },
+      "allowedSubjects": {
+        "inherited": false,
+        "value": [
+          "alice-subject"
+        ]
+      },
+      "consentedScopesClaim": {
+        "inherited": false,
+        "value": "scope"
+      },
+      "resourceOwnerIdentityClaim": {
+        "inherited": false,
+        "value": "sub"
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      },
+      "jwkStoreCacheMissCacheTime": {
+        "inherited": false,
+        "value": 60000
+      },
+      "jwksUri": {
+        "inherited": false,
+        "value": "https://neo.matrix.example.com/.well-known/jwks.json"
+      },
+      "jwkSet": {
+        "inherited": false
+      }
+    },
+    {
+      "_id": "login:sso",
+      "_rev": "-443270862",
+      "_type": {
+        "_id": "TrustedJwtIssuer",
+        "name": "OAuth2 Trusted JWT Issuer",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://sso.matrix.example.com"
+      },
+      "allowedSubjects": {
+        "inherited": false,
+        "value": [
+          "alice-subject"
+        ]
+      },
+      "consentedScopesClaim": {
+        "inherited": false,
+        "value": "scope"
+      },
+      "resourceOwnerIdentityClaim": {
+        "inherited": false,
+        "value": "sub"
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      },
+      "jwkStoreCacheMissCacheTime": {
+        "inherited": false,
+        "value": 60000
+      },
+      "jwksUri": {
+        "inherited": false
+      },
+      "jwkSet": {
+        "inherited": false,
+        "value": "{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"sample-key-1\",\"alg\":\"RS256\",\"n\":\"c2FtcGxlLW1vZHVsdXM\"}]}"
+      }
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "morpheus",
+      "_rev": "-443270862",
+      "_type": {
+        "_id": "TrustedJwtIssuer",
+        "name": "OAuth2 Trusted JWT Issuer",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://morpheus.matrix.example.com"
+      },
+      "allowedSubjects": {
+        "inherited": false,
+        "value": [
+          "alice-subject"
+        ]
+      },
+      "consentedScopesClaim": {
+        "inherited": false,
+        "value": "scope"
+      },
+      "resourceOwnerIdentityClaim": {
+        "inherited": false,
+        "value": "sub"
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      },
+      "jwkStoreCacheMissCacheTime": {
+        "inherited": false,
+        "value": 60000
+      },
+      "jwksUri": {
+        "inherited": false
+      },
+      "jwkSet": {
+        "inherited": false,
+        "value": "{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"sample-key-1\",\"alg\":\"RS256\",\"n\":\"c2FtcGxlLW1vZHVsdXM\"}]}"
+      }
+    }
+  ]
+}

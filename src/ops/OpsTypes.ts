@@ -32,12 +32,18 @@ export type LeftOutAttributesCallback = (
  * object it was asked to push, in the order it was given them, so that one failure never hides the others. The error is the
  * failure of the whole object. A failure of a part of the object that the push reported to the result callback and then went
  * on from is told to that callback and is not in the outcome.
- * - `id`: the id of the object, as the file of the object holds it; when the file could not be used, the path of the file.
+ * - `id`: the id of the object, as the file of the object holds it; when the file could not be used, the path of the file. A type
+ *   that is visited by realm gives `<realm folder>/<id>`, and `<realm folder>` for an outcome about the realm itself.
  * - `error`: why the object was not pushed, with the cause nested. It is not there when the push of the object succeeded.
+ * - `skipped`: why nothing was pushed for the object, or for the realm that the id names, although nothing failed: the realm does
+ *   not offer the type, so its files were not sent. It is a notice and never an error: the object was not pushed, and the run does
+ *   not fail for it (a tree that was made for a newer deployment can be pushed to an older one). An outcome has either an `error`
+ *   or `skipped`, never both, and an outcome of an object that was pushed has neither.
  */
 export type PushOutcome = {
   id: string;
   error?: FrodoError;
+  skipped?: string;
 };
 
 export type ErrorFilter = (error: FrodoError) => boolean;
@@ -86,15 +92,20 @@ export type ConfigType = string;
  * - `kind`: why the entry is not in the file set. `collision`: another object has the same file name (`firstId` is the id that
  *   keeps the name). `refused`: the entity or the entry is not written, for a reason that the message names: an id that the
  *   engine refuses (it is not an id of the type, leaves no file name or holds a placeholder), or a secret that is in the clear.
- *   `unreadable`: the entry is not an object that holds an id that is a text (it has no `id`). `not-of-type`: the id does not
- *   start with the prefix of the type, so the entry is not an object of this type, which a query for the prefix can return; it
- *   is a notice and not a failure.
- * - `id`: the id of the entry, as the tenant gave it; not there for an entry that holds none.
+ *   `unreadable`: the entry is not an object that holds an id that is a text (it has no `id`), or the tenant could not give it
+ *   (the read of the object or of its realm failed). `not-of-type`: the id does not start with the prefix of the type, so the
+ *   entry is not an object of this type, which a query for the prefix can return; it is a notice and not a failure. `notice`:
+ *   something that the caller should be told and that is not a failure: a key set that was replaced by a placeholder, an
+ *   overrides entry that matched no object, a realm that does not offer the type. The object is written, or there was none to
+ *   write; the run does not fail for it.
+ * - `id`: the id of the entry, as the tenant gave it; not there for an entry that holds none. A type that is visited by realm
+ *   gives `<realm folder>/<id>` for an object, and `<realm folder>` for a finding about the realm itself (`root` for the root
+ *   realm).
  * - `firstId`: only for a `collision`, the id of the object that has the file name.
  * - `message`: the reason, without the id.
  */
 export type PullFinding = {
-  kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type';
+  kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type' | 'notice';
   id?: string;
   firstId?: string;
   message: string;

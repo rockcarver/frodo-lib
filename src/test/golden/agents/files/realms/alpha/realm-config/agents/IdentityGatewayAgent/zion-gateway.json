@@ -1,0 +1,10 @@
+{
+  "_id": "zion-gateway",
+  "_type": {
+    "_id": "IdentityGatewayAgent",
+    "collection": true,
+    "name": "Identity Gateway Agents"
+  },
+  "igCdssoLoginUrlTemplate": "https://gateway.zion.example.com/cdsso",
+  "status": "Active"
+}
