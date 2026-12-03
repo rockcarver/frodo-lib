@@ -80,8 +80,8 @@ export type Scope = {
   /**
    * Import scopes
    * @param {ScopeExportInterface} importData scope import data
-   * @param {string} id The scope id. If supplied, only the scope of that id is imported. Takes priority over name if they are all provided.
-   * @param {string} name The scope name. If supplied, only the scope of that name is imported.
+   * @param {string} id The scope id. If supplied, only the scope of that id is imported.
+   * @param {string} name The scope name. If supplied, only the scope of that name is imported. If both the id and the name are supplied, only a scope that has both is imported.
    * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<ScopeSkeleton[]>} the imported scopes
    * @throws {FrodoError} A scope of the file whose id is not one name is not imported and counts as one that failed, as an import that fails does: no request is sent for it.
@@ -468,8 +468,8 @@ export async function updateScope({
 
 /**
  * Import Scopes
- * @param {string} id The scope id. If supplied, only the scope of that id is imported. Takes priority over name if they are all provided.
- * @param {string} name The scope name. If supplied, only the scope of that name is imported.
+ * @param {string} id The scope id. If supplied, only the scope of that id is imported.
+ * @param {string} name The scope name. If supplied, only the scope of that name is imported. If both the id and the name are supplied, only a scope that has both is imported.
  * @param {ScopeExportInterface} importData scope import data
  * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<ScopeSkeleton[]>} the imported scopes

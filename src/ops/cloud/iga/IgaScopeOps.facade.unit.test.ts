@@ -427,6 +427,22 @@ describe('import', () => {
     expect(store.z3).toBeUndefined();
   });
 
+  test('importScopes with an id and a name imports only a scope that has both', async () => {
+    const data = file(scopeOf('z2', 'two'), scopeOf('z3', 'three'));
+
+    // the id of one scope and the name of another: no scope has both
+    expect(await scope().importScopes(data, 'z3', 'two')).toEqual([]);
+    expect(sent()).toEqual([]);
+    expect(store.z2).toBeUndefined();
+    expect(store.z3).toBeUndefined();
+
+    const imported = await scope().importScopes(data, 'z3', 'three');
+
+    expect(imported.map((s) => s.id)).toEqual(['z3']);
+    expect(store.z3).toBeDefined();
+    expect(store.z2).toBeUndefined();
+  });
+
   test('importScopes hands each result and each failure to the callback, and goes on after a failure', async () => {
     failOn = (call) =>
       call.method === 'PUT' && call.url.endsWith('/z5') ? 500 : undefined;

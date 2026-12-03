@@ -9191,8 +9191,8 @@ export const helpMetadata: MethodHelpDoc[] = [
     description: "Import scopes",
     params: [
       { name: "importData", type: "ScopeExportInterface", description: "scope import data", required: true },
-      { name: "id", type: "string", description: "The scope id. If supplied, only the scope of that id is imported. Takes priority over name if they are all provided.", required: false },
-      { name: "name", type: "string", description: "The scope name. If supplied, only the scope of that name is imported.", required: false },
+      { name: "id", type: "string", description: "The scope id. If supplied, only the scope of that id is imported.", required: false },
+      { name: "name", type: "string", description: "The scope name. If supplied, only the scope of that name is imported. If both the id and the name are supplied, only a scope that has both is imported.", required: false },
       { name: "resultCallback", type: "ResultCallback<ScopeSkeleton>", description: "Optional callback to process individual results", required: false },
     ],
     returns: "{Promise<ScopeSkeleton[]>} the imported scopes",
