@@ -38,7 +38,7 @@ export type Scope = {
    */
   readScope(id: string): Promise<ScopeSkeleton>;
   /**
-   * Read scope by name. If multiple scopes found, throws an error.
+   * Read scope by name. If no scope or more than one scope has the name, throws an error.
    * @param {string} name the scope name
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
    */
@@ -56,7 +56,7 @@ export type Scope = {
    */
   exportScope(id: string): Promise<ScopeExportInterface>;
   /**
-   * Export scope by name. If multiple scopes found, throws an error.
+   * Export scope by name. If no scope or more than one scope has the name, throws an error.
    * @param {string} name the scope name
    * @returns {Promise<ScopeExportInterface>} a promise that resolves to a scope export object
    */
@@ -96,18 +96,21 @@ export type Scope = {
    * Delete scope
    * @param {string} id the scope id
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
+   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
    */
   deleteScope(id: string): Promise<ScopeSkeleton>;
   /**
-   * Delete scope by name. If multiple scopes found, throws an error.
+   * Delete scope by name. If no scope or more than one scope has the name, throws an error.
    * @param {string} name the scope name
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
+   * @throws {FrodoError} If no scope has the name, or more than one has: nothing is deleted then. A scope that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
    */
   deleteScopeByName(name: string): Promise<ScopeSkeleton>;
   /**
    * Delete scopes
    * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<ScopeSkeleton[]>} promise that resolves to an array of scope objects
+   * @throws {FrodoError} A scope that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteScopes(
     resultCallback?: ResultCallback<ScopeSkeleton>
@@ -263,7 +266,7 @@ export async function readScope({
 }
 
 /**
- * Read scope by name. If multiple scopes found, throws an error.
+ * Read scope by name. If no scope or more than one scope has the name, throws an error.
  * @param {string} name the scope name
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
  */
@@ -343,7 +346,7 @@ export async function exportScope({
 }
 
 /**
- * Export scope by name. If multiple scopes found, throws an error.
+ * Export scope by name. If no scope or more than one scope has the name, throws an error.
  * @param {string} name the scope name
  * @returns {Promise<ScopeExportInterface>} a promise that resolves to a scope export object
  */
@@ -387,7 +390,7 @@ export async function exportScopes({
   let indicatorId: string;
   try {
     debugMessage({
-      message: `IgaScopeOps.exportScope: start`,
+      message: `IgaScopeOps.exportScopes: start`,
       state,
     });
     const exportData = createScopeExportTemplate({ state });
@@ -486,7 +489,7 @@ export async function importScopes({
   state: State;
 }): Promise<ScopeSkeleton[]> {
   debugMessage({
-    message: `IgaScopeOps.importScope: start`,
+    message: `IgaScopeOps.importScopes: start`,
     state,
   });
   const response = [];
@@ -520,7 +523,7 @@ export async function importScopes({
       )
     );
   }
-  debugMessage({ message: `IgaScopeOps.importScope: end`, state });
+  debugMessage({ message: `IgaScopeOps.importScopes: end`, state });
   return response.filter((s) => s);
 }
 
@@ -528,6 +531,7 @@ export async function importScopes({
  * Delete scope
  * @param {string} id the scope id
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
+ * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
  */
 export async function deleteScope({
   id,
@@ -545,9 +549,10 @@ export async function deleteScope({
 }
 
 /**
- * Delete scope by name. If multiple scopes found, throws an error.
+ * Delete scope by name. If no scope or more than one scope has the name, throws an error.
  * @param {string} name the scope name
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
+ * @throws {FrodoError} If no scope has the name, or more than one has: nothing is deleted then. A scope that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
  */
 export async function deleteScopeByName({
   name,
@@ -574,6 +579,7 @@ export async function deleteScopeByName({
  * Delete scopes
  * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<ScopeSkeleton[]>} promise that resolves to an array of scope objects
+ * @throws {FrodoError} A scope that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
  */
 export async function deleteScopes({
   resultCallback = void 0,

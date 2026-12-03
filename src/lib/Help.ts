@@ -9131,7 +9131,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Scope",
     methodName: "readScopeByName",
     signature: "readScopeByName(name: string): Promise<ScopeSkeleton>",
-    description: "Read scope by name. If multiple scopes found, throws an error.",
+    description: "Read scope by name. If no scope or more than one scope has the name, throws an error.",
     params: [
       { name: "name", type: "string", description: "the scope name", required: true },
     ],
@@ -9159,7 +9159,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Scope",
     methodName: "exportScopeByName",
     signature: "exportScopeByName(name: string): Promise<ScopeExportInterface>",
-    description: "Export scope by name. If multiple scopes found, throws an error.",
+    description: "Export scope by name. If no scope or more than one scope has the name, throws an error.",
     params: [
       { name: "name", type: "string", description: "the scope name", required: true },
     ],
@@ -9211,7 +9211,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Scope",
     methodName: "deleteScopeByName",
     signature: "deleteScopeByName(name: string): Promise<ScopeSkeleton>",
-    description: "Delete scope by name. If multiple scopes found, throws an error.",
+    description: "Delete scope by name. If no scope or more than one scope has the name, throws an error.",
     params: [
       { name: "name", type: "string", description: "the scope name", required: true },
     ],
