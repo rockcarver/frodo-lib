@@ -216,6 +216,8 @@ describe('keySetState: what a jwkSet is', () => {
     ],
   ])('is unset for %s', (_what, value) => {
     expect(keySetState(value)).toBe('unset');
+    // the structure alone says the same: the safety net adds nothing for a form that the parser shows
+    expect(keySetStructure(value)).toBe('unset');
   });
 
   it.each([
@@ -234,6 +236,8 @@ describe('keySetState: what a jwkSet is', () => {
     ['a text with blanks around it', `  ${jwks(publicRsa)}\n`],
   ])('is public for %s', (_what, value) => {
     expect(keySetState(value)).toBe('public');
+    // the structure alone says the same: the safety net adds nothing for a form that the parser shows
+    expect(keySetStructure(value)).toBe('public');
   });
 
   it.each([
@@ -250,6 +254,8 @@ describe('keySetState: what a jwkSet is', () => {
     ],
   ])('is secret for %s', (_what, value) => {
     expect(keySetState(value)).toBe('secret');
+    // the structure alone says the same: the safety net adds nothing for a form that the parser shows
+    expect(keySetStructure(value)).toBe('secret');
   });
 
   describe('is unreadable for a text that is not a key set that strict JSON gives', () => {
@@ -290,6 +296,8 @@ describe('keySetState: what a jwkSet is', () => {
       ['a text with a placeholder inside it', `x\${ZION_JWKSET}y`],
     ])('%s', (_what, value) => {
       expect(keySetState(value)).toBe('unreadable');
+      // the structure alone says the same: the safety net adds nothing for a form that the parser shows
+      expect(keySetStructure(value)).toBe('unreadable');
     });
   });
 
