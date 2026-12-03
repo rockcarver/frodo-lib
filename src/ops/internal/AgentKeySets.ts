@@ -12,8 +12,8 @@
  * single quotes, a byte order mark, a PEM key, base64) or is a text after three levels cannot be looked into and could hold a private
  * key: it is not written either, and the finding says that it could not be read. What is deeper than 16 levels, longer than 1 MiB or
  * larger than 100,000 parts is not a key set either, and the reader never throws: what it cannot walk is `unreadable`. The raw
- * text of a key set that looks public is looked at as well, for a private or symmetric member name or a PEM block, because the
- * parser keeps the last of a member that is written twice and does not read a text in a member that is not a key.
+ * text of a key set that looks public is looked at as well, for a private or symmetric member name or the block of a PEM private
+ * key, because the parser keeps the last of a member that is written twice and does not read a text in a member that is not a key.
  *
  * Pure: no file, no output. What needs the state (the values of the placeholders) is passed in.
  */
