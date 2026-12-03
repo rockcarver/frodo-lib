@@ -709,7 +709,7 @@ describe('a full export with a credential that has no scope for some sections', 
     expect((result.data as any).meta.exportTool).toBe('frodo');
     expect(result.partial).toBe(true);
     expect(result.itemResults?.succeededCount).toBe(1);
-    expect(result.itemResults?.failedCount).toBe(9);
+    expect(result.itemResults?.failedCount).toBe(10);
     expect(result.itemResults?.failures.map((failure) => failure.item)).toEqual(
       [
         'Certification Templates',
@@ -717,6 +717,7 @@ describe('a full export with a credential that has no scope for some sections', 
         'Glossary Schemas',
         'Request Forms',
         'Request Types',
+        'Scopes',
         'ESV Secrets',
         'Telemetry',
         'ESV Variables',
@@ -748,7 +749,7 @@ describe('a full export with a credential that has no scope for some sections', 
 
     expect((result.data as any).global.internalRole).toEqual({});
     expect(result.partial).toBe(true);
-    expect(result.itemResults?.failedCount).toBe(9);
+    expect(result.itemResults?.failedCount).toBe(10);
     expect(result.itemResults?.succeededCount).toBe(1);
   });
 });

@@ -9,6 +9,7 @@ import { EventSkeleton } from '../api/cloud/iga/IgaEventApi';
 import { GlossarySchemaItemSkeleton } from '../api/cloud/iga/IgaGlossaryApi';
 import { RequestFormSkeleton } from '../api/cloud/iga/IgaRequestFormApi';
 import { RequestTypeSkeleton } from '../api/cloud/iga/IgaRequestTypeApi';
+import { ScopeSkeleton } from '../api/cloud/iga/IgaScopeApi';
 import { SecretSkeleton } from '../api/cloud/SecretsApi';
 import { TelemetryExporters } from '../api/cloud/TelemetryApi';
 import { VariableSkeleton } from '../api/cloud/VariablesApi';
@@ -90,6 +91,7 @@ import {
   exportRequestTypes,
   importRequestTypes,
 } from './cloud/iga/IgaRequestTypeOps';
+import { exportScopes, importScopes } from './cloud/iga/IgaScopeOps';
 import {
   exportWorkflows,
   importWorkflows,
@@ -289,7 +291,7 @@ export interface FullExportOptions {
    * circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
-   * forms and types, workflows).
+   * forms and types, scopes, workflows).
    */
   includeDynamic?: boolean;
 }
@@ -358,7 +360,7 @@ export interface FullImportOptions {
    * circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
-   * forms and types, workflows).
+   * forms and types, scopes, workflows).
    */
   includeDynamic?: boolean;
 }
@@ -384,6 +386,7 @@ export interface FullGlobalExportInterface extends AmConfigEntitiesInterface {
   realm: Record<string, RealmSkeleton> | undefined;
   requestForm: Record<string, RequestFormSkeleton> | undefined;
   requestType: Record<string, RequestTypeSkeleton> | undefined;
+  scope: Record<string, ScopeSkeleton> | undefined;
   scripttype: Record<string, ScriptTypeExportSkeleton> | undefined;
   secret: Record<string, SecretSkeleton> | undefined;
   secretstore: Record<string, SecretStoreExportSkeleton> | undefined;
@@ -680,6 +683,15 @@ export async function exportFullConfiguration({
           !!state.getIsIGA() && includeDynamic
         )
       )?.requestType,
+      scope: (
+        await exportWithErrorHandling(
+          exportScopes,
+          stateObj,
+          'Scopes',
+          resultCallback,
+          !!state.getIsIGA() && includeDynamic
+        )
+      )?.scope,
       scripttype: (
         await exportWithErrorHandling(
           exportScriptTypes,
@@ -1131,7 +1143,7 @@ export async function importFullConfiguration({
   const errorCallback = getErrorCallback(resultCallback);
   // Import to global
   let indicatorId = createProgressIndicator({
-    total: 22,
+    total: 23,
     message: `Importing everything for global...`,
     state,
   });
@@ -1460,6 +1472,20 @@ export async function importFullConfiguration({
       'Events',
       resultCallback,
       !!state.getIsIGA() && includeDynamic && !!importData.global.event
+    )
+  );
+  response.push(
+    await importWithErrorHandling(
+      importScopes,
+      {
+        importData: importData.global,
+        resultCallback: errorCallback,
+        state,
+      },
+      indicatorId,
+      'Scopes',
+      resultCallback,
+      !!state.getIsIGA() && includeDynamic && !!importData.global.scope
     )
   );
   response.push(

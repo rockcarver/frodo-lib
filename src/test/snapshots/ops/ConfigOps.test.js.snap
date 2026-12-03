@@ -16790,6 +16790,7 @@ Note that for required parameters that are not specified in the options will use
     },
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": {
       "AUTHENTICATION_CLIENT_SIDE": {
         "_id": "AUTHENTICATION_CLIENT_SIDE",
@@ -123134,6 +123135,7 @@ main();
     },
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": {
       "AUTHENTICATION_CLIENT_SIDE": {
         "_id": "AUTHENTICATION_CLIENT_SIDE",
@@ -218785,6 +218787,7 @@ Note that for required parameters that are not specified in the options will use
     "realm": undefined,
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": undefined,
     "secret": {
       "esv-test": {
@@ -284135,6 +284138,7 @@ Note that for required parameters that are not specified in the options will use
     },
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": {
       "AUTHENTICATION_CLIENT_SIDE": {
         "_id": "AUTHENTICATION_CLIENT_SIDE",
@@ -357919,6 +357923,7 @@ Note that for required parameters that are not specified in the options will use
     },
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": {
       "AUTHENTICATION_CLIENT_SIDE": {
         "_id": "AUTHENTICATION_CLIENT_SIDE",
@@ -451655,6 +451660,7 @@ exports[`ConfigOps Cloud Tests exportFullConfiguration() 7: Export only dynamic 
     "realm": undefined,
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": undefined,
     "secret": {
       "esv-fr-test-secret": {
@@ -464049,6 +464055,7 @@ exports[`ConfigOps Cloud Tests exportFullConfiguration() 8: Do not export static
     "realm": undefined,
     "requestForm": undefined,
     "requestType": undefined,
+    "scope": undefined,
     "scripttype": undefined,
     "secret": undefined,
     "secretstore": undefined,
