@@ -2,7 +2,7 @@
 
 A decision record explains one lasting decision: why we chose it, what it means and what we gave up. Records are plain Markdown in the repository, so every contributor and every coding agent, whatever tool it uses, reads the same thing.
 
-This folder holds the decisions that concern **frodo-lib only**. Decisions that span repositories (frodo-cli and frodo-lib) are core records in [core/](core/), the same files in each repository; the section "Core decisions" below indexes them.
+This folder holds the decisions that concern **frodo-lib only**. Decisions that span repositories (frodo-cli, frodo-lib and the Homebrew tap) are core records in [core/](core/), the same file in every repository a record binds; the section "Core decisions" below indexes them.
 
 The folder is `decisions/` at the repository root, not `docs/decisions/` as in the other repositories: `docs/` here is typedoc output that is regenerated at release time and would wipe the records.
 
@@ -10,7 +10,7 @@ The folder is `decisions/` at the repository root, not `docs/decisions/` as in t
 
 - An accepted record is binding for humans and agents until a newer record supersedes it. An agent whose task conflicts with one stops and says so in the issue or pull request.
 - Only lasting decisions get a record: something you would be surprised to see reversed without discussion. Not minor implementation notes or routine refactors.
-- An accepted record is not edited, except for typos and for a `Known deviations` section, a status note that may be added, edited or removed, without a new record, in the pull request that fixes the deviation or opens its tracking issue ([core 0018](core/0018-core-decision-records-are-kept-in-each-repository.md)). A changed decision is a new record: set the old record's status to `superseded by NNNN` and update the index.
+- An accepted record is never edited. It changes only by a record that lists it in `supersedes:`, by an erratum (a typo, a broken link) or by an entry in its `Known deviations` section, and the owners approve all three: this is the rule of Record Keeper, which [the `record-a-decision` skill](../.claude/skills/record-a-decision/SKILL.md) says in full. Records in `core/` follow [core 0029](core/0029-core-decision-records-live-in-each-repository-outside-the-record-keeper-kit.md). Never write `accepted` or `seal:` in a record: accepting is an act of the owners.
 - A pull request that changes a decided behaviour adds or supersedes a record in the same pull request.
 - Records are public. No credentials, tenant names, security-incident details or personal information.
 - Write a record so it stays true: state the rule, not a value that changes. Leave out "currently", "now", "the latest" and any current version, count, size or line number. Say "e.g." or "for example" when an example helps, and date a fact that explains the decision ("on 2026-10-24 the pin was ..."). An accepted record is not edited to keep up with such a fact, so it must not contain one.
@@ -18,11 +18,11 @@ The folder is `decisions/` at the repository root, not `docs/decisions/` as in t
 
 ## Writing one
 
-Copy `template.md` to `NNNN-short-title.md` (the next number), fill it in (aim for under 40 lines) and add a row to the index (a core record is written as the same file in each repository it binds: see the `record-a-decision` skill). Besides the three required sections, a record may have `## Known deviations` and `## Alternatives considered`. `npm run test:only -- src/decisionRecords.test.ts` checks the folder with `scripts/validate-decision-records.mjs`.
+Copy `template.md` to `NNNN-short-title.md` (the next number), write the status `proposed` and add a row to the index. Aim for under 40 lines; 60 is the limit, not counting a `Known deviations` or `Errata` section. A record has the sections `Context and problem statement`, `Decision` and `Consequences`, and may have `Known deviations`, `Alternatives considered` and `Errata`, in that order. `node .github/record-keeper/record-keeper.mjs validate decisions --shared-folder core` checks this folder, `npm run test:only -- src/decisionRecords.test.ts` runs the same check as a ratchet, and a pull request that touches the records also runs the check `Records integrity`. A core record is written with the `record-a-core-decision` skill and checked by `scripts/validate-decision-records.mjs`, which the same test runs.
 
 ## Core decisions
 
-A decision that binds more than one repository is a core record: the same file is kept in `core/` of every repository it binds, cited as "core NNNN" and numbered apart from this repository's own records ([core 0018](core/0018-core-decision-records-are-kept-in-each-repository.md)). The Repo Concierge's gates read this index and then the records whose `applies-to` matches a change, so a new core record that binds this repository gets its row here in the same change set.
+A decision that binds more than one repository is a core record: the same file is kept in `core/` of every repository it binds, cited as "core NNNN" and numbered apart from this repository's own records ([core 0029](core/0029-core-decision-records-live-in-each-repository-outside-the-record-keeper-kit.md)). The Repo Concierge's gates read this index and then the records whose `applies-to` matches a change, so a new core record that binds this repository gets its row here in the same change set.
 
 | Number | Title | Status | Applies to | Rule |
 | - | - | - | - | - |
