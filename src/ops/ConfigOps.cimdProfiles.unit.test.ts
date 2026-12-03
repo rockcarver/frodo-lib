@@ -165,7 +165,7 @@ const { exportFullConfiguration, importFullConfiguration } =
 let hostCounter = 0;
 type Output = {
   prints: { message: unknown; type: string }[];
-  created: { id: string; total: number }[];
+  created: { id: string; total: number; message: string }[];
   updates: { id: string; message: string }[];
 };
 function newState() {
@@ -178,9 +178,9 @@ function newState() {
   state.setPrintHandler((message, type) => {
     output.prints.push({ message, type });
   });
-  state.setCreateProgressHandler((_type, total) => {
+  state.setCreateProgressHandler((_type, total, message) => {
     const id = `indicator-${output.created.length + 1}`;
-    output.created.push({ id, total });
+    output.created.push({ id, total, message });
     return id;
   });
   state.setUpdateProgressHandler((id, message) => {
@@ -449,9 +449,13 @@ describe('importFullConfiguration', () => {
     expect(authAt).toBeGreaterThan(scriptAt);
     expect(firstProfileAt).toBeGreaterThan(authAt);
 
-    // the realm's progress bar: one update per step, the profiles last, and the
-    // bar was created with as many steps as there are updates
-    const realmBar = output.created.find((c) => c.total > 1 && c.total !== 23);
+    // the realm's progress bar (found by its message, not by its number of
+    // steps, which changes whenever a step is added to the global bar): one
+    // update per step, the profiles last, and the bar was created with as many
+    // steps as there are updates
+    const realmBar = output.created.find((c) =>
+      /^Importing everything for .+ realm\.\.\.$/.test(c.message)
+    );
     expect(realmBar).toBeDefined();
     const steps = output.updates
       .filter((u) => u.id === realmBar.id)
@@ -465,6 +469,17 @@ describe('importFullConfiguration', () => {
       'Authentication Settings',
       'CIMD Profiles',
     ]);
+
+    // the global progress bar is found by its message too, and it was created
+    // with as many steps as there are updates, so that a step added to the
+    // import without a change of its total is noticed
+    const globalBar = output.created.find(
+      (c) => c.message === 'Importing everything for global...'
+    );
+    expect(globalBar).toBeDefined();
+    expect(output.updates.filter((u) => u.id === globalBar.id)).toHaveLength(
+      globalBar.total
+    );
   });
 
   test('3: an export made before the module existed, with the profiles under agent, writes each once, through the module', async () => {
