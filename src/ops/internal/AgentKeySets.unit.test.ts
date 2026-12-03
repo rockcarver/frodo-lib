@@ -296,6 +296,9 @@ describe('keySetState: what a jwkSet is', () => {
 
   it('is secret before it is unreadable: a key that has a private member and a part that cannot be read', () => {
     expect(keySetState({ keys: [secret, '{ cut'] })).toBe('secret');
+    // the secret is a text in a list, so that the list has to be read to the end, in either order
+    expect(keySetState([JSON.stringify(secret), '{ cut'])).toBe('secret');
+    expect(keySetState(['{ cut', JSON.stringify(secret)])).toBe('secret');
   });
 
   it('is no more than public for a certificate chain and other texts inside a key, which are not read as JSON', () => {

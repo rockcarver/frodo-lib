@@ -1053,6 +1053,34 @@ describe('a user name or an application name that holds a control character', ()
     }
   );
 
+  it('is shown as an escape also when several users have it: the name is looked up, and the message says that it matches more than one', async () => {
+    const name = 'ne\u200bo';
+    const tenant = routedTenant(
+      pushRoutes({
+        'GET /openidm/managed/alpha_user*': answerOf(
+          { _id: 'u-1', userName: name },
+          { _id: 'u-2', userName: name }
+        ),
+      })
+    );
+
+    const outcomes = await ONE_PUSH(tenant, bankingReader(named(name)));
+
+    const text = everythingOf(outcomes[0].error);
+    expect(text).toContain(
+      "The user 'ne\\u{200b}o' matches more than one user of the realm, so it is not linked."
+    );
+    expect(text).not.toContain(name);
+    // no link to either user is made
+    expect(
+      tenant
+        .requests()
+        .filter(
+          ({ method, path }) => method === 'PATCH' && path.endsWith(IDENTITY)
+        )
+    ).toEqual([]);
+  });
+
   it('is shown the same in the message for an application', async () => {
     const object = {
       ...bankingObject(),
