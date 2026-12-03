@@ -1,0 +1,129 @@
+{
+  "alpha": {
+    "WebAgent": [
+      {
+        "_id": "zion-web",
+        "_rev": "-1",
+        "_type": {
+          "_id": "WebAgent",
+          "name": "Web Agent",
+          "collection": true
+        },
+        "globalWebAgentConfig": {
+          "status": {
+            "inherited": false,
+            "value": "Active"
+          },
+          "debugLevel": {
+            "inherited": false,
+            "value": "error"
+          },
+          "jwtName": {
+            "inherited": false,
+            "value": "am-auth-jwt"
+          },
+          "userpassword": null
+        },
+        "applicationWebAgentConfig": {
+          "ignorePathInfo": {
+            "inherited": false,
+            "value": false
+          },
+          "fetchPoliciesFromRootResource": {
+            "inherited": false
+          }
+        },
+        "miscWebAgentConfig": {
+          "agentConfigChangeNotificationsEnabled": {
+            "inherited": false,
+            "value": true
+          }
+        },
+        "modified": {
+          "inherited": false
+        }
+      },
+      {
+        "_id": "Neo Web",
+        "_rev": "-2",
+        "_type": {
+          "_id": "WebAgent",
+          "name": "Web Agent",
+          "collection": true
+        },
+        "globalWebAgentConfig": {
+          "status": {
+            "inherited": false,
+            "value": "Inactive"
+          },
+          "agentUrl": {
+            "inherited": false,
+            "value": "https://web.matrix.example.com/${PATH}"
+          }
+        }
+      }
+    ],
+    "IdentityGatewayAgent": [
+      {
+        "_id": "zion-gateway",
+        "_rev": "-3",
+        "_type": {
+          "_id": "IdentityGatewayAgent",
+          "name": "Identity Gateway Agents",
+          "collection": true
+        },
+        "igCdssoLoginUrlTemplate": {
+          "inherited": false,
+          "value": "https://gateway.zion.example.com/cdsso"
+        },
+        "status": {
+          "inherited": false,
+          "value": "Active"
+        },
+        "userpassword": null
+      }
+    ],
+    "RemoteConsentAgent": [
+      {
+        "_id": "zion-consent",
+        "_rev": "-4",
+        "_type": {
+          "_id": "RemoteConsentAgent",
+          "name": "OAuth2 Remote Consent Service",
+          "collection": true
+        },
+        "jwkSet": {
+          "inherited": false
+        },
+        "remoteConsentRedirectUrl": {
+          "inherited": false,
+          "value": "https://consent.zion.example.com/redirect"
+        },
+        "remoteConsentRequestEncryptionAlgorithm": {
+          "inherited": false,
+          "value": "RSA-OAEP-256"
+        }
+      }
+    ],
+    "J2EEAgent": []
+  },
+  "bravo": {
+    "WebAgent": [
+      {
+        "_id": "morpheus-web",
+        "_rev": "-5",
+        "_type": {
+          "_id": "WebAgent",
+          "name": "Web Agent",
+          "collection": true
+        },
+        "globalWebAgentConfig": {
+          "status": {
+            "inherited": false,
+            "value": "Active"
+          }
+        }
+      }
+    ]
+  }
+}

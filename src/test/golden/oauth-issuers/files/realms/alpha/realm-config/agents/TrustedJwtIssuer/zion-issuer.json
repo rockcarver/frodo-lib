@@ -1,0 +1,19 @@
+{
+  "_id": "zion-issuer",
+  "_type": {
+    "_id": "TrustedJwtIssuer",
+    "collection": true,
+    "name": "OAuth2 Trusted JWT Issuer"
+  },
+  "allowedSubjects": [
+    "neo-subject",
+    "trinity-subject"
+  ],
+  "consentedScopesClaim": "scope",
+  "issuer": "https://issuer.zion.example.com",
+  "jwkSet": "{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"sample-key-1\",\"alg\":\"RS256\",\"n\":\"c2FtcGxlLW1vZHVsdXM\"}]}",
+  "jwkStoreCacheMissCacheTime": 60000,
+  "jwksCacheTimeout": 3600000,
+  "note": "uses \\${HOST}",
+  "resourceOwnerIdentityClaim": "sub"
+}

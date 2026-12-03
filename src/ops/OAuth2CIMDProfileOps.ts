@@ -21,10 +21,43 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { encodedName } from '../utils/FileSetPathUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import {
+  agentFolderOf,
+  declaredAgentType,
+  plainObjects,
+  plainRealmOverrides,
+  selectedIds,
+  withoutOperationalAttributes,
+} from './internal/AgentFileShape';
+import {
+  keySetFillValues,
+  redactKeySetsAfterOverrides,
+} from './internal/AgentKeySets';
 import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
-import { ExportMetaData, ResultCallback } from './OpsTypes';
+import {
+  mergeAndWriteRealmList,
+  mergeRealmList,
+  readAndSplitRealmList,
+  refusalOfListId,
+  splitRealmList,
+  type ListRead,
+  type RealmObjectFailure,
+  type RealmOverrides,
+  type RealmRead,
+  type RealmSpecOf,
+} from './internal/FileSetEngine';
+import {
+  ExportMetaData,
+  ResultCallback,
+  type ConfigTypeDescriptor,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
+import { getRealms } from './RealmOps';
 
 /**
  * Manage CIMD profiles (agent type `CIMDProfile`).
@@ -153,6 +186,29 @@ export type OAuth2CIMDProfile = {
    * @returns {CIMDProfileExportInterface} an empty CIMD profile export template
    */
   createCIMDProfileExportTemplate(): CIMDProfileExportInterface;
+  /**
+   * Pull the CIMD profiles of every realm (or of one realm, or the ones that are named) as a file set. The file set holds one file for each profile, `realms/<realm folder>/realm-config/agents/CIMDProfile/<name>.json`, where the folder of the root realm is `root`, and owns the folder of every realm that was read, also when the realm has no profile. When the read was narrowed to the objects that were named, the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. The pull reads the profiles of a realm with `readCIMDProfiles`, which is one request for the list after the one that asks the realm whether it offers the type, and splits the list item as it is: a profile is never read a second time. The file is the profile in the plain shape (a property that is set on the object as its value; one that is unset, inherited or `null` is left out), without `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The overrides, if there are any, are merged into the profile after the escaping and written as they are, so that a `${NAME}` in an override stays a placeholder for a push to fill; an entry names a profile by its id, ignoring case. A key set (`jwkSet`) that holds private or secret key material is never written, the overrides included: the file has `${<ID>_JWKSET}` in its place and a finding of the kind `notice` says so. A `jwkSet` that is a text that is not strict JSON (cut off, a trailing comma, single quotes, a byte order mark, a PEM key, base64), is a text more than three levels deep, or is deeper than 16 levels, longer than 1 MiB or larger than 100,000 parts could hold a private key and cannot be looked into: it is not written either, the file has the same placeholder, and the notice says that it could not be read. The raw text of a key set that looks public is looked at as well: a private or symmetric member name (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`, in any case or spelling) or a PEM block anywhere in it, also in a member that is not a key or in a text inside a text, makes it secret. The name of a file is the id of the profile, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a profile whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another profile (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A list of realms that cannot be read is one finding of the kind `unreadable` that names the list (`realms`), with the status. A realm that does not offer CIMD profiles, the root realm of a Cloud deployment (it has none) and an entry of the overrides that matched no profile are findings of the kind `notice`. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {Record<string, string[]>} select Optional. The ids of the profiles to read, for each realm; nothing else is read, and a realm that it does not name is not read. An id that no profile of the realm has, or that is not an id of the type, is a finding for it. The profile is found ignoring case, and its stored id names its file
+   * @param {RealmOverrides} overrides Optional. The overrides of the profiles, for each realm: a list of entries, each with the id of a profile and the values to merge into it
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullCimdProfilesConfig(
+    realm?: string,
+    select?: Record<string, string[]>,
+    overrides?: RealmOverrides
+  ): Promise<PullResult>;
+  /**
+   * Push the CIMD profiles from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/agents/CIMDProfile` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process; a placeholder that stands for a whole key set is filled with the key set as it is), and write each profile with the write of `importCIMDProfiles` (the profile is checked and written by `putCIMDProfileExact`, which is also what `importCIMDProfile` does), with the state set to its realm: a profile that does not exist is created and one that does is replaced by exactly what the file holds, and a profile that the server completes with its defaults when it creates it is written a second time, so that it equals the file. A profile is never deleted. The id of a profile is the `_id` that its file holds and never the name of the file; it has to be one name, must not hold `${` and must be an id that a deployment accepts. The files are written in the order of their ids, realm by realm. A realm that does not offer CIMD profiles receives none of its files: one outcome for the realm, with `skipped` and no error, says so, and the run does not fail for it. The root realm of a Cloud deployment is not visited. Two files of one folder whose ids differ only in case are not both pushed: the server holds one object for them, so the later file (in the order of the paths) fails with an error that names the path of the earlier one. The scripts and journeys that a profile names must exist before it is pushed. Whatever fails for a profile (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a file of another `_type`, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other profiles are pushed; a file without a `_type` is accepted. A `_type` that is not an object (a text, `null`, a list) is refused like a `_type` of another type. The error of a write that the tenant refused holds the status and the answer of the tenant, and not the request that was sent: the body of a request can hold a key set. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushCimdProfilesConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): OAuth2CIMDProfile => {
@@ -221,6 +277,12 @@ export default (state: State): OAuth2CIMDProfile => {
     },
     createCIMDProfileExportTemplate() {
       return createCIMDProfileExportTemplate({ state });
+    },
+    async pullCimdProfilesConfig(realm, select, overrides) {
+      return pullCimdProfilesConfig({ realm, select, overrides, state });
+    },
+    async pushCimdProfilesConfig(reader, realm) {
+      return pushCimdProfilesConfig({ reader, realm, state });
     },
   };
 };
@@ -1115,4 +1177,241 @@ export async function importCIMDProfile({
     state,
   });
   return result;
+}
+
+// ── The CIMD profiles as a file set ─────────────────────────────────────────────────────────────────────────────────
+//
+// The first type that is visited by realm: one folder of files for each realm, `realms/<realm folder>/realm-config/agents/
+// CIMDProfile`, one file for each profile. The functions for a realm are the engine's (`splitRealmList`, `readAndSplitRealmList`,
+// `mergeRealmList` and `mergeAndWriteRealmList`). What this type tells them: where the files are, that an id is one name, what
+// the files keep (not `_rev`, the modified properties), that a profile is read from the list of the realm (a profile has no read
+// of its own that is not the list), and that a key set with private material is replaced last.
+
+/** The agent type of a CIMD profile, which names the folder of its files. */
+const CIMD_PROFILE_AGENT_TYPE = 'CIMDProfile';
+
+/**
+ * The CIMD profiles in the registry of the configuration types. The type is dynamic and is visited by realm. Its `exportOrder` is
+ * the place in the Cloud list of the full pull (the 32nd), in tens (320); its `importOrder` is 1000 plus its `exportOrder`, as for
+ * every type that is not static. A deployment that does not list the agent type has no profile in the realm, which is a notice
+ * and not a failure, so the type is offered on every deployment.
+ */
+export const cimdProfilesConfigType: ConfigTypeDescriptor = {
+  key: 'oauth-cimd-profiles',
+  scope: 'realm',
+  isStatic: false,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 320,
+  importOrder: 1320,
+  pull: pullCimdProfilesConfig,
+  push: pushCimdProfilesConfig,
+};
+
+/**
+ * What the engine needs to know about the folder of the profiles of a realm: where it is, that an id is one name, and that a file
+ * is called after its id with every character of a path written as `%XX`, the colon too (the way that these files were always named).
+ */
+const cimdProfilesSpecOf: RealmSpecOf = ({ realmFolder }) => ({
+  folder: agentFolderOf(realmFolder, CIMD_PROFILE_AGENT_TYPE),
+  idPrefix: '',
+  type: cimdProfilesConfigType,
+  nameOf: encodedName,
+});
+
+/**
+ * Split the CIMD profiles that a tenant answered into a file set: one file for each profile in the folder of its realm, the
+ * plain shape of the profile (see `pullCimdProfilesConfig`). Pure: it reads no tenant and no file, and prints nothing.
+ * @param {Record<string, unknown[]>} profiles the list that the tenant answered for each realm, as `readCIMDProfiles` gives it; they are not changed
+ * @param {RealmOverrides} overrides Optional. The overrides of the profiles, for each realm
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitCimdProfilesConfig({
+  profiles,
+  overrides,
+}: {
+  profiles: Record<string, unknown[]>;
+  overrides?: RealmOverrides;
+}): PullResult {
+  return splitRealmList({
+    answers: Object.entries(profiles).map(([realm, objects]) => ({
+      realm,
+      read: { lists: [{ objects: plainObjects(objects) }] },
+    })),
+    specOf: cimdProfilesSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides(),
+  });
+}
+
+/**
+ * Merge a file set back into the CIMD profiles of every realm that it has a folder for: the `.json` files of the folder of each
+ * realm are read, in the order of their paths, and nothing else is listed or read. The id of a profile is the `_id` that its file
+ * holds, never the name of the file. A file that cannot be used is a result of its own with its path and the error, which never
+ * holds the id that the file holds. Pure but for what the reader reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, ListRead[]>>} the files of each realm, with the profile of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeCimdProfilesConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, ListRead[]>> {
+  const merged: [string, ListRead[]][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: cimdProfilesSpecOf,
+    fillValuesOf: keySetFillValues,
+    state,
+  })) {
+    merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * What a read of the CIMD profiles of one realm gives the engine.
+ * @param {string} realm the realm, which the state is set to
+ * @param {Record<string, string[]>} select Optional. The ids to read, for each realm
+ * @param {State} state the state
+ * @returns {Promise<RealmRead>} that the realm does not offer the type, or its profiles in the plain shape
+ */
+async function readCimdProfilesOfRealm({
+  realm,
+  select,
+  state,
+}: {
+  realm: string;
+  select?: Record<string, string[]>;
+  state: State;
+}): Promise<RealmRead> {
+  const ids = selectedIds(select, realm);
+  // nothing is asked for in this realm: nothing is requested
+  if (ids?.length === 0) return { lists: [{ objects: [] }] };
+  const failed: RealmObjectFailure[] = [];
+  const asked = (ids ?? []).filter((id) => {
+    const refusal = refusalOfListId(id, '');
+    if (refusal) failed.push({ kind: 'refused', id, message: refusal.message });
+    return !refusal;
+  });
+  if (ids !== undefined && asked.length === 0) {
+    return { lists: [{ objects: [], failed }] };
+  }
+  if (!(await isCIMDProfileAvailable({ state }))) {
+    return ids === undefined
+      ? { offered: false }
+      : {
+          offered: false,
+          failed: [
+            ...failed,
+            ...asked.map((id) => ({
+              id,
+              message: 'its realm does not offer this type of object',
+            })),
+          ],
+        };
+  }
+  const profiles = await readCIMDProfiles({ state });
+  if (ids === undefined) {
+    return { lists: [{ objects: plainObjects(profiles) }] };
+  }
+  const objects: unknown[] = [];
+  for (const id of asked) {
+    // a profile is found by its id, and then ignoring case, as `readCIMDProfile` finds it: the stored id names the file
+    const found =
+      profiles.find((profile) => profile._id === id) ??
+      profiles.find(
+        (profile) => profile._id?.toLowerCase() === id.toLowerCase()
+      );
+    if (found) objects.push(found);
+    else failed.push({ id, message: 'it does not exist in the realm' });
+  }
+  return { lists: [{ objects: plainObjects(objects), failed }] };
+}
+
+/**
+ * Pull the CIMD profiles: for every realm that is visited, ask whether it offers the type and read the list of its profiles (one
+ * request each, in the realm), and split them. A profile is the list item, so no request is made for one profile. A read that
+ * fails is the finding of its realm and gives no file set for it: an empty file set would own the folder, and a caller that cleans
+ * an owned folder would remove every profile that it holds.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {Record<string, string[]>} select Optional. The ids of the profiles to read, for each realm
+ * @param {RealmOverrides} overrides Optional. The overrides of the profiles, for each realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullCimdProfilesConfig({
+  realm,
+  select,
+  overrides,
+  state,
+}: {
+  realm?: string;
+  select?: Record<string, string[]>;
+  overrides?: RealmOverrides;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmList({
+    realm,
+    selectedRealms: select === undefined ? undefined : Object.keys(select),
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: (visit) =>
+      readCimdProfilesOfRealm({ realm: visit, select, state }),
+    specOf: cimdProfilesSpecOf,
+    keepRev: false,
+    keepModifiedProperties: true,
+    overrides: plainRealmOverrides(overrides),
+    afterOverrides: redactKeySetsAfterOverrides(),
+    partial: select !== undefined,
+    state,
+  });
+}
+
+/**
+ * Push the CIMD profiles: merge the files of the folder of every realm and write each profile with the id check, the guard for the
+ * `_type` and the exact write of `importCIMDProfiles`, one profile after the other, in the order of the ids. A realm that does not
+ * offer the type receives nothing. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushCimdProfilesConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: cimdProfilesSpecOf,
+    fillValuesOf: keySetFillValues,
+    isOffered: () => isCIMDProfileAvailable({ state }),
+    state,
+    write: async ({ id, object }) => {
+      const profile = withoutOperationalAttributes(object);
+      // refuses a `_type` that is not an object (the import of one profile reads an object only); a `_type` that names another
+      // type is refused by the import of one profile, with its own sentence
+      declaredAgentType(profile);
+      return _importOneCIMDProfile({
+        profileId: id,
+        profileData: profile as unknown as CIMDProfileSkeleton,
+        state,
+      });
+    },
+  });
 }

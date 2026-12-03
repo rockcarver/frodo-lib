@@ -1,0 +1,13 @@
+{
+  "_id": "morpheus",
+  "_type": {
+    "_id": "SoftwarePublisher",
+    "collection": true,
+    "name": "OAuth2 Software Publisher"
+  },
+  "issuer": "https://morpheus.matrix.example.com",
+  "jwksCacheTimeout": 3600000,
+  "jwksUri": "https://publisher.matrix.example.com/jwks.json",
+  "publicKeyLocation": "jwks",
+  "softwareStatementTTL": 300
+}

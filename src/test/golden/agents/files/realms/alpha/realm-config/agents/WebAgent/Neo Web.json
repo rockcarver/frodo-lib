@@ -1,0 +1,12 @@
+{
+  "_id": "Neo Web",
+  "_type": {
+    "_id": "WebAgent",
+    "collection": true,
+    "name": "Web Agent"
+  },
+  "globalWebAgentConfig": {
+    "agentUrl": "https://web.matrix.example.com/\\${PATH}",
+    "status": "Inactive"
+  }
+}

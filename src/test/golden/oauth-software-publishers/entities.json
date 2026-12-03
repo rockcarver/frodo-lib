@@ -1,0 +1,106 @@
+{
+  "alpha": [
+    {
+      "_id": "zion-publisher",
+      "_rev": "-1822212112",
+      "_type": {
+        "_id": "SoftwarePublisher",
+        "name": "OAuth2 Software Publisher",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://publisher.zion.example.com"
+      },
+      "publicKeyLocation": {
+        "inherited": false,
+        "value": "jwks"
+      },
+      "jwksUri": {
+        "inherited": false,
+        "value": "https://publisher.matrix.example.com/jwks.json"
+      },
+      "jwkSet": {
+        "inherited": false
+      },
+      "softwareStatementTTL": {
+        "inherited": false,
+        "value": 300
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      },
+      "note": {
+        "inherited": false,
+        "value": "uses ${HOST}"
+      }
+    },
+    {
+      "_id": "Neo Publisher",
+      "_rev": "-1822212112",
+      "_type": {
+        "_id": "SoftwarePublisher",
+        "name": "OAuth2 Software Publisher",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://neo.matrix.example.com"
+      },
+      "publicKeyLocation": {
+        "inherited": false,
+        "value": "jwks"
+      },
+      "jwksUri": {
+        "inherited": false
+      },
+      "jwkSet": {
+        "inherited": false,
+        "value": "{\"keys\":[{\"kty\":\"RSA\",\"e\":\"AQAB\",\"use\":\"sig\",\"kid\":\"sample-key-2\",\"n\":\"c2FtcGxlLW1vZHVsdXM\"}]}"
+      },
+      "softwareStatementTTL": {
+        "inherited": false,
+        "value": 300
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      }
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "morpheus",
+      "_rev": "-1822212112",
+      "_type": {
+        "_id": "SoftwarePublisher",
+        "name": "OAuth2 Software Publisher",
+        "collection": true
+      },
+      "issuer": {
+        "inherited": false,
+        "value": "https://morpheus.matrix.example.com"
+      },
+      "publicKeyLocation": {
+        "inherited": false,
+        "value": "jwks"
+      },
+      "jwksUri": {
+        "inherited": false,
+        "value": "https://publisher.matrix.example.com/jwks.json"
+      },
+      "jwkSet": {
+        "inherited": false
+      },
+      "softwareStatementTTL": {
+        "inherited": false,
+        "value": 300
+      },
+      "jwksCacheTimeout": {
+        "inherited": false,
+        "value": 3600000
+      }
+    }
+  ]
+}

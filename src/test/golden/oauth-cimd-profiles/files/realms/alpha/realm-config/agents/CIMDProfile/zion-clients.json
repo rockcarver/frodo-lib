@@ -1,0 +1,31 @@
+{
+  "_id": "zion-clients",
+  "_type": {
+    "_id": "CIMDProfile",
+    "collection": true,
+    "name": "CIMD Profile"
+  },
+  "advancedOAuth2ClientConfig": {
+    "customProperties": [],
+    "tokenEndpointAuthMethod": "private_key_jwt"
+  },
+  "cimdConfig": {
+    "cimdClientIdUrlPatterns": [
+      "https://clients.zion.example.com/*",
+      "https://\\${HOST}/meta"
+    ],
+    "cimdMetadataDenyList": [
+      "scope"
+    ],
+    "cimdSsrfProtectionEnabled": true
+  },
+  "coreOAuth2ClientConfig": {
+    "scopes": [],
+    "status": "Active"
+  },
+  "modifiedDate": 1700000000000,
+  "signEncOAuth2ClientConfig": {
+    "publicKeyLocation": "jwks_uri",
+    "tokenEndpointAuthSigningAlgorithm": "RS256"
+  }
+}

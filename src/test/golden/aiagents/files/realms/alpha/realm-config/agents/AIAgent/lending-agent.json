@@ -1,0 +1,43 @@
+{
+  "_aiAgentIdentity": {
+    "_privileges": []
+  },
+  "_id": "lending-agent",
+  "_type": {
+    "_id": "AIAgent",
+    "collection": true,
+    "name": "AI Agent"
+  },
+  "advancedOAuth2ClientConfig": {
+    "tokenEndpointAuthMethod": "private_key_jwt"
+  },
+  "aiAgentIdentityAttributes": {
+    "_id": "c1c1c1c1-0002-4002-8002-000000000002",
+    "customAttributes": {
+      "tier": "gold"
+    },
+    "description": "Lending Agent of the sample",
+    "name": "Lending Agent",
+    "oauth2ClientId": "lending-agent"
+  },
+  "aiAgentIdentityUid": "c1c1c1c1-0002-4002-8002-000000000002",
+  "coreOAuth2ClientConfig": {
+    "clientName": [
+      "Lending Agent"
+    ],
+    "scopes": [
+      "openid"
+    ],
+    "status": "Active"
+  },
+  "coreOpenIDClientConfig": {
+    "claims": []
+  },
+  "coreUmaClientConfig": {},
+  "overrideOAuth2ClientConfig": {
+    "issueRefreshToken": true
+  },
+  "signEncOAuth2ClientConfig": {
+    "tokenEndpointAuthSigningAlgorithm": "RS256"
+  }
+}
