@@ -23,6 +23,7 @@ import {
   redactedKeySetNotice,
   redactKeySets,
   redactKeySetsAfterOverrides,
+  type KeySetState,
 } from './AgentKeySets';
 
 /** A PEM text of a made-up body, built from its parts so that the source holds no block that looks like a key. */
@@ -425,6 +426,228 @@ describe('keySetStructure and the safety net of keySetState', () => {
     });
   });
 
+  describe('the safety net reads the escapes of the whitespace that JSON allows between a name and its colon', () => {
+    const inner = (white: string) => `{"d"${white}:"private-part"}`;
+    const forms: [string, unknown][] = [
+      [
+        'a newline, as the text of the member `jwks`',
+        JSON.stringify({ keys: [publicRsa], jwks: inner('\n') }),
+      ],
+      [
+        'a tab, as the text of the member `note`',
+        JSON.stringify({ keys: [publicRsa], note: inner('\t') }),
+      ],
+      [
+        'a carriage return and a newline, in the member `ext` of a key',
+        JSON.stringify({ keys: [{ ...publicRsa, ext: inner('\r\n') }] }),
+      ],
+      [
+        'a newline, as an item of `x5c`',
+        JSON.stringify({ keys: [{ ...publicRsa, x5c: [inner('\n')] }] }),
+      ],
+      [
+        'a newline, in a wrapper that is itself a text',
+        JSON.stringify({ inherited: false, value: inner('\n') }),
+      ],
+      [
+        'a newline, in an object that has `inherited`, `value` and a third member',
+        { inherited: false, value: inner('\n'), other: 1 },
+      ],
+      [
+        'single quotes and a newline',
+        JSON.stringify({ keys: [publicRsa], note: "{'d'\n:'private-part'}" }),
+      ],
+      [
+        'a newline, in a text of a text',
+        JSON.stringify({
+          keys: [publicRsa],
+          note: JSON.stringify(inner('\n')),
+        }),
+      ],
+      [
+        'a newline, in a text of a text of a text',
+        JSON.stringify({
+          keys: [publicRsa],
+          note: JSON.stringify(JSON.stringify(inner('\n'))),
+        }),
+      ],
+      [
+        'the escape of the newline written as \\u000a',
+        JSON.stringify({ keys: [publicRsa], note: '{"d"\\u000a:"x"}' }),
+      ],
+    ];
+
+    it.each(forms)(
+      'finds a private member with %s before the colon',
+      (_what, value) => {
+        expect(keySetState(value)).toBe('secret');
+      }
+    );
+  });
+
+  describe('the safety net finds the names that the other spellings and the other levels of text hide', () => {
+    const note = (text: string) =>
+      JSON.stringify({ keys: [publicRsa], note: text });
+    const priv = JSON.stringify(secret);
+
+    it("finds a name in single quotes: `{'d':'x'}` in a member that is not read", () => {
+      expect(keySetState(note("{'d':'private-part'}"))).toBe('secret');
+      expect(keySetState(note("{ 'p' : 1 }"))).toBe('secret');
+    });
+
+    it.each([
+      ['a text of a text', note(JSON.stringify(priv))],
+      [
+        'a text of a text of a text',
+        note(JSON.stringify(JSON.stringify(priv))),
+      ],
+      [
+        'four levels of text',
+        note(JSON.stringify(JSON.stringify(JSON.stringify(priv)))),
+      ],
+    ])(
+      'finds a key in %s that is the value of a member that is not read',
+      (_what, value) => {
+        expect(keySetState(value)).toBe('secret');
+      }
+    );
+
+    it('finds the header of a PEM private key in any case', () => {
+      expect(keySetState(note(pem('private key', 'MIIE').toLowerCase()))).toBe(
+        'secret'
+      );
+      expect(keySetState(note(pem('PRIVATE KEY', 'MIIE')))).toBe('secret');
+    });
+
+    it('finds a private member in the part of a wrapper that holds the member that is not `value`, when the structure takes the value for unset', () => {
+      const cases: unknown[] = [
+        { inherited: { d: 'private-part' }, value: '' },
+        { inherited: '{"d":"private-part"}', value: null },
+        {
+          inherited: false,
+          value: { inherited: { d: 'private-part' }, value: '' },
+        },
+      ];
+      for (const value of cases) {
+        expect(keySetStructure(value)).toBe('unset');
+        expect(keySetState(value)).toBe('secret');
+      }
+    });
+  });
+
+  describe('a PEM block of a public thing is no private key; a quoted name and a colon in prose is taken for a member, by design', () => {
+    const x5c = (text: string) => ({ keys: [{ ...publicRsa, x5c: [text] }] });
+
+    it.each([
+      ['a certificate', pem('CERTIFICATE', 'MIIB')],
+      ['a public key', pem('PUBLIC KEY', 'MIIB')],
+      ['a certificate request', pem('CERTIFICATE REQUEST', 'MIIB')],
+    ])('leaves a key set that holds %s in `x5c` as it is', (_what, text) => {
+      expect(keySetState(x5c(text))).toBe('public');
+      expect(keySetState(JSON.stringify(x5c(text)))).toBe('public');
+    });
+
+    it.each([
+      'PRIVATE KEY',
+      'RSA PRIVATE KEY',
+      'EC PRIVATE KEY',
+      'ENCRYPTED PRIVATE KEY',
+      'OPENSSH PRIVATE KEY',
+      'PGP PRIVATE KEY BLOCK',
+    ])('finds the PEM block of a %s', (label) => {
+      expect(keySetState(x5c(pem(label, 'MIIE')))).toBe('secret');
+    });
+
+    it.each([
+      [
+        'a quoted name and a colon in a `kid`',
+        { keys: [{ ...publicRsa, kid: "see 'd': here" }] },
+      ],
+      [
+        'an escaped quoted name and a colon in a `kid`',
+        { keys: [{ ...publicRsa, kid: 'the member "d": is private' }] },
+      ],
+      ['the name p', { keys: [{ ...publicRsa, kid: 'the "p": value' }] }],
+    ])(
+      'takes %s for a private member and replaces the set: it fails closed, and the notice names a reason that is not quite right',
+      (_what, value) => {
+        // the structure alone sees a public set; the text is what decides, on purpose
+        expect(keySetStructure(value)).toBe('public');
+        expect(keySetState(value)).toBe('secret');
+      }
+    );
+  });
+
+  describe('a run of backslashes, quotes and the like costs the length of the run, not its square', () => {
+    // a value that the structure takes for public, with the shape in a member that is not read: the safety net reads all of it
+    const timed = (shape: string, state: KeySetState = 'public') => {
+      const started = Date.now();
+      const result = keySetState({ keys: [], note: shape });
+      return { result, ms: Date.now() - started, expected: state };
+    };
+    const SHAPES: [string, (n: number) => string][] = [
+      ['backslashes', (n) => '\\'.repeat(n)],
+      ['quotes', (n) => '"'.repeat(n)],
+      ['backslashes and quotes', (n) => '\\"'.repeat(n)],
+      [
+        'backslashes and a u that no four hex digits follow',
+        (n) => `${'\\'.repeat(n)}uzzzz`,
+      ],
+      ['escapes of u', (n) => '\\u0064'.repeat(Math.floor(n / 6))],
+      ['escapes of the newline', (n) => '\\n'.repeat(Math.floor(n / 2))],
+      ['blanks after a quoted name', (n) => `"d"${' '.repeat(n)}`],
+      ['quoted names', (n) => '"d" '.repeat(Math.floor(n / 4))],
+      ['quotes and blanks', (n) => '" '.repeat(Math.floor(n / 2))],
+      ['colons', (n) => ':'.repeat(n)],
+      ['blanks', (n) => ' '.repeat(n)],
+      [
+        'the start of a PEM header',
+        (n) => '-----BEGIN'.repeat(Math.floor(n / 10)),
+      ],
+      ['a PEM header and a long label', (n) => `-----BEGIN ${'A'.repeat(n)}`],
+      [
+        'PEM headers and short labels',
+        (n) => '-----BEGIN A '.repeat(Math.floor(n / 13)),
+      ],
+    ];
+
+    /** The largest run of a shape that, written as the value of a member, stays under the 4 MiB that the net reads. */
+    const biggest = (shape: (n: number) => string): number => {
+      let n = 4_000_000;
+      while (JSON.stringify({ keys: [], note: shape(n) }).length > 4_190_000) {
+        n = Math.floor(n * 0.7);
+      }
+      return n;
+    };
+
+    it.each(SHAPES)(
+      'is quick for %s at 20,000, 160,000 and as many as 4 MiB allows, and the value stays public',
+      (_what, shape) => {
+        for (const n of [20_000, 160_000, biggest(shape)]) {
+          const { result, ms, expected } = timed(shape(n));
+          expect(result).toBe(expected);
+          expect(ms).toBeLessThan(2000);
+        }
+      }
+    );
+
+    it('reads a run of backslashes in growing sizes, as an object and as a text, and stops at the first that is slow (the next is hours when the cost is the square)', () => {
+      const sizes: [number, 'object' | 'text'][] = [
+        [20_000, 'object'],
+        [160_000, 'object'],
+        [400_000, 'text'], // 800 KB once written: under the 1 MiB that a text may have
+        [2_000_000, 'object'], // 4 MB once written
+      ];
+      for (const [count, form] of sizes) {
+        const object = { keys: [], note: '\\'.repeat(count) };
+        const value = form === 'text' ? JSON.stringify(object) : object;
+        const started = Date.now();
+        expect(keySetState(value)).toBe('public');
+        expect(Date.now() - started).toBeLessThan(2000);
+      }
+    });
+  });
+
   describe('what is read in a member that is not a key set, or that has a member of its own named value', () => {
     it('is not read as a wrapper when it has other members than `inherited` and `value`: the members of a key are looked at', () => {
       expect(keySetStructure({ ...secret, value: '' })).toBe('secret');
@@ -459,6 +682,28 @@ describe('keySetStructure and the safety net of keySetState', () => {
       expect(keySetStructure({ jwks: [publicRsa, secret] })).toBe('secret');
       expect(keySetStructure({ jwks: [secret, publicRsa] })).toBe('secret');
       expect(keySetStructure([publicRsa, secret, publicRsa])).toBe('secret');
+    });
+
+    it('does not read a text in a member named `keys` that is not where a key set stands', () => {
+      expect(keySetStructure({ jwks: { keys: 'garbage' } })).toBe('public');
+      expect(keySetStructure({ keys: [{ kty: 'RSA', keys: 'garbage' }] })).toBe(
+        'unreadable'
+      );
+    });
+
+    it('is not unset for `${}`, which is no placeholder: a name has at least one character', () => {
+      expect(keySetStructure('${}')).toBe('unreadable');
+      expect(keySetState('${}')).toBe('unreadable');
+    });
+
+    it('reads a value of exactly 4 MiB written as a text, and not one character more', () => {
+      const base = JSON.stringify({ keys: [{ kty: 'RSA', ext: '' }] }).length;
+      const made = (length: number) => ({
+        keys: [{ kty: 'RSA', ext: 'x'.repeat(length - base) }],
+      });
+      expect(JSON.stringify(made(4_194_304)).length).toBe(4_194_304);
+      expect(keySetState(made(4_194_304))).toBe('public');
+      expect(keySetState(made(4_194_305))).toBe('unreadable');
     });
 
     it('is not unset for a text that holds a placeholder but is not one: only a whole placeholder is', () => {

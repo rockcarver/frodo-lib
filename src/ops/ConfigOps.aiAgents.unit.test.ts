@@ -100,11 +100,11 @@ function newState() {
   state.setDeploymentType('classic');
   state.setRealm('/bravo');
   const updates: { id: string; message: string }[] = [];
-  const created: { id: string; total: number }[] = [];
+  const created: { id: string; total: number; message?: string }[] = [];
   state.setPrintHandler(() => undefined);
-  state.setCreateProgressHandler((_type, total) => {
+  state.setCreateProgressHandler((_type, total, message) => {
     const id = `indicator-${created.length + 1}`;
-    created.push({ id, total });
+    created.push({ id, total, message });
     return id;
   });
   state.setUpdateProgressHandler((id, message) => {
@@ -316,7 +316,11 @@ describe('importFullConfiguration: AI agents', () => {
       aiAgent: { a: aiAgent('a') },
     });
 
-    const bar = created.find((c) => c.total > 1 && c.total !== 22);
+    // the bar of the realm is the one whose message names the realm: its total is what the code reports, never a number that
+    // another step of the full import (the global bar has its own, and it grows when a type is added) would change
+    const bar = created.find((c) =>
+      c.message?.startsWith('Importing everything for root-alpha realm')
+    );
     expect(bar).toBeDefined();
     const steps = updates
       .filter((u) => u.id === bar.id)

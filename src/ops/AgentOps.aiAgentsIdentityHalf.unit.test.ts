@@ -1053,6 +1053,56 @@ describe('a user name or an application name that holds a control character', ()
     }
   );
 
+  it.each([
+    [200, false],
+    [201, true],
+    [1000, true],
+    [100_000, true],
+  ])(
+    'is shown in full up to 200 characters and as its first 200 and its length beyond: %i characters',
+    async (length, cut) => {
+      const name = `n${'x'.repeat(length - 1)}`;
+      const tenant = routedTenant(
+        pushRoutes({ 'GET /openidm/managed/alpha_user*': answerOf() })
+      );
+
+      const outcomes = await ONE_PUSH(tenant, bankingReader(named(name)));
+
+      const text = everythingOf(outcomes[0].error);
+      expect(text).toContain('matches no user of the realm');
+      if (cut) {
+        expect(text).toContain(
+          `'n${'x'.repeat(199)}... (${length} characters)'`
+        );
+        expect(text).not.toContain('x'.repeat(201));
+      } else {
+        expect(text).toContain(`'${name}'`);
+        expect(text).not.toContain('characters)');
+      }
+      // the message is as long as the part that is shown, not as the name (the whole message holds the causes as well)
+      expect(text.length).toBeLessThan(12_000);
+    }
+  );
+
+  it('is shown cut in the message about the id that a name stands for, and is shown by code points, not by halves of a pair', async () => {
+    const name = '\u{1F600}'.repeat(300);
+    const tenant = routedTenant(
+      pushRoutes({
+        'GET /openidm/managed/alpha_user*': answerOf({
+          _id: 'a/b',
+          userName: name,
+        }),
+      })
+    );
+
+    const outcomes = await ONE_PUSH(tenant, bankingReader(named(name)));
+
+    const text = everythingOf(outcomes[0].error);
+    expect(text).toContain(`'${'\u{1F600}'.repeat(200)}... (600 characters)'`);
+    expect(text).toContain('is not one name');
+    expect(text.isWellFormed()).toBe(true);
+  });
+
   it('is shown as an escape also when several users have it: the name is looked up, and the message says that it matches more than one', async () => {
     const name = 'ne\u200bo';
     const tenant = routedTenant(

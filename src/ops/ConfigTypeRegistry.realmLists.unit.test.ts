@@ -1441,6 +1441,196 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       );
     });
 
+    describe('a private member whose name is followed by an escaped newline, tab or carriage return, in a text that is not read as a key set', () => {
+      const inner = (white: string) => `{"d"${white}:"${PRIVATE_KEY_CANARY}"}`;
+      const publicKey = { kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB' };
+      const forms: [string, unknown][] = [
+        [
+          'the member `jwks`, a newline',
+          JSON.stringify({ keys: [publicKey], jwks: inner('\n') }),
+        ],
+        [
+          'the member `note`, a tab',
+          JSON.stringify({ keys: [publicKey], note: inner('\t') }),
+        ],
+        [
+          'the member `ext` of a key, a carriage return and a newline',
+          JSON.stringify({ keys: [{ ...publicKey, ext: inner('\r\n') }] }),
+        ],
+        [
+          'a wrapper that is itself a text, a newline',
+          JSON.stringify({ inherited: false, value: inner('\n') }),
+        ],
+        [
+          'an object with `inherited`, `value` and a third member, a newline',
+          { inherited: false, value: inner('\n'), other: 1 },
+        ],
+      ];
+
+      it.each(forms)(
+        'is never written, as the answer of the tenant: %s',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', jwkSet },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+            '${ZION_JWKSET}'
+          );
+          expect(result.findings.map(({ kind }) => kind)).toEqual(['notice']);
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+
+      it.each(forms)(
+        'is never written in the group of signing and encryption of a client: %s',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', signEncOAuth2ClientConfig: { jwkSet } },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+            _id: 'zion',
+            signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+          });
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+    });
+
+    describe('a public key set with a PEM certificate or public key, and a value that holds a quoted name and a colon', () => {
+      const pemOf = (label: string) =>
+        `${['-----BEGIN', label].join(' ')}-----\nMIIB\n${['-----END', label].join(' ')}-----`;
+
+      it.each(['CERTIFICATE', 'PUBLIC KEY'])(
+        'is left as it is when `x5c` holds a PEM %s',
+        async (label) => {
+          const jwkSet = JSON.stringify({
+            keys: [
+              { kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB', x5c: [pemOf(label)] },
+            ],
+          });
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', jwkSet },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+            jwkSet
+          );
+          expect(result.findings).toEqual([]);
+        }
+      );
+
+      it('is replaced when `x5c` holds the PEM block of a private key', async () => {
+        const jwkSet = JSON.stringify({
+          keys: [
+            {
+              kty: 'RSA',
+              kid: 'a',
+              n: 'x',
+              e: 'AQAB',
+              x5c: [pemOf('PRIVATE KEY')],
+            },
+          ],
+        });
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion', jwkSet }]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+          '${ZION_JWKSET}'
+        );
+      });
+
+      it.each([
+        "see 'd': here",
+        'the member "d": is private',
+        'the "p": value',
+      ])(
+        'is replaced, on purpose, when a value holds a quoted name and a colon (%s): the net takes it for a private member and fails closed',
+        async (kid) => {
+          const jwkSet = JSON.stringify({
+            keys: [{ kty: 'RSA', kid, n: 'x', e: 'AQAB' }],
+          });
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', jwkSet },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+            '${ZION_JWKSET}'
+          );
+          expect(result.findings).toHaveLength(1);
+        }
+      );
+    });
+
+    describe('a run of backslashes in a key set that is public costs the length of the run', () => {
+      // a run of n backslashes made the safety net take n squared steps: 160,000 of them took eleven seconds
+      it('writes the file as it is, with no finding and in no time, for 20,000, 160,000 and 1,900,000 backslashes in a member that is not read, in growing sizes (it stops at the first that is slow)', async () => {
+        for (const count of [20_000, 160_000, 1_900_000]) {
+          const jwkSet = {
+            keys: [{ kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB' }],
+            note: '\\'.repeat(count),
+          };
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', jwkSet },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+          const started = Date.now();
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(Date.now() - started).toBeLessThan(5000);
+          expect(result.findings).toEqual([]);
+          expect(result.fileSet.files).toHaveLength(1);
+        }
+      });
+
+      it('does the same for 400,000 backslashes in a key set that is a text', async () => {
+        const jwkSet = JSON.stringify({
+          keys: [{ kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB' }],
+          note: '\\'.repeat(400_000),
+        });
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion', jwkSet }]);
+        const tenant = routedTenant(expectation.routes);
+        const started = Date.now();
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(Date.now() - started).toBeLessThan(5000);
+        expect(result.findings).toEqual([]);
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(jwkSet);
+      });
+    });
+
     describe('a key set that is too deep, too long or too large to be read', () => {
       const deep = '{"keys":['.repeat(5000) + ']}'.repeat(5000);
 
