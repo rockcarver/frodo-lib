@@ -1018,16 +1018,18 @@ releases missed):
     failed, and imports the others. Every export of the configuration that was
     made before this change holds the seven, so the section of the internal
     roles of a full import (`frodo.config.importFullConfiguration`) of such an
-    export ends with one error, `Error Importing Internal Roles`, with one error
-    nested for each system role, after the other roles were imported. With a
-    result callback the error is reported to it and the import goes on with the
-    other sections and the realms. WITHOUT a result callback the error is
-    thrown at the end of the section and leaves the function, so that nothing
-    after it is imported: no realm (shown by a test) and none of the global
-    sections that follow the internal roles. A caller of the full import that
-    has no result callback must pass one, or drop the seven roles from
+    export imports the other roles and refuses the seven. With a result
+    callback, each refusal is reported separately as
+    `Error importing internal role <id>`, the imported roles are in the result,
+    and the import goes on with the other sections and the realms. WITHOUT a
+    result callback, one error, `Error Importing Internal Roles`, with an error
+    nested for each system role, is thrown at the end of the section and leaves
+    the function, so that nothing after it is imported: no realm (shown by a
+    test) and none of the global sections that follow the internal roles. A
+    caller of the full import that has no result callback must pass one, or
+    drop the seven roles from
     `internalRole` before it imports an export that was made before this
-    change. A command line that passes a callback reports the error and a
+    change. A command line that passes a callback reports the errors and a
     failure of the import for such an export. `pushInternalRolesConfig` gives a file whose `_id` is one of
     the seven an outcome with the error and sends nothing for it.
   - `frodo.roleSystem` has `readInternalSystemRole`, `readInternalSystemRoles`
