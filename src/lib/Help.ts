@@ -1490,7 +1490,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Config",
     methodName: "importFullConfiguration",
     signature: "importFullConfiguration( importData: FullExportInterface, options: FullImportOptions, resultCallback: ResultCallback<any> ): Promise<(object | any[])[]>",
-    description: "Import full configuration",
+    description: "Import full configuration. With a result callback, internal role failures are reported individually and successfully imported roles are included in the result.",
     params: [
       { name: "importData", type: "FullExportInterface", description: "import data", required: true },
       { name: "options", type: "FullImportOptions", description: "import options", required: true },

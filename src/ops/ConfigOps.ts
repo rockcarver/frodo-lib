@@ -166,7 +166,8 @@ export type Config = {
     resultCallback: ResultCallback<any>
   ): Promise<FullExportInterface>;
   /**
-   * Import full configuration
+   * Import full configuration.
+   * With a result callback, internal role failures are reported individually and successfully imported roles are included in the result.
    * @param {FullExportInterface} importData import data
    * @param {FullImportOptions} options import options
    * @param {ResultCallback} resultCallback Optional callback to process individual results. A section that cannot be imported, also for lack of a scope of the credential, is reported to it as an error that names the section (code INSUFFICIENT_SCOPE for a missing scope) and the other sections are still imported; without a callback the error is thrown.
@@ -1379,6 +1380,7 @@ export async function importFullConfiguration({
       importInternalRoles,
       {
         importData: importData.global,
+        resultCallback: resultCallback ? errorCallback : undefined,
         state,
       },
       indicatorId,

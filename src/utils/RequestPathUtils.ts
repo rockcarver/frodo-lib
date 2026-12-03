@@ -42,3 +42,32 @@ export function isRequestSegment(value: string): boolean {
     value.isWellFormed()
   );
 }
+
+/** What one name is, in the words of a message. The message says which value is wrong and never holds it. */
+const NOT_ONE_NAME_RULE =
+  '(it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`)';
+
+/**
+ * Refuse a value that a function is about to put into the path of a request, and that is not one name. The api modules of the
+ * managed objects and of the managed system objects call it before they send a request. A request layer resolves `..` and cuts
+ * a query and a fragment off, and a server may read more than one name in a value that holds a slash, `?`, `#` or `%`, decode
+ * an escape and trim a blank at an end, so the request would go to another object than the one that is named: `../svcacct/x`
+ * as the id of an object of a regular type is the object `x` of the type `svcacct`. A `;` ends the name for a server that cuts
+ * the path parameters off, so the part before the first `;` has to be one name too (`a ;x` is refused: a blank at the end of
+ * the name). A caller that compares the value with a list does so after this check, and with the part before the first `;`.
+ * @param {unknown} value the type, the id, the name of a schema property or the name of a relationship, as it is given
+ * @param {string} what what the value is, in the words of the message (`managed object id`): a fixed text, never the value
+ * @throws {Error} if the value is not text that is one name; the message never holds the value, and nothing is requested then
+ */
+export function assertOneName(
+  value: unknown,
+  what: string
+): asserts value is string {
+  if (
+    typeof value !== 'string' ||
+    !isRequestSegment(value) ||
+    !isRequestSegment(value.split(';')[0])
+  ) {
+    throw new Error(`The ${what} is not one name ${NOT_ONE_NAME_RULE}.`);
+  }
+}
