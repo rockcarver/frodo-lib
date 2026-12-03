@@ -75,6 +75,12 @@ export const FRODO_ERROR_CODES = [
    * template catalog) was refused because air-gapped mode is on (`state.setAirGapped(true)`). Nothing was sent.
    */
   'AIR_GAPPED',
+  /**
+   * A request was refused before it was sent, because its path leaves what the library meant: a segment that is `.` or `..`
+   * (also escaped), a backslash, an escaped slash, a control character, a fragment, or a path that a route of the library
+   * does not have (see `RequestPathGuard.ts`). The message says which rule, never the value; nothing was sent.
+   */
+  'REQUEST_PATH_REFUSED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
