@@ -1321,6 +1321,171 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       });
     });
 
+    describe('a private member that the parser does not show, or that is in a text that is not a key set', () => {
+      const secretKey = {
+        kty: 'RSA',
+        kid: 'b',
+        n: 'x',
+        e: 'AQAB',
+        d: PRIVATE_KEY_CANARY,
+      };
+      const publicKey = { kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB' };
+      const secretText = JSON.stringify(secretKey);
+      const forms: [string, unknown][] = [
+        [
+          '`keys` written twice, the last empty',
+          `{"keys":[${secretText}],"keys":[]}`,
+        ],
+        [
+          '`keys` written twice, the last null',
+          `{"keys":[${secretText}],"keys":null}`,
+        ],
+        ['`jwks` written twice', `{"jwks":{"keys":[${secretText}]},"jwks":{}}`],
+        [
+          'a set as the text of the member `jwks`',
+          JSON.stringify({ jwks: JSON.stringify({ keys: [secretKey] }) }),
+        ],
+        [
+          'a key as the text of the member `ext` of a key',
+          JSON.stringify({
+            keys: [
+              { ...publicKey, ext: JSON.stringify({ d: PRIVATE_KEY_CANARY }) },
+            ],
+          }),
+        ],
+        [
+          'a key as the text of a member `note` of the set',
+          JSON.stringify({ keys: [publicKey], note: secretText }),
+        ],
+        [
+          'a key as an item of `x5c`',
+          JSON.stringify({ keys: [{ ...publicKey, x5c: [secretText] }] }),
+        ],
+        [
+          'an object with the members of a key and a member `value`',
+          { ...secretKey, value: '' },
+        ],
+        ['the same, `value` a placeholder', { ...secretKey, value: '${KEYS}' }],
+      ];
+      // a `null` is left out of an answer of the tenant, so these two are an override only
+      const overrideOnly: [string, unknown][] = [
+        [
+          'an object with the members of a key and a `value` null',
+          { ...secretKey, value: null },
+        ],
+        ['a set and a `value` null', { keys: [secretKey], value: null }],
+      ];
+
+      it.each(forms)(
+        'is never written, as the answer of the tenant: %s',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', jwkSet },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+            _id: 'zion',
+            jwkSet: '${ZION_JWKSET}',
+          });
+          expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+            ['notice', 'alpha/zion'],
+          ]);
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+
+      it.each([...forms, ...overrideOnly])(
+        'is never written, as an override: %s',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [{ _id: 'zion' }]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            overrides: { alpha: [{ id: 'zion', overrides: { jwkSet } }] },
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+            '${ZION_JWKSET}'
+          );
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+
+      it.each([forms[0], forms[3], forms[7]])(
+        'is never written in the group of signing and encryption of a client: %s',
+        async (_how, jwkSet) => {
+          const expectation = row.pullTenant('alpha', [
+            { _id: 'zion', signEncOAuth2ClientConfig: { jwkSet } },
+          ]);
+          const tenant = routedTenant(expectation.routes);
+
+          const result = await row.pull({
+            realm: 'alpha',
+            state: tenant.state,
+          });
+
+          expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
+            _id: 'zion',
+            signEncOAuth2ClientConfig: { jwkSet: '${ZION_JWKSET}' },
+          });
+          expect(JSON.stringify(result)).not.toContain(PRIVATE_KEY_CANARY);
+        }
+      );
+    });
+
+    describe('a key set that is too deep, too long or too large to be read', () => {
+      const deep = '{"keys":['.repeat(5000) + ']}'.repeat(5000);
+
+      it('is replaced with the notice that it could not be read, the other objects of the realm are written, and it takes no time', async () => {
+        const expectation = row.pullTenant('alpha', [
+          { _id: 'a-deep', jwkSet: deep },
+          { _id: 'b-fine' },
+        ]);
+        const tenant = routedTenant(expectation.routes);
+        const started = Date.now();
+
+        const result = await row.pull({ realm: 'alpha', state: tenant.state });
+
+        expect(Date.now() - started).toBeLessThan(2000);
+        expect(result.fileSet.files).toHaveLength(2);
+        expect(
+          result.fileSet.files.map((file) => JSON.parse(file.content).jwkSet)
+        ).toEqual(['${A_DEEP_JWKSET}', undefined]);
+        expect(result.findings).toHaveLength(1);
+        expect(result.findings[0]).toMatchObject({
+          kind: 'notice',
+          id: 'alpha/a-deep',
+        });
+        expect(result.findings[0].message).toContain(
+          'is not a key set that could be read as JSON'
+        );
+        expect(result.findings[0].message).not.toContain('{"keys":[');
+      });
+
+      it('is replaced as an override too, with nothing thrown', async () => {
+        const expectation = row.pullTenant('alpha', [{ _id: 'zion' }]);
+        const tenant = routedTenant(expectation.routes);
+
+        const result = await row.pull({
+          realm: 'alpha',
+          overrides: { alpha: [{ id: 'zion', overrides: { jwkSet: deep } }] },
+          state: tenant.state,
+        });
+
+        expect(JSON.parse(result.fileSet.files[0].content).jwkSet).toBe(
+          '${ZION_JWKSET}'
+        );
+      });
+    });
+
     it('says for the second of two objects of a realm that name one variable that the variable is shared, because a push would fill both from it', async () => {
       const expectation = row.pullTenant('alpha', [
         { _id: 'zion-issuer', jwkSet: privateKeySet },

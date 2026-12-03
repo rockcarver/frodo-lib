@@ -10,7 +10,10 @@
  * version control: it writes the placeholder `${<ID>_JWKSET}` instead and says so, and a push fills the placeholder from the
  * variable of that name. A `jwkSet` is always a key set, so a text in its place that is not strict JSON (cut off, a trailing comma,
  * single quotes, a byte order mark, a PEM key, base64) or is a text after three levels cannot be looked into and could hold a private
- * key: it is not written either, and the finding says that it could not be read.
+ * key: it is not written either, and the finding says that it could not be read. What is deeper than 16 levels, longer than 1 MiB or
+ * larger than 100,000 parts is not a key set either, and the reader never throws: what it cannot walk is `unreadable`. The raw
+ * text of a key set that looks public is looked at as well, for a private or symmetric member name or a PEM block, because the
+ * parser keeps the last of a member that is written twice and does not read a text in a member that is not a key.
  *
  * Pure: no file, no output. What needs the state (the values of the placeholders) is passed in.
  */
@@ -30,16 +33,27 @@ const KEY_SET_FIELDS: string[][] = [
 ];
 
 /**
+ * The bounds of what is read of a `jwkSet`. A key set is a few keys of a few members: what is deeper, longer or larger is not
+ * one, and is `unreadable` (replaced, with the notice that it could not be read), never an error that stops the pull of a realm.
+ * The depth counts the levels of objects, lists and texts together; the text is the length of one text that is read as JSON; the
+ * nodes are the values that are looked at, in all.
+ */
+const MAX_DEPTH = 16;
+const MAX_TEXT = 1_048_576;
+const MAX_NODES = 100_000;
+
+/**
  * A text that holds JSON, read as the value that it holds, strictly: the parser of JSON, no repair of a text that is almost JSON
  * (a trailing comma, single quotes, a byte order mark, a text that was cut off). A text inside a text (JSON that was written as a
  * string into JSON, once or twice more) is read too, up to three levels: a key set that was escaped by mistake is still a key set.
- * A value that is not a text is returned as it is.
+ * A text of more than 1 MiB is not read. A value that is not a text is returned as it is.
  * @param {unknown} value the value
- * @returns {unknown} what the text holds; undefined for a text that is not strict JSON, or that still is a text after three levels
+ * @returns {unknown} what the text holds; undefined for a text that is not strict JSON, is too long, or still is a text after three levels
  */
 function readJsonText(value: unknown): unknown {
   let current = value;
   for (let level = 0; level < 3 && typeof current === 'string'; level += 1) {
+    if (current.length > MAX_TEXT) return undefined;
     try {
       current = JSON.parse(current);
     } catch {
@@ -63,71 +77,142 @@ const worse = (
       ? 'unreadable'
       : 'public';
 
-/** Whether a value or anything in it, at any depth, has a member that only a private or a symmetric key has. Texts are not read. */
-function hasSecretMember(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(hasSecretMember);
-  if (typeof value !== 'object' || value === null) return false;
-  return Object.entries(value).some(
-    ([name, member]) =>
-      SECRET_JWK_MEMBERS.includes(name) || hasSecretMember(member)
-  );
-}
-
 /**
- * The state of a part of a key set that stands where a key set stands: a text (read as JSON, or not readable), a list of keys or of
- * texts, one key, or `{ "keys": [...] }` (also `keys` as a text). A number or a boolean is no key set.
+ * The state of a part of a key set, in one walk (no part is looked at twice, and no walk is deeper than the bound). Where a key set
+ * stands (`atSet`: the value itself, the items of a list that stands there, and `keys`) a text is read as JSON; in a key, and in
+ * every other member, a text is not read (the text of the whole value is looked at by {@link keySetState}).
  * @param {unknown} node the part
- * @returns {Exclude<KeySetState, 'unset'>} secret when a key in it has a private or symmetric member, anywhere; else unreadable when a text in it that has to be a key set could not be read; else public
+ * @param {boolean} atSet whether a key set stands where the part is
+ * @param {number} depth the depth of the part
+ * @param {{ nodes: number }} budget how many values were looked at; the call adds to it
+ * @returns {Exclude<KeySetState, 'unset'>} secret when a member that only a private or symmetric key has is in it, anywhere that is walked; else unreadable when a text that has to be a key set could not be read, or a bound is passed, or it is a number or a boolean where a key set stands; else public
  */
-function stateOfSet(node: unknown): Exclude<KeySetState, 'unset'> {
+function walk(
+  node: unknown,
+  atSet: boolean,
+  depth: number,
+  budget: { nodes: number }
+): Exclude<KeySetState, 'unset'> {
+  budget.nodes += 1;
+  if (depth > MAX_DEPTH || budget.nodes > MAX_NODES) return 'unreadable';
   if (typeof node === 'string') {
+    if (!atSet) return 'public';
     const read = readJsonText(node);
-    return read === undefined ? 'unreadable' : stateOfSet(read);
+    return read === undefined
+      ? 'unreadable'
+      : walk(read, true, depth + 1, budget);
   }
   if (node === null) return 'public';
+  let state: Exclude<KeySetState, 'unset'> = 'public';
   if (Array.isArray(node)) {
-    return node.reduce<Exclude<KeySetState, 'unset'>>(
-      (state, item) => worse(state, stateOfSet(item)),
-      'public'
-    );
+    for (const item of node) {
+      state = worse(state, walk(item, atSet, depth + 1, budget));
+      if (state === 'secret') return state;
+    }
+    return state;
   }
-  if (typeof node !== 'object') return 'unreadable';
-  if (hasSecretMember(node)) return 'secret';
-  return 'keys' in node
-    ? stateOfSet((node as { keys: unknown }).keys)
-    : 'public';
+  if (typeof node !== 'object') return atSet ? 'unreadable' : 'public';
+  for (const [name, member] of Object.entries(node)) {
+    if (SECRET_JWK_MEMBERS.includes(name)) return 'secret';
+    state = worse(
+      state,
+      walk(member, atSet && name === 'keys', depth + 1, budget)
+    );
+    if (state === 'secret') return state;
+  }
+  return state;
 }
 
 /** A key set in a file that is only a placeholder: `${NAME}` as a whole. */
 const WHOLE_PLACEHOLDER = /^\$\{[A-Za-z0-9_]+\}$/;
 
+/** Whether a value is the wrapper that AM puts around a property: only the members `inherited` and `value`. A key has others. */
+const isWrapper = (value: unknown): value is { value: unknown } =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  'value' in value &&
+  Object.keys(value).every((name) => name === 'inherited' || name === 'value');
+
 /**
- * What the `jwkSet` of an object is. The value may be wrapped (`{ inherited, value }`), a text of JSON, the way AM stores it, or
- * already an object; a text inside a text is read as the text it holds (up to three levels), as are the keys of a list and `keys`
- * when they are texts. The key set is `{ "keys": [...] }`, a plain list of keys, or one key; a private or symmetric member (`d`,
- * `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`) anywhere in it makes it `secret`. A `jwkSet` is always a key set: a text that is not strict
- * JSON (cut off, a trailing comma, single quotes, a byte order mark, a PEM key, base64), or is a text after three levels, or holds a
- * number or a boolean, is `unreadable`, because it could hold a private key and nothing can be told about it. An empty text, a value
- * that is not set and a whole placeholder (`${NAME}`) are `unset`: there is nothing to write or to hide. Nothing of the value is
- * returned or printed.
+ * What the structure of a `jwkSet` says, without the look at its text that {@link keySetState} adds. The value may be wrapped
+ * (`{ inherited, value }`, only those two members, at most as deep as the bound), a text of JSON, the way AM stores it, or already
+ * an object. Where the key set stands a text is read as JSON (a text inside a text up to three levels, as are the items of a list
+ * and `keys`). The key set is `{ "keys": [...] }`, a plain list of keys, or one key; a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`
+ * or `k` in an object that is walked makes it `secret`. A `jwkSet` is always a key set: a text that is not strict JSON, is longer
+ * than 1 MiB, or is a text after three levels, a number or a boolean, a part that is deeper than 16 levels, and a value of more than
+ * 100,000 parts, is `unreadable`. Nothing is thrown: what cannot be walked is `unreadable`. An empty text, a value that is not set
+ * and a whole placeholder (`${NAME}`) are `unset`.
+ * @param {unknown} jwkSet the `jwkSet` property of the object
+ * @returns {KeySetState} what its structure says
+ */
+export function keySetStructure(jwkSet: unknown): KeySetState {
+  try {
+    let value: unknown = jwkSet;
+    for (let level = 0; level < MAX_DEPTH && isWrapper(value); level += 1) {
+      value = value.value;
+    }
+    if (value === undefined || value === null || value === '') return 'unset';
+    if (typeof value === 'string' && WHOLE_PLACEHOLDER.test(value)) {
+      return 'unset';
+    }
+    return walk(value, true, 0, { nodes: 0 });
+  } catch {
+    return 'unreadable';
+  }
+}
+
+/** The members that only a private or a symmetric key has, as the name of a member of a JSON text: quoted, and followed by a colon. */
+const SECRET_MEMBER_NAME = new RegExp(
+  `["']\\s*(?:${SECRET_JWK_MEMBERS.join('|')})\\s*["']\\s*:`,
+  'i'
+);
+
+/**
+ * Whether the raw text of a value names a private or a symmetric member, or holds a PEM block: the safety net under the structure.
+ * The structure sees what the parser keeps: a member name that is written twice keeps the last, a text in a member that is not
+ * read is no key, and a wrapper hides what it wraps. The text still holds all of it, so it is looked at as text: with the spellings
+ * `\uXXXX` of the name decoded, and the backslashes before the quotes of a text inside a text taken out, a quoted name of the eight,
+ * in any case, followed by a colon, or `-----BEGIN`, is found.
+ * @param {string} text the text of the value (the value itself when it is a text, its serialization when it is an object)
+ * @returns {boolean} true if it names a private or symmetric member, or holds a PEM block
+ */
+function textHoldsSecret(text: string): boolean {
+  const plain = text
+    .replace(/\\+u([0-9a-fA-F]{4})/g, (_match, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    )
+    .replace(/\\+(["'])/g, '$1');
+  return /-----BEGIN/i.test(plain) || SECRET_MEMBER_NAME.test(plain);
+}
+
+/**
+ * What the `jwkSet` of an object is: what its structure says ({@link keySetStructure}), and, for a value that the structure
+ * takes for `public` or `unset`, the safety net under it: the raw text of the value (the text itself, or the serialization of an
+ * object) must name no private or symmetric member and hold no PEM block, in any spelling that {@link textHoldsSecret} reads; if
+ * it does, the value is `secret`. A value that cannot be serialized, or whose text is longer than 4 MiB, is `unreadable`. It never
+ * throws. Nothing of the value is returned or printed.
  * @param {unknown} jwkSet the `jwkSet` property of the object
  * @returns {KeySetState} what it is
  */
 export function keySetState(jwkSet: unknown): KeySetState {
-  let value: unknown = jwkSet;
-  if (value && typeof value === 'object' && 'value' in value) {
-    value = (value as { value: unknown }).value;
+  try {
+    const state = keySetStructure(jwkSet);
+    if (state !== 'public' && state !== 'unset') return state;
+    const text =
+      typeof jwkSet === 'string' ? jwkSet : JSON.stringify(jwkSet ?? null);
+    if (text === undefined) return 'unreadable';
+    if (text.length > 4 * MAX_TEXT) return 'unreadable';
+    return textHoldsSecret(text) ? 'secret' : state;
+  } catch {
+    return 'unreadable';
   }
-  if (value === undefined || value === null || value === '') return 'unset';
-  if (typeof value === 'string' && WHOLE_PLACEHOLDER.test(value))
-    return 'unset';
-  return stateOfSet(value);
 }
 
 /**
- * Whether the `jwkSet` of an object holds private or secret key material that could be read: a JWK with a private or a symmetric
- * member, in a key set that is read as described for {@link keySetState}. A key set that cannot be read is not this (it is
- * `unreadable`, and is not written either).
+ * Whether the `jwkSet` of an object holds private or secret key material that could be found: a JWK with a private or a symmetric
+ * member, as {@link keySetState} reads it. A key set that cannot be read is not this (it is `unreadable`, and is not written
+ * either).
  * @param {unknown} jwkSet the `jwkSet` property of the object
  * @returns {boolean} true if a key in it is private or symmetric
  */

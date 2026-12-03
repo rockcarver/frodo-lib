@@ -18,6 +18,7 @@ import {
   holdsSecretKeyMaterial,
   keySetFillValues,
   keySetState,
+  keySetStructure,
   keySetVariable,
   redactedKeySetNotice,
   redactKeySets,
@@ -305,6 +306,253 @@ describe('keySetState: what a jwkSet is', () => {
         keys: [{ kty: 'RSA', n: 'x', e: 'AQAB', x5c: ['not json', 'MIIB'] }],
       })
     ).toBe('public');
+  });
+});
+
+describe('keySetStructure and the safety net of keySetState', () => {
+  const secret = { kty: 'RSA', n: 'x', e: 'AQAB', d: 'private-part' };
+  const flat = (...parts: unknown[]) => parts.map((p) => JSON.stringify(p));
+
+  describe('a private member that the structure does not see: the text of the value does', () => {
+    // each form writes a private member that `JSON.parse` shows no more, or that sits in a text that is not read as a key set
+    const forms: [string, unknown][] = [
+      [
+        'a member name that is written twice, the last `keys` is empty',
+        `{"keys":[${JSON.stringify(secret)}],"keys":[]}`,
+      ],
+      [
+        'a member name that is written twice, the last `keys` is null',
+        `{"keys":[${JSON.stringify(secret)}],"keys":null}`,
+      ],
+      [
+        'a set under `jwks` written twice',
+        `{"jwks":{"keys":[${JSON.stringify(secret)}]},"jwks":{}}`,
+      ],
+      [
+        'a set as the text of the member `jwks`',
+        JSON.stringify({ jwks: JSON.stringify({ keys: [secret] }) }),
+      ],
+      [
+        'a key as the text of the member `ext` of a key',
+        JSON.stringify({
+          keys: [{ ...publicRsa, ext: JSON.stringify({ d: 'private-part' }) }],
+        }),
+      ],
+      [
+        'a key as the text of a member `note` of the set',
+        JSON.stringify({ keys: [publicRsa], note: JSON.stringify(secret) }),
+      ],
+      [
+        'a key as an item of the list `x5c`',
+        JSON.stringify({
+          keys: [{ ...publicRsa, x5c: [JSON.stringify(secret)] }],
+        }),
+      ],
+      [
+        'an object that has a member `value` and the members of a key',
+        { ...secret, value: '' },
+      ],
+      ['the same with `value` null', { ...secret, value: null }],
+      ['the same with `value` a placeholder', { ...secret, value: '${KEYS}' }],
+      ['a set that has `value` null', { keys: [secret], value: null }],
+    ];
+
+    it.each(forms)('is secret for %s', (_what, value) => {
+      expect(keySetState(value)).toBe('secret');
+      expect(holdsSecretKeyMaterial(value)).toBe(true);
+    });
+
+    it.each(forms.slice(0, 7))(
+      'is public to the structure alone, which is why the text is looked at: %s',
+      (_what, value) => {
+        expect(keySetStructure(value)).toBe('public');
+      }
+    );
+
+    it('is found in the spellings of the name that the parser reads as the same name: \\u0064, upper case, spaces before the colon, and a text in a text', () => {
+      for (const text of [
+        '{"keys":[{"kty":"RSA","\\u0064":"x"}],"keys":[]}',
+        '{"keys":[{"kty":"RSA","D":"x"}],"keys":[]}',
+        '{"keys":[{"kty":"RSA","d" : "x"}],"keys":[]}',
+        '{"keys":[{"kty":"RSA","\\\\u0064":"x"}],"keys":[]}',
+        JSON.stringify('{"keys":[{"kty":"RSA","d":"x"}],"keys":[]}'),
+        JSON.stringify({ jwks: '{"keys":[{"kty":"RSA","oth":[]}]}' }),
+      ]) {
+        expect(keySetState(text)).toBe('secret');
+      }
+    });
+
+    it('is found when a PEM block is in the value', () => {
+      expect(
+        keySetState(
+          JSON.stringify({
+            keys: [{ kty: 'RSA', ext: pem('PRIVATE KEY', 'MIIEvQ') }],
+          })
+        )
+      ).toBe('secret');
+    });
+
+    it('is not found in a key set of public keys, with the names of the members that a public key has', () => {
+      for (const value of [
+        {
+          keys: [
+            {
+              kty: 'RSA',
+              kid: 'dp',
+              use: 'sig',
+              alg: 'RS256',
+              n: 'x',
+              e: 'AQAB',
+              'x5t#S256': 'q',
+              x5c: ['MIIB'],
+            },
+          ],
+        },
+        { keys: [{ kty: 'EC', crv: 'P-256', x: 'a', y: 'b', kid: 'd' }] },
+        { keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'a', kid: 'k' }] },
+        '{"keys":[{"kty":"RSA","kid":"p","n":"d","e":"q"}]}',
+      ]) {
+        expect(keySetState(value)).toBe('public');
+      }
+    });
+  });
+
+  describe('what is read in a member that is not a key set, or that has a member of its own named value', () => {
+    it('is not read as a wrapper when it has other members than `inherited` and `value`: the members of a key are looked at', () => {
+      expect(keySetStructure({ ...secret, value: '' })).toBe('secret');
+      expect(keySetStructure({ keys: [secret], value: null })).toBe('secret');
+      expect(keySetStructure({ inherited: false, value: '', note: 'x' })).toBe(
+        'public'
+      );
+    });
+
+    it('is read as a wrapper when it has `inherited` and `value` only, also wrapped more than once', () => {
+      const wrapped = {
+        inherited: false,
+        value: { inherited: false, value: jwks(secret) },
+      };
+      expect(keySetStructure(wrapped)).toBe('secret');
+      expect(keySetStructure({ value: '' })).toBe('unset');
+      expect(
+        keySetStructure({
+          inherited: false,
+          value: { inherited: true, value: null },
+        })
+      ).toBe('unset');
+    });
+
+    it('finds a private key among public ones under a member that is not `keys`, in either order', () => {
+      expect(keySetStructure({ jwks: { keys: [publicRsa, secret] } })).toBe(
+        'secret'
+      );
+      expect(keySetStructure({ jwks: { keys: [secret, publicRsa] } })).toBe(
+        'secret'
+      );
+      expect(keySetStructure({ jwks: [publicRsa, secret] })).toBe('secret');
+      expect(keySetStructure({ jwks: [secret, publicRsa] })).toBe('secret');
+      expect(keySetStructure([publicRsa, secret, publicRsa])).toBe('secret');
+    });
+
+    it('is not unset for a text that holds a placeholder but is not one: only a whole placeholder is', () => {
+      expect(keySetStructure(`${jwks(secret)}\${A}`)).toBe('unreadable');
+      expect(keySetStructure('garbage${A}')).toBe('unreadable');
+      expect(keySetStructure('${A}garbage')).toBe('unreadable');
+      expect(keySetStructure('${A}')).toBe('unset');
+      expect(keySetState(`${jwks(secret)}\${A}`)).not.toBe('unset');
+    });
+
+    it('reads a null as nothing: a list or a set that holds one is public', () => {
+      expect(keySetStructure([null])).toBe('public');
+      expect(keySetStructure({ keys: [null] })).toBe('public');
+      expect(keySetStructure({ keys: null })).toBe('public');
+      expect(keySetStructure([null, secret])).toBe('secret');
+    });
+  });
+
+  describe('the bounds: what is deeper, longer or larger than a key set is unreadable, and nothing throws', () => {
+    const nested = (levels: number) => '['.repeat(levels) + ']'.repeat(levels);
+    const nestedObject = (levels: number): unknown => {
+      let node: unknown = [];
+      for (let level = 1; level < levels; level += 1) node = [node];
+      return node;
+    };
+    const nestedKeys = (levels: number) =>
+      '{"keys":['.repeat(levels) + ']}'.repeat(levels);
+
+    it('reads a structure that is 17 levels deep as an object, and 16 as a text (the text is a level), and not one level more', () => {
+      expect(keySetState(nestedObject(17))).toBe('public');
+      expect(keySetState(nestedObject(18))).toBe('unreadable');
+      expect(keySetState(nested(16))).toBe('public');
+      expect(keySetState(nested(17))).toBe('unreadable');
+      expect(keySetStructure(nestedObject(17))).toBe('public');
+      expect(keySetStructure(nestedObject(18))).toBe('unreadable');
+      expect(keySetStructure(nested(16))).toBe('public');
+      expect(keySetStructure(nested(17))).toBe('unreadable');
+    });
+
+    it('reads 5000 levels of lists, of objects and of text in less than a second and says unreadable, never an error', () => {
+      const started = Date.now();
+      for (const value of [
+        nested(5000),
+        nestedKeys(5000),
+        nestedObject(5000),
+        JSON.parse(nestedKeys(1000)) as unknown,
+        '{"jwks":'.repeat(5000) + '{}' + '}'.repeat(5000),
+      ]) {
+        expect(keySetState(value)).toBe('unreadable');
+        expect(keySetStructure(value)).toBe('unreadable');
+      }
+      expect(Date.now() - started).toBeLessThan(1000);
+    });
+
+    it('counts the parts that it looks at: 99,999 in a list and the list are the limit, one more is unreadable', () => {
+      expect(keySetState(Array.from({ length: 99_999 }, () => null))).toBe(
+        'public'
+      );
+      expect(keySetState(Array.from({ length: 100_000 }, () => null))).toBe(
+        'unreadable'
+      );
+    });
+
+    it('does not read a text of more than 1 MiB as JSON, and reads one that is that long', () => {
+      const inside = 1_048_576 - 2;
+      expect(keySetState(`[${' '.repeat(inside)}]`)).toBe('public');
+      expect(keySetState(`[${' '.repeat(inside + 1)}]`)).toBe('unreadable');
+    });
+
+    it('says unreadable for a text of more than 4 MiB in a member that is not read', () => {
+      expect(
+        keySetState({ keys: [{ kty: 'RSA', ext: 'x'.repeat(4_194_304 + 1) }] })
+      ).toBe('unreadable');
+    });
+
+    it('says unreadable for a value that cannot be walked or written as a text, and does not throw', () => {
+      const circular: Record<string, unknown> = { kty: 'RSA' };
+      circular.self = circular;
+      expect(keySetState(circular)).toBe('unreadable');
+      expect(keySetState({ kty: 'RSA', n: BigInt(5) })).toBe('unreadable');
+      const hostile = {
+        get kty(): string {
+          throw new Error('no');
+        },
+      };
+      expect(keySetState(hostile)).toBe('unreadable');
+    });
+
+    it('is quick for a value that is wide: 20,000 keys in a set', () => {
+      const started = Date.now();
+      const state = keySetState({
+        keys: Array.from({ length: 20_000 }, (_, i) => ({
+          kty: 'RSA',
+          kid: `k${i}`,
+          n: 'x',
+          e: 'AQAB',
+        })),
+      });
+      expect(state).toBe('unreadable'); // 20,000 keys of five parts are more parts than the limit
+      expect(Date.now() - started).toBeLessThan(1000);
+      void flat;
+    });
   });
 });
 
