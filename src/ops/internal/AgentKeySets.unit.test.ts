@@ -211,6 +211,9 @@ describe('keySetState: what a jwkSet is', () => {
       { inherited: false, value: null },
     ],
     ['a whole placeholder', '${ZION_ISSUER_JWKSET}'],
+    // the letters of a variable name are not only upper case: it is not a key set of which the text could not be read
+    ['a whole placeholder in lower case', '${my_keys}'],
+    ['a whole placeholder in mixed case with digits', '${My_Keys_2}'],
     [
       'a wrapped whole placeholder',
       { inherited: false, value: '${ZION_JWKSET}' },
@@ -258,6 +261,41 @@ describe('keySetState: what a jwkSet is', () => {
     // the structure alone says the same: the safety net adds nothing for a form that the parser shows
     expect(keySetStructure(value)).toBe('secret');
   });
+
+  // each of the eight names of a private or a symmetric member is enough on its own: a key that holds the one member and no other
+  // (the row of the five members of a private RSA key does not tell which of them is looked for)
+  describe.each(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'])(
+    'the member %s alone',
+    (name) => {
+      const key = { kty: 'RSA', n: 'x', e: 'AQAB', [name]: 'CANARY' };
+
+      it.each([
+        ['a set as an object', { keys: [key] }],
+        ['a set as a text', jwks(key)],
+        ['a text of a text', JSON.stringify(jwks(key))],
+        ['one key', key],
+        ['a plain list', [key]],
+      ])('makes the key set secret: %s', (_what, value) => {
+        expect(keySetStructure(value)).toBe('secret');
+        expect(keySetState(value)).toBe('secret');
+      });
+
+      it('makes the key set secret when it is the text of a member that is not a key: the structure does not read it, the net does', () => {
+        const note = { keys: [publicRsa], note: JSON.stringify({ [name]: 1 }) };
+        expect(keySetStructure(note)).toBe('public');
+        expect(keySetState(note)).toBe('secret');
+        expect(keySetState(JSON.stringify(note))).toBe('secret');
+      });
+
+      it('does not make a key set secret when it is only a part of a name or of a value', () => {
+        const other = {
+          keys: [{ ...publicRsa, kid: `x${name}`, use: `${name}x` }],
+          note: `a ${name}: b and "${name}x": c`,
+        };
+        expect(keySetState(other)).toBe('public');
+      });
+    }
+  );
 
   describe('is unreadable for a text that is not a key set that strict JSON gives', () => {
     const complete = jwks(secret);
@@ -556,6 +594,56 @@ describe('keySetStructure and the safety net of keySetState', () => {
       'PGP PRIVATE KEY BLOCK',
     ])('finds the PEM block of a %s', (label) => {
       expect(keySetState(x5c(pem(label, 'MIIE')))).toBe('secret');
+    });
+
+    // the header of a private key as the text of a member that is not a key, with the escapes of JSON in it: the structure does not read
+    // the member, the net decodes the escapes before it looks for the header (the header is written from parts, as everywhere here)
+    describe('the header of a PEM private key written with the escapes of JSON in a `note`', () => {
+      const dashes = '-----';
+      const inNote = (note: string): string =>
+        `{"keys":[${JSON.stringify(publicRsa)}],"note":"${note}"}`;
+
+      it.each([
+        [
+          'a letter of BEGIN',
+          [dashes, 'BEG\\u0049N PRIVATE KEY', dashes, '\\nCANARY'],
+        ],
+        [
+          'a letter of PRIVATE',
+          [dashes, 'BEGIN PRIV\\u0041TE KEY', dashes, '\\nCANARY'],
+        ],
+        [
+          'the five dashes',
+          ['\\u002d'.repeat(5), 'BEGIN PRIVATE KEY', dashes, '\\nCANARY'],
+        ],
+        [
+          'the blank between BEGIN and PRIVATE',
+          [dashes, 'BEGIN\\u0020PRIVATE KEY', dashes, '\\nCANARY'],
+        ],
+        [
+          'a line break between BEGIN and PRIVATE',
+          [dashes, 'BEGIN\\nPRIVATE KEY', dashes, '\\nCANARY'],
+        ],
+        [
+          'a lower-case label of RSA, with a letter escaped',
+          [dashes, 'begin rsa priv\\u0061te key', dashes, '\\nCANARY'],
+        ],
+      ])('is found: %s', (_what, parts) => {
+        const text = inNote(parts.join(''));
+        expect(keySetStructure(text)).toBe('public');
+        expect(keySetState(text)).toBe('secret');
+        // the same as an object: the escapes are the ones that `JSON.stringify` writes
+        expect(keySetStructure(JSON.parse(text))).toBe('public');
+        expect(keySetState(JSON.parse(text))).toBe('secret');
+      });
+
+      it('leaves the header of a public key alone, with a letter escaped as well', () => {
+        const text = inNote(
+          [dashes, 'BEGIN P\\u0055BLIC KEY', dashes, '\\nMIIB'].join('')
+        );
+        expect(keySetState(text)).toBe('public');
+        expect(keySetState(JSON.parse(text))).toBe('public');
+      });
     });
 
     it.each([
