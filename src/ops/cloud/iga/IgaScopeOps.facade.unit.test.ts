@@ -16,7 +16,8 @@
 import { jest } from '@jest/globals';
 import { AxiosError } from 'axios';
 
-type Call = { method: string; url: string; body?: any };
+/** `resource` is what the api layer handed to `generateGovernanceApi` for the request: the api version that it asks for */
+type Call = { method: string; url: string; body?: any; resource?: unknown };
 
 const calls: Call[] = [];
 /** what the fake tenant holds, by id */
@@ -97,12 +98,17 @@ function handle(call: Call): { data: unknown } {
   }
 }
 
-function generate() {
+function generate(args?: { resource?: unknown }) {
   /** a request with a body (PUT and POST) records it; the second argument of the others is the configuration of the request */
   const record =
     (method: string, hasBody: boolean) =>
     async (url: string, second?: any): Promise<{ data: unknown }> => {
-      const call: Call = { method, url, body: hasBody ? second : undefined };
+      const call: Call = {
+        method,
+        url,
+        body: hasBody ? second : undefined,
+        resource: args?.resource,
+      };
       calls.push(call);
       return handle(call);
     };
@@ -301,6 +307,31 @@ describe('export', () => {
     );
     expect(debugMessages).not.toContain('IgaScopeOps.exportScope: start');
     expect(debugMessages).not.toContain('IgaScopeOps.importScope: start');
+  });
+});
+
+describe('the api version that the requests ask for', () => {
+  // A record of what the module sends, not a check against the service: the value is the one of the events module and
+  // the author of the scope module has not said where it comes from.
+  test('is protocol=2.1,resource=1.0 on the read, the create, the update and the delete of one scope', async () => {
+    frodo.state.setForceUpdate(true);
+
+    await scope().readScope('a1');
+    await scope().createScope(scopeOf('n9', 'nine'));
+    await scope().updateScope('a1', { ...store.a1, description: 'changed' });
+    await scope().deleteScope('c3');
+
+    expect(calls.map((call) => call.method)).toEqual([
+      'GET',
+      'POST',
+      'PUT',
+      'DELETE',
+    ]);
+    for (const call of calls) {
+      expect(call.resource).toEqual({
+        apiVersion: 'protocol=2.1,resource=1.0',
+      });
+    }
   });
 });
 
