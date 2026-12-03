@@ -67,7 +67,7 @@ export type Scope = {
    */
   exportScopes(): Promise<ScopeExportInterface>;
   /**
-   * Update scope
+   * Update scope. If no scope has the id, the update fails and nothing is created: importScopes creates a scope that does not exist.
    * @param {string} id the scope id
    * @param {ScopeSkeleton} scopeData the scope object
    * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object, or null if no update was made
@@ -431,7 +431,7 @@ export async function exportScopes({
 }
 
 /**
- * Update Scope
+ * Update scope. If no scope has the id, the update fails and nothing is created: importScopes creates a scope that does not exist.
  * @param {string} id the scope id
  * @param {ScopeSkeleton} scopeData the scope object
  * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object

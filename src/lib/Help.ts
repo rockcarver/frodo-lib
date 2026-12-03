@@ -9177,7 +9177,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Scope",
     methodName: "updateScope",
     signature: "updateScope( id: string, scopeData: ScopeSkeleton ): Promise<ScopeSkeleton | null>",
-    description: "Update scope",
+    description: "Update scope. If no scope has the id, the update fails and nothing is created: importScopes creates a scope that does not exist.",
     params: [
       { name: "id", type: "string", description: "the scope id", required: true },
       { name: "scopeData", type: "ScopeSkeleton", description: "the scope object", required: true },
