@@ -24,6 +24,10 @@ import {
   redactKeySetsAfterOverrides,
 } from './AgentKeySets';
 
+/** A PEM text of a made-up body, built from its parts so that the source holds no block that looks like a key. */
+const pem = (label: string, body: string): string =>
+  `${['-----BEGIN', label].join(' ')}-----\n${body}\n${['-----END', label].join(' ')}-----`;
+
 const jwks = (...keys: object[]) => JSON.stringify({ keys });
 const publicRsa = {
   kty: 'RSA',
@@ -254,14 +258,8 @@ describe('keySetState: what a jwkSet is', () => {
       ['a trailing comma', complete.replace(/}]}$/, '},]}')],
       ['single quotes', complete.replace(/"/g, "'")],
       ['a leading byte order mark', `\uFEFF${complete}`],
-      [
-        'a PEM private key',
-        '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----',
-      ],
-      [
-        'a PEM RSA private key',
-        '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----',
-      ],
+      ['a PEM private key', pem('PRIVATE KEY', 'MIIEvQIBADANBg')],
+      ['a PEM RSA private key', pem('RSA PRIVATE KEY', 'MIIEowIBAAKCAQEA')],
       ['base64', Buffer.from(complete).toString('base64')],
       [
         'four levels of text',

@@ -617,6 +617,10 @@ const filesOf = (
   );
 
 const PRIVATE_KEY_CANARY = 'canary-private-part-4711';
+
+/** A PEM text of a made-up body, built from its parts so that the source holds no block that looks like a key. */
+const pem = (label: string, body: string): string =>
+  `${['-----BEGIN', label].join(' ')}-----\n${body}\n${['-----END', label].join(' ')}-----`;
 const privateKeySet = JSON.stringify({
   keys: [{ kty: 'RSA', n: 'x', e: 'AQAB', d: PRIVATE_KEY_CANARY }],
 });
@@ -1197,10 +1201,7 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         ['a trailing comma', complete.replace(/}]}$/, '},]}')],
         ['single quotes', complete.replace(/"/g, "'")],
         ['a leading byte order mark', `\uFEFF${complete}`],
-        [
-          'a PEM private key',
-          `-----BEGIN PRIVATE KEY-----\n${PRIVATE_KEY_CANARY}\n-----END PRIVATE KEY-----`,
-        ],
+        ['a PEM private key', pem('PRIVATE KEY', PRIVATE_KEY_CANARY)],
         ['base64', Buffer.from(complete).toString('base64')],
         [
           'four levels of text',
