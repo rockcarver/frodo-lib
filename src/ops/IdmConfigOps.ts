@@ -99,14 +99,14 @@ export type IdmConfig = {
    * Read config entity
    * @param {string} entityId config entity id/name
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
-   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent. The refusal that the error carries does not hold the id, and the first line of the error that this function throws names the id that it was given.
    */
   readConfigEntity(entityId: string): Promise<IdObjectSkeletonInterface>;
   /**
    * Export a single IDM config entity
    * @param {string} entityId config entity id
    * @returns {ConfigEntityExportInterface} promise resolving to a ConfigEntityExportInterface object
-   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent. The refusal that the error carries does not hold the id, and the first line of the error that this function throws names the id that it was given.
    */
   exportConfigEntity(entityId: string): Promise<ConfigEntityExportInterface>;
   /**
@@ -125,7 +125,7 @@ export type IdmConfig = {
    * @param {IdObjectSkeletonInterface} entityData config entity data
    * @param {boolean} wait delay the response until an OSGi service event confirms the change has been consumed by the corresponding service or the request times out.
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
-   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent. The refusal that the error carries does not hold the id, and the first line of the error that this function throws names the id that it was given.
    */
   createConfigEntity(
     entityId: string,
@@ -138,7 +138,7 @@ export type IdmConfig = {
    * @param {IdObjectSkeletonInterface} entityData config entity data
    * @param {boolean} wait delay the response until an OSGi service event confirms the change has been consumed by the corresponding service or the request times out.
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
-   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent, and the error does not hold the id.
+   * @throws {FrodoError} If the id is not one name, or two names joined by one `/` (for example `sync` or `ui/themerealm`): no request is sent. The refusal that the error carries does not hold the id, and the first line of the error that this function throws names the id that it was given.
    */
   updateConfigEntity(
     entityId: string,
@@ -900,13 +900,14 @@ export async function exportConfigEntities({
     state,
   });
   const entityPromises: Promise<void | IdObjectSkeletonInterface>[] = [];
-  for (const configEntity of configurations) {
-    // an id that is not one name, or two names joined by one slash, is one failed item that does not hold the id
+  for (const [position, configEntity] of configurations.entries()) {
+    // an id that is not one name, or two names joined by one slash, is one failed item: it is named by its place in the listing, never by the id
     const listedIdIsRefused = !isConfigEntityId(configEntity._id);
+    const placeInListing = `number ${position + 1} of ${configurations.length} in the listing`;
     updateProgressIndicator({
       id: indicatorId,
       message: listedIdIsRefused
-        ? 'Skipping a config entity whose id is not valid'
+        ? `Failed: the config entity ${placeInListing} has an id that is not valid`
         : `Exporting config entity ${configEntity._id}`,
       state,
     });
@@ -925,7 +926,7 @@ export async function exportConfigEntities({
           return true;
         }),
         listedIdIsRefused
-          ? 'Error exporting an idm config entity whose id is not one name, or two names joined by one "/"'
+          ? `Error exporting an idm config entity (${placeInListing}) whose id is not one name, or two names joined by one "/"`
           : `Error exporting idm config entity ${configEntity._id}`,
         listedIdIsRefused ? refuseListedConfigEntity : readConfigEntity,
         { entityId: configEntity._id, state }
@@ -1049,7 +1050,7 @@ export async function importConfigEntities({
     ids = ids.filter((id) => options.entitiesToImport.includes(id));
   }
   const errors: Error[] = [];
-  for (const id of ids) {
+  for (const [position, id] of ids.entries()) {
     if (entityId && id !== entityId) {
       continue;
     }
@@ -1108,7 +1109,7 @@ export async function importConfigEntities({
     } else {
       const itemError = new FrodoError(
         idIsRefused
-          ? 'Error importing an idm config entity whose id is not one name, or two names joined by one "/"'
+          ? `Error importing an idm config entity (key number ${position + 1} of ${ids.length} in the data) whose id is not one name, or two names joined by one "/"`
           : `Error importing idm config entity ${id}`,
         failure as Error
       );

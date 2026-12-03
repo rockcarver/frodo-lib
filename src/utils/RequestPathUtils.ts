@@ -1,3 +1,7 @@
+/** What one name is, in the words of a message: what `isRequestSegment` accepts. The messages of the checks that use it say it with this text. */
+export const REQUEST_SEGMENT_RULES =
+  'not empty, not "." or "..", not starting with ";", ".;" or "..;", with or without blanks before the ";", no slash, backslash, "?", "#", "%", control character or lone surrogate, and no blank at either end';
+
 /**
  * Whether a value is one segment of the path of a request: the test for an id that a push reads from the content of a file and
  * puts into a URL, where a library does not build the path from a name that it controls. A request layer, and the server behind

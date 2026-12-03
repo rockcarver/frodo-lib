@@ -691,3 +691,112 @@ describe('the functions that build their own entity id reach the guard through t
     ]);
   });
 });
+
+describe('what a refused id shows: the progress line, the debug line and the place in the list', () => {
+  const stateWithHandlers = () => {
+    const withHandlers = StateImpl({});
+    withHandlers.setHost('https://openam-matrix.example.com/am');
+    const progress: string[] = [];
+    const debug: string[] = [];
+    withHandlers.setCreateProgressHandler((_type, _total, message) => {
+      if (message) progress.push(`create: ${message}`);
+      return 'progress-1';
+    });
+    withHandlers.setUpdateProgressHandler((_id, message) => {
+      if (message) progress.push(`update: ${message}`);
+    });
+    withHandlers.setStopProgressHandler((_id, message) => {
+      if (message) progress.push(`stop: ${message}`);
+    });
+    withHandlers.setDebugHandler((message) => {
+      debug.push(
+        typeof message === 'string' ? message : JSON.stringify(message)
+      );
+    });
+    return { withHandlers, progress, debug };
+  };
+
+  test('the progress line of a listed id that is refused says that the item failed, names its place, and never holds the id', async () => {
+    const { withHandlers, progress } = stateWithHandlers();
+    answer = (_method, url) =>
+      url.includes('_queryFilter')
+        ? {
+            result: [
+              { _id: 'sync' },
+              { _id: '../managed/svcacct/zz-token' },
+              { _id: 'endpoint/xyz' },
+            ],
+            resultCount: 3,
+            pagedResultsCookie: null,
+          }
+        : { _id: url.split('/config/')[1] };
+    const failures: FrodoError[] = [];
+    await ops.exportConfigEntities({
+      resultCallback: (error) => {
+        if (error) failures.push(error as FrodoError);
+      },
+      state: withHandlers,
+    });
+    expect(progress.join('\n')).not.toContain('zz-token');
+    expect(progress).toContain('update: Exporting config entity sync');
+    expect(progress).toContain('update: Exporting config entity endpoint/xyz');
+    expect(progress).toContain(
+      'update: Failed: the config entity number 2 of 3 in the listing has an id that is not valid'
+    );
+    expect(progress.some((line) => line.includes('Skipping'))).toBe(false);
+    // the item is named by its place in the listing, and not by its id
+    expect(failures).toHaveLength(1);
+    expect(failures[0].getCombinedMessage()).toContain(
+      'number 2 of 3 in the listing'
+    );
+    expect(failures[0].getCombinedMessage()).not.toContain('zz-token');
+  });
+
+  test('the debug lines of an import that holds a key that is refused never hold the key, and the item is named by the place of the key', async () => {
+    const { withHandlers, debug } = stateWithHandlers();
+    answer = (_method, url) => ({ _id: url.split('/config/')[1] });
+    const failures: FrodoError[] = [];
+    await ops.importConfigEntities({
+      importData: {
+        meta: {},
+        idm: {
+          sync: { _id: 'sync' },
+          '../managed/svcacct/zz-token': { _id: 'x' },
+          'endpoint/xyz': { _id: 'endpoint/xyz' },
+        },
+      } as never,
+      options: { entitiesToImport: undefined, validate: false },
+      resultCallback: (error) => {
+        if (error) failures.push(error as FrodoError);
+      },
+      state: withHandlers,
+    });
+    expect(debug.join('\n')).not.toContain('zz-token');
+    // the keys that are good are still named in the debug output, as before
+    expect(debug).toContain('IdmConfigOps.importConfigEntities: sync');
+    expect(debug).toContain('IdmConfigOps.importConfigEntities: endpoint/xyz');
+    expect(failures).toHaveLength(1);
+    expect(failures[0].getCombinedMessage()).toContain(
+      'key number 2 of 3 in the data'
+    );
+    expect(failures[0].getCombinedMessage()).not.toContain('zz-token');
+  });
+
+  test('the api and the ops layer say what a name is with the same words', async () => {
+    const apiError = await rejection(() =>
+      api.getConfigEntity({ entityId: '..', state })
+    );
+    const opsError = await rejection(() =>
+      ops.deleteConfigEntity({ entityId: '..', state })
+    );
+    const rulesOf = (message: string) =>
+      /\(a name is: (.*)\)\.$/.exec(message.split('\n').pop() ?? '')?.[1];
+    const fromApi = rulesOf(apiError.message);
+    const fromOps = rulesOf(
+      (opsError as FrodoError).getCombinedMessage().split('\n').pop() ?? ''
+    );
+    expect(fromApi).toBeDefined();
+    expect(fromApi).toBe(fromOps);
+    expect(fromApi).toContain('with or without blanks before the ";"');
+  });
+});

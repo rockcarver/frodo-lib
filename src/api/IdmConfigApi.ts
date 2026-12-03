@@ -3,7 +3,10 @@ import { EMAIL_TEMPLATE_TYPE } from '../ops/EmailTemplateOps';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
-import { isConfigEntityId } from '../utils/RequestPathUtils';
+import {
+  isConfigEntityId,
+  REQUEST_SEGMENT_RULES,
+} from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   NoIdObjectSkeletonInterface,
@@ -27,7 +30,7 @@ const idmConfigEntityQueryTemplate = '%s/config?_queryFilter=%s';
 function assertConfigEntityPath(entityId: unknown): asserts entityId is string {
   if (typeof entityId !== 'string' || !isConfigEntityId(entityId)) {
     throw new Error(
-      'The config entity id is not one name, or two names joined by one "/" (a name is not empty, not "." or "..", not a ";" with no name before it, and holds no backslash, "?", "#", "%", control character or lone surrogate, and no blank at either end).'
+      `The config entity id is not one name, or two names joined by one "/" (a name is: ${REQUEST_SEGMENT_RULES}).`
     );
   }
 }

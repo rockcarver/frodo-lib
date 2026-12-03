@@ -1,6 +1,7 @@
 import {
   isConfigEntityId,
   isRequestSegment,
+  REQUEST_SEGMENT_RULES,
 } from '../../utils/RequestPathUtils';
 import { FrodoError } from '../FrodoError';
 
@@ -15,9 +16,8 @@ import { FrodoError } from '../FrodoError';
  * The label tells which id it is, in words of the library (`service id`), and never names an option of a command line.
  */
 
-/** What one name is, in the words of a message: what `isRequestSegment` accepts. */
-const NAME_RULES =
-  'not empty, not "." or "..", not starting with ";", ".;" or "..;", with or without blanks before the ";", no slash, backslash, "?", "#", "%", control character or lone surrogate, and no blank at either end';
+/** What one name is, in the words of a message: what `isRequestSegment` accepts (the text sits beside it, in `RequestPathUtils`). */
+const NAME_RULES = REQUEST_SEGMENT_RULES;
 
 /**
  * Refuses a value that is not one segment of the path of a request.
