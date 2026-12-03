@@ -290,7 +290,7 @@ export interface FullExportOptions {
    * circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
-   * forms and types, workflows).
+   * forms and types, scopes, workflows).
    */
   includeDynamic?: boolean;
 }
@@ -359,7 +359,7 @@ export interface FullImportOptions {
    * circles of trust, policies, policy sets, resource types, managed
    * applications, internal roles, ESV secrets and variables, telemetry, and the
    * IGA objects (certification templates, events, glossary schemas, request
-   * forms and types, workflows).
+   * forms and types, scopes, workflows).
    */
   includeDynamic?: boolean;
 }
@@ -688,7 +688,7 @@ export async function exportFullConfiguration({
           stateObj,
           'Scopes',
           resultCallback,
-          !!state.getIsIGA()
+          !!state.getIsIGA() && includeDynamic
         )
       )?.scope,
       scripttype: (
@@ -1483,7 +1483,7 @@ export async function importFullConfiguration({
       indicatorId,
       'Scopes',
       resultCallback,
-      !!state.getIsIGA() && !!importData.global.scope
+      !!state.getIsIGA() && includeDynamic && !!importData.global.scope
     )
   );
   response.push(
