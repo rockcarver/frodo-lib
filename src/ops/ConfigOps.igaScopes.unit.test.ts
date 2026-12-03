@@ -5,12 +5,15 @@
  *
  *        npm run test:only ConfigOps.igaScopes
  *
- * Scopes are IGA objects that are made in the environment where they are used and are
- * not carried by a promotion, so a full export and a full import handle them under
- * `includeDynamic` and never under `includeStatic`, like every other IGA object
- * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/0015-static-configuration-is-what-a-promotion-carries-and-everything-else-is-dynamic.md).
- * Without `includeDynamic` nothing about scopes is requested, and a tenant that is
- * not an IGA tenant is never asked for them.
+ * Scopes are assumed to be dynamic configuration: nothing says that a promotion carries
+ * them, and the six other IGA objects (certification templates, events, glossary schemas,
+ * request forms, request types and workflows) are all handled under `includeDynamic`. A
+ * configuration type is static only if a promotion carries it, and dynamic otherwise
+ * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/0015-static-configuration-is-what-a-promotion-carries-and-everything-else-is-dynamic.md),
+ * so a full export and a full import handle scopes under `includeDynamic` and never under
+ * `includeStatic`. Without `includeDynamic` nothing about scopes is requested, and a tenant
+ * that is not an IGA tenant is never asked for them. If a promotion does carry scopes, the
+ * gates and these tests change together.
  *
  * The HTTP layer (`BaseApi`) is replaced by a fake IGA tenant that serves one scope
  * and records every request. No recording, no tenant.
