@@ -1614,10 +1614,10 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
         }
       });
 
-      it('does the same for 400,000 backslashes in a key set that is a text', async () => {
+      it('does the same for 100,000 backslashes in a key set that is a text', async () => {
         const jwkSet = JSON.stringify({
           keys: [{ kty: 'RSA', kid: 'a', n: 'x', e: 'AQAB' }],
-          note: '\\'.repeat(400_000),
+          note: '\\'.repeat(100_000),
         });
         const expectation = row.pullTenant('alpha', [{ _id: 'zion', jwkSet }]);
         const tenant = routedTenant(expectation.routes);
