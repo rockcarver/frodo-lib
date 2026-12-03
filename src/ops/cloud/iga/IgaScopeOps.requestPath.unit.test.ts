@@ -35,7 +35,7 @@ function scopeOf(id: string, description = 'the scope of the tenant') {
     id,
     name: `Scope ${id}`,
     description,
-    status: 'active',
+    status: 'active' as const,
     sourceCondition: { user: { version: 'v2', filter: {} } },
     targetCondition: {},
   };
