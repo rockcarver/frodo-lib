@@ -17,7 +17,6 @@ import { FrodoError } from '../ops/FrodoError';
 import StateImpl, { State } from '../shared/State';
 import { stubAdapter } from '../test/utils/StubAdapter';
 import {
-  assertRequestPath,
   generateAmApi,
   generateAmAuthApi,
   generateEnvApi,
@@ -29,9 +28,12 @@ import {
   generateOauth2Api,
   generateReleaseApi,
   generateWSFedApi,
-  RequestPathRefusedError,
 } from './BaseApi';
 import * as BaseApi from './BaseApi';
+import {
+  assertRequestPath,
+  RequestPathRefusedError,
+} from './RequestPathRefusal';
 
 const BASE_URL = 'http://guard.example.test';
 const MARK = 'zz-marker';
