@@ -20,7 +20,7 @@ import {
 const HOST = 'https://openam-matrix.example.com';
 const AM = `${HOST}/am/json/realms/root/realms/alpha/realm-config`;
 const IDM = `${HOST}/openidm`;
-const PROXY = `${IDM}/external/idm/frodo-dev`;
+const PROXY = `${IDM}/external/idm/zion-proxy`;
 
 /** The rule that refuses a URL, or null. */
 function ruleOf(url: string): RequestPathRule | null {
@@ -191,9 +191,7 @@ describe('the edges of a URL', () => {
     expect(ruleOf(`${AM}/scripts/a\tb`)).toBe('control-character');
     expect(ruleOf(`${HOST}/am/json\n/x`)).toBe('control-character');
     expect(ruleOf(`${HOST}\t/am/json/x`)).toBeNull();
-    expect(
-      ruleOf(`https://user\n:pw@openam-matrix.example.com/am/json/x`)
-    ).toBeNull();
+    expect(ruleOf(`https://user\n:pw@127.0.0.1:3000/am/json/x`)).toBeNull();
     expect(ruleOf(`${HOST}/am/json/x?_queryFilter=a\nb`)).toBeNull();
   });
 
@@ -207,9 +205,7 @@ describe('the edges of a URL', () => {
     for (const value of ['..', '%2e%2e', 'a%2fb', 'a\\b', '%00', ';x']) {
       expect(ruleOf(`${HOST}/am/json/x?_queryFilter=${value}`)).toBeNull();
     }
-    expect(
-      ruleOf(`https://user%2f:pw%5c@openam-matrix.example.com/am/json/x`)
-    ).toBeNull();
+    expect(ruleOf(`https://user%2f:pw%5c@127.0.0.1:3000/am/json/x`)).toBeNull();
     expect(ruleOf(`${HOST}:8443/am/json/x`)).toBeNull();
     // a backslash in a query is not a slash
     expect(ruleOf(`${HOST}/am/json/x?a=b\\c`)).toBeNull();
@@ -704,7 +700,7 @@ describe('the routes with a row', () => {
       [`${IDM}/config/a/..`, 'dot-segment'],
       [`${IDM}/config/%2e%2e/managed`, 'dot-segment'],
       [`${PROXY}/config/a/b/c`, 'route-depth'],
-      [`${IDM}/external/idm/frodo-dev/config/a/b`, null],
+      [`${IDM}/external/idm/zion-proxy/config/a/b`, null],
       [`${IDM}/Config/a/b/c`, null],
       [`${IDM}/managed/config/a/b/c`, null],
       [`${HOST}/am/json/config/a/b/c`, null],

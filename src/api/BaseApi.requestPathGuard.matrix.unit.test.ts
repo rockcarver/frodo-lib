@@ -202,7 +202,7 @@ const FAMILIES: Family[] = [
         state: state(),
         requestOverride: anon(a),
       }),
-    url: (v) => `${BASE}/openidm/external/idm/frodo-dev/config/${v}`,
+    url: (v) => `${BASE}/openidm/external/idm/zion-proxy/config/${v}`,
   },
   {
     name: 'am realm configuration',
