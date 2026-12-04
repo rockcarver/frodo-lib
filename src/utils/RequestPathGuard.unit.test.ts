@@ -279,6 +279,14 @@ describe('the edges of a URL', () => {
       () => ({ toString: () => `${AM}/scripts/a ` }),
       'url-edge-blank',
     ],
+    [
+      'a function that writes a parent folder',
+      () =>
+        Object.assign(() => undefined, {
+          toString: () => `${AM}/scripts/..;x`,
+        }),
+      'dot-segment',
+    ],
     ['an array of one text', () => [`${AM}/scripts/%2e%2e;x`], 'dot-segment'],
     [
       'an array of two texts, which the adapter joins with a comma',
@@ -290,6 +298,13 @@ describe('the edges of a URL', () => {
     expect(checkRequestPath(value)?.rule).toBe(rule);
     // the same text, as text, is refused by the same rule
     expect(ruleOf(String(value))).toBe(rule);
+  });
+
+  test('an array is written with a comma between its elements, as String and the adapter write it', () => {
+    // the comma makes `..,` a name, so this is allowed; written without the comma it would end in a parent folder
+    expect(checkRequestPath([`${IDM}/config/a/..`, ''])).toBeNull();
+    expect(ruleOf(`${IDM}/config/a/..,`)).toBeNull();
+    expect(ruleOf(`${IDM}/config/a/..`)).toBe('dot-segment');
   });
 
   test('a value that is not text and writes a good URL is not refused', () => {
@@ -311,6 +326,12 @@ describe('the edges of a URL', () => {
     expect(ruleOf('https:///openam-matrix.example.com/am/json/a/..')).toBe(
       'dot-segment'
     );
+  });
+
+  test('three rounds of decoding is the design: a fourth level of escaping is not decoded', () => {
+    expect(ruleOf(`${AM}/scripts/%25252e%25252e`)).toBe('dot-segment');
+    expect(ruleOf(`${AM}/scripts/%2525252e%2525252e`)).toBeNull();
+    expect(ruleOf(`${AM}/scripts/%252525252e%252525252e`)).toBeNull();
   });
 
   test('backslashes right after the scheme are skipped as slashes, and the authority is never read', () => {
