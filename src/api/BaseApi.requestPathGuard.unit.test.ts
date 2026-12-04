@@ -456,7 +456,6 @@ describe('the guard runs before the credential is resolved', () => {
           successUrl: '/',
           expires: FUTURE(),
         });
-        state.setCookieValue?.('MARKER-B-0002');
       });
       state.setPrivilegeEscalationHandler(async () => {
         escalated++;
