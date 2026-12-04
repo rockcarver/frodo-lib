@@ -128,6 +128,10 @@ export type { PolicySetSkeleton } from './api/PolicySetApi';
 
 export type { ApiVersion } from './api/RawConfigApi';
 
+// the error of a request that the library did not send because its path leaves its route (`code` is `REQUEST_PATH_REFUSED`): a type,
+// so that a caller that tested the code can read `rule` and `row` without a cast of its own
+export type { RequestPathRefusedError } from './api/RequestPathRefusal';
+
 export type { ResourceTypeSkeleton } from './api/ResourceTypesApi';
 
 export type { Saml2ProviderSkeleton } from './api/Saml2Api';
