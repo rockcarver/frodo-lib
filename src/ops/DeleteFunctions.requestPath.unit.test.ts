@@ -1837,6 +1837,60 @@ describe('deleteJourney reads a container node by its id before it deletes it', 
   );
 });
 
+describe('deleteJourney, a container node that cannot be read for another reason', () => {
+  test('is not reported as a failed node, as it never was: only a refusal of the guard is', async () => {
+    const TREES = `${AM}/realm-config/authentication/authenticationtrees/trees`;
+    script = (call) => {
+      if (call.method === 'DELETE' && call.url === `${TREES}/a-journey`) {
+        return {
+          data: {
+            nodes: {
+              'a-page-node': { nodeType: 'PageNode' },
+              'node-three': { nodeType: 'ScriptedDecisionNode' },
+            },
+          },
+        };
+      }
+      if (call.method === 'GET' && call.url.includes('/nodes/PageNode/')) {
+        throw Object.assign(new Error('Request failed with status code 404'), {
+          isAxiosError: true,
+          response: { status: 404, data: { code: 404 } },
+        });
+      }
+      if (call.method === 'GET' && call.url === `${TREES}/a-journey`) {
+        throw Object.assign(new Error('Request failed with status code 404'), {
+          isAxiosError: true,
+          response: { status: 404, data: { code: 404 } },
+        });
+      }
+      return undefined;
+    };
+    frodo.state.setPrintHandler(() => undefined);
+    try {
+      const status = (await frodo.authn.journey.deleteJourney('a-journey', {
+        deep: true,
+        verbose: false,
+        progress: false,
+      })) as {
+        status: string;
+        nodes: Record<string, { status: string; error?: Error }>;
+      };
+
+      // the read of the container node was asked for (so the case is the one that it says), and it is not in the status
+      expect(
+        calls.some(
+          ({ method, url }) =>
+            method === 'GET' && url.includes('/nodes/PageNode/a-page-node')
+        )
+      ).toBe(true);
+      expect(status.nodes['a-page-node']).toBeUndefined();
+      expect(status.nodes['node-three'].status).toBe('success');
+    } finally {
+      frodo.state.setPrintHandler(undefined);
+    }
+  });
+});
+
 describe('a function that writes before the request that carries its id in a path has the guard asked first', () => {
   const FORMS = `${IGA}/governance/requestForms`;
   const ASSIGNMENTS = `${IGA}/governance/requestFormAssignments`;
