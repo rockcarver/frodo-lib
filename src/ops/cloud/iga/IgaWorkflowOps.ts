@@ -162,7 +162,7 @@ export type Workflow = {
    * @param {WorkflowDeleteOptions} options workflow delete options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<WorkflowGroup>} a promise that resolves to a workflow group object
-   * @throws {FrodoError} If the workflow id leaves the route of the request. Nothing is requested then (the draft and the published workflow are neither deleted, and the result callback is not called).
+   * @throws {FrodoError} If the workflow id leaves the route of the request. The request path guard of the library refuses it and nothing is sent: the draft and the published workflow are not deleted. Without a result callback the call throws the refusal of the draft; with one it does not throw, and the callback is called twice with the refusal, once for the draft and once for the published workflow.
    */
   deleteWorkflow(
     workflowId: string,

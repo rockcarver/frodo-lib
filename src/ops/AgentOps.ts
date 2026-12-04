@@ -113,13 +113,13 @@ export type Agent = {
   /**
    * Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not deleted; see `frodo.oauth2oidc`.
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted and counts as one that failed, as a delete that fails does: the request path guard of the library refuses the request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
    * Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`.
    * @param agentId agent id/name
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted: the request path guard of the library refuses the delete request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteAgent(agentId: string): Promise<void>;
   /**
@@ -197,7 +197,7 @@ export type Agent = {
   /**
    * Delete all identity gateway agents
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted and counts as one that failed, as a delete that fails does: the request path guard of the library refuses the request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteIdentityGatewayAgents(
     resultCallback?: ResultCallback<AgentSkeleton>
@@ -205,7 +205,7 @@ export type Agent = {
   /**
    * Delete identity gateway agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted: the request path guard of the library refuses the delete request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteIdentityGatewayAgent(agentId: string): Promise<void>;
   /**
@@ -273,7 +273,7 @@ export type Agent = {
   /**
    * Delete all java agents
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted and counts as one that failed, as a delete that fails does: the request path guard of the library refuses the request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteJavaAgents(
     resultCallback?: ResultCallback<AgentSkeleton>
@@ -281,7 +281,7 @@ export type Agent = {
   /**
    * Delete java agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted: the request path guard of the library refuses the delete request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteJavaAgent(agentId: string): Promise<void>;
   /**
@@ -349,7 +349,7 @@ export type Agent = {
   /**
    * Delete all web agents
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted and counts as one that failed, as a delete that fails does: the request path guard of the library refuses the request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteWebAgents(
     resultCallback?: ResultCallback<AgentSkeleton>
@@ -357,7 +357,7 @@ export type Agent = {
   /**
    * Delete web agent. Only an agent whose id is the given id is deleted.
    * @param agentId agent id/name
-   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted: the request path guard of the library refuses the delete request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteWebAgent(agentId: string): Promise<void>;
   /**
@@ -434,13 +434,13 @@ export type Agent = {
   /**
    * Delete all AI agents and their agent identity and privileges
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
-   * @throws {FrodoError} An agent that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted and counts as one that failed, as a delete that fails does: the request path guard of the library refuses the request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteAIAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
    * Delete AI agent and agent identity and privileges. Only an agent whose id is the given id is deleted.
    * @param {string} agentId agent id/name
-   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that is not one name is not deleted: no delete request is sent for it.
+   * @throws {FrodoError} If no agent has the id, or more than one has: nothing is deleted then. An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted: the request path guard of the library refuses the delete request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
    */
   deleteAIAgent(agentId: string): Promise<void>;
   /**
@@ -1130,14 +1130,14 @@ export async function readAgent({
 
 /**
  * Delete an agent by its type and id, both as the tenant listed them. Every function of this module that deletes an agent deletes it
- * through this one, so the id that goes into the path of the request is checked once, here: an id that is not one name is refused
- * before the request is sent, and is one failed agent where the agents are deleted one after the other.
+ * through this one, so the request is built once, here, and the request path guard of the library reads it: an id that leaves the route
+ * of the request is refused before the request is sent, and is one failed agent where the agents are deleted one after the other.
  * @param {object} params structured and named parameters
  * @param {AgentType} params.agentType the agent type, as listed
  * @param {string} params.agentId the agent id, as listed
  * @param {State} params.state state object
  * @returns {Promise<AgentSkeleton>} the deleted agent
- * @throws {FrodoError} if the agent id is not one name
+ * @throws {FrodoError} if the agent id leaves the route of the request (the request path guard of the library refuses it)
  */
 async function _deleteAgentByTypeAndId({
   agentType,

@@ -69,7 +69,9 @@ type Capability = {
   noGoodValue?: boolean;
   /**
    * The text of the check that refuses before the request is built, for a slot that has one besides the guard: the id of a
-   * regular role is compared with the list of the system roles, so it has to be one name first (record 0022).
+   * regular role is compared with the list of the system roles, so it has to be one name first
+   * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/0022-a-platform-defined-object-has-its-own-system-modules-and-a-hard-coded-list.md:
+   * a platform-defined object has its own system modules and a hard-coded list).
    */
   precondition?: string;
 };
