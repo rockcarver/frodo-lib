@@ -26,7 +26,6 @@ import {
   replaceRelationshipImpl,
   type RelationshipTarget,
 } from './internal/RelationshipHelpers';
-import { assertRequestSegment } from './internal/RequestPathIds';
 
 export type { RelationshipTarget } from './internal/RelationshipHelpers';
 
@@ -153,7 +152,7 @@ export type ManagedObject = {
    * @param {string} type managed object type, e.g. alpha_user or user
    * @param {string} id managed object id
    * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an IdObjectSkeletonInterface
-   * @throws {FrodoError} If the managed object type or id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the managed object type is not one name or is a managed system object type, or if the id leaves the route of the request. The request is refused, and nothing is sent.
    */
   deleteManagedObject(
     type: string,
@@ -164,7 +163,7 @@ export type ManagedObject = {
    * @param {string} type managed object type, e.g. alpha_user or user
    * @param {string} filter filter
    * @returns {Promise<number>} a promise that resolves the number of deleted objects
-   * @throws {FrodoError} If the type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is requested then. A matching object that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If the type is not one name or is a managed system object type. The query that reads the objects is refused, and nothing is deleted. A matching object that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteManagedObjects(type: string, filter: string): Promise<number>;
   /**
@@ -713,8 +712,6 @@ export async function deleteManagedObject({
   id: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  assertRequestSegment(type, 'managed object type');
-  assertRequestSegment(id, 'managed object id');
   try {
     return await _deleteManagedObject({ type, id, state });
   } catch (error) {
@@ -734,8 +731,6 @@ export async function deleteManagedObjects({
   filter: string;
   state: State;
 }): Promise<number> {
-  // the type goes into the path of the query that reads the objects, and of each delete: it is checked before the first request
-  assertRequestSegment(type, 'managed object type');
   let count = 0;
   const errors = [];
   let result: PagedResult<IdObjectSkeletonInterface> = {
