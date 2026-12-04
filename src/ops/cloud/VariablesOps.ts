@@ -18,7 +18,6 @@ import {
 } from '../../utils/Console';
 import { getMetadata, updateRemote } from '../../utils/ExportImportUtils';
 import { FrodoError } from '../FrodoError';
-import { assertRequestSegment } from '../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
 export type Variable = {
@@ -120,7 +119,7 @@ export type Variable = {
    * Delete variable by id/name
    * @param {string} variableId variable id/name
    * @returns {Promise<VariableSkeleton>} a promise that resolves to a variable object
-   * @throws {FrodoError} If the variable id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the variable id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteVariable(variableId: string): Promise<VariableSkeleton>;
   /**
@@ -599,7 +598,6 @@ export async function deleteVariable({
   variableId: string;
   state: State;
 }): Promise<VariableSkeleton> {
-  assertRequestSegment(variableId, 'variable id');
   try {
     const result = await _deleteVariable({ variableId, state });
     return result;

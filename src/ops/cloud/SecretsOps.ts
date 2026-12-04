@@ -37,7 +37,6 @@ import {
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
-import { assertRequestSegment } from '../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
 export type Secret = {
@@ -156,7 +155,7 @@ export type Secret = {
    * Delete secret
    * @param {string} secretId secret id/name
    * @returns {Promise<SecretSkeleton>} a promise that resolves to a secret object
-   * @throws {FrodoError} If the secret id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the secret id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteSecret(secretId: string): Promise<SecretSkeleton>;
   /**
@@ -222,7 +221,7 @@ export type Secret = {
    * @param {string} secretId secret id/name
    * @param {string} version secret version
    * @returns {Promise<VersionOfSecretSkeleton>} a promise that resolves to a version object
-   * @throws {FrodoError} If the secret id or the version is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the secret id or the version leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteVersionOfSecret(
     secretId: string,
@@ -247,7 +246,7 @@ export type Secret = {
    * @param {boolean} keepDeactivated true to keep the deactivated versions and only prune the active versions that aren't the latest version. Default: false
    * @param {ResultCallback<VersionOfSecretSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<VersionOfSecretSkeleton[]>} a promise that reolves to the pruned version objects
-   * @throws {FrodoError} If the secret id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then. A version that the tenant lists with a number that is not one name is not deleted and counts as one that failed.
+   * @throws {FrodoError} If the secret id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. A version that the tenant lists with a number that leaves the route of the request is not deleted and counts as one that failed.
    */
   pruneVersionsOfSecret(
     secretId: string,
@@ -345,8 +344,6 @@ export default (state: State): Secret => {
       return updateSecretDescription({ secretId, description, state });
     },
     async deleteSecret(secretId: string) {
-      // the facade calls the api layer, which does not check the id: it is checked here
-      assertRequestSegment(secretId, 'secret id');
       return _deleteSecret({ secretId, state });
     },
     async readVersionsOfSecret(secretId: string) {
@@ -385,9 +382,6 @@ export default (state: State): Secret => {
       });
     },
     async deleteVersionOfSecret(secretId: string, version: string) {
-      // the facade calls the api layer, which does not check the ids: they are checked here
-      assertRequestSegment(secretId, 'secret id');
-      assertRequestSegment(version, 'secret version');
       return _deleteVersionOfSecret({ secretId, version, state });
     },
     async findVersionsToPrune(
@@ -1305,7 +1299,6 @@ export async function deleteSecret({
   secretId: string;
   state: State;
 }) {
-  assertRequestSegment(secretId, 'secret id');
   try {
     debugMessage({ message: `SecretsOps.deleteSecret: start`, state });
     const response = await _deleteSecret({ secretId, state });
@@ -1478,30 +1471,6 @@ export async function findVersionsToPrune({
 }
 
 /**
- * Deletes one version of a secret, with the version as the tenant listed it. The version goes into the path of the request, so it is
- * checked here: a version that is not one name is refused before the request is sent, and is one failed version of a prune.
- * @param {object} params structured and named parameters
- * @param {string} params.secretId the id of the secret
- * @param {string} params.version the version, as listed
- * @param {State} params.state state object
- * @returns {Promise<VersionOfSecretSkeleton>} the deleted version
- * @throws {FrodoError} if the secret id or the version is not one name
- */
-async function deleteListedVersionOfSecret({
-  secretId,
-  version,
-  state,
-}: {
-  secretId: string;
-  version: string;
-  state: State;
-}): Promise<VersionOfSecretSkeleton> {
-  // the secret id was checked when the prune began
-  assertRequestSegment(version, 'secret version');
-  return _deleteVersionOfSecret({ secretId, version, state });
-}
-
-/**
  * Prune versions of secret that are not the latest secret version
  * @param {string} secretId secret id/name
  * @param {boolean} keepLoaded true to keep the currently loaded secret versions regardless of if they are active or not. Default: false
@@ -1523,8 +1492,6 @@ export async function pruneVersionsOfSecret({
   state: State;
 }): Promise<VersionOfSecretSkeleton[]> {
   let indicatorId;
-  // the secret id and the versions go into the path of the requests that delete the versions: they are checked before anything is read
-  assertRequestSegment(secretId, 'secret id');
   try {
     debugMessage({
       message: `SecretsOps.pruneVersionsOfSecret: start`,
@@ -1548,7 +1515,7 @@ export async function pruneVersionsOfSecret({
         await getResult(
           resultCallback,
           `Failed to prune version ${v.version} of secret ${secretId}`,
-          deleteListedVersionOfSecret,
+          _deleteVersionOfSecret,
           { secretId, version: v.version, state }
         )
       );
