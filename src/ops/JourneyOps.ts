@@ -19,6 +19,7 @@ import {
   type PolicyCondition,
   type PolicySkeleton,
 } from '../api/PoliciesApi';
+import { isRequestPathRefusal } from '../api/RequestPathRefusal';
 import {
   createProvider,
   getProvider,
@@ -4798,6 +4799,12 @@ export async function deleteJourney({
               },
             });
           } catch (error) {
+            // a container node whose id leaves the route of the request is not read (the request path guard refuses the request): it
+            // is one failed node, as a node that is deleted and fails is, and the other nodes are still deleted. A read that fails
+            // for another reason is not reported in the status, as it never was
+            if (isRequestPathRefusal(error)) {
+              status.nodes[nodeId] = { status: 'error', error };
+            }
             if (verbose)
               printMessage({
                 message: `Error getting container node ${nodeId} (${nodeObject['nodeType']}) from ${journeyId}: ${

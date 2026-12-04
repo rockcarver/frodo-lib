@@ -1748,32 +1748,36 @@ describe('what the facade cannot pass: the ops functions that the facade does no
     }
   );
 
-  test('deleteWorkflow with an id that leaves the route deletes nothing: the result callback is called for the requests that were refused, or not at all', async () => {
+  test('deleteWorkflow with an id that leaves the route, and a result callback, does not throw: the callback is called twice with the refusal, once for the draft and once for the published workflow', async () => {
     const resultCallback = jest.fn();
 
+    const group = await frodo.cloud.iga.workflow.deleteWorkflow(
+      `../${MARK}`,
+      true,
+      true,
+      { force: false },
+      resultCallback
+    );
+
+    expect(group).toEqual({ draft: null, published: null });
+    expect(resultCallback).toHaveBeenCalledTimes(2);
+    for (const [reported, result] of resultCallback.mock.calls) {
+      expect(result).toBeUndefined();
+      expectRefusal(reported);
+    }
+    expectNothingWritten();
+  });
+
+  test('deleteWorkflow with an id that leaves the route, and no result callback, throws the refusal of the draft and sends nothing', async () => {
     const error = (await frodo.cloud.iga.workflow
-      .deleteWorkflow(
-        `../${MARK}`,
-        true,
-        true,
-        { force: false },
-        resultCallback
-      )
+      .deleteWorkflow(`../${MARK}`, true, true, { force: false })
       .then(
         () => undefined,
         (e: unknown) => e
       )) as Failure | undefined;
 
-    // a call that rejects reports the refusal; a call that reports to the callback gives it the refusal of the draft and of the
-    // published workflow, one for each request that was refused
-    if (error) expectRefusal(error);
-    expect(resultCallback.mock.calls.length).toBeLessThanOrEqual(2);
-    for (const [reported] of resultCallback.mock.calls) {
-      if (reported) expectRefusal(reported);
-    }
-    expect(error !== undefined || resultCallback.mock.calls.length > 0).toBe(
-      true
-    );
+    expect(error).toBeInstanceOf(FrodoError);
+    expectRefusal(error);
     expectNothingWritten();
   });
 });
@@ -1817,10 +1821,9 @@ describe('deleteJourney reads a container node by its id before it deletes it', 
         };
 
         expect(status.nodes['node-three'].status).toBe('success');
-        // the container node is not a success: it is reported as failed, or it is not reported (a read that fails is not)
-        expect(['error', undefined]).toContain(
-          status.nodes[`../${MARK}`]?.status
-        );
+        // the container node is reported as failed, with the refusal, and the message of the refusal holds no id
+        expect(status.nodes[`../${MARK}`]?.status).toBe('error');
+        expectRefusal(status.nodes[`../${MARK}`]?.error);
         // no request names the refused id, the read of the container node included
         expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
         expect(deletedUrls()).toEqual([
