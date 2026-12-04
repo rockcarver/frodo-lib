@@ -893,16 +893,19 @@ function curlirizeResponses(request: AxiosInstance, state: State) {
  * the credential is resolved, so that a refused request causes no login, no refresh of a token and no escalation of the
  * credential. `src/api/BaseApi.requestPathGuard.unit.test.ts` pins the position in every generator and the order at run time.
  * Every request is read as the request layer will send it: `getUri` joins `baseURL`, `url` and `params` as the adapter does.
- * The adapter reads the URL as text (`new URL(url)` writes an object, an array or a URL object as text), so a `url` that is not
- * text is written once, here, and the adapter is handed that text: an object whose text changes between the check and the
- * request cannot be sent unchecked.
+ * The adapter reads the URL as text (`new URL(url)` writes an object, an array, a function or a URL object as text), and joins a
+ * `baseURL` to a relative `url` as text. A `url` or a `baseURL` that is not text is therefore written once, here, and the adapter
+ * is handed that text: a value whose text changes between the check and the request (a `toString`, a `slice` that answers
+ * differently the second time) cannot be sent unchecked. `params` and the query are not read, so they need no such step.
  * @param {AxiosInstance} request the instance that a generator made with `createAxiosInstance`
  */
 function attachRequestPathGuard(request: AxiosInstance): void {
   request.interceptors.request.use((config) => {
-    const url: unknown = config.url;
-    if (url !== undefined && url !== null && typeof url !== 'string') {
-      config.url = String(url);
+    for (const key of ['url', 'baseURL'] as const) {
+      const value: unknown = config[key];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        config[key] = String(value);
+      }
     }
     assertRequestPath(request.getUri(config));
     return config;

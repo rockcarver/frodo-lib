@@ -375,7 +375,7 @@ describe('every generator guards its instance', () => {
 
 describe('a url that is not text is guarded as the text that the adapter reads', () => {
   // the adapter reads the URL as `new URL(url)` does, as the text of the value: a URL object, an object that has a
-  // `toString` and an array are written as text. No generator sets a `baseURL`, so the value reaches the adapter as it is
+  // `toString` and an array are written as text. The values here are absolute URLs, so a `baseURL` is not joined to them
   const HOSTILE_VALUES: [string, () => unknown, string][] = [
     [
       'a URL object with an escaped slash',
@@ -400,6 +400,14 @@ describe('a url that is not text is guarded as the text that the adapter reads',
         toString: () => `${BASE_URL}/am/json/realms/root/scripts/..\\${MARK}`,
       }),
       'backslash',
+    ],
+    [
+      'a function that writes a parent folder',
+      () =>
+        Object.assign(() => undefined, {
+          toString: () => `${BASE_URL}/am/json/realms/root/scripts/..;x`,
+        }),
+      'dot-segment',
     ],
     [
       'an array of one text',
@@ -477,6 +485,38 @@ describe('a url that is not text is guarded as the text that the adapter reads',
     expect(requests[0].url).toBe(good);
   });
 
+  test('a function is written once as well: the text that is checked is the text that is sent', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    const good = `${BASE_URL}/openidm/config/ui/themerealm`;
+    const bad = `${BASE_URL}/am/json/realms/root/scripts/..;x`;
+    let written = 0;
+    const changing = Object.assign(() => undefined, {
+      toString: () => (++written === 1 ? good : bad),
+    });
+    await instance.request({ url: changing as never, method: 'get' });
+    expect(written).toBe(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe(good);
+  });
+
+  test('an array is handed to the adapter as the text with commas that String writes', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    const first = `${BASE_URL}/openidm/config/a/..`;
+    await instance.request({ url: [first, ''] as never, method: 'get' });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe(`${first},`);
+  });
+
   test('a value that cannot be written as text fails by itself and nothing is sent', async () => {
     const { adapter, requests } = stubAdapter([{ status: 200 }]);
     const instance = generateIdmApi({
@@ -512,6 +552,112 @@ describe('a url that is not text is guarded as the text that the adapter reads',
     // and the adapter is handed what the caller gave, not the text `null`
     expect(requests[0].url).toBeUndefined();
     expect(requests[1].url).toBeNull();
+  });
+});
+
+describe('a baseURL that is not text is written once, like the url', () => {
+  // the adapter joins `baseURL` and a relative `url` as text, so a `baseURL` whose text or whose `slice` changes between the
+  // check and the request must not reach it as it is
+  const GOOD = `${BASE_URL}/openidm`;
+  const BAD = `${BASE_URL}/openidm/config/../managed`;
+
+  test.each(VARIANTS)(
+    '$name: a baseURL that writes a parent folder is refused, nothing reaches the adapter',
+    async (variant) => {
+      const { adapter, requests } = stubAdapter([{ status: 200 }]);
+      const instance = variant.make(StateImpl({}), adapter);
+      const error = (await instance
+        .request({
+          baseURL: {
+            toString: () => `${BASE_URL}/am/json/scripts/..;x`,
+          } as never,
+          url: 'a',
+          method: 'get',
+        })
+        .then(
+          () => undefined,
+          (caught: unknown) => caught
+        )) as RequestPathRefusedError | undefined;
+      expect(requests).toHaveLength(0);
+      expect(error).toBeInstanceOf(RequestPathRefusedError);
+      expect(error?.rule).toBe('dot-segment');
+    }
+  );
+
+  test('a String object whose slice answers differently the second time is handed to the adapter as the text that was checked', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    let reads = 0;
+    const stateful = Object.assign(new String(GOOD), {
+      slice: () => (++reads === 1 ? GOOD : BAD),
+    });
+    await instance.request({
+      baseURL: stateful as never,
+      url: 'config/ok',
+      method: 'get',
+    });
+    expect(requests).toHaveLength(1);
+    expect(typeof requests[0].baseURL).toBe('string');
+    // what the adapter joins is what the guard saw
+    const joined = instance.getUri(requests[0]);
+    expect(joined).toBe(`${GOOD}/config/ok`);
+    expect(assertRequestPath(joined)).toBeUndefined();
+  });
+
+  test('an object that writes a different text the second time is written once', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    let written = 0;
+    const changing = { toString: () => (++written === 1 ? GOOD : BAD) };
+    await instance.request({
+      baseURL: changing as never,
+      url: 'config/ok',
+      method: 'get',
+    });
+    expect(written).toBe(1);
+    expect(requests[0].baseURL).toBe(GOOD);
+  });
+
+  test('a function is written once as well', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    let written = 0;
+    const changing = Object.assign(() => undefined, {
+      toString: () => (++written === 1 ? GOOD : BAD),
+    });
+    await instance.request({
+      baseURL: changing as never,
+      url: 'config/ok',
+      method: 'get',
+    });
+    expect(written).toBe(1);
+    expect(requests[0].baseURL).toBe(GOOD);
+  });
+
+  test('a baseURL that is text is left as it is, and so is none', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    await instance.request({ baseURL: GOOD, url: 'config/ok', method: 'get' });
+    await instance.request({ url: `${GOOD}/config/ok`, method: 'get' });
+    expect(requests).toHaveLength(2);
+    expect(requests[0].baseURL).toBe(GOOD);
+    expect(requests[1].baseURL).toBeUndefined();
   });
 });
 
