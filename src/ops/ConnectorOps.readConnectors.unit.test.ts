@@ -13,6 +13,7 @@ jest.unstable_mockModule('../api/IdmConfigApi', () => ({
   deleteConfigEntity,
   getConfigEntitiesByType: unused,
   getConfigEntity: unused,
+  getConfigEntityUrl: unused,
   patchConfigEntity: unused,
   putConfigEntity: unused,
 }));

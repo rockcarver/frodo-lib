@@ -12,7 +12,11 @@
  *
  * The HTTP layer (`BaseApi`) is replaced by a fake IDM that keeps the configuration in memory and records every request, so the
  * real api layer and the real ops layers run, and nothing here needs a tenant or a recording. The legacy mappings live in the one
- * `sync` document, as they do on a tenant: each removal reads the document that the removal before it wrote.
+ * `sync` document, as they do on a tenant: each removal reads the document that the removal before it wrote. The fake asks the
+ * request path guard (`assertRequestPath`, the function that every instance of the library calls) before it records a request,
+ * so a request that the guard refuses never reaches the fake IDM. The mappings of a connector are deleted BEFORE the request that
+ * deletes the connector, which is the first one that carries its id in a path: the deep delete asks the guard about that path
+ * first (`assertPathBeforeWrites`), and the tests show that a connector id that leaves its route deletes no mapping.
  */
 import { jest } from '@jest/globals';
 
@@ -86,6 +90,7 @@ function generate() {
     decodeURIComponent(new URL(url).pathname.slice('/openidm/config/'.length));
   return {
     get: async (url: string) => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'GET', url });
       const parsed = new URL(url);
       const filter = parsed.searchParams.get('_queryFilter');
@@ -104,19 +109,23 @@ function generate() {
       return { data: entry };
     },
     put: async (url: string, body: Record<string, any>) => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'PUT', url });
       store.set(configId(url), { ...body, _id: configId(url) });
       return { data: store.get(configId(url)) };
     },
     post: async (url: string) => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'POST', url });
       return { data: {} };
     },
     patch: async (url: string) => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'PATCH', url });
       return { data: {} };
     },
     delete: async (url: string) => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'DELETE', url });
       const id = configId(url);
       if (failingDeletes.has(id)) throw serverError(500);
@@ -142,6 +151,7 @@ jest.unstable_mockModule('../api/BaseApi', () => ({
   generateReleaseApi: generate,
 }));
 
+const refusal = await import('../api/RequestPathRefusal');
 const { default: ConnectorOps } = await import('./ConnectorOps');
 const { FrodoError } = await import('./FrodoError');
 const { default: State } = await import('../shared/State');
@@ -286,5 +296,104 @@ describe('deleteConnector with deep, which looked the mappings up by the name al
 
     expect(deletes()).toEqual([`${IDM}/config/provisioner.openicf/A`]);
     expect(calls.map((call) => call.method)).toEqual(['DELETE']);
+  });
+});
+
+describe('a connector id that leaves its route deletes nothing, not even a mapping', () => {
+  /** a connector whose id is a dot segment, and a mapping that names it (`system/../account`) */
+  const addDotConnector = () => {
+    store.set('provisioner.openicf/..', {
+      _id: 'provisioner.openicf/..',
+      name: '..',
+    });
+    store.set('mapping/sysDot', {
+      _id: 'mapping/sysDot',
+      name: 'sysDot',
+      source: 'system/../account',
+      target: 'managed/group',
+    });
+  };
+
+  test.each([
+    ['a dot segment', '..'],
+    ['a path to another entity', '../managed'],
+    ['an escaped dot segment', '%2e%2e'],
+    ['a backslash', 'a\\b'],
+    ['an escaped slash', 'a%2fb'],
+    [
+      'three names under the type (the row of the config route: at most two names)',
+      'a/b/c',
+    ],
+  ])(
+    'deleteConnector(%s, deep) is refused before any request: no mapping is read or deleted, the connector stays',
+    async (_label, id) => {
+      const error = await connectors.deleteConnector(id, true).catch((e) => e);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toBe(`Error deleting connector ${id}`);
+      expect(
+        error.originalErrors[0] instanceof refusal.RequestPathRefusedError
+      ).toBe(true);
+      expect(error.originalErrors[0].code).toBe('REQUEST_PATH_REFUSED');
+      expect(calls).toEqual([]);
+      expect([...store.keys()].length).toBe(newStore().size);
+    }
+  );
+
+  test('deleteConnector(.., deep) leaves the mapping that names the connector', async () => {
+    addDotConnector();
+
+    await expect(connectors.deleteConnector('..', true)).rejects.toBeInstanceOf(
+      FrodoError
+    );
+
+    expect(calls).toEqual([]);
+    expect(store.has('mapping/sysDot')).toBe(true);
+    expect(store.has('provisioner.openicf/..')).toBe(true);
+  });
+
+  test('without deep the delete itself is refused', async () => {
+    const error = await connectors.deleteConnector('..').catch((e) => e);
+
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.originalErrors[0].code).toBe('REQUEST_PATH_REFUSED');
+    expect(calls).toEqual([]);
+  });
+
+  test('deleteConnectors(deep): a listed connector whose id is a dot segment is one failed connector, its mapping stays and the others go', async () => {
+    addDotConnector();
+
+    const error = await connectors.deleteConnectors(true).catch((e) => e);
+
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.message).toBe('Error deleting connectors');
+    expect(error.originalErrors).toHaveLength(1);
+    expect(
+      error.originalErrors[0] instanceof refusal.RequestPathRefusedError
+    ).toBe(true);
+    // the connectors of the other names and their mappings are deleted, as in the test of the deep delete above
+    expect(store.has('provisioner.openicf/A')).toBe(false);
+    expect(store.has('provisioner.openicf/B')).toBe(false);
+    expect(store.has('mapping/sysA_group')).toBe(false);
+    expect(store.has('mapping/sysB_group')).toBe(false);
+    // the dot connector and the mapping that names it are still there, and no request went to a path with a dot segment
+    expect(store.has('provisioner.openicf/..')).toBe(true);
+    expect(store.has('mapping/sysDot')).toBe(true);
+    expect(calls.some((call) => call.url.includes('..'))).toBe(false);
+    expect(deletes()).not.toContain(`${IDM}/config/mapping/sysDot`);
+  });
+
+  test('the connector that is deleted was asked about with the URL that its delete sends', async () => {
+    await connectors.deleteConnector('a b', true).catch(() => undefined);
+
+    // a blank inside a name is a name: the precondition and the delete agree, so the delete of the connector is the one request
+    // that names it (the others read and delete the mappings)
+    expect(
+      calls.filter(
+        (call) =>
+          call.url.includes('provisioner.openicf/a%20b') ||
+          call.url.includes('provisioner.openicf/a b')
+      )
+    ).toHaveLength(1);
   });
 });

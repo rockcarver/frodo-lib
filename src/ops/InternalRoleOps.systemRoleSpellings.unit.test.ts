@@ -31,6 +31,8 @@ function generate() {
   const record =
     (method: string) =>
     async (url: string, body?: unknown): Promise<{ data: unknown }> => {
+      // the guard that every instance of the library has: a request that it refuses is not sent
+      refusal.assertRequestPath(url);
       calls.push({ method, url, body });
       return { data: method === 'GET' ? { result: [] } : (body ?? {}) };
     };
@@ -43,6 +45,7 @@ function generate() {
   };
 }
 
+const refusal = await import('../api/RequestPathRefusal');
 const actualBaseApi = await import('../api/BaseApi');
 jest.unstable_mockModule('../api/BaseApi', () => ({
   ...actualBaseApi,

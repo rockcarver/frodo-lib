@@ -25,7 +25,6 @@ import {
   type ReferenceLookupResult,
   type ReferenceSource,
 } from './internal/ReferenceLookup';
-import { assertPrefixedSegment } from './internal/RequestPathIds';
 import {
   ExportMetaData,
   ResultCallback,
@@ -788,16 +787,6 @@ export async function deleteMappings({
         let deleted: MappingSkeleton;
         let failure: FrodoError;
         try {
-          // a listed id that is not one name is one failed mapping and the others are still tried; deleteMapping refuses it too, and
-          // does not repeat an id that it refuses, so the mapping is named here, as deleteMapping names the mapping of any other failure
-          try {
-            assertPrefixedSegment(mapping._id, 'mapping/', 'mapping id');
-          } catch (refusal) {
-            throw new FrodoError(
-              `Error deleting mapping ${mapping._id}`,
-              refusal
-            );
-          }
           deleted = await deleteMapping({ mappingId: mapping._id, state });
         } catch (error) {
           // deleteMapping names the mapping in its error
@@ -965,11 +954,6 @@ export async function deleteMapping({
   mappingId: string;
   state: State;
 }): Promise<MappingSkeleton> {
-  // a legacy id (`sync/<name>`) is compared with the entries of the `sync` configuration in memory and never reaches a path;
-  // an id that is neither is refused below, as before
-  if (typeof mappingId === 'string' && mappingId.startsWith('mapping/')) {
-    assertPrefixedSegment(mappingId, 'mapping/', 'mapping id');
-  }
   try {
     debugMessage({ message: `MappingOps.deleteMapping: start`, state });
     if (isLegacyMapping(mappingId)) {

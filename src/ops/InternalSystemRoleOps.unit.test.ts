@@ -7,7 +7,10 @@ import { FrodoError } from './FrodoError';
  *
  * The tests run the api layer as it is and replace the HTTP client of BaseApi, so every request that a function sends is
  * seen, with its method and URL: the guards of the api layer are part of what is tested, and a function that is refused
- * sends nothing. A list that follows the paged results cookie, a page that holds no system role and a delete that the
+ * sends nothing. The fake client asks the request path guard (`assertRequestPath`, the function that every instance of the
+ * library calls) before it records a request. The system functions send the listed spelling of a member and refuse any other
+ * id as a type that is not a member, so no id that leaves its route reaches the client: the refusal of the list is what
+ * the tests below show. A list that follows the paged results cookie, a page that holds no system role and a delete that the
  * server refuses cannot be recorded without a tenant that holds that many roles, so every answer is scripted.
  * Mocked unit test: there are no recordings and no network.
  */
@@ -25,6 +28,7 @@ let deleted: unknown | Error = { _id: 'deleted' };
 function generate() {
   return {
     get: async (url: string): Promise<{ data: unknown }> => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'GET', url });
       const requests = calls.filter((call) => call.method === 'GET').length;
       // a read that does not stop at the repeated cookie ends here, with an empty page, so that it fails a request count
@@ -35,6 +39,7 @@ function generate() {
       return { data: next };
     },
     delete: async (url: string): Promise<{ data: unknown }> => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'DELETE', url });
       if (deleted instanceof Error) throw deleted;
       return { data: deleted };
@@ -42,6 +47,7 @@ function generate() {
   };
 }
 
+const refusal = await import('../api/RequestPathRefusal');
 const actualBaseApi = await import('../api/BaseApi');
 jest.unstable_mockModule('../api/BaseApi', () => ({
   ...actualBaseApi,
@@ -228,21 +234,8 @@ describe('deleteInternalSystemRole', () => {
     'a-custom-role',
     '4e62ab6c-f1a7-4d04-8d4d-1e25f1dba3a9',
     'openidm-adminx',
-  ])(
-    '%s is not an internal system role: refused with the reason, nothing is sent',
-    async (id) => {
-      const error = await failureOf(
-        ops.deleteInternalSystemRole({ roleId: id, state })
-      );
-      expect(error.message).toBe(`Error deleting internal system role ${id}`);
-      expect(error.getCombinedMessage()).toContain(
-        `Unsupported internal system role: ${id}`
-      );
-      expect(calls).toEqual([]);
-    }
-  );
-
-  test.each([
+    // what is not a member is refused as a type that is not a member, whatever else is wrong with it: a dot segment, a path, a
+    // query, a blank at an end, an escape, an empty id never reach the client
     '',
     '.',
     '..',
@@ -251,14 +244,15 @@ describe('deleteInternalSystemRole', () => {
     'openidm-admin ',
     '%2e',
   ])(
-    'the id %j is not one name: refused before anything else, and the message does not hold it',
+    '%j is not an internal system role: refused with the reason, nothing is sent',
     async (id) => {
       const error = await failureOf(
         ops.deleteInternalSystemRole({ roleId: id, state })
       );
-      expect(error.message).toContain('internal role id is not one name');
-      // the message names the rule, which holds `.` and `..` itself
-      if (id.length > 2) expect(error.getCombinedMessage()).not.toContain(id);
+      expect(error.message).toBe(`Error deleting internal system role ${id}`);
+      expect(error.getCombinedMessage()).toContain(
+        `Unsupported internal system role: ${id}`
+      );
       expect(calls).toEqual([]);
     }
   );

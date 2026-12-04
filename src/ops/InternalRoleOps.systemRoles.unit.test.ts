@@ -50,6 +50,8 @@ function pageOf(result: Role[], cookie: string | null = null) {
 function generate() {
   return {
     get: async (url: string): Promise<{ data: unknown }> => {
+      // the guard that every instance of the library has: a request that it refuses is not sent
+      refusal.assertRequestPath(url);
       calls.push({ method: 'GET', url });
       const parsed = new URL(url);
       const [, id] = /\/internal\/role\/(.+)$/.exec(parsed.pathname) ?? [];
@@ -79,18 +81,22 @@ function generate() {
       };
     },
     put: async (url: string, body: any): Promise<{ data: unknown }> => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'PUT', url, body });
       return { data: body };
     },
     post: async (url: string, body: any): Promise<{ data: unknown }> => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'POST', url, body });
       return { data: { ...body, _id: body._id ?? 'generated-id' } };
     },
     patch: async (url: string, body: any): Promise<{ data: unknown }> => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'PATCH', url, body });
       return { data: {} };
     },
     delete: async (url: string): Promise<{ data: unknown }> => {
+      refusal.assertRequestPath(url);
       calls.push({ method: 'DELETE', url });
       const id = decodeURIComponent(
         url.slice(`${IDM_URL}/internal/role/`.length)
@@ -103,6 +109,7 @@ function generate() {
   };
 }
 
+const refusal = await import('../api/RequestPathRefusal');
 const actualBaseApi = await import('../api/BaseApi');
 jest.unstable_mockModule('../api/BaseApi', () => ({
   ...actualBaseApi,
@@ -649,11 +656,16 @@ describe('what stays reachable, and the one thing that the refusal over-protects
     expect(calls).toHaveLength(1);
   });
 
-  test('deleteInternalRole still checks that the id is one name before the guard: an id with a slash is refused and sends nothing', async () => {
+  test('deleteInternalRole still checks that the id is one name before the comparison with the list: an id with a slash is refused by that precondition (kept in the api, not a guard of the path) and sends nothing', async () => {
     const error = await failureOf(
       ops.deleteInternalRole({ roleId: 'openidm-admin/../x', state })
     );
-    expect(error.message).toContain('internal role id is not one name');
+    expect(error.message).toBe(
+      'Error deleting internal role openidm-admin/../x'
+    );
+    expect(error.getCombinedMessage()).toContain(
+      'internal role id is not one name'
+    );
     expect(calls).toEqual([]);
   });
 

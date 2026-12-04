@@ -33,8 +33,10 @@ function isIdField(field: unknown): boolean {
 
 /**
  * Refuse an id that a function of this module is about to put into the path of a request, or into the body of a write: the id of
- * a role is one name, and it is never the id of an internal system role. The checks run in this order, and the first ones are
- * what makes the last one enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a blank
+ * a role is one name, and it is never the id of an internal system role. The one-name check is the precondition of the
+ * comparison with the list, not a guard of the path: the request path guard of `BaseApi` refuses a path that leaves its route,
+ * for every request, but it reads a URL and not a slot or a body, so it cannot tell `openidm-admin/` from `openidm-admin`, and
+ * it does not see the `_id` of a body. The checks run in this order, and the first ones are what makes the last one enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a blank
  * at an end, decode `%2D` and resolve `..`, so a spelling of `openidm-admin` that is not exactly the id (`openidm-admin `,
  * `openidm%2Dadmin`, `x/../openidm-admin`) would reach the role through a function that only compared the id with the list. An id
  * that is not one name is refused, whatever it spells. A `;` ends the name for a server that cuts the path parameters off, so the
