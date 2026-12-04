@@ -5,13 +5,16 @@
  *
  *        npm run test:only src/ops/DeleteFunctions.bulkItems
  *
- * A listed id that is not one name is refused before a request is sent for it, and the function treats it as it treats an item
- * whose delete fails with HTTP 500: the other items are tried or not exactly as they are for that failure (some functions go on
- * and collect the failures, some call a result callback, some stop at the first failure), and the result has the same shape. Every
- * scenario here runs the function twice against the same fake tenant: once with a list whose second item is a refused id, once
- * with a list whose second item is a good name whose requests fail with HTTP 500, and compares what was deleted, whether the call
- * was rejected, and how many failures it reports. Nothing here needs a tenant or a recording: the HTTP layer (`BaseApi`) is
- * replaced by a fake that records every request, and the real api and ops layers run through the `frodo` facade.
+ * A listed id that leaves the route of its request (here a `..`) is refused before a request is sent for it, and the function
+ * treats it as it treats an item whose delete fails with HTTP 500: the other items are tried or not exactly as they are for that
+ * failure (some functions go on and collect the failures, some call a result callback, some stop at the first failure), and the
+ * result has the same shape. Every scenario here runs the function twice against the same fake tenant: once with a list whose
+ * second item is a refused id, once with a list whose second item is a good name whose requests fail with HTTP 500, and compares
+ * what was deleted, whether the call was rejected, and how many failures it reports. Which layer refuses the id is not the business
+ * of this file (the request path guard refuses the request that carries it, and a check of the type of the item may refuse it
+ * before). Nothing here needs a tenant or a recording: the HTTP layer (`BaseApi`) is replaced by a fake that records every
+ * request and refuses the path of a request as the instances of the library do (it calls `assertRequestPath` first), and the real
+ * api and ops layers run through the `frodo` facade.
  */
 import { jest } from '@jest/globals';
 import { AxiosError } from 'axios';
@@ -46,6 +49,8 @@ function generate() {
   const record =
     (method: string) =>
     async (url: string, body?: unknown): Promise<{ data: unknown }> => {
+      // a request whose path leaves its route is refused and recorded nowhere, as the instance of the library does
+      assertRequestPath(url);
       const call = { method, url };
       calls.push(call);
       if (failing?.(call)) throw serverError(call);
@@ -70,6 +75,9 @@ function generate() {
     delete: record('DELETE'),
   };
 }
+
+// the one function that every instance of the library calls before a request: the fake calls it too
+const { assertRequestPath } = await import('../api/RequestPathRefusal');
 
 jest.unstable_mockModule('../api/BaseApi', () => ({
   generateAmApi: generate,
@@ -111,11 +119,15 @@ const MARK = 'zz-marker';
 const GOOD_FIRST = 'good-one';
 const GOOD_LAST = 'good-three';
 const BAD = 'bad-two';
-/** what a refused id looks like: a slash, a query and a control character, none of which one name holds */
-const HOSTILE = `${MARK}/..?x\u0000`;
+/** what a refused id looks like: it leaves the route of the request, and the marker makes it one that a request can be searched for */
+const HOSTILE = `../${MARK}`;
 
-/** What the sentence of a refusal looks like: it says what an id has to be and never holds the id. */
-const REFUSAL = /^The [A-Za-z0-9 ]+ is not /;
+/**
+ * What a refusal looks like: the fixed sentence of the check that refused it, which says what an id has to be and never holds it
+ * (`The managed object type is not one name`), or the fixed sentence of the request path guard (`The request was not sent: ...`).
+ */
+const REFUSAL =
+  /^(The [A-Za-z0-9 ]+ (is not|does not start with) |The request was not sent: )/;
 
 type Route = [
   method: string,
@@ -219,7 +231,9 @@ function chain(error: unknown): Failure[] {
 function refusals(run: Run): Failure[] {
   return [run.error, ...run.callbackErrors, ...statusErrors(run.value)]
     .flatMap(chain)
-    .filter((e) => REFUSAL.test(e.message));
+    .filter(
+      (e) => REFUSAL.test(e.message) || e.code === 'REQUEST_PATH_REFUSED'
+    );
 }
 
 /** the errors in the statuses of a result that reports its failures as data (`deleteJourneys`) */
@@ -364,8 +378,12 @@ SCENARIOS.push(
     'agent.deleteIdentityGatewayAgents',
     (f, _ids, onError) => f.agent.deleteIdentityGatewayAgents(onError)
   ),
-  agentsOfType('AIAgent', 'agent.deleteAIAgents', (f, _ids, onError) =>
-    f.agent.deleteAIAgents(onError)
+  // deleteAIAgent finds the agent by the id that the tenant listed, in the query of a read: the id may be in a read, not in a write
+  agentsOfType(
+    'AIAgent',
+    'agent.deleteAIAgents',
+    (f, _ids, onError) => f.agent.deleteAIAgents(onError),
+    true
   ),
   {
     method: 'agent.deleteAgent',
@@ -1108,7 +1126,7 @@ SCENARIOS.push({
 });
 
 describe.each(SCENARIOS.filter((s) => s.items === 3))(
-  '$method: a listed id that is not one name is one failed item',
+  '$method: a listed id that leaves the route of its request is one failed item',
   (scenario) => {
     test('a refused item is treated like an item whose delete fails with HTTP 500', async () => {
       const refused = await execute(
@@ -1151,7 +1169,7 @@ describe.each(SCENARIOS.filter((s) => s.items === 3))(
 );
 
 describe.each(SCENARIOS.filter((s) => s.items === 1))(
-  '$method: an id that the tenant lists and that is not one name is refused',
+  '$method: an id that the tenant lists and that leaves the route of its request is refused',
   (scenario) => {
     test('is refused like a delete that fails with HTTP 500, and nothing is requested for it', async () => {
       const refused = await execute(scenario, [HOSTILE], false);

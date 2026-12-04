@@ -1,6 +1,7 @@
 /**
  * The delete functions of the facade that `src/ops/DeleteFunctions.bulkItems.unit.test.ts` covers with a scenario of their own: a
- * list that the tenant gave, or an object that the function finds by a name, with an id that is not one name among its items.
+ * list that the tenant gave, or an object that the function finds by a name, with an id that leaves the route of its request among
+ * its items.
  * `src/ops/DeleteFunctions.requestPath.unit.test.ts` lists every function of the facade whose name starts with `delete` and
  * needs each of them to be in one of four places: a row of an id that the caller gives, this list, the list of the functions
  * that have no id in the path of a request, or its list of the functions that are not covered yet. Plain data: no import.
