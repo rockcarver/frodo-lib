@@ -47,6 +47,8 @@ const ENTITIES: Record<string, Record<string, unknown>[]> = JSON.parse(
   readFileSync(join(GOLDEN, 'entities.json'), 'utf8')
 );
 
+const NOT_AVAILABLE =
+  'This operation is not available in PingOne Advanced Identity Cloud.';
 const BASE = (realm: string) =>
   `${amRealm(realm)}/realm-config/agents/TrustedJwtIssuer`;
 const LIST = (realm: string) => `GET ${BASE(realm)}?_queryFilter=true`;
@@ -145,6 +147,43 @@ describe('the pull', () => {
     expect(result.fileSet.files.map((f) => f.path)).toEqual([
       `${FOLDER('alpha')}/zion.json`,
     ]);
+  });
+
+  it('says, for a realm that the deployment does not offer trusted JWT issuers in (the list answers 403 "not available"), that it does not offer them: a finding of the kind notice, no folder, no issuer read', async () => {
+    const tenant = routedTenant({
+      [LIST('alpha')]: { status: 403, data: { message: NOT_AVAILABLE } },
+    });
+
+    const result = await pullTrustedJwtIssuersConfig({
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(result).toEqual({
+      fileSet: { files: [], ownedFolders: [] },
+      findings: [
+        {
+          kind: 'notice',
+          id: 'alpha',
+          message: 'the realm does not offer this type of object',
+        },
+      ],
+    });
+    expect(tenant.seen()).toEqual([LIST('alpha')]);
+  });
+
+  it('does not take the answer 403 of another text, or a 500 with the text of the platform, for a realm that does not offer them: the realm cannot be read', async () => {
+    for (const answer of [
+      { status: 403, data: { message: 'Forbidden' } },
+      { status: 500, data: { message: NOT_AVAILABLE } },
+    ]) {
+      const tenant = routedTenant({ [LIST('alpha')]: answer });
+      const result = await pullTrustedJwtIssuersConfig({
+        realm: 'alpha',
+        state: tenant.state,
+      });
+      expect(result.findings.map(({ kind }) => kind)).toEqual(['unreadable']);
+    }
   });
 
   it('names the file of an id after the id with every character of a path as %XX, the colon included', () => {
@@ -298,6 +337,27 @@ describe('the push', () => {
     expect(outcomes.map(({ id, error }) => [id, error !== undefined])).toEqual([
       ['alpha/a', true],
       ['alpha/b', true],
+    ]);
+    expect(tenant.seen()).toEqual([LIST('alpha')]);
+  });
+
+  it('sends no file to a realm that the deployment does not offer trusted JWT issuers in (the list answers 403 "not available"): one outcome for the realm, no failure, one request for the list', async () => {
+    const tenant = state();
+    tenant.route({
+      [LIST('alpha')]: { status: 403, data: { message: NOT_AVAILABLE } },
+    });
+
+    const outcomes = await pushTrustedJwtIssuersConfig({
+      reader: readerOf({
+        [`${FOLDER('alpha')}/a.json`]: file('a'),
+        [`${FOLDER('alpha')}/b.json`]: file('b'),
+      }),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([
+      { id: 'alpha', skipped: 'the realm does not offer this type of object' },
     ]);
     expect(tenant.seen()).toEqual([LIST('alpha')]);
   });

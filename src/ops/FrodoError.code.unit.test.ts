@@ -150,7 +150,7 @@ describe('FrodoError.code', () => {
     const thrown = sources.flatMap((source) => [
       ...[
         ...source.matchAll(
-          /,\s+(?:null|error),\s+'([A-Z]+(?:_[A-Z]+)+)'\s+\)/g
+          /,\s+(?:null|error),\s+'([A-Z]+(?:_[A-Z]+)+)'\s*\)/g
         ),
       ].map((match) => match[1]),
       ...[...source.matchAll(/\bmake\(\s*'(PROXY_[A-Z]+(?:_[A-Z]+)*)'/g)].map(

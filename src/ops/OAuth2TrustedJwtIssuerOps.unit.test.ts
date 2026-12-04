@@ -467,14 +467,18 @@ describe('readOAuth2TrustedJwtIssuers', () => {
     });
   });
 
-  test('the Cloud root realm (403 with the Cloud message) has no issuers', async () => {
-    getOAuth2TrustedJwtIssuers.mockRejectedValue(
-      requestError(403, CLOUD_ONLY_MESSAGE)
-    );
+  test('the Cloud root realm (403 with the Cloud message) is an error with the code OPERATION_NOT_AVAILABLE, not an empty list', async () => {
+    const failure = requestError(403, CLOUD_ONLY_MESSAGE);
+    getOAuth2TrustedJwtIssuers.mockRejectedValue(failure);
     const ops = OAuth2TrustedJwtIssuerOps(
       mockState({ realm: '/', deployment: 'cloud' })
     );
-    await expect(ops.readOAuth2TrustedJwtIssuers()).resolves.toEqual([]);
+    const error = await rejection(() => ops.readOAuth2TrustedJwtIssuers());
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(error.httpStatus).toBe(403);
+    expect(error.httpMessage).toBe(CLOUD_ONLY_MESSAGE);
+    expect(error.originalErrors[0]).toBe(failure);
   });
 
   test.each([
@@ -969,17 +973,21 @@ describe('deployment shapes', () => {
     );
   });
 
-  test('the Cloud root realm: the list is empty, an export is empty, a delete of all is empty', async () => {
+  test('the Cloud root realm: the list throws the code, an export is empty, a delete of all throws the code and deletes nothing', async () => {
     getOAuth2TrustedJwtIssuers.mockRejectedValue(
       requestError(403, CLOUD_ONLY_MESSAGE)
     );
     const ops = OAuth2TrustedJwtIssuerOps(
       mockState({ deployment: 'cloud', realm: '/' })
     );
-    await expect(ops.readOAuth2TrustedJwtIssuers()).resolves.toEqual([]);
+    expect(
+      (await rejection(() => ops.readOAuth2TrustedJwtIssuers())).code
+    ).toBe('OPERATION_NOT_AVAILABLE');
     const exported = await ops.exportOAuth2TrustedJwtIssuers();
     expect(exported.trustedJwtIssuer).toEqual({});
-    await expect(ops.deleteOAuth2TrustedJwtIssuers()).resolves.toEqual([]);
+    expect(
+      (await rejection(() => ops.deleteOAuth2TrustedJwtIssuers())).code
+    ).toBe('OPERATION_NOT_AVAILABLE');
     expect(deleteOAuth2TrustedJwtIssuerApi).not.toHaveBeenCalled();
   });
 });

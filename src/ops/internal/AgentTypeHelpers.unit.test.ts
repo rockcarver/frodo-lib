@@ -98,10 +98,19 @@ describe('isAgentTypeOffered', () => {
     ).resolves.toBe(true);
   });
 
-  test('Cloud root realm (403 with the Cloud message): no types, false', async () => {
-    getAgentTypes.mockRejectedValue(errorWithStatus(403, CLOUD_ONLY_MESSAGE));
+  test('Cloud root realm (403 with the Cloud message): the list of types is an error with the code, the question answers false', async () => {
+    const failure = errorWithStatus(403, CLOUD_ONLY_MESSAGE);
+    getAgentTypes.mockRejectedValue(failure);
     const state = mockState({ realm: '/', deployment: 'cloud' });
-    await expect(readAgentTypeItems({ state })).resolves.toEqual([]);
+    const error = await readAgentTypeItems({ state }).then(
+      () => {
+        throw new Error('expected a rejection');
+      },
+      (caught: FrodoError) => caught
+    );
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(error.originalErrors[0]).toBe(failure);
     await expect(
       isAgentTypeOffered({ agentType: 'CIMDProfile', state })
     ).resolves.toBe(false);

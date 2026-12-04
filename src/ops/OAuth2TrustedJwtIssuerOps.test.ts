@@ -621,10 +621,15 @@ describe('OAuth2TrustedJwtIssuerOps', () => {
           TestData.setTestRealm();
         });
 
+        // The titles of the tests of this block are the keys of their recordings, so they are not renamed. A read of the
+        // root realm is an error with the code OPERATION_NOT_AVAILABLE, no longer an empty list (the recorded answer is
+        // the same 403 as before).
         test('1: Read all trusted JWT issuers of the root realm (none, no error)', async () => {
-          expect(
-            await IssuerOps.readOAuth2TrustedJwtIssuers({ state })
-          ).toStrictEqual([]);
+          const error = (await failure(
+            IssuerOps.readOAuth2TrustedJwtIssuers({ state })
+          )) as FrodoError;
+          expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+          expect(error.httpStatus).toBe(403);
         });
 
         test('2: Read, create, update, delete and export a trusted JWT issuer of the root realm', async () => {
@@ -672,9 +677,11 @@ describe('OAuth2TrustedJwtIssuerOps', () => {
         });
 
         test('4: Delete all trusted JWT issuers of the root realm (none)', async () => {
-          expect(
-            await IssuerOps.deleteOAuth2TrustedJwtIssuers({ state })
-          ).toStrictEqual([]);
+          // a realm that refuses is not an empty realm: nothing is deleted and the error carries the code
+          const error = (await failure(
+            IssuerOps.deleteOAuth2TrustedJwtIssuers({ state })
+          )) as FrodoError;
+          expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
         });
 
         test('5: Import trusted JWT issuers into the root realm', async () => {
