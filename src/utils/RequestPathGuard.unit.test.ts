@@ -206,7 +206,7 @@ describe('the edges of a URL', () => {
     expect(ruleOf('ht\ntps://example.com/a/../b')).toBe('control-character');
   });
 
-  test('only the path is read: the authority, the query and the scheme are not', () => {
+  test('the path is read: the authority, the query and the scheme are not, apart from a fragment and a blank at an end of the URL', () => {
     for (const value of ['..', '%2e%2e', 'a%2fb', 'a\\b', '%00', ';x']) {
       expect(ruleOf(`${HOST}/am/json/x?_queryFilter=${value}`)).toBeNull();
     }
@@ -219,6 +219,14 @@ describe('the edges of a URL', () => {
     expect(ruleOf(`${AM}/scripts/a?b/..`)).toBeNull();
   });
 
+  test('a blank or a control character at the end of the URL is refused after a query too', () => {
+    expect(ruleOf(`${AM}/scripts/a?b=c `)).toBe('url-edge-blank');
+    expect(ruleOf(`${AM}/scripts/a?b=c\u0001`)).toBe('url-edge-blank');
+    expect(ruleOf(` ${AM}/scripts/a?b=c`)).toBe('url-edge-blank');
+    // a blank inside the query is not at an end
+    expect(ruleOf(`${AM}/scripts/a?b=c d`)).toBeNull();
+  });
+
   test('a fragment is refused wherever it is', () => {
     expect(ruleOf(`${AM}/scripts/a?b#c`)).toBe('fragment');
     expect(ruleOf(`${HOST}/am#x/json`)).toBe('fragment');
@@ -228,12 +236,66 @@ describe('the edges of a URL', () => {
   test.each([
     ['a scheme that is not http', 'ftp://example.com/a/../b'],
     ['a data URL', 'data:text/plain,a/../b'],
-    ['a value that is not text', undefined],
+    ['no URL (undefined)', undefined],
+    ['no URL (null)', null],
     ['a number', 42],
-    ['null', null],
-    ['an object', { url: 'https://h/a/../b' }],
+    ['a boolean', true],
+    ['an object that writes no URL', { url: 'https://h/a/../b' }],
+    ['an empty array', []],
   ])('%s is not examined', (_why, url) => {
     expect(checkRequestPath(url)).toBeNull();
+  });
+
+  // the adapter writes a URL that is not text as `String(url)` (`new URL(value)`), so a value that writes a path that leaves its
+  // route is refused as the text is
+  test.each([
+    [
+      'a URL object with an escaped slash',
+      () => new URL(`${IDM}/config/a%2fb`),
+      'encoded-slash',
+    ],
+    [
+      'a URL object with a parameter on the parent folder',
+      () => new URL(`${AM}/scripts/..;x`),
+      'dot-segment',
+    ],
+    [
+      'a URL object with three names after config',
+      () => new URL(`${IDM}/config/a/b/c`),
+      'route-depth',
+    ],
+    [
+      'an object that writes a parent folder',
+      () => ({ toString: () => `${AM}/scripts/..;x` }),
+      'dot-segment',
+    ],
+    [
+      'an object that writes a backslash',
+      () => ({ toString: () => `${AM}/scripts/a\\b` }),
+      'backslash',
+    ],
+    [
+      'an object that writes a blank at the end',
+      () => ({ toString: () => `${AM}/scripts/a ` }),
+      'url-edge-blank',
+    ],
+    ['an array of one text', () => [`${AM}/scripts/%2e%2e;x`], 'dot-segment'],
+    [
+      'an array of two texts, which the adapter joins with a comma',
+      () => [`${IDM}/config/a`, '/..;x'],
+      'dot-segment',
+    ],
+  ])('%s is read as the text that it writes', (_why, build, rule) => {
+    const value = build();
+    expect(checkRequestPath(value)?.rule).toBe(rule);
+    // the same text, as text, is refused by the same rule
+    expect(ruleOf(String(value))).toBe(rule);
+  });
+
+  test('a value that is not text and writes a good URL is not refused', () => {
+    expect(checkRequestPath(new URL(`${IDM}/config/ui/themerealm`))).toBeNull();
+    expect(checkRequestPath({ toString: () => `${AM}/scripts/a` })).toBeNull();
+    expect(checkRequestPath([`${AM}/scripts/a`])).toBeNull();
   });
 
   test('the scheme and the host may be in any case, and a backslash after the scheme is a slash', () => {
@@ -249,6 +311,28 @@ describe('the edges of a URL', () => {
     expect(ruleOf('https:///openam-matrix.example.com/am/json/a/..')).toBe(
       'dot-segment'
     );
+  });
+
+  test('backslashes right after the scheme are skipped as slashes, and the authority is never read', () => {
+    // the URL parser reads `\` as `/` after a special scheme, so these are the host and nothing else
+    expect(ruleOf('http:\\\\host.example.test/ok/x')).toBeNull();
+    expect(ruleOf('https:\\host.example.test/ok/x')).toBeNull();
+    expect(ruleOf('https:\\\\\\\\host.example.test/ok/x')).toBeNull();
+    // and the path after them is read
+    expect(ruleOf('https:\\\\host.example.test/ok/..')).toBe('dot-segment');
+    expect(ruleOf('https:\\host.example.test\\ok')).toBe('backslash');
+  });
+
+  test('an escape from 0x80 to 0xff is not decoded: a byte of UTF-8 is not a character', () => {
+    for (let code = 0x80; code <= 0xff; code++) {
+      for (const hex of [code.toString(16), code.toString(16).toUpperCase()]) {
+        expect([hex, ruleOf(`${AM}/scripts/..%${hex}`)]).toEqual([hex, null]);
+        expect([hex, ruleOf(`${AM}/scripts/%${hex}..`)]).toEqual([hex, null]);
+      }
+    }
+    // the ASCII range is decoded, so a blank or a control character that is written as an escape is read as one
+    expect(ruleOf(`${AM}/scripts/..%20`)).toBe('dot-segment');
+    expect(ruleOf(`${AM}/scripts/%7f`)).toBe('control-character');
   });
 
   test('a path with no scheme is read as a path', () => {
@@ -592,6 +676,60 @@ describe('the routes with a row', () => {
           ''
         ),
         'route-depth',
+      ]);
+    }
+    // a row reads the names of the path after the escapes are decoded and the part after a `;` is cut off, whatever the way the route
+    // is written: `%63onfig` is `config`, `sys%74em` is `system`, `open%69dm` is `openidm`
+    const escapeFirst = (name: string) =>
+      name === '*' || name === ''
+        ? name
+        : `%${name.charCodeAt(0).toString(16)}${name.slice(1)}`;
+    const escapedRoute = { ...row, match: row.match.map(escapeFirst) };
+    if (row.tail) {
+      const { max, noEmpty } = row.tail;
+      cases.push([
+        `${max} names, the segments of the route written with an escape`,
+        pathOf(escapedRoute, names(max)),
+        null,
+      ]);
+      cases.push([
+        `${max + 1} names, the segments of the route written with an escape`,
+        pathOf(escapedRoute, names(max + 1)),
+        'route-depth',
+      ]);
+      if (row.at === 'idm') {
+        cases.push([
+          `${max + 1} names, openidm written with an escape`,
+          pathOf(row, names(max + 1)).replace('/openidm/', '/%6fpenidm/'),
+          'route-depth',
+        ]);
+      }
+      cases.push([
+        `${max + 1} names, the last one written with an escaped parameter`,
+        pathOf(row, [...names(max), 'x%3by']),
+        'route-depth',
+      ]);
+      if (noEmpty) {
+        cases.push([
+          'a name that is only a parameter',
+          pathOf(row, [';x']),
+          'route-empty-name',
+        ]);
+        cases.push([
+          'a name that is only a parameter, written with an escape',
+          pathOf(row, ['%3bx']),
+          'route-empty-name',
+        ]);
+      }
+    }
+    if (row.encodedSlash) {
+      const { from } = row.encodedSlash;
+      const tail = names(from + 1);
+      tail[from] = 'a%2fb';
+      cases.push([
+        'an escaped slash in an allowed position, the segments of the route written with an escape',
+        pathOf(escapedRoute, tail),
+        null,
       ]);
     }
     if (row.encodedSlash) {

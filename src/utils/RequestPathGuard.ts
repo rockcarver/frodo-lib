@@ -6,8 +6,10 @@
  * value that holds a slash, decode an escape, cut the path parameters off a segment and trim a blank, so a value that the
  * caller meant as one name can address another object than the one it names: `../managed/svcacct/x` as the id of a
  * reconciliation run is the managed system object `x`. The guard reads the URL that is about to be sent, in one place for every
- * request of the library, and says whether the path of it leaves what the library meant. It reads the path only: the
- * authority, the query and the body are not read, and a redirect that a server answers is not a request that the library built.
+ * request of the library, and says whether the path of it leaves what the library meant. It reads the path, and two things of
+ * the whole URL (a `#` wherever it is, and a blank or a control character at either end): the authority, the query and the body
+ * are not read, and a redirect that a server answers is not a request that the library built. A URL that is not text (an
+ * object, an array, a URL object) is read as the adapter reads it, as the text that it writes.
  *
  * What it refuses on every path (the rules are the forms that no name can have and no caller builds on purpose):
  * - a segment that is `.` or `..` after the percent escapes of the ASCII range are decoded (at most three rounds, so that
@@ -95,9 +97,9 @@ export type RequestPathRow = {
  * The routes with a row. A row is one fact about a route, with the evidence that makes it safe: a rule that refuses a path
  * that a platform accepts is worse than the gap it closes.
  *
- * `idm-config`: the id of a configuration entity is one name, or two names joined by one slash. RECORDED: 4,748 requests of
- * the library and of the command line, depth 0 (the list), 1 and 2 (252, 1,297 and 3,199), never 3, and one artifact with an
- * empty name (`config//OrgPrivileges`, an older command line, answered 400 by the tenant). SEEN LIVE: 62 and 94 ids of a
+ * `idm-config`: the id of a configuration entity is one name, or two names joined by one slash. RECORDED: 4,640 requests of
+ * the library and of the command line to `openidm/config` (a walk over 4,085 recordings that hold 61,091 requests), depth 0 (the
+ * list), 1 and 2 (232, 1,290 and 3,118), never 3, and one artifact with an empty name (`config//OrgPrivileges`, an older command line, answered 400 by the tenant). SEEN LIVE: 62 and 94 ids of a
  * development tenant, one or two names, none with three. DOCUMENTED: `/openidm/config/{pid}` and
  * `/openidm/config/{factoryPid}/{instance}`.
  *
@@ -276,11 +278,20 @@ function tailStart(row: RequestPathRow, names: string[]): number {
 
 /**
  * Say whether the path of a URL leaves what the library meant, before the request is sent.
- * @param {unknown} url the URL of the request as it will be sent: `baseURL`, `url` and `params` joined, as the request layer joins them
- * @returns {RequestPathVerdict | null} the verdict that refuses it, or null if the request may go out. A value that is not text, and a URL of a scheme other than `http` and `https`, are not examined
+ * @param {unknown} url the URL of the request as it will be sent: `baseURL`, `url` and `params` joined, as the request layer joins them. A value that is not text is read as the adapter reads it, as `String(value)` (`new URL(value)` writes an object, an array or a URL object as text): an object that writes a dot segment is refused as a text is
+ * @returns {RequestPathVerdict | null} the verdict that refuses it, or null if the request may go out. `undefined` and `null` (no URL: the adapter fails by itself) and a URL of a scheme other than `http` and `https` are not examined
  */
 export function checkRequestPath(url: unknown): RequestPathVerdict | null {
-  if (typeof url !== 'string') return null;
+  if (url === undefined || url === null) return null;
+  return checkText(typeof url === 'string' ? url : String(url));
+}
+
+/**
+ * The rules, for the text of a URL.
+ * @param {string} url the URL as text
+ * @returns {RequestPathVerdict | null} the verdict that refuses it, or null
+ */
+function checkText(url: string): RequestPathVerdict | null {
   // a URL parser deletes a tab, a line feed and a carriage return wherever they are, and strips the controls and blanks at both ends
   const clean = TAB_OR_NEWLINE.test(url) ? url.replace(/[\t\n\r]/g, '') : url;
   const found = pathOf(clean);

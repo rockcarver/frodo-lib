@@ -36,6 +36,26 @@ export class RequestPathRefusedError extends FrodoError {
 }
 
 /**
+ * Say whether an error is the refusal of the request path guard, or was caused by one (a function of the ops layer wraps the
+ * refusal of a request in an error of its own, and the refusal is found through `originalErrors`).
+ * @param {unknown} error the error that a function threw
+ * @returns {boolean} true if the refusal is the error or one of the errors that it holds
+ */
+export function isRequestPathRefusal(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const link = pending.pop();
+    if (link instanceof RequestPathRefusedError) return true;
+    if (typeof link !== 'object' || link === null || seen.has(link)) continue;
+    seen.add(link);
+    const { originalErrors } = link as { originalErrors?: unknown };
+    if (Array.isArray(originalErrors)) pending.push(...originalErrors);
+  }
+  return false;
+}
+
+/**
  * Refuse a request whose path leaves what the library meant. The one function that every request goes through (the
  * interceptor that `attachRequestPathGuard` registers calls it), and the one that a test that replaces the HTTP layer with a
  * fake calls, so that the fake refuses what the real layer refuses.

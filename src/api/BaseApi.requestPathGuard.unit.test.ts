@@ -17,6 +17,10 @@ import { FrodoError } from '../ops/FrodoError';
 import StateImpl, { State } from '../shared/State';
 import { stubAdapter } from '../test/utils/StubAdapter';
 import {
+  REQUEST_PATH_ROWS,
+  REQUEST_PATH_RULE_TEXT,
+} from '../utils/RequestPathGuard';
+import {
   generateAmApi,
   generateAmAuthApi,
   generateEnvApi,
@@ -32,6 +36,7 @@ import {
 import * as BaseApi from './BaseApi';
 import {
   assertRequestPath,
+  isRequestPathRefusal,
   RequestPathRefusedError,
 } from './RequestPathRefusal';
 
@@ -262,6 +267,16 @@ const HOSTILE: [string, string, string][] = [
   ],
 ];
 
+/** What the message of a refusal says: the text of the rule, or the `why` of the row for a rule of a row. */
+function textOf(rule: string, row?: string): string {
+  if (row !== undefined) {
+    const found = REQUEST_PATH_ROWS.find((candidate) => candidate.id === row);
+    if (!found) throw new Error(`no row ${row}`);
+    return found.why;
+  }
+  return REQUEST_PATH_RULE_TEXT[rule as keyof typeof REQUEST_PATH_RULE_TEXT];
+}
+
 /** The URLs of every request of a good flow: they must go through. */
 const GOOD: string[] = [
   '/openidm/config/ui/themerealm',
@@ -295,6 +310,10 @@ describe('every generator guards its instance', () => {
       expect(error).toBeInstanceOf(FrodoError);
       expect(error.code).toBe('REQUEST_PATH_REFUSED');
       expect(error.rule).toBe(rule);
+      // the text is the one of the rule, or the one of the row that refused it
+      expect(error.message).toBe(
+        `The request was not sent: ${textOf(rule, error.row)}.`
+      );
     }
   );
 
@@ -354,6 +373,145 @@ describe('every generator guards its instance', () => {
   });
 });
 
+describe('a url that is not text is guarded as the text that the adapter reads', () => {
+  // the adapter reads the URL as `new URL(url)` does, as the text of the value: a URL object, an object that has a
+  // `toString` and an array are written as text. No generator sets a `baseURL`, so the value reaches the adapter as it is
+  const HOSTILE_VALUES: [string, () => unknown, string][] = [
+    [
+      'a URL object with an escaped slash',
+      () => new URL(`${BASE_URL}/openidm/config/${MARK}%2fx`),
+      'encoded-slash',
+    ],
+    [
+      'a URL object with a parameter on the parent folder',
+      () => new URL(`${BASE_URL}/am/json/realms/root/scripts/..;x`),
+      'dot-segment',
+    ],
+    [
+      'an object that writes a parent folder',
+      () => ({
+        toString: () => `${BASE_URL}/am/json/realms/root/scripts/..;x`,
+      }),
+      'dot-segment',
+    ],
+    [
+      'an object that writes a backslash',
+      () => ({
+        toString: () => `${BASE_URL}/am/json/realms/root/scripts/..\\${MARK}`,
+      }),
+      'backslash',
+    ],
+    [
+      'an array of one text',
+      () => [`${BASE_URL}/openidm/recon/../managed/svcacct/x`],
+      'dot-segment',
+    ],
+    [
+      'an array of two texts, which the adapter joins with a comma',
+      () => [`${BASE_URL}/openidm/config/a`, '/..;x'],
+      'dot-segment',
+    ],
+  ];
+
+  test.each(
+    VARIANTS.flatMap((variant) =>
+      HOSTILE_VALUES.map(([why, build, rule]) => ({
+        variant,
+        why,
+        build,
+        rule,
+      }))
+    )
+  )(
+    '$variant.name: $why is refused, nothing reaches the adapter',
+    async ({ variant, build, rule }) => {
+      const { adapter, requests } = stubAdapter([{ status: 200 }]);
+      const instance = variant.make(StateImpl({}), adapter);
+      const error = (await instance
+        .request({ url: build() as never, method: 'get' })
+        .then(
+          () => undefined,
+          (caught: unknown) => caught
+        )) as RequestPathRefusedError | undefined;
+      expect(requests).toHaveLength(0);
+      expect(error).toBeInstanceOf(RequestPathRefusedError);
+      expect(error?.rule).toBe(rule);
+    }
+  );
+
+  test.each(METHODS)(
+    '%s: a value that writes a good URL goes through, and the adapter is handed the text that was checked',
+    async (method) => {
+      const { adapter, requests } = stubAdapter([{ status: 200 }]);
+      const instance = generateIdmApi({
+        requiredScopes: [],
+        state: StateImpl({}),
+        requestOverride: override(adapter),
+      });
+      const good = `${BASE_URL}/openidm/config/ui/themerealm`;
+      await instance.request({
+        url: new URL(good) as never,
+        method,
+        data: { a: 1 },
+      });
+      expect(requests).toHaveLength(1);
+      expect(typeof requests[0].url).toBe('string');
+      expect(requests[0].url).toBe(good);
+    }
+  );
+
+  test('an object is written once: the text that is checked is the text that is sent', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    const good = `${BASE_URL}/openidm/config/ui/themerealm`;
+    const bad = `${BASE_URL}/am/json/realms/root/scripts/..;x`;
+    let written = 0;
+    const changing = { toString: () => (++written === 1 ? good : bad) };
+    await instance.request({ url: changing as never, method: 'get' });
+    expect(written).toBe(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe(good);
+  });
+
+  test('a value that cannot be written as text fails by itself and nothing is sent', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    const broken = {
+      toString: () => {
+        throw new Error('no text for this value');
+      },
+    };
+    const error = (await instance
+      .request({ url: broken as never, method: 'get' })
+      .then(
+        () => undefined,
+        (caught: unknown) => caught
+      )) as Error | undefined;
+    expect(error?.message).toBe('no text for this value');
+    expect(requests).toHaveLength(0);
+  });
+
+  test('a request without a URL is not examined', async () => {
+    const { adapter, requests } = stubAdapter([{ status: 200 }]);
+    const instance = generateIdmApi({
+      requiredScopes: [],
+      state: StateImpl({}),
+      requestOverride: override(adapter),
+    });
+    await instance.request({ method: 'get' });
+    await instance.request({ url: null as never, method: 'get' });
+    expect(requests).toHaveLength(2);
+  });
+});
+
 describe('the error', () => {
   async function refused(): Promise<RequestPathRefusedError> {
     const { adapter } = stubAdapter([{ status: 200 }]);
@@ -390,6 +548,31 @@ describe('the error', () => {
     }
   });
 
+  test('the refusal is found in the chain of an error that wraps it, and only there', async () => {
+    const error = await refused();
+    expect(isRequestPathRefusal(error)).toBe(true);
+    expect(isRequestPathRefusal(new FrodoError('wrapper', error))).toBe(true);
+    expect(
+      isRequestPathRefusal(
+        new FrodoError('outer', new FrodoError('inner', error))
+      )
+    ).toBe(true);
+    expect(
+      isRequestPathRefusal(new FrodoError('outer', [new Error('a'), error]))
+    ).toBe(true);
+    expect(
+      isRequestPathRefusal(new FrodoError('wrapper', new Error('a')))
+    ).toBe(false);
+    expect(isRequestPathRefusal(new Error('a'))).toBe(false);
+    for (const other of [undefined, null, 'text', 42, {}]) {
+      expect(isRequestPathRefusal(other)).toBe(false);
+    }
+    // a chain that holds itself ends
+    const loop = new FrodoError('loop');
+    loop.originalErrors.push(loop);
+    expect(isRequestPathRefusal(loop)).toBe(false);
+  });
+
   test('has no request configuration, so a retry never sends it again', async () => {
     const error = await refused();
     expect((error as unknown as AxiosError).config).toBeUndefined();
@@ -412,6 +595,29 @@ describe('the error', () => {
     );
     expect(() => assertRequestPath(undefined)).not.toThrow();
   });
+
+  test.each(Object.entries(REQUEST_PATH_RULE_TEXT))(
+    'the text of the rule %s is the text of the error, and the rules have different texts',
+    (rule, text) => {
+      const error = new RequestPathRefusedError({ rule: rule as never });
+      expect(error.message).toBe(`The request was not sent: ${text}.`);
+      expect(
+        Object.values(REQUEST_PATH_RULE_TEXT).filter((other) => other === text)
+      ).toHaveLength(1);
+    }
+  );
+
+  test.each(REQUEST_PATH_ROWS)(
+    'the text of a refusal by the row $id is the reason of the row',
+    (row) => {
+      for (const rule of ['route-depth', 'route-empty-name'] as const) {
+        const error = new RequestPathRefusedError({ rule, row: row.id });
+        expect(error.message).toBe(`The request was not sent: ${row.why}.`);
+        expect(error.row).toBe(row.id);
+        expect(error.rule).toBe(rule);
+      }
+    }
+  );
 
   test('a rule of a row names the row', () => {
     try {
