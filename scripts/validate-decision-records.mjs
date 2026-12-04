@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Validates the core decision records, the files in decisions/core/ (see
 // decisions/README.md). They are the same files in every repository they bind
-// (core 0018), and Record Keeper leaves them alone: the settings name `core` as
+// (core 0029), and Record Keeper leaves them alone: the settings name `core` as
 // the shared folder and allow changes in it (.github/record-keeper/settings.yml),
 // so this script is their only check. The records of decisions/ are checked by
 // Record Keeper (.github/record-keeper/record-keeper.mjs validate), not here.
