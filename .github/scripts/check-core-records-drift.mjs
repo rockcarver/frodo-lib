@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Compares the core decision records of this repository with the sibling's
-// (core 0018): the same files must be in `core/` of frodo-cli and frodo-lib.
-// No dependencies. This file is identical in both repositories.
+// (core 0029): the same files must be in `core/` of frodo-cli and frodo-lib.
+// No dependencies. frodo-cli has a separate implementation of the same check
+// (tools/check-core-records-drift.mjs): the two files are not copies of each other.
 //
 // Usage: node check-core-records-drift.mjs [--self owner/repo] [--local dir]
 //                                          [--sibling-dir dir] [--ref ref]

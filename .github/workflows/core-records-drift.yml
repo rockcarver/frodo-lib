@@ -1,6 +1,6 @@
 name: 'Core records drift'
 
-# The core decision records (core 0018) are the same files in frodo-cli and
+# The core decision records (core 0029) are the same files in frodo-cli and
 # frodo-lib. This compares this repository's core/ folder with the sibling's
 # every week and fails the run when they differ. It only reads, and it opens no
 # issue: a red run in the Actions tab is the signal. See decisions/README.md.
