@@ -735,7 +735,7 @@ const PENDING: string[] = [];
 
 /**
  * What a refusal looks like: the fixed sentence of the check that refused it, which says what an id has to be and never holds it
- * (`The managed object type is not one name`, `The connector id does not start with`), or the fixed sentence of the request path
+ * (`The managed object type is not one name`, `The email template id does not start with`), or the fixed sentence of the request path
  * guard (`The request was not sent: ...`).
  */
 const REFUSAL =
