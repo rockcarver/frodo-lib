@@ -81,3 +81,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0020 | [frodo-lib ships one ES module build, and CommonJS programs load it with require](0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md) | accepted |
 | 0021 | [Facade methods follow the CRUDQ naming convention, and pull and push are the verbs of file sets](0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md) | accepted |
 | 0022 | [A platform-defined object that regular functions must not touch has its own system modules and a hard-coded list](0022-a-platform-defined-object-has-its-own-system-modules-and-a-hard-coded-list.md) | proposed |
+| 0023 | [A request path that leaves its route is refused in one place, before the request is sent](0023-a-request-path-that-leaves-its-route-is-refused-in-one-place-before-it-is-sent.md) | proposed |

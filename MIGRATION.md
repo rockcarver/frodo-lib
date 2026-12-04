@@ -30,6 +30,52 @@ releases missed):
 
 **Behavior changes**:
 
+- **Every request of the library is checked, in one place, before it is sent.**
+  The request layer (the one place that every function, `frodo.factory`, the
+  MCP server and the command line `frodo shell` send through) refuses a request
+  whose path leaves the route that the library meant, and nothing is sent: the
+  call fails with a `FrodoError` that has the new code `REQUEST_PATH_REFUSED`
+  (`FrodoError.codes` lists it) and a fixed text that never holds the URL or
+  the value, for example `The request was not sent: a segment of its path is
+  "." or ".." (also written as %2e, ..;x, or with blanks around it).` The check
+  runs before the credential is resolved, so a refused request causes no login,
+  no refresh of a token and no escalation of the credential, and it is never
+  retried. What is refused on every path: a segment that is `.` or `..` (also
+  written `%2e%2e`, `.%2E`, `..;x`, `.. ` with blanks, or escaped twice as
+  `%252e%252e`), a backslash (also `%5c`), a slash that is written `%2f`
+  inside a segment, a control character (also `%00`, `%0a`, a tab inside a
+  segment), a fragment (`#`) and a URL that starts or ends with a blank. Two
+  routes keep an escaped slash on purpose: the id of a CIMD profile (a URL,
+  sent as one segment) and the type and the id of the next descendent of a
+  service. The routes `openidm/config/<id>` (at most two names, no empty name),
+  `openidm/recon/<id>` (at most one name) and `openidm/system/<system>/<type>/<id>`
+  (at most three names) have a depth rule too, so that `config/a/b/c` and
+  `config//x` are refused, also behind a remote proxy. The query, the
+  authority and the body are not read. There is no option to switch the check
+  off: it applies to `frodo.factory.generate*Api`, to `frodo.rawConfig` and to
+  the REST console of the command line (a path that holds `..` or `%2f` is an
+  error there now). What it does not cover: a `/` in an id of a route that has
+  no row (`readScript('a/b')` asks for `scripts/a/b`, a path below the one that
+  is addressed, which can be a sub-resource or another resource of the same
+  tree, but never leaves it), a `?` or a `;` in an id (the
+  first `?` starts the query), a blank inside a name, an empty id on a route
+  without a row (the request is for the collection: `readScope('')` asks for
+  `iga/governance/scope/`, which answers the list, and a delete with an empty id
+  asks for the collection of its type; the per-function checks that refused an
+  empty id are gone, and the guard leaves a trailing slash alone because the library
+  sends requests with one on purpose), the letters that a server may fold into dots
+  or slashes, and how a server reads a path (not verified). The per-function
+  checks of the ids of the `delete*` functions, of the managed objects and of the
+  service next descendents are gone (see the entries below): the one check of
+  an id that stays outside the request layer is the one-name check that comes
+  before a comparison with a list of system objects (`svcacct`, `teammember`,
+  the seven internal system roles), and the id contracts that are not requests
+  (the id of a file of a file set, the parts of the file of an AI agent, the
+  name of a remote proxy, the id of a CIMD profile in `checkCIMDProfileId`).
+  A caller that catches the error of such a function reads the refusal in the
+  chain of `originalErrors` (`code`, and `rule` on the error itself); the first
+  line of the message that an ops function throws names what it was doing, as it
+  does for a failed request, and the refusal is its cause.
 - The JSON and `util.inspect` forms of a `FrodoError` and of the `AxiosError` of
   a request made through the library changed: each is now a summary of the
   error. An `AxiosError` writes its name, message, code, status, method, URL,
@@ -803,81 +849,86 @@ releases missed):
   not on the `frodo` facade) now returns the organizations that it reads. It
   read every page and returned an empty array.
 - Every `delete*` function of the `frodo` facade that puts an id or a name into
-  the path of a request refuses an id that is not one name before it sends any
-  request, and so does `frodo.cloud.secret.pruneVersionsOfSecret` for the secret
-  and the versions that it deletes. An id that is not one name is empty, `.` or
-  `..`, starts with `;`, holds `/`, `\`, `?`, `#`, `%`, a control character or a
-  lone surrogate, or starts or ends with a blank. Before, such an id was put
-  into the path as it was given, so `deleteConfigEntity('../managed/alpha_user')`
-  could reach another object than the one it named. A single delete throws a
-  `FrodoError` and sends nothing, not even a read; its message says what an id
-  has to be and does not hold the id. `frodo.authn.journey.deleteJourney` never
-  throws: the status that it returns is `error`, with the same message, and it
-  starts no progress indicator. `frodo.cloud.iga.workflow.deleteWorkflow`
-  refuses once, before the draft and the published workflow, and does not call
-  the result callback. A function that deletes a list of ids that the tenant
-  gave, or an object that it finds by a name, counts a refused id as one failed
-  item, as it does for a request that fails: the functions that collect their
-  failures (`deleteFullServices`, `deleteConnectors`, `deleteEmailTemplates`,
-  `deleteMappings`, `deleteAgents` and the four other agent lists,
-  `deleteApplications`, `deleteCertificates`, `deleteCSRs`,
-  `deleteLogApiKeys`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
-  `deleteSocialIdentityProviders`, `deleteSaml2Providers`,
-  `deleteCirclesOfTrust` and `deleteInternalRoles`) try every item and throw one
-  error after the last one, or, where they take a result callback, tell it of
-  each. `deleteJourneys` throws no error for a journey: a refused or failed
-  journey is the entry of its id in the object that `deleteJourneys` returns,
-  with `status: 'error'` and an `error`, as `deleteJourney` returns it, and a
-  result callback is given that entry and no error; a node of a deleted journey
-  whose id is not one name is a failed node in the status of the journey, and a
-  container node with such an id is not read. The functions that call
-  `getResult` (`deleteConfigEntities`, `deleteConfigEntitiesByType`,
-  `deleteScripts`, `deleteCustomNodes`, `deleteSecretStores`,
-  `deleteSecretStoreMappings`, `pruneVersionsOfSecret`, and the IGA functions
-  that delete all certification templates, events, glossary schemas, request
-  forms, request types, scopes and workflows) do the same with a result
-  callback, but without one they stop at the first failed item;
-  `deleteTelemetry` stops at the first failed exporter, and
-  `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
+  the path of a request, and `frodo.cloud.secret.pruneVersionsOfSecret` for the
+  secret and the versions that it deletes, is covered by the request path guard
+  (see the first item of this list): an id with a dot segment, a backslash, an
+  escaped slash or a control character makes the request fail before it is sent.
+  Before, such an id was put into the path as it was given, so
+  `deleteConfigEntity('../managed/alpha_user')` could reach another object than
+  the one it named. A single delete throws a `FrodoError` whose first line names
+  what it was doing and whose cause is the refusal. A function that sends a
+  read before the delete (the glossary of an IGA application, the assignments of
+  a request form, the mappings of a connector) asks the guard about the path of
+  the request that carries the id before it writes anything, so a refused id
+  deletes nothing. `frodo.authn.journey.deleteJourney` never throws: the status
+  that it returns is `error`, and a progress indicator may have started and is
+  stopped with a failure. `frodo.cloud.iga.workflow.deleteWorkflow` with a
+  result callback tells it of the refusal of the draft and of the refusal of
+  the published workflow, one each, and deletes neither. A function that
+  deletes a list of ids that the tenant gave, or an object that it finds by a
+  name, counts a refused id as one failed item, as it does for a request that
+  fails: the functions that collect their failures (`deleteFullServices`,
+  `deleteConnectors`, `deleteEmailTemplates`, `deleteMappings`, `deleteAgents`
+  and the four other agent lists, `deleteApplications`, `deleteCertificates`,
+  `deleteCSRs`, `deleteLogApiKeys`, `deleteOAuth2Clients`,
+  `deleteOAuth2TrustedJwtIssuers`, `deleteSocialIdentityProviders`,
+  `deleteSaml2Providers`, `deleteCirclesOfTrust` and `deleteInternalRoles`) try
+  every item and throw one error after the last one, or, where they take a
+  result callback, tell it of each. `deleteJourneys` throws no error for a
+  journey: a refused or failed journey is the entry of its id in the object that
+  `deleteJourneys` returns, with `status: 'error'` and an `error`, as
+  `deleteJourney` returns it, and a result callback is given that entry and no
+  error; a node of a deleted journey that is refused is a failed node in the
+  status of the journey. The functions that call `getResult`
+  (`deleteConfigEntities`, `deleteConfigEntitiesByType`, `deleteScripts`,
+  `deleteCustomNodes`, `deleteSecretStores`, `deleteSecretStoreMappings`,
+  `pruneVersionsOfSecret`, and the IGA functions that delete all certification
+  templates, events, glossary schemas, request forms, request types, scopes and
+  workflows) do the same with a result callback, but without one they stop at
+  the first failed item; `deleteTelemetry` stops at the first failed exporter,
+  and `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
   failed object of a page: all of them always did that for a request that
-  failed. `deleteCertificates` with
-  `force` does not deactivate a certificate that the tenant lists with an id
-  that is not one name either: nothing at all is sent for it. `deleteAIAgents`
-  checks the id of each agent that it lists before it looks the agent up. The
-  descendents that `deleteServiceNextDescendents` and
-  `deleteFullService` list keep the check they had: a descendent id or type that
-  is empty, blank, `.` or `..` is refused, and any other (`a/b` included) is
-  encoded into one segment, not refused. A blank inside a name (`My Schedule`,
-  `Test Policy`), a colon and a dot stay allowed. The id of a config entity may
-  be one name or two names joined by one `/` (`ui/configuration`,
-  `emailTemplate/welcome`), and the id of a mapping that `deleteMapping` takes
-  is `mapping/<name>` or `sync/<name>`: a legacy `sync/<name>` id is compared
-  with the entries of the `sync` configuration in memory and never reaches a
-  path. The id of a service of a realm is one name, and the id of a global
-  service is one name or `federation/` followed by one name
+  failed. `deleteCertificates` with `force` does not deactivate a certificate
+  that the tenant lists with an id that is refused: the read that comes first
+  is refused. `deleteAIAgents` looks the agent up by a filter and deletes it by
+  its id: the delete is refused. The descendents that
+  `deleteServiceNextDescendents` and `deleteFullService` list are encoded into
+  one segment each (`a/b` included), and a descendent whose id or type is `.` or
+  `..` is refused; a blank or empty id or type is not refused any more (the
+  request that it makes is a request for a path that does not exist). A blank
+  inside a name (`My Schedule`, `Test Policy`), a colon and a dot stay allowed.
+  The id of a config entity is one name or two names joined by one `/`
+  (`ui/configuration`, `emailTemplate/welcome`): a third name and an empty name
+  are refused by the row of the table for every config request, not only by the
+  deletes. The id of a mapping that `deleteMapping` takes is `mapping/<name>` or
+  `sync/<name>`: a legacy `sync/<name>` id is compared with the entries of the
+  `sync` configuration in memory and never reaches a path. The id of a service
+  of a realm and the id of a global service go into the path as they are given
   (`federation/common`, `federation/multi` and `federation/saml2soapbinding`,
-  the federation services of the global configuration, are listed with an id
-  that holds one `/`). `frodo.service.importService` and `importServices` with
-  the option that cleans first (`clean`) delete through `deleteFullService`, so a
-  service id that is not one name (or, for a global service,
-  `federation/<name>`) is refused before any request. The email template
+  the federation services of the global configuration, hold one `/`).
+  `frodo.service.importService` and `importServices` with the option that cleans
+  first (`clean`) delete through `deleteFullService`. The email template
   functions take the name after the prefix, so
-  `deleteEmailTemplate('emailTemplate/welcome')` is refused now (it was sent as
-  `emailTemplate/emailTemplate/welcome`); give it `welcome`. The entity id that
+  `deleteEmailTemplate('emailTemplate/welcome')` is refused (it is sent as
+  `emailTemplate/emailTemplate/welcome`, three names, which the row of the config
+  table refuses); give it `welcome`. `deleteConnectors` and `deleteEmailTemplates`
+  still refuse a listed entity whose id does not start with the prefix of its
+  type (the list is read with a filter on the start of the id, and an entity of
+  another type can start with the same letters). The entity id that
   `deleteSaml2Provider` takes is a URL and is not checked: the id that the
-  tenant lists for the provider is. The id of a secret store of the type that has
-  one store and no id (`EnvironmentAndSystemPropertySecretStore`) is not sent and
-  is not checked; the id of a store of any other type, and the type, are. The
-  type that `deleteManagedObject`, `deleteManagedObjects`,
+  tenant lists for the provider goes into the path. The id of a secret store of
+  the type that has one store and no id (`EnvironmentAndSystemPropertySecretStore`)
+  is not sent. The type that `deleteManagedObject`, `deleteManagedObjects`,
   `deleteManagedSystemObject` and `deleteManagedSystemObjects` take is checked
-  too, before the query or the delete that holds it.
-  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` refuses a
-  workflow id that is not one name, because it goes into the path of two reads;
-  the other ids that it takes select which assignments are looked at (only
-  those of exactly that id, see the entry on exact ids below), and the
-  assignments are removed with the body of a POST that holds what the tenant
-  listed. The functions that have no id in the path of a request, the functions
-  of `frodo.theme`, `frodo.idm.staticUserMapping.deleteStaticUserMapping` and
+  by the one-name check and the list of the managed system object types, before
+  the query or the delete that holds it.
+  `frodo.cloud.iga.requestForm.deleteOrphanedRequestFormAssignments` puts the
+  workflow id into the path of two reads; the other ids select which
+  assignments are looked at (only those of exactly that id, see the entry on
+  exact ids below), and the assignments are removed with the body of a POST
+  that holds what the tenant listed. The functions that have no id in the path
+  of a request, the functions of `frodo.theme`,
+  `frodo.idm.staticUserMapping.deleteStaticUserMapping` and
   `frodo.oauth2oidc.provider.deleteOAuth2Provider`, are not changed, and neither
   are `frodo.idm.remoteProxy.deleteRemoteProxy` and `deleteRemoteProxies` and
   `frodo.oauth2oidc.cimd.deleteCIMDProfile` and `deleteCIMDProfiles`, which have
@@ -970,7 +1021,10 @@ releases missed):
     of the seven but has an id of its own is reached by its id only.
   - The functions that take the id of a role, and the `_id` of the data that
     they write, refuse an id that is not one name before they compare it with
-    the seven, so that no spelling of one of the seven reaches a system role:
+    the seven (a check that stays in the functions of `frodo.role`: the request
+    path guard reads a URL, not a slot or a body, so it cannot tell
+    `openidm-admin/` from `openidm-admin`), so that no spelling of one of the
+    seven reaches a system role:
     `openidm-admin ` (a blank at an end), `openidm%2Dadmin`,
     `x/../openidm-admin`, `openidm-admin?a=b` and `openidm-admin#f` are
     refused, and so is `openidm-admin;x`, which names the role before the `;`
@@ -984,9 +1038,9 @@ releases missed):
     set) for a caller that gave such an id for a role that is not a system role:
     before, the id was put into the path of the request as it was given, so that
     it reached another role than the one it named or none; now it is refused and
-    nothing is sent (the deletes already refused it, see the entry on `delete*`
-    functions above). A caller whose role ids are uuids or words is not
-    affected. A body whose `_id` is one of the seven, or is not one name, is
+    nothing is sent (the dot segments are refused by the request path guard in
+    every case, see the first item of this list). A caller whose role ids are
+    uuids or words is not affected. A body whose `_id` is one of the seven, or is not one name, is
     refused too when the id of the path is another one (`updateInternalRole('other-key',
     { _id: 'openidm-admin' })`), and so is a patch operation that sets the field
     `_id` (`/_id`, `_id` or `/_id/`) to one of them; a body `_id` that differs
@@ -1042,77 +1096,53 @@ releases missed):
     function updates an internal system role any more: a built-in role that was
     changed can be read with `readInternalSystemRole`, and no library function
     writes it back.
-- The functions that put a managed object type, an object id, the name of a
-  schema property or the name of a relationship into the path of a request
-  refuse a value that is not one name before they send any request, and they
-  refuse a type before they compare it with the managed system object types
-  (`svcacct`, `teammember`). Which functions: the functions of
-  `frodo.idm.managed` (`createManagedObject`, `findOrCreateManagedObject`,
-  `readManagedObject`, `readManagedObjects`, `countManagedObjects`,
-  `updateManagedObject`, `updateManagedObjectProperties`,
+- The functions that put a managed object type into the path of a request refuse
+  a type that is not one name before they compare it with the managed system
+  object types (`svcacct`, `teammember`), so that no spelling of a system type
+  reaches it through a regular type: `x/../svcacct`, `svcacct `, `svcacc%74`
+  and `svcacct/` are refused. The check is the precondition of the comparison
+  with the list: the request path guard reads a URL, not a slot, so it cannot
+  tell the type `svcacct/` from the type `svcacct`. Which functions: the
+  functions of `frodo.idm.managed` (`createManagedObject`,
+  `findOrCreateManagedObject`, `readManagedObject`, `readManagedObjects`,
+  `countManagedObjects`, `updateManagedObject`, `updateManagedObjectProperties`,
   `updateManagedObjectsProperties`, `queryManagedObjects`,
   `queryRelatedManagedObjects`, `readRelationship`, `addRelationship`,
   `removeRelationship`, `replaceRelationship`, and `resolveIdentity` for an
   identity that has no realm), the functions of `frodo.idm.managed.schema` that
-  read, write or remove a schema or one of its properties (the functions of the
-  relationship properties among them), the functions of
-  `frodo.idm.managedSystem` that take an id or a relationship name
-  (`readManagedSystemObject`, `createManagedSystemObject` when it is given an
-  id, `updateManagedSystemObject`, `updateManagedSystemObjectProperties`,
-  `updateManagedSystemObjectsProperties`, `queryRelatedManagedSystemObjects` and
-  the four relationship functions),
+  read, write or remove a schema or one of its properties, the functions of
+  `frodo.idm.managedSystem` (they refuse a type that is not a member with
+  `Unsupported managed system object type: <type>`, which is unchanged),
   `frodo.cloud.serviceAccount.getServiceAccount`, the capabilities of the MCP
   server that call them, and every function that builds a type from the name of
   a realm and calls them, such as `frodo.idm.organization.readOrganizations` and
-  the functions of the AI agents. The deletes already refused such a value (see
-  the entry on `delete*` functions above). The functions of
-  `frodo.idm.managed.schema` that use no path
+  the functions of the AI agents. The id of an object, the name of a schema
+  property and the name of a relationship are not checked per function any
+  more: they are covered by the request path guard (see the first item of this
+  list), so `readManagedObject('alpha_user', '../svcacct/x')`, which read the
+  object `x` of the managed system object type `svcacct` because the request
+  layer resolves `..`, and `readManagedSystemObject('svcacct',
+  '../../config/managed')`, which read the managed configuration, are refused
+  and send nothing. A value with a `/` inside (`a/b`) or a `?` is not refused
+  by the guard: it asks for a path below the object that is addressed. The
+  functions of `frodo.idm.managed.schema` that use no path
   (`createManagedObjectSchemaFlatProperty`,
   `updateManagedObjectSchemaFlatProperty`,
   `removeManagedObjectSchemaFlatProperty`, `createManagedObjectType`,
   `updateManagedObjectType` and `removeManagedObjectType`: they compare the type
   and the property name with the entries of the configuration in memory) are not
-  changed. Which value: the type in every function that takes one; the id in
-  `readManagedObject`, `createManagedObject` (when it is given an id: an empty
-  text, `null` and `0` mean that no id is given, and the object is created with
-  an id that the server chooses), `updateManagedObject`,
-  `updateManagedObjectProperties`, `queryRelatedManagedObjects`, the four
-  relationship functions and their system twins, and the ids that a query
-  returns in `updateManagedObjectsProperties` and in
-  `updateManagedSystemObjectsProperties`; the name of a property in
-  `readManagedObjectSchemaProperty`, `updateManagedObjectSchemaProperty` and
-  `removeManagedObjectSchemaProperty`; the name of a relationship in
-  `queryRelatedManagedObjects` and `queryRelatedManagedSystemObjects`. A value
-  that is not one name is empty, `.` or `..`, has no name before a `;` (`;x`,
-  `.;x`, `..;x`), holds `/`, `\`, `?`, `#`, `%`, a control character or a lone
-  surrogate, starts or ends with a blank (also before a `;`), or is not text.
-  Before, such a value was put into the path as it was given and the request
-  layer resolves `..`, so `readManagedObject('alpha_user', '../svcacct/x')` read
-  the object `x` of the managed system object type `svcacct`,
-  `readManagedObject('x/../svcacct', 'x')` did the same through the type, and
-  `readManagedSystemObject('svcacct', '../../config/managed')` read the managed
-  configuration. Now the function throws an error that says which value is not
-  one name and does not repeat it (the one message that still names a value is
-  the refusal of a type that is not a member by a function of
-  `frodo.idm.managedSystem`, `Unsupported managed system object type: <type>`,
-  which is unchanged); the error is wrapped in a `FrodoError` by the functions
-  that wrap errors (the first line of that wrapper still names the type, the
-  id, the name of the property or the name of the relationship, as it always
-  did). `resolveIdentity` answers an unknown identity for such a value and
-  `getServiceAccount` throws the error; neither sends a request. A type that
-  names a system type before a path parameter (`svcacct;x`) is refused as that
-  system type; apart from that the comparison with the two names is exact
-  (`SVCACCT` is another type). A caller whose ids are uuids, user names, e-mail
-  addresses or names such as `a.b`, and whose types are names such as
-  `alpha_user`, is not affected. A value with a blank inside (`a b`) or a `;`
-  after a name (`a;b`) is not refused and is put into the path as it is given,
-  so that a server may read `a;b` as `a`. In `updateManagedObjectsProperties` an
-  object whose id is refused is reported in the error that the function throws
-  after it has patched the others; in `deleteManagedObjects` the rest of that
-  page is not deleted, as for any other failure of a delete in the loop. A Cloud
-  state whose realm is the root realm `/` builds the types `/_user` and
-  `/_organization`, which no tenant has: a function that reads them now fails on
-  the client, before any request, and failed on the answer of the tenant before.
+  changed. A type that names a system type before a path parameter
+  (`svcacct;x`) is refused as that system type; apart from that the comparison
+  with the two names is exact (`SVCACCT` is another type). A caller whose ids are
+  uuids, user names, e-mail addresses or names such as `a.b`, and whose types
+  are names such as `alpha_user`, is not affected. In
+  `updateManagedObjectsProperties` an object whose id is refused is reported in
+  the error that the function throws after it has patched the others; in
+  `deleteManagedObjects` the rest of that page is not deleted, as for any other
+  failure of a delete in the loop. A Cloud state whose realm is the root realm
+  `/` builds the types `/_user` and `/_organization`, which no tenant has: a
+  function that reads them now fails on the client, before any request, and
+  failed on the answer of the tenant before.
 
 **Deprecation**:
 

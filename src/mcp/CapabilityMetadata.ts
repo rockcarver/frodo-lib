@@ -4256,7 +4256,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: true,
     riskClass: 'high',
     notes:
-      'Deletes one next descendent of a service (for example one named configuration of the global CorsService) and leaves the service in place. The descendent is matched by its exact listed id, case included, and an id that is not a plain name is refused. Irreversible.',
+      'Deletes one next descendent of a service (for example one named configuration of the global CorsService) and leaves the service in place. The descendent is matched by its exact listed id, case included, and an id that leaves the route of the request (such as `..`) is refused before the request is sent. Irreversible.',
   },
   'service.deleteServiceNextDescendents': {
     excludeParameters: ['resultCallback'],
