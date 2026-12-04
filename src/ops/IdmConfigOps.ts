@@ -56,7 +56,6 @@ import {
   type ListRead,
   type ListSpec,
 } from './internal/FileSetEngine';
-import { assertConfigEntityId } from './internal/RequestPathIds';
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
@@ -160,7 +159,7 @@ export type IdmConfig = {
    * Delete all config entities
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {IdObjectSkeletonInterface[]} promise reolving to an array of config entities
-   * @throws {FrodoError} A listed entity whose id is not one name, or two names joined by one `/`, is not deleted and counts as one that failed: no request is sent for it.
+   * @throws {FrodoError} A listed entity whose id has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one that failed: the request path guard of the library refuses the request for it.
    */
   deleteConfigEntities(
     resultCallback?: ResultCallback<IdObjectSkeletonInterface>
@@ -170,7 +169,7 @@ export type IdmConfig = {
    * @param {string} type config entity type
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {IdObjectSkeletonInterface[]} promise resolving to an array of config entities of a type
-   * @throws {FrodoError} A listed entity whose id is not one name, or two names joined by one `/`, is not deleted and counts as one that failed: no request is sent for it.
+   * @throws {FrodoError} A listed entity whose id has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one that failed: the request path guard of the library refuses the request for it.
    */
   deleteConfigEntitiesByType(
     type: string,
@@ -180,7 +179,7 @@ export type IdmConfig = {
    * Delete config entity. The id is one name, or two names joined by one `/` (`ui/configuration`).
    * @param {string} entityId config entity id/name
    * @returns {IdObjectSkeletonInterface} promise resolving to a config entity
-   * @throws {FrodoError} If the id is not one name or two names joined by one `/` (a name is not empty, not `.` or `..`, and holds no backslash, `?`, `#`, `%`, control character or lone surrogate and no blank at either end). No request is sent then.
+   * @throws {FrodoError} If the id has more than two names or an empty name, or leaves the route of the request (a dot segment, a backslash, an escaped slash or a control character). The request path guard of the library refuses it, and nothing is sent.
    */
   deleteConfigEntity(entityId: string): Promise<IdObjectSkeletonInterface>;
   /**
@@ -1096,7 +1095,7 @@ export async function importConfigEntities({
  * @param {string} entityId the id as the tenant listed it
  * @param {State} state the state
  * @returns {Promise<IdObjectSkeletonInterface>} the deleted entity
- * @throws {FrodoError} if the id is not one name, or two names joined by one `/`
+ * @throws {FrodoError} if the id has more than two names or an empty name, or leaves the route of the request (nothing is sent then)
  */
 async function deleteListedConfigEntity({
   entityId,
@@ -1105,12 +1104,11 @@ async function deleteListedConfigEntity({
   entityId: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  assertConfigEntityId(entityId, 'config entity id');
   return _deleteConfigEntity({ entityId, state });
 }
 
 /**
- * Delete all config entities. A listed entity whose id is not one name, or two names joined by one `/`, is not deleted and counts as one that failed: no request is sent for it.
+ * Delete all config entities. A listed entity whose id has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one that failed: the request path guard of the library refuses the request for it.
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @returns {Promise<IdObjectSkeletonInterface[]>} the deleted config entities
  */
@@ -1153,7 +1151,7 @@ export async function deleteConfigEntities({
 }
 
 /**
- * Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type (`scheduler` for the type `schedule`) is not deleted. A listed entity whose id is not one name, or two names joined by one `/`, is not deleted and counts as one that failed: no request is sent for it.
+ * Delete all config entities of a type: the entity whose id is the type and the entities whose id starts with the type and a slash. An entity whose id only starts with the same letters as the type (`scheduler` for the type `schedule`) is not deleted. A listed entity whose id has more than two names or an empty name, or leaves the route of the request, is not deleted and counts as one that failed: the request path guard of the library refuses the request for it.
  * @param {string} type config entity type
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @returns {Promise<IdObjectSkeletonInterface[]>} the deleted config entities of the type
@@ -1210,7 +1208,7 @@ export async function deleteConfigEntitiesByType({
  * Delete config entity. The id is one name, or two names joined by one `/` (`ui/configuration`).
  * @param {string} entityId config entity id/name
  * @returns {Promise<IdObjectSkeletonInterface>} the deleted config entity
- * @throws {FrodoError} If the id is not one name or two names joined by one `/`: no request is sent then.
+ * @throws {FrodoError} If the id has more than two names or an empty name, or leaves the route of the request: the request path guard of the library refuses it, and nothing is sent.
  */
 export async function deleteConfigEntity({
   entityId,
@@ -1219,7 +1217,6 @@ export async function deleteConfigEntity({
   entityId: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  assertConfigEntityId(entityId, 'config entity id');
   try {
     return await _deleteConfigEntity({ entityId, state });
   } catch (error) {

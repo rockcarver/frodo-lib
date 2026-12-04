@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -87,4 +87,27 @@ export function typeAlias(
   );
   if (!found) throw new Error(`no type ${name} in ${relative}`);
   return found;
+}
+
+/**
+ * The paths of the source files of the library that are not tests (`.ts`, not `.test.ts`, not the tests' support folder
+ * `src/test`), relative to `src`, for a test that checks what no file of the library does.
+ * @returns {string[]} the paths, with `/` as the separator, sorted
+ */
+export function productionSourceFiles(): string[] {
+  const found: string[] = [];
+  const walk = (folder: string) => {
+    for (const entry of readdirSync(resolve(SRC, folder), {
+      withFileTypes: true,
+    })) {
+      const relative = folder ? `${folder}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (relative !== 'test') walk(relative);
+      } else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+        found.push(relative);
+      }
+    }
+  };
+  walk('');
+  return found.sort();
 }

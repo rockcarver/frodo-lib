@@ -41,7 +41,6 @@ import {
   importEmailTemplates,
 } from '../../EmailTemplateOps';
 import { FrodoError } from '../../FrodoError';
-import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { importVariables } from '../VariablesOps';
 import { importEvents } from './IgaEventOps';
@@ -138,7 +137,7 @@ export type Workflow = {
    * @param {string} workflowId the workflow id
    * @param {WorkflowDeleteOptions} options workflow delete options
    * @returns {Promise<WorkflowSkeleton>} a promise that resolves to a workflow object
-   * @throws {FrodoError} If the workflow id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the workflow id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteDraftWorkflow(
     workflowId: string,
@@ -149,7 +148,7 @@ export type Workflow = {
    * @param {string} workflowId the workflow id
    * @param {WorkflowDeleteOptions} options workflow delete options
    * @returns {Promise<WorkflowSkeleton>} a promise that resolves to a workflow object
-   * @throws {FrodoError} If the workflow id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the workflow id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deletePublishedWorkflow(
     workflowId: string,
@@ -163,7 +162,7 @@ export type Workflow = {
    * @param {WorkflowDeleteOptions} options workflow delete options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<WorkflowGroup>} a promise that resolves to a workflow group object
-   * @throws {FrodoError} If the workflow id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then (the draft and the published workflow are neither deleted, and the result callback is not called).
+   * @throws {FrodoError} If the workflow id leaves the route of the request. The request path guard of the library refuses it and nothing is sent: the draft and the published workflow are not deleted. Without a result callback the call throws the refusal of the draft; with one it does not throw, and the callback is called twice with the refusal, once for the draft and once for the published workflow.
    */
   deleteWorkflow(
     workflowId: string,
@@ -179,7 +178,7 @@ export type Workflow = {
    * @param {WorkflowDeleteOptions} options workflow delete options
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<WorkflowSkeleton[]>} promise that resolves to an array of workflow objects
-   * @throws {FrodoError} A workflow that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A workflow that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteWorkflows(
     deleteDraft?: boolean,
@@ -887,7 +886,6 @@ export async function deleteDraftWorkflow({
   options: WorkflowDeleteOptions;
   state: State;
 }): Promise<WorkflowSkeleton> {
-  assertRequestSegment(workflowId, 'workflow id');
   try {
     const deletedWorkflow = await _deleteDraftWorkflow({
       workflowId,
@@ -936,7 +934,6 @@ export async function deletePublishedWorkflow({
   options: WorkflowDeleteOptions;
   state: State;
 }): Promise<WorkflowSkeleton> {
-  assertRequestSegment(workflowId, 'workflow id');
   try {
     const deletedWorkflow = await _deletePublishedWorkflow({
       workflowId,
@@ -994,9 +991,6 @@ export async function deleteWorkflow({
   resultCallback?: ResultCallback<WorkflowSkeleton>;
   state: State;
 }): Promise<WorkflowGroup> {
-  // an id that is not one name is refused once, before the draft and before the published workflow are deleted, and the
-  // result callback is not called for it
-  assertRequestSegment(workflowId, 'workflow id');
   const deletedWorkflowGroup: WorkflowGroup = {
     draft: null,
     published: null,

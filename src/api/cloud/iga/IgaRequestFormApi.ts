@@ -15,6 +15,27 @@ const assignRequestFormAssignmentsEndpointURLTemplate =
 const unassignRequestFormAssignmentsEndpointURLTemplate =
   requestFormAssignmentsEndpointURLTemplate + '?_action=unassign';
 
+/**
+ * The URL of the request for one request form: the one that the functions of this module send for `formId`. A function that must
+ * ask the request path guard about the path before it sends a write that comes earlier builds the URL with this one.
+ * @param {string} formId the request form id
+ * @param {State} state library state
+ * @returns {string} the URL, with the id as it is given
+ */
+export function getRequestFormUrl({
+  formId,
+  state,
+}: {
+  formId: string;
+  state: State;
+}): string {
+  return util.format(
+    requestFormURLTemplate,
+    getHostOnlyUrl(state.getHost()),
+    formId
+  );
+}
+
 export type RequestFormType = 'lcmRequest' | 'request' | 'applicationRequest';
 export type RequestFormOperationType = 'create' | 'update' | 'delete';
 export type Field =
@@ -376,11 +397,7 @@ export async function deleteRequestForm({
   formId: string;
   state: State;
 }): Promise<RequestFormSkeleton> {
-  const urlString = util.format(
-    requestFormURLTemplate,
-    getHostOnlyUrl(state.getHost()),
-    formId
-  );
+  const urlString = getRequestFormUrl({ formId, state });
   const { data } = await generateGovernanceApi({
     resource: {},
     requiredScopes: [Constants.AVAILABLE_SCOPES.IGAFullScope],

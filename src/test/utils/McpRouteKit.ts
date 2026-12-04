@@ -1,0 +1,106 @@
+/**
+ * What the tests of the MCP capabilities that put an id into a request path share: a loopback server that counts the requests
+ * and answers 200 with a small page, an instance of the library that logs in to it without a login, and a call of one capability
+ * through the runtime (`frodo_dispatch_read_only` or `frodo_dispatch`). Unit test support: no recordings, no tenant.
+ */
+import http from 'http';
+import { AddressInfo } from 'net';
+import FrodoLib, { frodo } from '../../lib/FrodoLib';
+import { buildCapabilityInventory } from '../../mcp/CapabilityRegistry';
+import { buildToolManifest } from '../../mcp/ToolManifest';
+import { createToolRuntime } from '../../mcp/ToolRuntime';
+import { FrodoError } from '../../ops/FrodoError';
+
+const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+const manifest = buildToolManifest(inventory);
+const context = { auth: { mode: 'state-config', config: {} } } as any;
+
+/** What the loopback server answers: one object that is also a page of one. */
+const ANSWER = JSON.stringify({
+  _id: 'id-1',
+  result: [{ _id: 'id-1' }],
+  resultCount: 1,
+  pagedResultsCookie: null,
+  totalPagedResults: 1,
+});
+
+export type Loopback = {
+  /** `METHOD /path?query` of every request that the server saw */
+  seen: string[];
+  invoke: (
+    skillId: string,
+    namedArgs: Record<string, unknown>,
+    options?: { positionalArgs?: unknown[]; toolName?: string }
+  ) => Promise<{ ok: true; value: unknown } | { ok: false; error: FrodoError }>;
+  close: () => Promise<void>;
+};
+
+/** The tool that a capability is invoked with: the read capabilities through the read-only tool, the others through the other. */
+export function toolFor(skillId: string): string {
+  const capabilities = ((inventory as any).capabilities ?? inventory) as {
+    id: string;
+    operationType: string;
+  }[];
+  const operation =
+    capabilities.find((capability) => capability.id === skillId)
+      ?.operationType ?? 'update';
+  return ['read', 'list', 'search', 'count'].includes(operation)
+    ? 'frodo_dispatch_read_only'
+    : 'frodo_dispatch';
+}
+
+export async function startLoopback(
+  deploymentType: 'cloud' | 'forgeops' = 'cloud'
+): Promise<Loopback> {
+  const seen: string[] = [];
+  const server = http.createServer((request, response) => {
+    seen.push(`${request.method} ${request.url}`);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(ANSWER);
+    request.resume();
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve())
+  );
+  const host = `http://127.0.0.1:${(server.address() as AddressInfo).port}/am`;
+
+  function idmInstance() {
+    const instance = FrodoLib({ host, deploymentType, realm: 'alpha' });
+    instance.state.setUseTokenCache(false);
+    instance.state.setBearerTokenMeta({
+      access_token: 'MARKER-A-0001',
+      token_type: 'Bearer',
+      scope: 'fr:idm:*',
+      expires_in: 3600,
+      expires: Date.now() + 3600 * 1000,
+    } as any);
+    (instance.login as any).getTokens = async () => undefined;
+    return instance;
+  }
+
+  return {
+    seen,
+    invoke: async (skillId, namedArgs, options = {}) => {
+      const instance = idmInstance();
+      const runtime = createToolRuntime(manifest, inventory, {} as any, {
+        resolveFrodoForRequest: () => instance,
+      });
+      try {
+        const value = await runtime.executeTool({
+          toolName: options.toolName ?? toolFor(skillId),
+          arguments: options.positionalArgs
+            ? { skillId, positionalArgs: options.positionalArgs }
+            : { skillId, namedArgs },
+          context,
+        });
+        return { ok: true, value };
+      } catch (error) {
+        return { ok: false, error: error as FrodoError };
+      }
+    },
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}

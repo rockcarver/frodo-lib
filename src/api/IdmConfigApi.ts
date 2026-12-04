@@ -15,6 +15,23 @@ const idmAllConfigURLTemplate = '%s/config';
 const idmConfigURLTemplate = '%s/config/%s';
 const idmConfigEntityQueryTemplate = '%s/config?_queryFilter=%s';
 
+/**
+ * The URL of the request for one configuration entity: the one that the functions of this module send for `entityId`. A function
+ * that must ask the request path guard about the path before it sends a write that comes earlier builds the URL with this one.
+ * @param {string} entityId the entity id
+ * @param {State} state library state
+ * @returns {string} the URL, with the id as it is given
+ */
+export function getConfigEntityUrl({
+  entityId,
+  state,
+}: {
+  entityId: string;
+  state: State;
+}): string {
+  return util.format(idmConfigURLTemplate, getIdmBaseUrl(state), entityId);
+}
+
 export type IdmConfigStub = IdObjectSkeletonInterface & {
   _id: string;
   pid: string;
@@ -201,11 +218,7 @@ export async function deleteConfigEntity({
   entityId: string;
   state: State;
 }): Promise<IdObjectSkeletonInterface> {
-  const urlString = util.format(
-    idmConfigURLTemplate,
-    getIdmBaseUrl(state),
-    entityId
-  );
+  const urlString = getConfigEntityUrl({ entityId, state });
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],
     state,

@@ -24,10 +24,6 @@ import {
 import { getMetadata, getResult } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
-import {
-  assertRequestSegment,
-  assertSecretStoreId,
-} from './internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 
 export type SecretStore = {
@@ -172,7 +168,7 @@ export type SecretStore = {
    * @param {string | undefined} secretStoreTypeId Secret store type id (optional)
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
    * @returns {Promise<SecretStoreSkeleton>} a promise that resolves to a secret store object
-   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id) or its type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id) or its type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteSecretStore(
     secretStoreId: string,
@@ -184,7 +180,7 @@ export type SecretStore = {
    * @param {boolean} globalConfig true if the secret store mappings are global, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
-   * @throws {FrodoError} A store that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A store that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteSecretStores(
     globalConfig: boolean,
@@ -197,7 +193,7 @@ export type SecretStore = {
    * @param {string} secretId Secret store mapping label. It is the last segment of the URL of the mapping, that is the `_id` of the mapping: it equals the label for a mapping that this library or the admin console created, but not for one created without an `_id` (the server then generates one and answers 404 to the label)
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
    * @returns {Promise<SecretStoreMappingSkeleton>} a promise that resolves to a secret store mapping object
-   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id), its type or the id of the mapping is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id), its type or the id of the mapping leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteSecretStoreMapping(
     secretStoreId: string,
@@ -212,7 +208,7 @@ export type SecretStore = {
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreMappingSkeleton[]>} a promise that resolves to a secret store mapping object
-   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id) or its type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then. A mapping that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If the secret store id (unless the store is of the type that has one store and no id) or its type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. A mapping that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteSecretStoreMappings(
     secretStoreId: string,
@@ -1010,10 +1006,6 @@ export async function deleteSecretStore({
       'Delete operation is not available in PingOne Advanced Identity Cloud.'
     );
   }
-  // the type and the id go into the path of the request (the id of a store of the type that has one store and no id does not)
-  if (secretStoreTypeId)
-    assertRequestSegment(secretStoreTypeId, 'secret store type');
-  assertSecretStoreId(secretStoreId, secretStoreTypeId, 'secret store id');
   try {
     debugMessage({ message: `SecretStoreOps.deleteSecretStore: start`, state });
     if (!secretStoreTypeId)
@@ -1107,10 +1099,6 @@ export async function deleteSecretStoreMapping({
   globalConfig: boolean;
   state: State;
 }): Promise<SecretStoreMappingSkeleton> {
-  if (secretStoreTypeId)
-    assertRequestSegment(secretStoreTypeId, 'secret store type');
-  assertSecretStoreId(secretStoreId, secretStoreTypeId, 'secret store id');
-  assertRequestSegment(secretId, 'secret store mapping id');
   try {
     debugMessage({
       message: `SecretStoreOps.deleteSecretStoreMapping: start`,
@@ -1161,9 +1149,6 @@ export async function deleteSecretStoreMappings({
   resultCallback?: ResultCallback<SecretStoreMappingSkeleton>;
   state: State;
 }): Promise<SecretStoreMappingSkeleton[]> {
-  if (secretStoreTypeId)
-    assertRequestSegment(secretStoreTypeId, 'secret store type');
-  assertSecretStoreId(secretStoreId, secretStoreTypeId, 'secret store id');
   try {
     debugMessage({
       message: `SecretStoreOps.deleteSecretStoreMappings: start`,

@@ -23,7 +23,6 @@ import {
 } from '../../../utils/ExportImportUtils';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
-import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 import { deleteOrphanedRequestFormAssignments } from './IgaRequestFormOps';
 
@@ -111,21 +110,21 @@ export type RequestType = {
    * Delete request type
    * @param {string} typeId the request type id
    * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
-   * @throws {FrodoError} If the request type id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the request type id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteRequestType(typeId: string): Promise<RequestTypeSkeleton>;
   /**
    * Delete request type by its display name. Only a request type whose display name is the given name is deleted.
    * @param {string} typeName the request type display name
    * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
-   * @throws {FrodoError} If no request type has the display name, or more than one has: nothing is deleted then. A request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no request type has the display name, or more than one has: nothing is deleted then. A request type that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteRequestTypeByName(typeName: string): Promise<RequestTypeSkeleton>;
   /**
    * Delete request types
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestTypeSkeleton[]>} promise that resolves to an array of request type objects
-   * @throws {FrodoError} A request type that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A request type that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteRequestTypes(
     resultCallback?: ResultCallback<RequestTypeSkeleton>
@@ -690,7 +689,6 @@ export async function deleteRequestType({
   typeId: string;
   state: State;
 }): Promise<RequestTypeSkeleton> {
-  assertRequestSegment(typeId, 'request type id');
   try {
     const deletedRequestType = await _deleteRequestType({ typeId, state });
     await deleteOrphanedRequestFormAssignments({

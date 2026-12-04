@@ -41,7 +41,6 @@ import {
   type RealmRead,
   type RealmSpecOf,
 } from './internal/FileSetEngine';
-import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -117,7 +116,7 @@ export type OAuth2TrustedJwtIssuer = {
    * Delete all OAuth2 trusted jwt issuers. Every issuer is tried: an issuer that cannot be deleted does not stop the others.
    * @param {ResultCallback<OAuth2TrustedJwtIssuerSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every issuer is passed to it as it happens (a failed issuer as an error that names it) and a failed issuer does not throw. Without it, the failures are collected and thrown as one error after every issuer was tried. Failing to read the issuers always throws.
    * @returns {Promise<OAuth2TrustedJwtIssuerSkeleton[]>} a promise that resolves to an array of the deleted trusted jwt issuers
-   * @throws {FrodoError} An issuer that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An issuer that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteOAuth2TrustedJwtIssuers(
     resultCallback?: ResultCallback<OAuth2TrustedJwtIssuerSkeleton>
@@ -126,7 +125,7 @@ export type OAuth2TrustedJwtIssuer = {
    * Delete OAuth2 trusted jwt issuer
    * @param {string} issuerId trusted jwt issuer id
    * @returns {Promise<OAuth2TrustedJwtIssuerSkeleton>} a promise that resolves to an trusted jwt issuer object
-   * @throws {FrodoError} If the issuer id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the issuer id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteOAuth2TrustedJwtIssuer(
     issuerId: string
@@ -673,8 +672,6 @@ export async function deleteOAuth2TrustedJwtIssuers({
           message: `OAuth2TrustedJwtIssuerOps.deleteOAuth2TrustedJwtIssuers: '${issuer._id}'`,
           state,
         });
-        // a listed id that is not one name is one failed issuer, and the others are still tried
-        assertRequestSegment(issuer._id, 'trusted issuer id');
         await _deleteOAuth2TrustedJwtIssuer({ id: issuer._id, state });
       } catch (error) {
         failure = new FrodoError(
@@ -720,7 +717,6 @@ export async function deleteOAuth2TrustedJwtIssuer({
   issuerId: string;
   state: State;
 }): Promise<OAuth2TrustedJwtIssuerSkeleton> {
-  assertRequestSegment(issuerId, 'trusted issuer id');
   try {
     return await _deleteOAuth2TrustedJwtIssuer({ id: issuerId, state });
   } catch (error) {
@@ -1072,7 +1068,7 @@ export async function mergeTrustedJwtIssuersConfig({
 
 /**
  * What a read of the trusted JWT issuers of one realm gives the engine: the ids come from the list, or from the selection, and
- * each issuer is read by its id. An id that is not one name is refused before any request; an issuer that cannot be read is one
+ * each issuer is read by its id. An id that leaves the route of the request is refused before any request; an issuer that cannot be read is one
  * that is reported, and the others are read.
  * @param {string} realm the realm, which the state is set to
  * @param {Record<string, string[]>} select Optional. The ids to read, for each realm

@@ -48,8 +48,10 @@ const NOT_ONE_NAME_RULE =
   '(it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`)';
 
 /**
- * Refuse a value that a function is about to put into the path of a request, and that is not one name. The api modules of the
- * managed objects and of the managed system objects call it before they send a request. A request layer resolves `..` and cuts
+ * Refuse a value that a function is about to put into the path of a request, and that is not one name. Only the api module of the
+ * managed objects calls it, for the type (`ManagedObjectApi.assertRegularManagedObjectType`), because a type that holds a `/` or a
+ * `?` could address a managed system object type that the module refuses by name (the request path guard of `BaseApi` reads the
+ * path of every request, and cannot know that). A request layer resolves `..` and cuts
  * a query and a fragment off, and a server may read more than one name in a value that holds a slash, `?`, `#` or `%`, decode
  * an escape and trim a blank at an end, so the request would go to another object than the one that is named: `../svcacct/x`
  * as the id of an object of a regular type is the object `x` of the type `svcacct`. A `;` ends the name for a server that cuts

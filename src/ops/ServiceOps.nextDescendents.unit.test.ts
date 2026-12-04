@@ -9,7 +9,13 @@
  *
  * The api layer (`ServiceApi`) is replaced by fakes, so nothing here needs a
  * tenant or a recording. `ServiceApi.nextDescendent.unit.test.ts` shows the
- * requests that the real api layer sends for the same calls.
+ * requests that the real api layer sends for the same calls. A fake that stands
+ * for a request asks the request path guard (`assertRequestPath`, the function
+ * that every instance of the library calls) about the URL that the real api
+ * layer would send, before it counts the request as sent: the ops functions do
+ * not check an id any more, the first request that carries it is refused, and
+ * the tests here show what the ops layer does with that refusal (a failed
+ * delete: the others go on).
  */
 import { jest } from '@jest/globals';
 
@@ -50,6 +56,8 @@ jest.unstable_mockModule('../utils/ForgeRockUtils', () => ({
 
 const ServiceOps = await import('./ServiceOps');
 const { FrodoError } = await import('./FrodoError');
+const { assertRequestPath, RequestPathRefusedError } =
+  await import('../api/RequestPathRefusal');
 const { printMessage } = await import('../utils/Console');
 
 const state = {
@@ -79,6 +87,26 @@ const descendent = (_id: string, type = 'CorsConfiguration') => ({
   _type: { _id: type, name: type, collection: true },
 });
 
+const GLOBAL_SERVICES =
+  'https://openam-matrix.example.com/am/json/global-config/services';
+/** the URLs of the requests that the guard let through */
+const sent: string[] = [];
+/** what the real api layer does with a request: the guard first, then the request is sent */
+const request = (url: string) => {
+  assertRequestPath(url);
+  sent.push(url);
+};
+const serviceUrl = (serviceId: string) => `${GLOBAL_SERVICES}/${serviceId}`;
+const descendentUrl = (serviceId: string, type: string, id: string) =>
+  `${serviceUrl(serviceId)}/${encodeURIComponent(type)}/${encodeURIComponent(id)}`;
+
+/** the errors under an error, at any depth */
+const causesOf = (error: any): any[] =>
+  (error.originalErrors ?? []).flatMap((cause: any) => [
+    cause,
+    ...causesOf(cause),
+  ]);
+
 const deletedIds = () =>
   deleteServiceNextDescendentMock.mock.calls.map(
     ([args]: any[]) => args.serviceNextDescendentId
@@ -86,17 +114,25 @@ const deletedIds = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  deleteServiceMock.mockImplementation(async ({ serviceId }: any) =>
-    service(serviceId)
-  );
+  sent.length = 0;
+  deleteServiceMock.mockImplementation(async ({ serviceId }: any) => {
+    request(serviceUrl(serviceId));
+    return service(serviceId);
+  });
   deleteServiceNextDescendentMock.mockImplementation(
-    async ({ serviceNextDescendentId, serviceType }: any) => ({
-      _id: serviceNextDescendentId,
-      _type: { _id: serviceType },
-    })
+    async ({ serviceId, serviceNextDescendentId, serviceType }: any) => {
+      request(descendentUrl(serviceId, serviceType, serviceNextDescendentId));
+      return {
+        _id: serviceNextDescendentId,
+        _type: { _id: serviceType },
+      };
+    }
   );
   getListOfServicesMock.mockResolvedValue({ result: [] });
-  getServiceDescendentsMock.mockResolvedValue([]);
+  getServiceDescendentsMock.mockImplementation(async ({ serviceId }: any) => {
+    request(serviceUrl(serviceId));
+    return [];
+  });
 });
 
 describe('deleteServiceNextDescendent', () => {
@@ -237,10 +273,8 @@ describe('deleteServiceNextDescendent', () => {
   test.each([
     ['a dot', '.'],
     ['two dots', '..'],
-    ['an empty id', ''],
-    ['a blank id', '   '],
   ])(
-    'a listed descendent whose id is %s is refused: one error names it and no delete is sent',
+    'a listed descendent whose id is %s is refused by the guard: one error names it and no delete is sent',
     async (_label, id) => {
       getServiceDescendentsMock.mockResolvedValue([descendent(id)]);
 
@@ -255,14 +289,14 @@ describe('deleteServiceNextDescendent', () => {
       expect(error.message).toBe(
         `Error deleting descendent '${id}' of service 'CorsService'`
       );
-      expect(error.getCombinedMessage()).toContain(
-        'cannot be used in a request path'
-      );
-      expect(deleteServiceNextDescendentMock).not.toHaveBeenCalled();
+      expect(error.originalErrors[0]).toBeInstanceOf(RequestPathRefusedError);
+      expect(error.originalErrors[0].code).toBe('REQUEST_PATH_REFUSED');
+      expect(error.getCombinedMessage()).toContain('The request was not sent');
+      expect(sent).toEqual([]);
     }
   );
 
-  test('a listed descendent whose type is not a name is refused, too', async () => {
+  test('a listed descendent whose type is a dot segment is refused by the guard, too', async () => {
     getServiceDescendentsMock.mockResolvedValue([descendent('cors', '..')]);
 
     const error = await ServiceOps.deleteServiceNextDescendent({
@@ -273,10 +307,9 @@ describe('deleteServiceNextDescendent', () => {
     }).catch((error) => error);
 
     expect(error).toBeInstanceOf(FrodoError);
-    expect(error.getCombinedMessage()).toContain(
-      'cannot be used in a request path'
-    );
-    expect(deleteServiceNextDescendentMock).not.toHaveBeenCalled();
+    expect(error.originalErrors[0]).toBeInstanceOf(RequestPathRefusedError);
+    expect(error.getCombinedMessage()).toContain('The request was not sent');
+    expect(sent).toEqual([]);
   });
 
   test('an id with a character that needs encoding is sent as listed, the api layer encodes it', async () => {
@@ -558,7 +591,6 @@ describe('deleteServiceNextDescendents', () => {
       descendent('one'),
       descendent('..'),
       descendent('.'),
-      descendent(''),
       descendent('three'),
     ]);
 
@@ -569,22 +601,26 @@ describe('deleteServiceNextDescendents', () => {
       state,
     });
 
-    expect(deletedIds()).toEqual(['one', 'three']);
+    // every listed descendent is tried, and the guard refuses the two dot segments
+    expect(deletedIds()).toEqual(['one', '..', '.', 'three']);
     expect(response.map((it) => it._id)).toEqual(['one', 'three']);
     const failures = outcomes.filter((it) => it.error);
     expect(failures.map((it) => it.error.message)).toEqual([
       "Error deleting descendent '..' of service 'CorsService'",
       "Error deleting descendent '.' of service 'CorsService'",
-      "Error deleting descendent '' of service 'CorsService'",
     ]);
     for (const { error } of failures) {
-      expect(error.getCombinedMessage()).toContain(
-        'cannot be used in a request path'
-      );
+      expect(error.originalErrors[0]).toBeInstanceOf(RequestPathRefusedError);
+      expect(error.getCombinedMessage()).toContain('The request was not sent');
     }
+    // the guard let through the deletes of the two good descendents and nothing else
+    expect(sent).toEqual([
+      descendentUrl('CorsService', 'CorsConfiguration', 'one'),
+      descendentUrl('CorsService', 'CorsConfiguration', 'three'),
+    ]);
   });
 
-  test('without a callback a refused descendent makes the error name it', async () => {
+  test('without a callback a refused descendent makes the error name it, and the refusal is its cause', async () => {
     getServiceDescendentsMock.mockResolvedValue([
       descendent('one'),
       descendent('..'),
@@ -598,7 +634,13 @@ describe('deleteServiceNextDescendents', () => {
 
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.message).toContain("descendent '..'");
-    expect(deletedIds()).toEqual(['one']);
+    expect(
+      causesOf(error).some((c) => c instanceof RequestPathRefusedError)
+    ).toBe(true);
+    expect(deletedIds()).toEqual(['one', '..']);
+    expect(sent).toEqual([
+      descendentUrl('CorsService', 'CorsConfiguration', 'one'),
+    ]);
   });
 
   test('the facade passes the callback on and works without one', async () => {
@@ -768,7 +810,7 @@ describe('deleteFullService and deleteFullServices on top of the descendents', (
       ]);
     });
 
-    test('a listed service whose id is not one name is one failed service: nothing is requested for it and the next one is deleted', async () => {
+    test('a listed service whose id leaves its route is one failed service: the guard refuses its first request and the next one is deleted', async () => {
       getListOfServicesMock.mockResolvedValue({
         result: ['first', '../zz-hostile', 'third'].map(service),
       });
@@ -783,20 +825,23 @@ describe('deleteFullService and deleteFullServices on top of the descendents', (
       expect(error.originalErrors[0].message).toBe(
         "Error deleting service '../zz-hostile'"
       );
-      // the refusal under it says what an id has to be and does not hold the id
-      const [refusal] = error.originalErrors[0].originalErrors;
-      expect(refusal).toBeInstanceOf(FrodoError);
-      expect(refusal.message).toMatch(/^The service id is not one name/);
+      // the refusal of the guard is the cause, some wrappers down: it says which rule and does not hold the id
+      const refusal = causesOf(error.originalErrors[0]).find(
+        (cause) => cause instanceof RequestPathRefusedError
+      );
+      expect(refusal.code).toBe('REQUEST_PATH_REFUSED');
       expect(refusal.message).not.toContain('zz-hostile');
-      // the services before and after it are deleted, in that order, and not one request names the refused one
+      // the first request that names the refused service is the read of its descendents: it is refused, and no delete follows
+      // for it; the services before and after it are deleted, in that order
       expect(
         deleteServiceMock.mock.calls.map(([args]: any[]) => args.serviceId)
       ).toEqual(['first', 'third']);
-      expect(
-        getServiceDescendentsMock.mock.calls.map(
-          ([args]: any[]) => args.serviceId
-        )
-      ).toEqual(['first', 'third']);
+      expect(sent).toEqual([
+        serviceUrl('first'),
+        serviceUrl('first'),
+        serviceUrl('third'),
+        serviceUrl('third'),
+      ]);
     });
   });
 

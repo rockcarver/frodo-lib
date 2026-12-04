@@ -34,6 +34,8 @@ function generate() {
   const record =
     (method: string) =>
     async (url: string): Promise<{ data: unknown }> => {
+      // the guard that every instance of the library has: a request that it refuses is not sent
+      refusal.assertRequestPath(url);
       calls.push({ method, url });
       const type = /\/realm-config\/agents\/([A-Za-z0-9]+)\?_queryFilter=/.exec(
         url
@@ -70,6 +72,7 @@ jest.unstable_mockModule('../api/BaseApi', () => ({
   generateReleaseApi: generate,
 }));
 
+const refusal = await import('../api/RequestPathRefusal');
 const { default: FrodoLib } = await import('../lib/FrodoLib');
 const { FrodoError } = await import('./FrodoError');
 

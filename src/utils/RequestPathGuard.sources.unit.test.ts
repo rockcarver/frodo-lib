@@ -1,0 +1,79 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only RequestPathGuard.sources
+ *
+ * The request path guard is the only guard of a request path: no function of the library checks the path of a request on its
+ * own for the same purpose, and none comes back. The names of the per-function checks that were removed appear in no source
+ * file, the helper module that held them is gone, and the few files that still test a value with `isRequestSegment` or
+ * `assertOneName` are the ones that keep a check that is not a path guard (the comparison of a key with a list of system
+ * objects, the id contracts of a file set, the prefix of a type), each named here with what its check is for. A file that is
+ * added to that list needs a reason in this file. Unit test: it reads the sources, no network, no recordings.
+ */
+import { productionSourceFiles, sourceText } from '../test/utils/SourceText';
+
+/** the per-function path checks that the request path guard replaced */
+const REMOVED = [
+  'assertRequestSegment',
+  'assertServiceId',
+  'assertSecretStoreId',
+  'assertConfigEntityId',
+  'assertPrefixedSegment',
+  'configEntityIdError',
+  'isUnusablePathSegment',
+  'assertUsableInRequestPath',
+  'RequestPathIds',
+];
+
+/** the files that still use `isRequestSegment` or `assertOneName`, and why that is not a path guard */
+const KEPT_CHECKS: Record<string, string> = {
+  'api/ManagedObjectApi.ts':
+    'the one-name precondition of the comparison of a type with the managed system object types',
+  'api/InternalRoleApi.ts':
+    'the one-name precondition of the comparison of an id (and of the `_id` of a body) with the internal system roles',
+  'ops/AgentOps.ts':
+    'the id contract of the parts of the file of an AI agent, which are written into IDM references, and the type of an agent of a file set',
+  'ops/InternalRoleOps.ts':
+    'the choice of the roles of a file set that have an id that a file can hold',
+  'ops/cloud/EnvCertificatesOps.ts':
+    'the choice of the certificates that a forced delete deactivates',
+  'ops/internal/FileSetEngine.ts':
+    'the id contract of a file set: the id that a file holds',
+  'utils/RequestPathUtils.ts': 'the definition of one name itself',
+};
+
+describe('the request path guard is the only guard of a request path', () => {
+  const files = productionSourceFiles();
+
+  test('the sources are found', () => {
+    expect(files.length).toBeGreaterThan(200);
+    expect(files).toContain('utils/RequestPathGuard.ts');
+    expect(files).toContain('api/RequestPathRefusal.ts');
+  });
+
+  test.each(REMOVED)('%s appears in no source file', (name) => {
+    const found = files.filter((file) => sourceText(file).includes(name));
+    expect(found).toEqual([]);
+  });
+
+  test('the helper module of the per-function checks is gone', () => {
+    expect(files).not.toContain('ops/internal/RequestPathIds.ts');
+  });
+
+  test('the files that use isRequestSegment or assertOneName are the files that keep a check that is not a path guard', () => {
+    const users = files.filter((file) =>
+      /\b(isRequestSegment|assertOneName)\(/.test(sourceText(file))
+    );
+    expect(users).toEqual(Object.keys(KEPT_CHECKS).sort());
+  });
+
+  test('every instance generator registers the guard through the one function, and the one function is the one that tests use', () => {
+    const base = sourceText('api/BaseApi.ts');
+    expect(base).toContain("from './RequestPathRefusal'");
+    expect(base).toContain('assertRequestPath(request.getUri(config));');
+    // no other file builds an axios instance or reads the path of a request on its own
+    expect(
+      files.filter((file) => /\baxios\.create\(/.test(sourceText(file)))
+    ).toEqual(['api/BaseApi.ts']);
+  });
+});

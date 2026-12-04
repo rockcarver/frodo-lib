@@ -2,6 +2,10 @@ import { jest } from '@jest/globals';
 import { FrodoError } from '../ops/FrodoError';
 import StateImpl from '../shared/State';
 import { REQUEST_SEGMENT_REFUSED } from '../test/requestPathRows';
+import {
+  assertRequestPath,
+  RequestPathRefusedError,
+} from './RequestPathRefusal';
 
 /**
  * The managed system object types (`svcacct`, `teammember`) are kept apart from every other managed object type, in both
@@ -19,16 +23,22 @@ import { REQUEST_SEGMENT_REFUSED } from '../test/requestPathRows';
  * the record of the platform-defined objects): a regular function first
  * refuses a type that is not one name (a slash, `..`, `?`, `#`, `%`, a blank at an end, ...), with a plain `Error`, and only
  * then compares it with the list; a system function refuses every type that is not a member, which a type that is not one
- * name never is. The tables below pin it for every function of both modules and for the facade functions that reach them.
- * The same holds for every other value that a regular function puts into the path of a request: the id of an object, the name of
- * a schema property and the name of a relationship: a value such as `../svcacct/x` is resolved by the request layer, so it
- * would reach a system type through a regular type.
+ * name never is. That one-name check of the TYPE is a precondition of the comparison with the list (the request path guard
+ * reads a URL and not a slot, so it cannot tell the type `svcacct/` from `svcacct`), and the tables below pin it for every
+ * function of both modules and for the facade functions that reach them.
  *
- * Before this file, only the three config functions had a test of their guard. All 26 guards (13, 10 and 3) are pinned
- * here, so that a guard that is removed from a function, a function that is added to a module without one, and a change
- * of the list are each a failing test. Each table has a coverage check: it compares the functions that the module exports
- * with the rows of the table, so a new function has to get a row. A row refuses before any request is sent (the fake HTTP
- * client counts them) and has a second test that shows that the guard lets through what it must.
+ * Every other value that a function puts into the path of a request (the id of an object, the name of a schema property and
+ * the name of a relationship) is read by the request path guard of `BaseApi`, in one place for every request of the library
+ * (`src/utils/RequestPathGuard.unit.test.ts` has the rules, `src/api/BaseApi.requestPathGuard.unit.test.ts` the wiring): a
+ * value such as `../svcacct/x` is refused before the request is sent, and the tables below show it for every function of both
+ * modules and for the facade functions that reach them. What the guard does not read (a sideways slash, a query, a path
+ * parameter inside the slot) is one request, and a table says so.
+ *
+ * All 26 guards of the types (13, 10 and 3) are pinned here, so that a guard that is removed from a function, a function that
+ * is added to a module without one, and a change of the list are each a failing test. Each table has a coverage check: it
+ * compares the functions that the module exports with the rows of the table, so a new function has to get a row. A row refuses
+ * before any request is sent (the fake HTTP client counts them, and calls the function of the request path guard for every
+ * request, as the real layer does) and has a second test that shows that the guard lets through what it must.
  * Mocked unit test: the HTTP clients of BaseApi are replaced, there are no recordings and no network.
  */
 
@@ -40,11 +50,13 @@ const calls: Call[] = [];
 const emptyPage = () => ({ result: [] });
 let answer: (method: string, url: string) => unknown = emptyPage;
 
-/** a fake HTTP client that records every request it is asked to send */
+/** a fake HTTP client that records every request it is asked to send, and refuses what the request path guard refuses */
 function generate() {
   const record =
     (method: string) =>
     async (url: string): Promise<{ data: unknown }> => {
+      // the one function that the real layer calls before it sends a request: a path that it refuses is no request
+      assertRequestPath(url);
       calls.push({ method, url });
       return { data: answer(method, url) };
     };
@@ -832,6 +844,16 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes a t
           state,
         }),
     },
+    {
+      name: 'deleteManagedObject',
+      call: (type) =>
+        managedOps.deleteManagedObject({ type, ...idArgs, state }),
+    },
+    {
+      name: 'deleteManagedObjects',
+      call: (type) =>
+        managedOps.deleteManagedObjects({ type, filter: 'true', state }),
+    },
   ];
   const schemaRows: Row[] = [
     {
@@ -870,8 +892,6 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes a t
   /** the functions of ManagedObjectOps that no row covers, and why */
   const notInThisTable = [
     'default', // the factory of the facade
-    'deleteManagedObject', // the check of lib#1217 and its own test: DeleteFunctions.requestPath.unit.test.ts
-    'deleteManagedObjects',
     'resolveUserName', // they never throw: see the test below
     'resolveFullName',
     'resolveIdentity', // it builds the type from a realm: see the test below
@@ -881,7 +901,7 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes a t
     expect(
       coverage(managedOps, rows, (name) => !notInThisTable.includes(name))
     ).toEqual({ exportedWithoutRow: [], rowWithoutExport: [] });
-    expect(rows).toHaveLength(14);
+    expect(rows).toHaveLength(16);
   });
 
   test('the table of the schema functions has a row for every function that reads or writes a schema through the api', () => {
@@ -964,37 +984,55 @@ function takes(module: Record<string, unknown>, parameter: string): string[] {
 }
 
 /**
- * Values that are not one name, as the id of an object, the name of a schema property or the name of a relationship: each is
- * refused before any request. A request layer resolves `..` and cuts a query and a fragment off, and a server may decode an
- * escape or trim a blank, so none of them is the object that it names.
+ * Values that leave the route of the request, as the id of an object, the name of a schema property or the name of a
+ * relationship: the request path guard of `BaseApi` refuses each before the request is sent (the fake HTTP client above calls
+ * the same function). A request layer resolves `..`, and a server may decode an escaped slash or an escaped dot, read a
+ * backslash as a slash, or cut a path parameter off, so `../svcacct/x` as the id of an object of a regular type is the object
+ * `x` of the system type. No form here ends in a blank: a URL that ends in one is refused for that, and which functions end
+ * their URL with the value depends on the function (see the test of the blank below).
  */
-const VALUE_NOT_ONE_NAME: [string, unknown][] = [
+const VALUE_REFUSED: [string, string][] = [
   ['a path to a system type', '../svcacct/x'],
   ['a path to a system type, one folder deeper', 'a/../../svcacct/x'],
-  ['a slash inside', 'a/b'],
+  ['a path to the managed configuration', '../../config/managed'],
   ['the parent folder', '..'],
   ['the current folder', '.'],
   ['an escape of the parent folder', '%2e%2e'],
-  ['an escape of a slash', 'a%2fb'],
-  ['a query', 'a?b'],
-  ['a fragment', 'a#b'],
-  ['the empty text', ''],
-  ['a trailing slash', 'x/'],
-  ['a backslash path to a system type', '..\\svcacct\\x'],
-  ['a blank at the end', 'a '],
-  ['a blank at the start', ' a'],
-  ['a path parameter and no name', ';x'],
-  ['the current folder and a path parameter', '.;x'],
+  ['an escape of the parent folder, upper case', '%2E%2E'],
+  ['the parent folder, half escaped', '.%2e'],
+  ['the parent folder escaped twice', '%252e%252e'],
   ['the parent folder and a path parameter', '..;x'],
-  ['a blank before a path parameter', 'a ;x'],
-  ['a slash behind a path parameter', 'a;b/c'],
+  ['the current folder and a path parameter', '.;x'],
+  ['the parent folder, padded with escaped blanks', '%20..%20'],
+  ['an escape of a slash', 'a%2fb'],
+  ['an escape of a slash, in upper case', 'a%2Fb'],
+  ['a backslash path to a system type', '..\\svcacct\\x'],
+  ['a backslash inside', 'a\\b'],
+  ['an escaped backslash', 'a%5cb'],
   ['a control character', 'a\u0000b'],
-  ['a lone surrogate', 'a\ud800'],
-  ['undefined', undefined],
-  ['null', null],
-  ['a number', 42],
-  ['an object that reads as a name', { toString: () => 'x' }],
-  ['an array that reads as a name', ['x']],
+  ['an escaped control character', 'a%00b'],
+  ['an escaped line feed', 'a%0ab'],
+  ['a fragment', 'a#b'],
+];
+
+/**
+ * What the old per-slot checks refused and the request path guard does not. A guard that reads a URL does not know which part
+ * of it is the slot, so a value that adds a name, a query or a path parameter inside the slot is one request, to what the
+ * server reads from it (a sideways slash reaches a descendant of the object, not another collection). This is a gap that
+ * the record of the platform-defined objects names, and not a rule: the table says that nothing refuses these, so that a
+ * guard that is added later changes it on purpose. A value that is not text becomes the text that `util.format` makes of it.
+ */
+const VALUE_NOT_CAUGHT: [string, unknown, string][] = [
+  ['a slash inside', 'a/b', 'a/b'],
+  ['a trailing slash', 'x/', 'x/'],
+  ['a query', 'a?b', 'a?b'],
+  ['a path parameter and no name', ';x', ';x'],
+  ['a blank before a path parameter', 'a ;x', 'a ;x'],
+  ['a slash behind a path parameter', 'a;b/c', 'a;b/c'],
+  ['the empty text', '', ''],
+  ['undefined', undefined, 'undefined'],
+  ['null', null, 'null'],
+  ['a number', 42, '42'],
 ];
 
 /** Values that are one name, and that no function refuses as an id, a property name or a relationship name. */
@@ -1014,28 +1052,53 @@ const ONE_NAME_VALUES = [
 
 /** The values that a function puts into a path besides the type, with the word that a message uses for each. */
 const VALUE_PARAMETERS = [
-  { key: 'byId' as const, parameter: 'id', label: 'id' },
-  {
-    key: 'byProperty' as const,
-    parameter: 'propertyName',
-    label: 'schema property name',
-  },
-  {
-    key: 'byRelationship' as const,
-    parameter: 'relationship',
-    label: 'relationship name',
-  },
+  { key: 'byId' as const, parameter: 'id' },
+  { key: 'byProperty' as const, parameter: 'propertyName' },
+  { key: 'byRelationship' as const, parameter: 'relationship' },
+];
+
+/** Whether an error, or an error that it wraps, is the refusal of the request path guard. */
+function isRefusal(error: unknown, seen = new Set<unknown>()): boolean {
+  if (!error || seen.has(error)) return false;
+  seen.add(error);
+  if (error instanceof RequestPathRefusedError) return true;
+  return ((error as FrodoError).originalErrors ?? []).some((cause) =>
+    isRefusal(cause, seen)
+  );
+}
+
+/** The forms that the variants try: one of each rule of the guard is enough, the rows of every function above have them all. */
+const VARIANT_REFUSED = VALUE_REFUSED.filter(([, value]) =>
+  [
+    '../svcacct/x',
+    '%2e%2e',
+    '..;x',
+    'a%2fb',
+    '..\\svcacct\\x',
+    'a%00b',
+    'a#b',
+  ].includes(value)
+);
+
+/** The functions that stand for their method in the table of what the guard does not catch. */
+const REPRESENTATIVES = [
+  'getManagedObject',
+  'putManagedObject',
+  'patchManagedObject',
+  'deleteManagedObject',
+  'getManagedObjectSchemaProperty',
+  'queryRelatedManagedObjects',
+  'getManagedSystemObject',
+  'deleteManagedSystemObject',
+  'queryRelatedManagedSystemObjects',
 ];
 
 /**
  * The tests of the values that the functions of one api module put into a request path, for the rows that have a caller for
- * them. A message names the value that is wrong (`The managed object id is not one name`) and never holds it.
+ * them: every function that takes an id, a property name or a relationship name has a row, a form that leaves the route is
+ * refused by the request path guard before any request, and a name is one request with the method of the function.
  */
-function valueChecks(
-  module: Record<string, unknown>,
-  rows: Row[],
-  noun: 'managed object' | 'managed system object'
-) {
+function valueChecks(module: Record<string, unknown>, rows: Row[]) {
   test.each(VALUE_PARAMETERS)(
     'the rows that test the $parameter are the functions of the module that take a $parameter',
     ({ key, parameter }) => {
@@ -1048,50 +1111,38 @@ function valueChecks(
     }
   );
 
-  for (const { key, parameter, label } of VALUE_PARAMETERS.filter(({ key }) =>
+  for (const { key, parameter } of VALUE_PARAMETERS.filter(({ key }) =>
     rows.some((row) => row[key] !== undefined)
   )) {
-    const message = `The ${noun} ${label} is not one name`;
-    const cases = rows
-      .filter((row) => row[key] !== undefined)
-      .flatMap((row) =>
-        VALUE_NOT_ONE_NAME.map(([why, value]) => ({
+    const withKey = rows.filter((row) => row[key] !== undefined);
+
+    test.each(
+      withKey.flatMap((row) =>
+        VALUE_REFUSED.map(([why, value]) => ({
           name: row.name,
           method: row.method,
           why,
           value,
           call: row[key] as (value: unknown) => Promise<unknown>,
         }))
-      );
-
-    test.each(cases)(
-      `$name ($method) refuses $why as the ${parameter} with a plain error that says it is not one name`,
+      )
+    )(
+      `$name ($method) refuses $why as the ${parameter}: the request path guard, no request`,
       async ({ call, value }) => {
         const error = await rejection(() => call(value));
-        expect(error).toBeInstanceOf(Error);
-        expect(error).not.toBeInstanceOf(FrodoError);
-        expect(error.message).toContain(message);
-        expect(calls).toEqual([]);
-      }
-    );
-
-    test.each(rows.filter((row) => row[key] !== undefined))(
-      `$name refuses every value that isRequestSegment refuses as the ${parameter}, and the message never holds it`,
-      async (row) => {
-        const call = row[key] as (value: unknown) => Promise<unknown>;
-        for (const [value, why] of REQUEST_SEGMENT_REFUSED) {
-          const error = await rejection(() => call(value)).catch(() => {
-            throw new Error(`not refused: ${why}`);
-          });
-          expect(error.message).toContain(message);
+        expect(error).toBeInstanceOf(RequestPathRefusedError);
+        expect((error as RequestPathRefusedError).code).toBe(
+          'REQUEST_PATH_REFUSED'
+        );
+        // the text is fixed for the rule: it never holds a name of the value (the rule text itself holds `..` and `%2e`)
+        for (const name of ['svcacct', 'config', 'managed', 'alpha_user']) {
+          if (value.includes(name)) expect(error.message).not.toContain(name);
         }
-        const error = await rejection(() => call('zz-token/../x'));
-        expect(error.message).not.toContain('zz-token');
         expect(calls).toEqual([]);
       }
     );
 
-    test.each(rows.filter((row) => row[key] !== undefined))(
+    test.each(withKey)(
       `$name lets a ${parameter} that is one name through, with the method of the function: one request`,
       async (row) => {
         const call = row[key] as (value: unknown) => Promise<unknown>;
@@ -1104,13 +1155,36 @@ function valueChecks(
         }
       }
     );
+
+    test.each(
+      withKey
+        .filter((row) => REPRESENTATIVES.includes(row.name))
+        .flatMap((row) =>
+          VALUE_NOT_CAUGHT.map(([why, value, text]) => ({
+            name: row.name,
+            method: row.method,
+            why,
+            value,
+            text,
+            call: row[key] as (value: unknown) => Promise<unknown>,
+          }))
+        )
+    )(
+      `$name ($method) does not catch $why as the ${parameter}: one request (the gap that the record names)`,
+      async ({ call, value, text, method }) => {
+        await call(value);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].method).toBe(method);
+        expect(calls[0].url).toContain(text);
+      }
+    );
   }
 }
 
-describe('ManagedObjectApi: every function refuses an id, a property name and a relationship name that is not one name, before any request', () => {
-  valueChecks(managed, regularRows, 'managed object');
+describe('ManagedObjectApi: every function reaches the request path guard with an id, a property name and a relationship name', () => {
+  valueChecks(managed, regularRows);
 
-  test('the type is checked before the id, the property name and the relationship name', async () => {
+  test('the type is checked before the id, the property name and the relationship name: a type that is not one name is the reason', async () => {
     const hostile = 'x/../svcacct';
     for (const call of [
       () =>
@@ -1136,26 +1210,33 @@ describe('ManagedObjectApi: every function refuses an id, a property name and a 
     ]) {
       const error = await rejection(call);
       expect(error.message).toContain(NOT_ONE_NAME_MESSAGE);
+      expect(error).not.toBeInstanceOf(RequestPathRefusedError);
     }
     expect(calls).toEqual([]);
   });
 
-  test('the id is checked before the relationship name, when both are not one name', async () => {
+  test('a blank at the end of an id is part of a URL that goes on with a query, and is refused where the URL ends with it', async () => {
+    // the URL of a read ends with a query: the blank is inside the URL and the guard does not read it as part of the slot
+    await managed.getManagedObject({
+      type: 'alpha_user',
+      id: 'a ',
+      fields: ['*'],
+      state,
+    });
+    expect(calls).toHaveLength(1);
+    calls.length = 0;
+    // the URL of a delete ends with the id: the request layer strips the blank, and the guard refuses the URL for it
     const error = await rejection(() =>
-      managed.queryRelatedManagedObjects({
-        type: 'alpha_role',
-        id: '../svcacct/x',
-        relationship: '../svcacct/x',
-        state,
-      })
+      managed.deleteManagedObject({ type: 'alpha_user', id: 'a ', state })
     );
-    expect(error.message).toContain('The managed object id is not one name');
+    expect(error).toBeInstanceOf(RequestPathRefusedError);
+    expect((error as RequestPathRefusedError).rule).toBe('url-edge-blank');
     expect(calls).toEqual([]);
   });
 });
 
-describe('ManagedSystemObjectApi: every function refuses an id and a relationship name that is not one name, before any request', () => {
-  valueChecks(system, systemRows, 'managed system object');
+describe('ManagedSystemObjectApi: every function reaches the request path guard with an id and a relationship name', () => {
+  valueChecks(system, systemRows);
 
   test('the type is checked before the id and the relationship name: a type that is not a member is the reason, as a FrodoError', async () => {
     for (const call of [
@@ -1181,42 +1262,28 @@ describe('ManagedSystemObjectApi: every function refuses an id and a relationshi
     expect(calls).toEqual([]);
   });
 
-  test('the id is checked before the relationship name, when both are not one name', async () => {
-    const error = await rejection(() =>
-      system.queryRelatedManagedSystemObjects({
-        type: 'teammember',
-        id: '../config/managed',
-        relationship: '../config/managed',
-        state,
-      })
-    );
-    expect(error.message).toContain(
-      'The managed system object id is not one name'
-    );
-    expect(calls).toEqual([]);
-  });
-
   test('an id that steers the request out of the type is refused, not sent: the managed configuration is never reached', async () => {
     for (const id of ['../../config/managed', '..', '../alpha_user/x']) {
-      await rejection(() =>
-        system.getManagedSystemObject({
-          type: 'svcacct',
-          id,
-          fields: ['*'],
-          state,
-        })
-      );
-      await rejection(() =>
-        system.putManagedSystemObject({ type: 'svcacct', id, moData, state })
-      );
-      await rejection(() =>
-        system.patchManagedSystemObject({
-          type: 'svcacct',
-          id,
-          operations,
-          state,
-        })
-      );
+      for (const call of [
+        () =>
+          system.getManagedSystemObject({
+            type: 'svcacct',
+            id,
+            fields: ['*'],
+            state,
+          }),
+        () =>
+          system.putManagedSystemObject({ type: 'svcacct', id, moData, state }),
+        () =>
+          system.patchManagedSystemObject({
+            type: 'svcacct',
+            id,
+            operations,
+            state,
+          }),
+      ]) {
+        expect(await rejection(call)).toBeInstanceOf(RequestPathRefusedError);
+      }
     }
     expect(calls).toEqual([]);
   });
@@ -1224,7 +1291,7 @@ describe('ManagedSystemObjectApi: every function refuses an id and a relationshi
 
 /**
  * A function that changes the request when it is given a revision, an exclusive create or a page cookie is tested in that
- * variant too: the check of the id and of the relationship name does not depend on it.
+ * variant too: the refusal of a form that leaves the route does not depend on it.
  */
 describe('the variants of a function that takes an id: a revision, an exclusive create, a page cookie', () => {
   type Variant = {
@@ -1329,7 +1396,7 @@ describe('the variants of a function that takes an id: a revision, an exclusive 
 
     test.each(
       withKey.flatMap((variant) =>
-        VALUE_NOT_ONE_NAME.map(([why, value]) => ({
+        VARIANT_REFUSED.map(([why, value]) => ({
           name: variant.name,
           why,
           value,
@@ -1340,7 +1407,7 @@ describe('the variants of a function that takes an id: a revision, an exclusive 
       `$name refuses $why as the ${key === 'byId' ? 'id' : 'relationship name'}: no request`,
       async ({ call, value }) => {
         const error = await rejection(() => call(value));
-        expect(error.message).toContain('is not one name');
+        expect(error).toBeInstanceOf(RequestPathRefusedError);
         expect(calls).toEqual([]);
       }
     );
@@ -1361,16 +1428,33 @@ describe('the variants of a function that takes an id: a revision, an exclusive 
   }
 });
 
-describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an id, a property name or a relationship name reaches the guard, before any request', () => {
+/** What a function of the ops layer says of a request that the guard refused: the guard is a cause, and nothing was sent. */
+async function expectRefusedByTheGuard(call: () => Promise<unknown>) {
+  const error = await rejection(call);
+  expect(error).toBeInstanceOf(FrodoError);
+  expect(isRefusal(error)).toBe(true);
+  expect((error as FrodoError).getCombinedMessage()).toContain(
+    'The request was not sent'
+  );
+  expect(calls).toEqual([]);
+}
+
+/** The refused forms that the rows of the ops layer try: one from each family of rules is enough, the api rows have them all. */
+const OPS_REFUSED: [string, string][] = [
+  ['a path to a system type', '../svcacct/x'],
+  ['the parent folder', '..'],
+  ['an escape of a slash', 'a%2fb'],
+  ['a backslash path', '..\\svcacct\\x'],
+  ['a fragment', 'a#b'],
+];
+
+describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an id, a property name or a relationship name reaches the request path guard', () => {
   const idRows: {
     name: string;
     call: (id: unknown) => Promise<unknown>;
-    mayCreate?: boolean;
   }[] = [
     {
       name: 'createManagedObject',
-      // without an id the function creates the object and the server gives the id: only an id that is text is checked
-      mayCreate: true,
       call: (id) =>
         managedOps.createManagedObject({
           type: 'alpha_user',
@@ -1510,7 +1594,7 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
   ];
   /** the functions of ManagedObjectOps that take an id and that no row covers, and why */
   const noIdRow = [
-    'deleteManagedObject', // the check of lib#1217 and its own test: DeleteFunctions.requestPath.unit.test.ts
+    'deleteManagedObject', // the request path guard, and its own test: DeleteFunctions.requestPath.unit.test.ts
     'deleteManagedObjects',
     'resolveUserName', // they never throw: see the test below
     'resolveFullName',
@@ -1531,25 +1615,14 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
 
   test.each(
     [
-      ['id', 'The managed object id is not one name', idRows],
-      [
-        'propertyName',
-        'The managed object schema property name is not one name',
-        propertyRows,
-      ],
-      [
-        'relationship',
-        'The managed object relationship name is not one name',
-        relationshipRows,
-      ],
-    ].flatMap(([parameter, message, rows]) =>
+      ['id', idRows],
+      ['property name', propertyRows],
+      ['relationship name', relationshipRows],
+    ].flatMap(([parameter, rows]) =>
       (rows as typeof idRows).flatMap((row) =>
-        VALUE_NOT_ONE_NAME.filter(
-          ([, value]) => !(row.mayCreate && !value)
-        ).map(([why, value]) => ({
+        OPS_REFUSED.map(([why, value]) => ({
           name: row.name,
           parameter: parameter as string,
-          message: message as string,
           why,
           value,
           call: row.call,
@@ -1557,19 +1630,27 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
       )
     )
   )(
-    '$name refuses $why as the $parameter: no request, and the error holds the message of the guard',
-    async ({ call, value, message }) => {
-      const error = await rejection(() => call(value));
-      expect(error).toBeInstanceOf(FrodoError);
-      expect((error as FrodoError).getCombinedMessage()).toContain(message);
-      expect(calls).toEqual([]);
+    '$name refuses $why as the $parameter: no request, and the error holds the refusal of the guard',
+    async ({ call, value }) => {
+      await expectRefusedByTheGuard(() => call(value));
     }
   );
 
+  test.each(
+    [...idRows, ...propertyRows, ...relationshipRows].map((row) => ({
+      name: row.name,
+      call: row.call,
+    }))
+  )('$name sends the request for an id that is one name', async ({ call }) => {
+    await call('ok-1').catch(() => undefined);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0].url).toContain('/ok-1');
+  });
+
   test.each(['resolveUserName', 'resolveFullName'] as const)(
-    '%s returns the id and sends no request for an id that is not one name',
+    '%s returns the id and sends no request for an id that leaves the route',
     async (name) => {
-      for (const id of ['../svcacct/x', 'a/b', '..', '']) {
+      for (const id of ['../svcacct/x', '..']) {
         expect(await managedOps[name]({ type: 'alpha_user', id, state })).toBe(
           id
         );
@@ -1578,7 +1659,7 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
     }
   );
 
-  test('resolveIdentity with a realm reads a user by the id that it is given: an id that is not one name finds nothing and sends no request', async () => {
+  test('resolveIdentity with a realm reads a user by the id that it is given: an id that leaves the route finds nothing and sends no request', async () => {
     const cloud = StateImpl({});
     cloud.setHost('https://openam-matrix.example.com/am');
     cloud.setDeploymentType('cloud');
@@ -1591,7 +1672,7 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
     expect(calls).toEqual([]);
   });
 
-  const pageWithAnIdThatIsNotOneName = (method: string) =>
+  const pageWithAnIdThatLeavesTheRoute = (method: string) =>
     method === 'GET'
       ? {
           result: [{ _id: '../svcacct/x' }, { _id: 'ok-1' }],
@@ -1601,8 +1682,8 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
         }
       : {};
 
-  test('an id that the tenant returns is checked as well: updateManagedObjectsProperties sends nothing for it, and goes on with the others', async () => {
-    answer = pageWithAnIdThatIsNotOneName;
+  test('an id that the tenant returns is refused as well: updateManagedObjectsProperties sends nothing for it, and goes on with the others', async () => {
+    answer = pageWithAnIdThatLeavesTheRoute;
     const error = await rejection(() =>
       managedOps.updateManagedObjectsProperties({
         type: 'alpha_user',
@@ -1612,8 +1693,9 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
       })
     );
     expect(error).toBeInstanceOf(FrodoError);
+    expect(isRefusal(error)).toBe(true);
     expect((error as FrodoError).getCombinedMessage()).toContain(
-      'The managed object id is not one name'
+      'The request was not sent'
     );
     const sent = calls.filter((call) => call.method !== 'GET');
     expect(sent.map((call) => call.method)).toEqual(['PATCH']);
@@ -1621,8 +1703,8 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
     expect(calls.some((call) => call.url.includes('svcacct'))).toBe(false);
   });
 
-  test('an id that the tenant returns is checked as well: deleteManagedObjects sends nothing for it', async () => {
-    answer = pageWithAnIdThatIsNotOneName;
+  test('an id that the tenant returns is refused as well: deleteManagedObjects sends nothing for it', async () => {
+    answer = pageWithAnIdThatLeavesTheRoute;
     const error = await rejection(() =>
       managedOps.deleteManagedObjects({
         type: 'alpha_user',
@@ -1631,24 +1713,19 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
       })
     );
     expect(error).toBeInstanceOf(FrodoError);
-    expect((error as FrodoError).getCombinedMessage()).toContain(
-      'The managed object id is not one name'
-    );
+    expect(isRefusal(error)).toBe(true);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
     expect(calls.some((call) => call.url.includes('svcacct'))).toBe(false);
   });
 });
 
-describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an id reaches the guard of the system api, before any request', () => {
+describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an id reaches the request path guard through the system api', () => {
   const idRows: {
     name: string;
     call: (id: unknown) => Promise<unknown>;
-    mayCreate?: boolean;
   }[] = [
     {
       name: 'createManagedSystemObject',
-      // without an id the function creates the object and the server gives the id
-      mayCreate: true,
       call: (id) =>
         systemOps.createManagedSystemObject({
           type: 'svcacct',
@@ -1743,7 +1820,7 @@ describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an
   ];
   /** the functions of ManagedSystemObjectOps that take an id and that no row covers, and why */
   const noIdRow = [
-    'deleteManagedSystemObject', // the check of lib#1218 and its own test: DeleteFunctions.requestPath.unit.test.ts
+    'deleteManagedSystemObject', // the request path guard, and its own test: DeleteFunctions.requestPath.unit.test.ts
     'deleteManagedSystemObjects',
     'updateManagedSystemObjectsProperties', // the ids come from the tenant: see the test below
   ];
@@ -1756,45 +1833,43 @@ describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an
 
   test.each(
     idRows.flatMap((row) =>
-      VALUE_NOT_ONE_NAME.filter(([, value]) => !(row.mayCreate && !value)).map(
-        ([why, value]) => ({
-          name: row.name,
-          why,
-          value,
-          call: row.call,
-        })
-      )
+      OPS_REFUSED.map(([why, value]) => ({
+        name: row.name,
+        why,
+        value,
+        call: row.call,
+      }))
     )
   )(
-    '$name refuses $why as the id: no request, and the error holds the message of the guard',
+    '$name refuses $why as the id: no request, and the error holds the refusal of the guard',
     async ({ call, value }) => {
-      const error = await rejection(() => call(value));
-      expect(error).toBeInstanceOf(FrodoError);
-      expect((error as FrodoError).getCombinedMessage()).toContain(
-        'The managed system object id is not one name'
-      );
-      expect(calls).toEqual([]);
+      await expectRefusedByTheGuard(() => call(value));
     }
   );
 
-  test('queryRelatedManagedSystemObjects refuses a relationship name that is not one name: no request', async () => {
-    for (const [, value] of VALUE_NOT_ONE_NAME) {
-      const error = await rejection(() =>
+  test.each(idRows)(
+    '$name sends the request for an id that is one name',
+    async ({ call }) => {
+      await call('ok-1').catch(() => undefined);
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls[0].url).toContain('/ok-1');
+    }
+  );
+
+  test('queryRelatedManagedSystemObjects refuses a relationship name that leaves the route: no request', async () => {
+    for (const [, value] of OPS_REFUSED) {
+      await expectRefusedByTheGuard(() =>
         systemOps.queryRelatedManagedSystemObjects({
           type: 'teammember',
           id: 'id-1',
-          relationship: value as string,
+          relationship: value,
           state,
         })
       );
-      expect((error as FrodoError).getCombinedMessage()).toContain(
-        'The managed system object relationship name is not one name'
-      );
     }
-    expect(calls).toEqual([]);
   });
 
-  test('an id that the tenant returns is checked as well: updateManagedSystemObjectsProperties sends nothing for it, and goes on with the others', async () => {
+  test('an id that the tenant returns is refused as well: updateManagedSystemObjectsProperties sends nothing for it, and goes on with the others', async () => {
     answer = (method) =>
       method === 'GET'
         ? {
@@ -1812,8 +1887,9 @@ describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an
         state,
       })
     );
+    expect(isRefusal(error)).toBe(true);
     expect((error as FrodoError).getCombinedMessage()).toContain(
-      'The managed system object id is not one name'
+      'The request was not sent'
     );
     const sent = calls.filter((call) => call.method !== 'GET');
     expect(sent.map((call) => call.method)).toEqual(['PATCH']);
@@ -1821,20 +1897,15 @@ describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an
     expect(calls.some((call) => call.url.includes('config'))).toBe(false);
   });
 
-  test('getServiceAccount refuses an id that is not one name: no request, and the id of a service account (a uuid) is read', async () => {
-    for (const [, value] of VALUE_NOT_ONE_NAME) {
-      const error = await rejection(() =>
+  test('getServiceAccount refuses an id that leaves the route: no request, and the id of a service account (a uuid) is read', async () => {
+    for (const [, value] of OPS_REFUSED) {
+      await expectRefusedByTheGuard(() =>
         serviceAccountOps.getServiceAccount({
-          serviceAccountId: value as string,
+          serviceAccountId: value,
           state,
         })
       );
-      expect(error).toBeInstanceOf(FrodoError);
-      expect((error as FrodoError).getCombinedMessage()).toContain(
-        'The managed system object id is not one name'
-      );
     }
-    expect(calls).toEqual([]);
     await serviceAccountOps.getServiceAccount({
       serviceAccountId: '03f4f90e-d1fa-433d-bc67-6349a8a6ca77',
       state,
@@ -1847,7 +1918,7 @@ describe('ManagedSystemObjectOps and ServiceAccountOps: a function that takes an
   });
 });
 
-describe('resolveIdentity without a realm reads a system object by the id that it is given: an id that is not one name is not sent', () => {
+describe('resolveIdentity without a realm reads a system object by the id that it is given: an id that leaves the route is not sent', () => {
   const cloudWithoutRealm = () => {
     const cloud = StateImpl({});
     cloud.setHost('https://openam-matrix.example.com/am');
@@ -1870,9 +1941,7 @@ describe('resolveIdentity without a realm reads a system object by the id that i
     ],
     ['a bare id that is a path to another type', '../svcacct/x'],
     ['the parent folder', '..'],
-    ['a slash inside', 'a/b'],
-    ['a query', 'a?b'],
-    ['a blank at the end', 'a '],
+    ['an escaped slash', 'a%2fb'],
   ])(
     'refuses %s: the identity is unknown and nothing is sent',
     async (_why, idOrDn) => {
@@ -1882,6 +1951,20 @@ describe('resolveIdentity without a realm reads a system object by the id that i
       });
       expect(result.kind).toBe('unknown');
       expect(calls).toEqual([]);
+    }
+  );
+
+  test.each([
+    ['a slash inside', 'a/b'],
+    ['a query', 'a?b'],
+  ])(
+    'does not catch %s: the request goes out (the gap that the record names)',
+    async (_why, idOrDn) => {
+      await managedOps.resolveIdentity({
+        idOrDn,
+        state: cloudWithoutRealm(),
+      });
+      expect(calls.length).toBeGreaterThan(0);
     }
   );
 
@@ -1986,27 +2069,41 @@ describe('the functions that read a relationship property of a schema, and the f
   ];
 
   test.each(
-    relationshipRows.flatMap((row) => [
-      ...['x/../svcacct', 'a/b', '..', 'a?b', ''].map((value) => ({
+    relationshipRows.flatMap((row) =>
+      ['x/../svcacct', 'a/b', '..', 'a?b', ''].map((value) => ({
         name: row.name,
-        parameter: 'type',
         value,
         call: row.byType,
-      })),
-      ...['../svcacct/x', 'a/b', '..', 'a?b', ''].map((value) => ({
-        name: row.name,
-        parameter: 'property name',
-        value,
-        call: row.byProperty,
-      })),
-    ])
+      }))
+    )
   )(
-    '$name refuses the $parameter "$value" as not one name: an error and no request, never "not found"',
+    '$name refuses the type "$value" as not one name: an error and no request, never "not found"',
     async ({ call, value }) => {
       const error = await rejection(() => call(value));
       expect(error).toBeInstanceOf(FrodoError);
       expect((error as FrodoError).getCombinedMessage()).toContain(
         'is not one name'
+      );
+      expect(calls).toEqual([]);
+    }
+  );
+
+  test.each(
+    relationshipRows.flatMap((row) =>
+      ['../svcacct/x', '..', '%2e%2e', 'a%2fb', 'a#b'].map((value) => ({
+        name: row.name,
+        value,
+        call: row.byProperty,
+      }))
+    )
+  )(
+    '$name refuses the property name "$value" as a path that leaves the route: an error and no request, never "not found"',
+    async ({ call, value }) => {
+      const error = await rejection(() => call(value));
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(isRefusal(error)).toBe(true);
+      expect((error as FrodoError).getCombinedMessage()).toContain(
+        'The request was not sent'
       );
       expect(calls).toEqual([]);
     }
@@ -2080,7 +2177,7 @@ describe('the functions that read a relationship property of a schema, and the f
   });
 });
 
-describe('ManagedObjectOps.createManagedObject: an id that is not given creates the object, an id that is given is checked', () => {
+describe('ManagedObjectOps.createManagedObject: an id that is not given creates the object, an id that is given reaches the guard', () => {
   test.each([
     ['an empty text', ''],
     ['null', null],
@@ -2098,27 +2195,41 @@ describe('ManagedObjectOps.createManagedObject: an id that is not given creates 
     expect(calls[0].url).toContain('/managed/alpha_user?_action=create');
   });
 
-  test.each([
-    ['a number that is not zero', 5],
-    ['an object', { toString: () => 'x' }],
-    ['a path to a system type', '../svcacct/x'],
-  ])('%s is an id, and it is not one name: no request', async (_why, id) => {
-    const error = await rejection(() =>
+  test('an id that leaves the route is refused by the guard: no request', async () => {
+    await expectRefusedByTheGuard(() =>
       managedOps.createManagedObject({
         type: 'alpha_user',
-        id: id as unknown as string,
+        id: '../svcacct/x',
         moData,
         state,
       })
     );
-    expect((error as FrodoError).getCombinedMessage()).toContain(
-      'The managed object id is not one name'
-    );
-    expect(calls).toEqual([]);
   });
+
+  test.each([
+    ['a number that is not zero', 5, '/managed/alpha_user/5'],
+    [
+      'an object that reads as a name',
+      { toString: () => 'x' },
+      '/managed/alpha_user/x',
+    ],
+  ])(
+    '%s is an id that nothing refuses: one PUT with its text (the gap that the record names)',
+    async (_why, id, url) => {
+      await managedOps.createManagedObject({
+        type: 'alpha_user',
+        id: id as unknown as string,
+        moData,
+        state,
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].method).toBe('PUT');
+      expect(calls[0].url).toContain(url);
+    }
+  );
 });
 
-describe('ManagedSystemObjectOps.createManagedSystemObject: an id that is not given creates the object, an id that is given is checked', () => {
+describe('ManagedSystemObjectOps.createManagedSystemObject: an id that is not given creates the object, an id that is given reaches the guard', () => {
   test.each([
     ['an empty text', ''],
     ['null', null],
@@ -2136,24 +2247,38 @@ describe('ManagedSystemObjectOps.createManagedSystemObject: an id that is not gi
     expect(calls[0].url).toContain('/managed/svcacct?_action=create');
   });
 
-  test.each([
-    ['a number that is not zero', 5],
-    ['an object', { toString: () => 'x' }],
-    ['a path to the managed configuration', '../../config/managed'],
-  ])('%s is an id, and it is not one name: no request', async (_why, id) => {
-    const error = await rejection(() =>
+  test('an id that leaves the route is refused by the guard: no request', async () => {
+    await expectRefusedByTheGuard(() =>
       systemOps.createManagedSystemObject({
         type: 'svcacct',
-        id: id as unknown as string,
+        id: '../../config/managed',
         moData,
         state,
       })
     );
-    expect((error as FrodoError).getCombinedMessage()).toContain(
-      'The managed system object id is not one name'
-    );
-    expect(calls).toEqual([]);
   });
+
+  test.each([
+    ['a number that is not zero', 5, '/managed/svcacct/5'],
+    [
+      'an object that reads as a name',
+      { toString: () => 'x' },
+      '/managed/svcacct/x',
+    ],
+  ])(
+    '%s is an id that nothing refuses: one PUT with its text (the gap that the record names)',
+    async (_why, id, url) => {
+      await systemOps.createManagedSystemObject({
+        type: 'svcacct',
+        id: id as unknown as string,
+        moData,
+        state,
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].method).toBe('PUT');
+      expect(calls[0].url).toContain(url);
+    }
+  );
 
   test('an id that is one name is written with a PUT that fails if the object exists', async () => {
     await systemOps.createManagedSystemObject({

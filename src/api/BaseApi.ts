@@ -36,6 +36,7 @@ import {
   redactBody,
   redactHeaderValue,
 } from '../utils/SensitiveDataUtils';
+import { assertRequestPath } from './RequestPathRefusal';
 
 export type ResourceConfig = { apiVersion?: string };
 
@@ -887,6 +888,31 @@ function curlirizeResponses(request: AxiosInstance, state: State) {
 }
 
 /**
+ * Register the request path guard on an instance. It is the LAST request interceptor that a generator registers, because
+ * axios runs the request interceptors in the reverse order of their registration (the last one first): the guard runs before
+ * the credential is resolved, so that a refused request causes no login, no refresh of a token and no escalation of the
+ * credential. `src/api/BaseApi.requestPathGuard.unit.test.ts` pins the position in every generator and the order at run time.
+ * Every request is read as the request layer will send it: `getUri` joins `baseURL`, `url` and `params` as the adapter does.
+ * The adapter reads the URL as text (`new URL(url)` writes an object, an array, a function or a URL object as text), and joins a
+ * `baseURL` to a relative `url` as text. A `url` or a `baseURL` that is not text is therefore written once, here, and the adapter
+ * is handed that text: a value whose text changes between the check and the request (a `toString`, a `slice` that answers
+ * differently the second time) cannot be sent unchecked. `params` and the query are not read, so they need no such step.
+ * @param {AxiosInstance} request the instance that a generator made with `createAxiosInstance`
+ */
+function attachRequestPathGuard(request: AxiosInstance): void {
+  request.interceptors.request.use((config) => {
+    for (const key of ['url', 'baseURL'] as const) {
+      const value: unknown = config[key];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        config[key] = String(value);
+      }
+    }
+    assertRequestPath(request.getUri(config));
+    return config;
+  });
+}
+
+/**
  * Generates an AM Axios API instance specifically for AM configuration endpoints
  * @param {object} params Params object
  * @param {ResourceConfig} params.resource Takes a resource object. example: { apiVersion: 'protocol=2.1,resource=1.0' }
@@ -965,6 +991,8 @@ export function generateAmApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachRequestPathGuard(request);
 
   return request;
 }
@@ -1045,6 +1073,8 @@ export function generateAmAuthApi({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1115,6 +1145,8 @@ export function generateOauth2Api({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1183,6 +1215,8 @@ export function generateIdmApi({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1246,6 +1280,8 @@ export function generateIdmSystemApi({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1297,6 +1333,8 @@ export function generateLogKeysApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachRequestPathGuard(request);
 
   return request;
 }
@@ -1388,6 +1426,8 @@ export function generateLogApi({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1453,6 +1493,8 @@ export function generateEnvApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachRequestPathGuard(request);
 
   return request;
 }
@@ -1520,6 +1562,8 @@ export function generateGovernanceApi({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1586,6 +1630,8 @@ export function generateWSFedApi({
     curlirizeResponses(request, state);
   }
 
+  attachRequestPathGuard(request);
+
   return request;
 }
 
@@ -1632,6 +1678,8 @@ export function generateReleaseApi({
   if (state.getCurlirize()) {
     curlirizeResponses(request, state);
   }
+
+  attachRequestPathGuard(request);
 
   return request;
 }

@@ -10,7 +10,6 @@ import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { getMetadata } from '../../utils/ExportImportUtils';
 import { FrodoError } from '../FrodoError';
-import { assertRequestSegment } from '../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
 export type AdminFederation = {
@@ -58,7 +57,7 @@ export type AdminFederation = {
    * Delete admin federation provider by id
    * @param {String} providerId admin federation provider id/name
    * @returns {Promise} a promise that resolves to an admin federation provider object
-   * @throws {FrodoError} If the provider id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the provider id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteAdminFederationProvider(providerId: string): Promise<SocialIdpSkeleton>;
   /**
@@ -370,8 +369,6 @@ export async function deleteAdminFederationProvider({
   providerId: string;
   state: State;
 }): Promise<SocialIdpSkeleton> {
-  // the provider is found by this id among the listed ones, and the id of the one found goes into the path of the delete
-  assertRequestSegment(providerId, 'provider id');
   const response = await readAdminFederationProviders({ state });
   const foundProviders = response.filter(
     (provider) => provider._id === providerId

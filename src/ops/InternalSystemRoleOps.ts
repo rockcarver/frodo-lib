@@ -11,7 +11,6 @@ import { State } from '../shared/State';
 import { debugMessage } from '../utils/Console';
 import { FrodoError } from './FrodoError';
 import { assertCookieMovedOn } from './internal/PagedResults';
-import { assertRequestSegment } from './internal/RequestPathIds';
 import { type InternalRoleSkeleton } from './InternalRoleOps';
 
 const defaultFields = [
@@ -45,7 +44,7 @@ export type InternalSystemRole = {
    * Delete internal system role. The role is deleted when this function is asked to: nothing here asks whether the platform needs it, and no other function deletes it.
    * @param {string} roleId internal system role id: one of the seven ids, `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning` (case does not matter; the request is sent with the listed spelling)
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is not the id of an internal system role. Nothing is requested then.
+   * @throws {FrodoError} If the role id is not the id of an internal system role (`Unsupported internal system role`, with the seven ids; an id with a dot segment, a slash or a blank is not one of them). Nothing is requested then.
    */
   deleteInternalSystemRole(roleId: string): Promise<InternalRoleSkeleton>;
 };
@@ -130,7 +129,6 @@ export async function deleteInternalSystemRole({
   roleId: string;
   state: State;
 }): Promise<InternalRoleSkeleton> {
-  assertRequestSegment(roleId, 'internal role id');
   try {
     debugMessage({
       message: `InternalSystemRoleOps.deleteInternalSystemRole: start`,

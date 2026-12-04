@@ -5,26 +5,30 @@
  *
  *        npm run test:only src/ops/cloud/iga/IgaScopeOps.requestPath
  *
- * `readScope`, `exportScope` and `updateScope` refuse an id that is not one name (a slash, `..`, a query, an escape, a control
- * character, a blank at an end, an empty id, ...) before they send any request, the same as `deleteScope` does. `importScopes`
- * checks the id of each scope of the file: a refused id is one failed item, no request is sent for it, and the other scopes of
- * the file are imported. The error is a `FrodoError` whose message never holds the id.
- * https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md
- * says what one name is (a safe segment); the rows that say it are shared with the test of `isRequestSegment`.
+ * The scope functions do not check the id that they put into the path of a request: the request path guard that every
+ * instance of the library has (`assertRequestPath`) refuses the request whose path leaves its route (a dot segment in any
+ * spelling, a backslash, an escaped slash, a control character, a fragment, a URL that ends in a blank), at the first request
+ * that carries the id. `readScope`, `exportScope` and `updateScope` are refused at their read (and `updateScope` at its write:
+ * `updateRemote` goes on to the update when the read fails, and the update carries the same id), nothing is written and
+ * nothing is created. `importScopes` sends the requests for the id of each scope of the file: a refused id is one failed item
+ * and the other scopes of the file are imported. The refusal is a `RequestPathRefusedError` (code `REQUEST_PATH_REFUSED`)
+ * whose message never holds the id; the error of the function wraps it and its first line names the id, as it always did.
+ * What the guard does not catch (a slash that adds a segment, a query, a blank in the middle, an empty id) is listed in
+ * `src/ops/RequestPathGaps.unit.test.ts`.
  *
  * The HTTP layer (`BaseApi`) is replaced by a fake that records every request, so the real api layer and the real ops layer run
  * through the `frodo` facade, and nothing here needs a tenant or a recording. The delete functions of scopes have their rows in
  * `src/ops/DeleteFunctions.requestPath.unit.test.ts`.
  */
 import { jest } from '@jest/globals';
-import {
-  REQUEST_SEGMENT_ACCEPTED,
-  REQUEST_SEGMENT_REFUSED,
-} from '../../../test/requestPathRows';
+import { REQUEST_SEGMENT_ACCEPTED } from '../../../test/requestPathRows';
 
 type Call = { method: string; url: string; body?: any };
 
+/** the requests that the guard let through */
 const calls: Call[] = [];
+/** every request that a function tried to send, the refused ones too: `METHOD url` */
+const attempts: string[] = [];
 
 const HOST = 'https://openam-matrix.example.com/am';
 const SCOPES = 'https://openam-matrix.example.com/iga/governance/scope';
@@ -69,6 +73,9 @@ function generate() {
     (method: string, hasBody: boolean) =>
     async (url: string, second?: unknown): Promise<{ data: unknown }> => {
       const call: Call = { method, url, body: hasBody ? second : undefined };
+      attempts.push(`${method} ${url}`);
+      // the guard that every instance of the library has: a request that it refuses is not sent
+      refusal.assertRequestPath(url);
       calls.push(call);
       return answer(call);
     };
@@ -95,6 +102,7 @@ jest.unstable_mockModule('../../../api/BaseApi', () => ({
   generateReleaseApi: generate,
 }));
 
+const refusal = await import('../../../api/RequestPathRefusal');
 const { default: FrodoLib } = await import('../../../lib/FrodoLib');
 const { FrodoError } = await import('../../FrodoError');
 
@@ -108,35 +116,68 @@ const scope = () => frodo.cloud.iga.scope;
 /** a text that no message may hold: it makes the id of a test one that can be looked for */
 const MARK = 'zz-marker';
 
-/** ids that are not one name, each built around the marker, so that a message can be searched for it */
+/** ids that leave their route, each built around the marker, so that a message can be searched for it */
 const MARKED = [
-  `${MARK}/x`,
-  `${MARK}/`,
-  `/${MARK}`,
   `../${MARK}`,
   `../../${MARK}?y`,
   `${MARK}/..`,
+  `${MARK}/../x`,
+  `%2e%2e/${MARK}`,
   `..\\${MARK}`,
-  `${MARK}?_action=x`,
-  `${MARK}#f`,
   `${MARK}%2fx`,
   `${MARK}\u0000`,
   `${MARK}\n`,
   `${MARK} `,
-  ` ${MARK}`,
   `..;${MARK}`,
-  `;${MARK}`,
+  `${MARK}#f`,
 ];
-/** ids that are not one name whatever they are made of: they cannot hold the marker */
-const BARE = REQUEST_SEGMENT_REFUSED.map(([value]) => value);
+/** ids that leave their route whatever they are made of: they cannot hold the marker */
+const BARE = [
+  '..',
+  '.',
+  '%2e%2e',
+  '.%2e',
+  '..;x',
+  '.;x',
+  '.. ;x',
+  '..%2f',
+  '..\\x',
+  'a%5cb',
+  'a%00b',
+  'a\u007fb',
+  '#',
+  '. ',
+  ' .. ',
+];
 
-/** What a refusal looks like: the fixed sentence of the helper, which says what the id is and never holds it. */
-const REFUSAL = /^The scope id is not one name /;
+const FIRST_LINE =
+  /^Error (reading|exporting|updating|importing|deleting) scope/;
+
+/** the errors under an error, at any depth */
+const causesOf = (error: any): any[] =>
+  (error?.originalErrors ?? []).flatMap((cause: any) => [
+    cause,
+    ...causesOf(cause),
+  ]);
+/** the refusal of the guard that an error carries, with the checks that every refusal has to pass */
+function refusalOf(error: any) {
+  const found = causesOf(error).find(
+    (cause) => cause instanceof refusal.RequestPathRefusedError
+  );
+  expect(found).toBeDefined();
+  expect(found.code).toBe('REQUEST_PATH_REFUSED');
+  // the refusal says which rule and never holds the id
+  expect(found.message).toMatch(/^The request was not sent: /);
+  expect(found.message).not.toContain(MARK);
+  expect(found.getCombinedMessage()).not.toContain(MARK);
+  return found;
+}
 
 const forceUpdateAtStart = frodo.state.getForceUpdate();
 
 beforeEach(() => {
   calls.length = 0;
+  attempts.length = 0;
 });
 
 afterEach(() => {
@@ -147,7 +188,7 @@ afterEach(() => {
 describe('the ids of the tests', () => {
   test('there are refused ids of both kinds', () => {
     expect(MARKED.length).toBeGreaterThan(0);
-    expect(BARE).toContain('');
+    expect(BARE).toContain('.');
     expect(BARE).toContain('..');
   });
 });
@@ -160,7 +201,7 @@ const ONE_ID_FUNCTIONS: [string, (id: string) => Promise<unknown>][] = [
     (id) => scope().updateScope(id, scopeOf('zion-a', 'as the caller has it')),
   ],
   [
-    // no read comes before the write, so the check of the id is the only guard before the PUT
+    // no read comes before the write, so the guard is the only thing between the id and the PUT
     'updateScope with the force update option on',
     (id) => {
       frodo.state.setForceUpdate(true);
@@ -170,7 +211,7 @@ const ONE_ID_FUNCTIONS: [string, (id: string) => Promise<unknown>][] = [
 ];
 
 describe.each(ONE_ID_FUNCTIONS)(
-  '%s refuses an id that is not one name, before any request',
+  '%s: an id that leaves its route is refused by the request path guard, and nothing is sent',
   (_name, call) => {
     test.each(MARKED)('%j', async (id) => {
       const error = await call(id).then(
@@ -179,13 +220,11 @@ describe.each(ONE_ID_FUNCTIONS)(
       );
 
       expect(error).toBeInstanceOf(FrodoError);
-      // not one request: no read of the scope, no write
+      // not one request reached the tenant: no read of the scope, no write
       expect(calls).toEqual([]);
-      // the message says what the id has to be and never holds it, nor does an error that it wraps
-      expect(error.message).toMatch(REFUSAL);
-      expect(error.message).not.toContain(MARK);
-      expect(error.getCombinedMessage()).not.toContain(MARK);
-      expect(error.code).toBeUndefined();
+      // the error of the function names what it was doing (and the id, as it always did); the refusal under it holds no id
+      expect(error.message).toMatch(FIRST_LINE);
+      refusalOf(error);
     });
 
     test.each(BARE)('%j', async (id) => {
@@ -196,32 +235,47 @@ describe.each(ONE_ID_FUNCTIONS)(
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(calls).toEqual([]);
-      expect(error.message).toMatch(REFUSAL);
+      expect(error.message).toMatch(FIRST_LINE);
+      refusalOf(error);
     });
   }
 );
 
-describe('an empty id is not the list of scopes', () => {
-  test('readScope("") sends nothing and does not return the list', async () => {
-    const result = await scope()
-      .readScope('')
-      .then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error })
-      );
-
+describe('the first request that carries the id is refused, and what follows it is refused too', () => {
+  test('readScope and exportScope try the read once and it is refused', async () => {
+    await expect(scope().readScope('..')).rejects.toBeInstanceOf(FrodoError);
+    await expect(scope().exportScope('..')).rejects.toBeInstanceOf(FrodoError);
+    expect(attempts).toEqual([`GET ${SCOPES}/..`, `GET ${SCOPES}/..`]);
     expect(calls).toEqual([]);
-    expect(result).not.toHaveProperty('value');
-    expect((result as { error: unknown }).error).toBeInstanceOf(FrodoError);
   });
 
-  test('exportScope("") sends nothing and exports nothing', async () => {
-    await expect(scope().exportScope('')).rejects.toThrow(REFUSAL);
+  test('updateScope: the read is refused, updateRemote goes on to the update, which carries the same id and is refused: nothing is written', async () => {
+    const error = await scope()
+      .updateScope('../x', scopeOf('zion-a', 'as the caller has it'))
+      .then(
+        () => undefined,
+        (e: unknown) => e as InstanceType<typeof FrodoError>
+      );
+
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(attempts).toEqual([`GET ${SCOPES}/../x`, `PUT ${SCOPES}/../x`]);
+    expect(calls).toEqual([]);
+    refusalOf(error);
+  });
+
+  test('updateScope with the force update option on tries the write once and it is refused', async () => {
+    frodo.state.setForceUpdate(true);
+
+    await expect(
+      scope().updateScope('../x', scopeOf('zion-a'))
+    ).rejects.toBeInstanceOf(FrodoError);
+
+    expect(attempts).toEqual([`PUT ${SCOPES}/../x`]);
     expect(calls).toEqual([]);
   });
 });
 
-describe('importScopes checks the id of every scope of the file', () => {
+describe('importScopes sends the requests for the id of every scope of the file', () => {
   const evil = (id: string) => ({ ...scopeOf(id), name: 'Evil scope' });
   const fileOf = (...scopes: ReturnType<typeof scopeOf>[]) => ({
     scope: Object.fromEntries(scopes.map((s) => [s.id, s])),
@@ -231,7 +285,7 @@ describe('importScopes checks the id of every scope of the file', () => {
     calls.filter((call) => call.url.includes(text));
 
   test.each([...MARKED, ...BARE])(
-    'a refused id (%j) is one failed item: no request for it, the other scope is imported',
+    'a refused id (%j) is one failed item: the guard refuses its read and its write, nothing is created, the other scope is imported',
     async (id) => {
       const errors: InstanceType<typeof FrodoError>[] = [];
       const results: unknown[] = [];
@@ -250,20 +304,27 @@ describe('importScopes checks the id of every scope of the file', () => {
       expect(errors).toHaveLength(1);
       expect(errors[0]).toBeInstanceOf(FrodoError);
       expect(errors[0].message).toBe('Error importing scope Evil scope');
-      expect(errors[0].originalErrors[0].message).toMatch(REFUSAL);
-      expect(errors[0].getCombinedMessage()).not.toContain(MARK);
+      refusalOf(errors[0]);
       expect(imported.map((s) => s.id)).toEqual(['zion-a']);
       expect(results).toHaveLength(1);
-      // every request is about the scope that is not refused: a read, then a write
+      // every request that was sent is about the scope that is not refused: a read, then a write
       expect(
         calls.map((call) => `${call.method} ${call.url.slice(SCOPES.length)}`)
       ).toEqual(['GET /zion-a', 'PUT /zion-a']);
       expect(requestsFor(MARK)).toEqual([]);
+      // the refused scope was tried with a read and an update, and no create (a POST) followed: createFn is only for a scope that is not found
+      const refusedAttempts = attempts.filter((a) => !a.includes('/zion-a'));
+      expect(refusedAttempts).toHaveLength(2);
+      expect(refusedAttempts.map((a) => a.split(' ')[0])).toEqual([
+        'GET',
+        'PUT',
+      ]);
+      expect(attempts.some((a) => a.startsWith('POST'))).toBe(false);
     }
   );
 
   test.each(MARKED)(
-    'without a callback a refused id (%j) ends the import with that item error, before any request',
+    'without a callback a refused id (%j) ends the import with that item error, before any request is sent',
     async (id) => {
       const error = await scope()
         .importScopes(fileOf(evil(id), good()))
@@ -274,29 +335,10 @@ describe('importScopes checks the id of every scope of the file', () => {
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(error.message).toBe('Error importing scope Evil scope');
-      expect(error.originalErrors[0].message).toMatch(REFUSAL);
-      expect(error.getCombinedMessage()).not.toContain(MARK);
+      refusalOf(error);
       expect(calls).toEqual([]);
     }
   );
-
-  test('a scope of the file without an id is refused too', async () => {
-    const errors: string[] = [];
-    const noId = { ...scopeOf('x'), id: undefined as unknown as string };
-
-    await scope().importScopes(
-      { scope: { missing: noId } },
-      undefined,
-      undefined,
-      (error) => {
-        if (error) errors.push(error.getCombinedMessage());
-      }
-    );
-
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/The scope id is not one name /);
-    expect(calls).toEqual([]);
-  });
 });
 
 describe('ids that are one name are sent, as they were', () => {

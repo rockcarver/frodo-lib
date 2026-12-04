@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import * as root from './index';
-import type { McpCapabilityDescriptor, TerminalContrastFilter } from './index';
+import type {
+  McpCapabilityDescriptor,
+  RequestPathRefusedError,
+  TerminalContrastFilter,
+} from './index';
 import { exportsFrom } from './test/utils/SourceText';
 
 const POLICY_FILE = 'CONTRIBUTE.md';
@@ -73,6 +77,18 @@ describe('package root exports', () => {
         new RegExp(`export type ${name}\\b`)
       );
     }
+  });
+
+  test('exports the error of a refused request as a type only, and a caller can read its rule', () => {
+    // a class that is exported as a type leaves no runtime export (the first test of this file): a caller tests the code of the
+    // error, and reads `rule` and `row` through the type
+    expect(exportsFrom('index.ts', './api/RequestPathRefusal')).toEqual({
+      types: ['RequestPathRefusedError'],
+      values: [],
+    });
+    const refusal = (): RequestPathRefusedError | undefined => undefined;
+    expect(refusal()?.rule).toBeUndefined();
+    expect(refusal()?.row).toBeUndefined();
   });
 
   test('exports from the shared types of the ops only the types that are meant to be public', () => {

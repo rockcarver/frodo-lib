@@ -6186,7 +6186,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "deleteFullServices",
     signature: "deleteFullServices(globalConfig?: boolean): Promise<AmServiceSkeleton[]>",
-    description: "Deletes all services, one after the other in the order of the list. A listed service whose id is not one name (or, for a global service, `federation/` followed by one name) is not deleted and counts as one that failed.",
+    description: "Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the global service is the target of the operation, false otherwise. Default: false.", required: false },
     ],

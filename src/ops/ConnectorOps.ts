@@ -3,6 +3,7 @@ import {
   deleteConfigEntity,
   getConfigEntitiesByType,
   getConfigEntity,
+  getConfigEntityUrl,
   patchConfigEntity,
   putConfigEntity,
 } from '../api/IdmConfigApi';
@@ -27,10 +28,7 @@ import {
   type ReferenceLookupResult,
   type ReferenceSource,
 } from './internal/ReferenceLookup';
-import {
-  assertPrefixedSegment,
-  assertRequestSegment,
-} from './internal/RequestPathIds';
+import { assertPathBeforeWrites } from './internal/RequestPathPrecondition';
 import {
   deleteMapping,
   MappingSkeleton,
@@ -89,7 +87,7 @@ export type Connector = {
    * Delete all connectors. With a deep delete, the mappings of each connector (the ones whose source or target is a resource of it) are deleted before the connector.
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ConnectorSkeleton[]>} a promise that resolves to an array of connector objects
-   * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted. A listed connector whose id is not the prefix `provisioner.openicf/` followed by one name is not deleted, and no request is sent for it.
+   * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted.
    */
   deleteConnectors(deep?: boolean): Promise<ConnectorSkeleton[]>;
   /**
@@ -97,7 +95,7 @@ export type Connector = {
    * @param {string} connectorId id/name of the connector without the type prefix
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ConnectorSkeleton>} a promise that resolves an connector object
-   * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is read or deleted then.
+   * @throws {FrodoError} If the connector id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteConnector(
     connectorId: string,
@@ -620,7 +618,7 @@ export async function updateConnector({
  * Delete all connectors. With a deep delete, the mappings of each connector (the ones whose source or target is a resource of it) are deleted before the connector: they are looked up by the name of the connector, without the prefix `provisioner.openicf/`. A connector whose mappings cannot be deleted is not deleted.
  * @param {boolean} deep deep delete (remove dependencies)
  * @returns {Promise<ConnectorSkeleton[]>} a promise that resolves to an array of connector objects
- * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted. A listed connector whose id is not the prefix `provisioner.openicf/` followed by one name is not deleted, and no request is sent for it.
+ * @throws {FrodoError} After every connector was tried, naming each one that could not be deleted.
  */
 export async function deleteConnectors({
   deep = false,
@@ -639,12 +637,6 @@ export async function deleteConnectors({
     const connectors = await readConnectors({ state });
     for (const connector of connectors) {
       try {
-        // the id of a listed connector is `provisioner.openicf/<name>`: a refused id is one failed connector, the others are tried
-        assertPrefixedSegment(
-          connector._id,
-          `${CONNECTOR_TYPE}/`,
-          'connector id'
-        );
         const connectorId = connector._id;
         // the mappings name the connector without the prefix (`system/<name>/...`)
         const connectorName = connectorId.slice(`${CONNECTOR_TYPE}/`.length);
@@ -653,6 +645,11 @@ export async function deleteConnectors({
           state,
         });
         if (deep) {
+          // the mappings are deleted before the request that deletes the connector, which is the first one that carries its id in
+          // a path: ask the guard about that path now, so that an id that it refuses deletes no mapping
+          assertPathBeforeWrites(
+            getConfigEntityUrl({ entityId: connectorId, state })
+          );
           const mappings = await readMappings({
             connectorId: connectorName,
             state,
@@ -696,7 +693,7 @@ export async function deleteConnectors({
  * @param {string} connectorId id/name of the connector without the type prefix
  * @param {boolean} deep deep delete (remove dependencies)
  * @returns {Promise<ConnectorSkeleton>} a promise that resolves an connector object
- * @throws {FrodoError} If the connector id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is read or deleted then.
+ * @throws {FrodoError} If the connector id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
  */
 export async function deleteConnector({
   connectorId,
@@ -707,9 +704,16 @@ export async function deleteConnector({
   deep?: boolean;
   state: State;
 }): Promise<ConnectorSkeleton> {
-  assertRequestSegment(connectorId, 'connector id');
   try {
     if (deep) {
+      // the mappings are deleted before the request that deletes the connector, which is the first one that carries its id in a
+      // path: ask the guard about that path now, so that an id that it refuses deletes no mapping
+      assertPathBeforeWrites(
+        getConfigEntityUrl({
+          entityId: `${CONNECTOR_TYPE}/${connectorId}`,
+          state,
+        })
+      );
       const mappings = await readMappings({ connectorId, state });
       for (const mapping of mappings) {
         await deleteMapping({

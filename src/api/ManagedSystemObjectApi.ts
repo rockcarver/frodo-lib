@@ -3,7 +3,6 @@ import { FrodoError } from '../ops/FrodoError';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
-import { assertOneName } from '../utils/RequestPathUtils';
 import {
   IdObjectSkeletonInterface,
   PagedResult,
@@ -63,7 +62,7 @@ export async function getManagedSystemObjectSchema({
  * @param {string} id managed system object id
  * @param {string[]} id array of fields to include
  * @param {State} state library state
- * @throws {Error} if the id is not one name (nothing is requested then)
+ * @throws {FrodoError} if the type is not a managed system object type (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an ObjectSkeletonInterface
  */
 export async function getManagedSystemObject({
@@ -84,7 +83,6 @@ export async function getManagedSystemObject({
       )}`
     );
   }
-  assertOneName(id, 'managed system object id');
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     `${managedObjectByIdURLTemplate}?${fieldsParam}`,
@@ -142,7 +140,7 @@ export async function createManagedSystemObject({
  * @param {IdObjectSkeletonInterface} moData managed system object
  * @param {boolean} failIfExists fail if exists
  * @param {State} state library state
- * @throws {Error} if the id is not one name (nothing is requested then)
+ * @throws {FrodoError} if the type is not a managed system object type (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a managed system object
  */
 export async function putManagedSystemObject({
@@ -165,7 +163,6 @@ export async function putManagedSystemObject({
       )}`
     );
   }
-  assertOneName(id, 'managed system object id');
   const urlString = util.format(
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
@@ -190,7 +187,7 @@ export async function putManagedSystemObject({
  * @param {PatchOperationInterface[]} operations array of operations
  * @param {string} rev revision
  * @param {State} state library state
- * @throws {Error} if the id is not one name (nothing is requested then)
+ * @throws {FrodoError} if the type is not a managed system object type (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a managed system object
  */
 export async function patchManagedSystemObject({
@@ -213,7 +210,6 @@ export async function patchManagedSystemObject({
       )}`
     );
   }
-  assertOneName(id, 'managed system object id');
   const urlString = util.format(
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),
@@ -290,7 +286,7 @@ export async function queryManagedSystemObjects({
  * @param {string[]} params.fields array of fields to include
  * @param {string} params.pageCookie paged results cookie
  * @param {State} params.state library state
- * @throws {Error} if the id or the relationship name is not one name (nothing is requested then)
+ * @throws {FrodoError} if the type is not a managed system object type (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface[]>} a promise that resolves to an array of related managed system objects
  */
 export async function queryRelatedManagedSystemObjects({
@@ -317,8 +313,6 @@ export async function queryRelatedManagedSystemObjects({
       )}`
     );
   }
-  assertOneName(id, 'managed system object id');
-  assertOneName(relationship, 'managed system object relationship name');
   const fieldsParam = `_fields=${fields.join(',')}`;
   const urlString = util.format(
     pageCookie
@@ -441,7 +435,7 @@ export async function queryAllManagedSystemObjectsByType({
  * @param {string} type managed system object type, e.g. alpha_user or user
  * @param {string} id managed system object id
  * @param {State} state library state
- * @throws {Error} if the id is not one name (nothing is requested then)
+ * @throws {FrodoError} if the type is not a managed system object type (nothing is requested then)
  * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an object containing a managed system object
  */
 export async function deleteManagedSystemObject({
@@ -460,7 +454,6 @@ export async function deleteManagedSystemObject({
       )}`
     );
   }
-  assertOneName(id, 'managed system object id');
   const urlString = util.format(
     managedObjectByIdURLTemplate,
     getIdmBaseUrl(state),

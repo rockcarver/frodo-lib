@@ -4,11 +4,15 @@
  *        npm run test:only ToolRuntime.managedObjectNames
  *
  * A capability of the MCP server that reads managed objects puts a type, an id, the name of a schema property or the name of
- * a relationship into the path of a request. The functions that it reaches refuse a value that is not one name before any
- * request (https://github.com/rockcarver/frodo-lib/blob/main/decisions/0022-a-platform-defined-object-has-its-own-system-modules-and-a-hard-coded-list.md,
+ * a relationship into the path of a request. The type is checked by the functions that it reaches, before any request: it has
+ * to be one name, and it is compared with the list of the managed system object types
+ * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/0022-a-platform-defined-object-has-its-own-system-modules-and-a-hard-coded-list.md,
  * the key is checked as it is addressed), and the capability `idm.managed.queryManagedObjects` calls the api layer itself, so
- * a test shows that it is closed too. Each case runs through the runtime, against a loopback server that counts the requests:
- * a value that is not one name is a failed invocation and the server sees nothing; a value that is one name is one request.
+ * a test shows that it is closed too. The id, the name of a schema property and the name of a relationship are read by the
+ * request path guard of the library, in the one place that every request goes through: a value that leaves the route
+ * (`../svcacct/x`) is refused before the request is sent. Each case runs through the runtime, against a loopback server that
+ * counts the requests: a value that is refused is a failed invocation and the server sees nothing; a value that is one name is
+ * one request; what the guard does not read (a sideways slash, a query inside the slot) is one request too, and a table says so.
  * Unit test: a loopback server answers, no recordings, no tenant.
  */
 import '../index';
@@ -100,6 +104,16 @@ async function invoke(
   }
 }
 
+/** Whether an error, or an error that it wraps, has the code of the request path guard. */
+function isRefusal(error: unknown, seen = new Set<unknown>()): boolean {
+  if (!error || seen.has(error)) return false;
+  seen.add(error);
+  if ((error as FrodoError).code === 'REQUEST_PATH_REFUSED') return true;
+  return ((error as FrodoError).originalErrors ?? []).some((cause) =>
+    isRefusal(cause, seen)
+  );
+}
+
 const NOT_ONE_NAME_TYPE = 'The managed object type is not one name';
 const SYSTEM_TYPE = 'is a managed system object type';
 
@@ -143,69 +157,91 @@ describe('idm.managed.queryManagedObjects (the capability that calls the api lay
 });
 
 describe('the capabilities that put an id, a property name or a relationship name into the path', () => {
+  /** the values that leave the route: the request path guard refuses each */
   const VALUES: [string, string][] = [
     ['a path to a system type', '../svcacct/x'],
-    ['a slash inside', 'a/b'],
+    ['a path to a system type, one folder deeper', 'a/../../svcacct/x'],
     ['the parent folder', '..'],
     ['the current folder', '.'],
     ['an escape of the parent folder', '%2e%2e'],
-    ['a query', 'a?b'],
+    ['the parent folder and a path parameter', '..;x'],
+    ['an escape of a slash', 'a%2fb'],
+    ['a backslash path to a system type', '..\\svcacct\\x'],
     ['a fragment', 'a#b'],
+  ];
+  /** what the old checks refused and the guard does not read: one request, whatever the server makes of it (a gap that the record names) */
+  const NOT_CAUGHT: [string, string][] = [
+    ['a slash inside', 'a/b'],
+    ['a query', 'a?b'],
     ['a trailing slash', 'x/'],
-    ['a blank at the end', 'a '],
+    ['a path parameter and no name', ';x'],
   ];
   const CAPABILITIES: [
     string,
     string,
     (value: string) => Record<string, unknown>,
-    string,
   ][] = [
     [
       'idm.managed.readManagedObject',
       'the id',
       (id) => ({ type: 'alpha_user', id, fields: ['*'] }),
-      'The managed object id is not one name',
     ],
     [
       'idm.managed.queryRelatedManagedObjects',
       'the id',
       (id) => ({ type: 'alpha_role', id, relationship: 'members' }),
-      'The managed object id is not one name',
     ],
     [
       'idm.managed.queryRelatedManagedObjects',
       'the relationship name',
       (relationship) => ({ type: 'alpha_role', id: 'id-1', relationship }),
-      'The managed object relationship name is not one name',
     ],
     [
       'idm.managed.schema.readManagedObjectSchemaProperty',
       'the property name',
       (propertyName) => ({ type: 'alpha_user', propertyName }),
-      'The managed object schema property name is not one name',
     ],
   ];
 
   test.each(
-    CAPABILITIES.flatMap(([skillId, parameter, args, message]) =>
+    CAPABILITIES.flatMap(([skillId, parameter, args]) =>
       VALUES.map(([why, value]) => ({
         skillId,
         parameter,
         args,
-        message,
         why,
         value,
       }))
     )
   )(
     '$skillId refuses $why as $parameter, and the server sees nothing',
-    async ({ skillId, args, message, value }) => {
+    async ({ skillId, args, value }) => {
       const outcome = await invoke(skillId, args(value));
       expect(outcome.ok).toBe(false);
       const error = (outcome as { error: FrodoError }).error;
       expect(error).toBeInstanceOf(FrodoError);
-      expect(error.getCombinedMessage()).toContain(message);
+      expect(isRefusal(error)).toBe(true);
+      expect(error.getCombinedMessage()).toContain('The request was not sent');
       expect(seen).toEqual([]);
+    }
+  );
+
+  test.each(
+    CAPABILITIES.flatMap(([skillId, parameter, args]) =>
+      NOT_CAUGHT.map(([why, value]) => ({
+        skillId,
+        parameter,
+        args,
+        why,
+        value,
+      }))
+    )
+  )(
+    '$skillId does not catch $why as $parameter: one request',
+    async ({ skillId, args, value }) => {
+      const outcome = await invoke(skillId, args(value));
+      expect(outcome.ok).toBe(true);
+      expect(seen).toHaveLength(1);
     }
   );
 
@@ -238,7 +274,7 @@ describe('idm.managed.resolveIdentity (a capability of the default policy: it re
     ],
     ['a bare id that is a path to another type', '../alpha_user/x'],
     ['the parent folder', '..'],
-    ['a query', 'a?b'],
+    ['an escape of a slash', 'a%2fb'],
   ])(
     'with %s the identity is unknown and the server sees nothing',
     async (_why, idOrDn) => {
@@ -252,6 +288,21 @@ describe('idm.managed.resolveIdentity (a capability of the default policy: it re
         '"kind":"unknown"'
       );
       expect(seen).toEqual([]);
+    }
+  );
+
+  test.each([
+    ['a slash inside', 'a/b'],
+    ['a query', 'a?b'],
+  ])(
+    'with %s the guard does not refuse: the request goes out (a gap that the record names)',
+    async (_why, idOrDn) => {
+      await invoke(
+        'idm.managed.resolveIdentity',
+        {},
+        { positionalArgs: [idOrDn] }
+      );
+      expect(seen.length).toBeGreaterThan(0);
     }
   );
 
@@ -308,7 +359,9 @@ describe('idm.managedSystem capabilities that take an id (critical: only the adm
         ['a path to the managed configuration', '../../config/managed'],
         ['the parent folder', '..'],
         ['a path to another type', '../alpha_user/x'],
-        ['a query', 'a?b'],
+        ['an escape of the parent folder', '%2e%2e'],
+        ['an escape of a slash', 'a%2fb'],
+        ['a fragment', 'a#b'],
       ].map(([why, id]) => ({ skillId, args, toolName, why, id }))
     )
   )(
@@ -316,10 +369,19 @@ describe('idm.managedSystem capabilities that take an id (critical: only the adm
     async ({ skillId, args, toolName, id }) => {
       const outcome = await invoke(skillId, args(id), { toolName });
       expect(outcome.ok).toBe(false);
-      expect(
-        (outcome as { error: FrodoError }).error.getCombinedMessage()
-      ).toContain('The managed system object id is not one name');
+      const error = (outcome as { error: FrodoError }).error;
+      expect(isRefusal(error)).toBe(true);
+      expect(error.getCombinedMessage()).toContain('The request was not sent');
       expect(seen).toEqual([]);
+    }
+  );
+
+  test.each(CAPABILITIES)(
+    '%s does not catch a query as the id: one request (a gap that the record names)',
+    async (skillId, args, toolName) => {
+      const outcome = await invoke(skillId, args('a?b'), { toolName });
+      expect(outcome.ok).toBe(true);
+      expect(seen).toHaveLength(1);
     }
   );
 

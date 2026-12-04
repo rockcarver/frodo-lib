@@ -35,7 +35,6 @@ import {
   type ListSpec,
 } from './internal/FileSetEngine';
 import { assertCookieMovedOn } from './internal/PagedResults';
-import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -543,7 +542,6 @@ export async function deleteInternalRole({
   roleId: string;
   state: State;
 }): Promise<InternalRoleSkeleton> {
-  assertRequestSegment(roleId, 'internal role id');
   try {
     debugMessage({
       message: `InternalRoleOps.deleteInternalRole: start`,

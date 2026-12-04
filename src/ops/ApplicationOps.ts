@@ -68,7 +68,6 @@ import {
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
-import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   createManagedObject,
   deleteManagedObject,
@@ -167,7 +166,7 @@ export type Application = {
    * @param {string} applicationId application uuid
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton>} a promise that resolves to an application object
-   * @throws {FrodoError} If the application id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the application id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteApplication(
     applicationId: string,
@@ -178,7 +177,7 @@ export type Application = {
    * @param {string} applicationName application name
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton>} a promise that resolves to an application object
-   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An application that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteApplicationByName(
     applicationName: string,
@@ -188,7 +187,7 @@ export type Application = {
    * Delete all applications
    * @param {boolean} deep deep delete (remove dependencies)
    * @returns {Promise<ApplicationGlossarySkeleton[]>} a promise that resolves to an array of application objects
-   * @throws {FrodoError} An application that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} An application that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteApplications(deep?: boolean): Promise<ApplicationGlossarySkeleton[]>;
   /**
@@ -196,7 +195,7 @@ export type Application = {
    * @param {ApplicationSkeleton} applicationData the application record
    * @param {ApplicationOwnedDeleteOptions} options the ownership index to use (read once if not given) and the result callback
    * @returns {Promise<ApplicationOwnedObjectResult[]>} a promise that resolves to what happened to each owned object
-   * @throws {FrodoError} An owned object whose id is not one name is not deleted and is reported as failed; no request is sent for it.
+   * @throws {FrodoError} An owned object whose id leaves the route of the request is not deleted and is reported as failed; the request for it is refused.
    */
   deleteApplicationOwnedObjects(
     applicationData: ApplicationSkeleton,
@@ -207,7 +206,7 @@ export type Application = {
    * @param {string} applicationId application uuid
    * @param {ApplicationOwnedDeleteOptions} options the ownership index to use (read once if not given) and the result callback
    * @returns {Promise<ApplicationOwnedObjectResult[]>} a promise that resolves to what happened to each owned object
-   * @throws {FrodoError} If the application id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the application id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteApplicationOwnedObjectsById(
     applicationId: string,
@@ -218,7 +217,7 @@ export type Application = {
    * @param {string} applicationName application name
    * @param {ApplicationOwnedDeleteOptions} options the ownership index to use (read once if not given) and the result callback
    * @returns {Promise<ApplicationOwnedObjectResult[]>} a promise that resolves to what happened to each owned object
-   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An owned object whose id is not one name is not deleted and is reported as failed; no request is sent for it.
+   * @throws {FrodoError} If no application has the name, or more than one has: nothing is deleted then. An owned object whose id leaves the route of the request is not deleted and is reported as failed; the request for it is refused.
    */
   deleteApplicationOwnedObjectsByName(
     applicationName: string,
@@ -1720,8 +1719,6 @@ export async function deleteApplication({
   options?: { deep: boolean };
   state: State;
 }): Promise<ApplicationGlossarySkeleton> {
-  // the id goes into the path of every request that deletes the application, the glossary of an IGA application first
-  assertRequestSegment(applicationId, 'application id');
   try {
     debugMessage({ message: `ApplicationOps.deleteApplication: start`, state });
     const { deep } = options;
@@ -2101,7 +2098,6 @@ export async function deleteApplicationOwnedObjectsById({
   resultCallback?: ResultCallback<ApplicationOwnedObjectResult>;
   state: State;
 }): Promise<ApplicationOwnedObjectResult[]> {
-  assertRequestSegment(applicationId, 'application id');
   const applicationData = await readApplication({ applicationId, state });
   return deleteApplicationOwnedObjects({
     applicationData,

@@ -7,7 +7,12 @@
  *
  * The HTTP layer (`BaseApi`) is replaced by a fake that records every request
  * and answers it from a small in-memory service, so the real api layer and the
- * real ops layer run, and nothing here needs a tenant or a recording.
+ * real ops layer run, and nothing here needs a tenant or a recording. The fake
+ * asks the request path guard (`assertRequestPath`, the function that every
+ * instance of the library calls) before it records a request, so a request
+ * that the guard refuses is not recorded: `.` and `..` as the type or the id of
+ * a descendent are refused (encoding does not change them), and a type or an id
+ * with a slash, a hash or a question mark is encoded into one segment and sent.
  */
 import { jest } from '@jest/globals';
 
@@ -19,6 +24,8 @@ let listed: { _id: string; _type: { _id: string } }[] = [];
 
 function generate() {
   const record = (method: string) => async (url: string) => {
+    // the guard that every instance of the library has refuses before anything is recorded
+    refusal.assertRequestPath(url);
     calls.push({ method, url });
     if (method === 'POST') return { data: { result: listed } };
     return { data: { _id: 'deleted' } };
@@ -45,6 +52,7 @@ jest.unstable_mockModule('./BaseApi', () => ({
   generateReleaseApi: generate,
 }));
 
+const refusal = await import('./RequestPathRefusal');
 const { deleteServiceNextDescendent } = await import('./ServiceApi');
 const ServiceOps = await import('../ops/ServiceOps');
 const { FrodoError } = await import('../ops/FrodoError');
@@ -153,40 +161,46 @@ describe('deleteServiceNextDescendent (api layer)', () => {
     ]);
   });
 
+  // `.` and `..` encode to themselves, so the guard sees them as the segments that they are
   test.each([
-    ['an empty id', ''],
-    ['a blank id', '  '],
     ['a dot', '.'],
     ['two dots', '..'],
-  ])('%s throws and sends no request', async (_label, id) => {
-    await expect(
-      deleteServiceNextDescendent({
+  ])(
+    '%s as the id is refused by the request path guard and sends no request',
+    async (_label, id) => {
+      const error = await deleteServiceNextDescendent({
         serviceId: 'CorsService',
         serviceType: 'CorsConfiguration',
         serviceNextDescendentId: id,
         globalConfig: true,
         state: newState(),
-      })
-    ).rejects.toThrow('cannot be used in a request path');
-    expect(calls).toEqual([]);
-  });
+      }).catch((caught) => caught);
+      expect(error).toBeInstanceOf(refusal.RequestPathRefusedError);
+      expect(error.code).toBe('REQUEST_PATH_REFUSED');
+      expect(error.rule).toBe('dot-segment');
+      expect(calls).toEqual([]);
+    }
+  );
 
   test.each([
-    ['an empty type', ''],
     ['a dot type', '.'],
     ['a type of two dots', '..'],
-  ])('%s throws and sends no request', async (_label, type) => {
-    await expect(
-      deleteServiceNextDescendent({
+  ])(
+    '%s is refused by the request path guard and sends no request',
+    async (_label, type) => {
+      const error = await deleteServiceNextDescendent({
         serviceId: 'CorsService',
         serviceType: type,
         serviceNextDescendentId: 'cors',
         globalConfig: true,
         state: newState(),
-      })
-    ).rejects.toThrow('cannot be used in a request path');
-    expect(calls).toEqual([]);
-  });
+      }).catch((caught) => caught);
+      expect(error).toBeInstanceOf(refusal.RequestPathRefusedError);
+      expect(error.code).toBe('REQUEST_PATH_REFUSED');
+      expect(error.rule).toBe('dot-segment');
+      expect(calls).toEqual([]);
+    }
+  );
 });
 
 describe('deleting descendents through the ops layer sends the requests of the listed ids', () => {
@@ -196,11 +210,12 @@ describe('deleting descendents through the ops layer sends the requests of the l
     { _id: 'a/b', _type: { _id: 'CorsConfiguration' } },
     { _id: '..', _type: { _id: 'CorsConfiguration' } },
     { _id: '.', _type: { _id: 'CorsConfiguration' } },
-    { _id: '', _type: { _id: 'CorsConfiguration' } },
+    // a type that is a dot segment cannot be encoded to anything that names an object either
+    { _id: 'typed', _type: { _id: '..' } },
     { _id: 'cors', _type: { _id: 'CorsConfiguration' } },
   ];
 
-  test('deleteServiceNextDescendents encodes what can be encoded and sends nothing for ids that cannot be names', async () => {
+  test('deleteServiceNextDescendents encodes what can be encoded and the guard refuses the ids and types that are dot segments', async () => {
     listed = hostile;
 
     const error = await ServiceOps.deleteServiceNextDescendents({
@@ -217,28 +232,37 @@ describe('deleting descendents through the ops layer sends the requests of the l
     ).toEqual(
       [`${base}/a%23b`, `${base}/a%3Fb`, `${base}/a%2Fb`, `${base}/cors`].sort()
     );
-    // the three refused ids are named by the error, the others were deleted
+    // the three refused descendents are named by the error (each has the refusal of the guard as its cause), the others were deleted
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.originalErrors).toHaveLength(3);
     expect(error.message).toContain("descendent '..'");
     expect(error.message).toContain("descendent '.'");
-    expect(error.message).toContain("descendent ''");
+    expect(error.message).toContain("descendent 'typed'");
+    for (const failure of error.originalErrors) {
+      expect(failure.originalErrors).toHaveLength(1);
+      expect(failure.originalErrors[0]).toBeInstanceOf(
+        refusal.RequestPathRefusedError
+      );
+      expect(failure.originalErrors[0].code).toBe('REQUEST_PATH_REFUSED');
+    }
   });
 
-  test.each(['..', '.', ''])(
-    'deleteServiceNextDescendent of a listed id %j sends the list request and no delete',
+  test.each(['..', '.', 'typed'])(
+    'deleteServiceNextDescendent of a listed descendent %j sends the list request and no delete: the guard refuses the delete',
     async (id) => {
       listed = hostile;
 
-      await expect(
-        ServiceOps.deleteServiceNextDescendent({
-          serviceId: 'CorsService',
-          nextDescendentName: id,
-          globalConfig: true,
-          state: newState(),
-        })
-      ).rejects.toBeInstanceOf(FrodoError);
+      const error = await ServiceOps.deleteServiceNextDescendent({
+        serviceId: 'CorsService',
+        nextDescendentName: id,
+        globalConfig: true,
+        state: newState(),
+      }).catch((caught) => caught);
 
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.originalErrors[0]).toBeInstanceOf(
+        refusal.RequestPathRefusedError
+      );
       expect(calls.map((call) => call.method)).toEqual(['POST']);
     }
   );

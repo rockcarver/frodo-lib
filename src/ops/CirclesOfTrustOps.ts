@@ -18,7 +18,6 @@ import {
 import { findFailedRequest, getMetadata } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
-import { assertRequestSegment } from './internal/RequestPathIds';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readSaml2EntityIds } from './Saml2Ops';
 
@@ -61,13 +60,13 @@ export type CirclesOfTrust = {
   /**
    * Delete circle of trust
    * @param {string} cotId circle of trust id/name
-   * @throws {FrodoError} If the circle of trust id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the circle of trust id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteCircleOfTrust(cotId: string): Promise<CircleOfTrustSkeleton>;
   /**
    * Delete circles of trust
    * @param {string[]} entityProviders filter by entity providers
-   * @throws {FrodoError} A circle of trust that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A circle of trust that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteCirclesOfTrust(
     entityProviders?: string[]
@@ -370,7 +369,6 @@ export async function deleteCircleOfTrust({
   cotId: string;
   state: State;
 }): Promise<CircleOfTrustSkeleton> {
-  assertRequestSegment(cotId, 'circle of trust id');
   try {
     const response = await _deleteCircleOfTrust({ cotId, state });
     return response;
