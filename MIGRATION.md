@@ -44,21 +44,35 @@ releases missed):
   written `%2e%2e`, `.%2E`, `..;x`, `.. ` with blanks, or escaped twice as
   `%252e%252e`), a backslash (also `%5c`), a slash that is written `%2f`
   inside a segment, a control character (also `%00`, `%0a`, a tab inside a
-  segment), a fragment (`#`) and a URL that starts or ends with a blank. Two
+  segment), a fragment (a `#` anywhere in the URL, also in the query) and a URL
+  that starts or ends with a blank or a control character (also after a query,
+  so `.../a?b=c ` is refused). Two
   routes keep an escaped slash on purpose: the id of a CIMD profile (a URL,
   sent as one segment) and the type and the id of the next descendent of a
   service. The routes `openidm/config/<id>` (at most two names, no empty name),
   `openidm/recon/<id>` (at most one name) and `openidm/system/<system>/<type>/<id>`
   (at most three names) have a depth rule too, so that `config/a/b/c` and
-  `config//x` are refused, also behind a remote proxy. The query, the
-  authority and the body are not read. There is no option to switch the check
+  `config//x` are refused, also behind a remote proxy. The authority, the
+  body and the query are not read, apart from a `#` in the query and a blank
+  at the end of the URL (the guard reads the path, and the two forms of the
+  whole URL that the URL parser of the request layer changes or cuts off). There is no option to switch the check
   off: it applies to `frodo.factory.generate*Api`, to `frodo.rawConfig` and to
   the REST console of the command line (a path that holds `..` or `%2f` is an
   error there now). What it does not cover: a `/` in an id of a route that has
   no row (`readScript('a/b')` asks for `scripts/a/b`, a path below the one that
   is addressed, which can be a sub-resource or another resource of the same
-  tree, but never leaves it), a `?` or a `;` in an id (the
-  first `?` starts the query), a blank inside a name, an empty id on a route
+  tree, but never leaves it); a `?` or a `;` in an id: the first `?` starts the
+  query and a server cuts the path parameters off at a `;`, so the id `x?y`
+  (or `x;y`) addresses the object `x`, NOT a path below it, and
+  `deleteScript('x?y')`, `deleteConfigEntity('x?y')` and
+  `deleteManagedObject(type, 'x?y')` delete the object `x` (the per-function
+  checks refused the id; a caller that hands an id of a person or of a tenant
+  to such a function, as a selector of the command line does, has to refuse a
+  `?` and a `;` itself); a value that is not text, which is written into the
+  path as text and sent (`deleteManagedObject(type, undefined)` deletes the
+  object `undefined`, `deleteScript(null)` the script `null`,
+  `deleteConfigEntity(undefined)` asks `/openidm/config/undefined`, an object
+  is written `{}`); a blank inside a name; an empty id on a route
   without a row (the request is for the collection: `readScope('')` asks for
   `iga/governance/scope/`, which answers the list, and a delete with an empty id
   asks for the collection of its type; the per-function checks that refused an
@@ -72,10 +86,22 @@ releases missed):
   the seven internal system roles), and the id contracts that are not requests
   (the id of a file of a file set, the parts of the file of an AI agent, the
   name of a remote proxy, the id of a CIMD profile in `checkCIMDProfileId`).
+  Three predicates stay that do not refuse a request but decide what a
+  function leaves alone: `deleteCertificates` with `force` does not deactivate
+  a certificate whose listed id is not one name, the pull of the internal roles
+  tells a role whose id is not one name apart from a role whose name no file can
+  have, and the type of an agent that is not one name is not used for a file or
+  a URL.
   A caller that catches the error of such a function reads the refusal in the
-  chain of `originalErrors` (`code`, and `rule` on the error itself); the first
-  line of the message that an ops function throws names what it was doing, as it
-  does for a failed request, and the refusal is its cause.
+  chain of `originalErrors` (`code`, and `rule` and `row` on the error itself;
+  the type `RequestPathRefusedError` is exported from the package root as a
+  type, so test `error.code === 'REQUEST_PATH_REFUSED'` and read `rule` and
+  `row` through it); the first line of the message that an ops function throws
+  names what it was doing, as it does for a failed request, and the refusal is
+  its cause. A URL that is not text (`frodo.factory.generateIdmApi().request({
+  url })` with a `URL` object, an object that has a `toString`, or an array) is
+  read as the text that the request layer writes from it, and the request layer
+  is handed that text.
 - The JSON and `util.inspect` forms of a `FrodoError` and of the `AxiosError` of
   a request made through the library changed: each is now a summary of the
   error. An `AxiosError` writes its name, message, code, status, method, URL,
@@ -889,13 +915,18 @@ releases missed):
   and `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
   failed object of a page: all of them always did that for a request that
   failed. `deleteCertificates` with `force` does not deactivate a certificate
-  that the tenant lists with an id that is refused: the read that comes first
-  is refused. `deleteAIAgents` looks the agent up by a filter and deletes it by
+  that the tenant lists with an id that is not one name (a slash, a `?`, a `%`,
+  a dot segment, a blank, a control character): the write that deactivates it is
+  not sent, and the delete that follows is the guard's, which refuses a dot
+  segment, a backslash, an escaped slash, a control character and a `#`, and
+  sends an id with a `?` as it is listed (the delete goes to the certificate
+  before the `?`). `deleteAIAgents` looks the agent up by a filter and deletes it by
   its id: the delete is refused. The descendents that
   `deleteServiceNextDescendents` and `deleteFullService` list are encoded into
   one segment each (`a/b` included), and a descendent whose id or type is `.` or
   `..` is refused; a blank or empty id or type is not refused any more (the
-  request that it makes is a request for a path that does not exist). A blank
+  request goes to the path of the collection, `.../t/` or `.../t/%20`, and how
+  a server answers it is not verified). A blank
   inside a name (`My Schedule`, `Test Policy`), a colon and a dot stay allowed.
   The id of a config entity is one name or two names joined by one `/`
   (`ui/configuration`, `emailTemplate/welcome`): a third name and an empty name
@@ -911,10 +942,12 @@ releases missed):
   functions take the name after the prefix, so
   `deleteEmailTemplate('emailTemplate/welcome')` is refused (it is sent as
   `emailTemplate/emailTemplate/welcome`, three names, which the row of the config
-  table refuses); give it `welcome`. `deleteConnectors` and `deleteEmailTemplates`
-  still refuse a listed entity whose id does not start with the prefix of its
-  type (the list is read with a filter on the start of the id, and an entity of
-  another type can start with the same letters). The entity id that
+  table refuses); give it `welcome`. `deleteEmailTemplates`
+  still refuses a listed entity whose id does not start with `emailTemplate/`
+  (the list is read with a filter on the start of the id, and an entity of
+  another type can start with the same letters); `deleteConnectors` reads its
+  list with the same filter on `provisioner.openicf`, so it has no test of its
+  own. The entity id that
   `deleteSaml2Provider` takes is a URL and is not checked: the id that the
   tenant lists for the provider goes into the path. The id of a secret store of
   the type that has one store and no id (`EnvironmentAndSystemPropertySecretStore`)
@@ -1123,8 +1156,12 @@ releases missed):
   object `x` of the managed system object type `svcacct` because the request
   layer resolves `..`, and `readManagedSystemObject('svcacct',
   '../../config/managed')`, which read the managed configuration, are refused
-  and send nothing. A value with a `/` inside (`a/b`) or a `?` is not refused
-  by the guard: it asks for a path below the object that is addressed. The
+  and send nothing. A value with a `/` inside (`a/b`) is not refused by the
+  guard: it asks for a path below the object that is addressed. A `?` is not
+  refused either, and it is not a path below the object: the first `?` starts
+  the query, so `x?y` addresses the object `x` (see the first item of this
+  list). A value that is not text is written into the path as text, so
+  `deleteManagedObject(type, undefined)` deletes the object `undefined`. The
   functions of `frodo.idm.managed.schema` that use no path
   (`createManagedObjectSchemaFlatProperty`,
   `updateManagedObjectSchemaFlatProperty`,

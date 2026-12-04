@@ -212,3 +212,87 @@ describe('where a row says how deep the route is, a slash that is one name too m
     expect(calls).toEqual([]);
   });
 });
+
+describe('an id that is not text is written into the path as text, and the request goes out', () => {
+  // a caller that passes no id, or a value of another type, asks for the object that the text names: the guard reads a URL and
+  // cannot know that the slot was meant to hold text. The named consequence of removing the check of each function
+  test.each([
+    [
+      'deleteScript(null)',
+      (f: Frodo) => f.script.deleteScript(null as never),
+      [`DELETE ${AM}/scripts/null`],
+    ],
+    [
+      'deleteScript({})',
+      (f: Frodo) => f.script.deleteScript({} as never),
+      [`DELETE ${AM}/scripts/{}`],
+    ],
+    [
+      'deleteManagedObject(type, undefined)',
+      (f: Frodo) =>
+        f.idm.managed.deleteManagedObject('alpha_user', undefined as never),
+      [`DELETE ${IDM}/managed/alpha_user/undefined`],
+    ],
+    [
+      'deleteConfigEntity(undefined)',
+      (f: Frodo) => f.idm.config.deleteConfigEntity(undefined as never),
+      [`DELETE ${IDM}/config/undefined`],
+    ],
+    [
+      'deleteConfigEntity({})',
+      (f: Frodo) => f.idm.config.deleteConfigEntity({} as never),
+      [`DELETE ${IDM}/config/{}`],
+    ],
+    [
+      'deleteConfigEntity(42)',
+      (f: Frodo) => f.idm.config.deleteConfigEntity(42 as never),
+      [`DELETE ${IDM}/config/42`],
+    ],
+    [
+      'deleteSecret(undefined)',
+      (f: Frodo) => f.cloud.secret.deleteSecret(undefined as never),
+      [`DELETE ${ENV}/secrets/undefined`],
+    ],
+  ])('%s', async (_name, run, expected) => {
+    await run(frodo);
+
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual(
+      expected
+    );
+    for (const { url } of calls) expect(checkRequestPath(url)).toBeNull();
+  });
+});
+
+describe('a `?` in an id addresses the object before it', () => {
+  // the first `?` starts the query, so `x?y` is the object `x`: the request that deletes `x?y` deletes `x`. The ids that the
+  // functions are given by a person or a tenant are checked by the caller that knows that they are ids, not by the guard
+  test.each([
+    [
+      'deleteScript',
+      (f: Frodo) => f.script.deleteScript(`${MARK}?_action=x`),
+      `DELETE ${AM}/scripts/${MARK}?_action=x`,
+      `${AM}/scripts/${MARK}`,
+    ],
+    [
+      'deleteConfigEntity',
+      (f: Frodo) => f.idm.config.deleteConfigEntity(`${MARK}?b=c`),
+      `DELETE ${IDM}/config/${MARK}?b=c`,
+      `${IDM}/config/${MARK}`,
+    ],
+    [
+      'deleteManagedObject',
+      (f: Frodo) =>
+        f.idm.managed.deleteManagedObject('alpha_user', `${MARK}?b=c`),
+      `DELETE ${IDM}/managed/alpha_user/${MARK}?b=c`,
+      `${IDM}/managed/alpha_user/${MARK}`,
+    ],
+  ])('%s', async (_name, run, sent, addressed) => {
+    await run(frodo);
+
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([sent]);
+    // the object that the request addresses is the one before the `?`: what the URL parser reads as the path
+    expect(new URL(calls[0].url).origin + new URL(calls[0].url).pathname).toBe(
+      addressed
+    );
+  });
+});
