@@ -62,8 +62,9 @@ releases missed):
   no row (`readScript('a/b')` asks for `scripts/a/b`, a path below the one that
   is addressed, which can be a sub-resource or another resource of the same
   tree, but never leaves it); a `?` or a `;` in an id: the first `?` starts the
-  query and a server cuts the path parameters off at a `;`, so the id `x?y`
-  (or `x;y`) addresses the object `x`, NOT a path below it, and
+  query, so the id `x?y` addresses the object `x`, NOT a path below it (a
+  server may cut the path parameters off at a `;` too, so `x;y` may address `x`
+  as well; how a server reads a `;` is not verified), and
   `deleteScript('x?y')`, `deleteConfigEntity('x?y')` and
   `deleteManagedObject(type, 'x?y')` delete the object `x` (the per-function
   checks refused the id; a caller that hands an id of a person or of a tenant
@@ -98,10 +99,10 @@ releases missed):
   type, so test `error.code === 'REQUEST_PATH_REFUSED'` and read `rule` and
   `row` through it); the first line of the message that an ops function throws
   names what it was doing, as it does for a failed request, and the refusal is
-  its cause. A URL that is not text (`frodo.factory.generateIdmApi().request({
-  url })` with a `URL` object, an object that has a `toString`, or an array) is
-  read as the text that the request layer writes from it, and the request layer
-  is handed that text.
+  its cause. A `url` or a `baseURL` that is not text (`frodo.factory.generateIdmApi().request({
+  url })` with a `URL` object, a function, an object that has a `toString`, or an
+  array) is read as the text that the request layer writes from it (once), and
+  the request layer is handed that text.
 - The JSON and `util.inspect` forms of a `FrodoError` and of the `AxiosError` of
   a request made through the library changed: each is now a summary of the
   error. An `AxiosError` writes its name, message, code, status, method, URL,

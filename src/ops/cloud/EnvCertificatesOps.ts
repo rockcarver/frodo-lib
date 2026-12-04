@@ -577,8 +577,8 @@ export async function deleteCertificates({
       if (!inactiveAndOffline(certs)) {
         const deactivate: Promise<CertificateResponse>[] = [];
         // deactivate active certs; a certificate that the tenant lists with an id that is not one name (a slash, a `?`, `%`, a dot segment, a
-        // blank, a control character...) is not touched, because the write that deactivates it does not go through a request path guard that
-        // refuses all of those. The delete that follows is the guard's: it refuses a dot segment, a backslash, an escaped slash, a control
+        // blank, a control character...) is not touched, because the request path guard does not refuse all of those for the write that
+        // deactivates it. The delete that follows is the guard's: it refuses a dot segment, a backslash, an escaped slash, a control
         // character and a `#`, and an id with a `?` is sent as it is listed (the delete goes to the certificate before the `?`)
         for (const cert of certs.filter(
           (cert) => cert.active && isRequestSegment(cert.id)
