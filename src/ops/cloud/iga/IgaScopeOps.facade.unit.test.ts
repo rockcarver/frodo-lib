@@ -109,6 +109,8 @@ function generate(args?: { resource?: unknown }) {
         body: hasBody ? second : undefined,
         resource: args?.resource,
       };
+      // the guard that every instance of the library has: a request that it refuses is not sent
+      refusal.assertRequestPath(url);
       calls.push(call);
       return handle(call);
     };
@@ -135,6 +137,7 @@ jest.unstable_mockModule('../../../api/BaseApi', () => ({
   generateReleaseApi: generate,
 }));
 
+const refusal = await import('../../../api/RequestPathRefusal');
 const { default: FrodoLib } = await import('../../../lib/FrodoLib');
 
 const frodo = FrodoLib({

@@ -16,7 +16,6 @@ import {
 } from '../../../utils/Console';
 import { getMetadata, getResult } from '../../../utils/ExportImportUtils';
 import { FrodoError } from '../../FrodoError';
-import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 
 export type Glossary = {
@@ -109,7 +108,7 @@ export type Glossary = {
    * Delete glossary schema
    * @param {string} glossaryId the glossary schema id
    * @returns {Promise<GlossarySchemaItemSkeleton>} a promise that resolves to a glossary schema object
-   * @throws {FrodoError} If the glossary schema id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the glossary schema id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteGlossarySchema(
     glossaryId: string
@@ -119,7 +118,7 @@ export type Glossary = {
    * @param {string} glossaryName the glossary schema name
    * @param {GlossaryObjectType} objectType the glossary schema object type
    * @returns {Promise<GlossarySchemaItemSkeleton>} a promise that resolves to a glossary schema object
-   * @throws {FrodoError} A glossary schema that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A glossary schema that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteGlossarySchemaByNameAndObjectType(
     glossaryName: string,
@@ -129,7 +128,7 @@ export type Glossary = {
    * Delete glossary schemas
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<GlossarySchemaItemSkeleton[]>} promise that resolves to an array of glossary schema objects
-   * @throws {FrodoError} A glossary schema that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A glossary schema that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteGlossarySchemas(
     resultCallback?: ResultCallback<GlossarySchemaItemSkeleton<any>>
@@ -656,7 +655,6 @@ export async function deleteGlossarySchema({
   glossaryId: string;
   state: State;
 }): Promise<GlossarySchemaItemSkeleton<any>> {
-  assertRequestSegment(glossaryId, 'glossary schema id');
   try {
     return await _deleteGlossarySchema({ glossaryId, state });
   } catch (error) {
@@ -685,8 +683,6 @@ export async function deleteGlossarySchemaByNameAndObjectType({
       objectType,
       state,
     });
-    // the id that the tenant listed for the name is checked before it is sent
-    assertRequestSegment(glossarySchema.id, 'glossary schema id');
     return await _deleteGlossarySchema({
       glossaryId: glossarySchema.id,
       state,

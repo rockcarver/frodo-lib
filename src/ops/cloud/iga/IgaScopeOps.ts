@@ -20,7 +20,6 @@ import {
 } from '../../../utils/ExportImportUtils';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
-import { assertRequestSegment } from '../../internal/RequestPathIds';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
 
 export type Scope = {
@@ -34,7 +33,7 @@ export type Scope = {
    * Read scope
    * @param {string} id the scope id
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
-   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   readScope(id: string): Promise<ScopeSkeleton>;
   /**
@@ -52,7 +51,7 @@ export type Scope = {
    * Export scope
    * @param {string} id the scope id
    * @returns {Promise<ScopeExportInterface>} a promise that resolves to a scope export object
-   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   exportScope(id: string): Promise<ScopeExportInterface>;
   /**
@@ -71,7 +70,7 @@ export type Scope = {
    * @param {string} id the scope id
    * @param {ScopeSkeleton} scopeData the scope object
    * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object, or null if no update was made
-   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    * @see https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md The `update` row of that record says that an update creates an object that does not exist. This function does not, like the update functions of the other IGA types.
    */
   updateScope(
@@ -85,7 +84,7 @@ export type Scope = {
    * @param {string} name The scope name. If supplied, only the scope of that name is imported. If both the id and the name are supplied, only a scope that has both is imported.
    * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<ScopeSkeleton[]>} the imported scopes
-   * @throws {FrodoError} A scope of the file whose id is not one name is not imported and counts as one that failed, as an import that fails does: no request is sent for it.
+   * @throws {FrodoError} A scope of the file whose id leaves the route of the request is not imported and counts as one that failed, as an import that fails does: the request for it is refused.
    */
   importScopes(
     importData: ScopeExportInterface,
@@ -97,21 +96,21 @@ export type Scope = {
    * Delete scope
    * @param {string} id the scope id
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
-   * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteScope(id: string): Promise<ScopeSkeleton>;
   /**
    * Delete scope by name. If no scope or more than one scope has the name, throws an error.
    * @param {string} name the scope name
    * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
-   * @throws {FrodoError} If no scope has the name, or more than one has: nothing is deleted then. A scope that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+   * @throws {FrodoError} If no scope has the name, or more than one has: nothing is deleted then. A scope that the tenant lists with an id that leaves the route of the request is not deleted: the request for it is refused.
    */
   deleteScopeByName(name: string): Promise<ScopeSkeleton>;
   /**
    * Delete scopes
    * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<ScopeSkeleton[]>} promise that resolves to an array of scope objects
-   * @throws {FrodoError} A scope that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A scope that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteScopes(
     resultCallback?: ResultCallback<ScopeSkeleton>
@@ -248,7 +247,7 @@ export async function createScope({
  * Read scope
  * @param {string} id the scope id
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
- * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+ * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
  */
 export async function readScope({
   id,
@@ -257,8 +256,6 @@ export async function readScope({
   id: string;
   state: State;
 }): Promise<ScopeSkeleton> {
-  // the id goes into the path of the request: an empty one would read the list, a slash or a query would read another object
-  assertRequestSegment(id, 'scope id');
   try {
     return await getScope({ id, state });
   } catch (error) {
@@ -315,7 +312,7 @@ export async function readScopes({
  * Export scope
  * @param {string} id the scope id
  * @returns {Promise<ScopeExportInterface>} a promise that resolves to a scope export object
- * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+ * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
  */
 export async function exportScope({
   id,
@@ -324,7 +321,6 @@ export async function exportScope({
   id: string;
   state: State;
 }): Promise<ScopeExportInterface> {
-  assertRequestSegment(id, 'scope id');
   try {
     debugMessage({
       message: `IgaScopeOps.exportScope: start`,
@@ -436,7 +432,7 @@ export async function exportScopes({
  * @param {string} id the scope id
  * @param {ScopeSkeleton} scopeData the scope object
  * @returns {Promise<ScopeSkeleton | null>} a promise that resolves to a scope object
- * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+ * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
  * @see https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md The `update` row of that record says that an update creates an object that does not exist. This function does not, like the update functions of the other IGA types.
  */
 export async function updateScope({
@@ -448,7 +444,6 @@ export async function updateScope({
   scopeData: ScopeSkeleton;
   state: State;
 }): Promise<ScopeSkeleton | null> {
-  assertRequestSegment(id, 'scope id');
   try {
     return await updateRemote({
       data: scopeData,
@@ -475,7 +470,7 @@ export async function updateScope({
  * @param {ScopeExportInterface} importData scope import data
  * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<ScopeSkeleton[]>} the imported scopes
- * @throws {FrodoError} A scope of the file whose id is not one name is not imported and counts as one that failed, as an import that fails does: no request is sent for it.
+ * @throws {FrodoError} A scope of the file whose id leaves the route of the request is not imported and counts as one that failed, as an import that fails does: the request for it is refused.
  */
 export async function importScopes({
   id,
@@ -503,11 +498,7 @@ export async function importScopes({
       await getResult(
         resultCallback,
         `Error importing scope ${scope.name}`,
-        // the id of the file goes into the path of the read and of the write: a refused id is one failed item, and nothing is requested for it
-        async (item: Parameters<typeof updateRemote<ScopeSkeleton>>[0]) => {
-          assertRequestSegment(scope.id, 'scope id');
-          return await updateRemote(item);
-        },
+        updateRemote<ScopeSkeleton>,
         {
           data: scope,
           type: 'scope',
@@ -533,7 +524,7 @@ export async function importScopes({
  * Delete scope
  * @param {string} id the scope id
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
- * @throws {FrodoError} If the scope id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+ * @throws {FrodoError} If the scope id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
  */
 export async function deleteScope({
   id,
@@ -542,7 +533,6 @@ export async function deleteScope({
   id: string;
   state: State;
 }): Promise<ScopeSkeleton> {
-  assertRequestSegment(id, 'scope id');
   try {
     return await _deleteScope({ id, state });
   } catch (error) {
@@ -554,7 +544,7 @@ export async function deleteScope({
  * Delete scope by name. If no scope or more than one scope has the name, throws an error.
  * @param {string} name the scope name
  * @returns {Promise<ScopeSkeleton>} a promise that resolves to a scope object
- * @throws {FrodoError} If no scope has the name, or more than one has: nothing is deleted then. A scope that the tenant lists with an id that is not one name is not deleted: no request is sent for it.
+ * @throws {FrodoError} If no scope has the name, or more than one has: nothing is deleted then. A scope that the tenant lists with an id that leaves the route of the request is not deleted: the request for it is refused.
  */
 export async function deleteScopeByName({
   name,
@@ -581,7 +571,7 @@ export async function deleteScopeByName({
  * Delete scopes
  * @param {ResultCallback<ScopeSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<ScopeSkeleton[]>} promise that resolves to an array of scope objects
- * @throws {FrodoError} A scope that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+ * @throws {FrodoError} A scope that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
  */
 export async function deleteScopes({
   resultCallback = void 0,
