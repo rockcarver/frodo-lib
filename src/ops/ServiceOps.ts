@@ -21,19 +21,26 @@ import { findFailedRequest, getMetadata } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
+import {
+  itemsOfPage,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 
 export type Service = {
   createServiceExportTemplate(): ServiceExportInterface;
   /**
-   * Get list of services
+   * Get list of services. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without services: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of services fails as well.
    * @param {boolean} globalConfig true if the list of global services is requested, false otherwise. Default: false.
+   * @returns {Promise<AmServiceSkeleton[]>} a promise that resolves to an array of services
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services; without a code if the request fails or the answer is not a list of services
    */
   getListOfServices(
     globalConfig?: boolean
   ): Promise<import('../api/ServiceApi').AmServiceSkeleton[]>;
   /**
-   * Get all services including their descendents.
+   * Get all services including their descendents. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) has none: the answer is an empty list, and a debug message says that it was skipped. `getListOfServices` is the call that tells such a realm from one without services.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback<FullService>} resultCallback Optional callback to process individual results. With a callback, a service that cannot be read is passed to it as an error that names the service and does not fail the read: the services that could be read are returned.
    * @returns Promise resolving to an array of services with their descendants
@@ -81,10 +88,10 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed.
+   * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns Promise resolving to an array of deleted services
-   * @throws {FrodoError} After all services are attempted, names each failed service. Successful deletes are reported, and services unavailable in PingOne Advanced Identity Cloud are skipped.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services (it is not an empty realm: nothing is deleted). After all services are attempted, names each failed service. Successful deletes are reported, and services unavailable in PingOne Advanced Identity Cloud are skipped.
    */
   deleteFullServices(globalConfig?: boolean): Promise<AmServiceSkeleton[]>;
   /**
@@ -387,8 +394,10 @@ export function createServiceExportTemplate({
 }
 
 /**
- * Get list of services
+ * Get list of services. A realm that the deployment does not offer services in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list.
  * @param {boolean} globalConfig true if the list of global services is requested, false otherwise. Default: false.
+ * @returns {Promise<AmServiceSkeleton[]>} a promise that resolves to an array of services
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services; without a code if the request fails or the answer is not a list of services
  */
 export async function getListOfServices({
   globalConfig = false,
@@ -400,29 +409,22 @@ export async function getListOfServices({
   try {
     debugMessage({ message: `ServiceOps.getListOfServices: start`, state });
     // Filter out the Scripting service entities since they consist of scripts, which are handled in ScriptOps.
-    const services = (
-      await _getListOfServices({ globalConfig, state })
-    ).result.filter((s) => !(s._type && s._type.name === 'Scripting'));
+    const services = itemsOfPage<AmServiceSkeleton>(
+      await _getListOfServices({ globalConfig, state }),
+      'services'
+    ).filter((s) => !(s._type && s._type.name === 'Scripting'));
     debugMessage({ message: `ServiceOps.getListOfServices: end`, state });
     return services;
   } catch (error) {
-    if (
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return [];
-    } else {
-      throw new FrodoError(
-        `Error getting list of ${globalConfig ? 'global' : `${getCurrentRealmName(state) + ' realm'}`} services`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error getting list of ${globalConfig ? 'global' : `${getCurrentRealmName(state) + ' realm'}`} services`,
+      error
+    );
   }
 }
 
 /**
- * Get all services including their descendents.
+ * Get all services including their descendents. A realm that the deployment does not offer services in has none: the answer is an empty list, and a debug message says that the list was skipped.
  * Every service is attempted. Without a result callback the function throws one error after all services were attempted that carries one nested error per service that could not be read. With a result callback each service is passed to it as it is read (a service that cannot be read as an error that names the service), nothing is thrown for such a service, and the services that could be read are returned. A failure to list the services always throws.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback<FullService>} resultCallback Optional callback to process individual results
@@ -444,7 +446,14 @@ export async function getFullServices({
       message: `ServiceOps.getFullServices: start, globalConfig=${globalConfig}`,
       state,
     });
-    const serviceList = await getListOfServices({ globalConfig, state });
+    // a realm that does not offer services has none
+    const serviceList = await skipWhenNotAvailable({
+      run: () => getListOfServices({ globalConfig, state }),
+      fallback: [] as AmServiceSkeleton[],
+      caller: 'ServiceOps.getFullServices',
+      what: 'listing the services',
+      state,
+    });
 
     fullServiceData = await Promise.all(
       serviceList.map(async (listItem) => {
@@ -916,7 +925,7 @@ export async function deleteFullService({
 }
 
 /**
- * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted (its request is refused): it counts as one service that could not be deleted, and the others are still tried.
+ * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted (its request is refused): it counts as one service that could not be deleted, and the others are still tried. A realm that the deployment does not offer services in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @return {Promise<AmServiceSkeleton[]>} a promise resolving to an array of deleted service objects
  */
@@ -934,6 +943,7 @@ export async function deleteFullServices({
     state,
   });
   try {
+    // a realm that does not offer services is not an empty realm: the error of the list, with its code, is thrown
     const serviceList = await getListOfServices({ globalConfig, state });
 
     // one after the other, in the order of the list: the requests, the messages and the errors come in that order, and no delete
@@ -963,7 +973,7 @@ export async function deleteFullServices({
       }
     }
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${
         globalConfig ? 'global' : `${getCurrentRealmName(state) + ' realm'}`
       } full service configs`,

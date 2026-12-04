@@ -26,6 +26,7 @@ import { encodedName, isOneSafeSegment } from '../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
+import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
@@ -61,6 +62,12 @@ import {
   type RealmSpecOf,
 } from './internal/FileSetEngine';
 import {
+  itemsOfPage,
+  noteSkipped,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
+import {
   addRelationship,
   createManagedObject,
   queryManagedObjects,
@@ -82,9 +89,10 @@ import { getRealms } from './RealmOps';
 
 export type Agent = {
   /**
-   * Read all agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not part of the answer; see `frodo.oauth2oidc`.
+   * Read all agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not part of the answer; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list; `frodo.oauth2oidc.cimd.isCIMDProfileAvailable` is the question that answers no without an error.
    * @param {boolean} refreshCache true to ask the server again and replace the cached list of the realm. Default: false.
    * @returns {Promise<AgentType[]>} a promise that resolves to an array of agent type strings
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if the request fails or the answer is not a list of agent types
    */
   readAgentTypes(refreshCache?: boolean): Promise<AgentType[]>;
   /**
@@ -98,9 +106,10 @@ export type Agent = {
     agentId: string
   ): Promise<AgentSkeleton>;
   /**
-   * Read all agents. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`.
+   * Read all agents. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without agents: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of agents fails as well.
    * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AgentSkeleton[]>} a promise that resolves to an array of agent objects
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if a request fails or an answer is not a list of agents
    */
   readAgents(globalConfig: boolean): Promise<AgentSkeleton[]>;
   /**
@@ -108,22 +117,25 @@ export type Agent = {
    * @param {string} agentId agent id/name
    * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AgentSkeleton>} a promise that resolves to an agent object
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents (it is not an agent that is missing); without a code if the agent is not found, or more than one is
    */
   readAgent(agentId: string, globalConfig: boolean): Promise<AgentSkeleton>;
   /**
    * Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not deleted; see `frodo.oauth2oidc`.
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
    * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted and counts as one that failed, as a delete that fails does: the request path guard of the library refuses the request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents (nothing is deleted: it is not a realm without agents)
    */
   deleteAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>;
   /**
    * Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`.
    * @param agentId agent id/name
    * @throws {FrodoError} An agent that the tenant lists with an id that leaves the route of the request (a dot segment, a backslash, an escaped slash, a control character, a `#`) is not deleted: the request path guard of the library refuses the delete request for it. An id with a `?` is not refused: the delete goes to the agent before the `?`.
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents
    */
   deleteAgent(agentId: string): Promise<void>;
   /**
-   * Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`.
+   * Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.
    * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AgentExportInterface>} Promise resolving to an AgentExportInterface object.
    */
@@ -486,11 +498,13 @@ export type Agent = {
    * Read agent group by id
    * @param {string} groupId Group id
    * @returns {Promise<AgentGroupSkeleton>} a promise that resolves to a agent group object
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents (it is not a group that is missing); without a code if the group does not exist
    */
   readAgentGroup(groupId: string): Promise<AgentGroupSkeleton>;
   /**
-   * Read all agent groups.
+   * Read all agent groups. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without agent groups: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of agent groups fails as well.
    * @returns {Promise<AgentGroupSkeleton[]>} a promise that resolves to an array of agent group objects
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if the request fails or the answer is not a list of agent groups
    */
   readAgentGroups(): Promise<AgentGroupSkeleton[]>;
   /**
@@ -500,7 +514,7 @@ export type Agent = {
    */
   exportAgentGroup(groupId: string): Promise<AgentGroupExportInterface>;
   /**
-   * Export all agent groups. The response can be saved to file as is.
+   * Export all agent groups. The response can be saved to file as is. A realm that the deployment does not offer agents in has no agent groups to export: the result holds none, and nothing is reported.
    * @returns {Promise<AgentGroupExportInterface>} Promise resolving to a AgentGroupExportInterface object.
    */
   exportAgentGroups(): Promise<AgentGroupExportInterface>;
@@ -963,11 +977,12 @@ function getAgentTypeBlacklist(state: State): AgentType[] {
 }
 
 /**
- * Read all available agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not returned; see `frodo.oauth2oidc`.
+ * Read all available agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not returned; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in is not a realm without types: the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @param {object} params structured and named parameters
  * @param {boolean} params.refreshCache true to ask the server again and replace the cached list. Default: false.
  * @param {State} params.state the state object
  * @returns {Promise<AgentType[]>} a promise that resolves to an array of agent type ids
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if the request fails or the answer is not a list of agent types
  */
 export async function readAgentTypes({
   refreshCache = false,
@@ -988,9 +1003,10 @@ export async function readAgentTypes({
 }
 
 /**
- * Get all agents. Results are sorted alphabetically. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`.
+ * Get all agents. Results are sorted alphabetically. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in is not a realm without agents: the error carries the code `OPERATION_NOT_AVAILABLE`, and the answer of a deployment without the endpoint (404) is still an empty list.
  * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AgentSkeleton[]>} a promise that resolves to an array of agent objects
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if a request fails or an answer is not a list of agents
  */
 export async function readAgents({
   state,
@@ -1019,8 +1035,12 @@ async function _readAgents({
     debugMessage({ message: `AgentOps.readAgents: start`, state });
     let agents = [];
     if (globalConfig) {
-      const resolved = await _getAgents({ state, globalConfig });
-      agents = agents.concat(resolved.result);
+      agents = agents.concat(
+        itemsOfPage<AgentSkeleton>(
+          await _getAgents({ state, globalConfig }),
+          'agents'
+        )
+      );
     } else {
       // readAgentTypes leaves out the types that this code does not handle
       const availableAgentTypes = await readAgentTypes({ state });
@@ -1032,10 +1052,22 @@ async function _readAgents({
       const errors: Error[] = [];
       const failedAgentTypes: AgentType[] = [];
       resolved.forEach((result, index) => {
+        let items: AgentSkeleton[] | undefined;
+        let failure: unknown = result.status === 'rejected' && result.reason;
         if (result.status === 'fulfilled') {
-          agents = agents.concat(result.value.result);
+          try {
+            items = itemsOfPage<AgentSkeleton>(
+              result.value,
+              `agents of type '${availableAgentTypes[index]}'`
+            );
+          } catch (error) {
+            failure = error;
+          }
+        }
+        if (items) {
+          agents = agents.concat(items);
         } else {
-          const error = result.reason as Error & {
+          const error = failure as Error & {
             httpStatus?: number;
             response?: { status?: number };
           };
@@ -1070,15 +1102,10 @@ async function _readAgents({
     if (hasAgentTypeErrors) {
       throw error;
     }
-    if (
-      (error.response?.status === 403 &&
-        error.response?.data?.message ===
-          'This operation is not available in PingOne Advanced Identity Cloud.') ||
-      error.response?.status === 404
-    ) {
+    if (error.response?.status === 404) {
       return [];
     } else {
-      throw new FrodoError(
+      throw wrapFailure(
         `Error reading ${getCurrentRealmName(state) + ' realm'} agents`,
         error
       );
@@ -1112,7 +1139,7 @@ export async function readAgent({
       return agents[0];
     }
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error reading ${getCurrentRealmName(state) + ' realm'} agent ${agentId}`,
       error
     );
@@ -1300,7 +1327,7 @@ function _reportAgentImport({
  * @param {object} params structured and named parameters
  * @param {ResultCallback<AgentSkeleton>} params.resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried.
  * @param {State} params.state state object
- * @throws {FrodoError} If the agents cannot be read (always), or if one or more agents cannot be deleted and there is no result callback.
+ * @throws {FrodoError} If the agents cannot be read (always), or if one or more agents cannot be deleted and there is no result callback. A realm that the deployment does not offer agents in is not an empty realm: the error carries the code `OPERATION_NOT_AVAILABLE` and nothing is deleted.
  */
 export async function deleteAgents({
   resultCallback,
@@ -1336,7 +1363,7 @@ export async function deleteAgents({
     if (errors.length > 0) {
       throw error;
     }
-    throw new FrodoError(`Error deleting agents`, error);
+    throw wrapFailure(`Error deleting agents`, error);
   }
 }
 
@@ -1374,7 +1401,7 @@ export async function deleteAgent({
     }
     debugMessage({ message: `AgentOps.deleteAgent: end`, state });
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} agent ${agentId}`,
       error
     );
@@ -1382,7 +1409,7 @@ export async function deleteAgent({
 }
 
 /**
- * Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`.
+ * Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in has none to export: the result holds none.
  * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AgentExportInterface>} Promise resolving to an AgentExportInterface object.
  */
@@ -1397,7 +1424,14 @@ export async function exportAgents({
   try {
     debugMessage({ message: `AgentOps.exportAgents: start`, state });
     const exportData = createAgentExportTemplate({ state });
-    const agents = await readAgents({ state, globalConfig });
+    // a realm that does not offer agents has none to export
+    const agents = await skipWhenNotAvailable({
+      run: () => readAgents({ state, globalConfig }),
+      fallback: [] as AgentSkeleton[],
+      caller: 'AgentOps.exportAgents',
+      what: 'reading the agents',
+      state,
+    });
     indicatorId = createProgressIndicator({
       total: agents.length,
       message: `Exporting ${getCurrentRealmName(state) + ' realm'} agents...`,
@@ -1455,7 +1489,7 @@ export async function exportAgent({
     debugMessage({ message: `AgentOps.exportAgent: end`, state });
     return exportData;
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error exporting ${getCurrentRealmName(state) + ' realm'} agent ${agentId}`,
       error
     );
@@ -3734,6 +3768,7 @@ export async function importAIAgent({
  * Read agent group by id
  * @param {string} groupId Agent group id
  * @returns {Promise<AgentGroupSkeleton>} a promise that resolves to a agent group object
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents (it is not a group that is missing); without a code if the group does not exist
  */
 export async function readAgentGroup({
   groupId,
@@ -3754,8 +3789,9 @@ export async function readAgentGroup({
 }
 
 /**
- * Read all agent groups.
+ * Read all agent groups. A realm that the deployment does not offer agents in is not a realm without agent groups: the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @returns {Promise<AgentGroupSkeleton[]>} a promise that resolves to an array of agent group objects
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if the request fails or the answer is not a list of agent groups
  */
 export async function readAgentGroups({
   state,
@@ -3763,21 +3799,15 @@ export async function readAgentGroups({
   state: State;
 }): Promise<AgentGroupSkeleton[]> {
   try {
-    const { result } = await _getAgentGroups({ state });
-    return result;
+    return itemsOfPage<AgentGroupSkeleton>(
+      await _getAgentGroups({ state }),
+      'agent groups'
+    );
   } catch (error) {
-    if (
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return [];
-    } else {
-      throw new FrodoError(
-        `Error reading ${getCurrentRealmName(state) + ' realm'} agent groups`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} agent groups`,
+      error
+    );
   }
 }
 
@@ -3802,7 +3832,7 @@ export async function exportAgentGroup({
     exportData.agentGroup[groupId] = group;
     return exportData;
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error exporting ${getCurrentRealmName(state) + ' realm'} agent group ${groupId}`,
       error
     );
@@ -3825,7 +3855,14 @@ export async function exportAgentGroups({
       state,
     });
     const exportData = createAgentGroupExportTemplate({ state });
-    const groups = await readAgentGroups({ state });
+    // a realm that does not offer agents has no agent groups to export
+    const groups = await skipWhenNotAvailable({
+      run: () => readAgentGroups({ state }),
+      fallback: [] as AgentGroupSkeleton[],
+      caller: 'AgentOps.exportAgentGroups',
+      what: 'reading the agent groups',
+      state,
+    });
     indicatorId = createProgressIndicator({
       total: groups.length,
       message: `Exporting ${getCurrentRealmName(state) + ' realm'} agent groups...`,
@@ -4488,7 +4525,8 @@ async function readSelectedAgents(
  * type pulls is read (one request for each, the types that another owner pulls and the Soap STS agent outside a classic
  * deployment are not asked for, so no request is sent for the AI agents and no 501 comes from them), and each agent is read by its
  * type and id. A type whose list answers 501 has no agent here and no folder; any other failure of a list fails the realm, after
- * every list was tried.
+ * every list was tried. A realm that the deployment does not offer agents in (its list of agent types fails with the code
+ * `OPERATION_NOT_AVAILABLE`) answers that it does not offer the type: a finding of the kind `notice`, and no folder.
  * @param {string} realm the realm, which the state is set to
  * @param {Record<string, Record<string, string[]>>} select Optional. The ids to read, for each realm and agent type
  * @param {State} state the state
@@ -4514,7 +4552,21 @@ async function readAgentsOfRealm({
   if (state.getDeploymentType() !== Constants.CLASSIC_DEPLOYMENT_TYPE_KEY) {
     skipped.add('SoapSTSAgent');
   }
-  const types = (await readAgentTypeItems({ state }))
+  let typeItems: Awaited<ReturnType<typeof readAgentTypeItems>>;
+  try {
+    typeItems = await readAgentTypeItems({ state });
+  } catch (error) {
+    if (!isOperationNotAvailable(error)) throw error;
+    // the deployment does not offer agents in this realm: a notice, not an empty folder
+    noteSkipped({
+      error,
+      caller: 'AgentOps.pullAgentsConfig',
+      what: 'the agents of the realm',
+      state,
+    });
+    return { offered: false };
+  }
+  const types = typeItems
     .map((item) => item._id as string)
     .filter((agentType) => !skipped.has(agentType));
   const lists: RealmObjects[] = [];

@@ -24,6 +24,12 @@ import {
 import { getMetadata, getResult } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import {
+  itemsOfPage,
+  objectOfAnswer,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { ExportMetaData, ResultCallback } from './OpsTypes';
 
 export type SecretStore = {
@@ -69,9 +75,10 @@ export type SecretStore = {
     globalConfig: boolean
   ): Promise<SecretStoreSchemaSkeleton>;
   /**
-   * Read all secret stores.
+   * Read all secret stores. In a PingOne Advanced Identity Cloud tenant the one store that exists (ESV) is read. A realm that the deployment does not offer secret stores in (the root realm of such a tenant) is not a realm without secret stores: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of stores (not a store on Cloud), and a list that says it is cut, fail as well.
    * @param {boolean} globalConfig true if global secret stores are the target of the operation, false otherwise. Default: false.
    * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer secret stores; without a code if the request fails or the answer is not what was asked for
    */
   readSecretStores(globalConfig: boolean): Promise<SecretStoreSkeleton[]>;
   /**
@@ -113,7 +120,7 @@ export type SecretStore = {
     globalConfig: boolean
   ): Promise<SecretStoreExportInterface>;
   /**
-   * Export all secret stores. The response can be saved to file as is. A secret store whose mappings cannot be read is not exported: the callback gets one error that names the store, or, without a callback, the function throws.
+   * Export all secret stores. The response can be saved to file as is. A realm that the deployment does not offer secret stores in has none to export: the export holds none. A secret store whose mappings cannot be read is not exported: the callback gets one error that names the store, or, without a callback, the function throws.
    * @param {boolean} globalConfig true if global secret stores are the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreExportInterface>} Promise resolving to a SecretStoreExportInterface object.
@@ -176,11 +183,11 @@ export type SecretStore = {
     globalConfig: boolean
   ): Promise<SecretStoreSkeleton>;
   /**
-   * Delete all secret stores
+   * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @param {boolean} globalConfig true if the secret store mappings are global, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
-   * @throws {FrodoError} A store that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer secret stores. A store that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteSecretStores(
     globalConfig: boolean,
@@ -565,9 +572,10 @@ export async function readSecretStoreSchema({
 }
 
 /**
- * Read all secret stores.
+ * Read all secret stores. In a PingOne Advanced Identity Cloud tenant the one store that exists (ESV) is read. A realm that the deployment does not offer secret stores in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list.
  * @param {boolean} globalConfig true if global secret stores are the target of the operation, false otherwise. Default: false.
  * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer secret stores; without a code if the request fails or the answer is not what was asked for
  */
 export async function readSecretStores({
   globalConfig = false,
@@ -585,32 +593,27 @@ export async function readSecretStores({
       state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY;
     let result = [];
     if (isCloudDeployment) {
-      try {
-        result.push(
+      result.push(
+        objectOfAnswer<SecretStoreSkeleton>(
           await getSecretStore({
             secretStoreId: 'ESV',
             secretStoreTypeId: 'GoogleSecretManagerSecretStoreProvider',
             globalConfig,
             state,
-          })
-        );
-      } catch (e) {
-        if (
-          e.response?.status === 403 &&
-          e.response?.data?.message ===
-            'This operation is not available in PingOne Advanced Identity Cloud.'
-        ) {
-          return result;
-        }
-        throw e;
-      }
+          }),
+          'the secret store ESV'
+        )
+      );
     } else {
-      result = (await getSecretStores({ globalConfig, state })).result;
+      result = itemsOfPage<SecretStoreSkeleton>(
+        await getSecretStores({ globalConfig, state }),
+        'secret stores'
+      );
     }
     debugMessage({ message: `SecretStoreOps.readSecretStores: end`, state });
     return result;
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error reading ${getCurrentRealmName(state) + ' realm'} secret stores`,
       error
     );
@@ -767,7 +770,7 @@ export async function exportSecretStore({
 }
 
 /**
- * Export all secret stores. The response can be saved to file as is. A secret store whose mappings cannot be read is not exported: the callback gets one error that names the store, or, without a callback, the function throws.
+ * Export all secret stores. The response can be saved to file as is. A realm that the deployment does not offer secret stores in has none to export: the export holds none. A secret store whose mappings cannot be read is not exported: the callback gets one error that names the store, or, without a callback, the function throws.
  * @param {boolean} globalConfig true if global secret stores are the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @returns {Promise<SecretStoreExportInterface>} Promise resolving to a SecretStoreExportInterface object.
@@ -788,7 +791,14 @@ export async function exportSecretStores({
       state,
     });
     const exportData = createSecretStoreExportTemplate({ state });
-    const secretStores = await readSecretStores({ globalConfig, state });
+    // a realm that does not offer secret stores has none to export
+    const secretStores = await skipWhenNotAvailable({
+      run: () => readSecretStores({ globalConfig, state }),
+      fallback: [] as SecretStoreSkeleton[],
+      caller: 'SecretStoreOps.exportSecretStores',
+      what: 'reading the secret stores',
+      state,
+    });
     indicatorId = createProgressIndicator({
       total: secretStores.length,
       message: 'Exporting secret stores...',
@@ -1029,10 +1039,11 @@ export async function deleteSecretStore({
 }
 
 /**
- * Delete all secret stores
+ * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @param {boolean} globalConfig true if the secret store mappings are global, false otherwise. Default: false.
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer secret stores
  */
 export async function deleteSecretStores({
   globalConfig = false,
@@ -1071,7 +1082,7 @@ export async function deleteSecretStores({
     debugMessage({ message: `SecretStoreOps.deleteSecretStores: end`, state });
     return deleted.filter((s) => s);
   } catch (e) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} secret stores`,
       e
     );

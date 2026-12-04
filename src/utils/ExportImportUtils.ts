@@ -40,6 +40,12 @@ import {
   withTrailingNewline,
 } from './ExportFileFormatUtils';
 import { isEqualJson } from './JsonUtils';
+import {
+  findFailedRequest,
+  isOperationNotAvailable,
+} from './OperationNotAvailableUtils';
+
+export { findFailedRequest };
 
 export { escapePlaceholders, getTypedFilename, unescapePlaceholders };
 
@@ -1091,51 +1097,10 @@ function isCausedByInsufficientScope(error: unknown): boolean {
 }
 
 /**
- * Check if an error is the answer of PingOne Advanced Identity Cloud that an
- * operation is not available in it (HTTP 403 with a fixed message).
- * The answer is read in both shapes in which it reaches `getResult`: from the
- * response of the raw `AxiosError` that a function of the api layer throws
- * (`response.status`, `response.data.message`), and from the `httpStatus` and
- * `httpMessage` that a `FrodoError` copies from its immediate original error.
- * @param {unknown} error the error to inspect
- * @returns {boolean} true if the error is that answer
- */
-function isNotAvailableInCloud(error: unknown): boolean {
-  const httpError = (error ?? {}) as FrodoError & {
-    response?: { status?: number; data?: { message?: string } };
-  };
-  return (
-    (httpError.response?.status ?? httpError.httpStatus) === 403 &&
-    (httpError.response?.data?.message ?? httpError.httpMessage) ===
-      'This operation is not available in PingOne Advanced Identity Cloud.'
-  );
-}
-
-/**
- * Find the request that failed, as `METHOD url`, in an error and the errors nested in it.
- * @param {unknown} error the error to inspect
- * @returns {string | undefined} the request, or undefined if no error in the chain carries one
- */
-export function findFailedRequest(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined;
-  const config = (error as { config?: { url?: string; method?: string } })
-    .config;
-  if (config?.url)
-    return `${(config.method ?? 'get').toUpperCase()} ${config.url}`;
-  const originalErrors = (error as FrodoError).originalErrors;
-  if (!Array.isArray(originalErrors)) return undefined;
-  for (const originalError of originalErrors) {
-    const request = findFailedRequest(originalError);
-    if (request) return request;
-  }
-  return undefined;
-}
-
-/**
  * Helper that calls a function expecting a result, and handles that result in the given result callback if it exists.
  * A result that is not null or undefined is passed to the callback as a success, including a falsy one (false, 0 or an empty string); an error is passed to it as a failure.
  * Two kinds of failure are treated on purpose:
- * - The answer of PingOne Advanced Identity Cloud that an operation is not available in it (HTTP 403) is neither a success nor a failure: it is not passed to the callback, nothing is thrown and null is returned, so that an export of everything skips what the deployment does not offer. A debug message names the skipped operation and the request. The answer is recognised whether the function throws the raw `AxiosError` of the api layer or a `FrodoError` that wraps it.
+ * - The answer of PingOne Advanced Identity Cloud that an operation is not available in it (HTTP 403) is neither a success nor a failure: it is not passed to the callback, nothing is thrown and null is returned, so that an export of everything skips what the deployment does not offer. A debug message names the skipped operation and the request. The answer is recognised by `isOperationNotAvailable`, the one test of it: the raw `AxiosError` of the api layer, a `FrodoError` that copied it, and a `FrodoError` that carries the code `OPERATION_NOT_AVAILABLE`, or that wraps errors that all carry it, at any depth (the raw answer is looked for at the first level only). A read of the library throws that code (it does not hide the refusal in an empty result) and this function is where an export skips it.
  * - A credential that lacks a scope the operation needs (an `InsufficientScopeError` anywhere in the error chain) is a failure like any other: the item could not be processed. The error that is thrown or passed to the callback carries the code `INSUFFICIENT_SCOPE`.
  * @param {ResultCallback<R> | undefined} resultCallback The result callback
  * @param {string} errorMessage The error message to associate with the error if one occurs
@@ -1157,7 +1122,7 @@ export async function getResult<R>(
     }
     return result;
   } catch (error) {
-    if (isNotAvailableInCloud(error)) {
+    if (isOperationNotAvailable(error)) {
       const state = (parameters as { state?: State }[]).find(
         (parameter) => typeof parameter?.state?.getDebugHandler === 'function'
       )?.state;

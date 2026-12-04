@@ -92,6 +92,7 @@ import {
   readSocialIdentityProviders,
 } from './IdpOps';
 import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
+import { skipWhenNotAvailable } from './internal/OperationNotAvailable';
 import {
   defineReferenceSource as defineSource,
   findReferencesInSources,
@@ -1384,7 +1385,14 @@ async function exportSingleJourney({
       if (deps && nodeType === 'product-Saml2Node') {
         if (!allSaml2Providers) {
           try {
-            allSaml2Providers = await readSaml2ProviderStubs({ state });
+            // a realm that does not offer SAML2 providers has none to export
+            allSaml2Providers = await skipWhenNotAvailable({
+              run: () => readSaml2ProviderStubs({ state }),
+              fallback: [],
+              caller: 'JourneyOps.exportJourney',
+              what: 'reading the saml2 providers',
+              state,
+            });
           } catch (error) {
             errors.push(new FrodoError(`Error reading saml2 providers`, error));
           }
@@ -1414,7 +1422,14 @@ async function exportSingleJourney({
         !socialProviderPromise &&
         nodeType.startsWith('SocialProviderHandlerNode')
       ) {
-        socialProviderPromise = readSocialIdentityProviders({ state });
+        // a realm that does not offer social identity providers has none to export
+        socialProviderPromise = skipWhenNotAvailable({
+          run: () => readSocialIdentityProviders({ state }),
+          fallback: [],
+          caller: 'JourneyOps.exportJourney',
+          what: 'reading the social identity providers',
+          state,
+        });
       }
 
       // If this is a SelectIdPNode and filteredProviters is not already set to empty array set filteredSocialProviers.
@@ -1533,7 +1548,14 @@ async function exportSingleJourney({
           if (deps && innerNodeType === 'product-Saml2Node') {
             if (!allSaml2Providers) {
               try {
-                allSaml2Providers = await readSaml2ProviderStubs({ state });
+                // a realm that does not offer SAML2 providers has none to export
+                allSaml2Providers = await skipWhenNotAvailable({
+                  run: () => readSaml2ProviderStubs({ state }),
+                  fallback: [],
+                  caller: 'JourneyOps.exportJourney',
+                  what: 'reading the saml2 providers',
+                  state,
+                });
               } catch (error) {
                 errors.push(
                   new FrodoError(`Error reading saml2 providers`, error)
@@ -1565,7 +1587,14 @@ async function exportSingleJourney({
             !socialProviderPromise &&
             innerNodeType.startsWith('SocialProviderHandlerNode')
           ) {
-            socialProviderPromise = readSocialIdentityProviders({ state });
+            // a realm that does not offer social identity providers has none to export
+            socialProviderPromise = skipWhenNotAvailable({
+              run: () => readSocialIdentityProviders({ state }),
+              fallback: [],
+              caller: 'JourneyOps.exportJourney',
+              what: 'reading the social identity providers',
+              state,
+            });
           }
 
           // If this is a SelectIdPNode and filteredProviters is not already set to empty array set filteredSocialProviers.

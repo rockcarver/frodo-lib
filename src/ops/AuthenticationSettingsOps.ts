@@ -8,13 +8,19 @@ import { debugMessage } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import {
+  objectOfAnswer,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { type ExportMetaData } from './OpsTypes';
 
 export type AuthenticationSettings = {
   /**
-   * Read authentication settings
+   * Read authentication settings. A realm that the deployment does not offer authentication settings in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE: it does not answer null. An answer that is not an object fails as well.
    * @param {boolean} globalConfig true if global authentication settings is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AuthenticationSettingsSkeleton>} a promise that resolves an authentication settings object
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer authentication settings; without a code if the request fails or the answer is not an object
    */
   readAuthenticationSettings(
     globalConfig: boolean
@@ -30,7 +36,7 @@ export type AuthenticationSettings = {
     globalConfig: boolean
   ): Promise<AuthenticationSettingsSkeleton>;
   /**
-   * Export authentication settings
+   * Export authentication settings. A realm that the deployment does not offer authentication settings in has none to export: the export holds none (`authentication` is null), and nothing is reported.
    * @param {boolean} globalConfig true if global authentication settings is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AuthenticationSettingsExportInterface>} a promise that resolves to an AuthenticationSettingsExportInterface object
    */
@@ -98,9 +104,10 @@ export function createAuthenticationSettingsExportTemplate({
 }
 
 /**
- * Read authentication settings
+ * Read authentication settings. A realm that the deployment does not offer authentication settings in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with null.
  * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
  * @returns {Promise} a promise that resolves to an object containing an array of authentication settingss
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer authentication settings; without a code if the request fails or the answer is not an object
  */
 export async function readAuthenticationSettings({
   state,
@@ -110,21 +117,15 @@ export async function readAuthenticationSettings({
   globalConfig: boolean;
 }): Promise<AuthenticationSettingsSkeleton> {
   try {
-    const settings = await _getAuthenticationSettings({ state, globalConfig });
-    return settings;
+    return objectOfAnswer<AuthenticationSettingsSkeleton>(
+      await _getAuthenticationSettings({ state, globalConfig }),
+      'authentication settings'
+    );
   } catch (error) {
-    if (
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return null;
-    } else {
-      throw new FrodoError(
-        `Error reading ${getCurrentRealmName(state) + ' realm'} authentication settings`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} authentication settings`,
+      error
+    );
   }
 }
 
@@ -177,9 +178,13 @@ export async function exportAuthenticationSettings({
       message: `AuthenticationSettingsOps.exportAuthenticationSettings: start`,
       state,
     });
-    const settingsData = await readAuthenticationSettings({
+    // a realm that does not offer authentication settings has none to export
+    const settingsData = await skipWhenNotAvailable({
+      run: () => readAuthenticationSettings({ state, globalConfig }),
+      fallback: null as AuthenticationSettingsSkeleton | null,
+      caller: 'AuthenticationSettingsOps.exportAuthenticationSettings',
+      what: 'reading the authentication settings',
       state,
-      globalConfig,
     });
     const exportData = createAuthenticationSettingsExportTemplate({ state });
     exportData.authentication = settingsData;

@@ -15,9 +15,11 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../utils/Console';
-import { findFailedRequest, getMetadata } from '../utils/ExportImportUtils';
+import { getMetadata } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { FrodoError } from './FrodoError';
+import { noteSkipped, wrapFailure } from './internal/OperationNotAvailable';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readSaml2EntityIds } from './Saml2Ops';
 
@@ -28,8 +30,9 @@ export type CirclesOfTrust = {
    */
   createCirclesOfTrustExportTemplate(): CirclesOfTrustExportInterface;
   /**
-   * Read all circles of trust
+   * Read all circles of trust. A realm that the deployment does not offer circles of trust in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE.
    * @param {string[]} entityProviders filter by entity providers
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if the request fails
    */
   readCirclesOfTrust(
     entityProviders?: string[]
@@ -64,9 +67,9 @@ export type CirclesOfTrust = {
    */
   deleteCircleOfTrust(cotId: string): Promise<CircleOfTrustSkeleton>;
   /**
-   * Delete circles of trust
+   * Delete circles of trust. A realm that the deployment does not offer circles of trust in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @param {string[]} entityProviders filter by entity providers
-   * @throws {FrodoError} A circle of trust that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust. A circle of trust that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteCirclesOfTrust(
     entityProviders?: string[]
@@ -203,7 +206,8 @@ export function createCirclesOfTrustExportTemplate({
 }
 
 /**
- * Get circles of trust
+ * Get circles of trust. A realm that the deployment does not offer circles of trust in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`.
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if the request fails
  */
 export async function readCirclesOfTrust({
   entityProviders = [],
@@ -240,7 +244,7 @@ export async function readCirclesOfTrust({
     });
     return result;
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error reading ${getCurrentRealmName(state) + ' realm'} circles of trust`,
       error
     );
@@ -422,9 +426,10 @@ export async function deleteCirclesOfTrust({
     if (errors.length > 0) {
       throw error;
     }
-    throw new FrodoError(
+    // the circles could not be read: that error is the cause (with the code OPERATION_NOT_AVAILABLE if the realm does not offer them)
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} circles of trust`,
-      errors
+      error
     );
   }
 }
@@ -527,15 +532,12 @@ export async function exportCirclesOfTrust({
     });
     return exportData;
   } catch (error) {
-    if (
-      error.httpStatus === 403 &&
-      error.httpMessage ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
+    if (isOperationNotAvailable(error)) {
       // not an error: the deployment does not offer circles of trust, so there are none to export
-      const request = findFailedRequest(error);
-      debugMessage({
-        message: `CirclesOfTrustOps.exportCirclesOfTrust: skipped, circles of trust are not available in PingOne Advanced Identity Cloud${request ? ` [${request}]` : ''}`,
+      noteSkipped({
+        error,
+        caller: 'CirclesOfTrustOps.exportCirclesOfTrust',
+        what: 'the circles of trust',
         state,
       });
       return exportData;
