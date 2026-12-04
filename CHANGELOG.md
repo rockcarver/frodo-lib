@@ -10,6 +10,20 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-66] - 2026-12-04
+
+### Added
+- Introduced a request path guard that intercepts all requests to ensure they do not deviate from their intended routes. Requests with paths leaving their designated routes are now refused, preventing any unauthorized actions or retries (#1246).
+- Added support for pulling and pushing agent families as file sets. This includes CIMD profiles, trusted JWT issuers, software publishers, agents, and AI agents, enhancing the file-set management capabilities (#1237).
+- Implemented IGA scopes, providing a new module `IgaScopeApi` and facade `frodo.cloud.iga.scope` with twelve methods. This feature supports full export and import functionalities, integrating IGA scopes into the library (#1243).
+
+### Changed
+- Updated the handling of full-import role results to preserve successful imports even when built-in roles are refused. When a result callback is provided, successful imports are retained, and refusals are reported separately. Without a callback, all roles are attempted, and errors are collected and thrown after processing (#1231, #1235).
+
+### Fixed
+- Resolved an issue where managed object types, IDs, property names, and relationship names that were not a single name were incorrectly processed. These are now refused before any request, ensuring accurate request handling (#1238).
+- Corrected the handling of malformed terms and conditions files during push operations. Files missing a versions list or containing malformed translations are now refused before sending, preventing potential configuration overwrites (#1229).
+
 ## [v5.0.0-65] - 2026-12-01
 
 ### Added
@@ -3226,6 +3240,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-66]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-65...v5.0.0-66
 [v5.0.0-65]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-64...v5.0.0-65
 [v5.0.0-64]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-63...v5.0.0-64
 [v5.0.0-63]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-62...v5.0.0-63
