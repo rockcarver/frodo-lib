@@ -32,7 +32,6 @@ import {
 import { isScriptValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
-import { assertRequestSegment } from './internal/RequestPathIds';
 
 export type Script = {
   /**
@@ -116,14 +115,14 @@ export type Script = {
    * Delete script
    * @param {string} scriptId script id
    * @returns {Promise<ScriptSkeleton>} promise that resolves to a script object
-   * @throws {FrodoError} If the script id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank). Nothing is requested then.
+   * @throws {FrodoError} If the script id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteScript(scriptId: string): Promise<ScriptSkeleton>;
   /**
    * Delete script by name. Only a script whose name is the given name is deleted.
    * @param {String} scriptName script name
    * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
-   * @throws {FrodoError} If no script has the name, or more than one has: nothing is deleted then. A script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} If no script has the name, or more than one has: nothing is deleted then. A script that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteScriptByName(scriptName: string): Promise<ScriptSkeleton>;
   /**
@@ -131,7 +130,7 @@ export type Script = {
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @param {ScriptFilter} filter Optional script filter
    * @returns {Promise<ScriptSkeleton[]>} a promise that resolves to an array of script objects
-   * @throws {FrodoError} A script that the tenant lists with an id that is not one name is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
+   * @throws {FrodoError} A script that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteScripts(
     resultCallback?: ResultCallback<ScriptSkeleton>,
@@ -789,7 +788,6 @@ export async function deleteScript({
   scriptId: string;
   state: State;
 }): Promise<ScriptSkeleton> {
-  assertRequestSegment(scriptId, 'script id');
   try {
     return await _deleteScript({ scriptId, state });
   } catch (error) {
@@ -826,7 +824,6 @@ export async function deleteScriptByName({
       );
     }
     const [script] = scripts;
-    assertRequestSegment(script._id, 'script id');
     return await _deleteScript({ scriptId: script._id, state });
   } catch (error) {
     throw new FrodoError(

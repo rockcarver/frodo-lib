@@ -60,7 +60,6 @@ import {
   type RealmRead,
   type RealmSpecOf,
 } from './internal/FileSetEngine';
-import { assertRequestSegment } from './internal/RequestPathIds';
 import {
   addRelationship,
   createManagedObject,
@@ -1149,7 +1148,6 @@ async function _deleteAgentByTypeAndId({
   agentId: string;
   state: State;
 }): Promise<AgentSkeleton> {
-  assertRequestSegment(agentId, 'agent id');
   return _deleteAgentByTypeAndIdApi({ agentType, agentId, state });
 }
 
@@ -3430,8 +3428,6 @@ export async function deleteAIAgents({
       agents,
       debugName: 'deleteAIAgents',
       deleteOne: (agent) => {
-        // deleteAIAgent finds the agent by this id before it deletes it: the id that the tenant listed is checked before that read
-        assertRequestSegment(agent['_id'], 'agent id');
         return deleteAIAgent({ agentId: agent['_id'], state });
       },
       errorMessage: (agent) =>
@@ -4865,6 +4861,10 @@ function shownName(name: string): string {
     : shown;
 }
 
+/** What one name is, in the words of a message: what `isRequestSegment` accepts. */
+const PART_ID_NAME_RULES =
+  'not empty, not "." or "..", not starting with ";", ".;" or "..;", with or without blanks before the ";", no slash, backslash, "?", "#", "%", control character or lone surrogate, and no blank at either end';
+
 /**
  * Refuses an id that is about to go into the path of a request or into a reference of IDM: the ids inside the file of an AI agent
  * (the privileges, the groups, the identity) and the ids that a name was found to stand for come from a file set or a tenant that
@@ -4875,7 +4875,11 @@ function shownName(name: string): string {
  * @throws {FrodoError} if the value is not one name; the message names the part and never holds the value
  */
 function assertPartId(value: unknown, what: string): asserts value is string {
-  assertRequestSegment(value, what);
+  if (typeof value !== 'string' || !isRequestSegment(value)) {
+    throw new FrodoError(
+      `The ${what} is not one name (${PART_ID_NAME_RULES}).`
+    );
+  }
   if (value.includes('${')) {
     throw new FrodoError(`The ${what} holds a placeholder, so it is not used.`);
   }
