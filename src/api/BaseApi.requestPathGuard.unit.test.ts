@@ -509,6 +509,9 @@ describe('a url that is not text is guarded as the text that the adapter reads',
     await instance.request({ method: 'get' });
     await instance.request({ url: null as never, method: 'get' });
     expect(requests).toHaveLength(2);
+    // and the adapter is handed what the caller gave, not the text `null`
+    expect(requests[0].url).toBeUndefined();
+    expect(requests[1].url).toBeNull();
   });
 });
 
