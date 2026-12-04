@@ -201,6 +201,11 @@ describe('the edges of a URL', () => {
     );
   });
 
+  test('a tab inside a scheme that is not http is not examined either: the parser reads the scheme that is left', () => {
+    expect(ruleOf('ft\ttp://example.com/a/../b')).toBeNull();
+    expect(ruleOf('ht\ntps://example.com/a/../b')).toBe('control-character');
+  });
+
   test('only the path is read: the authority, the query and the scheme are not', () => {
     for (const value of ['..', '%2e%2e', 'a%2fb', 'a\\b', '%00', ';x']) {
       expect(ruleOf(`${HOST}/am/json/x?_queryFilter=${value}`)).toBeNull();
@@ -524,6 +529,24 @@ describe('the routes with a row', () => {
         null,
       ]);
       cases.push([
+        'a host that ends with a slash, one name more than the maximum',
+        pathOf(row, names(max + 1)).replace('/openidm/', '/openidm//'),
+        'route-depth',
+      ]);
+      cases.push([
+        'a path parameter on the first segment of the route is the route (a server cuts it off)',
+        pathOf(row, names(max + 1)).replace(
+          `/${row.match[0]}/`,
+          `/${row.match[0]};x/`
+        ),
+        'route-depth',
+      ]);
+      cases.push([
+        'a path parameter on openidm is openidm',
+        pathOf(row, names(max + 1)).replace('/openidm/', '/openidm;x/'),
+        'route-depth',
+      ]);
+      cases.push([
         'the same names, the first segment in another case',
         pathOf(row, names(max + 3)).replace(
           `/${row.match[0]}/`,
@@ -615,6 +638,15 @@ describe('the routes with a row', () => {
           pathOf(
             { ...row, match: row.match.map((m) => (m === '*' ? 'x%2fy' : m)) },
             []
+          ),
+          'encoded-slash',
+        ]);
+      if (row.match.includes('*'))
+        cases.push([
+          'an empty segment is not the * of the route: the row does not apply',
+          pathOf(
+            { ...row, match: row.match.map((m) => (m === '*' ? '' : m)) },
+            ['a%2fb']
           ),
           'encoded-slash',
         ]);
