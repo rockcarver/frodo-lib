@@ -17,6 +17,8 @@ import {
   inferRiskClass,
 } from './CapabilityRegistry';
 import knownContractGaps from './contract-gap-baseline.json' with { type: 'json' };
+import { buildToolManifest } from './ToolManifest';
+import { createToolRuntime } from './ToolRuntime';
 
 const HIGH_RISK_DOMAINS = ['script', 'oauth2oidc', 'authn', 'idm'];
 
@@ -1295,5 +1297,125 @@ describe('capability metadata pass-through', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (CAPABILITY_META as any)['idm.config.removeSubConfigEntity'] = original;
     }
+  });
+});
+
+describe('the notes about ESV placeholders in script text', () => {
+  /** the four capabilities that write the text of an AM script or of a custom node script */
+  const WRITERS = [
+    'authn.node.updateCustomNode',
+    'script.createScript',
+    'script.updateScript',
+    'script.updateScriptSource',
+  ];
+  /** what an agent has to learn from the note: the form, that it must exist, that a comment counts, and how to read an ESV */
+  const NOTE =
+    /&\{esv\.<name>\}.* ESV that does not exist, not even in a comment.*systemEnv\.getProperty\("esv\.my\.name"\)/s;
+
+  const notesOf = () =>
+    new Map(
+      buildCapabilityInventory(frodo, { includeUtils: false }).map(
+        (capability) => [capability.id, capability.notes ?? '']
+      )
+    );
+
+  test('1: each capability that writes script text carries the note', () => {
+    const notes = notesOf();
+    for (const id of WRITERS) {
+      expect(notes.has(id)).toBe(true);
+      expect(notes.get(id)).toMatch(NOTE);
+    }
+  });
+
+  test('2: the note keeps its place in the notes that were there: the first sentence of each is unchanged', () => {
+    const notes = notesOf();
+    expect(notes.get('authn.node.updateCustomNode')).toMatch(
+      /^Update a custom node with namedArgs \{ nodeId, nodeData \}\.\n/
+    );
+    expect(notes.get('script.createScript')).toMatch(
+      /^Create a script by id\. Prefer namedArgs/
+    );
+    expect(notes.get('script.updateScript')).toMatch(
+      /^Update \(or upsert\) a script by id\./
+    );
+    expect(notes.get('script.updateScriptSource')).toMatch(
+      /^Updates only a script's source code/
+    );
+  });
+
+  test('3: the note holds neither of the words variable and secret, which the search matches in the notes', () => {
+    const notes = notesOf();
+    for (const id of WRITERS) {
+      const sentence = notes.get(id)?.match(/Script text must not contain.*$/s);
+      expect(sentence).not.toBeNull();
+      expect(sentence?.[0]).not.toMatch(/variable|secret/i);
+    }
+  });
+
+  // --- the search ranks by the notes too (weight 6), so a note must not move the results of the questions it is not about ---
+
+  /** the ids that `frodo_find_skills` ranks first for a question, for the capabilities of the library */
+  async function topSkills(query: string, limit = 3): Promise<string[]> {
+    const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+    const runtime = createToolRuntime(
+      buildToolManifest(inventory),
+      inventory,
+      { login: { getTokens: async () => undefined } } as never,
+      {
+        resolveFrodoForRequest: () =>
+          ({ login: { getTokens: async () => undefined } }) as never,
+      }
+    );
+    const result = await runtime.executeTool({
+      toolName: 'frodo_find_skills',
+      arguments: { query, limit },
+      context: { auth: { mode: 'state-config', config: {} } },
+    });
+    return (result.data as { skills: { skillId: string }[] }).skills.map(
+      (skill) => skill.skillId
+    );
+  }
+
+  /** the first three results of each question, as they were before the notes were added */
+  const PINNED: Record<string, string[]> = {
+    'list esv variables': [
+      'cloud.variable.readVariables',
+      'cloud.variable.readVariable',
+      'cloud.variable.resolveVariable',
+    ],
+    'create secret': [
+      'cloud.secret.createSecret',
+      'cloud.secret.createVersionOfSecret',
+      'secretStore.createSecretStoreMapping',
+    ],
+    'update script': [
+      'cloud.secret.updateSecretDescription',
+      'cloud.variable.updateVariableDescription',
+      'script.updateScript',
+    ],
+  };
+
+  test.each(Object.entries(PINNED))(
+    '4: the first three results for "%s" are the ones that they were before the notes',
+    async (query, expected) => {
+      expect(await topSkills(query)).toEqual(expected);
+    }
+  );
+
+  test('5: control: a note that holds the words of a question moves a script capability into its first three results, so the test above can fail', async () => {
+    const id = 'script.updateScriptSource';
+    const original = CAPABILITY_META[id].notes;
+    CAPABILITY_META[id].notes =
+      'list esv variables variable esv list read create secret update script';
+    try {
+      const stuffed = await topSkills('list esv variables');
+      expect(stuffed).toContain(id);
+      expect(stuffed).not.toEqual(PINNED['list esv variables']);
+    } finally {
+      CAPABILITY_META[id].notes = original;
+    }
+    expect(await topSkills('list esv variables')).toEqual(
+      PINNED['list esv variables']
+    );
   });
 });

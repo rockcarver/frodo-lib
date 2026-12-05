@@ -30,6 +30,16 @@ import { McpDeploymentType, OperationCapabilityMeta } from './CapabilityTypes';
 const IDM_DEPLOYMENTS: McpDeploymentType[] = ['cloud', 'forgeops'];
 
 /**
+ * The note of the capabilities that write the text of an AM script or of a custom node script. The library refuses such a text
+ * when it names an ESV that the tenant does not hold, and an agent that knows it writes a text that is not refused.
+ * @remarks
+ * Keep the words `variable` and `secret` out of it: the notes are searched (`frodo_find_skills`, weight 6), and a note that
+ * holds them would move the script capabilities up in the results for a question about ESVs.
+ */
+const ESV_PLACEHOLDER_NOTE =
+  'Script text must not contain `&{esv.<name>}` for an ESV that does not exist, not even in a comment: it can stop AM from starting, and the write is refused. To read an ESV in a script use `systemEnv.getProperty("esv.my.name")`.';
+
+/**
  * Static map of capability ID prefixes and exact IDs to explicit metadata overrides.
  *
  * For each entry:
@@ -280,7 +290,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       },
     },
     supportsRealm: true,
-    notes: 'Update a custom node with namedArgs { nodeId, nodeData }.',
+    notes:
+      'Update a custom node with namedArgs { nodeId, nodeData }.\n' +
+      ESV_PLACEHOLDER_NOTE,
   },
   'authn.node.deleteCustomNode': {
     argumentMode: 'named',
@@ -2253,7 +2265,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsRealm: true,
     notes:
       'Create a script by id. Prefer namedArgs { scriptId, scriptData } and optionally scriptName.\n' +
-      "Available bindings and the script engine/evaluator depend on scriptData.context (see the ScriptContext union in ScriptApi.ts -- e.g. AUTHENTICATION_TREE_DECISION_NODE, OAUTH2_ACCESS_TOKEN_MODIFICATION, POLICY_CONDITION, CONFIG_PROVIDER_NODE, OIDC_CLAIMS, SAML2_IDP_ADAPTER, LIBRARY, etc.) and on evaluatorVersion (Frodo defaults new scripts to '1.0' -- AM's Legacy evaluator -- when unset; '2.0' is the Next Generation evaluator). Per docs.pingidentity.com/pingoneaic/latest/am-scripting/script-bindings.html, binding availability differs by evaluator generation: `openidm`, `policy`, `utils`, `cookieName`, and `emailService` are Next Generation-only; `httpClient` and `scriptName` are only partially available on Legacy; `logger`, `realm`, and `systemEnv` are on both; `jwtAssertion`/`jwtValidator` are documented specifically for OAuth 2.0, Scripted Decision, and SAML 2.0 contexts; `locales`/`journey` are documented for Config Provider, Scripted Decision, Device Match, and custom nodes. That page explicitly does not enumerate every binding for every context -- it directs readers to each script type's own doc page. Neither that page nor docs.pingidentity.com/pingoneaic/idm-scripting/scripting-func-engine.html (IDM's scripting function reference) names a specific script engine (e.g. Rhino/GraalJS), ECMAScript level, or timeout/sandboxing limit -- do not assume one; verify live against the target tenant if it matters for the task.",
+      "Available bindings and the script engine/evaluator depend on scriptData.context (see the ScriptContext union in ScriptApi.ts -- e.g. AUTHENTICATION_TREE_DECISION_NODE, OAUTH2_ACCESS_TOKEN_MODIFICATION, POLICY_CONDITION, CONFIG_PROVIDER_NODE, OIDC_CLAIMS, SAML2_IDP_ADAPTER, LIBRARY, etc.) and on evaluatorVersion (Frodo defaults new scripts to '1.0' -- AM's Legacy evaluator -- when unset; '2.0' is the Next Generation evaluator). Per docs.pingidentity.com/pingoneaic/latest/am-scripting/script-bindings.html, binding availability differs by evaluator generation: `openidm`, `policy`, `utils`, `cookieName`, and `emailService` are Next Generation-only; `httpClient` and `scriptName` are only partially available on Legacy; `logger`, `realm`, and `systemEnv` are on both; `jwtAssertion`/`jwtValidator` are documented specifically for OAuth 2.0, Scripted Decision, and SAML 2.0 contexts; `locales`/`journey` are documented for Config Provider, Scripted Decision, Device Match, and custom nodes. That page explicitly does not enumerate every binding for every context -- it directs readers to each script type's own doc page. Neither that page nor docs.pingidentity.com/pingoneaic/idm-scripting/scripting-func-engine.html (IDM's scripting function reference) names a specific script engine (e.g. Rhino/GraalJS), ECMAScript level, or timeout/sandboxing limit -- do not assume one; verify live against the target tenant if it matters for the task." +
+      '\n' +
+      ESV_PLACEHOLDER_NOTE,
   },
   'script.updateScript': {
     argumentMode: 'named',
@@ -2287,7 +2301,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      "Update (or upsert) a script by id. Prefer namedArgs { scriptId, scriptData }. See script.createScript's notes for engine/binding constraints per context and evaluator version.",
+      "Update (or upsert) a script by id. Prefer namedArgs { scriptId, scriptData }. See script.createScript's notes for engine/binding constraints per context and evaluator version.\n" +
+      ESV_PLACEHOLDER_NOTE,
   },
   'script.updateScriptSource': {
     argumentMode: 'named',
@@ -2302,7 +2317,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      "Updates only a script's source code, preserving all other metadata (name, context, language, etc.) untouched. Prefer this over script.updateScript when you only need to change the code itself — no need to fetch and re-send the full ScriptSkeleton.",
+      "Updates only a script's source code, preserving all other metadata (name, context, language, etc.) untouched. Prefer this over script.updateScript when you only need to change the code itself — no need to fetch and re-send the full ScriptSkeleton.\n" +
+      ESV_PLACEHOLDER_NOTE,
   },
   'script.deleteScripts': {
     argumentMode: 'named',
