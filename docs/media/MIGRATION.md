@@ -1181,6 +1181,109 @@ releases missed):
   `/` builds the types `/_user` and `/_organization`, which no tenant has: a
   function that reads them now fails on the client, before any request, and
   failed on the answer of the tenant before.
+- **A read no longer hides the answer "This operation is not available in
+  PingOne Advanced Identity Cloud." in an empty result.** PingOne Advanced
+  Identity Cloud answers some requests with HTTP 403 and that text, for example
+  every list of SAML2 providers, agents or OAuth2 clients of the root realm of a
+  tenant: the deployment does not offer the thing, which is not the same as having
+  none. Twelve functions used to answer an empty list (`null` for the two that read
+  an object) and now throw a `FrodoError` with the new code
+  `OPERATION_NOT_AVAILABLE` (`FrodoError.codes` lists it):
+  `frodo.saml2.entityProvider.readSaml2ProviderStubs`,
+  `frodo.service.getListOfServices` and `getFullServices`,
+  `frodo.authn.settings.readAuthenticationSettings` (`null`),
+  `frodo.agent.readAgents`, `readAgentGroups` and `readAgentTypes` (the list of
+  agent types of a realm, which `readAgents`, `isCIMDProfileAvailable` and the
+  pull of the agents also ask for),
+  `frodo.oauth2oidc.client.readOAuth2Clients`,
+  `frodo.oauth2oidc.issuer.readOAuth2TrustedJwtIssuers`,
+  `frodo.oauth2oidc.provider.readOAuth2Provider` (`null`),
+  `frodo.secretStore.readSecretStores` and
+  `frodo.oauth2oidc.external.readSocialIdentityProviders`. The read of the entity
+  ids that the imports of circles of trust use (`readSaml2EntityIds` of
+  `src/ops/Saml2Ops.ts`, not on the facade) throws it too, and
+  `frodo.saml2.circlesOfTrust.readCirclesOfTrust`, which already threw, now has the
+  code (and fails, like the other list reads, for an answer that is not a page or a
+  page that says it is cut). The error is built like the one of a missing scope: the
+  code is on the error, `httpStatus` is 403, `httpMessage` is the text of the
+  platform and the error of the request is `originalErrors[0]`; for the functions
+  that wrap the read of another one (`getFullServices`, `readAgents` of a realm and
+  the functions that delete everything) the error at the top has the code,
+  `httpStatus` and `httpMessage` as well, and the error of the request is one level
+  down. An error that wraps one of these in a wrapper of its own does not copy the
+  code, so look through `originalErrors`. A 404 that `readAgents`,
+  `readAgentTypes` and `readOAuth2Provider` answer with an empty list or `null`, the
+  403 of a service account that may not list the social identity providers of the
+  root realm, and every other failure are unchanged. A caller that wants to go on
+  without the thing catches the code and goes on; a caller that decides on the list
+  (delete what has no provider, report a reference as missing) now gets the error
+  where it used to get a list that was empty because the realm refuses. That reaches
+  more than the twelve names: a function that needs one object of such a realm now
+  fails with the code where it failed with "not found" or went on without the
+  thing. They are `readAgent`, `readAgentGroup`, `deleteAgent`, `exportAgent` and
+  `exportAgentGroup` (they failed with "agent 'a1' not found" or "agent group 'g1'
+  does not exist"), `readSocialIdentityProvider` and `deleteSocialIdentityProvider`,
+  `exportOAuth2Client` (it exported the client with no provider, `_provider: null`,
+  when only the provider was refused), `importCircleOfTrust`,
+  `importFirstCircleOfTrust` and `importCirclesOfTrust` (they throw the code, also
+  `importCirclesOfTrust` with a result callback; the entity ids were an empty
+  list, so every trusted provider was dropped silently), and the secret store
+  functions that look a store up by id when they are not given its type
+  (`readSecretStore`, `readSecretStoreMapping`, `readSecretStoreMappings`,
+  `createSecretStoreMapping`, `updateSecretStoreMapping`,
+  `deleteSecretStoreMapping` and `deleteSecretStoreMappings`: "secret store 'x'
+  not found"; and `importSecretStores`, only when it is given a store id and the
+  store in the file has no type). All of them carry the code on the error they
+  throw, except the secret store functions other than `updateSecretStoreMapping`,
+  which wrap what they read in an error of their own and keep it in the chain
+  (`importSecretStores` throws nothing: it gives the callback the error
+  "Error importing ... secret store x" and the code is in the chain of that error).
+  A call that is given the type of the store looks nothing up and is unchanged.
+  `deleteSecretStore` and `deleteSecretStores` are not changed on a PingOne
+  Advanced Identity Cloud tenant, the deployment that answers with this text: they
+  refuse the delete before they read anything, with their own error "Delete
+  operation is not available in PingOne Advanced Identity Cloud." that has no code,
+  as they always did. The look-up of the store, and with it the code, is reached
+  only on another deployment. The
+  references of an application (`readApplicationReferences`) report its SAML2
+  providers as `unreadable`, with the code, where they reported them as `missing`,
+  when the realm refuses the list of entity ids.
+  Nothing changes for the exports, which skip it as before: every `export*`
+  function of these things (and so `frodo.config.exportFullConfiguration` and
+  `exportJourney` with its dependencies, which exports the journey without the SAML2
+  providers, the circles of trust and the social identity providers that the realm
+  does not offer) returns what an empty realm returns (`exportServices` skips what
+  `getFullServices` throws), and
+  `getResult` skips the code however deep it is wrapped, and so does the read of the
+  secret store mappings of a realm for the AI agent feature
+  (`src/ops/cloud/idmFeature/AIAgentFeatureTenant.ts`), which goes on with no
+  mappings. The pulls of the agents
+  and of the trusted JWT issuers report such a realm as one that does not offer the
+  type (a finding of the kind `notice`) where they used to give no finding, and
+  `frodo.oauth2oidc.issuer.pushTrustedJwtIssuersConfig` sends no file to such a
+  realm and returns one outcome with `skipped` for it, where it returned one failure
+  for each file. The
+  functions that delete everything of such a realm (`deleteSaml2Providers`,
+  `deleteAgents`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
+  `deleteSecretStores` (on a Cloud tenant it still refuses first, as said above),
+  `deleteSocialIdentityProviders`, `deleteFullServices` and
+  `deleteCirclesOfTrust`) now throw the code and delete nothing; they used to answer
+  an empty list of deleted objects (`deleteCirclesOfTrust` also dropped the cause of
+  a failed read, which it now keeps). The same holds for an answer that is not a
+  page of circles of trust, or a page that says it is cut: `deleteCirclesOfTrust`
+  now deletes nothing and throws (it deleted the circles of the first page), and
+  `exportCirclesOfTrust` exports nothing and throws, with no code and no skip (it
+  exported the first page).
+  The question functions `isAgentTypeOffered` and `isCIMDProfileAvailable` never
+  throw the code: they answer `false`, as they did. The reads also throw now where
+  they used to return an odd value: for an answer that is not a page (`{}`, an empty
+  text, a login page, no `result`) or not an object, and for a page that says it is
+  cut (a paged results cookie, or more results remaining); an empty page is believed.
+  Through the MCP server the call fails with an error that holds the text of the
+  platform, where the tool used to answer an empty list. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md
+  (proposed). A command line that builds against this release needs a hint for the
+  new code in its table (`ERROR_CODE_HINTS`).
 
 **Deprecation**:
 

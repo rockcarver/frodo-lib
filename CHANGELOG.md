@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-67] - 2026-12-05
+
+### Added
+- Implemented a feature where operations that are not available in PingOne Advanced Identity Cloud now throw a `FrodoError` with the code `OPERATION_NOT_AVAILABLE`. This ensures that exports and other operations explicitly handle unavailable operations by skipping them (#1247).
+
+### Fixed
+- Resolved an issue in `frodo.cloud.startup.checkForUpdates()` where the function incorrectly attempted to read `error.response.data.code` from a `FrodoError`, resulting in a `Cannot read properties of undefined (reading 'data')` error. The function now correctly stops its progress indicator and handles the error appropriately (#1249).
+
 ## [v5.0.0-66] - 2026-12-04
 
 ### Added
@@ -3240,6 +3248,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-67]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-66...v5.0.0-67
 [v5.0.0-66]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-65...v5.0.0-66
 [v5.0.0-65]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-64...v5.0.0-65
 [v5.0.0-64]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-63...v5.0.0-64
