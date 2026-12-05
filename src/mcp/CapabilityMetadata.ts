@@ -4237,7 +4237,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'critical',
     notes:
-      "Explicitly walks every service's descendants (e.g. each SocialIdentityProviders entry's OAuth client secret). Previously low.",
+      "Explicitly walks every service's descendants (e.g. each SocialIdentityProviders entry's OAuth client secret). A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE; it is not an empty list. Previously low.",
   },
   'service.exportService': {
     mutating: false,

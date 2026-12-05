@@ -3004,7 +3004,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Journey",
     methodName: "exportJourney",
     signature: "exportJourney( treeId: string, options?: TreeExportOptions ): Promise<MultiTreeExportInterface>",
-    description: "Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is.",
+    description: "Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is. A realm that the deployment does not offer SAML2 providers, circles of trust or social identity providers in (PingOne Advanced Identity Cloud answers that the operation is not available) exports the journey without them; every other failure to read them fails the export.",
     params: [
       { name: "treeId", type: "string", description: "tree id/name", required: true },
       { name: "options", type: "TreeExportOptions", description: "export options", required: false },
@@ -6140,7 +6140,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "getFullServices",
     signature: "getFullServices( globalConfig?: boolean, resultCallback?: ResultCallback<FullService> ): Promise<FullService[]>",
-    description: "Get all services including their descendents. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) has none: the answer is an empty list, and a debug message says that it was skipped. `getListOfServices` is the call that tells such a realm from one without services.",
+    description: "Get all services including their descendents. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without services: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of services fails as well. `exportServices` skips it.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the global service is the target of the operation, false otherwise. Default: false.", required: false },
       { name: "resultCallback", type: "ResultCallback<FullService>", description: "Optional callback to process individual results. With a callback, a service that cannot be read is passed to it as an error that names the service and does not fail the read: the services that could be read are returned.", required: false },
@@ -6207,7 +6207,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "exportServices",
     signature: "exportServices( globalConfig?: boolean, resultCallback?: ResultCallback<FullService> ): Promise<ServiceExportInterface>",
-    description: "Export all services",
+    description: "Export all services. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the export holds none, and nothing is reported.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the global service is the target of the operation, false otherwise. Default: false.", required: false },
       { name: "resultCallback", type: "ResultCallback<FullService>", description: "Optional callback to process individual results. With a callback, a service that cannot be read is passed to it as an error that names the service and is left out of the export; without one the export fails.", required: false },

@@ -1186,11 +1186,11 @@ releases missed):
   Identity Cloud answers some requests with HTTP 403 and that text, for example
   every list of SAML2 providers, agents or OAuth2 clients of the root realm of a
   tenant: the deployment does not offer the thing, which is not the same as having
-  none. Eleven functions used to answer an empty list (`null` for the two that read
+  none. Twelve functions used to answer an empty list (`null` for the two that read
   an object) and now throw a `FrodoError` with the new code
   `OPERATION_NOT_AVAILABLE` (`FrodoError.codes` lists it):
   `frodo.saml2.entityProvider.readSaml2ProviderStubs`,
-  `frodo.service.getListOfServices`,
+  `frodo.service.getListOfServices` and `getFullServices`,
   `frodo.authn.settings.readAuthenticationSettings` (`null`),
   `frodo.agent.readAgents`, `readAgentGroups` and `readAgentTypes` (the list of
   agent types of a realm, which `readAgents`, `isCIMDProfileAvailable` and the
@@ -1215,7 +1215,10 @@ releases missed):
   where it used to get a list that was empty because the realm refuses.
   Nothing changes for the exports, which skip it as before: every `export*`
   function of these things (and so `frodo.config.exportFullConfiguration` and
-  `exportJourney` with its dependencies) returns what an empty realm returns, and
+  `exportJourney` with its dependencies, which exports the journey without the SAML2
+  providers, the circles of trust and the social identity providers that the realm
+  does not offer) returns what an empty realm returns (`exportServices` skips what
+  `getFullServices` throws), and
   `getResult` skips the code however deep it is wrapped. The pulls of the agents
   and of the trusted JWT issuers report such a realm as one that does not offer the
   type (a finding of the kind `notice`) where they used to give no finding. The
@@ -1224,7 +1227,7 @@ releases missed):
   `deleteSecretStores`, `deleteSocialIdentityProviders`, `deleteFullServices` and
   `deleteCirclesOfTrust`) now throw the code and delete nothing; they used to answer
   an empty list of deleted objects (`deleteCirclesOfTrust` also dropped the cause of
-  a failed read, which it now keeps). `getFullServices` still answers an empty list.
+  a failed read, which it now keeps).
   The question functions `isAgentTypeOffered` and `isCIMDProfileAvailable` never
   throw the code: they answer `false`, as they did. The reads also throw now where
   they used to return an odd value: for an answer that is not a page (`{}`, an empty

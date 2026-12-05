@@ -40,11 +40,11 @@ export type Service = {
     globalConfig?: boolean
   ): Promise<import('../api/ServiceApi').AmServiceSkeleton[]>;
   /**
-   * Get all services including their descendents. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) has none: the answer is an empty list, and a debug message says that it was skipped. `getListOfServices` is the call that tells such a realm from one without services.
+   * Get all services including their descendents. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without services: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of services fails as well. `exportServices` skips it.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback<FullService>} resultCallback Optional callback to process individual results. With a callback, a service that cannot be read is passed to it as an error that names the service and does not fail the read: the services that could be read are returned.
    * @returns Promise resolving to an array of services with their descendants
-   * @throws {FrodoError} Without a callback, after all services are attempted, names each failed service. Services unavailable in PingOne Advanced Identity Cloud are skipped.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services. Without a callback, after all services are attempted, names each failed service. A service that is not available in PingOne Advanced Identity Cloud is skipped.
    */
   getFullServices(
     globalConfig?: boolean,
@@ -105,7 +105,7 @@ export type Service = {
     globalConfig?: boolean
   ): Promise<ServiceExportInterface>;
   /**
-   * Export all services
+   * Export all services. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the export holds none, and nothing is reported.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback<FullService>} resultCallback Optional callback to process individual results. With a callback, a service that cannot be read is passed to it as an error that names the service and is left out of the export; without one the export fails.
    */
@@ -424,11 +424,12 @@ export async function getListOfServices({
 }
 
 /**
- * Get all services including their descendents. A realm that the deployment does not offer services in has none: the answer is an empty list, and a debug message says that the list was skipped.
+ * Get all services including their descendents. A realm that the deployment does not offer services in is not a realm without services: the error carries the code `OPERATION_NOT_AVAILABLE`, and `exportServices` is the caller that skips it.
  * Every service is attempted. Without a result callback the function throws one error after all services were attempted that carries one nested error per service that could not be read. With a result callback each service is passed to it as it is read (a service that cannot be read as an error that names the service), nothing is thrown for such a service, and the services that could be read are returned. A failure to list the services always throws.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback<FullService>} resultCallback Optional callback to process individual results
  * @returns Promise resolving to an array of services with their descendants
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services; otherwise after all services are attempted, naming each service that failed (without a result callback)
  */
 export async function getFullServices({
   globalConfig = false,
@@ -446,14 +447,8 @@ export async function getFullServices({
       message: `ServiceOps.getFullServices: start, globalConfig=${globalConfig}`,
       state,
     });
-    // a realm that does not offer services has none
-    const serviceList = await skipWhenNotAvailable({
-      run: () => getListOfServices({ globalConfig, state }),
-      fallback: [] as AmServiceSkeleton[],
-      caller: 'ServiceOps.getFullServices',
-      what: 'listing the services',
-      state,
-    });
+    // a realm that does not offer services is not a realm without services: the error of the list, with its code, is thrown
+    const serviceList = await getListOfServices({ globalConfig, state });
 
     fullServiceData = await Promise.all(
       serviceList.map(async (listItem) => {
@@ -512,7 +507,7 @@ export async function getFullServices({
       })
     );
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error getting ${globalConfig ? 'global' : `${getCurrentRealmName(state) + ' realm'}`} full service configs`,
       error
     );
@@ -1032,7 +1027,7 @@ export async function exportService({
 }
 
 /**
- * Export all services
+ * Export all services. A realm that the deployment does not offer services in has none to export: the export holds none, and a debug message says that the list was skipped.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback<FullService>} resultCallback Optional callback to process individual results. With a callback, a service that cannot be read is passed to it as an error that names the service and is left out of the export; without one the export fails.
  */
@@ -1052,9 +1047,12 @@ export async function exportServices({
   let indicatorId: string;
   try {
     const exportData = createServiceExportTemplate({ state });
-    const services = await getFullServices({
-      globalConfig,
-      resultCallback,
+    // a realm that does not offer services has none to export
+    const services = await skipWhenNotAvailable({
+      run: () => getFullServices({ globalConfig, resultCallback, state }),
+      fallback: [] as FullService[],
+      caller: 'ServiceOps.exportServices',
+      what: 'reading the services',
       state,
     });
     indicatorId = createProgressIndicator({

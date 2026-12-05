@@ -173,7 +173,7 @@ export type Journey = {
    */
   createMultiTreeExportTemplate(): MultiTreeExportInterface;
   /**
-   * Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is.
+   * Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is. A realm that the deployment does not offer SAML2 providers, circles of trust or social identity providers in (PingOne Advanced Identity Cloud answers that the operation is not available) exports the journey without them; every other failure to read them fails the export.
    * @param {string} treeId tree id/name
    * @param {TreeExportOptions} options export options
    * @returns {Promise<MultiTreeExportInterface>} a promise that resolves to an object containing the tree and any exported dependencies
@@ -1399,7 +1399,14 @@ async function exportSingleJourney({
         }
         if (!allCirclesOfTrust) {
           try {
-            allCirclesOfTrust = await readCirclesOfTrust({ state });
+            // a realm that does not offer circles of trust has none to export
+            allCirclesOfTrust = await skipWhenNotAvailable({
+              run: () => readCirclesOfTrust({ state }),
+              fallback: [],
+              caller: 'JourneyOps.exportJourney',
+              what: 'reading the circles of trust',
+              state,
+            });
           } catch (error) {
             errors.push(
               new FrodoError(`Error reading circles of trust`, error)
@@ -1564,7 +1571,14 @@ async function exportSingleJourney({
             }
             if (!allCirclesOfTrust) {
               try {
-                allCirclesOfTrust = await readCirclesOfTrust({ state });
+                // a realm that does not offer circles of trust has none to export
+                allCirclesOfTrust = await skipWhenNotAvailable({
+                  run: () => readCirclesOfTrust({ state }),
+                  fallback: [],
+                  caller: 'JourneyOps.exportJourney',
+                  what: 'reading the circles of trust',
+                  state,
+                });
               } catch (error) {
                 errors.push(
                   new FrodoError(`Error reading circles of trust`, error)
