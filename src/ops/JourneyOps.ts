@@ -92,6 +92,7 @@ import {
   readSocialIdentityProviders,
 } from './IdpOps';
 import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
+import { skipWhenNotAvailable } from './internal/OperationNotAvailable';
 import {
   defineReferenceSource as defineSource,
   findReferencesInSources,
@@ -172,7 +173,7 @@ export type Journey = {
    */
   createMultiTreeExportTemplate(): MultiTreeExportInterface;
   /**
-   * Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is.
+   * Create export data for a tree/journey with all its nodes and dependencies. The export data can be written to a file as is. A realm that the deployment does not offer SAML2 providers, circles of trust or social identity providers in (PingOne Advanced Identity Cloud answers that the operation is not available) exports the journey without them; every other failure to read them fails the export.
    * @param {string} treeId tree id/name
    * @param {TreeExportOptions} options export options
    * @returns {Promise<MultiTreeExportInterface>} a promise that resolves to an object containing the tree and any exported dependencies
@@ -1384,14 +1385,28 @@ async function exportSingleJourney({
       if (deps && nodeType === 'product-Saml2Node') {
         if (!allSaml2Providers) {
           try {
-            allSaml2Providers = await readSaml2ProviderStubs({ state });
+            // a realm that does not offer SAML2 providers has none to export
+            allSaml2Providers = await skipWhenNotAvailable({
+              run: () => readSaml2ProviderStubs({ state }),
+              fallback: [],
+              caller: 'JourneyOps.exportJourney',
+              what: 'reading the saml2 providers',
+              state,
+            });
           } catch (error) {
             errors.push(new FrodoError(`Error reading saml2 providers`, error));
           }
         }
         if (!allCirclesOfTrust) {
           try {
-            allCirclesOfTrust = await readCirclesOfTrust({ state });
+            // a realm that does not offer circles of trust has none to export
+            allCirclesOfTrust = await skipWhenNotAvailable({
+              run: () => readCirclesOfTrust({ state }),
+              fallback: [],
+              caller: 'JourneyOps.exportJourney',
+              what: 'reading the circles of trust',
+              state,
+            });
           } catch (error) {
             errors.push(
               new FrodoError(`Error reading circles of trust`, error)
@@ -1414,7 +1429,14 @@ async function exportSingleJourney({
         !socialProviderPromise &&
         nodeType.startsWith('SocialProviderHandlerNode')
       ) {
-        socialProviderPromise = readSocialIdentityProviders({ state });
+        // a realm that does not offer social identity providers has none to export
+        socialProviderPromise = skipWhenNotAvailable({
+          run: () => readSocialIdentityProviders({ state }),
+          fallback: [],
+          caller: 'JourneyOps.exportJourney',
+          what: 'reading the social identity providers',
+          state,
+        });
       }
 
       // If this is a SelectIdPNode and filteredProviters is not already set to empty array set filteredSocialProviers.
@@ -1533,7 +1555,14 @@ async function exportSingleJourney({
           if (deps && innerNodeType === 'product-Saml2Node') {
             if (!allSaml2Providers) {
               try {
-                allSaml2Providers = await readSaml2ProviderStubs({ state });
+                // a realm that does not offer SAML2 providers has none to export
+                allSaml2Providers = await skipWhenNotAvailable({
+                  run: () => readSaml2ProviderStubs({ state }),
+                  fallback: [],
+                  caller: 'JourneyOps.exportJourney',
+                  what: 'reading the saml2 providers',
+                  state,
+                });
               } catch (error) {
                 errors.push(
                   new FrodoError(`Error reading saml2 providers`, error)
@@ -1542,7 +1571,14 @@ async function exportSingleJourney({
             }
             if (!allCirclesOfTrust) {
               try {
-                allCirclesOfTrust = await readCirclesOfTrust({ state });
+                // a realm that does not offer circles of trust has none to export
+                allCirclesOfTrust = await skipWhenNotAvailable({
+                  run: () => readCirclesOfTrust({ state }),
+                  fallback: [],
+                  caller: 'JourneyOps.exportJourney',
+                  what: 'reading the circles of trust',
+                  state,
+                });
               } catch (error) {
                 errors.push(
                   new FrodoError(`Error reading circles of trust`, error)
@@ -1565,7 +1601,14 @@ async function exportSingleJourney({
             !socialProviderPromise &&
             innerNodeType.startsWith('SocialProviderHandlerNode')
           ) {
-            socialProviderPromise = readSocialIdentityProviders({ state });
+            // a realm that does not offer social identity providers has none to export
+            socialProviderPromise = skipWhenNotAvailable({
+              run: () => readSocialIdentityProviders({ state }),
+              fallback: [],
+              caller: 'JourneyOps.exportJourney',
+              what: 'reading the social identity providers',
+              state,
+            });
           }
 
           // If this is a SelectIdPNode and filteredProviters is not already set to empty array set filteredSocialProviers.

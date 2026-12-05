@@ -13,6 +13,7 @@ import { encodedName } from '../utils/FileSetPathUtils';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
+import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { type AgentExportInterface } from './AgentOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
@@ -41,6 +42,12 @@ import {
   type RealmRead,
   type RealmSpecOf,
 } from './internal/FileSetEngine';
+import {
+  itemsOfPage,
+  noteSkipped,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
@@ -71,8 +78,9 @@ export type OAuth2TrustedJwtIssuer = {
    */
   createOAuth2TrustedJwtIssuerExportTemplate(): OAuth2TrustedJwtIssuerExportInterface;
   /**
-   * Read all OAuth2 trusted jwt issuers
+   * Read all OAuth2 trusted jwt issuers. A realm that the deployment does not offer trusted jwt issuers in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without issuers: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of issuers, and a list that says it is cut, fail as well.
    * @returns {Promise<OAuth2TrustedJwtIssuerSkeleton[]>} a promise that resolves to an array of trusted jwt issuer objects
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer trusted jwt issuers; without a code if the request fails, the answer is not a list of issuers, or the list was cut
    */
   readOAuth2TrustedJwtIssuers(): Promise<OAuth2TrustedJwtIssuerSkeleton[]>;
   /**
@@ -113,10 +121,10 @@ export type OAuth2TrustedJwtIssuer = {
     leftOutCallback?: OAuth2TrustedJwtIssuerLeftOutAttributesCallback
   ): Promise<OAuth2TrustedJwtIssuerSkeleton>;
   /**
-   * Delete all OAuth2 trusted jwt issuers. Every issuer is tried: an issuer that cannot be deleted does not stop the others.
+   * Delete all OAuth2 trusted jwt issuers. Every issuer is tried: an issuer that cannot be deleted does not stop the others. A realm that the deployment does not offer trusted jwt issuers in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @param {ResultCallback<OAuth2TrustedJwtIssuerSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every issuer is passed to it as it happens (a failed issuer as an error that names it) and a failed issuer does not throw. Without it, the failures are collected and thrown as one error after every issuer was tried. Failing to read the issuers always throws.
    * @returns {Promise<OAuth2TrustedJwtIssuerSkeleton[]>} a promise that resolves to an array of the deleted trusted jwt issuers
-   * @throws {FrodoError} An issuer that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer trusted jwt issuers. An issuer that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteOAuth2TrustedJwtIssuers(
     resultCallback?: ResultCallback<OAuth2TrustedJwtIssuerSkeleton>
@@ -131,7 +139,7 @@ export type OAuth2TrustedJwtIssuer = {
     issuerId: string
   ): Promise<OAuth2TrustedJwtIssuerSkeleton>;
   /**
-   * Export all OAuth2 trusted jwt issuers
+   * Export all OAuth2 trusted jwt issuers. A realm that the deployment does not offer trusted jwt issuers in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.
    * @param {OAuth2TrustedJwtIssuerExportOptions} options deprecated, has no effect: a trusted jwt issuer has no scripts
    * @param {ResultCallback<OAuth2TrustedJwtIssuerSkeleton>} resultCallback Optional callback to process individual results. When given, every issuer that is part of the export is passed to it as it happens. Failing to read the issuers always throws.
    * @returns {Promise<OAuth2TrustedJwtIssuerExportInterface>} a promise that resolves to the export data
@@ -421,8 +429,9 @@ function _reportIssuerResult({
 }
 
 /**
- * Get all OAuth2 trusted jwt issuers
+ * Get all OAuth2 trusted jwt issuers. A realm that the deployment does not offer trusted jwt issuers in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list.
  * @returns {Promise<OAuth2TrustedJwtIssuerSkeleton[]>} a promise that resolves to an array of trusted jwt issuer objects
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer trusted jwt issuers; without a code if the request fails, the answer is not a page of issuers, or the page says that it is cut
  */
 export async function readOAuth2TrustedJwtIssuers({
   state,
@@ -430,21 +439,15 @@ export async function readOAuth2TrustedJwtIssuers({
   state: State;
 }): Promise<OAuth2TrustedJwtIssuerSkeleton[]> {
   try {
-    const issuers = (await _getOAuth2TrustedJwtIssuers({ state })).result;
-    return issuers;
+    return itemsOfPage<OAuth2TrustedJwtIssuerSkeleton>(
+      await _getOAuth2TrustedJwtIssuers({ state }),
+      'trusted issuers'
+    );
   } catch (error) {
-    if (
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return [];
-    } else {
-      throw new FrodoError(
-        `Error reading ${getCurrentRealmName(state) + ' realm'} trusted issuers`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} trusted issuers`,
+      error
+    );
   }
 }
 
@@ -643,12 +646,12 @@ export async function updateOAuth2TrustedJwtIssuer({
 
 /**
  * Delete all OAuth2 trusted jwt issuers
- * Every issuer is tried: an issuer that cannot be deleted does not stop the others.
+ * Every issuer is tried: an issuer that cannot be deleted does not stop the others. A realm that the deployment does not offer trusted jwt issuers in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @param {object} params structured and named parameters
  * @param {ResultCallback<OAuth2TrustedJwtIssuerSkeleton>} params.resultCallback Optional callback to process individual results. When given, the outcome of every issuer is passed to it as it happens (a failed issuer as an error that names it) and a failed issuer does not throw. Without it, the failures are collected and thrown as one error after every issuer was tried. Failing to read the issuers always throws.
  * @param {State} params.state state object
  * @returns {Promise<OAuth2TrustedJwtIssuerSkeleton[]>} a promise that resolves to an array of the deleted trusted jwt issuers
- * @throws {FrodoError} If the issuers cannot be read (always), or if one or more issuers cannot be deleted and there is no result callback.
+ * @throws {FrodoError} If the issuers cannot be read (always, with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer trusted jwt issuers), or if one or more issuers cannot be deleted and there is no result callback.
  */
 export async function deleteOAuth2TrustedJwtIssuers({
   resultCallback,
@@ -698,7 +701,7 @@ export async function deleteOAuth2TrustedJwtIssuers({
     if (errors.length > 0) {
       throw error;
     }
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} trusted issuers`,
       error
     );
@@ -728,7 +731,7 @@ export async function deleteOAuth2TrustedJwtIssuer({
 }
 
 /**
- * Export all OAuth2 trusted jwt issuers
+ * Export all OAuth2 trusted jwt issuers. A realm that the deployment does not offer trusted jwt issuers in has none to export: the result holds none.
  * @param {object} params structured and named parameters
  * @param {OAuth2TrustedJwtIssuerExportOptions} params.options deprecated, has no effect: a trusted jwt issuer has no scripts
  * @param {ResultCallback<OAuth2TrustedJwtIssuerSkeleton>} params.resultCallback Optional callback to process individual results. When given, every issuer that is part of the export is passed to it as it happens. Failing to read the issuers always throws.
@@ -749,7 +752,14 @@ export async function exportOAuth2TrustedJwtIssuers({
       state,
     });
     const exportData = createOAuth2TrustedJwtIssuerExportTemplate({ state });
-    const issuers = await readOAuth2TrustedJwtIssuers({ state });
+    // a realm that does not offer trusted jwt issuers has none to export
+    const issuers = await skipWhenNotAvailable({
+      run: () => readOAuth2TrustedJwtIssuers({ state }),
+      fallback: [] as OAuth2TrustedJwtIssuerSkeleton[],
+      caller: 'OAuth2TrustedJwtIssuerOps.exportOAuth2TrustedJwtIssuers',
+      what: 'reading the trusted jwt issuers',
+      state,
+    });
     // The list carries the whole objects, so there is no per-issuer failure
     // here: every issuer is part of the export and is reported as such.
     for (const issuer of issuers) {
@@ -1069,7 +1079,8 @@ export async function mergeTrustedJwtIssuersConfig({
 /**
  * What a read of the trusted JWT issuers of one realm gives the engine: the ids come from the list, or from the selection, and
  * each issuer is read by its id. An id that leaves the route of the request is refused before any request; an issuer that cannot be read is one
- * that is reported, and the others are read.
+ * that is reported, and the others are read. A realm that the deployment does not offer trusted jwt issuers in (its list fails with the code
+ * `OPERATION_NOT_AVAILABLE`) answers that it does not offer the type: a finding of the kind `notice`, and no folder.
  * @param {string} realm the realm, which the state is set to
  * @param {Record<string, string[]>} select Optional. The ids to read, for each realm
  * @param {State} state the state
@@ -1086,8 +1097,24 @@ async function readTrustedJwtIssuersOfRealm({
 }): Promise<RealmRead> {
   // a realm that a selection does not name has no id, so nothing is requested for it
   const named = selectedIds(select, realm);
-  const ids =
-    named ?? (await readOAuth2TrustedJwtIssuers({ state })).map((i) => i._id);
+  let ids: string[];
+  if (named !== undefined) {
+    ids = named;
+  } else {
+    try {
+      ids = (await readOAuth2TrustedJwtIssuers({ state })).map((i) => i._id);
+    } catch (error) {
+      if (!isOperationNotAvailable(error)) throw error;
+      // the deployment does not offer trusted jwt issuers in this realm: a notice, not an empty folder
+      noteSkipped({
+        error,
+        caller: 'OAuth2TrustedJwtIssuerOps.pullTrustedJwtIssuersConfig',
+        what: 'the trusted jwt issuers of the realm',
+        state,
+      });
+      return { offered: false };
+    }
+  }
   const objects: unknown[] = [];
   const failed: RealmObjectFailure[] = [];
   for (const id of ids) {
@@ -1185,6 +1212,24 @@ export async function pushTrustedJwtIssuersConfig({
     realm,
     specOf: trustedJwtIssuersSpecOf,
     fillValuesOf: keySetFillValues,
+    // a realm that the deployment does not offer trusted jwt issuers in receives none: one outcome for the realm says so, and it is no
+    // failure. Any other failure of the question is left to the write of each file, which reports it as it always did
+    isOffered: async () => {
+      try {
+        await existing(state.getRealm());
+      } catch (error) {
+        if (isOperationNotAvailable(error)) {
+          noteSkipped({
+            error,
+            caller: 'OAuth2TrustedJwtIssuerOps.pushTrustedJwtIssuersConfig',
+            what: 'the trusted jwt issuers of the realm',
+            state,
+          });
+          return false;
+        }
+      }
+      return true;
+    },
     state,
     write: async ({ realm: visit, id, object }) => {
       const body = withoutOperationalAttributes(object);

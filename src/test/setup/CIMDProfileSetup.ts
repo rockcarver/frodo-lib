@@ -5,7 +5,7 @@ import {
   type CIMDProfileSkeleton,
 } from '../../api/OAuth2CIMDProfileApi';
 import { state } from '../../index';
-import { readAgentTypeItems } from '../../ops/internal/AgentTypeHelpers';
+import { isAgentTypeOffered } from '../../ops/internal/AgentTypeHelpers';
 import { autoSetupPolly } from '../../utils/AutoSetupPolly';
 import {
   defaultMatchRequestsBy,
@@ -304,7 +304,12 @@ export function setup(primeTypes = true) {
     });
     useTestRealm();
     if (primeTypes) {
-      await readAgentTypeItems({ refreshCache: true, state });
+      // the same request as the read of the type list; the question function answers no where the realm refuses it
+      await isAgentTypeOffered({
+        agentType: 'CIMDProfile',
+        refreshCache: true,
+        state,
+      });
     }
   });
 

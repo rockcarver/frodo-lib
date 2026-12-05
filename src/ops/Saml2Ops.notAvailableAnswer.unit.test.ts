@@ -2,12 +2,14 @@
  * Unit tests for the answer "This operation is not available in PingOne Advanced Identity Cloud." (HTTP 403) in
  * Saml2Ops: where it is skipped without a word, and which failures stay failures.
  *
- * Three places of the module know this answer, and all of them receive the error that the api layer raises, an
+ * Four places of the module know this answer, and all of them receive the error that the api layer raises, an
  * AxiosError with the response of the server in `response.status` and `response.data.message`:
  *
- * - readSaml2ProviderStubs() answers an empty list,
- * - readSaml2EntityIds() answers an empty list,
- * - exportSaml2Providers() skips the provider that answered so and goes on with the others.
+ * - readSaml2ProviderStubs() throws it, as an error with the code OPERATION_NOT_AVAILABLE,
+ * - readSaml2EntityIds() throws it, as an error with the code OPERATION_NOT_AVAILABLE,
+ * - exportSaml2Providers() skips the provider that answered so and goes on with the others, and it skips the list of
+ *   the providers when the realm does not offer them (the export holds none),
+ * - deleteSaml2Providers() throws it: a realm that refuses is not an empty realm.
  *
  * A raw AxiosError has no `httpStatus` and no `httpMessage` (FrodoError copies them from its immediate original
  * error, the AxiosError itself does not have them), so a test of `error.httpStatus === 403` never matches it. These
@@ -187,24 +189,18 @@ describe('readSaml2EntityIds()', () => {
     expect(skipLines()).toEqual([]);
   });
 
-  test('answers an empty list when the tenant answers 403 "not available in PingOne Advanced Identity Cloud": nothing is thrown, a debug message names the operation and the request', async () => {
-    getProviderStubs.mockRejectedValue(notAvailable(STUBS_URL));
+  test('throws an error with the code OPERATION_NOT_AVAILABLE when the tenant answers 403 "not available in PingOne Advanced Identity Cloud": the answer is the cause, and nothing is skipped', async () => {
+    const cause = notAvailable(STUBS_URL);
+    getProviderStubs.mockRejectedValue(cause);
 
-    expect(await readSaml2EntityIds({ state })).toEqual([]);
+    const error = await thrownBy(() => readSaml2EntityIds({ state }));
 
-    const lines = skipLines();
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('Saml2Ops.readSaml2EntityIds: skipped');
-    expect(lines[0]).toContain('PingOne Advanced Identity Cloud');
-    expect(lines[0]).toContain(`[GET ${STUBS_URL}]`);
-  });
-
-  test('the skip leaves no debug message at all when the state has no debug handler', async () => {
-    state.setDebugHandler(undefined);
-    getProviderStubs.mockRejectedValue(notAvailable(STUBS_URL));
-
-    expect(await readSaml2EntityIds({ state })).toEqual([]);
-    expect(debug).not.toHaveBeenCalled();
+    expect(error.message).toBe('Error reading alpha realm saml2 entity ids');
+    expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(error.httpStatus).toBe(403);
+    expect(error.httpMessage).toBe(NOT_AVAILABLE);
+    expect(error.originalErrors[0]).toBe(cause);
+    expect(skipLines()).toEqual([]);
   });
 
   test.each(FAILING_ANSWERS)(
@@ -235,11 +231,18 @@ describe('readSaml2EntityIds()', () => {
   });
 });
 
-describe('readSaml2ProviderStubs() (unchanged: the reference the other two must agree with)', () => {
-  test('answers an empty list on the 403 "not available" answer', async () => {
-    getProviderStubs.mockRejectedValue(notAvailable(STUBS_URL));
+describe('readSaml2ProviderStubs() (the reference the other two must agree with)', () => {
+  test('throws an error with the code OPERATION_NOT_AVAILABLE on the 403 "not available" answer: the answer is the cause', async () => {
+    const cause = notAvailable(STUBS_URL);
+    getProviderStubs.mockRejectedValue(cause);
 
-    expect(await readSaml2ProviderStubs({ state })).toEqual([]);
+    const error = await thrownBy(() => readSaml2ProviderStubs({ state }));
+
+    expect(error.message).toBe(
+      'Error reading alpha realm saml2 provider stubs'
+    );
+    expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(error.originalErrors[0]).toBe(cause);
   });
 
   test.each(FAILING_ANSWERS)('%s is a failure', async (_name, makeCause) => {
@@ -261,15 +264,13 @@ describe('readSaml2ProviderStubs() (unchanged: the reference the other two must 
     ];
     for (const answer of answers) {
       getProviderStubs.mockRejectedValue(answer);
-      const stubs = await readSaml2ProviderStubs({ state }).then(
-        () => 'skipped',
-        () => 'failed'
-      );
-      const ids = await readSaml2EntityIds({ state }).then(
-        () => 'skipped',
-        () => 'failed'
-      );
-      expect([answer.message, ids]).toEqual([answer.message, stubs]);
+      const stubs = await thrownBy(() => readSaml2ProviderStubs({ state }));
+      const ids = await thrownBy(() => readSaml2EntityIds({ state }));
+      expect([answer.message, ids.code, ids.originalErrors[0]]).toEqual([
+        answer.message,
+        stubs.code,
+        stubs.originalErrors[0],
+      ]);
     }
   });
 });
@@ -359,13 +360,18 @@ describe('exportSaml2Providers() skips a provider that answers "not available in
     ]);
   });
 
-  test('listing the providers answering 403 "not available" exports none and does not throw', async () => {
+  test('listing the providers answering 403 "not available" exports none and does not throw: a debug message names the operation and the request', async () => {
     getProviderStubs.mockRejectedValue(notAvailable(STUBS_URL));
 
     const exported = await exportSaml2Providers({ state });
 
     expect(exported.saml.hosted).toEqual({});
     expect(getProvider).not.toHaveBeenCalled();
+    const lines = skipLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Saml2Ops.exportSaml2Providers: skipped');
+    expect(lines[0]).toContain('PingOne Advanced Identity Cloud');
+    expect(lines[0]).toContain(`[GET ${STUBS_URL}]`);
   });
 });
 

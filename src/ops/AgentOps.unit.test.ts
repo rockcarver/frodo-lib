@@ -571,7 +571,10 @@ describe('agent type cache', () => {
     getAgentsByType.mockClear();
     realm = '/';
 
-    await expect(readAgents({ state })).resolves.toEqual([]);
+    // the root realm refuses: that is an error with the code, not a realm without agents
+    await expect(readAgents({ state })).rejects.toMatchObject({
+      code: 'OPERATION_NOT_AVAILABLE',
+    });
     expect(getAgentTypes).toHaveBeenCalledTimes(1);
     expect(getAgentsByType).not.toHaveBeenCalled();
 

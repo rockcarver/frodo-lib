@@ -7,11 +7,13 @@ import {
 } from '../api/OAuth2ProviderApi';
 import { State } from '../shared/State';
 import { FrodoError } from './FrodoError';
+import { objectOfAnswer, wrapFailure } from './internal/OperationNotAvailable';
 
 export type OAuth2Provider = {
   /**
-   * Read oauth2 provider
-   * @returns {Promise<OAuth2ProviderSkeleton>} a promise resolving to an oauth2 provider object
+   * Read oauth2 provider. A realm that has no provider (the deployment answers 404) answers null. A realm that the deployment does not offer an OAuth2 provider in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE: it does not answer null. An answer that is not an object fails as well.
+   * @returns {Promise<OAuth2ProviderSkeleton>} a promise resolving to an oauth2 provider object, or null if the realm has none
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer an OAuth2 provider; without a code if the request fails or the answer is not an object
    */
   readOAuth2Provider(): Promise<OAuth2ProviderSkeleton | null>;
   /**
@@ -58,25 +60,27 @@ export default (state: State): OAuth2Provider => {
   };
 };
 
+/**
+ * Read oauth2 provider. A realm that has no provider (the deployment answers 404) answers null. A realm that the deployment does not offer an OAuth2 provider in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with null.
+ * @returns {Promise<OAuth2ProviderSkeleton | null>} a promise resolving to an oauth2 provider object, or null if the realm has none
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer an OAuth2 provider; without a code if the request fails or the answer is not an object
+ */
 export async function readOAuth2Provider({
   state,
 }: {
   state: State;
 }): Promise<OAuth2ProviderSkeleton | null> {
   try {
-    return await _getOAuth2Provider({ state });
+    return objectOfAnswer<OAuth2ProviderSkeleton>(
+      await _getOAuth2Provider({ state }),
+      'the oauth2 provider'
+    );
   } catch (error) {
     if (error.httpStatus === 404 || error.response?.status === 404) {
       // return null if no provider exists
       return null;
-    } else if (
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return null;
     } else {
-      throw new FrodoError(`Error reading oauth2 provider`, error);
+      throw wrapFailure(`Error reading oauth2 provider`, error);
     }
   }
 }

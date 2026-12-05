@@ -81,6 +81,16 @@ export const FRODO_ERROR_CODES = [
    * does not have (see `RequestPathGuard.ts`). The message says which rule, never the value; nothing was sent.
    */
   'REQUEST_PATH_REFUSED',
+  /**
+   * PingOne Advanced Identity Cloud answered a request with HTTP 403 and the text "This operation is not available in
+   * PingOne Advanced Identity Cloud.": the deployment does not offer what was asked for (for example the SAML2 providers,
+   * the agents or the OAuth2 clients of the root realm of a Cloud tenant), which is not the same as having none. A read
+   * throws it instead of answering an empty list. The error keeps the answer: `httpStatus` is 403, `httpMessage` is the
+   * text and `originalErrors[0]` is the error of the request. An error that wraps it does not copy the code: look through
+   * `originalErrors`. An export skips what is not available and goes on; a caller that decides on the answer lets the
+   * error through.
+   */
+  'OPERATION_NOT_AVAILABLE',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
