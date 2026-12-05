@@ -5,8 +5,9 @@
  *
  * checkForUpdates() reads the secrets and the variables. When a read fails, the
  * indicator it started must be stopped as failed, the failure must reach the
- * caller as a FrodoError that keeps the cause (decisions/0008), and the call
- * must not go on to report "No updates need to be applied".
+ * caller as a FrodoError that keeps the cause (the record on errors,
+ * https://github.com/rockcarver/frodo-lib/blob/main/decisions/0008-errors-are-frodoerrors-and-output-goes-through-console.md),
+ * and the call must not go on to report "No updates need to be applied".
  *
  * Before the fix the catch block read `error.response.data.code`. The reads
  * throw a FrodoError, which has no `response`, so the catch block itself
@@ -34,7 +35,8 @@ jest.unstable_mockModule('../../api/cloud/SecretsApi', () => ({
 }));
 
 const { default: StateImpl } = await import('../../shared/State');
-const { failedRequest } = await import('../../test/utils/ErrorWrapping');
+const { expectWrappedFailure, failedRequest } =
+  await import('../../test/utils/ErrorWrapping');
 const { checkForUpdates } = await import('./StartupOps');
 const { FrodoError } = await import('../FrodoError');
 
@@ -93,25 +95,42 @@ describe('StartupOps.checkForUpdates() when a read fails', () => {
       expect(stopped).toHaveLength(1);
       expect(stopped[0].id).toBe(created[0]);
       expect(stopped[0].status).toBe('fail');
+      // the text next to the cross on the screen names the operation, not the error
+      expect(stopped[0].message).toBe('Error checking for updates to apply');
       expect(stopped.some((s) => s.status === 'success')).toBe(false);
     }
   );
 
   test('a failing variables read is reported the same way', async () => {
+    const cause = failedRequest(500);
     getSecrets.mockResolvedValue(page([]));
-    getVariables.mockRejectedValue(failedRequest(500));
-    const { state, stopped } = stateWithIndicatorSpies();
+    getVariables.mockRejectedValue(cause);
+    const { state, created, stopped } = stateWithIndicatorSpies();
 
-    const error = await checkForUpdates({ state }).then(
+    const call = checkForUpdates({ state });
+
+    // FrodoError -> FrodoError('Error reading variables') -> AxiosError
+    await expectWrappedFailure(
+      call,
+      'Error checking for updates to apply',
+      cause,
+      2
+    );
+    const error = await call.then(
       () => undefined,
       (e: unknown) => e
     );
-
-    expect(error).toBeInstanceOf(FrodoError);
     expect((error as any).originalErrors[0].message).toBe(
       'Error reading variables'
     );
-    expect(stopped.map((s) => s.status)).toEqual(['fail']);
+    expect(created).toHaveLength(1);
+    expect(stopped).toEqual([
+      {
+        id: created[0],
+        message: 'Error checking for updates to apply',
+        status: 'fail',
+      },
+    ]);
   });
 
   test('succeeds as before when both reads succeed', async () => {
