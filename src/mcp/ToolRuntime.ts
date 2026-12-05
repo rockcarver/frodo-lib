@@ -1308,16 +1308,22 @@ function normalizeDeploymentType(
 }
 
 /**
- * Three settings belong to the process, not to a request: air-gapped mode, the
- * switch of the template catalog cache and its directory. The factory helpers
+ * Four settings belong to the process, not to a request: air-gapped mode, the
+ * switch of the template catalog cache and its directory, and the permission
+ * to write script text that names an ESV placeholder that does not resolve
+ * (`setAllowUnresolvedEsvPlaceholders`, which only the human who starts the
+ * server can give: no tool sets it). The factory helpers
  * build a scoped instance from the credentials of its auth mode, so without
  * this it would start with air-gapped mode off (a request could reach the
- * public catalog host although the process must not) and with the catalog cache
- * off (every request would download the catalog again). The scoped instance
- * takes the three settings from the root instance, whatever the auth mode.
+ * public catalog host although the process must not), with the catalog cache
+ * off (every request would download the catalog again) and without the
+ * permission that the human gave to the process. The scoped instance
+ * takes the settings from the root instance, whatever the auth mode.
  * Nothing a request or a scoped instance does can loosen them: air-gapped mode
  * and the cache switch only ever go on, and the directory of the root, if it
- * has one, wins over a directory that the scoped instance has of its own.
+ * has one, wins over a directory that the scoped instance has of its own. The
+ * permission for ESV placeholders is given by the root alone: nothing in this
+ * file turns it on for a scoped instance that the root has not allowed.
  *
  * @param scopedFrodo Instance built for a request.
  * @param frodoRoot Root frodo instance of the process.
@@ -1330,6 +1336,12 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
       scopedFrodo.state.getAirGapped?.() !== true
     ) {
       scopedFrodo.state.setAirGapped(true);
+    }
+    if (
+      frodoRoot.state.getAllowUnresolvedEsvPlaceholders?.() === true &&
+      scopedFrodo.state.getAllowUnresolvedEsvPlaceholders?.() !== true
+    ) {
+      scopedFrodo.state.setAllowUnresolvedEsvPlaceholders(true);
     }
     if (
       frodoRoot.state.getUseTemplateCatalogCache?.() === true &&
@@ -1354,7 +1366,8 @@ function inheritProcessSettings(scopedFrodo: Frodo, frodoRoot: Frodo): Frodo {
  * the provided auth mode. The instance takes the settings that belong to the
  * process from the root instance: air-gapped mode, the switch of the template
  * catalog cache and the directory of that cache (a scoped instance can not
- * turn off or redirect what the root has set).
+ * turn off or redirect what the root has set), and the permission to write
+ * script text that names an unresolved ESV placeholder.
  *
  * @param context Request-scoped runtime context.
  * @param frodoRoot Root frodo instance exposing `createInstance*` helpers.

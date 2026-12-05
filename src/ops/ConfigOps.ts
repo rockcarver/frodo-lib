@@ -113,6 +113,7 @@ import {
   importSocialIdentityProviders,
 } from './IdpOps';
 import { routeAgentSection } from './internal/AgentSectionRouting';
+import { declareEsvIds } from './internal/EsvPlaceholderPrecondition';
 import {
   exportInternalRoles,
   importInternalRoles,
@@ -1098,11 +1099,48 @@ export async function exportFullConfiguration({
 
 /**
  * Import full configuration
+ *
+ * The variables and secrets of the import data count as ESVs that exist while the import runs: a custom node is imported
+ * before them, and a script or custom node script of the same import that names one of them is not refused for an ESV that
+ * the import creates a moment later (see `declareEsvIds`).
  * @param {FullExportInterface} importData import data
  * @param {FullImportOptions} options import options
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  */
-export async function importFullConfiguration({
+export async function importFullConfiguration(params: {
+  importData: FullExportInterface;
+  options: FullImportOptions;
+  resultCallback: ResultCallback<any>;
+  state: State;
+}): Promise<(object | any[])[]> {
+  const { importData, options, state } = params;
+  // the ESVs are only imported on a Cloud tenant, and only with the dynamic configuration (the same condition as below)
+  const importsEsvs =
+    state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    (options?.includeDynamic ?? true);
+  // the id that the import writes is the `_id` of the entry (the key is the id in an export, and is the fallback)
+  const idsOf = (entries: Record<string, { _id?: string }> | undefined) =>
+    Object.entries(entries ?? {}).map(([key, entry]) => entry?._id ?? key);
+  const release = declareEsvIds(
+    state,
+    importsEsvs
+      ? [
+          ...idsOf(importData?.global?.variable),
+          ...idsOf(importData?.global?.secret),
+        ]
+      : []
+  );
+  try {
+    return await importEverything(params);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The steps of `importFullConfiguration`, which wraps them to declare the ESVs of the import data.
+ */
+async function importEverything({
   importData,
   options = {
     reUuidJourneys: false,

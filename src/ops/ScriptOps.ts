@@ -31,6 +31,7 @@ import {
 } from '../utils/ForgeRockUtils';
 import { isScriptValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
 import { keepExactMatches } from './internal/ExactMatch';
 
 export type Script = {
@@ -88,6 +89,7 @@ export type Script = {
    * @param {string} scriptName name of the script
    * @param {ScriptSkeleton} scriptData script object
    * @returns {Promise<ScriptSkeleton>} a status object
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   createScript(
     scriptId: string,
@@ -99,6 +101,7 @@ export type Script = {
    * @param {string} scriptId script id
    * @param {ScriptSkeleton} scriptData script object
    * @returns {Promise<ScriptSkeleton | null>} a script object, or null if no update was made
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   updateScript(
     scriptId: string,
@@ -109,6 +112,7 @@ export type Script = {
    * @param {string} scriptId script id
    * @param {string} source new plain-text script source
    * @returns {Promise<ScriptSkeleton>} the updated script object
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   updateScriptSource(scriptId: string, source: string): Promise<ScriptSkeleton>;
   /**
@@ -730,7 +734,16 @@ export async function updateScript({
       data: scriptData,
       type: 'script',
       readFn: async () => await readScript({ scriptId, state }),
-      updateFn: async () => await _putScript({ scriptId, scriptData, state }),
+      updateFn: async () => {
+        // the one place where the text of an AM script reaches the tenant (a refused text writes nothing); it runs here and not
+        // before the comparison with the remote, so that a script that is identical to the remote makes no ESV request
+        await assertEsvPlaceholdersBeforeWrite({
+          // the script is base64 here: the lines were converted, or the text was encoded, above
+          text: decode(scriptData.script as string),
+          state,
+        });
+        return await _putScript({ scriptId, scriptData, state });
+      },
       ignoreAttributes: ['exports'],
       state,
     });
