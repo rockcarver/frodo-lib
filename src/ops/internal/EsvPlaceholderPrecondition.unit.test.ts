@@ -234,12 +234,13 @@ describe('a placeholder whose ESV exists', () => {
     expect(warnings).toEqual([]);
   });
 
-  test('6: a secret lets the write through', async () => {
+  test('6: a secret lets the write through, found by its exact id (no line about a spelling that matches only when case and separators are not told apart)', async () => {
     getSecretsMock.mockResolvedValue(page([secret('esv-example-name')]));
-    const { state } = cloudState();
+    const { state, output } = cloudState();
     await expect(
       check('x = "&{esv.example.name}"', state)
     ).resolves.toBeUndefined();
+    expect(output.debugged.join('\n')).not.toMatch(/matches an ESV only when/);
   });
 
   test('7: every placeholder of the text needs its ESV', async () => {
