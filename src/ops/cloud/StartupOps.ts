@@ -10,6 +10,7 @@ import {
   stopProgressIndicator,
 } from '../../utils/Console';
 import { waitForUpdate } from '../../utils/ForgeRockUtils';
+import { FrodoError } from '../FrodoError';
 import { readSecrets } from './SecretsOps';
 import { readVariables } from './VariablesOps';
 
@@ -17,6 +18,7 @@ export type Startup = {
   /**
    * Check for updates that need applying
    * @returns {Promise<Updates>} true if there are updates that need to be applied, false otherwise
+   * @throws {FrodoError} If the secrets or the variables cannot be read. The progress indicator is stopped as failed and the cause is kept in `originalErrors`.
    */
   checkForUpdates(): Promise<Updates>;
   /**
@@ -122,10 +124,11 @@ export async function checkForUpdates({
   } catch (error) {
     stopProgressIndicator({
       id: indicatorId,
-      message: `Error: ${error.response.data.code} - ${error.response.data.message}`,
+      message: `Error checking for updates to apply`,
       status: 'fail',
       state,
     });
+    throw new FrodoError(`Error checking for updates to apply`, error);
   }
   const updateCount = updates.secrets?.length + updates.variables?.length || 0;
   if (updateCount > 0) {
