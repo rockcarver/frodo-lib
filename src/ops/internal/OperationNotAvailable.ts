@@ -21,6 +21,8 @@ import { FrodoError } from '../FrodoError';
  * Wrap the failure of an operation in a `FrodoError` that names it. The error carries the code
  * `OPERATION_NOT_AVAILABLE` when the failure is that answer (see `isOperationNotAvailable`), or when it is a list of
  * failures that all are, so that a caller can test the error that it gets and does not have to walk `originalErrors`.
+ * It reads like the error of the request: `httpStatus` and `httpMessage` are those of the answer, also when the failure
+ * is a wrapper that already had them.
  * @param {string} message what failed, as in `Error reading alpha realm saml2 provider stubs`
  * @param {unknown} caught the failure that was caught, or the failures that were collected
  * @returns {FrodoError} the error to throw
@@ -31,7 +33,22 @@ export function wrapFailure(message: string, caught: unknown): FrodoError {
   if (failures.length === 0 || !failures.every(isOperationNotAvailable)) {
     return new FrodoError(message, error);
   }
-  return new FrodoError(message, error, 'OPERATION_NOT_AVAILABLE');
+  const wrapper = new FrodoError(message, error, 'OPERATION_NOT_AVAILABLE');
+  // a `FrodoError` copies the answer of the request only from the error of the request itself: when the failure is
+  // already a wrapper (the read of a list that a function wraps again), its answer is copied here, so that the error
+  // at the top has `httpStatus` 403 and `httpMessage` like the error of a read that wraps the request
+  const first = failures[0] as FrodoError;
+  if (first?.name === 'FrodoError' && first.isHttpError) {
+    wrapper.isHttpError = first.isHttpError;
+    wrapper.httpCode = first.httpCode;
+    wrapper.httpStatus = first.httpStatus;
+    wrapper.httpMessage = first.httpMessage;
+    wrapper.httpDetail = first.httpDetail;
+    wrapper.httpErrorText = first.httpErrorText;
+    wrapper.httpErrorReason = first.httpErrorReason;
+    wrapper.httpDescription = first.httpDescription;
+  }
+  return wrapper;
 }
 
 /**

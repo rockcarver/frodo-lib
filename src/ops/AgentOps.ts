@@ -3840,7 +3840,7 @@ export async function exportAgentGroup({
 }
 
 /**
- * Export all agent groups. The response can be saved to file as is.
+ * Export all agent groups. The response can be saved to file as is. A realm that the deployment does not offer agents in has no agent groups to export: the result holds none, and a debug message says that the read was skipped.
  * @returns {Promise<AgentGroupExportInterface>} Promise resolving to a AgentGroupExportInterface object.
  */
 export async function exportAgentGroups({

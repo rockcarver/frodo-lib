@@ -1203,16 +1203,39 @@ releases missed):
   ids that the imports of circles of trust use (`readSaml2EntityIds` of
   `src/ops/Saml2Ops.ts`, not on the facade) throws it too, and
   `frodo.saml2.circlesOfTrust.readCirclesOfTrust`, which already threw, now has the
-  code. The error is built like the one of a missing scope: the code is on the
-  error, `httpStatus` is 403, `httpMessage` is the text of the platform and the
-  error of the request is `originalErrors[0]`. An error that wraps it does not copy
-  the code, so look through `originalErrors`. A 404 that `readAgents`,
+  code (and fails, like the other list reads, for an answer that is not a page or a
+  page that says it is cut). The error is built like the one of a missing scope: the
+  code is on the error, `httpStatus` is 403, `httpMessage` is the text of the
+  platform and the error of the request is `originalErrors[0]`; for the functions
+  that wrap the read of another one (`getFullServices`, `readAgents` of a realm and
+  the functions that delete everything) the error at the top has the code,
+  `httpStatus` and `httpMessage` as well, and the error of the request is one level
+  down. An error that wraps one of these in a wrapper of its own does not copy the
+  code, so look through `originalErrors`. A 404 that `readAgents`,
   `readAgentTypes` and `readOAuth2Provider` answer with an empty list or `null`, the
   403 of a service account that may not list the social identity providers of the
   root realm, and every other failure are unchanged. A caller that wants to go on
   without the thing catches the code and goes on; a caller that decides on the list
   (delete what has no provider, report a reference as missing) now gets the error
-  where it used to get a list that was empty because the realm refuses.
+  where it used to get a list that was empty because the realm refuses. That reaches
+  more than the twelve names: a function that needs one object of such a realm now
+  fails with the code where it failed with "not found" or went on without the
+  thing. They are `readAgent`, `readAgentGroup`, `deleteAgent`, `exportAgent` and
+  `exportAgentGroup` (they failed with "agent 'a1' not found" or "agent group 'g1'
+  does not exist"), `readSocialIdentityProvider` and `deleteSocialIdentityProvider`,
+  `exportOAuth2Client` (it exported the client with no provider, `_provider: null`,
+  when only the provider was refused), `importCircleOfTrust`,
+  `importFirstCircleOfTrust` and `importCirclesOfTrust` (the entity ids were an empty
+  list, so every trusted provider was dropped silently), and the secret store
+  functions that look a store up by id (`readSecretStore`, `readSecretStoreMapping`,
+  `readSecretStoreMappings`, `createSecretStoreMapping`, `updateSecretStoreMapping`,
+  `deleteSecretStore`, `deleteSecretStoreMapping` and `deleteSecretStoreMappings`:
+  "secret store 'x' not found"). All of them carry the code on the error they throw,
+  except the secret store functions other than `updateSecretStoreMapping`, which
+  wrap what they read in an error of their own and keep it in the chain. The
+  references of an application (`readApplicationReferences`) report its SAML2
+  providers as `unreadable`, with the code, where they reported them as `missing`,
+  when the realm refuses the list of entity ids.
   Nothing changes for the exports, which skip it as before: every `export*`
   function of these things (and so `frodo.config.exportFullConfiguration` and
   `exportJourney` with its dependencies, which exports the journey without the SAML2
@@ -1221,7 +1244,10 @@ releases missed):
   `getFullServices` throws), and
   `getResult` skips the code however deep it is wrapped. The pulls of the agents
   and of the trusted JWT issuers report such a realm as one that does not offer the
-  type (a finding of the kind `notice`) where they used to give no finding. The
+  type (a finding of the kind `notice`) where they used to give no finding, and
+  `frodo.oauth2oidc.issuer.pushTrustedJwtIssuersConfig` sends no file to such a
+  realm and returns one outcome with `skipped` for it, where it returned one failure
+  for each file. The
   functions that delete everything of such a realm (`deleteSaml2Providers`,
   `deleteAgents`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
   `deleteSecretStores`, `deleteSocialIdentityProviders`, `deleteFullServices` and

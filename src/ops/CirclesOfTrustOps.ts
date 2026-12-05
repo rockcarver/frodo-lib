@@ -19,7 +19,11 @@ import { getMetadata } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { FrodoError } from './FrodoError';
-import { noteSkipped, wrapFailure } from './internal/OperationNotAvailable';
+import {
+  itemsOfPage,
+  noteSkipped,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readSaml2EntityIds } from './Saml2Ops';
 
@@ -30,9 +34,9 @@ export type CirclesOfTrust = {
    */
   createCirclesOfTrustExportTemplate(): CirclesOfTrustExportInterface;
   /**
-   * Read all circles of trust. A realm that the deployment does not offer circles of trust in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE.
+   * Read all circles of trust. A realm that the deployment does not offer circles of trust in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE. An answer that is not a page of circles of trust, or a page that says that it is cut, fails as well.
    * @param {string[]} entityProviders filter by entity providers
-   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if the request fails
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if the request fails or the answer is not a page
    */
   readCirclesOfTrust(
     entityProviders?: string[]
@@ -206,8 +210,8 @@ export function createCirclesOfTrustExportTemplate({
 }
 
 /**
- * Get circles of trust. A realm that the deployment does not offer circles of trust in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`.
- * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if the request fails
+ * Get circles of trust. A realm that the deployment does not offer circles of trust in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`. An answer that is not a page of circles of trust, or a page that says that it is cut, fails as well, and an empty page is believed.
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if the request fails or the answer is not a page
  */
 export async function readCirclesOfTrust({
   entityProviders = [],
@@ -221,7 +225,10 @@ export async function readCirclesOfTrust({
       message: `CirclesOfTrustOps.readCirclesOfTrust: start`,
       state,
     });
-    let { result } = await _getCirclesOfTrust({ state });
+    let result = itemsOfPage<CircleOfTrustSkeleton>(
+      await _getCirclesOfTrust({ state }),
+      'circles of trust'
+    );
     if (entityProviders.length) {
       debugMessage({
         message: `CirclesOfTrustOps.readCirclesOfTrust: filtering results to entity providers: ${entityProviders}`,
@@ -713,7 +720,7 @@ export async function importFirstCircleOfTrust({
       break;
     }
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error importing first circle of trust into ${getCurrentRealmName(state) + ' realm'}`,
       error
     );
@@ -911,7 +918,7 @@ export async function importCirclesOfTrust({
     if (errors.length > 0) {
       throw error;
     }
-    throw new FrodoError(
+    throw wrapFailure(
       `Error importing ${getCurrentRealmName(state) + ' realm'} circles of trust`,
       error
     );

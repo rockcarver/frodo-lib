@@ -1433,7 +1433,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "CirclesOfTrust",
     methodName: "readCirclesOfTrust",
     signature: "readCirclesOfTrust( entityProviders?: string[] ): Promise<CircleOfTrustSkeleton[]>",
-    description: "Read all circles of trust. A realm that the deployment does not offer circles of trust in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE.",
+    description: "Read all circles of trust. A realm that the deployment does not offer circles of trust in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE. An answer that is not a page of circles of trust, or a page that says that it is cut, fails as well.",
     params: [
       { name: "entityProviders", type: "string[]", description: "filter by entity providers", required: false },
     ],
@@ -4471,7 +4471,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "OAuth2Client",
     methodName: "exportOAuth2Client",
     signature: "exportOAuth2Client( clientId: string, options?: OAuth2ClientExportOptions ): Promise<OAuth2ClientExportInterface>",
-    description: "Export OAuth2 client by ID",
+    description: "Export OAuth2 client by ID. A realm that the deployment does not offer OAuth2 clients or the OAuth2 provider in is not a realm without them: the export fails with the code `OPERATION_NOT_AVAILABLE`, and does not export the client without its provider.",
     params: [
       { name: "clientId", type: "string", description: "oauth2 client id", required: true },
       { name: "options", type: "OAuth2ClientExportOptions", description: "export options", required: false },

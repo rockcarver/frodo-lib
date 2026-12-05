@@ -94,10 +94,11 @@ export type OAuth2Client = {
     resultCallback?: ResultCallback<OAuth2ClientSkeleton>
   ): Promise<OAuth2ClientExportInterface>;
   /**
-   * Export OAuth2 client by ID
+   * Export OAuth2 client by ID. A realm that the deployment does not offer OAuth2 clients or the OAuth2 provider in is not a realm without them: the export fails with the code `OPERATION_NOT_AVAILABLE`, and does not export the client without its provider.
    * @param {string} clientId oauth2 client id
    * @param {OAuth2ClientExportOptions} options export options
    * @returns {OAuth2ClientExportInterface} export data
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer them; without a code if a request fails
    */
   exportOAuth2Client(
     clientId: string,
@@ -461,29 +462,34 @@ export async function deleteOAuth2Clients({
   });
   const result: OAuth2ClientSkeleton[] = [];
   const errors = [];
+  let clients: OAuth2ClientSkeleton[];
   try {
-    const clients = await readOAuth2Clients({ state });
-    for (const client of clients) {
-      try {
-        debugMessage({
-          message: `OAuth2ClientOps.deleteOAuth2Clients: '${client._id}'`,
-          state,
-        });
-        result.push(
-          await deleteOAuth2Client({
-            clientId: client._id,
-            state,
-          })
-        );
-      } catch (error) {
-        errors.push(error);
-      }
-    }
+    clients = await readOAuth2Clients({ state });
   } catch (error) {
-    errors.push(error);
+    // the clients could not be read: that error is the cause, with the code OPERATION_NOT_AVAILABLE if the realm does not offer them, and nothing was deleted
+    throw wrapFailure(
+      `Error deleting ${getCurrentRealmName(state) + ' realm'} oauth2 clients`,
+      error
+    );
+  }
+  for (const client of clients) {
+    try {
+      debugMessage({
+        message: `OAuth2ClientOps.deleteOAuth2Clients: '${client._id}'`,
+        state,
+      });
+      result.push(
+        await deleteOAuth2Client({
+          clientId: client._id,
+          state,
+        })
+      );
+    } catch (error) {
+      errors.push(error);
+    }
   }
   if (errors.length) {
-    throw wrapFailure(
+    throw new FrodoError(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} oauth2 clients`,
       errors
     );
@@ -702,10 +708,11 @@ export async function exportOAuth2Clients({
 }
 
 /**
- * Export OAuth2 client by ID
+ * Export OAuth2 client by ID. A realm that the deployment does not offer OAuth2 clients or the OAuth2 provider in is not a realm without them: the export fails with the code `OPERATION_NOT_AVAILABLE`, and does not export the client without its provider.
  * @param {string} clientId oauth2 client id
  * @param {OAuth2ClientExportOptions} options export options
  * @returns {Promise<OAuth2ClientExportInterface>} export data
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer them; without a code if a request fails
  */
 export async function exportOAuth2Client({
   clientId,
@@ -735,7 +742,8 @@ export async function exportOAuth2Client({
     errors.push(error);
   }
   if (errors.length > 0) {
-    throw new FrodoError(
+    // a client of a realm that does not offer them (or the provider of such a realm) fails with the code OPERATION_NOT_AVAILABLE
+    throw wrapFailure(
       `Error exporting ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}`,
       errors
     );

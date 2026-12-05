@@ -162,7 +162,7 @@ export async function updateAuthenticationSettings({
 }
 
 /**
- * Export authentication settings
+ * Export authentication settings. A realm that the deployment does not offer authentication settings in has none to export: the export holds none (`authentication` is null), and a debug message says that the read was skipped.
  * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AuthenticationSettingsExportInterface>} a promise that resolves to a AuthenticationSettingsExportInterface object
  */
