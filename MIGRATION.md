@@ -1284,6 +1284,26 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md
   (proposed). A command line that builds against this release needs a hint for the
   new code in its table (`ERROR_CODE_HINTS`).
+- **A script that names an ESV that does not exist is not written.** The
+  functions that write the text of a script (`frodo.script.createScript`,
+  `updateScript`, `updateScriptSource` and `importScripts`) and of a custom node
+  (`frodo.authn.node.updateCustomNode` and `importCustomNodes`), also when another
+  import function calls them, now refuse a text that names an ESV placeholder
+  (`&{esv.<name>}`, comments included) for an ESV that the tenant does not hold,
+  with the new code `ESV_PLACEHOLDER_UNRESOLVED`, or that they cannot verify
+  because the ESVs of a Cloud tenant cannot be read, with the new code
+  `ESV_PLACEHOLDER_UNVERIFIED`; nothing is written. They used to write the text,
+  which can stop AM from starting. The code is on the error that the function
+  throws, or on the error that it wraps, as for the other codes. A placeholder with
+  a default, a name outside `esv.`, a bare `esv.x` and a text without a placeholder
+  are not checked; a deployment that has no ESV API gets a notice and the write
+  goes on. The new state option `allowUnresolvedEsvPlaceholders`
+  (`state.setAllowUnresolvedEsvPlaceholders(true)`, off by default, never read from
+  the environment) writes the text anyway, and the MCP server carries it to the
+  instances that it makes for a request. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+  (proposed). A command line that builds against this release needs a hint for each
+  new code in its table (`ERROR_CODE_HINTS`).
 
 **Deprecation**:
 
