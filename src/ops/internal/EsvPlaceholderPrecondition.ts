@@ -1,0 +1,429 @@
+import { getSecrets } from '../../api/cloud/SecretsApi';
+import { getVariables } from '../../api/cloud/VariablesApi';
+import Constants from '../../shared/Constants';
+import type { State } from '../../shared/State';
+import { debugMessage, printMessage } from '../../utils/Console';
+import {
+  findEsvPlaceholders,
+  type EsvPlaceholder,
+} from '../../utils/EsvPlaceholderUtils';
+import { createStateScopedCache } from '../../utils/StateScopedCache';
+import { scopeSatisfies } from '../AccessProfileOps';
+import { FrodoError } from '../FrodoError';
+import { itemsOfPage, wrapFailure } from './OperationNotAvailable';
+
+/**
+ * Script text that names an ESV placeholder, `&{esv.<name>}`, for an ESV that the tenant does not hold can stop AM from
+ * starting, and with AM down no client can log in to repair it (see the decision record about the placeholders of script
+ * text). The functions that write the text of an AM script or of a custom node script ask `assertEsvPlaceholdersBeforeWrite`
+ * first, so that a refused text writes nothing. It is the only place that decides: a new route for script text calls it, and
+ * a test fails if it does not (`EsvPlaceholderGuard.coverage.unit.test.ts`).
+ *
+ * The checks run from the cheapest to the dearest, and a text that names no placeholder that needs its ESV costs a scan and
+ * touches nothing else (no state, no request):
+ * 1. a text with no placeholder without a default, or with only placeholders with a default or of another namespace: return;
+ * 2. the state allows unresolved placeholders: a debug line, return;
+ * 3. an id that the payload that is being imported defines (`declareEsvIds`) counts as present;
+ * 4. the tenant is known not to be a Cloud tenant (it has no ESVs): a notice, return;
+ * 5. the granted scope is known and lacks the scope that reads the ESVs: refuse with no request, so that the escalation of
+ *    the credential never starts in the middle of an import;
+ * 6. the ESVs are read (the variables and the secrets, cached for `ESV_INDEX_TTL_MS`): a placeholder with no ESV is refused,
+ *    and a list that could not be read is never taken for an empty one.
+ */
+
+/** How long the list of the ESVs of a tenant is kept, in milliseconds. A write of an ESV by the library clears it earlier (`forgetEsvIndex`). */
+export const ESV_INDEX_TTL_MS = 10000;
+
+/** The most characters of a name or an id that a message names: an ESV id is at most 124 characters long. */
+const MAX_NAMED = 124;
+
+/** How many placeholders a message names before it says how many more there are. */
+const MAX_LISTED = 3;
+
+/** An ESV of the list, reduced to what the check needs: never a value. */
+type EsvEntry = {
+  id: string;
+  loaded: boolean | undefined;
+  useInPlaceholders: boolean | undefined;
+};
+
+/** What one of the two reads gave: the ESVs, or the error that explains why they are not known. */
+type ListRead =
+  | {
+      read: true;
+      byId: Map<string, EsvEntry>;
+      byLenientId: Map<string, EsvEntry>;
+    }
+  | { read: false; error: FrodoError };
+
+type EsvIndex = { variables: ListRead; secrets: ListRead };
+
+/** What is kept for a state: the promise of the outcome (it never rejects, so parallel writes share one read) and when it was started. */
+type EsvIndexEntry = { at: number; index: Promise<EsvIndex> };
+
+const indexCache = createStateScopedCache<EsvIndexEntry>();
+const INDEX_KEY = 'esv-index';
+
+/** The ids that the payload of an import defines, by state, with how many calls declared each (lenient form). */
+const declaredIds = new WeakMap<State, Map<string, number>>();
+
+/** When a notice was last printed, by state and notice, so that a long import does not print the same notice for every script. */
+const noticesPrinted = new WeakMap<State, Map<string, number>>();
+
+/**
+ * The form of an id that two spellings of the same ESV share: lower case, and `.`, `_` and `-` the same character. Whether
+ * the platform maps `_` and upper case the same way is not established, so a placeholder is compared this way and is refused
+ * only if no ESV matches even so (leniency can only remove a refusal).
+ * @param {string} id the id of an ESV
+ * @returns {string} the lenient form
+ */
+function lenient(id: string): string {
+  return id.toLowerCase().replace(/[._]/g, '-');
+}
+
+/**
+ * Forget the list of the ESVs that was read for a state. The functions of the library that create, update or delete an ESV
+ * call it, so that the next script that names a placeholder reads the list again. An ESV that someone else creates (the
+ * admin UI, another tool) is seen after at most `ESV_INDEX_TTL_MS`.
+ * @param {State} state the state whose list is forgotten; the lists of other states are kept
+ */
+export function forgetEsvIndex(state: State): void {
+  try {
+    indexCache.delete(state, INDEX_KEY);
+  } catch (error) {
+    // The functions that write an ESV call this in a `finally`: it must never throw, or it would replace the error of the
+    // write. A state that has no usable host (the cache is keyed to it) never read a list, so there is nothing to forget.
+    debugMessage({
+      message: `EsvPlaceholderPrecondition.forgetEsvIndex: nothing to forget (${(error as Error).message})`,
+      state,
+    });
+  }
+}
+
+/**
+ * Declare the ids of the ESVs that the payload of an import is about to write, so that a script or a custom node of the
+ * same payload that names one of them is not refused for an ESV that the import creates a moment later. Nothing is read or
+ * written. Calls may nest and overlap: an id stays declared until every call that declared it has released it.
+ * @param {State} state the state the import runs with
+ * @param {Iterable<string>} ids the ids of the variables and secrets of the payload
+ * @returns {() => void} the function that releases the ids; call it in a `finally`, once the import is over
+ */
+export function declareEsvIds(state: State, ids: Iterable<string>): () => void {
+  const mine = [...new Set([...ids].map(lenient))];
+  let counts = declaredIds.get(state);
+  if (!counts) {
+    counts = new Map<string, number>();
+    declaredIds.set(state, counts);
+  }
+  for (const id of mine) counts.set(id, (counts.get(id) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const id of mine) {
+      const left = (counts.get(id) ?? 1) - 1;
+      if (left > 0) counts.set(id, left);
+      else counts.delete(id);
+    }
+  };
+}
+
+/**
+ * Cut a name or an id for a message.
+ * @param {string} text the name or the id
+ * @returns {string} the text, cut at `MAX_NAMED` characters with `...` if it was longer
+ */
+function cut(text: string): string {
+  return text.length > MAX_NAMED ? `${text.slice(0, MAX_NAMED)}...` : text;
+}
+
+/**
+ * Name the placeholders of a message: the first three, then how many more.
+ * @param {EsvPlaceholder[]} placeholders the placeholders
+ * @param {boolean} withIds name the id that each placeholder maps to
+ * @returns {string} the names, as in `&{esv.a} (id esv-a), &{esv.b} (id esv-b) and 2 more`
+ */
+function nameThem(placeholders: EsvPlaceholder[], withIds: boolean): string {
+  const listed = placeholders
+    .slice(0, MAX_LISTED)
+    .map((p) => `&{${cut(p.name)}}${withIds ? ` (id ${cut(p.esvId)})` : ''}`);
+  const more = placeholders.length - listed.length;
+  const head = listed.join(', ');
+  return more > 0 ? `${head} and ${more} more` : head;
+}
+
+/**
+ * The error of a placeholder whose ESV the tenant does not hold: both lists were read and none holds the id.
+ * @param {EsvPlaceholder[]} missing the placeholders that no ESV matches
+ * @returns {FrodoError} the error, with the code `ESV_PLACEHOLDER_UNRESOLVED`
+ */
+function unresolved(missing: EsvPlaceholder[]): FrodoError {
+  const text =
+    missing.length === 1
+      ? `Script text names an ESV that does not exist in this tenant: ${nameThem(missing, true)}.`
+      : `Script text names ESVs that do not exist in this tenant: ${nameThem(missing, true)}.`;
+  return new FrodoError(text, null, 'ESV_PLACEHOLDER_UNRESOLVED');
+}
+
+/**
+ * The error of a placeholder that cannot be checked: the ESVs of the tenant could not be read, which is not the same as
+ * the tenant holding none.
+ * @param {EsvPlaceholder[]} unknown the placeholders that could not be checked
+ * @param {string} reason why the ESVs cannot be read, as in `read failed`
+ * @param {Error[]} causes the errors of the reads that failed, kept in `originalErrors`
+ * @returns {FrodoError} the error, with the code `ESV_PLACEHOLDER_UNVERIFIED`
+ */
+function unverified(
+  unknown: EsvPlaceholder[],
+  reason: string,
+  causes: Error[]
+): FrodoError {
+  const text =
+    unknown.length === 1
+      ? `Script text names an ESV placeholder (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so it is not verified.`
+      : `Script text names ESV placeholders (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so they are not verified.`;
+  const error = causes.length > 0 ? causes : null;
+  return new FrodoError(text, error, 'ESV_PLACEHOLDER_UNVERIFIED');
+}
+
+/**
+ * Print a notice, unless the same notice was printed for the state less than `ESV_INDEX_TTL_MS` ago.
+ * @param {State} state the state whose print handler gets the notice
+ * @param {string} key what the notice is about, for example `esv-a|not-applied`
+ * @param {string} message the notice
+ */
+function noticeOnce(state: State, key: string, message: string): void {
+  const now = Date.now();
+  let printed = noticesPrinted.get(state);
+  if (!printed) {
+    printed = new Map<string, number>();
+    noticesPrinted.set(state, printed);
+  }
+  const at = printed.get(key);
+  if (at !== undefined && now - at >= 0 && now - at < ESV_INDEX_TTL_MS) return;
+  printed.set(key, now);
+  printMessage({ message, type: 'warn', state });
+}
+
+/**
+ * Read one list of ESVs and reduce it at once to what the check needs. A variable carries its value in the list; the value
+ * is never kept, printed or logged here.
+ * @param {'variables' | 'secrets'} kind which list
+ * @param {State} state the state to read with
+ * @returns {Promise<ListRead>} the entries, or the error that explains why they are not known; never rejects
+ */
+async function readList(
+  kind: 'variables' | 'secrets',
+  state: State
+): Promise<ListRead> {
+  try {
+    const answer =
+      kind === 'variables'
+        ? await getVariables({ state })
+        : await getSecrets({ state });
+    const items = itemsOfPage<{
+      _id?: unknown;
+      loaded?: unknown;
+      useInPlaceholders?: unknown;
+    }>(answer, `ESV ${kind}`);
+    const byId = new Map<string, EsvEntry>();
+    const byLenientId = new Map<string, EsvEntry>();
+    for (const item of items) {
+      if (!item || typeof item._id !== 'string') continue;
+      const entry: EsvEntry = {
+        id: item._id,
+        loaded: typeof item.loaded === 'boolean' ? item.loaded : undefined,
+        useInPlaceholders:
+          typeof item.useInPlaceholders === 'boolean'
+            ? item.useInPlaceholders
+            : undefined,
+      };
+      byId.set(entry.id, entry);
+      if (!byLenientId.has(lenient(entry.id))) {
+        byLenientId.set(lenient(entry.id), entry);
+      }
+    }
+    return { read: true, byId, byLenientId };
+  } catch (caught) {
+    return {
+      read: false,
+      error: wrapFailure(`Error reading ESV ${kind}`, caught),
+    };
+  }
+}
+
+/**
+ * Read both lists, one after the other.
+ * @param {State} state the state to read with
+ * @returns {Promise<EsvIndex>} what the two reads gave; never rejects
+ */
+async function readIndex(state: State): Promise<EsvIndex> {
+  const variables = await readList('variables', state);
+  const secrets = await readList('secrets', state);
+  return { variables, secrets };
+}
+
+/**
+ * The list of the ESVs of the tenant, from the cache when it is younger than `ESV_INDEX_TTL_MS`. A failed read is kept for
+ * the same time, so that a long import does not send a failing request for every script. Calls that overlap share one read.
+ * @param {State} state the state to read with
+ * @returns {Promise<EsvIndex>} what the reads gave
+ */
+function esvIndex(state: State): Promise<EsvIndex> {
+  const now = Date.now();
+  const cached = indexCache.get(state, INDEX_KEY);
+  if (cached && now - cached.at >= 0 && now - cached.at < ESV_INDEX_TTL_MS) {
+    return cached.index;
+  }
+  const index = readIndex(state);
+  indexCache.set(state, INDEX_KEY, { at: now, index });
+  return index;
+}
+
+/**
+ * Is the scope that reads the ESVs known to be missing from the credential? An unknown scope (no token, or a token that
+ * names none) is not a missing one: the request layer decides then. The same comparison as the request layer's gate
+ * (`scopeSatisfies`), made here so that no request, and no escalation of the credential, starts.
+ * @param {State} state the state
+ * @returns {boolean} true if the granted scope is known and does not cover the scope that reads the ESVs
+ */
+function esvReadScopeIsMissing(state: State): boolean {
+  const granted = (state.getBearerTokenMeta()?.scope ?? '')
+    .split(' ')
+    .filter(Boolean);
+  if (granted.length === 0) return false;
+  return !granted.some((g) =>
+    scopeSatisfies(g, Constants.AVAILABLE_SCOPES.ESVReadScope)
+  );
+}
+
+/**
+ * Refuse the write of script text that names an ESV placeholder `&{esv.<name>}` (no default) for an ESV that the tenant does
+ * not hold, before anything is written.
+ *
+ * @remarks
+ * Call it with the text that is about to be sent, decoded and joined (a script that is sent as base64 is decoded first), at
+ * every place where script text reaches the tenant; a test fails for a call of the api writers without it. A text that names
+ * no such placeholder returns at once and reads nothing. The whole text is read, comments included: the platform reads them
+ * too. A placeholder with a default, a placeholder of another namespace and a bare `esv.x` are not checked. An ESV that
+ * exists but is not applied yet, and a secret that is not allowed in placeholders, are notices (`printMessage`, type
+ * `warn`). On a tenant that is known not to be a Cloud tenant there are no ESVs to ask for: a notice, no refusal.
+ *
+ * It never puts the value of an ESV in an error, a message or a log line: the variables are read with their values, and
+ * each is reduced to its id and two flags the moment it is read.
+ * @param {object} params structured and named parameters
+ * @param {string} params.text the text that is about to be written
+ * @param {State} params.state the state object
+ * @throws {FrodoError} `ESV_PLACEHOLDER_UNRESOLVED` if a placeholder names an ESV that does not exist, `ESV_PLACEHOLDER_UNVERIFIED`
+ * if the ESVs of a Cloud tenant cannot be read; nothing has been written
+ */
+export async function assertEsvPlaceholdersBeforeWrite({
+  text,
+  state,
+}: {
+  text: string;
+  state: State;
+}): Promise<void> {
+  // 1. a text with no placeholder that needs its ESV: nothing else is looked at
+  const placeholders = findEsvPlaceholders(text).filter(
+    (p) => !p.withDefault && !p.insideDefault
+  );
+  if (placeholders.length === 0) return;
+
+  // 2. the caller allows it
+  if (state.getAllowUnresolvedEsvPlaceholders()) {
+    debugMessage({
+      message: `EsvPlaceholderPrecondition: ${placeholders.length} ESV placeholder(s) in script text were not checked: unresolved ESV placeholders are allowed`,
+      state,
+    });
+    return;
+  }
+
+  // 3. what the payload of this import defines
+  const declared = declaredIds.get(state);
+  const open = declared
+    ? placeholders.filter((p) => !declared.has(lenient(p.esvId)))
+    : placeholders;
+  if (open.length === 0) return;
+
+  // 4. a tenant that is not a Cloud tenant has no ESV to ask for (an unknown deployment type is asked, a failure refuses)
+  const deploymentType = state.getDeploymentType();
+  if (
+    deploymentType &&
+    deploymentType !== Constants.CLOUD_DEPLOYMENT_TYPE_KEY
+  ) {
+    noticeOnce(
+      state,
+      `not-cloud|${open.map((p) => p.esvId).join(',')}`,
+      `Script text names an ESV placeholder (${nameThem(open, false)}), but this deployment has no ESV API, so it is not verified.`
+    );
+    return;
+  }
+
+  // 5. no request, no escalation of the credential, when the scope is known to be missing
+  if (esvReadScopeIsMissing(state)) {
+    throw unverified(
+      open,
+      `scope ${Constants.AVAILABLE_SCOPES.ESVReadScope} not granted`,
+      []
+    );
+  }
+
+  // 6. the ESVs of the tenant
+  const { variables, secrets } = await esvIndex(state);
+  const find = (p: EsvPlaceholder): EsvEntry | undefined => {
+    for (const list of [variables, secrets]) {
+      if (!list.read) continue;
+      const exact = list.byId.get(p.esvId);
+      if (exact) return exact;
+    }
+    for (const list of [variables, secrets]) {
+      if (!list.read) continue;
+      const near = list.byLenientId.get(lenient(p.esvId));
+      if (near) {
+        debugMessage({
+          message: `EsvPlaceholderPrecondition: ${cut(p.esvId)} matches an ESV only when case and the characters . _ - are not told apart`,
+          state,
+        });
+        return near;
+      }
+    }
+    return undefined;
+  };
+  const found = open.map((p) => ({ placeholder: p, entry: find(p) }));
+  const absent = found.filter((f) => !f.entry).map((f) => f.placeholder);
+  if (absent.length > 0) {
+    if (variables.read && secrets.read) throw unresolved(absent);
+    const failed = [variables, secrets].filter(
+      (list): list is { read: false; error: FrodoError } => !list.read
+    );
+    const reason =
+      failed.length === 2
+        ? 'read failed'
+        : variables.read
+          ? 'the list of secrets could not be read'
+          : 'the list of variables could not be read';
+    throw unverified(
+      absent,
+      reason,
+      failed.map((list) => list.error)
+    );
+  }
+  for (const { placeholder, entry } of found) {
+    if (!entry) continue;
+    if (entry.loaded === false) {
+      noticeOnce(
+        state,
+        `${placeholder.esvId}|not-applied`,
+        `ESV ${cut(placeholder.esvId)} exists but is not applied yet; the placeholder resolves after the next apply.`
+      );
+    }
+    if (entry.useInPlaceholders === false) {
+      noticeOnce(
+        state,
+        `${placeholder.esvId}|restricted`,
+        `ESV ${cut(placeholder.esvId)} is a secret that is not allowed in placeholders.`
+      );
+    }
+  }
+}

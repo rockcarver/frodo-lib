@@ -152,6 +152,22 @@ export type State = {
    */
   getAirGapped(): boolean;
   /**
+   * Allow script text to be written although it names an ESV placeholder (`&{esv.<name>}`, no default) of an ESV that
+   * the tenant does not hold, or that cannot be checked. While it is off, the functions that write the text of an AM
+   * script or of a custom node script refuse such a write with the error code `ESV_PLACEHOLDER_UNRESOLVED` or
+   * `ESV_PLACEHOLDER_UNVERIFIED`, because a placeholder that does not resolve can stop AM from starting. Off by
+   * default and not persisted: the state does not read it from the environment, a connection profile or a file, so
+   * the caller (frodo-cli, the MCP server) decides every time. A state derived from another one answers with the
+   * option of its parent, and `reset` turns it off.
+   * @param {boolean} allow true to write script text that names an ESV placeholder that does not resolve
+   */
+  setAllowUnresolvedEsvPlaceholders(allow: boolean): void;
+  /**
+   * Whether script text that names an unresolved ESV placeholder may be written (see `setAllowUnresolvedEsvPlaceholders`).
+   * @returns {boolean} true if `setAllowUnresolvedEsvPlaceholders(true)` was called
+   */
+  getAllowUnresolvedEsvPlaceholders(): boolean;
+  /**
    * Let the placeholders `${NAME}` of the files that the library reads (`readJsonFile`, and the readers built on it, with
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
@@ -612,6 +628,12 @@ export default (initialState: StateInterface): State => {
     },
     getAirGapped() {
       return state.airGapped === true;
+    },
+    setAllowUnresolvedEsvPlaceholders(allow: boolean) {
+      state.allowUnresolvedEsvPlaceholders = allow;
+    },
+    getAllowUnresolvedEsvPlaceholders() {
+      return state.allowUnresolvedEsvPlaceholders === true;
     },
     setUseProcessEnvironmentForPlaceholders(use: boolean) {
       state.useProcessEnvironmentForPlaceholders = use;
@@ -1144,6 +1166,8 @@ export interface StateInterface {
   adminClientRedirectUri?: string;
   allowInsecureConnection?: boolean;
   airGapped?: boolean;
+  // write script text that names an ESV placeholder that does not resolve (off by default, never read from the environment)
+  allowUnresolvedEsvPlaceholders?: boolean;
   // fill placeholders from the environment of the process (off by default)
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication
