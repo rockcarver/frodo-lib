@@ -33,6 +33,10 @@ const TEXT =
 const api = {
   getProviderStubs: jest.fn(async (_args?: unknown): Promise<unknown> => ({})),
   getListOfServices: jest.fn(async (_args?: unknown): Promise<unknown> => ({})),
+  getService: jest.fn(async (_args?: unknown): Promise<unknown> => ({})),
+  getServiceDescendents: jest.fn(
+    async (_args?: unknown): Promise<unknown> => []
+  ),
   getAuthenticationSettings: jest.fn(
     async (_args?: unknown): Promise<unknown> => ({})
   ),
@@ -71,6 +75,8 @@ jest.unstable_mockModule('../api/Saml2Api', () => ({
 jest.unstable_mockModule('../api/ServiceApi', () => ({
   ...actualServiceApi,
   getListOfServices: api.getListOfServices,
+  getService: api.getService,
+  getServiceDescendents: api.getServiceDescendents,
 }));
 jest.unstable_mockModule('../api/AuthenticationSettingsApi', () => ({
   ...actualAuthenticationSettingsApi,
@@ -107,7 +113,7 @@ jest.unstable_mockModule('../api/SocialIdentityProvidersApi', () => ({
 
 const { readSaml2EntityIds, readSaml2ProviderStubs } =
   await import('./Saml2Ops');
-const { getListOfServices } = await import('./ServiceOps');
+const { getFullServices, getListOfServices } = await import('./ServiceOps');
 const { readAuthenticationSettings } =
   await import('./AuthenticationSettingsOps');
 const { readAgentGroups, readAgents, readAgentTypes } =
@@ -164,6 +170,8 @@ type Read = {
   things: string;
   /** the message of the error that the read throws */
   message: string;
+  /** when the read wraps the failure of another read once more: the message of the error of that read */
+  wrapped?: string;
   /** what the read answers for a 404, when it is not an error */
   onNotFound?: unknown;
   deployment?: string;
@@ -203,6 +211,20 @@ const reads: Read[] = [
     item: { _id: 'SocialIdentityProviders', _type: { name: 'Social' } },
     expected: (item) => [item],
     call: (state) => getListOfServices({ globalConfig: false, state }),
+  },
+  {
+    name: 'getFullServices',
+    shape: 'page',
+    api: api.getListOfServices,
+    things: 'services',
+    message: 'Error getting alpha realm full service configs',
+    wrapped: 'Error getting list of alpha realm services',
+    item: { _id: 'svc1', _type: { name: 'Social' } },
+    // the list names the service, the read of the service and of its descendents give the rest
+    expected: () => [
+      { _id: 'svc1', _type: { _id: 'svc1', name: 'x' }, nextDescendents: [] },
+    ],
+    call: (state) => getFullServices({ globalConfig: false, state }),
   },
   {
     name: 'readAuthenticationSettings',
@@ -339,10 +361,18 @@ async function thrownBy(call: () => Promise<unknown>): Promise<FrodoError> {
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
+  api.getService.mockImplementation(async (args: unknown) => ({
+    _id: (args as { serviceId: string }).serviceId,
+    _type: { _id: (args as { serviceId: string }).serviceId, name: 'x' },
+  }));
+  api.getServiceDescendents.mockResolvedValue([]);
 });
 
 describe.each(reads)('$name', (read) => {
   const stateOf = () => makeState(read.deployment);
+  /** the error of the read itself: the thrown error, or the error that it wraps once more */
+  const innerOf = (error: FrodoError): FrodoError =>
+    read.wrapped ? (error.originalErrors[0] as FrodoError) : error;
   const reject = (error: unknown) => {
     read.api.mockRejectedValue(error);
     // the read of the agent types is asked first by the realm path of readAgents; this matrix asks the global path
@@ -380,10 +410,16 @@ describe.each(reads)('$name', (read) => {
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.message).toBe(read.message);
     expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
-    expect(error.isHttpError).toBe(true);
-    expect(error.httpStatus).toBe(403);
-    expect(error.httpMessage).toBe(TEXT);
-    expect(error.originalErrors[0]).toBe(cause);
+    // the error of the read that asked: the answer is its cause
+    const inner = innerOf(error);
+    if (read.wrapped) {
+      expect(inner.message).toBe(read.wrapped);
+      expect(inner.code).toBe('OPERATION_NOT_AVAILABLE');
+    }
+    expect(inner.isHttpError).toBe(true);
+    expect(inner.httpStatus).toBe(403);
+    expect(inner.httpMessage).toBe(TEXT);
+    expect(inner.originalErrors[0]).toBe(cause);
   });
 
   test.each([
@@ -430,7 +466,7 @@ describe.each(reads)('$name', (read) => {
       expect(error).toBeInstanceOf(FrodoError);
       expect(error.message).toBe(read.message);
       expect(error.code).toBeUndefined();
-      expect(error.originalErrors[0]).toBe(cause);
+      expect(innerOf(error).originalErrors[0]).toBe(cause);
     }
   );
 
@@ -446,7 +482,7 @@ describe.each(reads)('$name', (read) => {
       reject(cause);
       const error = await thrownBy(() => read.call(stateOf()));
       expect(error.code).toBeUndefined();
-      expect(error.originalErrors[0]).toBe(cause);
+      expect(innerOf(error).originalErrors[0]).toBe(cause);
     });
   } else {
     test.each([
@@ -475,8 +511,8 @@ describe.each(reads)('$name', (read) => {
     const error = await thrownBy(() => read.call(stateOf()));
 
     expect(error.code).toBeUndefined();
-    expect(error.originalErrors[0]).toBe(cause);
-    expect((error.originalErrors[0] as FrodoError).code).toBe(
+    expect(innerOf(error).originalErrors[0]).toBe(cause);
+    expect((innerOf(error).originalErrors[0] as FrodoError).code).toBe(
       'INSUFFICIENT_SCOPE'
     );
   });
@@ -503,7 +539,7 @@ describe.each(reads)('$name', (read) => {
         expect(error.code).toBeUndefined();
         expect(error.isHttpError).toBe(false);
         expect(error.originalErrors).toHaveLength(1);
-        expect(error.originalErrors[0].message).toBe(
+        expect(innerOf(error).originalErrors[0].message).toBe(
           `The answer is not a page of ${read.things}`
         );
       }
@@ -520,7 +556,7 @@ describe.each(reads)('$name', (read) => {
         const error = await thrownBy(() => read.call(stateOf()));
 
         expect(error.message).toBe(read.message);
-        expect(error.originalErrors[0].message).toContain(
+        expect(innerOf(error).originalErrors[0].message).toContain(
           `a page of ${read.things} that was cut`
         );
       }
@@ -529,7 +565,9 @@ describe.each(reads)('$name', (read) => {
     test('10: an empty page that says that it is cut is an error as well', async () => {
       read.api.mockResolvedValue(page([], { pagedResultsCookie: 'abc' }));
       const error = await thrownBy(() => read.call(stateOf()));
-      expect(error.originalErrors[0].message).toContain('that was cut');
+      expect(innerOf(error).originalErrors[0].message).toContain(
+        'that was cut'
+      );
     });
 
     test('11: a page that is complete (no cookie, nothing remaining) is answered', async () => {
@@ -558,7 +596,7 @@ describe.each(reads)('$name', (read) => {
         expect(error.message).toBe(read.message);
         expect(error.code).toBeUndefined();
         expect(error.isHttpError).toBe(false);
-        expect(error.originalErrors[0].message).toBe(
+        expect(innerOf(error).originalErrors[0].message).toBe(
           `The answer is not an object of ${read.things}`
         );
       }

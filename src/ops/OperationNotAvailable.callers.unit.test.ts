@@ -399,15 +399,8 @@ const exportCases: ExportCase[] = [
     empty: (result) => expect(result.authentication).toBeNull(),
   },
   {
-    name: 'getFullServices',
-    caller: 'ServiceOps.getFullServices',
-    fail: (error) => fns.getListOfServices.mockRejectedValue(error),
-    call: (state) => getFullServices({ globalConfig: false, state }),
-    empty: (result) => expect(result).toEqual([]),
-  },
-  {
     name: 'exportServices',
-    caller: 'ServiceOps.getFullServices',
+    caller: 'ServiceOps.exportServices',
     fail: (error) => fns.getListOfServices.mockRejectedValue(error),
     call: (state) => exportServices({ globalConfig: false, state }),
     empty: (result) => expect(result.service).toEqual({}),
@@ -701,6 +694,12 @@ const throughCases: ThroughCase[] = [
       exportAgent({ agentId: 'agent1', globalConfig: false, state }),
   },
   {
+    name: 'getFullServices',
+    top: true,
+    fail: (error) => fns.getListOfServices.mockRejectedValue(error),
+    call: (state) => getFullServices({ globalConfig: false, state }),
+  },
+  {
     name: 'readAgentGroup',
     top: true,
     fail: (error) => fns.getAgentGroups.mockRejectedValue(error),
@@ -816,5 +815,56 @@ describe('what the callers of a realm that offers the thing still do', () => {
 
     expect(exported.idp).toEqual({});
     expect(skipLines()).toEqual([]);
+  });
+});
+
+describe('exportServices, the caller of getFullServices', () => {
+  test('18: a realm that offers services: the export holds what the read answers, and skips nothing', async () => {
+    const state = withDebug(makeState());
+    fns.getListOfServices.mockResolvedValue({
+      ...emptyPage,
+      result: [{ _id: 'svc1', _type: { name: 'Social' } }],
+    });
+    fns.getService.mockResolvedValue({
+      _id: 'svc1',
+      _type: { _id: 'svc1', name: 'Social' },
+    });
+
+    const exported = await exportServices({ globalConfig: false, state });
+
+    expect(Object.keys(exported.service)).toEqual(['svc1']);
+    expect(skipLines()).toEqual([]);
+  });
+
+  test('19: with a result callback, a realm that does not offer services exports none, the callback is not called, and the refusal is skipped', async () => {
+    const state = withDebug(makeState());
+    fns.getListOfServices.mockRejectedValue(refused());
+    const resultCallback = jest.fn();
+
+    const exported = await exportServices({
+      globalConfig: false,
+      resultCallback,
+      state,
+    });
+
+    expect(exported.service).toEqual({});
+    expect(resultCallback).not.toHaveBeenCalled();
+    expect(skipLines()).toHaveLength(1);
+    expect(skipLines()[0]).toContain('ServiceOps.exportServices: skipped');
+  });
+
+  test('20: a service whose own reads are refused is still skipped by getFullServices itself (a per-service skip that this change leaves as it is)', async () => {
+    const state = withDebug(makeState());
+    fns.getListOfServices.mockResolvedValue({
+      ...emptyPage,
+      result: [{ _id: 'svc1', _type: { name: 'Social' } }],
+    });
+    fns.getService.mockRejectedValue(refused());
+    fns.getServiceDescendents.mockRejectedValue(refused());
+
+    expect(await getFullServices({ globalConfig: false, state })).toEqual([]);
+    expect(
+      skipLines().some((line) => line.includes('skipped service svc1'))
+    ).toBe(true);
   });
 });

@@ -1,10 +1,10 @@
 /**
- * The export of a journey with its dependencies, in a realm that does not offer SAML2 providers or social identity
- * providers (PingOne Advanced Identity Cloud answers 403 "This operation is not available in PingOne Advanced Identity
- * Cloud."): the reads of the providers throw the refusal, with the code OPERATION_NOT_AVAILABLE, and the export goes on
- * without them. Any other failure of those reads fails the export.
+ * The export of a journey with its dependencies, in a realm that does not offer SAML2 providers, circles of trust or
+ * social identity providers (PingOne Advanced Identity Cloud answers 403 "This operation is not available in PingOne
+ * Advanced Identity Cloud."): the reads of the providers and of the circles throw the refusal, with the code
+ * OPERATION_NOT_AVAILABLE, and the export goes on without them. Any other failure of those reads fails the export.
  *
- * Mocked unit test: the reads of the providers, the nodes and the tree are replaced. No recordings.
+ * Mocked unit test: the reads of the providers and the circles, the nodes and the tree are replaced. No recordings.
  *
  * Run with:
  *
@@ -215,8 +215,70 @@ describe.each([
     const exported = await run();
 
     expect(readSaml2ProviderStubs).toHaveBeenCalledTimes(1);
+    expect(readCirclesOfTrust).toHaveBeenCalledTimes(1);
     expect(exported.saml2Entities).toEqual({});
     expect(skipLines()).toEqual([]);
+  });
+
+  test('4a: a realm that does not offer circles of trust exports the journey without them, and a debug line says so', async () => {
+    serveJourney('product-Saml2Node', inner, saml);
+    readCirclesOfTrust.mockRejectedValue(refusal());
+
+    const exported = await run();
+
+    expect(exported.tree._id).toBe('Journey');
+    expect(exported.saml2Entities).toEqual({});
+    expect(exported.circlesOfTrust).toEqual({});
+    expect(readCirclesOfTrust).toHaveBeenCalledTimes(1);
+    expect(
+      skipLines().some((line) =>
+        line.includes(
+          'JourneyOps.exportJourney: skipped reading the circles of trust'
+        )
+      )
+    ).toBe(true);
+  });
+
+  test('4b: a realm that offers neither the SAML2 providers nor the circles of trust (the SAML federation) exports the journey without both, each read once', async () => {
+    serveJourney('product-Saml2Node', inner, saml);
+    readSaml2ProviderStubs.mockRejectedValue(refusal());
+    readCirclesOfTrust.mockRejectedValue(refusal());
+
+    const exported = await run();
+
+    expect(exported.saml2Entities).toEqual({});
+    expect(exported.circlesOfTrust).toEqual({});
+    expect(readSaml2ProviderStubs).toHaveBeenCalledTimes(1);
+    expect(readCirclesOfTrust).toHaveBeenCalledTimes(1);
+    expect(skipLines()).toHaveLength(2);
+  });
+
+  test('4c: the raw refusal of the api layer is skipped for the circles of trust too', async () => {
+    serveJourney('product-Saml2Node', inner, saml);
+    readCirclesOfTrust.mockRejectedValue(answer(403, TEXT));
+
+    const exported = await run();
+
+    expect(exported.circlesOfTrust).toEqual({});
+  });
+
+  test.each(OTHER_FAILURES)(
+    '4d: %s of the circles of trust fails the export, and nothing is skipped',
+    async (_n, make) => {
+      serveJourney('product-Saml2Node', inner, saml);
+      readCirclesOfTrust.mockRejectedValue(make());
+
+      await expect(run()).rejects.toBeInstanceOf(FrodoError);
+      expect(skipLines()).toEqual([]);
+    }
+  );
+
+  test('4e: a failure of the circles of trust is not hidden by a refusal of the SAML2 providers', async () => {
+    serveJourney('product-Saml2Node', inner, saml);
+    readSaml2ProviderStubs.mockRejectedValue(refusal());
+    readCirclesOfTrust.mockRejectedValue(answer(500, 'Server Error'));
+
+    await expect(run()).rejects.toBeInstanceOf(FrodoError);
   });
 });
 
