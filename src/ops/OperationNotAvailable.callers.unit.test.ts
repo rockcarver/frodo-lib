@@ -7,7 +7,8 @@
  *   lacks a scope are thrown),
  * - a delete of everything throws it, with the code on the error, and sends no delete,
  * - a question function answers no,
- * - a call that needs the thing (read one, delete one, import into) lets the error through.
+ * - a call that needs the thing (read one, delete one, import into) lets the error through, with the code on the error
+ *   that it throws; the functions that wrap what they read in an error of their own keep the code in the chain.
  *
  * Only the api layer is faked, with real AxiosErrors as the api layer raises them.
  *
@@ -185,8 +186,18 @@ const { deleteOAuth2Clients, exportOAuth2Client, exportOAuth2Clients } =
   await import('./OAuth2ClientOps');
 const { deleteOAuth2TrustedJwtIssuers, exportOAuth2TrustedJwtIssuers } =
   await import('./OAuth2TrustedJwtIssuerOps');
-const { deleteSecretStores, exportSecretStores } =
-  await import('./SecretStoreOps');
+const {
+  createSecretStoreMapping,
+  deleteSecretStore,
+  deleteSecretStoreMapping,
+  deleteSecretStoreMappings,
+  deleteSecretStores,
+  exportSecretStores,
+  readSecretStore,
+  readSecretStoreMapping,
+  readSecretStoreMappings,
+  updateSecretStoreMapping,
+} = await import('./SecretStoreOps');
 const {
   deleteSocialIdentityProviders,
   exportSocialIdentityProviders,
@@ -196,7 +207,9 @@ const {
   deleteCirclesOfTrust,
   exportCirclesOfTrust,
   importCircleOfTrust,
+  importCirclesOfTrust,
   importFirstCircleOfTrust,
+  readCirclesOfTrust,
 } = await import('./CirclesOfTrustOps');
 const { isCIMDProfileAvailable, readCIMDProfiles } =
   await import('./OAuth2CIMDProfileOps');
@@ -541,6 +554,10 @@ describe.each(deleteCases)(
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+      // the error at the top reads like the error of the request, whatever the number of errors that wrap it
+      expect(error.isHttpError).toBe(true);
+      expect(error.httpStatus).toBe(403);
+      expect(error.httpMessage).toBe(TEXT);
       let deepest: any = error;
       while (deepest.originalErrors?.length)
         deepest = deepest.originalErrors[0];
@@ -602,6 +619,181 @@ describe('deleteCirclesOfTrust keeps the cause of a read that failed (it used to
       cause
     );
     expect(error.httpStatus).toBeNull();
+  });
+});
+
+describe('a delete of everything whose read works but whose deletes are refused: no code on the error of the items', () => {
+  // the code says that the realm does not offer the thing, which is what a refused read says. A refused delete of one
+  // object says nothing of the others: the error names the objects, and the same function deleted the others
+  const two = (items: object[]) => ({ ...emptyPage, result: items });
+  const items = [
+    {
+      name: 'deleteOAuth2Clients',
+      arrange: () => {
+        fns.getOAuth2Clients.mockResolvedValue(
+          two([{ _id: 'client1' }, { _id: 'client2' }])
+        );
+        return fns.deleteOAuth2Client;
+      },
+      call: (state: TestState) => deleteOAuth2Clients({ state }),
+    },
+    {
+      name: 'deleteOAuth2TrustedJwtIssuers',
+      arrange: () => {
+        fns.getOAuth2TrustedJwtIssuers.mockResolvedValue(
+          two([{ _id: 'issuer1' }, { _id: 'issuer2' }])
+        );
+        return fns.deleteOAuth2TrustedJwtIssuer;
+      },
+      call: (state: TestState) => deleteOAuth2TrustedJwtIssuers({ state }),
+    },
+    {
+      name: 'deleteSaml2Providers',
+      arrange: () => {
+        fns.getProviderStubs.mockResolvedValue(
+          two([
+            { _id: 'c3Ax', entityId: 'sp1', location: 'hosted' },
+            { _id: 'c3Ay', entityId: 'sp2', location: 'hosted' },
+          ])
+        );
+        return fns.deleteProvider;
+      },
+      call: (state: TestState) => deleteSaml2Providers({ state }),
+    },
+    {
+      name: 'deleteSocialIdentityProviders',
+      arrange: () => {
+        fns.getSocialIdentityProviders.mockResolvedValue(
+          two([
+            { _id: 'google', _type: { _id: 'googleConfig' } },
+            { _id: 'github', _type: { _id: 'githubConfig' } },
+          ])
+        );
+        return fns.deleteProviderByTypeAndId;
+      },
+      call: (state: TestState) => deleteSocialIdentityProviders({ state }),
+    },
+    {
+      name: 'deleteCirclesOfTrust',
+      arrange: () => {
+        fns.getCirclesOfTrust.mockResolvedValue(
+          two([
+            { _id: 'cot1', trustedProviders: [] },
+            { _id: 'cot2', trustedProviders: [] },
+          ])
+        );
+        return fns.deleteCircleOfTrust;
+      },
+      call: (state: TestState) => deleteCirclesOfTrust({ state }),
+    },
+  ];
+
+  test.each(items)(
+    '8b: $name: one delete refused with the platform text and one done is an error without the code, and the other is deleted',
+    async ({ arrange, call }) => {
+      const state = withDebug(makeState());
+      const remove = arrange();
+      remove.mockRejectedValueOnce(refused());
+      remove.mockResolvedValueOnce({ _id: 'done' });
+
+      const error = await thrownBy(() => call(state));
+
+      expect(error).toBeInstanceOf(FrodoError);
+      // (the delete of one social provider is a call that needs the thing and may carry the code itself, one level down)
+      expect(error.code).toBeUndefined();
+      expect(error.httpStatus).toBeNull();
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(error.originalErrors).toHaveLength(1);
+    }
+  );
+
+  test.each(items)(
+    '8c: $name: every delete refused with the platform text is an error without the code as well, and each was tried',
+    async ({ arrange, call }) => {
+      const state = withDebug(makeState());
+      const remove = arrange();
+      remove.mockRejectedValue(refused());
+
+      const error = await thrownBy(() => call(state));
+
+      expect(error.code).toBeUndefined();
+      expect(error.httpStatus).toBeNull();
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(error.originalErrors).toHaveLength(2);
+    }
+  );
+});
+
+describe('the page checks of readCirclesOfTrust reach its callers', () => {
+  const NOT_A_PAGE: [string, unknown][] = [
+    ['an empty object', {}],
+    ['a login page', '<html><body>Sign in</body></html>'],
+    ['a result that is null', { result: null }],
+  ];
+  const cut = {
+    ...emptyPage,
+    result: [{ _id: 'cot1', trustedProviders: [] }],
+    pagedResultsCookie: 'abc',
+  };
+
+  test.each(NOT_A_PAGE)(
+    '21: deleteCirclesOfTrust on an answer that is %s throws a plain error and deletes nothing',
+    async (_name, body) => {
+      fns.getCirclesOfTrust.mockResolvedValue(body);
+
+      const error = await thrownBy(() =>
+        deleteCirclesOfTrust({ state: makeState() })
+      );
+
+      expect(error.message).toBe('Error deleting alpha realm circles of trust');
+      expect(error.code).toBeUndefined();
+      expect(error.originalErrors[0].message).toBe(
+        'Error reading alpha realm circles of trust'
+      );
+      expect(
+        (error.originalErrors[0] as FrodoError).originalErrors[0].message
+      ).toBe('The answer is not a page of circles of trust');
+      expect(writes.every((write) => write.mock.calls.length === 0)).toBe(true);
+    }
+  );
+
+  test('22: deleteCirclesOfTrust on a cut page deletes nothing (it deleted the circles of the first page before)', async () => {
+    fns.getCirclesOfTrust.mockResolvedValue(cut);
+
+    const error = await thrownBy(() =>
+      deleteCirclesOfTrust({ state: makeState() })
+    );
+
+    expect(
+      (error.originalErrors[0] as FrodoError).originalErrors[0].message
+    ).toContain('a page of circles of trust that was cut');
+    expect(fns.deleteCircleOfTrust).not.toHaveBeenCalled();
+  });
+
+  test.each([...NOT_A_PAGE, ['a cut page', cut] as [string, unknown]])(
+    '23: exportCirclesOfTrust on an answer that is %s fails, and is not skipped as a refusal',
+    async (_name, body) => {
+      const state = withDebug(makeState());
+      fns.getCirclesOfTrust.mockResolvedValue(body);
+
+      const error = await thrownBy(() => exportCirclesOfTrust({ state }));
+
+      expect(error.message).toBe(
+        'Error exporting alpha realm circles of trust'
+      );
+      expect(hasCode(error, 'OPERATION_NOT_AVAILABLE')).toBe(false);
+      expect(skipLines()).toEqual([]);
+    }
+  );
+
+  test('24: an empty page is believed: nothing to export, nothing to delete, nothing thrown', async () => {
+    const state = withDebug(makeState());
+    fns.getCirclesOfTrust.mockResolvedValue({ ...emptyPage, resultCount: 5 });
+
+    expect((await exportCirclesOfTrust({ state })).saml.cot).toEqual({});
+    expect(await deleteCirclesOfTrust({ state })).toEqual([]);
+    expect(fns.deleteCircleOfTrust).not.toHaveBeenCalled();
+    expect(skipLines()).toEqual([]);
   });
 });
 
@@ -674,6 +866,7 @@ type ThroughCase = {
   name: string;
   /** whether the error that the call throws has the code itself (not only an error nested in it) */
   top: boolean;
+  deployment?: string;
   fail: (error: Error) => void;
   call: (state: TestState) => Promise<unknown>;
 };
@@ -720,7 +913,7 @@ const throughCases: ThroughCase[] = [
   },
   {
     name: 'exportOAuth2Client (the provider of the realm)',
-    top: false,
+    top: true,
     fail: (error) => {
       fns.getOAuth2Client.mockResolvedValue({ _id: 'client1' });
       fns.getOAuth2Provider.mockRejectedValue(error);
@@ -744,7 +937,7 @@ const throughCases: ThroughCase[] = [
   },
   {
     name: 'importFirstCircleOfTrust (the providers that exist)',
-    top: false,
+    top: true,
     fail: (error) => fns.getProviderStubs.mockRejectedValue(error),
     call: (state) =>
       importFirstCircleOfTrust({
@@ -756,21 +949,154 @@ const throughCases: ThroughCase[] = [
         state,
       }),
   },
+  {
+    name: 'readCirclesOfTrust',
+    top: true,
+    fail: (error) => fns.getCirclesOfTrust.mockRejectedValue(error),
+    call: (state) => readCirclesOfTrust({ state }),
+  },
+  {
+    name: 'importCirclesOfTrust (the providers that exist)',
+    top: true,
+    fail: (error) => fns.getProviderStubs.mockRejectedValue(error),
+    call: (state) =>
+      importCirclesOfTrust({
+        importData: {
+          saml: {
+            cot: { cot1: { _id: 'cot1', trustedProviders: ['sp1|saml2'] } },
+          },
+        } as any,
+        state,
+      }),
+  },
+  {
+    name: 'exportOAuth2Client (the client of the realm)',
+    top: true,
+    fail: (error) => fns.getOAuth2Client.mockRejectedValue(error),
+    call: (state) => exportOAuth2Client({ clientId: 'client1', state }),
+  },
+  {
+    name: 'deleteSecretStore (the secret store that is looked for; a Cloud tenant refuses the delete before any request)',
+    top: false,
+    deployment: 'forgeops',
+    fail: (error) => fns.getSecretStores.mockRejectedValue(error),
+    call: (state) =>
+      deleteSecretStore({
+        secretStoreId: 'default-keystore',
+        secretStoreTypeId: undefined,
+        globalConfig: false,
+        state,
+      }),
+  },
+  {
+    name: 'updateSecretStoreMapping (the secret store that is looked for; it wraps nothing)',
+    top: true,
+    fail: (error) => fns.getSecretStore.mockRejectedValue(error),
+    call: (state) =>
+      updateSecretStoreMapping({
+        secretStoreId: 'ESV',
+        secretStoreTypeId: undefined,
+        secretStoreMappingData: { secretId: 'esv.a.b' } as any,
+        globalConfig: false,
+        state,
+      }),
+  },
+  // the other secret store functions wrap what they read in an error of their own: the code is in the chain, not on top
+  ...(
+    [
+      [
+        'readSecretStore',
+        (state: TestState) =>
+          readSecretStore({
+            secretStoreId: 'ESV',
+            secretStoreTypeId: undefined,
+            globalConfig: false,
+            state,
+          }),
+      ],
+      [
+        'readSecretStoreMappings',
+        (state: TestState) =>
+          readSecretStoreMappings({
+            secretStoreId: 'ESV',
+            secretStoreTypeId: undefined,
+            globalConfig: false,
+            state,
+          }),
+      ],
+      [
+        'readSecretStoreMapping',
+        (state: TestState) =>
+          readSecretStoreMapping({
+            secretStoreId: 'ESV',
+            secretStoreTypeId: undefined,
+            secretId: 'esv.a.b',
+            globalConfig: false,
+            state,
+          }),
+      ],
+      [
+        'createSecretStoreMapping',
+        (state: TestState) =>
+          createSecretStoreMapping({
+            secretStoreId: 'ESV',
+            secretStoreTypeId: undefined,
+            secretStoreMappingData: { secretId: 'esv.a.b' } as any,
+            globalConfig: false,
+            state,
+          }),
+      ],
+      [
+        'deleteSecretStoreMapping',
+        (state: TestState) =>
+          deleteSecretStoreMapping({
+            secretStoreId: 'ESV',
+            secretStoreTypeId: undefined,
+            secretId: 'esv.a.b',
+            globalConfig: false,
+            state,
+          }),
+      ],
+      [
+        'deleteSecretStoreMappings',
+        (state: TestState) =>
+          deleteSecretStoreMappings({
+            secretStoreId: 'ESV',
+            secretStoreTypeId: undefined,
+            globalConfig: false,
+            state,
+          }),
+      ],
+    ] as [string, (state: TestState) => Promise<unknown>][]
+  ).map(([name, call]): ThroughCase => ({
+    name: `${name} (the secret store that is looked for)`,
+    top: false,
+    fail: (error) => fns.getSecretStore.mockRejectedValue(error),
+    call,
+  })),
 ];
 
 describe.each(throughCases)(
   '$name on a realm that does not offer the thing',
   (c) => {
     test('14: throws the error with the code in its chain, and no write is sent', async () => {
-      const state = withDebug(makeState());
+      const state = withDebug(makeState(c.deployment));
       c.fail(refused());
 
       const error = await thrownBy(() => c.call(state));
 
       expect(error).toBeInstanceOf(FrodoError);
       expect(hasCode(error, 'OPERATION_NOT_AVAILABLE')).toBe(true);
-      // the functions that wrap what they read carry the code on the error that they throw
-      if (c.top) expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+      // the functions that let the error of a read through, or wrap it with wrapFailure, carry the code on the error that
+      // they throw, and it reads like the error of the request
+      if (c.top) {
+        expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+        expect(error.httpStatus).toBe(403);
+        expect(error.httpMessage).toBe(TEXT);
+      } else {
+        // the functions that wrap what they read in an error of their own keep the code in the chain
+        expect(error.code).toBeUndefined();
+      }
       expect(writes.every((write) => write.mock.calls.length === 0)).toBe(true);
       expect(skipLines()).toEqual([]);
     });
@@ -778,7 +1104,7 @@ describe.each(throughCases)(
     test.each(OTHER_FAILURES)(
       '15: %s is thrown without the code',
       async (_name, make) => {
-        const state = withDebug(makeState());
+        const state = withDebug(makeState(c.deployment));
         c.fail(make());
 
         const error = await thrownBy(() => c.call(state));

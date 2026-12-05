@@ -194,13 +194,40 @@ describe('isOperationNotAvailable: the chain', () => {
     ).toBe(false);
   });
 
-  test('14: an aggregate of raw answers below the first level is not recognised (only the code is looked for there)', () => {
-    expect(
-      isOperationNotAvailable(new FrodoError('x', [refused(), refused()]))
-    ).toBe(true); // the first cause is copied by the FrodoError itself
+  test('14: a FrodoError that wraps more than one error is not the answer by the copy of its first cause: a raw answer below the first level does not count, only the code', () => {
+    // the FrodoError copies the answer of its first cause only, so for an aggregate the copy says nothing about the others
+    const two = new FrodoError('x', [refused(), refused()]);
+    expect(two.httpStatus).toBe(403);
+    expect(two.httpMessage).toBe(TEXT);
+    expect(isOperationNotAvailable(two)).toBe(false);
+    // the first cause is the answer, another failure is wrapped with it: it must not be skipped
+    const mixed: [string, Error[]][] = [
+      ['a 500', [refused(), answer(500, { message: 'Server Error' })]],
+      ['a 500 with the text', [refused(), answer(500, { message: TEXT })]],
+      ['another 403', [refused(), answer(403, { message: 'Forbidden' })]],
+      ['a plain error', [refused(), new Error('boom')]],
+      ['the coded answer', [refused(), coded()]],
+      ['the code first', [coded(), refused()]],
+    ];
+    for (const [, causes] of mixed) {
+      expect(isOperationNotAvailable(new FrodoError('x', causes))).toBe(false);
+    }
+    // a raw answer that is not the first cause does not count either
     expect(
       isOperationNotAvailable(
         new FrodoError('x', [new Error('first'), refused()])
+      )
+    ).toBe(false);
+  });
+
+  test('14b: one cause that is the raw answer counts by the copy, as a list of one or as the cause itself', () => {
+    expect(isOperationNotAvailable(new FrodoError('x', refused()))).toBe(true);
+    expect(isOperationNotAvailable(new FrodoError('x', [refused()]))).toBe(
+      true
+    );
+    expect(
+      isOperationNotAvailable(
+        new FrodoError('x', [answer(500, { message: TEXT })])
       )
     ).toBe(false);
   });
@@ -221,6 +248,61 @@ describe('isOperationNotAvailable: the chain', () => {
     const error = new FrodoError('x', coded());
     error.originalErrors.push(error);
     expect(isOperationNotAvailable(error)).toBe(false);
+  });
+
+  test('16b: an error that two wrappers share is looked at once for each of them: a diamond is recognised', () => {
+    const shared = coded();
+    const diamond = new FrodoError('top', [
+      new FrodoError('left', shared),
+      new FrodoError('right', shared),
+    ]);
+    expect(isOperationNotAvailable(diamond)).toBe(true);
+    // the same coded error twice in one list
+    expect(isOperationNotAvailable(new FrodoError('x', [shared, shared]))).toBe(
+      true
+    );
+    // the shared cause is a wrapper without the code of its own (it is looked at, not recognised at once)
+    const wrapper = new FrodoError('wrapper', coded());
+    expect(wrapper.code).toBeUndefined();
+    expect(
+      isOperationNotAvailable(
+        new FrodoError('top', [
+          new FrodoError('left', wrapper),
+          new FrodoError('right', wrapper),
+        ])
+      )
+    ).toBe(true);
+    expect(
+      isOperationNotAvailable(new FrodoError('x', [wrapper, wrapper, wrapper]))
+    ).toBe(true);
+    // a shared cause that is another failure is still another failure
+    const boom = new Error('boom');
+    expect(
+      isOperationNotAvailable(
+        new FrodoError('top', [
+          new FrodoError('left', boom),
+          new FrodoError('right', boom),
+        ])
+      )
+    ).toBe(false);
+    // a coded cause and another failure that share a wrapper
+    expect(
+      isOperationNotAvailable(
+        new FrodoError('top', [
+          new FrodoError('left', shared),
+          new FrodoError('right', [shared, boom]),
+        ])
+      )
+    ).toBe(false);
+  });
+
+  test('16c: a loop is not followed, also when the coded error is shared inside it', () => {
+    const shared = coded();
+    const left = new FrodoError('left', shared);
+    const right = new FrodoError('right', [shared, left]);
+    left.originalErrors.push(right);
+    expect(isOperationNotAvailable(left)).toBe(false);
+    expect(isOperationNotAvailable(right)).toBe(false);
   });
 
   test('17: a plain error that wraps the coded one in originalErrors is not asked: the chain holds FrodoErrors', () => {

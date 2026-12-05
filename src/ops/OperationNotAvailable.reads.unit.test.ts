@@ -1,6 +1,12 @@
 /**
- * A read does not hide a refusal: the matrix of answers of the thirteen reads that used to answer an empty list or
- * null for the answer "This operation is not available in PingOne Advanced Identity Cloud." (HTTP 403).
+ * A read does not hide a refusal: the matrix of answers of the reads that used to answer an empty list or null for the
+ * answer "This operation is not available in PingOne Advanced Identity Cloud." (HTTP 403). The rows are the twelve
+ * facade reads that threw nothing for it (`readSaml2ProviderStubs`, `getListOfServices`, `getFullServices`,
+ * `readAuthenticationSettings`, `readAgents`, `readAgentGroups`, `readAgentTypes`, `readOAuth2Clients`,
+ * `readOAuth2TrustedJwtIssuers`, `readOAuth2Provider`, `readSecretStores`, `readSocialIdentityProviders`), the two
+ * internal reads that they share (`readSaml2EntityIds`, `readAgentTypeItems`), and `readCirclesOfTrust`, which threw
+ * the failure before and now carries the code; `readSecretStores` has a row for each of its two paths. `readAgents` of a
+ * realm, which asks the agent types first, has a block of its own below.
  *
  * For every read the same answers are asked of the api layer, which is the only thing that is faked, with real
  * AxiosErrors as the api layer raises them:
@@ -54,6 +60,7 @@ const api = {
   getSocialIdentityProviders: jest.fn(
     async (_args?: unknown): Promise<unknown> => ({})
   ),
+  getCirclesOfTrust: jest.fn(async (_args?: unknown): Promise<unknown> => ({})),
 };
 
 const actualSaml2Api = await import('../api/Saml2Api');
@@ -67,6 +74,7 @@ const actualOAuth2TrustedJwtIssuerApi =
 const actualOAuth2ProviderApi = await import('../api/OAuth2ProviderApi');
 const actualSecretStoreApi = await import('../api/SecretStoreApi');
 const actualSocialApi = await import('../api/SocialIdentityProvidersApi');
+const actualCirclesApi = await import('../api/CirclesOfTrustApi');
 
 jest.unstable_mockModule('../api/Saml2Api', () => ({
   ...actualSaml2Api,
@@ -110,6 +118,10 @@ jest.unstable_mockModule('../api/SocialIdentityProvidersApi', () => ({
   ...actualSocialApi,
   getSocialIdentityProviders: api.getSocialIdentityProviders,
 }));
+jest.unstable_mockModule('../api/CirclesOfTrustApi', () => ({
+  ...actualCirclesApi,
+  getCirclesOfTrust: api.getCirclesOfTrust,
+}));
 
 const { readSaml2EntityIds, readSaml2ProviderStubs } =
   await import('./Saml2Ops');
@@ -125,6 +137,7 @@ const { readOAuth2TrustedJwtIssuers } =
 const { readOAuth2Provider } = await import('./OAuth2ProviderOps');
 const { readSecretStores } = await import('./SecretStoreOps');
 const { readSocialIdentityProviders } = await import('./IdpOps');
+const { readCirclesOfTrust } = await import('./CirclesOfTrustOps');
 
 let hostCounter = 0;
 /** A state of its own: the list of the agent types is cached for the life of the process, per host, realm and deployment. */
@@ -344,6 +357,16 @@ const reads: Read[] = [
     expected: (item) => [item],
     call: (state) => readSocialIdentityProviders({ state }),
   },
+  {
+    name: 'readCirclesOfTrust',
+    shape: 'page',
+    api: api.getCirclesOfTrust,
+    things: 'circles of trust',
+    message: 'Error reading alpha realm circles of trust',
+    item: { _id: 'cot1', status: 'active', trustedProviders: ['sp1|saml2'] },
+    expected: (item) => [item],
+    call: (state) => readCirclesOfTrust({ state }),
+  },
 ];
 
 /** What a function of the ops layer answers for a 200: the page or the object that the api layer returned. */
@@ -410,6 +433,10 @@ describe.each(reads)('$name', (read) => {
     expect(error).toBeInstanceOf(FrodoError);
     expect(error.message).toBe(read.message);
     expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    // the error at the top reads like the error of the request, also when it wraps the error of another read
+    expect(error.isHttpError).toBe(true);
+    expect(error.httpStatus).toBe(403);
+    expect(error.httpMessage).toBe(TEXT);
     // the error of the read that asked: the answer is its cause
     const inner = innerOf(error);
     if (read.wrapped) {
@@ -625,6 +652,59 @@ describe('what stays as it was', () => {
     expect(error.code).toBeUndefined();
   });
 
+  // the clause holds when all four conditions do: a Cloud tenant, a 403, a service account (it sends a bearer token
+  // to AM) and the root realm; each of the others, with the other three true, is an error
+  test.each([
+    [
+      'a service account in another realm',
+      { deployment: 'cloud', bearer: true, realm: 'alpha', status: 403 },
+    ],
+    [
+      'a password session in the root realm',
+      { deployment: 'cloud', bearer: false, realm: '/', status: 403 },
+    ],
+    [
+      'a service account in the root realm of a deployment that is not the Cloud',
+      { deployment: 'forgeops', bearer: true, realm: '/', status: 403 },
+    ],
+    [
+      'a service account in the root realm that is answered with a 500',
+      { deployment: 'cloud', bearer: true, realm: '/', status: 500 },
+    ],
+  ])(
+    '13b: %s is an error without the code: the clause needs all four conditions',
+    async (_name, { deployment, bearer, realm, status }) => {
+      const state = makeState(deployment);
+      state.setRealm(realm);
+      state.setUseBearerTokenForAmApis(bearer);
+      const cause = answer(status, { code: status, message: 'Forbidden' });
+      api.getSocialIdentityProviders.mockRejectedValue(cause);
+
+      const error = await thrownBy(() =>
+        readSocialIdentityProviders({ state })
+      );
+
+      expect(error.code).toBeUndefined();
+      expect(error.originalErrors[0]).toBe(cause);
+    }
+  );
+
+  test('13c: the same service account in the root realm of a Cloud tenant gets an empty list for a 403, and only for a 403', async () => {
+    const state = makeState('cloud');
+    state.setRealm('/');
+    state.setUseBearerTokenForAmApis(true);
+    api.getSocialIdentityProviders.mockRejectedValue(
+      answer(403, { code: 403, message: 'Forbidden' })
+    );
+    expect(await readSocialIdentityProviders({ state })).toEqual([]);
+    api.getSocialIdentityProviders.mockRejectedValue(
+      answer(401, { code: 401, message: 'Unauthorized' })
+    );
+    expect(
+      (await thrownBy(() => readSocialIdentityProviders({ state }))).code
+    ).toBeUndefined();
+  });
+
   test('14: a 403 with the text of the platform for such a service account is answered by the same first clause: an empty list, as it was', async () => {
     // the first clause of the read of the social providers is the 403 of any text (out of scope here); it answers first
     const state = makeState('cloud');
@@ -634,6 +714,35 @@ describe('what stays as it was', () => {
       answer(403, { code: 403, message: TEXT })
     );
     expect(await readSocialIdentityProviders({ state })).toEqual([]);
+  });
+
+  test('14b: readCirclesOfTrust filters the circles to the entity providers after the page is checked, as it did', async () => {
+    api.getCirclesOfTrust.mockResolvedValue(
+      page([
+        { _id: 'cot1', trustedProviders: ['sp1|saml2', 'sp2|saml2'] },
+        { _id: 'cot2', trustedProviders: ['sp3|saml2'] },
+      ])
+    );
+    expect(
+      (
+        await readCirclesOfTrust({
+          entityProviders: ['sp2'],
+          state: makeState(),
+        })
+      ).map((cot) => cot._id)
+    ).toEqual(['cot1']);
+    // a page that says that it is cut is refused before it is filtered
+    api.getCirclesOfTrust.mockResolvedValue(
+      page([{ _id: 'cot1', trustedProviders: ['sp2|saml2'] }], {
+        pagedResultsCookie: 'abc',
+      })
+    );
+    const error = await thrownBy(() =>
+      readCirclesOfTrust({ entityProviders: ['sp2'], state: makeState() })
+    );
+    expect(error.originalErrors[0].message).toContain(
+      'a page of circles of trust that was cut'
+    );
   });
 
   test('15: the list of services leaves out the Scripting service, as it did', async () => {
@@ -687,6 +796,13 @@ describe('readAgents of a realm (the types, then the agents of each type)', () =
     );
     expect(error.message).toBe('Error reading alpha realm agents');
     expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    // it wraps the error of the read of the agent types, and reads like the error of the request
+    expect(error.originalErrors[0].message).toBe(
+      'Error reading alpha realm agent types'
+    );
+    expect(error.isHttpError).toBe(true);
+    expect(error.httpStatus).toBe(403);
+    expect(error.httpMessage).toBe(TEXT);
     expect(api.getAgentsByType).not.toHaveBeenCalled();
   });
 

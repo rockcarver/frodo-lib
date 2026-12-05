@@ -11,6 +11,7 @@
  */
 import { AxiosError } from 'axios';
 import State from '../../shared/State';
+import { isOperationNotAvailable } from '../../utils/OperationNotAvailableUtils';
 import { FrodoError } from '../FrodoError';
 import {
   itemsOfPage,
@@ -67,6 +68,67 @@ describe('wrapFailure', () => {
     expect(outer.originalErrors[0]).toBe(inner);
   });
 
+  test('3b: an error that wraps the error of a read reads like it: the answer of the request is copied (a FrodoError copies it only from the request itself)', () => {
+    const cause = answer(403, {
+      code: 403,
+      reason: 'Forbidden',
+      message: TEXT,
+      detail: 'the detail',
+    });
+    const inner = wrapFailure('inner', cause);
+    // the plain constructor copies nothing from a FrodoError
+    expect(new FrodoError('plain', inner).httpStatus).toBeNull();
+
+    const outer = wrapFailure('outer', inner);
+
+    expect(outer.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(outer.originalErrors[0]).toBe(inner);
+    expect(outer.isHttpError).toBe(true);
+    expect(outer.httpStatus).toBe(403);
+    expect(outer.httpMessage).toBe(TEXT);
+    expect(outer.httpDetail).toBe('the detail');
+    expect(outer.httpErrorReason).toBe('Forbidden');
+    expect(outer.httpCode).toBe(inner.httpCode);
+    // once more
+    const top = wrapFailure('top', outer);
+    expect(top.httpStatus).toBe(403);
+    expect(top.httpMessage).toBe(TEXT);
+  });
+
+  test('3c: a list of failures copies the answer of its first failure', () => {
+    const all = [
+      wrapFailure('a', answer(403, { message: TEXT, detail: 'first' })),
+      wrapFailure('b', answer(403, { message: TEXT, detail: 'second' })),
+    ];
+    const error = wrapFailure('all', all);
+    expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(error.isHttpError).toBe(true);
+    expect(error.httpStatus).toBe(403);
+    expect(error.httpMessage).toBe(TEXT);
+    // the first one, not the last
+    expect(error.httpDetail).toBe('first');
+  });
+
+  test('3d: nothing is copied when the failure is not the refusal, or when the coded error has no answer of a request', () => {
+    // not the refusal: the plain wrapper, as the constructor builds it
+    const other = wrapFailure(
+      'inner',
+      answer(500, { message: 'Server Error' })
+    );
+    const wrapped = wrapFailure('outer', other);
+    expect(wrapped.code).toBeUndefined();
+    expect(wrapped.isHttpError).toBe(false);
+    expect(wrapped.httpStatus).toBeNull();
+    expect(wrapped.httpMessage).toBeNull();
+    // the code without a request behind it
+    const bare = new FrodoError('bare', null, 'OPERATION_NOT_AVAILABLE');
+    const over = wrapFailure('over', bare);
+    expect(over.code).toBe('OPERATION_NOT_AVAILABLE');
+    expect(over.isHttpError).toBe(false);
+    expect(over.httpStatus).toBeNull();
+    expect(over.httpMessage).toBeNull();
+  });
+
   test('4: a list of failures gets the code only when every failure is the refusal', () => {
     const all = [wrapFailure('a', refused()), wrapFailure('b', refused())];
     expect(wrapFailure('all', all).code).toBe('OPERATION_NOT_AVAILABLE');
@@ -74,6 +136,12 @@ describe('wrapFailure', () => {
     const mixed = [wrapFailure('a', refused()), new Error('boom')];
     expect(wrapFailure('mixed', mixed).code).toBeUndefined();
     expect(wrapFailure('mixed', mixed).originalErrors).toEqual(mixed);
+    // the first failure is the raw answer, another is a 500: the wrapper is no answer to skip, by its copy of the first or otherwise
+    const rawMixed = [refused(), answer(500, { message: 'Server Error' })];
+    const wrapper = wrapFailure('raw mixed', rawMixed);
+    expect(wrapper.code).toBeUndefined();
+    expect(wrapper.httpStatus).toBe(403);
+    expect(isOperationNotAvailable(wrapper)).toBe(false);
   });
 });
 
