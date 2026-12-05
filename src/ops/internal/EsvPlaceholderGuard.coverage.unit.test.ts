@@ -598,6 +598,16 @@ export async function importCustomNodes`
     expect(problems).toEqual([]);
   });
 
+  test('9a: a file that takes a function of the same name from an ops module is not reported: only the api modules are the writers', () => {
+    const { problems } = findUnguardedWriters({
+      ...CLEAN,
+      'ops/Other.ts': `import { deleteSecret, putSecret } from './cloud/SecretsOps';
+       import { putScript, createCustomNode } from './NodeAndScriptOps';
+       export const f = (x) => [deleteSecret(x), putSecret(x), putScript(x), createCustomNode(x)];`,
+    });
+    expect(problems).toEqual([]);
+  });
+
   test('10: a writer that is called inside a function inside the checked one is checked against the innermost function', () => {
     const { problems } = findUnguardedWriters({
       ...CLEAN,

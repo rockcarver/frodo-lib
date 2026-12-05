@@ -279,6 +279,23 @@ describe('the ESVs of the same import data', () => {
     }
   );
 
+  test('5a: the id that counts is the _id of the entry, which is the id that the import writes, and not the key it is filed under', async () => {
+    const frodo = instance();
+    const errors: any[] = [];
+    const data = payload('// &{esv.example.name}', []);
+    data.global.variable = {
+      'a-key-that-is-not-the-id': variableEntry('esv-example-name'),
+    };
+    await frodo.config.importFullConfiguration(
+      data,
+      { includeStatic: true, includeDynamic: true } as any,
+      (error) => error && errors.push(error)
+    );
+    expect(errors).toEqual([]);
+    expect(variables.has('esv-example-name')).toBe(true);
+    expect(nodeWrites().length).toBeGreaterThan(0);
+  });
+
   test('6: a tenant that is not a Cloud tenant imports no ESVs and declares none', async () => {
     const frodo = FrodoLib({
       host: HOST,
