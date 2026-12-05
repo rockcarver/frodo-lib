@@ -1485,7 +1485,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "CirclesOfTrust",
     methodName: "deleteCirclesOfTrust",
     signature: "deleteCirclesOfTrust( entityProviders?: string[] ): Promise<CircleOfTrustSkeleton[]>",
-    description: "Delete circles of trust. A realm that the deployment does not offer circles of trust in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.",
+    description: "Delete circles of trust. A realm that the deployment does not offer circles of trust in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE. An answer that is not a page of circles of trust, or a page that says it is cut, deletes nothing either: the function fails (it used to delete the circles of the first page of a cut answer).",
     params: [
       { name: "entityProviders", type: "string[]", description: "filter by entity providers", required: false },
     ],
@@ -1505,7 +1505,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "CirclesOfTrust",
     methodName: "exportCirclesOfTrust",
     signature: "exportCirclesOfTrust( entityProviders?: string[] ): Promise<CirclesOfTrustExportInterface>",
-    description: "Export all circles of trust. A deployment that does not offer them (PingOne Advanced Identity Cloud answers that the operation is not available) exports none and nothing is thrown; every other failure, including a credential without the scope it needs, throws.",
+    description: "Export all circles of trust. A deployment that does not offer them (PingOne Advanced Identity Cloud answers that the operation is not available) exports none and nothing is thrown; every other failure, including a credential without the scope it needs, throws. An answer that is not a page of circles of trust, or a page that says it is cut, exports nothing and throws (it used to export the first page of a cut answer).",
     params: [
       { name: "entityProviders", type: "string[]", description: "filter by entity providers", required: false },
     ],
@@ -6049,7 +6049,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecretStore",
     methodName: "importSecretStores",
     signature: "importSecretStores( importData: SecretStoreExportInterface, globalConfig: boolean, secretStoreId?: string, secretStoreTypeId?: string, resultCallback?: ResultCallback<SecretStoreSkeleton> ): Promise<SecretStoreExportSkeleton[]>",
-    description: "Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result.",
+    description: "Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.",
     params: [
       { name: "importData", type: "SecretStoreExportInterface", description: "secret store import data", required: true },
       { name: "globalConfig", type: "boolean", description: "true if the secret store mapping is global, false otherwise. Default: false.", required: true },
@@ -6063,7 +6063,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecretStore",
     methodName: "deleteSecretStore",
     signature: "deleteSecretStore( secretStoreId: string, secretStoreTypeId: string | undefined, globalConfig: boolean ): Promise<SecretStoreSkeleton>",
-    description: "Delete secret store by id",
+    description: "Delete secret store by id. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did); on the other deployments a store that cannot be looked up because the realm does not offer secret stores fails with the code OPERATION_NOT_AVAILABLE in the chain of the error.",
     params: [
       { name: "secretStoreId", type: "string", description: "Secret store id", required: true },
       { name: "secretStoreTypeId", type: "string | undefined", description: "Secret store type id (optional)", required: true },
@@ -6075,7 +6075,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecretStore",
     methodName: "deleteSecretStores",
     signature: "deleteSecretStores( globalConfig: boolean, resultCallback?: ResultCallback<SecretStoreSkeleton> ): Promise<SecretStoreSkeleton[]>",
-    description: "Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.",
+    description: "Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did): the code is for the other deployments.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the secret store mappings are global, false otherwise. Default: false.", required: true },
       { name: "resultCallback", type: "ResultCallback", description: "Optional callback to process individual results", required: false },

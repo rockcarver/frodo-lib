@@ -154,7 +154,7 @@ export type SecretStore = {
     globalConfig: boolean
   ): Promise<SecretStoreMappingSkeleton>;
   /**
-   * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result.
+   * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
    * @param {SecretStoreExportInterface} importData secret store import data
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
    * @param {string} secretStoreId optional secret store id. If supplied, only the secret store of that id is imported.
@@ -170,7 +170,7 @@ export type SecretStore = {
     resultCallback?: ResultCallback<SecretStoreSkeleton>
   ): Promise<SecretStoreExportSkeleton[]>;
   /**
-   * Delete secret store by id
+   * Delete secret store by id. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did); on the other deployments a store that cannot be looked up because the realm does not offer secret stores fails with the code OPERATION_NOT_AVAILABLE in the chain of the error.
    * @param {string} secretStoreId Secret store id
    * @param {string | undefined} secretStoreTypeId Secret store type id (optional)
    * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
@@ -183,7 +183,7 @@ export type SecretStore = {
     globalConfig: boolean
   ): Promise<SecretStoreSkeleton>;
   /**
-   * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
+   * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did): the code is for the other deployments.
    * @param {boolean} globalConfig true if the secret store mappings are global, false otherwise. Default: false.
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
@@ -910,7 +910,7 @@ export async function updateSecretStoreMapping({
   });
 }
 /**
- * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result.
+ * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
  * @param {SecretStoreExportInterface} importData secret store import data
  * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
  * @param {string} secretStoreId optional secret store id. If supplied, only the secret store of that id is imported.
@@ -994,7 +994,7 @@ export async function importSecretStores({
 }
 
 /**
- * Delete secret store by id
+ * Delete secret store by id. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did); on the other deployments a store that cannot be looked up because the realm does not offer secret stores fails with the code `OPERATION_NOT_AVAILABLE` in the chain of the error.
  * @param {string} secretStoreId Secret store id
  * @param {string | undefined} secretStoreTypeId Secret store type id (optional)
  * @param {boolean} globalConfig true if the secret store mapping is global, false otherwise. Default: false.
@@ -1039,7 +1039,7 @@ export async function deleteSecretStore({
 }
 
 /**
- * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
+ * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did): the code is for the other deployments.
  * @param {boolean} globalConfig true if the secret store mappings are global, false otherwise. Default: false.
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects

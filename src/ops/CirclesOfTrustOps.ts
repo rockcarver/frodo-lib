@@ -71,9 +71,9 @@ export type CirclesOfTrust = {
    */
   deleteCircleOfTrust(cotId: string): Promise<CircleOfTrustSkeleton>;
   /**
-   * Delete circles of trust. A realm that the deployment does not offer circles of trust in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
+   * Delete circles of trust. A realm that the deployment does not offer circles of trust in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE. An answer that is not a page of circles of trust, or a page that says it is cut, deletes nothing either: the function fails (it used to delete the circles of the first page of a cut answer).
    * @param {string[]} entityProviders filter by entity providers
-   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust. A circle of trust that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if they cannot be read or the answer is not a page. A circle of trust that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteCirclesOfTrust(
     entityProviders?: string[]
@@ -84,7 +84,7 @@ export type CirclesOfTrust = {
    */
   exportCircleOfTrust(cotId: string): Promise<CirclesOfTrustExportInterface>;
   /**
-   * Export all circles of trust. A deployment that does not offer them (PingOne Advanced Identity Cloud answers that the operation is not available) exports none and nothing is thrown; every other failure, including a credential without the scope it needs, throws.
+   * Export all circles of trust. A deployment that does not offer them (PingOne Advanced Identity Cloud answers that the operation is not available) exports none and nothing is thrown; every other failure, including a credential without the scope it needs, throws. An answer that is not a page of circles of trust, or a page that says it is cut, exports nothing and throws (it used to export the first page of a cut answer).
    * @param {string[]} entityProviders filter by entity providers
    */
   exportCirclesOfTrust(
@@ -95,6 +95,7 @@ export type CirclesOfTrust = {
    * @param {string} cotId Circle of trust id/name
    * @param {CirclesOfTrustExportInterface} importData Import data
    * @returns {Promise<CircleOfTrustSkeleton[]>} a promise resolving to the circle of trust object that was created or updated. Note: If the circle of trust already exists and does not need updating, null is returned.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers, whose entity ids the import needs to keep the trusted providers that exist.
    */
   importCircleOfTrust(
     cotId: string,
@@ -104,6 +105,7 @@ export type CirclesOfTrust = {
    * Import first circle of trust
    * @param {CirclesOfTrustExportInterface} importData Import data
    * @returns {Promise<CircleOfTrustSkeleton[]>} a promise resolving to the circle of trust object that was created or updated. Note: If the circle of trust already exists and does not need updating, null is returned.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers, whose entity ids the import needs to keep the trusted providers that exist.
    */
   importFirstCircleOfTrust(
     importData: CirclesOfTrustExportInterface
@@ -114,6 +116,7 @@ export type CirclesOfTrust = {
    * @param {string[]} entityProviders filter by entity providers
    * @param {ResultCallback<CircleOfTrustSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every circle of trust that was created or updated is passed to it as it happens (a failed circle of trust as an error that names it) and a failed circle of trust does not throw: the circles of trust that could be imported are returned. A circle of trust that is filtered out or does not need updating is not reported. Without it, the failures are collected and thrown as one error after every circle of trust was tried. Failing to read the entity providers always throws.
    * @returns {Promise<CircleOfTrustSkeleton[]>} a promise resolving to an array of circle of trust objects that were created or updated. Note: If a circle of trust already exists and does not need updating, it is omitted from the response array.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers, whose entity ids the import needs to keep the trusted providers that exist (also with a result callback).
    */
   importCirclesOfTrust(
     importData: CirclesOfTrustExportInterface,
@@ -392,8 +395,9 @@ export async function deleteCircleOfTrust({
 }
 
 /**
- * Delete circles of trust
+ * Delete circles of trust. A realm that the deployment does not offer circles of trust in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`. An answer that is not a page of circles of trust, or a page that says it is cut, deletes nothing either: the function fails (it used to delete the circles of the first page of a cut answer).
  * @returns {Promise<CirclesOfTrustExportInterface>} a promise that resolves to an CirclesOfTrustExportInterface object
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer circles of trust; without a code if they cannot be read or the answer is not a page, or after all circles of trust are attempted, naming each one that failed
  */
 export async function deleteCirclesOfTrust({
   entityProviders = [],
@@ -488,7 +492,7 @@ export type CircleOfTrustExportOptions = {
 };
 
 /**
- * Export circles of trust. A deployment that does not offer them (PingOne Advanced Identity Cloud answers that the operation is not available) exports none and nothing is thrown; every other failure, including a credential without the scope it needs, throws.
+ * Export circles of trust. A deployment that does not offer them (PingOne Advanced Identity Cloud answers that the operation is not available) exports none and nothing is thrown; every other failure, including a credential without the scope it needs, throws. An answer that is not a page of circles of trust, or a page that says it is cut, exports nothing and throws (it used to export the first page of a cut answer).
  * @returns {Promise<CirclesOfTrustExportInterface>} a promise that resolves to an CirclesOfTrustExportInterface object
  * @throws {FrodoError} If the circles of trust cannot be read for any other reason. The error carries the original error.
  */
@@ -561,6 +565,7 @@ export async function exportCirclesOfTrust({
  * Import a circle of trust by id/name from file
  * @param {String} cotId Circle of trust id/name
  * @param {CirclesOfTrustExportInterface} importData import data
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers, whose entity ids the import needs to keep the trusted providers that exist
  */
 export async function importCircleOfTrust({
   cotId,
@@ -652,6 +657,7 @@ export async function importCircleOfTrust({
 /**
  * Import first circle of trust
  * @param {CirclesOfTrustExportInterface} importData import data
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers, whose entity ids the import needs to keep the trusted providers that exist
  */
 export async function importFirstCircleOfTrust({
   importData,
@@ -735,6 +741,7 @@ export async function importFirstCircleOfTrust({
  * @param {CirclesOfTrustExportInterface} importData import data
  * @param {ResultCallback<CircleOfTrustSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every circle of trust that was created or updated is passed to it as it happens (a failed circle of trust as an error that names it) and a failed circle of trust does not throw: the circles of trust that could be imported are returned. A circle of trust that is filtered out or does not need updating is not reported. Without it, the failures are collected and thrown as one error after every circle of trust was tried. Failing to read the entity providers always throws.
  * @returns {Promise<CircleOfTrustSkeleton[]>} the circles of trust that were created or updated
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers, whose entity ids the import needs to keep the trusted providers that exist (also with a result callback)
  */
 export async function importCirclesOfTrust({
   entityProviders = [],

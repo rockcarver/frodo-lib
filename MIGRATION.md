@@ -1225,14 +1225,26 @@ releases missed):
   does not exist"), `readSocialIdentityProvider` and `deleteSocialIdentityProvider`,
   `exportOAuth2Client` (it exported the client with no provider, `_provider: null`,
   when only the provider was refused), `importCircleOfTrust`,
-  `importFirstCircleOfTrust` and `importCirclesOfTrust` (the entity ids were an empty
+  `importFirstCircleOfTrust` and `importCirclesOfTrust` (they throw the code, also
+  `importCirclesOfTrust` with a result callback; the entity ids were an empty
   list, so every trusted provider was dropped silently), and the secret store
-  functions that look a store up by id (`readSecretStore`, `readSecretStoreMapping`,
-  `readSecretStoreMappings`, `createSecretStoreMapping`, `updateSecretStoreMapping`,
-  `deleteSecretStore`, `deleteSecretStoreMapping` and `deleteSecretStoreMappings`:
-  "secret store 'x' not found"). All of them carry the code on the error they throw,
-  except the secret store functions other than `updateSecretStoreMapping`, which
-  wrap what they read in an error of their own and keep it in the chain. The
+  functions that look a store up by id when they are not given its type
+  (`readSecretStore`, `readSecretStoreMapping`, `readSecretStoreMappings`,
+  `createSecretStoreMapping`, `updateSecretStoreMapping`,
+  `deleteSecretStoreMapping` and `deleteSecretStoreMappings`: "secret store 'x'
+  not found"; and `importSecretStores`, only when it is given a store id and the
+  store in the file has no type). All of them carry the code on the error they
+  throw, except the secret store functions other than `updateSecretStoreMapping`,
+  which wrap what they read in an error of their own and keep it in the chain
+  (`importSecretStores` throws nothing: it gives the callback the error
+  "Error importing ... secret store x" and the code is in the chain of that error).
+  A call that is given the type of the store looks nothing up and is unchanged.
+  `deleteSecretStore` and `deleteSecretStores` are not changed on a PingOne
+  Advanced Identity Cloud tenant, the deployment that answers with this text: they
+  refuse the delete before they read anything, with their own error "Delete
+  operation is not available in PingOne Advanced Identity Cloud." that has no code,
+  as they always did. The look-up of the store, and with it the code, is reached
+  only on another deployment. The
   references of an application (`readApplicationReferences`) report its SAML2
   providers as `unreadable`, with the code, where they reported them as `missing`,
   when the realm refuses the list of entity ids.
@@ -1242,7 +1254,10 @@ releases missed):
   providers, the circles of trust and the social identity providers that the realm
   does not offer) returns what an empty realm returns (`exportServices` skips what
   `getFullServices` throws), and
-  `getResult` skips the code however deep it is wrapped. The pulls of the agents
+  `getResult` skips the code however deep it is wrapped, and so does the read of the
+  secret store mappings of a realm for the AI agent feature
+  (`src/ops/cloud/idmFeature/AIAgentFeatureTenant.ts`), which goes on with no
+  mappings. The pulls of the agents
   and of the trusted JWT issuers report such a realm as one that does not offer the
   type (a finding of the kind `notice`) where they used to give no finding, and
   `frodo.oauth2oidc.issuer.pushTrustedJwtIssuersConfig` sends no file to such a
@@ -1250,10 +1265,15 @@ releases missed):
   for each file. The
   functions that delete everything of such a realm (`deleteSaml2Providers`,
   `deleteAgents`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`,
-  `deleteSecretStores`, `deleteSocialIdentityProviders`, `deleteFullServices` and
+  `deleteSecretStores` (on a Cloud tenant it still refuses first, as said above),
+  `deleteSocialIdentityProviders`, `deleteFullServices` and
   `deleteCirclesOfTrust`) now throw the code and delete nothing; they used to answer
   an empty list of deleted objects (`deleteCirclesOfTrust` also dropped the cause of
-  a failed read, which it now keeps).
+  a failed read, which it now keeps). The same holds for an answer that is not a
+  page of circles of trust, or a page that says it is cut: `deleteCirclesOfTrust`
+  now deletes nothing and throws (it deleted the circles of the first page), and
+  `exportCirclesOfTrust` exports nothing and throws, with no code and no skip (it
+  exported the first page).
   The question functions `isAgentTypeOffered` and `isCIMDProfileAvailable` never
   throw the code: they answer `false`, as they did. The reads also throw now where
   they used to return an odd value: for an answer that is not a page (`{}`, an empty
