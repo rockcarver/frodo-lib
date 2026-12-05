@@ -592,6 +592,36 @@ describe('readApplicationReferences: what cannot be followed', () => {
     expect(readCirclesOfTrust).not.toHaveBeenCalled();
   });
 
+  test('a realm that does not offer SAML providers (the read throws the code OPERATION_NOT_AVAILABLE) makes both providers unreadable, not missing: the realm is not known to have none', async () => {
+    readSaml2EntityIds.mockRejectedValue(
+      new FrodoError(
+        'Error reading alpha realm saml2 entity ids',
+        Object.assign(new Error('Request failed with status code 403'), {
+          response: {
+            status: 403,
+            data: {
+              message:
+                'This operation is not available in PingOne Advanced Identity Cloud.',
+            },
+          },
+        }),
+        'OPERATION_NOT_AVAILABLE'
+      )
+    );
+    const result = await readApplicationReferences({
+      applicationId: samlApp._id,
+      state: state(),
+    });
+    expect(result.problems.map((p) => [p.reason, p.reference?.id])).toEqual([
+      ['unreadable', 'idp-entity'],
+      ['unreadable', 'sp-entity'],
+    ]);
+    expect(result.problems[0].error).toMatchObject({
+      code: 'OPERATION_NOT_AVAILABLE',
+    });
+    expect(readCirclesOfTrust).not.toHaveBeenCalled();
+  });
+
   test('circles of trust that cannot be listed are one problem without a reference', async () => {
     readCirclesOfTrust.mockRejectedValue(serverError());
     const result = await readApplicationReferences({

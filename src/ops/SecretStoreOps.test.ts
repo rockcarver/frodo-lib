@@ -43,6 +43,7 @@ import Constants from '../shared/Constants';
 import { snapshotResultCallback } from '../test/utils/TestUtils';
 import { autoSetupPolly, setDefaultState } from '../utils/AutoSetupPolly';
 import { filterRecording } from '../utils/PollyUtils';
+import { FrodoError } from './FrodoError';
 import * as SecretStoreOps from './SecretStoreOps';
 import { SecretStoreExportInterface } from './SecretStoreOps';
 
@@ -172,11 +173,19 @@ describe('SecretStoreOps', () => {
         });
 
         test('2: Read global SecretStores', async () => {
-          const response = await SecretStoreOps.readSecretStores({
+          // the recording holds the answer 403 "not available in PingOne Advanced Identity Cloud": a read throws it with
+          // the code OPERATION_NOT_AVAILABLE, it no longer answers an empty list (the title is the key of the recording)
+          const error = await SecretStoreOps.readSecretStores({
             globalConfig: true,
             state,
-          });
-          expect(response).toMatchSnapshot();
+          }).then(
+            () => {
+              throw new Error('expected the read to fail');
+            },
+            (caught: FrodoError) => caught
+          );
+          expect(error.code).toBe('OPERATION_NOT_AVAILABLE');
+          expect(error.httpStatus).toBe(403);
         });
       });
 

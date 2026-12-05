@@ -21,13 +21,19 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import {
+  itemsOfPage,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readScript, updateScript } from './ScriptOps';
 
 export type Idp = {
   /**
-   * Read all social identity providers
+   * Read all social identity providers. A realm that the deployment does not offer social identity providers in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without providers: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of providers, and a list that says it is cut, fail as well. A service account that is not allowed to list them in the root realm of a Cloud tenant still gets an empty list.
    * @returns {Promise<SocialIdpSkeleton[]>} a promise that resolves to an array of social identity providers
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer social identity providers; without a code if the request fails, the answer is not a list of providers, or the list was cut
    */
   readSocialIdentityProviders(): Promise<SocialIdpSkeleton[]>;
   /**
@@ -61,9 +67,9 @@ export type Idp = {
     providerData: SocialIdpSkeleton
   ): Promise<SocialIdpSkeleton>;
   /**
-   * Delete all social identity providers
+   * Delete all social identity providers. A realm that the deployment does not offer social identity providers in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @returns {Promise<SocialIdpSkeleton[]>} a promise that resolves to an array of social identity provider objects
-   * @throws {FrodoError} A provider that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer social identity providers. A provider that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteSocialIdentityProviders(): Promise<SocialIdpSkeleton[]>;
   /**
@@ -82,7 +88,7 @@ export type Idp = {
     providerId: string
   ): Promise<SocialProviderExportInterface>;
   /**
-   * Export all social identity providers
+   * Export all social identity providers. A realm that the deployment does not offer social identity providers in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.
    * @param {SocialIdentityProviderExportOptions} options export options
    * @param {ResultCallback<SocialIdpSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be exported are returned. Without it, the failures are collected and thrown as one error after every provider was tried. Failing to read the providers always throws.
    * @returns {Promise<SocialProviderExportInterface>} a promise that resolves to a SocialProviderExportInterface object
@@ -261,8 +267,9 @@ function createIdpExportTemplate({
 }
 
 /**
- * Get all social identity providers
+ * Get all social identity providers. A realm that the deployment does not offer social identity providers in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list.
  * @returns {Promise} a promise that resolves to an object containing an array of social identity providers
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer social identity providers; without a code if the request fails, the answer is not a page of providers, or the page says that it is cut
  */
 export async function readSocialIdentityProviders({
   state,
@@ -270,23 +277,21 @@ export async function readSocialIdentityProviders({
   state: State;
 }): Promise<SocialIdpSkeleton[]> {
   try {
-    const { result } = await _getSocialIdentityProviders({ state });
-    return result;
+    return itemsOfPage<SocialIdpSkeleton>(
+      await _getSocialIdentityProviders({ state }),
+      'social identity providers'
+    );
   } catch (error) {
     if (
       // service accounts don't have access to social idps in root realm in AIC
-      (state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
-        error.response?.status === 403 &&
-        state.getUseBearerTokenForAmApis() &&
-        getCurrentRealmName(state) === '/') ||
-      // hm... not sure if this clause ever tiggers
-      (error.response?.status === 403 &&
-        error.response?.data?.message ===
-          'This operation is not available in PingOne Advanced Identity Cloud.')
+      state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+      error.response?.status === 403 &&
+      state.getUseBearerTokenForAmApis() &&
+      getCurrentRealmName(state) === '/'
     ) {
       return [];
     } else {
-      throw new FrodoError(
+      throw wrapFailure(
         `Error reading ${getCurrentRealmName(state) + ' realm'} providers`,
         error
       );
@@ -320,7 +325,7 @@ export async function readSocialIdentityProvider({
         throw new FrodoError(`Multiple providers found`);
     }
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error reading ${getCurrentRealmName(state) + ' realm'} provider ${providerId}`,
       error
     );
@@ -467,7 +472,7 @@ export async function updateSocialIdentityProvider({
 }
 
 /**
- * Delete all social identity providers
+ * Delete all social identity providers. A realm that the deployment does not offer social identity providers in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @returns {Promise<SocialIdpSkeleton[]>} a promise that resolves to an array of social identity provider objects
  */
 export async function deleteSocialIdentityProviders({
@@ -512,7 +517,7 @@ export async function deleteSocialIdentityProviders({
     if (errors.length > 0) {
       throw error;
     }
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} providers`,
       error
     );
@@ -549,7 +554,7 @@ export async function deleteSocialIdentityProvider({
         throw new Error(`Multiple providers found`);
     }
   } catch (error) {
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} provider ${providerId}`,
       error
     );
@@ -602,7 +607,7 @@ export async function exportSocialIdentityProvider({
 
 /**
  * Export all providers
- * Every provider is tried: a provider that cannot be exported does not stop the others.
+ * Every provider is tried: a provider that cannot be exported does not stop the others. A realm that the deployment does not offer social identity providers in has none to export: the result holds none.
  * @param {SocialIdentityProviderExportOptions} options export options
  * @param {ResultCallback<SocialIdpSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be exported are returned. Without it, the failures are collected and thrown as one error after every provider was tried. Failing to read the providers always throws.
  * @returns {Promise<SocialProviderExportInterface>} a promise that resolves to a SocialProviderExportInterface object
@@ -620,7 +625,14 @@ export async function exportSocialIdentityProviders({
   let indicatorId: string;
   try {
     const exportData = createIdpExportTemplate({ state });
-    const allIdpsData = await readSocialIdentityProviders({ state });
+    // a realm that does not offer social identity providers has none to export
+    const allIdpsData = await skipWhenNotAvailable({
+      run: () => readSocialIdentityProviders({ state }),
+      fallback: [] as SocialIdpSkeleton[],
+      caller: 'IdpOps.exportSocialIdentityProviders',
+      what: 'reading the social identity providers',
+      state,
+    });
     indicatorId = createProgressIndicator({
       total: allIdpsData.length,
       message: `Exporting ${getCurrentRealmName(state) + ' realm'} providers`,

@@ -28,6 +28,7 @@ import { deleteSecretStoreMapping } from '../../../api/SecretStoreApi';
 import { getTree } from '../../../api/TreeApi';
 import { State } from '../../../shared/State';
 import { getFailedResponse, isNotFoundError } from '../../FrodoError';
+import { skipWhenNotAvailable } from '../../internal/OperationNotAvailable';
 import {
   readSecretStoreMappings,
   readSecretStores,
@@ -273,7 +274,14 @@ export function createAIAgentFeatureTenant(
     // second copy of the rule here would be the next place to forget it (frodo-lib#1078).
     readSecretStoreMappings: (realm) =>
       inRealm(realm, async () => {
-        const stores = await readSecretStores({ globalConfig: false, state });
+        // a realm that does not offer secret stores has no mappings
+        const stores = await skipWhenNotAvailable({
+          run: () => readSecretStores({ globalConfig: false, state }),
+          fallback: [] as Awaited<ReturnType<typeof readSecretStores>>,
+          caller: 'AIAgentFeatureTenant.readSecretStoreMappings',
+          what: 'reading the secret stores',
+          state,
+        });
         const found: AIAgentSecretStoreMappings[] = [];
         for (const store of stores) {
           const storeTypeId = (store as { _type?: { _id?: string } })._type

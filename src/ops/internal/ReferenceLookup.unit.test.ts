@@ -1,5 +1,8 @@
 import { jest } from '@jest/globals';
+import { AxiosError } from 'axios';
+import State from '../../shared/State';
 import { FrodoError } from '../FrodoError';
+import { InsufficientScopeError } from '../RequiredScopesOps';
 import {
   defineReferenceSource,
   findReferencesForIds,
@@ -434,5 +437,160 @@ describe('findReferencesForIds', () => {
     ]);
     expect(answer.references['constructor']).toEqual([]);
     expect(Object.prototype).not.toHaveProperty('source');
+  });
+});
+
+describe('a row whose read is refused because the deployment does not offer the thing', () => {
+  const TEXT =
+    'This operation is not available in PingOne Advanced Identity Cloud.';
+  const lines: string[] = [];
+  const realState = State({});
+  beforeEach(() => {
+    lines.length = 0;
+    realState.setDebugHandler((message) => lines.push(String(message)));
+  });
+  afterEach(() => realState.setDebugHandler(undefined));
+
+  const answer = (status: number, message: string) => {
+    const error = new AxiosError(`status ${status}`, 'ERR_BAD_REQUEST');
+    error.config = {
+      url: 'https://am.example.com/am/json/things',
+      method: 'get',
+    } as AxiosError['config'];
+    error.response = {
+      status,
+      data: { code: status, message },
+    } as AxiosError['response'];
+    return error;
+  };
+  /** What a read of the ops layer throws for the refusal. */
+  const refusal = () =>
+    new FrodoError(
+      'Error reading things',
+      answer(403, TEXT),
+      'OPERATION_NOT_AVAILABLE'
+    );
+
+  test('the row contributes nothing, is not a failure, and a debug line names it and the request; the other rows are still read', async () => {
+    const readB = jest.fn(async (_state: any) => ['b-data']);
+    const { reads, failures } = await readReferenceSources(
+      [
+        row('a', {
+          read: async () => {
+            throw refusal();
+          },
+        }),
+        row('b', { read: readB }),
+      ],
+      realState
+    );
+    expect(reads).toEqual({ b: ['b-data'] });
+    expect(Object.keys(reads)).not.toContain('a');
+    expect(failures).toEqual([]);
+    expect(lines).toEqual([
+      'ReferenceLookup.readReferenceSources: skipped reading label of a, it is not available in PingOne Advanced Identity Cloud [GET https://am.example.com/am/json/things]',
+    ]);
+  });
+
+  test('the skip is the same for a raw 403 of the api layer', async () => {
+    const { failures } = await readReferenceSources(
+      [
+        row('a', {
+          read: async () => {
+            throw answer(403, TEXT);
+          },
+        }),
+      ],
+      realState
+    );
+    expect(failures).toEqual([]);
+  });
+
+  test.each([
+    ['a 403 with another text', answer(403, 'Forbidden')],
+    ['a 500 with the text of the platform', answer(500, TEXT)],
+    ['a 404 with the text of the platform', answer(404, TEXT)],
+    ['a plain error', new Error('boom')],
+    [
+      'a credential that lacks a scope',
+      new InsufficientScopeError('no scope', null, 'INSUFFICIENT_SCOPE'),
+    ],
+    [
+      'the refusal and another failure in one error',
+      new FrodoError('mixed', [refusal(), new Error('other')]),
+    ],
+  ])(
+    '%s is a failure of the row, and no line is written',
+    async (_name, cause) => {
+      const { reads, failures } = await readReferenceSources(
+        [
+          row('a', {
+            read: async () => {
+              throw cause;
+            },
+          }),
+        ],
+        realState
+      );
+      expect(reads).toEqual({});
+      expect(failures).toHaveLength(1);
+      expect(failures[0].source).toBe('a');
+      expect(failures[0].error.originalErrors[0]).toBe(cause);
+      expect(lines).toEqual([]);
+    }
+  );
+
+  test('a lookup that fails closed does not fail for a refused row, and still fails for another row', async () => {
+    const refused = row('a', {
+      read: async () => {
+        throw refusal();
+      },
+    });
+    await expect(
+      findReferencesInSources({
+        sources: [refused, row('b')],
+        state: realState,
+        id: 'b',
+        failure: 'Error finding references',
+      })
+    ).resolves.toEqual([{ source: 'b', id: 'b' }]);
+
+    const error: any = await findReferencesInSources({
+      sources: [
+        refused,
+        row('b', {
+          read: async () => {
+            throw new Error('boom');
+          },
+        }),
+      ],
+      state: realState,
+      id: 'b',
+      failure: 'Error finding references',
+    }).catch((caught) => caught);
+    expect(error.originalErrors).toHaveLength(1);
+    expect(error.originalErrors[0].message).toBe('Error reading label of b');
+  });
+
+  test('a lookup for a list of ids does not name a refused row as one that could not be read', async () => {
+    const answered = await findReferencesForIds({
+      sources: [
+        row('a', {
+          read: async () => {
+            throw refusal();
+          },
+        }),
+        row('b', {
+          read: async () => {
+            throw new Error('boom');
+          },
+        }),
+        row('c'),
+      ],
+      state: realState,
+      ids: ['x'],
+      subject: 'thing',
+    });
+    expect(answered.unreadable).toEqual(['b']);
   });
 });

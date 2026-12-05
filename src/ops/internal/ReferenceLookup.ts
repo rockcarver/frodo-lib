@@ -1,5 +1,7 @@
 import { State } from '../../shared/State';
+import { isOperationNotAvailable } from '../../utils/OperationNotAvailableUtils';
 import { FrodoError } from '../FrodoError';
+import { noteSkipped } from './OperationNotAvailable';
 
 /**
  * One source of a reference lookup: what is read, and how the references to
@@ -53,7 +55,11 @@ export function defineReferenceSource<
 /**
  * Reads every row that applies once, together. Nothing is thrown for a row
  * that cannot be read: it is reported as a failure, and every other row is
- * still read.
+ * still read. A row whose read fails with the answer that the deployment does
+ * not offer the thing (the code `OPERATION_NOT_AVAILABLE`, see
+ * `isOperationNotAvailable`) is neither read nor a failure: what a realm does
+ * not offer holds no reference, so the row contributes nothing, and a debug
+ * line says that it was skipped. Any other failure of a row is a failure.
  * @param sources the rows
  * @param state the state
  * @returns what every row that could be read returned, and one failure per row that could not
@@ -79,6 +85,13 @@ export async function readReferenceSources<Source extends string>(
   settled.forEach((result, index) => {
     if (result.status === 'fulfilled') {
       reads[applicable[index].source] = result.value;
+    } else if (isOperationNotAvailable(result.reason)) {
+      noteSkipped({
+        error: result.reason,
+        caller: 'ReferenceLookup.readReferenceSources',
+        what: `reading ${applicable[index].label}`,
+        state,
+      });
     } else {
       failures.push({
         source: applicable[index].source,

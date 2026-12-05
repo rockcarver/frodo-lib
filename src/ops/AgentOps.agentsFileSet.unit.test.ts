@@ -194,25 +194,51 @@ describe('the pull', () => {
     expect(quiet.fileSet.ownedFolders).toEqual([]);
   });
 
-  it('gives a realm that lists no agent type, or answers 403 or 404 for the list of types, an empty folder set and no finding', async () => {
-    for (const status of [403, 404]) {
-      const tenant = routedTenant({
-        [typesRoute('alpha')]: {
-          status,
-          data: {
-            message:
-              'This operation is not available in PingOne Advanced Identity Cloud.',
-          },
+  it('gives a realm that answers 404 for the list of types an empty folder set and no finding, and a realm that answers 403 "not available" an empty folder set and a notice', async () => {
+    const answer = {
+      message:
+        'This operation is not available in PingOne Advanced Identity Cloud.',
+    };
+    const notFound = routedTenant({
+      [typesRoute('alpha')]: { status: 404, data: answer },
+    });
+    expect(
+      await pullAgentsConfig({ realm: 'alpha', state: notFound.state })
+    ).toEqual({
+      fileSet: { files: [], ownedFolders: [] },
+      findings: [],
+    });
+    // a deployment that does not offer agents in the realm is not a realm without agent types: the pull says so
+    const refused = routedTenant({
+      [typesRoute('alpha')]: { status: 403, data: answer },
+    });
+    expect(
+      await pullAgentsConfig({ realm: 'alpha', state: refused.state })
+    ).toEqual({
+      fileSet: { files: [], ownedFolders: [] },
+      findings: [
+        {
+          kind: 'notice',
+          id: 'alpha',
+          message: 'the realm does not offer this type of object',
         },
-      });
+      ],
+    });
+  });
+
+  it('does not take the answer 403 of another text, or a 500 with the text of the platform, for a realm that does not offer agents: the realm cannot be read', async () => {
+    const text =
+      'This operation is not available in PingOne Advanced Identity Cloud.';
+    for (const answer of [
+      { status: 403, data: { message: 'Forbidden' } },
+      { status: 500, data: { message: text } },
+    ]) {
+      const tenant = routedTenant({ [typesRoute('alpha')]: answer });
       const result = await pullAgentsConfig({
         realm: 'alpha',
         state: tenant.state,
       });
-      expect(result).toEqual({
-        fileSet: { files: [], ownedFolders: [] },
-        findings: [],
-      });
+      expect(result.findings.map(({ kind }) => kind)).toEqual(['unreadable']);
     }
   });
 

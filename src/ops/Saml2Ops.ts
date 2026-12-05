@@ -32,13 +32,19 @@ import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { get } from '../utils/JsonUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
+import {
+  itemsOfPage,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { type ExportMetaData, type ResultCallback } from './OpsTypes';
 import { updateScript } from './ScriptOps';
 
 export type Saml2 = {
   /**
-   * Read all SAML2 entity provider stubs
+   * Read all SAML2 entity provider stubs. A realm that the deployment does not offer SAML2 providers in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE: it does not answer an empty list. An answer that is not a list of providers, and a list that says it is cut, fail as well.
    * @returns {Promise<Saml2ProviderStub[]>} a promise that resolves to an array of saml2 entity stubs
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers (the answer of the platform is the cause), and without a code if the request fails, the answer is not a list of providers, or the list was cut.
    */
   readSaml2ProviderStubs(): Promise<Saml2ProviderStub[]>;
   /**
@@ -86,9 +92,9 @@ export type Saml2 = {
    */
   deleteSaml2Provider(entityId: string): Promise<Saml2ProviderSkeleton>;
   /**
-   * Delete all entity providers. Every provider is tried: a provider that cannot be deleted does not stop the others.
+   * Delete all entity providers. Every provider is tried: a provider that cannot be deleted does not stop the others. A realm that the deployment does not offer SAML2 providers in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @returns {Promise<Saml2ProviderSkeleton[]>} Promise resolving to an array of Saml2ProviderSkeleton objects.
-   * @throws {FrodoError} If the providers cannot be read, or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it. A provider that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} If the providers cannot be read (with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers), or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it. A provider that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteSaml2Providers(): Promise<Saml2ProviderSkeleton[]>;
   /**
@@ -114,7 +120,7 @@ export type Saml2 = {
     options?: Saml2EntitiesExportOptions
   ): Promise<Saml2ExportInterface>;
   /**
-   * Export all entity providers. The response can be saved to file as is.
+   * Export all entity providers. The response can be saved to file as is. A realm that the deployment does not offer SAML2 providers in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.
    * @param {Saml2EntitiesExportOptions} options export options
    * @param {ResultCallback<Saml2ProviderSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be exported are returned. Without it, the failures are collected and thrown as one error after every provider was tried. Failing to list the providers always throws.
    * @returns {Promise<Saml2ExportInterface>} Promise resolving to a Saml2ExportInterface object.
@@ -264,8 +270,9 @@ export function createSaml2ExportTemplate({
 }
 
 /**
- * Get SAML2 entity provider stubs
+ * Get SAML2 entity provider stubs. A realm that the deployment does not offer SAML2 providers in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list: a caller that wants to go on without the providers (an export) says so. An empty page is believed: the realm holds none.
  * @returns {Promise<Saml2ProviderStub[]>} a promise that resolves to an array of saml2 entity stubs
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers; without a code if the request fails, if the answer is not a page of providers, or if the page says that it is cut
  */
 export async function readSaml2ProviderStubs({
   state,
@@ -273,28 +280,22 @@ export async function readSaml2ProviderStubs({
   state: State;
 }): Promise<Saml2ProviderStub[]> {
   try {
-    const { result } = await _getProviderStubs({ state });
-    return result;
+    return itemsOfPage<Saml2ProviderStub>(
+      await _getProviderStubs({ state }),
+      'saml2 entity providers'
+    );
   } catch (error) {
-    if (
-      // operation is not available in PingOne Advanced Identity Cloud
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return [];
-    } else {
-      throw new FrodoError(
-        `Error reading ${getCurrentRealmName(state) + ' realm'} saml2 provider stubs`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} saml2 provider stubs`,
+      error
+    );
   }
 }
 
 /**
- * Get all SAML2 entity ids
+ * Get all SAML2 entity ids. A realm that the deployment does not offer SAML2 providers in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list: a list of entity ids that is empty because the realm refuses is not the list of the realm.
  * @returns {Promise<string[]>} a promise that resolves to an array of saml2 entity ids
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers; without a code if the request fails, if the answer is not a page of providers, or if the page says that it is cut
  */
 export async function readSaml2EntityIds({
   state,
@@ -302,28 +303,15 @@ export async function readSaml2EntityIds({
   state: State;
 }): Promise<string[]> {
   try {
-    const { result } = await _getProviderStubs({ state });
-    const entityIds = result.map((stub) => stub.entityId);
-    return entityIds;
+    return itemsOfPage<Saml2ProviderStub>(
+      await _getProviderStubs({ state }),
+      'saml2 entity providers'
+    ).map((stub) => stub.entityId);
   } catch (error) {
-    if (
-      // operation is not available in PingOne Advanced Identity Cloud
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      const request = findFailedRequest(error);
-      debugMessage({
-        message: `Saml2Ops.readSaml2EntityIds: skipped, saml2 providers are not available in PingOne Advanced Identity Cloud${request ? ` [${request}]` : ''}`,
-        state,
-      });
-      return [];
-    } else {
-      throw new FrodoError(
-        `Error reading ${getCurrentRealmName(state) + ' realm'} saml2 entity ids`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} saml2 entity ids`,
+      error
+    );
   }
 }
 
@@ -866,9 +854,9 @@ export async function deleteSaml2Provider({
 }
 
 /**
- * Delete all entity providers. Every provider is tried: a provider that cannot be deleted does not stop the others.
+ * Delete all entity providers. Every provider is tried: a provider that cannot be deleted does not stop the others. A realm that the deployment does not offer SAML2 providers in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @returns {Promise<Saml2ProviderSkeleton[]>} Promise resolving to an array of Saml2ProviderSkeleton objects.
- * @throws {FrodoError} If the providers cannot be read, or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it.
+ * @throws {FrodoError} If the providers cannot be read (with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer SAML2 providers), or if any provider cannot be deleted. The error carries one nested error per failed provider, naming it.
  */
 export async function deleteSaml2Providers({
   state,
@@ -913,7 +901,7 @@ export async function deleteSaml2Providers({
     if (errors.length > 0) {
       throw error;
     }
-    throw new FrodoError(
+    throw wrapFailure(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} saml2 providers`,
       error
     );
@@ -968,7 +956,7 @@ export async function exportSaml2Provider({
 
 /**
  * Export all entity providers. The response can be saved to file as is.
- * Every provider is tried: a provider that cannot be exported does not stop the others. Providers that are not available in PingOne Advanced Identity Cloud are skipped.
+ * Every provider is tried: a provider that cannot be exported does not stop the others. Providers that are not available in PingOne Advanced Identity Cloud are skipped, and so is the list of providers of a realm that does not offer them: the export holds none.
  * @param {Saml2EntitiesExportOptions} options export options
  * @param {ResultCallback<Saml2ProviderSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every provider is passed to it as it happens (a failed provider as an error that names it) and a failed provider does not throw: the providers that could be exported are returned. Without it, the failures are collected and thrown as one error after every provider was tried. Failing to list the providers always throws.
  * @returns {Promise<Saml2ExportInterface>} Promise resolving to a Saml2ExportInterface object.
@@ -986,7 +974,14 @@ export async function exportSaml2Providers({
   const errors: Error[] = [];
   try {
     const fileData = createSaml2ExportTemplate({ state });
-    const stubs = await readSaml2ProviderStubs({ state });
+    // a realm that does not offer SAML2 providers has none to export
+    const stubs = await skipWhenNotAvailable({
+      run: () => readSaml2ProviderStubs({ state }),
+      fallback: [] as Saml2ProviderStub[],
+      caller: 'Saml2Ops.exportSaml2Providers',
+      what: 'reading the saml2 providers',
+      state,
+    });
     indicatorId = createProgressIndicator({
       total: stubs.length,
       message: `Exporting ${getCurrentRealmName(state) + ' realm'} SAML2 providers...`,

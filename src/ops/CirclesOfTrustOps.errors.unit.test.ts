@@ -46,6 +46,7 @@ const { exportCirclesOfTrust, importCirclesOfTrust } =
 const state = {
   getRealm: () => 'alpha',
   getDeploymentType: () => 'cloud',
+  getDebugHandler: () => undefined,
 } as any;
 
 /** The messages of an error and of everything nested in it. */

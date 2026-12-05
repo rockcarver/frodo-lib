@@ -6,6 +6,7 @@ import {
   putOAuth2Client as _putOAuth2Client,
   type OAuth2ClientSkeleton,
 } from '../api/OAuth2ClientApi';
+import { type OAuth2ProviderSkeleton } from '../api/OAuth2ProviderApi';
 import { type ScriptSkeleton } from '../api/ScriptApi';
 import { State } from '../shared/State';
 import {
@@ -22,6 +23,11 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import {
+  itemsOfPage,
+  skipWhenNotAvailable,
+  wrapFailure,
+} from './internal/OperationNotAvailable';
 import { readOAuth2Provider } from './OAuth2ProviderOps';
 import { ExportMetaData, type ResultCallback } from './OpsTypes';
 import { readScript, updateScript } from './ScriptOps';
@@ -33,8 +39,9 @@ export type OAuth2Client = {
    */
   createOAuth2ClientExportTemplate(): OAuth2ClientExportInterface;
   /**
-   * Read all OAuth2 clients
+   * Read all OAuth2 clients. A realm that the deployment does not offer OAuth2 clients in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without clients: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of clients, and a list that says it is cut, fail as well.
    * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an array of oauth2client objects
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer OAuth2 clients; without a code if the request fails, the answer is not a list of clients, or the list was cut
    */
   readOAuth2Clients(): Promise<OAuth2ClientSkeleton[]>;
   /**
@@ -64,9 +71,9 @@ export type OAuth2Client = {
     clientData: OAuth2ClientSkeleton
   ): Promise<OAuth2ClientSkeleton>;
   /**
-   * Delete all OAuth2 clients
+   * Delete all OAuth2 clients. A realm that the deployment does not offer OAuth2 clients in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an array of oauth2client objects
-   * @throws {FrodoError} A client that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer OAuth2 clients. A client that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteOAuth2Clients(): Promise<OAuth2ClientSkeleton[]>;
   /**
@@ -77,7 +84,7 @@ export type OAuth2Client = {
    */
   deleteOAuth2Client(clientId: string): Promise<OAuth2ClientSkeleton>;
   /**
-   * Export all OAuth2 clients
+   * Export all OAuth2 clients. A realm that the deployment does not offer OAuth2 clients in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the export holds none, and nothing is reported.
    * @param {OAuth2ClientExportOptions} options export options
    * @param {ResultCallback<OAuth2ClientSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every client is passed to it as it happens (a failed client as an error that names it) and a failed client does not throw: the clients that could be exported are returned. Without it, the failures are collected and thrown as one error after every client was tried. Failing to read the provider or the clients always throws.
    * @returns {OAuth2ClientExportInterface} export data
@@ -87,10 +94,11 @@ export type OAuth2Client = {
     resultCallback?: ResultCallback<OAuth2ClientSkeleton>
   ): Promise<OAuth2ClientExportInterface>;
   /**
-   * Export OAuth2 client by ID
+   * Export OAuth2 client by ID. A realm that the deployment does not offer OAuth2 clients or the OAuth2 provider in is not a realm without them: the export fails with the code `OPERATION_NOT_AVAILABLE`, and does not export the client without its provider.
    * @param {string} clientId oauth2 client id
    * @param {OAuth2ClientExportOptions} options export options
    * @returns {OAuth2ClientExportInterface} export data
+   * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer them; without a code if a request fails
    */
   exportOAuth2Client(
     clientId: string,
@@ -256,8 +264,9 @@ export function createOAuth2ClientExportTemplate({
 }
 
 /**
- * Get all OAuth2 clients
+ * Get all OAuth2 clients. A realm that the deployment does not offer OAuth2 clients in answers with an error that carries the code `OPERATION_NOT_AVAILABLE`, not with an empty list.
  * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an array of oauth2client objects
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer OAuth2 clients; without a code if the request fails, the answer is not a page of clients, or the page says that it is cut
  */
 export async function readOAuth2Clients({
   state,
@@ -265,21 +274,15 @@ export async function readOAuth2Clients({
   state: State;
 }): Promise<OAuth2ClientSkeleton[]> {
   try {
-    const clients = (await _getOAuth2Clients({ state })).result;
-    return clients;
+    return itemsOfPage<OAuth2ClientSkeleton>(
+      await _getOAuth2Clients({ state }),
+      'oauth2 clients'
+    );
   } catch (error) {
-    if (
-      error.response?.status === 403 &&
-      error.response?.data?.message ===
-        'This operation is not available in PingOne Advanced Identity Cloud.'
-    ) {
-      return [];
-    } else {
-      throw new FrodoError(
-        `Error reading ${getCurrentRealmName(state) + ' realm'} oauth2 clients`,
-        error
-      );
-    }
+    throw wrapFailure(
+      `Error reading ${getCurrentRealmName(state) + ' realm'} oauth2 clients`,
+      error
+    );
   }
 }
 
@@ -444,9 +447,9 @@ export function sanitizeOAuth2ClientInvalidAttributes({
 }
 
 /**
- * Delete all OAuth2 clients
- * @param {string} clientId client id
- * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an oauth2client object
+ * Delete all OAuth2 clients. A realm that the deployment does not offer OAuth2 clients in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
+ * @returns {Promise<OAuth2ClientSkeleton[]>} a promise that resolves to an array of the deleted oauth2client objects
+ * @throws {FrodoError} if the clients cannot be read (with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer OAuth2 clients) or a client cannot be deleted
  */
 export async function deleteOAuth2Clients({
   state,
@@ -459,26 +462,31 @@ export async function deleteOAuth2Clients({
   });
   const result: OAuth2ClientSkeleton[] = [];
   const errors = [];
+  let clients: OAuth2ClientSkeleton[];
   try {
-    const clients = await readOAuth2Clients({ state });
-    for (const client of clients) {
-      try {
-        debugMessage({
-          message: `OAuth2ClientOps.deleteOAuth2Clients: '${client._id}'`,
-          state,
-        });
-        result.push(
-          await deleteOAuth2Client({
-            clientId: client._id,
-            state,
-          })
-        );
-      } catch (error) {
-        errors.push(error);
-      }
-    }
+    clients = await readOAuth2Clients({ state });
   } catch (error) {
-    errors.push(error);
+    // the clients could not be read: that error is the cause, with the code OPERATION_NOT_AVAILABLE if the realm does not offer them, and nothing was deleted
+    throw wrapFailure(
+      `Error deleting ${getCurrentRealmName(state) + ' realm'} oauth2 clients`,
+      error
+    );
+  }
+  for (const client of clients) {
+    try {
+      debugMessage({
+        message: `OAuth2ClientOps.deleteOAuth2Clients: '${client._id}'`,
+        state,
+      });
+      result.push(
+        await deleteOAuth2Client({
+          clientId: client._id,
+          state,
+        })
+      );
+    } catch (error) {
+      errors.push(error);
+    }
   }
   if (errors.length) {
     throw new FrodoError(
@@ -595,7 +603,7 @@ async function exportOAuth2ClientDependencies(
 
 /**
  * Export all OAuth2 clients
- * Every client is tried: a client that cannot be exported does not stop the others.
+ * Every client is tried: a client that cannot be exported does not stop the others. A realm that the deployment does not offer OAuth2 clients in has none to export: the export holds none.
  * @param {OAuth2ClientExportOptions} options export options
  * @param {ResultCallback<OAuth2ClientSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every client is passed to it as it happens (a failed client as an error that names it) and a failed client does not throw: the clients that could be exported are returned. Without it, the failures are collected and thrown as one error after every client was tried. Failing to read the provider or the clients always throws.
  * @returns {Promise<OAuth2ClientExportInterface>} export data
@@ -617,8 +625,21 @@ export async function exportOAuth2Clients({
   const errors = [];
   let indicatorId: string;
   try {
-    const provider = await readOAuth2Provider({ state });
-    const clients = await readOAuth2Clients({ state });
+    // a realm that does not offer OAuth2 clients has none to export
+    const provider = await skipWhenNotAvailable({
+      run: () => readOAuth2Provider({ state }),
+      fallback: null as OAuth2ProviderSkeleton | null,
+      caller: 'OAuth2ClientOps.exportOAuth2Clients',
+      what: 'reading the oauth2 provider',
+      state,
+    });
+    const clients = await skipWhenNotAvailable({
+      run: () => readOAuth2Clients({ state }),
+      fallback: [] as OAuth2ClientSkeleton[],
+      caller: 'OAuth2ClientOps.exportOAuth2Clients',
+      what: 'reading the oauth2 clients',
+      state,
+    });
     indicatorId = createProgressIndicator({
       total: clients.length,
       message: `Exporting ${getCurrentRealmName(state) + ' realm'} OAuth2 clients...`,
@@ -687,10 +708,11 @@ export async function exportOAuth2Clients({
 }
 
 /**
- * Export OAuth2 client by ID
+ * Export OAuth2 client by ID. A realm that the deployment does not offer OAuth2 clients or the OAuth2 provider in is not a realm without them: the export fails with the code `OPERATION_NOT_AVAILABLE`, and does not export the client without its provider.
  * @param {string} clientId oauth2 client id
  * @param {OAuth2ClientExportOptions} options export options
  * @returns {Promise<OAuth2ClientExportInterface>} export data
+ * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer them; without a code if a request fails
  */
 export async function exportOAuth2Client({
   clientId,
@@ -720,7 +742,8 @@ export async function exportOAuth2Client({
     errors.push(error);
   }
   if (errors.length > 0) {
-    throw new FrodoError(
+    // a client of a realm that does not offer them (or the provider of such a realm) fails with the code OPERATION_NOT_AVAILABLE
+    throw wrapFailure(
       `Error exporting ${getCurrentRealmName(state) + ' realm'} oauth2 client ${clientId}`,
       errors
     );
