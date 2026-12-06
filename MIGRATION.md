@@ -1300,14 +1300,34 @@ releases missed):
   `_` or a `-` typed in the name (`&{esv.a-b}`) does not match, and the refusal
   names an ESV with a similar spelling as a hint. A secret that exists but is not
   allowed in placeholders is refused with `ESV_PLACEHOLDER_UNRESOLVED` as well.
+  When a variable and a secret have the same id, the variable is found first and
+  can hide a restricted secret; a `useInPlaceholders` that is absent or not a
+  boolean counts as allowed. When the ESVs cannot be read, a name with a typed `-`
+  is reported as `ESV_PLACEHOLDER_UNVERIFIED` like the others, not with the
+  sentence that names the form (that sentence appears once the lists were read).
   Only the `script` field of a script and of a custom node is read, not their
   other fields (the properties, the display name, the description). A placeholder with a default, a name outside
   `esv.`, a bare `esv.x`, a form that is not the documented one (blanks inside the
   braces, upper case `ESV`, a name split by a line break, a placeholder that is not
-  closed) and a text without a placeholder are not checked; a deployment that has no
-  ESV API gets a notice and the write goes on, and a deployment type that is not
-  known is asked like a Cloud tenant and refused when the ESVs cannot be read. The
-  new state option `allowUnresolvedEsvPlaceholders`
+  closed, a name that is empty or holds a character outside `A-Za-z0-9_.-`: a
+  blank, `%`, a non-ASCII letter) and a text without a placeholder are not checked.
+  A default that is not closed ends with its line or the text and the placeholders
+  written in it are checked, but only while no later `}` of the surrounding code
+  closes it: `function f(){var s="&{esv.a|";return "&{esv.b}"}` leaves `esv.b`
+  unchecked (the text is malformed, and what the platform reads from it is not
+  measured; a known limit). A deployment that has no ESV API gets a notice and the
+  write goes on, and a deployment type that is not known is asked like a Cloud
+  tenant and refused when the ESVs cannot be read. A notice is printed once for
+  each distinct ESV in ten seconds, so 50 scripts that name 50 ESVs that are not
+  applied yet print 50 notices (accepted). `frodo.config.importFullConfiguration`
+  imports the custom nodes before the variables and secrets, so the ids of the
+  variables and secrets of the import data count as present until their own steps
+  are done, by what the data holds and not by what the import achieves or by the
+  flag: a custom node of that import is written on the promise that its ESV
+  follows and stays written if that import fails, a secret of the data that is not
+  allowed in placeholders counts as declared for it (the same secret already in the
+  tenant is refused), and the scripts of the realms, which come after, are checked
+  against the tenant. The new state option `allowUnresolvedEsvPlaceholders`
   (`state.setAllowUnresolvedEsvPlaceholders(true)`, off by default, never read from
   the environment) writes the text anyway, and the MCP server carries it to the
   instances that it makes for a request. The rule is recorded in
