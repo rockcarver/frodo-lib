@@ -115,9 +115,11 @@ function server(settings: {
   airGapped?: boolean;
   cache?: boolean;
   cachePath?: string;
+  allowEsv?: boolean;
 }) {
   const root = FrodoLib({ host: HOST, deploymentType: 'classic' });
   if (settings.airGapped) root.state.setAirGapped(true);
+  if (settings.allowEsv) root.state.setAllowUnresolvedEsvPlaceholders(true);
   if (settings.cache) root.state.setUseTemplateCatalogCache(true);
   if (settings.cachePath) {
     root.state.setTemplateCatalogCachePath(settings.cachePath);
@@ -239,6 +241,40 @@ describe('the settings of the process on a request-scoped instance', () => {
         expect(root.state.getAirGapped()).toBe(true);
         expect(root.state.getUseTemplateCatalogCache()).toBe(true);
       });
+
+      test('4a: takes the permission to write script text that names an unresolved ESV placeholder from the root instance, and only from it', async () => {
+        const allowed = server({ allowEsv: true });
+        const on = await scopedFor(
+          allowed.root,
+          allowed.scoped,
+          contextOf(allowed.root)
+        );
+        expect(on.state.getAllowUnresolvedEsvPlaceholders()).toBe(true);
+        const refused = server({});
+        const off = await scopedFor(
+          refused.root,
+          refused.scoped,
+          contextOf(refused.root)
+        );
+        expect(off.state.getAllowUnresolvedEsvPlaceholders()).toBe(false);
+      });
+
+      test('4b: the permission of the root instance is not changed by what the scoped instance does', async () => {
+        const { root, scoped } = server({ allowEsv: true });
+        const instance = await scopedFor(root, scoped, contextOf(root));
+        instance.state.setAllowUnresolvedEsvPlaceholders(false);
+        expect(root.state.getAllowUnresolvedEsvPlaceholders()).toBe(true);
+        const closed = server({});
+        const own = await scopedFor(
+          closed.root,
+          closed.scoped,
+          contextOf(closed.root)
+        );
+        own.state.setAllowUnresolvedEsvPlaceholders(true);
+        expect(closed.root.state.getAllowUnresolvedEsvPlaceholders()).toBe(
+          false
+        );
+      });
     });
   });
 
@@ -345,6 +381,35 @@ describe('the settings of the process on a request-scoped instance', () => {
     await call(root, contexts['admin-account'], () => root);
     expect(root.state.getAirGapped()).toBe(true);
     await call(root, contexts['admin-account'], () => ({}));
+  });
+
+  test('10: a custom resolver that builds an instance without the helper gets the permission of the root too', async () => {
+    const { root } = server({ allowEsv: true });
+    let built: any;
+    await call(root, contexts['admin-account'], () => {
+      built = FrodoLib({ host: HOST, deploymentType: 'classic' });
+      return built;
+    });
+    expect(built.state.getAllowUnresolvedEsvPlaceholders()).toBe(true);
+  });
+
+  test('11: a root that has not given the permission does not give it to a scoped instance that a custom resolver builds', async () => {
+    const { root } = server({});
+    let built: any;
+    await call(root, contexts['admin-account'], () => {
+      built = FrodoLib({ host: HOST, deploymentType: 'classic' });
+      return built;
+    });
+    expect(built.state.getAllowUnresolvedEsvPlaceholders()).toBe(false);
+  });
+
+  test('12: no capability of the inventory sets the permission: the state is not a tool', () => {
+    const ids = buildCapabilityInventory(frodo, { includeUtils: false }).map(
+      (capability) => capability.id
+    );
+    expect(ids.length).toBeGreaterThan(100);
+    expect(ids.filter((id) => /unresolvedesv/i.test(id))).toEqual([]);
+    expect(ids.filter((id) => id.startsWith('state.'))).toEqual([]);
   });
 });
 

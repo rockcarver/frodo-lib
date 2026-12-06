@@ -113,6 +113,7 @@ import {
   importSocialIdentityProviders,
 } from './IdpOps';
 import { routeAgentSection } from './internal/AgentSectionRouting';
+import { declareEsvIds } from './internal/EsvPlaceholderPrecondition';
 import {
   exportInternalRoles,
   importInternalRoles,
@@ -1098,11 +1099,51 @@ export async function exportFullConfiguration({
 
 /**
  * Import full configuration
+ *
+ * The variables and secrets of the import data count as ESVs that exist until their own steps are done: a custom node is
+ * imported before them, and a custom node script of the same import that names one of them is not refused for an ESV that
+ * the import creates a moment later (see `declareEsvIds`). The ids are declared by what the import data holds, not by what
+ * the import achieves: a custom node is written on the promise that its ESV is imported after it, and stays written when
+ * that import fails. The ids are released when the secrets and the variables have been imported, so that the scripts of the
+ * realms, which come after, are checked against the ESVs that the tenant holds.
  * @param {FullExportInterface} importData import data
  * @param {FullImportOptions} options import options
  * @param {ResultCallback} resultCallback Optional callback to process individual results
  */
-export async function importFullConfiguration({
+export async function importFullConfiguration(params: {
+  importData: FullExportInterface;
+  options: FullImportOptions;
+  resultCallback: ResultCallback<any>;
+  state: State;
+}): Promise<(object | any[])[]> {
+  const { importData, options, state } = params;
+  // the ESVs are only imported on a Cloud tenant, and only with the dynamic configuration (the same condition as below)
+  const importsEsvs =
+    state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY &&
+    (options?.includeDynamic ?? true);
+  // the id that the import writes is the `_id` of the entry (the key is the id in an export, and is the fallback)
+  const idsOf = (entries: Record<string, { _id?: string }> | undefined) =>
+    Object.entries(entries ?? {}).map(([key, entry]) => entry?._id ?? key);
+  const release = declareEsvIds(
+    state,
+    importsEsvs
+      ? [
+          ...idsOf(importData?.global?.variable),
+          ...idsOf(importData?.global?.secret),
+        ]
+      : []
+  );
+  try {
+    return await importEverything({ ...params, releaseEsvIds: release });
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The steps of `importFullConfiguration`, which wraps them to declare the ESVs of the import data.
+ */
+async function importEverything({
   importData,
   options = {
     reUuidJourneys: false,
@@ -1117,11 +1158,14 @@ export async function importFullConfiguration({
     includeDynamic: true,
   },
   resultCallback = void 0,
+  releaseEsvIds,
   state,
 }: {
   importData: FullExportInterface;
   options: FullImportOptions;
   resultCallback: ResultCallback<any>;
+  /** releases the ids that `importFullConfiguration` declared; called once the secrets and the variables are imported */
+  releaseEsvIds: () => void;
   state: State;
 }): Promise<(object | any[])[]> {
   let response: (object | any[])[] = [];
@@ -1282,6 +1326,9 @@ export async function importFullConfiguration({
       isCloudDeployment && includeDynamic && !!importData.global.variable
     )
   );
+  // The ESVs of the import data were written (or their write failed): from here on the tenant holds what it holds, and a
+  // script that names an ESV that the import failed to create is refused.
+  releaseEsvIds();
   response.push(
     await importWithErrorHandling(
       importConfigEntities,

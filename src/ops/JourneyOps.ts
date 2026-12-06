@@ -3419,7 +3419,8 @@ export async function importJourney({
           wait: true,
         },
         resultCallback: (err, node) => {
-          if (verbose)
+          // a node that failed is not passed on: the error names it
+          if (verbose && node)
             printMessage({
               message: `\n    - ${node['serviceName']} (${node['displayName']})`,
               type: 'info',

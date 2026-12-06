@@ -37,6 +37,7 @@ import {
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
+import { forgetEsvIndex } from '../internal/EsvPlaceholderPrecondition';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
 export type Secret = {
@@ -344,7 +345,13 @@ export default (state: State): Secret => {
       return updateSecretDescription({ secretId, description, state });
     },
     async deleteSecret(secretId: string) {
-      return _deleteSecret({ secretId, state });
+      try {
+        return await _deleteSecret({ secretId, state });
+      } finally {
+        // the ESVs of the tenant changed (or may have): the list that the script check kept is not true any more. This function
+        // calls the api directly and does not go through `deleteSecret` of this module, so it clears the list itself
+        forgetEsvIndex(state);
+      }
     },
     async readVersionsOfSecret(secretId: string) {
       return _getSecretVersions({ secretId, state });
@@ -1209,6 +1216,9 @@ export async function createSecret({
     return response;
   } catch (error) {
     throw new FrodoError(`Error creating secret ${secretId}`, error);
+  } finally {
+    // the ESVs of the tenant changed (or may have): the list that the script check kept is not true any more
+    forgetEsvIndex(state);
   }
 }
 
@@ -1306,6 +1316,9 @@ export async function deleteSecret({
     return response;
   } catch (error) {
     throw new FrodoError(`Error deleting secret ${secretId}`, error);
+  } finally {
+    // the ESVs of the tenant changed (or may have): the list that the script check kept is not true any more
+    forgetEsvIndex(state);
   }
 }
 

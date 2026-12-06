@@ -18,6 +18,7 @@ import {
 } from '../../utils/Console';
 import { getMetadata, updateRemote } from '../../utils/ExportImportUtils';
 import { FrodoError } from '../FrodoError';
+import { forgetEsvIndex } from '../internal/EsvPlaceholderPrecondition';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
 export type Variable = {
@@ -481,6 +482,9 @@ export async function createVariable({
       return result;
     } catch (error) {
       throw new FrodoError(`Error creating variable ${variableId}`, error);
+    } finally {
+      // the ESVs of the tenant changed (or may have): the list that the script check kept is not true any more
+      forgetEsvIndex(state);
     }
   }
   throw new FrodoError(`Variable ${variableId} already exists`);
@@ -528,14 +532,20 @@ export async function updateVariable({
       type: 'ESV variable',
       readFn: async () =>
         await readVariable({ variableId, noDecode: true, state }),
-      updateFn: async () =>
-        await _putVariable({
-          variableId,
-          valueBase64,
-          description,
-          expressionType,
-          state,
-        }),
+      updateFn: async () => {
+        try {
+          return await _putVariable({
+            variableId,
+            valueBase64,
+            description,
+            expressionType,
+            state,
+          });
+        } finally {
+          // the ESVs of the tenant changed (or may have): the list that the script check kept is not true any more
+          forgetEsvIndex(state);
+        }
+      },
       // Note that expressionType cannot be updated (even though it's being provided in the update function), so we ignore it when comparing
       ignoreAttributes: ['loaded', 'expressionType'],
       state,
@@ -603,6 +613,9 @@ export async function deleteVariable({
     return result;
   } catch (error) {
     throw new FrodoError(`Error deleting variable ${variableId}`, error);
+  } finally {
+    // the ESVs of the tenant changed (or may have): the list that the script check kept is not true any more
+    forgetEsvIndex(state);
   }
 }
 
