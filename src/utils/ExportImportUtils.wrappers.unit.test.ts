@@ -624,23 +624,67 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
     ]);
   });
 
-  it('shows no text of a file that is read as it is written (the placeholders are not filled), and does not say that they were', () => {
-    // the placeholders are not filled, so what the file holds is what it holds: it may hold a value that a person typed into it
+  it('keeps the window of the parser for a file that is read as it is written: the placeholders are not filled, so the window shows the placeholder and never the value', () => {
+    // the state holds the secret under the name of the placeholder, and the file is not filled
+    const placeholder = `\${${FILL_NAMES.token}}`;
     const { error, printed } = readAndWatch(
-      `{"z": ${FILL_SECRET}}`,
+      `{"z": ${placeholder}}`,
       'state',
       false
     );
 
     expect(error).toBeInstanceOf(FrodoError);
+    expect((error as Error).message).toMatch(
+      /^Error parsing JSON from .*out-\d+\.json$/
+    );
+    const cause = chainOf(error)[1];
+    expect(cause).toBeInstanceOf(SyntaxError);
+    // a window of the file as it is written, which holds the placeholder and nothing that the placeholder stands for
+    expect((cause as Error).message).toContain(`"z": \${`);
     expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
     expect(printed).not.toContain(FILL_SECRET_START);
-    const causes = chainOf(error).map((e) => (e as Error).message);
-    expect(causes[1]).toMatch(/^The text is not valid JSON/);
-    expect(causes[1]).not.toContain('counted in the text after');
   });
 
-  it('gives the position of a file that is read as it is written, and does not say that its placeholders were filled', () => {
+  it('shows the window for the unfilled file and not for the same file once it is filled', () => {
+    const text = `{"z": \${${FILL_NAMES.token}}}`;
+
+    const unfilled = readAndWatch(text, 'state', false);
+    const filled = readAndWatch(text, 'state', true);
+
+    expect((chainOf(unfilled.error)[1] as Error).message).toContain(`"z": \${`);
+    expect(chainOf(unfilled.error)[1]).toBeInstanceOf(SyntaxError);
+    expect(chainOf(filled.error)[1]).not.toBeInstanceOf(SyntaxError);
+    expect((chainOf(filled.error)[1] as Error).message).toMatch(EXPLAINED);
+    expect((chainOf(filled.error)[1] as Error).message).not.toContain('"z"');
+    expect(everythingOf(filled.error)).not.toContain(FILL_SECRET_START);
+  });
+
+  describe.each([
+    ['a word that is not a value', '{"a": abc}'],
+    ['a character that cannot start a value', '{"a": }'],
+    ['a text that ends too early', '{"a": "x"'],
+    ['an empty text', ''],
+  ])('%s (the parser gives no position)', (_what, text) => {
+    it('says only that the text is not JSON, with the file name in the error above it', () => {
+      let message = '';
+      try {
+        JSON.parse(text);
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      // the premise: V8 gives no position for this text (it differs between the versions of Node.js, so the case is skipped when it does)
+      if (/at position \d+/.test(message)) return;
+
+      const { error } = readAndWatch(text, 'state');
+
+      expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
+        expect.stringMatching(/^Error parsing JSON from /),
+        `${EXPLAINED}.`,
+      ]);
+    });
+  });
+
+  it('gives the position of a file once it is filled, in the text after the fill', () => {
     const text = `{"z" "${FILL_SECRET}"}`;
     let position: string | undefined;
     try {
@@ -650,11 +694,11 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
     }
     expect(position).toBeDefined();
 
-    const { error } = readAndWatch(text, 'state', false);
+    const { error } = readAndWatch(`{"z" "\${${FILL_NAMES.token}}"}`, 'state');
 
     expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
       expect.stringMatching(/^Error parsing JSON from /),
-      `${EXPLAINED} at position ${position}.`,
+      `${EXPLAINED} at position ${position}, counted in the text after its placeholders are filled.`,
     ]);
     expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
   });
