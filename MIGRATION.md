@@ -1318,7 +1318,8 @@ releases missed):
   measured; a known limit). A deployment that has no ESV API gets a notice and the
   write goes on, and a deployment type that is not known is asked like a Cloud
   tenant and refused when the ESVs cannot be read. A notice is printed once for
-  each distinct ESV in ten seconds, so 50 scripts that name 50 ESVs that are not
+  each distinct ESV in ten seconds (on a deployment without an ESV API, for each
+  distinct set of placeholders), so 50 scripts that name 50 ESVs that are not
   applied yet print 50 notices (accepted). `frodo.config.importFullConfiguration`
   imports the custom nodes before the variables and secrets, so the ids of the
   variables and secrets of the import data count as present until their own steps
