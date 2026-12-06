@@ -28,8 +28,7 @@
  * Hermetic: no file is read or written, no network, no recording.
  */
 import { createHash } from 'crypto';
-import { readdirSync } from 'fs';
-import { join, posix, resolve } from 'path';
+import { posix } from 'path';
 import { frodo } from '../index';
 import { CAPABILITY_META } from '../mcp/CapabilityMetadata';
 import { buildCapabilityInventory } from '../mcp/CapabilityRegistry';
@@ -1638,6 +1637,18 @@ describe('sameOnAnyFileSystem', () => {
 
   // The old key was the lower case form of the name. The new key is made from the old one, so two names that the old key took for
   // one are still one: this checks it on every pair of code points whose lower case forms are the same.
+  it('leaves every ASCII character of a name that also holds a letter that is not ASCII as the lower case form gives it', () => {
+    for (let code = 0; code < 128; code += 1) {
+      const character = String.fromCharCode(code);
+      expect(sameOnAnyFileSystem(`\u00e9${character}x`)).toBe(
+        `\u00e9${character.toLowerCase()}x`
+      );
+      expect(sameOnAnyFileSystem(`\u00df${character}`)).toBe(
+        `ss${character.toLowerCase()}`
+      );
+    }
+  });
+
   it('takes for one name everything that the lower case form took for one name', () => {
     const lowerCaseKey = (name: string): string =>
       name.toWellFormed().normalize('NFC').toLowerCase().normalize('NFC');
@@ -1838,29 +1849,6 @@ describe('sameOnAnyFileSystem', () => {
       sameOnAnyFileSystem(letters[0])
     );
     expect(new Set(representatives).size).toBe(representatives.length);
-  });
-
-  // The names of the folders of the golden file sets are written by the pulls that the golden tests pin, and what a pull wrote is
-  // what existing exports hold: the key of every one of them is what it was.
-  it('gives every path of the golden file sets the key that the lower case form gave it', () => {
-    const paths: string[] = [];
-    const walk = (directory: string, relative: string): void => {
-      for (const entry of readdirSync(join(directory), {
-        withFileTypes: true,
-      })) {
-        const next = relative === '' ? entry.name : `${relative}/${entry.name}`;
-        if (entry.isDirectory()) walk(join(directory, entry.name), next);
-        else paths.push(next);
-      }
-    };
-    walk(resolve('src', 'test', 'golden'), '');
-    expect(paths.length).toBeGreaterThan(50);
-    const changed = paths.filter(
-      (path) =>
-        sameOnAnyFileSystem(path) !==
-        path.toWellFormed().normalize('NFC').toLowerCase().normalize('NFC')
-    );
-    expect(changed).toEqual([]);
   });
 });
 
