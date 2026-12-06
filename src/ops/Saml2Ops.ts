@@ -30,6 +30,7 @@ import {
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { get } from '../utils/JsonUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
@@ -687,7 +688,7 @@ export async function readSaml2ProviderStub({
       state,
     });
     const found = await _queryProviderStubs({
-      filter: `entityId eq '${entityId}'`,
+      filter: `entityId eq '${escapeFilterValue(entityId, "'")}'`,
       state,
     });
     // the entity id goes into the filter of the lookup, which can answer more than the provider that was named

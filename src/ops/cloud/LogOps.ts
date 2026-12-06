@@ -19,6 +19,7 @@ import {
   getSearchSpacingMs,
   parseLogApiRateLimit,
 } from '../../utils/LogApiRateLimitUtils';
+import { escapeFilterValue } from '../../utils/QueryFilterUtils';
 import { FrodoError, getFailedResponse } from '../FrodoError';
 
 /**
@@ -847,12 +848,12 @@ function buildEventFilter({
   const clauses: string[] = [];
   if (eventNames && eventNames.length > 0) {
     const eventClause = eventNames
-      .map((name) => `/payload/eventName eq "${name}"`)
+      .map((name) => `/payload/eventName eq "${escapeFilterValue(name, '"')}"`)
       .join(' or ');
     clauses.push(eventNames.length > 1 ? `(${eventClause})` : eventClause);
   }
   if (principal) {
-    clauses.push(`/payload/userId co "${principal}"`);
+    clauses.push(`/payload/userId co "${escapeFilterValue(principal, '"')}"`);
   }
   return clauses.length > 0 ? clauses.join(' and ') : undefined;
 }

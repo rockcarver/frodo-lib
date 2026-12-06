@@ -3,6 +3,7 @@ import Constants from '../../../shared/Constants';
 import { State } from '../../../shared/State';
 import { getApiSearchAll } from '../../../utils/ExportImportUtils';
 import { getHostOnlyUrl } from '../../../utils/ForgeRockUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { Metadata } from '../../ApiTypes';
 import { generateGovernanceApi } from '../../BaseApi';
 
@@ -259,19 +260,25 @@ export async function getRequestFormAssignments({
   const andExpressions = [];
   const orExpressions = [];
   if (formId) {
-    andExpressions.push(`formId eq "${formId}"`);
+    andExpressions.push(`formId eq "${escapeFilterValue(formId, '"')}"`);
   }
   if (onlyWorkflow) {
     andExpressions.push('objectId sw "workflow"');
   }
   if (workflowId) {
-    orExpressions.push(`objectId sw "workflow/${workflowId}"`);
+    orExpressions.push(
+      `objectId sw "workflow/${escapeFilterValue(workflowId, '"')}"`
+    );
   }
   if (applicationId) {
-    orExpressions.push(`objectId sw "application/${applicationId}"`);
+    orExpressions.push(
+      `objectId sw "application/${escapeFilterValue(applicationId, '"')}"`
+    );
   }
   if (requestTypeId) {
-    orExpressions.push(`objectId sw "requestType/${requestTypeId}"`);
+    orExpressions.push(
+      `objectId sw "requestType/${escapeFilterValue(requestTypeId, '"')}"`
+    );
   }
   if (orExpressions.length) {
     andExpressions.push(`(${orExpressions.join(' or ')})`);

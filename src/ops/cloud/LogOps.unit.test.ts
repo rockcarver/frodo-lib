@@ -100,6 +100,43 @@ describe('searchEvents', () => {
     );
   });
 
+  test.each([
+    {
+      name: 'an event name with a backslash',
+      input: { eventNames: ['CORP\\admins'] },
+      filter: '/payload/eventName eq "CORP\\\\admins"',
+    },
+    {
+      name: 'a principal that ends in a backslash (it must not escape the closing quote)',
+      input: { principal: 'CORP\\' },
+      filter: '/payload/userId co "CORP\\\\"',
+    },
+    {
+      name: 'event names and a principal with backslashes',
+      input: { eventNames: ['a\\b', 'c\\'], principal: 'x\\y' },
+      filter:
+        '(/payload/eventName eq "a\\\\b" or /payload/eventName eq "c\\\\") and /payload/userId co "x\\\\y"',
+    },
+    {
+      name: 'an apostrophe, which is plain text in a double quoted string',
+      input: { eventNames: ["O'Brien"], principal: "o'x" },
+      filter: '/payload/eventName eq "O\'Brien" and /payload/userId co "o\'x"',
+    },
+  ])(
+    'writes $name as one string value in the filter',
+    async ({ input, filter }) => {
+      await searchEvents({
+        source: 'am-authentication',
+        startTs: '2026-08-15T00:00:00Z',
+        endTs: '2026-08-16T00:00:00Z',
+        ...input,
+        state: mockState(),
+      });
+
+      expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ filter }));
+    }
+  );
+
   test('rejects an eventName or principal containing a double quote rather than risk filter injection', async () => {
     await expect(
       searchEvents({

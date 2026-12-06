@@ -27,6 +27,7 @@ import {
   transformScriptArraysToStrings,
   transformScriptStringsToArrays,
 } from '../../../utils/ExportImportUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { queryApplications } from '../../ApplicationOps';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
@@ -348,7 +349,7 @@ export async function readRequestFormByName({
 }): Promise<RequestFormSkeleton> {
   try {
     const answered = await queryRequestForms({
-      queryFilter: `name eq "${formName}"`,
+      queryFilter: `name eq "${escapeFilterValue(formName, '"')}"`,
       state,
     });
     // the name goes into the filter of the lookup, which can answer more than the request form that was named
@@ -846,7 +847,9 @@ export async function deleteOrphanedRequestFormAssignments({
         existingApplicationIds = new Set(
           (
             await queryApplications({
-              filter: applicationId ? `_id eq "${applicationId}"` : 'true',
+              filter: applicationId
+                ? `_id eq "${escapeFilterValue(applicationId, '"')}"`
+                : 'true',
               fields: ['_id'],
               state,
             })
@@ -860,7 +863,9 @@ export async function deleteOrphanedRequestFormAssignments({
         existingRequestTypeIds = new Set(
           (
             await queryRequestTypes({
-              queryFilter: requestTypeId ? `id eq "${requestTypeId}"` : 'true',
+              queryFilter: requestTypeId
+                ? `id eq "${escapeFilterValue(requestTypeId, '"')}"`
+                : 'true',
               fields: ['id'],
               state,
             })
