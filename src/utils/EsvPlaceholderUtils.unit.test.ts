@@ -249,6 +249,28 @@ describe('findEsvPlaceholders: defaults', () => {
     ]);
   });
 
+  test('12e: KNOWN LIMIT: a `}` of the surrounding code closes a default that was left open, and what was written in it before that `}` is not checked', () => {
+    // `esv.a` is opened with `|` and never closed: the `}` that ends the function closes it, so `esv.b` is read as written inside a default.
+    // The text is malformed and what the platform reads from it is not measured. This pins the limit that the record and MIGRATION.md
+    // state, so that a change of it is a conscious one.
+    const closedByCode = 'function f(){var s="&{esv.a|";return "&{esv.b}"}';
+    expect(needed(closedByCode)).toEqual([]);
+    expect(
+      findEsvPlaceholders(closedByCode).find((p) => p.name === 'esv.b')
+    ).toEqual({
+      name: 'esv.b',
+      esvId: 'esv-b',
+      withDefault: false,
+      insideDefault: true,
+    });
+    // a block of the code that is opened and closed in between does not change it: the `}` that balances the default is the last one
+    expect(
+      needed('function f(){var s="&{esv.a|";if(x){y()}var t="&{esv.b}";}')
+    ).toEqual([]);
+    // the same text with no `}` of the code after the default is the case of 12b, and is checked
+    expect(needed('var s="&{esv.a|";var t="&{esv.b}";')).toEqual(['esv-b']);
+  });
+
   test('12d: a nested default does not close the default that it is written in', () => {
     // `esv.c` has a default of its own inside the default of `esv.a`: the brace of `esv.c` does not end the outer default
     expect(needed('&{esv.a|&{esv.c|x} &{esv.d}} &{esv.e}')).toEqual(['esv-e']);
@@ -302,6 +324,9 @@ describe('findEsvPlaceholders: what is not a placeholder of this kind', () => {
   test.each([
     ['an empty name', '&{esv.}'],
     ['a blank in the name', '&{esv.a b}'],
+    ['a percent-encoded dot in the name', '&{esv.a%2Eb}'],
+    ['a non-ASCII letter in the name', '&{esv.a\u00e4b}'],
+    ['a non-ASCII letter where the name begins', '&{esv.\u00e4b}'],
     ['the end of the text', '&{esv.a'],
     ['a character that is not a terminator', '&{esv.a)'],
     ['a colon', '&{esv.a:b}'],

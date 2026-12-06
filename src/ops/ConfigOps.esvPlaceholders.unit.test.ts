@@ -368,6 +368,47 @@ describe('the ESVs of the same import data', () => {
     expect(reads()).toBe(0);
   });
 
+  test('5d: a secret of the import data that is not allowed in placeholders counts as declared for the custom nodes of that import: ids are declared by content, not by the flag', async () => {
+    const frodo = instance();
+    const errors: any[] = [];
+    const data = payload('// &{esv.example.name}', []);
+    data.global.secret = {
+      'esv-example-name': {
+        _id: 'esv-example-name',
+        description: 'd',
+        encoding: 'generic',
+        useInPlaceholders: false,
+        activeVersion: '1',
+        versions: [{ version: '1', valueBase64: 'eA==' }],
+      },
+    };
+    await frodo.config.importFullConfiguration(
+      data,
+      { includeStatic: true, includeDynamic: true } as any,
+      (error) => error && errors.push(error)
+    );
+    expect(nodeWrites().length).toBeGreaterThan(0);
+    expect(codesOf(errors)).not.toContain('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(reads()).toBe(0);
+  });
+
+  test('5e: the same secret already in the tenant, and not in the import data, is refused for a custom node', async () => {
+    secrets.set('esv-example-name', {
+      _id: 'esv-example-name',
+      useInPlaceholders: false,
+      loaded: true,
+    });
+    const frodo = instance();
+    const errors: any[] = [];
+    await frodo.config.importFullConfiguration(
+      payload('// &{esv.example.name}', []),
+      { includeStatic: true, includeDynamic: true } as any,
+      (error) => error && errors.push(error)
+    );
+    expect(nodeWrites()).toEqual([]);
+    expect(codesOf(errors)).toContain('ESV_PLACEHOLDER_UNRESOLVED');
+  });
+
   test('6: a tenant that is not a Cloud tenant imports no ESVs and declares none', async () => {
     const frodo = FrodoLib({
       host: HOST,
