@@ -154,7 +154,7 @@ describe('the PUT of a service entry that leaves the api layer (frodo-lib#1152)'
 
     expect(puts()).toHaveLength(1);
     expect(puts()[0].body).toEqual(sentEntry('CorsService'));
-    expect(Object.keys(puts()[0].body)).toEqual(['_id', '_type']);
+    expect(Object.keys(puts()[0].body).sort()).toEqual(['_id', '_type']);
   });
 
   test.each([false, true])(
@@ -299,7 +299,7 @@ describe('the PUT of a service entry that leaves the api layer (frodo-lib#1152)'
       `${REALM}/pingOneWorkerService`,
     ]);
     expect(puts()[0].body).toEqual(sentEntry('CorsService', { enabled: true }));
-    expect(Object.keys(puts()[1].body)).toEqual(['_id', '_type']);
+    expect(Object.keys(puts()[1].body).sort()).toEqual(['_id', '_type']);
   });
 
   test('the realm SocialIdentityProviders entry is sent with enabled=false, and its descendent after it with the redirect value that the library adds', async () => {

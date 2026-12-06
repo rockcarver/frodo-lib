@@ -1347,7 +1347,8 @@ releases missed):
   never sent the switch. An entry that has no `enabled` is sent without it; none is
   added. `_rev`, `location` and `nextDescendents` are still removed from the PUT of
   the entry (the first PUT of the email service also leaves out `transportType`, which
-  its second PUT carries). The next descendents are written one by one, as before,
+  its second PUT carries; that second PUT is made only when the entry has next
+  descendents). The next descendents are written one by one, as before,
   each with its own `enabled`. If you relied on the old behaviour (an import that
   never sends the switch of an entry), remove `enabled` from the entries of your
   export data before you import them, or set it to the value that the tenant should
