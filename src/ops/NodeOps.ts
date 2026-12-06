@@ -218,7 +218,7 @@ export type Node = {
    * @param {string} nodeId ID or service name of custom node.
    * @param {CustomNodeSkeleton} nodeData node object
    * @returns {Promise<CustomNodeSkeleton>} a promise that resolves to a custom node object
-   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold, that placeholders may not use (a secret that is not allowed in them), or in a form that is not the documented mapping of the id (a `-` typed in the name) (code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   updateCustomNode(
     nodeId: string,
@@ -232,7 +232,7 @@ export type Node = {
    * @param {CustomNodeImportOptions} options Custom node import options
    * @param {ResultCallback<CustomNodeSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<CustomNodeSkeleton[]>} the imported custom nodes
-   * @throws {FrodoError} Without a result callback, if the script of a custom node names an ESV placeholder that the tenant does not hold or that cannot be checked (the codes are in the cause: `ESV_PLACEHOLDER_UNRESOLVED`, `ESV_PLACEHOLDER_UNVERIFIED`); that custom node is not written. With a result callback the error goes to the callback and the other custom nodes are imported. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a script.
+   * @throws {FrodoError} Without a result callback, if the script of a custom node names an ESV placeholder that the tenant does not hold, that placeholders may not use, or that is not in the documented form, or that cannot be checked (the codes are in the cause: `ESV_PLACEHOLDER_UNRESOLVED`, `ESV_PLACEHOLDER_UNVERIFIED`); that custom node is not written. With a result callback the error goes to the callback and the other custom nodes are imported. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a script.
    */
   importCustomNodes(
     nodeId: string,

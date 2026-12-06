@@ -89,7 +89,7 @@ export type Script = {
    * @param {string} scriptName name of the script
    * @param {ScriptSkeleton} scriptData script object
    * @returns {Promise<ScriptSkeleton>} a status object
-   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold, that placeholders may not use (a secret that is not allowed in them), or in a form that is not the documented mapping of the id (a `-` typed in the name) (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   createScript(
     scriptId: string,
@@ -101,7 +101,7 @@ export type Script = {
    * @param {string} scriptId script id
    * @param {ScriptSkeleton} scriptData script object
    * @returns {Promise<ScriptSkeleton | null>} a script object, or null if no update was made
-   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold, that placeholders may not use (a secret that is not allowed in them), or in a form that is not the documented mapping of the id (a `-` typed in the name) (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   updateScript(
     scriptId: string,
@@ -112,7 +112,7 @@ export type Script = {
    * @param {string} scriptId script id
    * @param {string} source new plain-text script source
    * @returns {Promise<ScriptSkeleton>} the updated script object
-   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
+   * @throws {FrodoError} If the script text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold, that placeholders may not use (a secret that is not allowed in them), or in a form that is not the documented mapping of the id (a `-` typed in the name) (the error that this one wraps has the code `ESV_PLACEHOLDER_UNRESOLVED`), or that cannot be checked because the ESVs of a Cloud tenant cannot be read (code `ESV_PLACEHOLDER_UNVERIFIED`). Nothing is written. The state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`) allows such a text.
    */
   updateScriptSource(scriptId: string, source: string): Promise<ScriptSkeleton>;
   /**

@@ -234,13 +234,12 @@ describe('a placeholder whose ESV exists', () => {
     expect(warnings).toEqual([]);
   });
 
-  test('6: a secret lets the write through, found by its exact id (no line about a spelling that matches only when case and separators are not told apart)', async () => {
+  test('6: a secret lets the write through', async () => {
     getSecretsMock.mockResolvedValue(page([secret('esv-example-name')]));
-    const { state, output } = cloudState();
+    const { state } = cloudState();
     await expect(
       check('x = "&{esv.example.name}"', state)
     ).resolves.toBeUndefined();
-    expect(output.debugged.join('\n')).not.toMatch(/matches an ESV only when/);
   });
 
   test('7: every placeholder of the text needs its ESV', async () => {
@@ -533,17 +532,6 @@ describe('notices', () => {
     ]);
   });
 
-  test('29: a secret that is not allowed in placeholders is a notice', async () => {
-    getSecretsMock.mockResolvedValue(
-      page([secret('esv-example-name', { useInPlaceholders: false })])
-    );
-    const { state, warnings } = cloudState();
-    await expect(check('&{esv.example.name}', state)).resolves.toBeUndefined();
-    expect(warnings).toEqual([
-      'ESV esv-example-name is a secret that is not allowed in placeholders.',
-    ]);
-  });
-
   test('30: a notice is printed once for the scripts of one import, and again after the lifetime', async () => {
     getVariablesMock.mockResolvedValue(
       page([variable('esv-example-name', { loaded: false })])
@@ -554,6 +542,35 @@ describe('notices', () => {
     expect(warnings).toHaveLength(1);
     elapsed = ESV_INDEX_TTL_MS + 1;
     await check('&{esv.example.name}', state);
+    expect(warnings).toHaveLength(2);
+  });
+
+  test('30b: a notice is printed again when the clock went backwards', async () => {
+    getVariablesMock.mockResolvedValue(
+      page([variable('esv-a', { loaded: false })])
+    );
+    const { state, warnings } = cloudState();
+    await check('&{esv.a}', state);
+    elapsed = -1;
+    await check('&{esv.a}', state);
+    expect(warnings).toHaveLength(2);
+  });
+
+  test('30a: every ESV that is not applied yet gets its own notice', async () => {
+    getVariablesMock.mockResolvedValue(
+      page([
+        variable('esv-a', { loaded: false }),
+        variable('esv-b', { loaded: false }),
+      ])
+    );
+    const { state, warnings } = cloudState();
+    await check('&{esv.a} &{esv.b}', state);
+    expect(warnings).toEqual([
+      'ESV esv-a exists but is not applied yet; the placeholder resolves after the next apply.',
+      'ESV esv-b exists but is not applied yet; the placeholder resolves after the next apply.',
+    ]);
+    // within the lifetime neither is printed again
+    await check('&{esv.a} &{esv.b}', state);
     expect(warnings).toHaveLength(2);
   });
 
@@ -577,27 +594,198 @@ describe('notices', () => {
   });
 });
 
-describe('the spellings of an id', () => {
-  test('33: case, an underscore and a hyphen are not told apart, and the strict id is what a refusal names', async () => {
-    getVariablesMock.mockResolvedValue(
-      page([variable('esv-my-name'), variable('esv-Other_Thing')])
-    );
-    const { state, output } = cloudState();
-    await expect(
-      check('&{esv.My_Name} &{esv.other-thing} &{esv.my.name}', state)
-    ).resolves.toBeUndefined();
-    expect(output.debugged.some((line) => line.includes('esv-My_Name'))).toBe(
-      true
-    );
-    const error = await refusal(check('&{esv.My_Nam}', state));
-    expect(error.message).toContain('(id esv-My_Nam)');
+describe('the ESV of a placeholder is the one of the documented mapping, and no other spelling of it', () => {
+  // the ids that the tenant holds are in the variables list; each row is a placeholder and what becomes of it
+  test.each([
+    ['dots are hyphens', '&{esv.a.b}', 'esv-a-b', true],
+    ['an underscore is kept as it is', '&{esv.a_b}', 'esv-a_b', true],
+    ['upper case is kept as it is', '&{esv.A.B}', 'esv-A-B', true],
+    [
+      'a dot of the name is not an underscore of the id',
+      '&{esv.a.b}',
+      'esv-a_b',
+      false,
+    ],
+    [
+      'an underscore of the name is not a hyphen of the id',
+      '&{esv.a_b}',
+      'esv-a-b',
+      false,
+    ],
+    [
+      'upper case of the name is not lower case of the id',
+      '&{esv.A.B}',
+      'esv-a-b',
+      false,
+    ],
+    [
+      'lower case of the name is not upper case of the id',
+      '&{esv.a.b}',
+      'esv-A-B',
+      false,
+    ],
+    [
+      'a hyphen that is typed in the name is not a dot',
+      '&{esv.a-b}',
+      'esv-a-b',
+      false,
+    ],
+  ])('33: %s: %s with the ESV %s', async (_label, text, id, passes) => {
+    getVariablesMock.mockResolvedValue(page([variable(id)]));
+    const { state } = cloudState();
+    if (passes) {
+      await expect(check(text, state)).resolves.toBeUndefined();
+    } else {
+      const error = await refusal(check(text, state));
+      expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    }
   });
 
-  test('34: an exact match is not reported as a lenient one', async () => {
-    getVariablesMock.mockResolvedValue(page([variable('esv-a')]));
-    const { state, output } = cloudState();
-    await check('&{esv.a}', state);
-    expect(output.debugged).toEqual([]);
+  test('34: a refusal for a spelling names the ESV with the similar name, by id', async () => {
+    getVariablesMock.mockResolvedValue(page([variable('esv-a_b')]));
+    getSecretsMock.mockResolvedValue(page([secret('esv-C-D')]));
+    const { state } = cloudState();
+    const error = await refusal(
+      check('&{esv.a.b} &{esv.c.d} &{esv.x.y}', state)
+    );
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      'Script text names ESVs that do not exist in this tenant: &{esv.a.b} (id esv-a-b; an ESV with a similar name exists: esv-a_b), &{esv.c.d} (id esv-c-d; an ESV with a similar name exists: esv-C-D), &{esv.x.y} (id esv-x-y).'
+    );
+  });
+
+  test('34a: the hint names the first of the ESVs that are alike, the variables before the secrets, and never a value', async () => {
+    getVariablesMock.mockResolvedValue(
+      page([variable('esv-a_b'), variable('esv-A-B')])
+    );
+    getSecretsMock.mockResolvedValue(page([secret('esv-a-B')]));
+    const { state } = cloudState();
+    const error = await refusal(check('&{esv.a.b}', state));
+    expect(error.message).toContain(
+      'an ESV with a similar name exists: esv-a_b)'
+    );
+    expect(error.message).not.toContain('esv-A-B');
+    expect(error.message).not.toContain('esv-a-B');
+    expect(error.message).not.toContain(MARKER);
+    // the secrets are the hint when the variables hold nothing that is alike
+    getVariablesMock.mockResolvedValue(page([]));
+    forgetEsvIndex(state);
+    const second = await refusal(check('&{esv.a.b}', state));
+    expect(second.message).toContain(
+      'an ESV with a similar name exists: esv-a-B)'
+    );
+  });
+
+  test('34b: no hint when no ESV is alike', async () => {
+    getVariablesMock.mockResolvedValue(page([variable('esv-c-d')]));
+    const { state } = cloudState();
+    const error = await refusal(check('&{esv.a.b}', state));
+    expect(error.message).toBe(
+      'Script text names an ESV that does not exist in this tenant: &{esv.a.b} (id esv-a-b).'
+    );
+  });
+
+  test('35: a hyphen that is typed in the name is refused with a text that names the form, and an ESV of that id is named as a hint', async () => {
+    getVariablesMock.mockResolvedValue(page([variable('esv-a-b')]));
+    const { state } = cloudState();
+    const error = await refusal(check('// &{esv.a-b}', state));
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      "Script text names a placeholder with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): &{esv.a-b} (an ESV with a similar name exists: esv-a-b)."
+    );
+    // with no ESV at all the form is named all the same, with no hint
+    getVariablesMock.mockResolvedValue(page([]));
+    const none = await refusal(check('&{esv.a-b}', cloudState().state));
+    expect(none.message).toBe(
+      "Script text names a placeholder with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): &{esv.a-b}."
+    );
+  });
+
+  test('35a: the documented form and the typed hyphen of the same ESV are told apart in one text, and each message part says its own', async () => {
+    getVariablesMock.mockResolvedValue(page([variable('esv-a-b')]));
+    const { state } = cloudState();
+    await expect(check('&{esv.a.b}', state)).resolves.toBeUndefined();
+    const error = await refusal(check('&{esv.a.b} &{esv.a-b} &{esv.c}', state));
+    expect(error.message).toBe(
+      "Script text names an ESV that does not exist in this tenant: &{esv.c} (id esv-c). Script text names a placeholder with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): &{esv.a-b} (an ESV with a similar name exists: esv-a-b)."
+    );
+  });
+
+  test('35b: a typed hyphen with a default is not needed, as any placeholder with a default', async () => {
+    const { state } = cloudState();
+    await expect(check('&{esv.a-b|x}', state)).resolves.toBeUndefined();
+    expect(requests()).toEqual({ variables: 0, secrets: 0 });
+  });
+});
+
+describe('a secret that is not allowed in placeholders', () => {
+  test('29: is refused, with a text of its own', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([secret('esv-example-name', { useInPlaceholders: false })])
+    );
+    const { state, warnings } = cloudState();
+    const error = await refusal(check('&{esv.example.name}', state));
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      'ESV esv-example-name exists but is a secret that is not allowed in placeholders.'
+    );
+    expect(error.originalErrors).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  test('29a: several are named, and one that is allowed does not make it a refusal of its own', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([
+        secret('esv-a', { useInPlaceholders: false }),
+        secret('esv-b', { useInPlaceholders: false }),
+        secret('esv-c', { useInPlaceholders: true }),
+      ])
+    );
+    const { state } = cloudState();
+    await expect(check('&{esv.c}', state)).resolves.toBeUndefined();
+    const error = await refusal(check('&{esv.a} &{esv.b} &{esv.c}', state));
+    expect(error.message).toBe(
+      'ESVs esv-a, esv-b exist but are secrets that are not allowed in placeholders.'
+    );
+  });
+
+  test('29b: a text that names one of them and an ESV that does not exist gets one message with both', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([secret('esv-a', { useInPlaceholders: false })])
+    );
+    const { state } = cloudState();
+    const error = await refusal(check('&{esv.a} &{esv.b}', state));
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      'Script text names an ESV that does not exist in this tenant: &{esv.b} (id esv-b). ESV esv-a exists but is a secret that is not allowed in placeholders.'
+    );
+  });
+
+  test('29c: a restricted secret with a default is not looked at, and a list that cannot be read does not hide the refusal', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([secret('esv-a', { useInPlaceholders: false })])
+    );
+    const { state } = cloudState();
+    await expect(check('&{esv.a|x}', state)).resolves.toBeUndefined();
+    // a list that could not be read does not hide the refusal of the other
+    getVariablesMock.mockRejectedValue(answered(500, 'down'));
+    forgetEsvIndex(state);
+    const error = await refusal(check('&{esv.a}', state));
+    expect(error.message).toBe(
+      'ESV esv-a exists but is a secret that is not allowed in placeholders.'
+    );
+  });
+
+  test('29d: an ESV that is not applied yet is a notice, also when it is a secret that is allowed', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([secret('esv-a', { loaded: false, useInPlaceholders: true })])
+    );
+    const { state, warnings } = cloudState();
+    await expect(check('&{esv.a}', state)).resolves.toBeUndefined();
+    expect(warnings).toEqual([
+      'ESV esv-a exists but is not applied yet; the placeholder resolves after the next apply.',
+    ]);
   });
 });
 
@@ -653,12 +841,22 @@ describe('the value of a variable is never shown', () => {
       false,
     ],
     [
-      'found only when the spelling is relaxed',
+      'a similar spelling, which the refusal names by id',
       () => {
         getVariablesMock.mockResolvedValue(page([variable('esv-a-b')]));
       },
       '&{esv.A_B}',
-      false,
+      true,
+    ],
+    [
+      'a secret that is not allowed in placeholders',
+      () => {
+        getSecretsMock.mockResolvedValue(
+          page([secret('esv-a', { useInPlaceholders: false })])
+        );
+      },
+      '&{esv.a}',
+      true,
     ],
     [
       'missing',
@@ -729,6 +927,15 @@ describe('the list of the ESVs is cached', () => {
     const { state } = cloudState();
     await check('&{esv.a}', state);
     elapsed = ESV_INDEX_TTL_MS;
+    await check('&{esv.a}', state);
+    expect(requests()).toEqual({ variables: 2, secrets: 2 });
+  });
+
+  test('38a: a clock that went backwards does not keep a list that was read at a later time', async () => {
+    getVariablesMock.mockResolvedValue(page([variable('esv-a')]));
+    const { state } = cloudState();
+    await check('&{esv.a}', state);
+    elapsed = -1;
     await check('&{esv.a}', state);
     expect(requests()).toEqual({ variables: 2, secrets: 2 });
   });
@@ -861,10 +1068,22 @@ describe('the ids that the payload of an import defines', () => {
     await refusal(check('&{esv.a}', state));
   });
 
-  test('50: an id is declared with the same leniency as an id that exists', async () => {
+  test('50: an id is declared in the one spelling that the documented mapping gives, as an id that exists is found', async () => {
     const { state } = cloudState();
     declareEsvIds(state, ['esv-My_Name']);
-    await expect(check('&{esv.my.name}', state)).resolves.toBeUndefined();
+    await expect(check('&{esv.My_Name}', state)).resolves.toBeUndefined();
+    for (const text of ['&{esv.my.name}', '&{esv.My.Name}', '&{esv.My-Name}']) {
+      const error = await refusal(check(text, state));
+      expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    }
+  });
+
+  test('50a: a declared id does not satisfy a name that types a hyphen', async () => {
+    const { state } = cloudState();
+    declareEsvIds(state, ['esv-a-b']);
+    await expect(check('&{esv.a.b}', state)).resolves.toBeUndefined();
+    const error = await refusal(check('&{esv.a-b}', state));
+    expect(error.message).toContain("'-' in the name");
   });
 
   test('51: declaring ids reads nothing and prints nothing', () => {

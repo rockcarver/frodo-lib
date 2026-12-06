@@ -23,12 +23,17 @@ import { itemsOfPage, wrapFailure } from './OperationNotAvailable';
  * touches nothing else (no state, no request):
  * 1. a text with no placeholder without a default, or with only placeholders with a default or of another namespace: return;
  * 2. the state allows unresolved placeholders: a debug line, return;
- * 3. an id that the payload that is being imported defines (`declareEsvIds`) counts as present;
+ * 3. an id that the payload that is being imported defines (`declareEsvIds`) counts as present (written in the same spelling);
  * 4. the tenant is known not to be a Cloud tenant (it has no ESVs): a notice, return;
  * 5. the granted scope is known and lacks the scope that reads the ESVs: refuse with no request, so that the escalation of
  *    the credential never starts in the middle of an import;
  * 6. the ESVs are read (the variables and the secrets, cached for `ESV_INDEX_TTL_MS`): a placeholder with no ESV is refused,
  *    and a list that could not be read is never taken for an empty one.
+ *
+ * A placeholder names an ESV by the one mapping that the platform documents: each `.` of the name is a `-` of the id
+ * (`esv.a.b` is `esv-a-b`) and nothing else is folded: not the case, not `_`, and not a `-` that is typed in the name
+ * (`&{esv.a-b}` is not the ESV `esv-a-b`). An ESV whose id differs only in case, `_`, `-` or `.` is not the ESV of the
+ * placeholder; it is named in the refusal as a hint (`similarIds`).
  */
 
 /** How long the list of the ESVs of a tenant is kept, in milliseconds. A write of an ESV by the library clears it earlier (`forgetEsvIndex`). */
@@ -47,7 +52,10 @@ type EsvEntry = {
   useInPlaceholders: boolean | undefined;
 };
 
-/** What one of the two reads gave: the ESVs, or the error that explains why they are not known. */
+/**
+ * What one of the two reads gave: the ESVs by id, and by the lenient spelling of the id (used for the hint in a refusal
+ * only, never to decide that an ESV exists), or the error that explains why they are not known.
+ */
 type ListRead =
   | {
       read: true;
@@ -64,21 +72,30 @@ type EsvIndexEntry = { at: number; index: Promise<EsvIndex> };
 const indexCache = createStateScopedCache<EsvIndexEntry>();
 const INDEX_KEY = 'esv-index';
 
-/** The ids that the payload of an import defines, by state, with how many calls declared each (lenient form). */
+/** The ids that the payload of an import defines, by state, with how many calls declared each. */
 const declaredIds = new WeakMap<State, Map<string, number>>();
 
 /** When a notice was last printed, by state and notice, so that a long import does not print the same notice for every script. */
 const noticesPrinted = new WeakMap<State, Map<string, number>>();
 
 /**
- * The form of an id that two spellings of the same ESV share: lower case, and `.`, `_` and `-` the same character. Whether
- * the platform maps `_` and upper case the same way is not established, so a placeholder is compared this way and is refused
- * only if no ESV matches even so (leniency can only remove a refusal).
+ * The form of an id that two spellings of a name share: lower case, and `.`, `_` and `-` the same character. It decides
+ * nothing: it only finds the ESV that a refusal names as a hint, when the placeholder was written another way than the id.
  * @param {string} id the id of an ESV
  * @returns {string} the lenient form
  */
 function lenient(id: string): string {
   return id.toLowerCase().replace(/[._]/g, '-');
+}
+
+/**
+ * Does the name of the placeholder type a `-`? The platform documents one mapping, `.` of the name for `-` of the id, so a
+ * name that types a `-` (`esv.a-b`) is not the documented form of any ESV, also when an ESV with that id exists.
+ * @param {EsvPlaceholder} placeholder the placeholder
+ * @returns {boolean} true if the name has a `-`
+ */
+function typesHyphen(placeholder: EsvPlaceholder): boolean {
+  return placeholder.name.includes('-');
 }
 
 /**
@@ -109,7 +126,7 @@ export function forgetEsvIndex(state: State): void {
  * @returns {() => void} the function that releases the ids; call it in a `finally`, once the import is over
  */
 export function declareEsvIds(state: State, ids: Iterable<string>): () => void {
-  const mine = [...new Set([...ids].map(lenient))];
+  const mine = [...new Set(ids)];
   let counts = declaredIds.get(state);
   if (!counts) {
     counts = new Map<string, number>();
@@ -141,28 +158,80 @@ function cut(text: string): string {
  * Name the placeholders of a message: the first three, then how many more.
  * @param {EsvPlaceholder[]} placeholders the placeholders
  * @param {boolean} withIds name the id that each placeholder maps to
- * @returns {string} the names, as in `&{esv.a} (id esv-a), &{esv.b} (id esv-b) and 2 more`
+ * @param {(placeholder: EsvPlaceholder) => string | undefined} similar the id of an ESV with a similar name, named as a hint
+ * @returns {string} the names, as in `&{esv.a} (id esv-a), &{esv.b} (id esv-b; an ESV with a similar name exists: esv-B) and 2 more`
  */
-function nameThem(placeholders: EsvPlaceholder[], withIds: boolean): string {
-  const listed = placeholders
-    .slice(0, MAX_LISTED)
-    .map((p) => `&{${cut(p.name)}}${withIds ? ` (id ${cut(p.esvId)})` : ''}`);
+function nameThem(
+  placeholders: EsvPlaceholder[],
+  withIds: boolean,
+  similar?: (placeholder: EsvPlaceholder) => string | undefined
+): string {
+  const listed = placeholders.slice(0, MAX_LISTED).map((p) => {
+    const notes: string[] = [];
+    if (withIds) notes.push(`id ${cut(p.esvId)}`);
+    const near = similar?.(p);
+    if (near !== undefined) {
+      notes.push(`an ESV with a similar name exists: ${cut(near)}`);
+    }
+    return `&{${cut(p.name)}}${notes.length > 0 ? ` (${notes.join('; ')})` : ''}`;
+  });
   const more = placeholders.length - listed.length;
   const head = listed.join(', ');
   return more > 0 ? `${head} and ${more} more` : head;
 }
 
 /**
- * The error of a placeholder whose ESV the tenant does not hold: both lists were read and none holds the id.
+ * Name ids in a message: the first three, then how many more.
+ * @param {string[]} ids the ids
+ * @returns {string} the ids, as in `esv-a, esv-b, esv-c and 2 more`
+ */
+function nameIds(ids: string[]): string {
+  const listed = ids.slice(0, MAX_LISTED).map(cut);
+  const more = ids.length - listed.length;
+  const head = listed.join(', ');
+  return more > 0 ? `${head} and ${more} more` : head;
+}
+
+/**
+ * The error of a placeholder that does not resolve: both lists were read and none holds the id, or the name types a `-`,
+ * which is not the documented form, or the ESV is a secret that is not allowed in placeholders. One message tells each case.
  * @param {EsvPlaceholder[]} missing the placeholders that no ESV matches
+ * @param {string[]} restricted the ids of the secrets that exist and are not allowed in placeholders
+ * @param {(placeholder: EsvPlaceholder) => string | undefined} similar the id of an ESV with a similar name, if there is one
  * @returns {FrodoError} the error, with the code `ESV_PLACEHOLDER_UNRESOLVED`
  */
-function unresolved(missing: EsvPlaceholder[]): FrodoError {
-  const text =
-    missing.length === 1
-      ? `Script text names an ESV that does not exist in this tenant: ${nameThem(missing, true)}.`
-      : `Script text names ESVs that do not exist in this tenant: ${nameThem(missing, true)}.`;
-  return new FrodoError(text, null, 'ESV_PLACEHOLDER_UNRESOLVED');
+function unresolved(
+  missing: EsvPlaceholder[],
+  restricted: string[],
+  similar: (placeholder: EsvPlaceholder) => string | undefined
+): FrodoError {
+  const absent = missing.filter((p) => !typesHyphen(p));
+  const hyphenated = missing.filter(typesHyphen);
+  const sentences: string[] = [];
+  if (absent.length > 0) {
+    sentences.push(
+      absent.length === 1
+        ? `Script text names an ESV that does not exist in this tenant: ${nameThem(absent, true, similar)}.`
+        : `Script text names ESVs that do not exist in this tenant: ${nameThem(absent, true, similar)}.`
+    );
+  }
+  if (hyphenated.length > 0) {
+    sentences.push(
+      `Script text names ${hyphenated.length === 1 ? 'a placeholder' : 'placeholders'} with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): ${nameThem(hyphenated, false, similar)}.`
+    );
+  }
+  if (restricted.length > 0) {
+    sentences.push(
+      restricted.length === 1
+        ? `ESV ${nameIds(restricted)} exists but is a secret that is not allowed in placeholders.`
+        : `ESVs ${nameIds(restricted)} exist but are secrets that are not allowed in placeholders.`
+    );
+  }
+  return new FrodoError(
+    sentences.join(' '),
+    null,
+    'ESV_PLACEHOLDER_UNRESOLVED'
+  );
 }
 
 /**
@@ -305,17 +374,29 @@ function esvReadScopeIsMissing(state: State): boolean {
  * Call it with the text that is about to be sent, decoded and joined (a script that is sent as base64 is decoded first), at
  * every place where script text reaches the tenant; a test fails for a call of the api writers without it. A text that names
  * no such placeholder returns at once and reads nothing. The whole text is read, comments included: the platform reads them
- * too. A placeholder with a default, a placeholder of another namespace and a bare `esv.x` are not checked. An ESV that
- * exists but is not applied yet, and a secret that is not allowed in placeholders, are notices (`printMessage`, type
- * `warn`). On a tenant that is known not to be a Cloud tenant there are no ESVs to ask for: a notice, no refusal.
+ * too. A placeholder with a default, a placeholder of another namespace and a bare `esv.x` are not checked, and neither is a
+ * form that the scanner does not know (see `findEsvPlaceholders`).
+ *
+ * The ESV of a placeholder is the id of the one mapping the platform documents (each `.` of the name is a `-` of the id);
+ * nothing else is folded. A placeholder whose name types a `-` (`&{esv.a-b}`) is refused, also when the ESV `esv-a-b` exists.
+ * When no ESV has the id but one with a similar spelling (case, `_`, `-`, `.`) does, the refusal names its id as a hint. An
+ * ESV that exists but is a secret that is not allowed in placeholders is refused too. An ESV that exists but is not applied
+ * yet is a notice (`printMessage`, type `warn`). On a tenant that is known not to be a Cloud tenant there are no ESVs to ask
+ * for: a notice, no refusal. A deployment type that is not known is asked like a Cloud tenant and refused when the ESVs
+ * cannot be read.
+ *
+ * The list of the ESVs is kept for `ESV_INDEX_TTL_MS`, a failed read as well: one failing request refuses every script of a
+ * long import for that time, and a cause that is repaired without a write of an ESV by this library (a scope, a credential)
+ * is seen after it. An ESV that someone else removes (another process, the admin UI) stays present for the same time.
  *
  * It never puts the value of an ESV in an error, a message or a log line: the variables are read with their values, and
  * each is reduced to its id and two flags the moment it is read.
  * @param {object} params structured and named parameters
  * @param {string} params.text the text that is about to be written
  * @param {State} params.state the state object
- * @throws {FrodoError} `ESV_PLACEHOLDER_UNRESOLVED` if a placeholder names an ESV that does not exist, `ESV_PLACEHOLDER_UNVERIFIED`
- * if the ESVs of a Cloud tenant cannot be read; nothing has been written
+ * @throws {FrodoError} `ESV_PLACEHOLDER_UNRESOLVED` if a placeholder names an ESV that does not exist (or names it in a form that
+ * is not the documented one, or the ESV is a secret that is not allowed in placeholders), `ESV_PLACEHOLDER_UNVERIFIED` if the
+ * ESVs of a Cloud tenant cannot be read; nothing has been written
  */
 export async function assertEsvPlaceholdersBeforeWrite({
   text,
@@ -342,7 +423,7 @@ export async function assertEsvPlaceholdersBeforeWrite({
   // 3. what the payload of this import defines
   const declared = declaredIds.get(state);
   const open = declared
-    ? placeholders.filter((p) => !declared.has(lenient(p.esvId)))
+    ? placeholders.filter((p) => typesHyphen(p) || !declared.has(p.esvId))
     : placeholders;
   if (open.length === 0) return;
 
@@ -369,32 +450,41 @@ export async function assertEsvPlaceholdersBeforeWrite({
     );
   }
 
-  // 6. the ESVs of the tenant
+  // 6. the ESVs of the tenant: the id of the documented mapping, exactly, and no other spelling of it
   const { variables, secrets } = await esvIndex(state);
+  const lists = [variables, secrets];
   const find = (p: EsvPlaceholder): EsvEntry | undefined => {
-    for (const list of [variables, secrets]) {
+    if (typesHyphen(p)) return undefined;
+    for (const list of lists) {
       if (!list.read) continue;
       const exact = list.byId.get(p.esvId);
       if (exact) return exact;
     }
-    for (const list of [variables, secrets]) {
+    return undefined;
+  };
+  // the id of an ESV that is spelled differently (case, `_`, `-` or `.`), named in a refusal as a hint and never accepted
+  const similarId = (p: EsvPlaceholder): string | undefined => {
+    for (const list of lists) {
       if (!list.read) continue;
       const near = list.byLenientId.get(lenient(p.esvId));
-      if (near) {
-        debugMessage({
-          message: `EsvPlaceholderPrecondition: ${cut(p.esvId)} matches an ESV only when case and the characters . _ - are not told apart`,
-          state,
-        });
-        return near;
-      }
+      if (near) return near.id;
     }
     return undefined;
   };
   const found = open.map((p) => ({ placeholder: p, entry: find(p) }));
   const absent = found.filter((f) => !f.entry).map((f) => f.placeholder);
+  const restricted = [
+    ...new Set(
+      found
+        .filter((f) => f.entry?.useInPlaceholders === false)
+        .map((f) => f.placeholder.esvId)
+    ),
+  ];
   if (absent.length > 0) {
-    if (variables.read && secrets.read) throw unresolved(absent);
-    const failed = [variables, secrets].filter(
+    if (variables.read && secrets.read) {
+      throw unresolved(absent, restricted, similarId);
+    }
+    const failed = lists.filter(
       (list): list is { read: false; error: FrodoError } => !list.read
     );
     const reason =
@@ -409,20 +499,13 @@ export async function assertEsvPlaceholdersBeforeWrite({
       failed.map((list) => list.error)
     );
   }
+  if (restricted.length > 0) throw unresolved([], restricted, similarId);
   for (const { placeholder, entry } of found) {
-    if (!entry) continue;
-    if (entry.loaded === false) {
+    if (entry?.loaded === false) {
       noticeOnce(
         state,
         `${placeholder.esvId}|not-applied`,
         `ESV ${cut(placeholder.esvId)} exists but is not applied yet; the placeholder resolves after the next apply.`
-      );
-    }
-    if (entry.useInPlaceholders === false) {
-      noticeOnce(
-        state,
-        `${placeholder.esvId}|restricted`,
-        `ESV ${cut(placeholder.esvId)} is a secret that is not allowed in placeholders.`
       );
     }
   }
