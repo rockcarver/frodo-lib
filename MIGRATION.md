@@ -1336,6 +1336,63 @@ releases missed):
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
 
+- **A value that fills a placeholder is put in as it is, and a placeholder that is
+  also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
+  the types that read files, `frodo.utils.unSubstituteEnvParams` and the import of
+  IDM config objects (`frodo.idm.config.importConfigEntities`) took the value for
+  a replacement pattern of `String.prototype.replaceAll`, so the characters `$$`,
+  `$&`, `` $` ``, `$'` and `$1` in a value changed it: a password `pa$$word` was
+  read, and imported, as `pa$word`, and `$&` gave back the placeholder. They now put
+  the value in as it is. In the functions that read files (`readJsonFile` and the
+  pushes), a value that holds `${B}` is no longer read again as the placeholder `B`,
+  and a value that holds `\\${` is no longer unescaped; a file that holds `${A}`
+  and the escaped `\\${A}` filled both with the value (the escaped one with its two
+  backslashes in front of it) and now reads the first as the value and the second
+  as the text `${A}`. Not changed: `unSubstituteEnvParams` and the import of IDM config
+  objects replace the names one after the other, so a value that holds `${B}` is
+  still read again when the name `B` comes later.
+- **The error of a text that is not JSON after its placeholders are filled holds no
+  part of the text.** The parser of JSON puts a window of the text into its message,
+  and the text holds the values that the placeholders were filled with, so a secret
+  of the state could reach the message, the causes and the stack of the error.
+  `frodo.utils.readJsonFile` still throws `Error parsing JSON from <file>`, but its
+  cause is no longer the `SyntaxError` of the parser: it is a `FrodoError` that says
+  `The text is not valid JSON`, followed by `at position N, counted in the text after
+  its placeholders are filled` when the parser gives a position. As measured on
+  Node.js 26.5, the parser gives a position when it expects a character that is not
+  there or finds one after the end of the value, and gives none for `Unexpected
+  token` (a word or a character that cannot start a value, such as `{"a": abc}`) or
+  for a text that ends too early: then the cause says only that the text is not
+  JSON, and the file name is what tells where to look. With `resolvePlaceholders`
+  false nothing is filled, and the cause is still the `SyntaxError` of the parser
+  with its window. The import of an IDM config object that is not JSON after the fill
+  (`frodo.idm.config.importConfigEntities`) now fails with `The config object is not
+  JSON once its placeholders are filled` and the same cause, and the import of a
+  journey (`frodo.authn.journey.importJourney`) whose script is a text that is not
+  JSON fails with `Error importing <realm> realm script <name> (<id>) in journey
+  <id>` and the same cause (the cause was the `SyntaxError` of the parser in both).
+  Code that reads the class or the message of that cause must read the new one.
+- **A placeholder that is named like a member of every object has no value unless
+  one is set.** `${toString}`, `${valueOf}`, `${hasOwnProperty}`, `${constructor}`
+  and the other names that every object has found that member in the values of the
+  state: they read `[object Undefined]`, the text of the placeholder itself, or
+  threw a `TypeError`. They now fail like any name that has no value, with `No value
+  found for placeholder "toString"`, and `state.getEnv('toString')` gives
+  `undefined`. A value that is set under such a name (`state.setEnv`,
+  `state.setEnvs`) is read as for any other name; `__proto__` cannot be set and
+  stays without a value.
+- **Two ids or names that a case-insensitive file system takes for one file are
+  reported as a collision in more cases.** The pulls of the types to a file set
+  compare the file names that two objects would get as such a file system does:
+  `A.json` and `a.json` were always one name. The comparison now folds case in full,
+  as the Unicode case folding does, so letters such as `ß` and `ss`, `ﬁ` and `fi`,
+  `ς` and `σ`, `ſ` and `s` count as one name as well, and the dotless `ı` stays apart
+  from `i` and `I`. Of two ids that now collide, the later one is reported as a
+  collision and no file is written for it; before, both were written, and on a
+  case-insensitive disk one file replaced the other. No file name changes, and two
+  names that collided before still collide. This was tried on APFS only; the library
+  does not look at the file system it writes to.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
