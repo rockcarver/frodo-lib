@@ -17,6 +17,12 @@
  * It checks that the call is in the function and before the write, not that every path to the write passes it: the tests of the
  * funnels (`ScriptOps.esvPlaceholders`, `NodeOps.esvPlaceholders`, `ConfigOps.esvPlaceholders`) prove the behaviour. The checker is
  * a pure function of a map of file paths to text, so the tests below prove that it reports a gap by giving it files that have one.
+ *
+ * The routes to a writer that it follows are the import of a writer from the module of the api (by name, under another name, or
+ * the whole module), the dynamic `import()` of such a module, and the re-export of one (`export { putScript } from ...`,
+ * `export * from ...`), because a re-export lets a file import a writer from a module whose name the walk does not look for. It does
+ * not follow a writer that is reached by a raw request, for example `generateAmApi(...).put(.../scripts/...)`, nor an import whose
+ * specifier is not a string literal: that is out of scope, and a review of the diff is what stands between such a writer and the tenant.
  * Unit test: it reads the sources, no network, no recordings.
  */
 import ts from 'typescript';
@@ -51,6 +57,9 @@ const ESV_WRITER_SITES = [
   'ops/cloud/VariablesOps.ts#function deleteVariable',
   'ops/cloud/VariablesOps.ts#function updateVariable',
 ];
+
+/** the names of the four api modules of the writers: a file that does not hold one of them cannot take a writer from it */
+const WRITER_MODULE_NAMES = /ScriptApi|NodeApi|VariablesApi|SecretsApi/;
 
 const isFunctionLike = (node: ts.Node): node is ts.FunctionLikeDeclaration =>
   ts.isFunctionDeclaration(node) ||
@@ -165,6 +174,73 @@ function writerCalls(
   return found;
 }
 
+/**
+ * The routes to a module of the writers that the walk cannot follow to a call: a re-export from it, and a dynamic `import()` of it.
+ * Either one is a problem wherever it is, because the function that is then called has no name that the walk looks for. A
+ * re-export of types, or of a function of the module that is no writer, is not one.
+ * @param {ts.SourceFile} sf the file
+ * @returns {string[]} what is wrong, one line each
+ */
+function routesToWriterModules(sf: ts.SourceFile): string[] {
+  const routes: string[] = [];
+  const what = (
+    specifier: string
+  ): { about: string; writers: string[] } | undefined => {
+    if (TEXT_WRITER_MODULES.test(specifier)) {
+      return { about: 'the text of a script', writers: TEXT_WRITERS };
+    }
+    if (ESV_WRITER_MODULES.test(specifier)) {
+      return { about: 'an ESV', writers: ESV_WRITERS };
+    }
+    return undefined;
+  };
+  for (const statement of sf.statements) {
+    if (
+      !ts.isExportDeclaration(statement) ||
+      statement.isTypeOnly ||
+      !statement.moduleSpecifier ||
+      !ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
+      continue;
+    }
+    const module = what(statement.moduleSpecifier.text);
+    if (!module) continue;
+    const clause = statement.exportClause;
+    // `export { type X } from ...` and a function that is no writer carry nothing that the walk looks for; the whole module does
+    const reExportsAWriter =
+      !clause ||
+      !ts.isNamedExports(clause) ||
+      clause.elements.some(
+        (element) =>
+          !element.isTypeOnly &&
+          module.writers.includes((element.propertyName ?? element.name).text)
+      );
+    if (reExportsAWriter) {
+      routes.push(
+        `re-exports from a module of the writers of ${module.about} (${statement.moduleSpecifier.text}): a file that imports from this one is not looked at`
+      );
+    }
+  }
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      const module = what(node.arguments[0].text);
+      if (module) {
+        routes.push(
+          `dynamically imports a module of the writers of ${module.about} (${node.arguments[0].text}), which the walk does not follow`
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return routes;
+}
+
 const parse = (file: string, text: string) =>
   ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
@@ -192,14 +268,19 @@ function findUnguardedWriters(files: Record<string, string>): WriterReport {
   const allowedEsvFiles = new Set(ESV_WRITER_SITES.map((s) => s.split('#')[0]));
 
   for (const [file, text] of Object.entries(files)) {
-    // a file cannot call what it does not name: the cheap test first
+    // a file cannot call what it does not name, or take a module that it does not name: the cheap test first
     if (
       !TEXT_WRITERS.some((name) => text.includes(name)) &&
-      !ESV_WRITERS.some((name) => text.includes(name))
+      !ESV_WRITERS.some((name) => text.includes(name)) &&
+      !WRITER_MODULE_NAMES.test(text)
     ) {
       continue;
     }
     const sf = parse(file, text);
+
+    for (const route of routesToWriterModules(sf)) {
+      problems.push(`${file}: ${route}`);
+    }
 
     const textImports = importsOf(sf, TEXT_WRITER_MODULES, TEXT_WRITERS);
     if (
@@ -570,6 +651,76 @@ describe('the checker reports a gap', () => {
       'ops/NewOps.ts': text,
     });
     expect(problems.join('\n')).toMatch(problem);
+  });
+
+  test.each([
+    [
+      'a dynamic import of the module of the scripts, with the name taken from it',
+      `export async function f(x) {
+         const { putScript } = await import('../api/ScriptApi');
+         return await putScript(x);
+       }`,
+      /ops\/NewOps.ts: dynamically imports a module of the writers of the text of a script \(\.\.\/api\/ScriptApi\)/,
+    ],
+    [
+      'a dynamic import of the module of the custom nodes, used as a namespace',
+      `export async function f(x) {
+         const api = await import('../api/NodeApi');
+         return await api.putCustomNode(x);
+       }`,
+      /ops\/NewOps.ts: dynamically imports a module of the writers of the text of a script \(\.\.\/api\/NodeApi\)/,
+    ],
+    [
+      'a dynamic import of the module of the secrets, with a template literal',
+      'export const f = () => import(`../api/cloud/SecretsApi`);',
+      /ops\/NewOps.ts: dynamically imports a module of the writers of an ESV/,
+    ],
+    [
+      'a re-export of a writer of the text of a script',
+      `export { putScript } from '../api/ScriptApi';`,
+      /ops\/NewOps.ts: re-exports from a module of the writers of the text of a script \(\.\.\/api\/ScriptApi\)/,
+    ],
+    [
+      'a re-export of the whole module of the custom nodes',
+      `export * from '../api/NodeApi';`,
+      /ops\/NewOps.ts: re-exports from a module of the writers of the text of a script \(\.\.\/api\/NodeApi\)/,
+    ],
+    [
+      'a re-export of a writer of an ESV under another name',
+      `export { putVariable as save } from '../api/cloud/VariablesApi';`,
+      /ops\/NewOps.ts: re-exports from a module of the writers of an ESV/,
+    ],
+  ])('7a: %s is reported', (_label, text, problem) => {
+    const { problems } = findUnguardedWriters({
+      ...CLEAN,
+      'ops/NewOps.ts': text,
+    });
+    expect(problems.join('\n')).toMatch(problem);
+  });
+
+  test('7b: a file that imports a writer through a re-export is not reported by itself, the re-export is: the walk stops there', () => {
+    const { problems } = findUnguardedWriters({
+      ...CLEAN,
+      'ops/Reexport.ts': `export { putScript } from '../api/ScriptApi';`,
+      'ops/NewOps.ts': `import { putScript } from './Reexport';
+       export const f = (x) => putScript(x);`,
+    });
+    expect(problems).toEqual([
+      'ops/Reexport.ts: re-exports from a module of the writers of the text of a script (../api/ScriptApi): a file that imports from this one is not looked at',
+    ]);
+  });
+
+  test('7c: the imports and re-exports of other modules are not reported', () => {
+    const { problems } = findUnguardedWriters({
+      ...CLEAN,
+      'ops/Other.ts': `export { getScript } from '../api/ScriptApi';
+       export * from './ScriptTypeOps';
+       export type { ScriptSkeleton } from '../api/ScriptApi';
+       export { type ScriptSkeleton as S } from '../api/ScriptApi';
+       export const f = () => import('./ScriptTypeOps');
+       export const g = () => import(someVariable);`,
+    });
+    expect(problems).toEqual([]);
   });
 
   test('8: a call site that the lists do not name is reported even if it has the check, in a file that is listed', () => {
