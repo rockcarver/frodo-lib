@@ -404,7 +404,7 @@ export function nameInStem(
  * @param {string} text the value
  * @returns {string} the value for a message
  */
-function shownInMessage(text: string): string {
+export function shownInMessage(text: string): string {
   const escaped = String(text).replace(
     /\p{Cc}/gu,
     (character) =>

@@ -1073,6 +1073,8 @@ describe('mergeList', () => {
       'aC:x.json',
       '\ud800.json',
       `${'n'.repeat(251)}.json`,
+      // a lone surrogate in a name that is refused for another reason: the message stays well formed text
+      'a/b\ud800.json',
     ];
 
     /** A reader that lists what it is told to and answers a read for the good names only, and keeps every path it is asked for. */
@@ -1140,6 +1142,7 @@ describe('mergeList', () => {
         // the message shows the name with its control characters as escapes, and never as the characters
         expect(one?.error?.message).not.toMatch(/\p{Cc}/u);
         expect(everythingOf(one?.error)).not.toMatch(/\u001b|\u0000/);
+        expect(one?.error?.message.isWellFormed()).toBe(true);
       }
     );
 

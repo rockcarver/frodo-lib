@@ -17,6 +17,7 @@ import {
   nameInFolder,
   realmFolderOf,
   sameOnAnyFileSystem,
+  shownInMessage,
 } from '../../utils/FileSetPathUtils';
 import {
   buildFileSet,
@@ -1044,10 +1045,9 @@ function assertListedName(folder: string, name: string, path: string): void {
       );
     }
   }
-  // JSON escapes the control characters and the lone surrogates; a long name is cut
-  const shown = JSON.stringify(name);
+  // the message shows the name with its control characters escaped and a long name cut, as the other messages about paths do
   throw new FrodoError(
-    `The reader listed a file of the folder ${folder} whose name is not one name of a file: ${shown.length > 102 ? `${shown.slice(0, 100)}..."` : shown}.`
+    `The reader listed a file of the folder ${folder} whose name is not one name of a file: "${shownInMessage(name.toWellFormed())}".`
   );
 }
 
