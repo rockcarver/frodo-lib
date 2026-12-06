@@ -1527,18 +1527,22 @@ describe('sameOnAnyFileSystem', () => {
   it.each([
     ['a case', 'A.json', 'a.json'],
     ['a folder case', 'Themes/Login', 'themes/login'],
-    ['two Unicode forms', 'é', 'é'],
-    ['an upper case letter with an accent', 'É', 'é'],
+    ['two Unicode forms', '\u00e9', 'e\u0301'],
+    ['an upper case letter with an accent', '\u00c9', '\u00e9'],
     [
       'two lone surrogates, which a file system writes as U+FFFD',
       '\ud800',
       '\ud801',
     ],
-    ['a lone surrogate and U+FFFD', '\ud800', '�'],
+    ['a lone surrogate and U+FFFD', '\ud800', '\ufffd'],
     // the capital sharp s has the sharp s for its lower case form
-    ['a capital sharp s and a sharp s', 'ẞ', 'ß'],
+    ['a capital sharp s and a sharp s', '\u1e9e', '\u00df'],
     // lower casing a T with a diaeresis (two code points) leaves a form that only a second normalisation turns into U+1E97
-    ['a T with a combining diaeresis and the t with a diaeresis', 'T̈', 'ẗ'],
+    [
+      'a T with a combining diaeresis and the t with a diaeresis',
+      'T\u0308',
+      '\u1e97',
+    ],
   ])('takes %s for one name', (_what, one, other) => {
     expect(sameOnAnyFileSystem(one)).toBe(sameOnAnyFileSystem(other));
   });
@@ -1546,24 +1550,32 @@ describe('sameOnAnyFileSystem', () => {
   // the full case folding of a file system that ignores case (lib#1159): a letter that folds to two (the sharp s is `ss`), a
   // ligature, a final sigma, a long s
   it.each([
-    ['a sharp s and two s', 'ß', 'ss'],
-    ['a long s and an s', 'ſ', 's'],
-    ['a final sigma and a sigma', 'ς', 'σ'],
-    ['the fi ligature and fi', 'ﬁ', 'fi'],
-    ['the ffi ligature and ffi', 'ﬃ', 'ffi'],
-    ['the n with a leading apostrophe and its two letters', 'ŉ', 'ʼn'],
-    ['a capital sharp s, a sharp s and two s', 'ẞ', 'SS'],
-    ['a capital sharp s and a sharp s', 'ẞ', 'ß'],
-    ['a sharp s in upper case spelling', 'ß', 'SS'],
-    ['a final sigma and a capital sigma', 'ς', 'Σ'],
-    ['the micro sign and the Greek mu', 'µ', 'μ'],
+    ['a sharp s and two s', '\u00df', 'ss'],
+    ['a long s and an s', '\u017f', 's'],
+    ['a final sigma and a sigma', '\u03c2', '\u03c3'],
+    ['the fi ligature and fi', '\ufb01', 'fi'],
+    ['the ffi ligature and ffi', '\ufb03', 'ffi'],
+    [
+      'the n with a leading apostrophe and its two letters',
+      '\u0149',
+      '\u02bcn',
+    ],
+    ['a capital sharp s, a sharp s and two s', '\u1e9e', 'SS'],
+    ['a capital sharp s and a sharp s', '\u1e9e', '\u00df'],
+    ['a sharp s in upper case spelling', '\u00df', 'SS'],
+    ['a final sigma and a capital sigma', '\u03c2', '\u03a3'],
+    ['the micro sign and the Greek mu', '\u00b5', '\u03bc'],
     [
       'a name that holds a sharp s, in a path',
-      'Straße/a.json',
+      'Stra\u00dfe/a.json',
       'strasse/A.json',
     ],
-    ['a name that holds a ligature, in a path', 'oﬃce.json', 'OFFICE.json'],
-    ['a letter with a dot above and its two code points', 'İ', 'i̇'],
+    [
+      'a name that holds a ligature, in a path',
+      'o\ufb03ce.json',
+      'OFFICE.json',
+    ],
+    ['a letter with a dot above and its two code points', '\u0130', 'i\u0307'],
     // the folded letters can join the mark that follows them: a file system that ignores Unicode form takes both for one name
     [
       'a sharp s with an acute accent, and the letters joined',
@@ -1584,31 +1596,43 @@ describe('sameOnAnyFileSystem', () => {
     ['a name that only looks alike', 'a%2Fb', 'a/b'],
     ['an underscore', 'a_', 'a'],
     ['a folder and a file', 'a/b', 'a_b'],
-    ['a character and its full width form', 'a', 'ａ'],
+    ['a character and its full width form', 'a', '\uff41'],
     // the dotless i is a letter of its own: a file system that folds case keeps it apart from i and from I
-    ['the dotless i and i', 'ı', 'i'],
-    ['the dotless i and I', 'ı', 'I'],
-    ['the dotless i and the dotted capital I', 'ı', 'İ'],
-    ['a sharp s and one s', 'ß', 's'],
-    ['a sharp s and three s', 'ß', 'sss'],
-    ['two s and a long s and an s that are not next to each other', 's-s', 'ß'],
-    ['a sigma and a different Greek letter', 'σ', 'τ'],
-    ['a ligature and one of its letters', 'ﬁ', 'f'],
+    ['the dotless i and i', '\u0131', 'i'],
+    ['the dotless i and I', '\u0131', 'I'],
+    ['the dotless i and the dotted capital I', '\u0131', '\u0130'],
+    ['a sharp s and one s', '\u00df', 's'],
+    ['a sharp s and three s', '\u00df', 'sss'],
+    [
+      'two s and a long s and an s that are not next to each other',
+      's-s',
+      '\u00df',
+    ],
+    ['a sigma and a different Greek letter', '\u03c3', '\u03c4'],
+    ['a ligature and one of its letters', '\ufb01', 'f'],
   ])('keeps %s apart', (_what, one, other) => {
     expect(sameOnAnyFileSystem(one)).not.toBe(sameOnAnyFileSystem(other));
+  });
+
+  it('gives the same name when applied again', () => {
+    for (const name of ['A', '\u00c9', 'e\u0301', '\ud800x', 'a/B', '']) {
+      const once = sameOnAnyFileSystem(name);
+
+      expect(sameOnAnyFileSystem(once)).toBe(once);
+    }
   });
 
   it('gives the same name when applied again, for every code point and for names that hold several', () => {
     const names: string[] = [
       'A',
-      'É',
-      'é',
+      '\u00c9',
+      'e\u0301',
       '\ud800x',
       'a/B',
       '',
-      'Straße',
-      'ﬃce',
-      'Σς',
+      'Stra\u00dfe',
+      '\ufb03ce',
+      '\u03a3\u03c2',
     ];
     for (let codePoint = 0; codePoint < 0x110000; codePoint += 1) {
       // a lone surrogate is written as U+FFFD, which is a code point that is tried itself
@@ -1670,8 +1694,8 @@ describe('sameOnAnyFileSystem', () => {
     // and the same for names of several characters
     for (const [one, other] of [
       ['Themes/Login', 'themes/LOGIN'],
-      ['École', 'école'],
-      ['XẞY', 'xßy'],
+      ['\u00c9cole', 'e\u0301cole'],
+      ['X\u1e9eY', 'x\u00dfy'],
     ]) {
       expect(lowerCaseKey(one)).toBe(lowerCaseKey(other));
       expect(sameOnAnyFileSystem(one)).toBe(sameOnAnyFileSystem(other));
