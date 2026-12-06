@@ -14,6 +14,7 @@
 import {
   combinationId,
   differentialCases,
+  expectedReplacement,
   FILE_PATH_NAMES,
   FIXED_METADATA,
   loadFrozenOutputs,
@@ -556,7 +557,11 @@ describe('resolvePlaceholders', () => {
       const usesProcessOnly = /PROC_|\$\{SHARED\}/.test(
         PLACEHOLDER_CONTENTS[row.case]
       );
-      if (!usesProcessOnly && (result !== row.result || error !== row.error)) {
+      const expected = expectedReplacement(row);
+      if (
+        !usesProcessOnly &&
+        (result !== expected.result || error !== expected.error)
+      ) {
         mismatches.push(`case ${row.case}`);
       }
     }

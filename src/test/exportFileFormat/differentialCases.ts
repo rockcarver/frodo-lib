@@ -133,6 +133,81 @@ export type FrozenOutputs = {
 };
 
 /**
+ * The rows of the frozen table of the placeholder cases whose output is not what was frozen any more, and why. The frozen file is
+ * the evidence of what the functions gave before they were split and is never edited; a row that changed on purpose is listed here
+ * with the reason, so that the change is one visible line of a test and not a quiet edit of a golden file. Keyed by the index of
+ * the content in `PLACEHOLDER_CONTENTS`. `resolve` is what `replaceEnvSpecificValues` gives (both settings of the switch for the
+ * process environment); `read` is what `readJsonFile` gives with its placeholders resolved (without resolving, nothing changed).
+ */
+export const CHANGED_SINCE_FREEZE: Record<
+  number,
+  {
+    why: string;
+    resolve: { result: string | null; error: string | null };
+    read: { result: unknown; error: string | null };
+  }
+> = {
+  // lib#1156: the value of a placeholder is read from the state only when the state holds it under that exact name
+  17: {
+    why: 'a name that every object has as a member (`toString`) read the inherited function: `[object Undefined]`',
+    resolve: {
+      result: null,
+      error: 'No value found for placeholder "toString"',
+    },
+    read: { result: null, error: 'No value found for placeholder "toString"' },
+  },
+  18: {
+    why: 'the name `__proto__` read the prototype of the object that holds the values: `[object Object]`',
+    resolve: {
+      result: null,
+      error: 'No value found for placeholder "__proto__"',
+    },
+    read: {
+      result: null,
+      error: 'No value found for placeholder "__proto__"',
+    },
+  },
+  19: {
+    why: 'the name `hasOwnProperty` read the inherited function and the fill threw a TypeError ("Cannot convert undefined or null to object")',
+    resolve: {
+      result: null,
+      error: 'No value found for placeholder "hasOwnProperty"',
+    },
+    read: {
+      result: null,
+      error: 'No value found for placeholder "hasOwnProperty"',
+    },
+  },
+};
+
+/**
+ * What `replaceEnvSpecificValues` is expected to give for a frozen row: the frozen output, unless the row is in
+ * {@link CHANGED_SINCE_FREEZE}.
+ * @param {FrozenOutputs['replaceEnvSpecificValues'][number]} entry the frozen row
+ * @returns {{ result: string | null; error: string | null }} the expected result or error message
+ */
+export function expectedReplacement(
+  entry: FrozenOutputs['replaceEnvSpecificValues'][number]
+): { result: string | null; error: string | null } {
+  return CHANGED_SINCE_FREEZE[entry.case]?.resolve ?? entry;
+}
+
+/**
+ * What `readJsonFile` is expected to give for a frozen row: the frozen output, unless the row is in {@link CHANGED_SINCE_FREEZE}
+ * and the placeholders are resolved.
+ * @param {FrozenOutputs['readJsonFile'][number]} entry the frozen row
+ * @returns {{ result: unknown; error: string | null }} the expected result or error message
+ */
+export function expectedRead(entry: FrozenOutputs['readJsonFile'][number]): {
+  result: unknown;
+  error: string | null;
+} {
+  return entry.resolvePlaceholders
+    ? (CHANGED_SINCE_FREEZE[entry.case]?.read ?? entry)
+    : entry;
+}
+
+/**
  * Read the frozen outputs (the tests run from the root of the repository, like the other tests that read files).
  * @returns {FrozenOutputs} the outputs
  */

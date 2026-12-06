@@ -20,6 +20,8 @@ import { FrodoError } from '../ops/FrodoError';
 import {
   combinationId,
   differentialCases,
+  expectedRead,
+  expectedReplacement,
   FILE_PATH_NAMES,
   FIXED_METADATA,
   FIXED_NOW,
@@ -424,7 +426,8 @@ describe('replaceEnvSpecificValues and readJsonFile', () => {
       } catch (e) {
         error = (e as Error).message;
       }
-      if (result !== entry.result || error !== entry.error) {
+      const expected = expectedReplacement(entry);
+      if (result !== expected.result || error !== expected.error) {
         mismatches.push(`case ${entry.case} (process ${entry.useProcess})`);
       }
     }
@@ -465,9 +468,10 @@ describe('replaceEnvSpecificValues and readJsonFile', () => {
       } catch (e) {
         error = (e as Error).message.replace(file, '<file>');
       }
+      const expected = expectedRead(entry);
       if (
-        JSON.stringify(result) !== JSON.stringify(entry.result) ||
-        error !== entry.error
+        JSON.stringify(result) !== JSON.stringify(expected.result) ||
+        error !== expected.error
       ) {
         mismatches.push(
           `case ${entry.case} (resolve ${entry.resolvePlaceholders})`
