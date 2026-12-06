@@ -1343,16 +1343,17 @@ releases missed):
   The line dates from 2022 and its reason is not recorded. They now send the entry
   as the export holds it: an entry that was exported as disabled (for example the
   global `CorsService`, or `SocialIdentityProviders` of a realm) is sent as disabled,
-  so an import can switch an entry off, and an entry that was exported as enabled is
-  sent as enabled. An entry that has no `enabled` is sent without it; none is added.
-  The next descendents of an entry are written as before, each with its own
-  `enabled`; `_rev` and `nextDescendents` are still not part of the PUT of the entry.
-  If you relied on the old behaviour (an import that never sends the switch of an
-  entry), remove `enabled` from the entries of your export data before you import
-  them, or set it to the value that the tenant should have. Not verified: the
-  recordings of the library hold no PUT of a service entry, so no test shows how a
-  deployment type answers a PUT that carries `enabled` (every entry that was read
-  has `true`). frodo-lib#1152 has the details.
+  and an entry that was exported as enabled is sent as enabled; before, the import
+  never sent the switch. An entry that has no `enabled` is sent without it; none is
+  added. `_rev`, `location` and `nextDescendents` are still removed from the PUT of
+  the entry (the first PUT of the email service also leaves out `transportType`, which
+  its second PUT carries). The next descendents are written one by one, as before,
+  each with its own `enabled`. If you relied on the old behaviour (an import that
+  never sends the switch of an entry), remove `enabled` from the entries of your
+  export data before you import them, or set it to the value that the tenant should
+  have. Not verified: the recordings of the library hold no PUT of a service entry,
+  so no test shows how a deployment type answers a PUT that carries `enabled` (every
+  entry that was read has `true`). frodo-lib#1152 has the details.
 
 **Deprecation**:
 

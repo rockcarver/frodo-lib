@@ -591,6 +591,9 @@ describe('ServiceOps unit coverage for AM service management', () => {
   });
 });
 
+// These tests replace the api function `putService` and see the argument that the
+// ops layer hands to it. The body that leaves the api layer is checked in
+// ServiceOps.enabledSwitch.unit.test.ts.
 describe('the enabled switch of a service entry is written (frodo-lib#1152)', () => {
   /**
    * The body of every PUT of an entry (not of a descendent) as it was when the
