@@ -1527,46 +1527,328 @@ describe('sameOnAnyFileSystem', () => {
   it.each([
     ['a case', 'A.json', 'a.json'],
     ['a folder case', 'Themes/Login', 'themes/login'],
-    ['two Unicode forms', '\u00e9', 'e\u0301'],
-    ['an upper case letter with an accent', '\u00c9', '\u00e9'],
+    ['two Unicode forms', 'é', 'é'],
+    ['an upper case letter with an accent', 'É', 'é'],
     [
       'two lone surrogates, which a file system writes as U+FFFD',
       '\ud800',
       '\ud801',
     ],
-    ['a lone surrogate and U+FFFD', '\ud800', '\ufffd'],
+    ['a lone surrogate and U+FFFD', '\ud800', '�'],
     // the capital sharp s has the sharp s for its lower case form
-    ['a capital sharp s and a sharp s', '\u1e9e', '\u00df'],
+    ['a capital sharp s and a sharp s', 'ẞ', 'ß'],
     // lower casing a T with a diaeresis (two code points) leaves a form that only a second normalisation turns into U+1E97
+    ['a T with a combining diaeresis and the t with a diaeresis', 'T̈', 'ẗ'],
+  ])('takes %s for one name', (_what, one, other) => {
+    expect(sameOnAnyFileSystem(one)).toBe(sameOnAnyFileSystem(other));
+  });
+
+  // the full case folding of a file system that ignores case (lib#1159): a letter that folds to two (the sharp s is `ss`), a
+  // ligature, a final sigma, a long s
+  it.each([
+    ['a sharp s and two s', 'ß', 'ss'],
+    ['a long s and an s', 'ſ', 's'],
+    ['a final sigma and a sigma', 'ς', 'σ'],
+    ['the fi ligature and fi', 'ﬁ', 'fi'],
+    ['the ffi ligature and ffi', 'ﬃ', 'ffi'],
+    ['the n with a leading apostrophe and its two letters', 'ŉ', 'ʼn'],
+    ['a capital sharp s, a sharp s and two s', 'ẞ', 'SS'],
+    ['a capital sharp s and a sharp s', 'ẞ', 'ß'],
+    ['a sharp s in upper case spelling', 'ß', 'SS'],
+    ['a final sigma and a capital sigma', 'ς', 'Σ'],
+    ['the micro sign and the Greek mu', 'µ', 'μ'],
     [
-      'a T with a combining diaeresis and the t with a diaeresis',
-      'T\u0308',
-      '\u1e97',
+      'a name that holds a sharp s, in a path',
+      'Straße/a.json',
+      'strasse/A.json',
+    ],
+    ['a name that holds a ligature, in a path', 'oﬃce.json', 'OFFICE.json'],
+    ['a letter with a dot above and its two code points', 'İ', 'i̇'],
+    // the folded letters can join the mark that follows them: a file system that ignores Unicode form takes both for one name
+    [
+      'a sharp s with an acute accent, and the letters joined',
+      '\u00df\u0301',
+      's\u015b',
+    ],
+    [
+      'an n with a leading apostrophe and an acute accent, and the letters joined',
+      '\u0149\u0301',
+      '\u02bc\u0144',
     ],
   ])('takes %s for one name', (_what, one, other) => {
     expect(sameOnAnyFileSystem(one)).toBe(sameOnAnyFileSystem(other));
   });
 
   it.each([
-    // the key is the lower case form, as on the command line: the upper case form would take these for one name
-    ['a sharp s and two s', '\u00df', 'ss'],
-    ['a long s and an s', '\u017f', 's'],
-    ['a final sigma and a sigma', '\u03c2', '\u03c3'],
     ['a different letter', 'a', 'b'],
     ['a name that only looks alike', 'a%2Fb', 'a/b'],
     ['an underscore', 'a_', 'a'],
     ['a folder and a file', 'a/b', 'a_b'],
-    ['a character and its full width form', 'a', '\uff41'],
+    ['a character and its full width form', 'a', 'ａ'],
+    // the dotless i is a letter of its own: a file system that folds case keeps it apart from i and from I
+    ['the dotless i and i', 'ı', 'i'],
+    ['the dotless i and I', 'ı', 'I'],
+    ['the dotless i and the dotted capital I', 'ı', 'İ'],
+    ['a sharp s and one s', 'ß', 's'],
+    ['a sharp s and three s', 'ß', 'sss'],
+    ['two s and a long s and an s that are not next to each other', 's-s', 'ß'],
+    ['a sigma and a different Greek letter', 'σ', 'τ'],
+    ['a ligature and one of its letters', 'ﬁ', 'f'],
   ])('keeps %s apart', (_what, one, other) => {
     expect(sameOnAnyFileSystem(one)).not.toBe(sameOnAnyFileSystem(other));
   });
 
-  it('gives the same name when applied again', () => {
-    for (const name of ['A', '\u00c9', 'e\u0301', '\ud800x', 'a/B', '']) {
-      const once = sameOnAnyFileSystem(name);
-
-      expect(sameOnAnyFileSystem(once)).toBe(once);
+  it('gives the same name when applied again, for every code point and for names that hold several', () => {
+    const names: string[] = [
+      'A',
+      'É',
+      'é',
+      '\ud800x',
+      'a/B',
+      '',
+      'Straße',
+      'ﬃce',
+      'Σς',
+    ];
+    for (let codePoint = 0; codePoint < 0x110000; codePoint += 1) {
+      // a lone surrogate is written as U+FFFD, which is a code point that is tried itself
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      names.push(String.fromCodePoint(codePoint));
     }
+    const notIdempotent: string[] = [];
+    for (const name of names) {
+      const once = sameOnAnyFileSystem(name);
+      if (sameOnAnyFileSystem(once) !== once) {
+        notIdempotent.push(JSON.stringify(name));
+      }
+    }
+    expect(notIdempotent).toEqual([]);
+  });
+
+  it('is the lower case form for a name of ASCII characters, as it was', () => {
+    for (let code = 0; code < 128; code += 1) {
+      const character = String.fromCharCode(code);
+      expect(sameOnAnyFileSystem(character)).toBe(character.toLowerCase());
+    }
+    expect(sameOnAnyFileSystem('Realms/Alpha/Login.JSON')).toBe(
+      'realms/alpha/login.json'
+    );
+  });
+
+  // The old key was the lower case form of the name. The new key is made from the old one, so two names that the old key took for
+  // one are still one: this checks it on every pair of code points whose lower case forms are the same.
+  it('leaves every ASCII character of a name that also holds a letter that is not ASCII as the lower case form gives it', () => {
+    for (let code = 0; code < 128; code += 1) {
+      const character = String.fromCharCode(code);
+      expect(sameOnAnyFileSystem(`\u00e9${character}x`)).toBe(
+        `\u00e9${character.toLowerCase()}x`
+      );
+      expect(sameOnAnyFileSystem(`\u00df${character}`)).toBe(
+        `ss${character.toLowerCase()}`
+      );
+    }
+  });
+
+  it('takes for one name everything that the lower case form took for one name', () => {
+    const lowerCaseKey = (name: string): string =>
+      name.toWellFormed().normalize('NFC').toLowerCase().normalize('NFC');
+    const seen = new Map<string, string>();
+    const split: string[] = [];
+    for (let codePoint = 0; codePoint < 0x110000; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      const character = String.fromCodePoint(codePoint);
+      const old = lowerCaseKey(character);
+      const first = seen.get(old);
+      if (first === undefined) seen.set(old, character);
+      else if (sameOnAnyFileSystem(first) !== sameOnAnyFileSystem(character)) {
+        split.push(
+          `${codePoint.toString(16)} and ${first.codePointAt(0)?.toString(16)}`
+        );
+      }
+    }
+    expect(split).toEqual([]);
+    // and the same for names of several characters
+    for (const [one, other] of [
+      ['Themes/Login', 'themes/LOGIN'],
+      ['École', 'école'],
+      ['XẞY', 'xßy'],
+    ]) {
+      expect(lowerCaseKey(one)).toBe(lowerCaseKey(other));
+      expect(sameOnAnyFileSystem(one)).toBe(sameOnAnyFileSystem(other));
+    }
+  });
+
+  // The next two tables were made by another implementation: the full case folding of Python (`str.casefold`, which is the C and F
+  // entries of CaseFolding.txt), with the names in NFD, kept to a fixpoint. They are the letters of Unicode 13 that a file system
+  // that ignores case takes for one name. `python3 -c` over `unicodedata`: every code point whose casefold is more than one code point
+  // (104 of them), and every set of code points with one folded form that the lower case form splits (21 sets).
+  const FOLDS_TO_MORE_THAN_ONE: [string, string][] = [
+    ['\u00df', '\u0073\u0073'],
+    ['\u0130', '\u0069\u0307'],
+    ['\u0149', '\u02bc\u006e'],
+    ['\u01f0', '\u006a\u030c'],
+    ['\u0390', '\u03b9\u0308\u0301'],
+    ['\u03b0', '\u03c5\u0308\u0301'],
+    ['\u0587', '\u0565\u0582'],
+    ['\u1e96', '\u0068\u0331'],
+    ['\u1e97', '\u0074\u0308'],
+    ['\u1e98', '\u0077\u030a'],
+    ['\u1e99', '\u0079\u030a'],
+    ['\u1e9a', '\u0061\u02be'],
+    ['\u1e9e', '\u0073\u0073'],
+    ['\u1f50', '\u03c5\u0313'],
+    ['\u1f52', '\u03c5\u0313\u0300'],
+    ['\u1f54', '\u03c5\u0313\u0301'],
+    ['\u1f56', '\u03c5\u0313\u0342'],
+    ['\u1f80', '\u1f00\u03b9'],
+    ['\u1f81', '\u1f01\u03b9'],
+    ['\u1f82', '\u1f02\u03b9'],
+    ['\u1f83', '\u1f03\u03b9'],
+    ['\u1f84', '\u1f04\u03b9'],
+    ['\u1f85', '\u1f05\u03b9'],
+    ['\u1f86', '\u1f06\u03b9'],
+    ['\u1f87', '\u1f07\u03b9'],
+    ['\u1f88', '\u1f00\u03b9'],
+    ['\u1f89', '\u1f01\u03b9'],
+    ['\u1f8a', '\u1f02\u03b9'],
+    ['\u1f8b', '\u1f03\u03b9'],
+    ['\u1f8c', '\u1f04\u03b9'],
+    ['\u1f8d', '\u1f05\u03b9'],
+    ['\u1f8e', '\u1f06\u03b9'],
+    ['\u1f8f', '\u1f07\u03b9'],
+    ['\u1f90', '\u1f20\u03b9'],
+    ['\u1f91', '\u1f21\u03b9'],
+    ['\u1f92', '\u1f22\u03b9'],
+    ['\u1f93', '\u1f23\u03b9'],
+    ['\u1f94', '\u1f24\u03b9'],
+    ['\u1f95', '\u1f25\u03b9'],
+    ['\u1f96', '\u1f26\u03b9'],
+    ['\u1f97', '\u1f27\u03b9'],
+    ['\u1f98', '\u1f20\u03b9'],
+    ['\u1f99', '\u1f21\u03b9'],
+    ['\u1f9a', '\u1f22\u03b9'],
+    ['\u1f9b', '\u1f23\u03b9'],
+    ['\u1f9c', '\u1f24\u03b9'],
+    ['\u1f9d', '\u1f25\u03b9'],
+    ['\u1f9e', '\u1f26\u03b9'],
+    ['\u1f9f', '\u1f27\u03b9'],
+    ['\u1fa0', '\u1f60\u03b9'],
+    ['\u1fa1', '\u1f61\u03b9'],
+    ['\u1fa2', '\u1f62\u03b9'],
+    ['\u1fa3', '\u1f63\u03b9'],
+    ['\u1fa4', '\u1f64\u03b9'],
+    ['\u1fa5', '\u1f65\u03b9'],
+    ['\u1fa6', '\u1f66\u03b9'],
+    ['\u1fa7', '\u1f67\u03b9'],
+    ['\u1fa8', '\u1f60\u03b9'],
+    ['\u1fa9', '\u1f61\u03b9'],
+    ['\u1faa', '\u1f62\u03b9'],
+    ['\u1fab', '\u1f63\u03b9'],
+    ['\u1fac', '\u1f64\u03b9'],
+    ['\u1fad', '\u1f65\u03b9'],
+    ['\u1fae', '\u1f66\u03b9'],
+    ['\u1faf', '\u1f67\u03b9'],
+    ['\u1fb2', '\u1f70\u03b9'],
+    ['\u1fb3', '\u03b1\u03b9'],
+    ['\u1fb4', '\u03ac\u03b9'],
+    ['\u1fb6', '\u03b1\u0342'],
+    ['\u1fb7', '\u03b1\u0342\u03b9'],
+    ['\u1fbc', '\u03b1\u03b9'],
+    ['\u1fc2', '\u1f74\u03b9'],
+    ['\u1fc3', '\u03b7\u03b9'],
+    ['\u1fc4', '\u03ae\u03b9'],
+    ['\u1fc6', '\u03b7\u0342'],
+    ['\u1fc7', '\u03b7\u0342\u03b9'],
+    ['\u1fcc', '\u03b7\u03b9'],
+    ['\u1fd2', '\u03b9\u0308\u0300'],
+    ['\u1fd3', '\u03b9\u0308\u0301'],
+    ['\u1fd6', '\u03b9\u0342'],
+    ['\u1fd7', '\u03b9\u0308\u0342'],
+    ['\u1fe2', '\u03c5\u0308\u0300'],
+    ['\u1fe3', '\u03c5\u0308\u0301'],
+    ['\u1fe4', '\u03c1\u0313'],
+    ['\u1fe6', '\u03c5\u0342'],
+    ['\u1fe7', '\u03c5\u0308\u0342'],
+    ['\u1ff2', '\u1f7c\u03b9'],
+    ['\u1ff3', '\u03c9\u03b9'],
+    ['\u1ff4', '\u03ce\u03b9'],
+    ['\u1ff6', '\u03c9\u0342'],
+    ['\u1ff7', '\u03c9\u0342\u03b9'],
+    ['\u1ffc', '\u03c9\u03b9'],
+    ['\ufb00', '\u0066\u0066'],
+    ['\ufb01', '\u0066\u0069'],
+    ['\ufb02', '\u0066\u006c'],
+    ['\ufb03', '\u0066\u0066\u0069'],
+    ['\ufb04', '\u0066\u0066\u006c'],
+    ['\ufb05', '\u0073\u0074'],
+    ['\ufb06', '\u0073\u0074'],
+    ['\ufb13', '\u0574\u0576'],
+    ['\ufb14', '\u0574\u0565'],
+    ['\ufb15', '\u0574\u056b'],
+    ['\ufb16', '\u057e\u0576'],
+    ['\ufb17', '\u0574\u056d'],
+  ];
+  const SETS_THAT_THE_LOWER_CASE_SPLITS: string[][] = [
+    ['\u0053', '\u017f'],
+    ['\u00b5', '\u039c'],
+    ['\u0345', '\u0399'],
+    ['\u0392', '\u03d0'],
+    ['\u0395', '\u03f5'],
+    ['\u0398', '\u03d1'],
+    ['\u039a', '\u03f0'],
+    ['\u03a0', '\u03d6'],
+    ['\u03a1', '\u03f1'],
+    ['\u03a3', '\u03c2'],
+    ['\u03a6', '\u03d5'],
+    ['\u0412', '\u1c80'],
+    ['\u0414', '\u1c81'],
+    ['\u041e', '\u1c82'],
+    ['\u0421', '\u1c83'],
+    ['\u0422', '\u1c84', '\u1c85'],
+    ['\u042a', '\u1c86'],
+    ['\u0462', '\u1c87'],
+    ['\u1c88', '\ua64a'],
+    ['\u1e60', '\u1e9b'],
+    ['\ufb05', '\ufb06'],
+  ];
+
+  it.each(FOLDS_TO_MORE_THAN_ONE)(
+    'takes the letter %j and its full case folding %j for one name',
+    (letter, folded) => {
+      expect(sameOnAnyFileSystem(letter)).toBe(sameOnAnyFileSystem(folded));
+      expect(sameOnAnyFileSystem(`a/${letter}.json`)).toBe(
+        sameOnAnyFileSystem(`A/${folded.toUpperCase()}.json`)
+      );
+    }
+  );
+
+  it.each(SETS_THAT_THE_LOWER_CASE_SPLITS)(
+    'takes the letters %j, %j for one name',
+    (...letters) => {
+      const keys = new Set(
+        letters.map((letter) => sameOnAnyFileSystem(letter))
+      );
+      expect(keys.size).toBe(1);
+    }
+  );
+
+  it('takes two letters of the table for one name exactly when their folded forms are the same, and the sets of the other table for different names', () => {
+    const wrong: string[] = [];
+    for (let i = 0; i < FOLDS_TO_MORE_THAN_ONE.length; i += 1) {
+      for (let j = i + 1; j < FOLDS_TO_MORE_THAN_ONE.length; j += 1) {
+        const [one, foldedOne] = FOLDS_TO_MORE_THAN_ONE[i];
+        const [other, foldedOther] = FOLDS_TO_MORE_THAN_ONE[j];
+        const sameFolding =
+          foldedOne.normalize('NFD') === foldedOther.normalize('NFD');
+        const sameKey = sameOnAnyFileSystem(one) === sameOnAnyFileSystem(other);
+        if (sameFolding !== sameKey) wrong.push(`${one} ${other}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    const representatives = SETS_THAT_THE_LOWER_CASE_SPLITS.map((letters) =>
+      sameOnAnyFileSystem(letters[0])
+    );
+    expect(new Set(representatives).size).toBe(representatives.length);
   });
 });
 
