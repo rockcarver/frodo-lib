@@ -1071,7 +1071,10 @@ export async function updateCoordinates({
     try {
       serverTree = await getTree({ id: tree._id, state: state });
     } catch (e) {
-      if (!axios.isAxiosError(e) || (e as AxiosError).response.status !== 404) {
+      if (
+        !axios.isAxiosError(e) ||
+        (e as AxiosError).response?.status !== 404
+      ) {
         throw e;
       }
     }
