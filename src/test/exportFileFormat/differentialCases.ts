@@ -147,6 +147,27 @@ export const CHANGED_SINCE_FREEZE: Record<
     read: { result: unknown; error: string | null };
   }
 > = {
+  // lib#1163: the text is read once and a value is put in as it is
+  7: {
+    why: 'a value that holds `$&` was a pattern of the text replacement and gave back the text of the placeholder',
+    resolve: { result: '{"value":"$&"}', error: null },
+    read: { result: { value: '$&' }, error: null },
+  },
+  8: {
+    why: 'a value that holds `$1` and `$$` was a pattern of the text replacement: `$$` lost a dollar',
+    resolve: { result: '{"value":"a$1b$$c"}', error: null },
+    read: { result: { value: 'a$1b$$c' }, error: null },
+  },
+  34: {
+    why: 'an escaped placeholder and a placeholder of the same name in one text: the escaped one was filled too and kept one backslash',
+    resolve: { result: '{"value":"${ONE} frodo"}', error: null },
+    read: { result: { value: '${ONE} frodo' }, error: null },
+  },
+  35: {
+    why: 'the same two in the other order: the escaped one was filled too and kept one backslash',
+    resolve: { result: '{"value":"frodo ${ONE}"}', error: null },
+    read: { result: { value: 'frodo ${ONE}' }, error: null },
+  },
   // lib#1156: the value of a placeholder is read from the state only when the state holds it under that exact name
   17: {
     why: 'a name that every object has as a member (`toString`) read the inherited function: `[object Undefined]`',
@@ -225,7 +246,7 @@ export function loadFrozenOutputs(): FrozenOutputs {
  * @param {number} seed the seed
  * @returns {() => number} a function that gives the next number in [0, 1)
  */
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
