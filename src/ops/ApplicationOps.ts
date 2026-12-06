@@ -27,6 +27,7 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { mergeDeep } from '../utils/JsonUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
@@ -1118,7 +1119,7 @@ export async function readApplicationByName({
 }): Promise<ApplicationSkeleton> {
   try {
     const applications = await queryApplications({
-      filter: `name eq '${applicationName}'`,
+      filter: `name eq '${escapeFilterValue(applicationName, "'")}'`,
       fields,
       state,
     });
@@ -1770,7 +1771,7 @@ async function _findApplicationsByExactName({
   state: State;
 }): Promise<ApplicationSkeleton[]> {
   const answered = await queryApplications({
-    filter: `name eq '${applicationName}'`,
+    filter: `name eq '${escapeFilterValue(applicationName, "'")}'`,
     fields: fields.includes('name') ? fields : [...fields, 'name'],
     state,
   });

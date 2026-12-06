@@ -77,6 +77,7 @@ import {
   type JourneyValidationFinding,
 } from '../utils/JourneyValidationUtils';
 import { findInArray } from '../utils/JsonUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { readAgentGroups, readAIAgents } from './AgentOps';
 import { readAuthenticationSettings } from './AuthenticationSettingsOps';
 import { readCirclesOfTrust } from './CirclesOfTrustOps';
@@ -3572,7 +3573,7 @@ export async function importJourney({
         if (
           (
             await queryProviderStubs({
-              filter: `entityId eq '${entityId}'`,
+              filter: `entityId eq '${escapeFilterValue(entityId, "'")}'`,
               fields: ['location'],
               state,
             })

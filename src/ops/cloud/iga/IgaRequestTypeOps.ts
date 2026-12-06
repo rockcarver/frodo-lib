@@ -21,6 +21,7 @@ import {
   getMetadata,
   getResult,
 } from '../../../utils/ExportImportUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
@@ -345,7 +346,7 @@ export async function readRequestTypeByName({
 }): Promise<RequestTypeSkeleton> {
   try {
     const answered = await queryRequestTypes({
-      queryFilter: `displayName eq "${typeName}"`,
+      queryFilter: `displayName eq "${escapeFilterValue(typeName, '"')}"`,
       state,
     });
     // the name goes into the filter of the lookup, which can answer more than the request type that was named

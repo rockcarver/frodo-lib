@@ -8,6 +8,7 @@ import {
   getRealmPathGlobal,
 } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   EntityType,
   PagedResult,
@@ -197,7 +198,7 @@ export async function findAgentById({
     queryAgentURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    agentId
+    encodeURIComponent(escapeFilterValue(agentId, "'"))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(false),
@@ -231,7 +232,7 @@ export async function findAgentByTypeAndId({
     state.getHost(),
     getCurrentRealmPath(state),
     agentType,
-    agentId
+    encodeURIComponent(escapeFilterValue(agentId, "'"))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(false, agentType === 'AIAgent'),
