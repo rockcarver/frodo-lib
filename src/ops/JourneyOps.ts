@@ -62,6 +62,7 @@ import {
   getMetadata,
   getResult,
   getTypedFilename,
+  notJson,
 } from '../utils/ExportImportUtils';
 import {
   getCurrentRealmManagedUser,
@@ -3388,7 +3389,16 @@ export async function importJourney({
           );
         } else if (!isBase64Encoded(scriptObject['script'])) {
           // JSON.parse is necessary to import scripts, otherwise it imports them as a single string
-          scriptObject['script'] = encode(JSON.parse(scriptObject['script']));
+          try {
+            scriptObject['script'] = encode(JSON.parse(scriptObject['script']));
+          } catch (error) {
+            // the text of the script is part of data whose placeholders were filled, so it can hold a value that a placeholder stands
+            // for, and the error of the parser quotes a window of the text: only the position is kept
+            throw new FrodoError(
+              `Error importing ${getCurrentRealmName(state) + ' realm'} script ${scriptObject['name']} (${scriptId}) in journey ${treeId}`,
+              notJson(error)
+            );
+          }
         }
         try {
           await updateScript({ scriptId, scriptData: scriptObject, state });
