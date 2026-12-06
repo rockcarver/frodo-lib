@@ -357,6 +357,8 @@ describe('splitTermsAndConditionsConfig', () => {
         'would have the file name of another text',
       'two languages that differ in case':
         'would have the file name of another text',
+      'two languages that a file system that ignores case takes for one name':
+        'would have the file name of another text',
       'a version that is called like the JSON':
         'do not make distinct files in the folder',
       'an answer that is not an object': 'is not an object',
@@ -439,6 +441,15 @@ describe('splitTermsAndConditionsConfig', () => {
         'two languages that differ in case',
         entityWith([
           { version: '1.0', termsTranslations: { en: 'x', EN: 'y' } },
+        ]),
+      ],
+      [
+        'two languages that a file system that ignores case takes for one name',
+        entityWith([
+          {
+            version: '1.0',
+            termsTranslations: { 'stra\u00dfe': 'x', strasse: 'y' },
+          },
         ]),
       ],
       [

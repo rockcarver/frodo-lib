@@ -289,6 +289,38 @@ describe('assignFileNames', () => {
     ]);
   });
 
+  it.each([
+    ['a sharp s and two s', '\u00df', 'ss'],
+    ['a capital sharp s and a sharp s', '\u1e9e', '\u00df'],
+    ['a ligature and its letters', '\ufb01', 'fi'],
+    ['a final sigma and a sigma', '\u03c2', '\u03c3'],
+    ['a long s and an s', '\u017f', 's'],
+    [
+      'a name that holds a sharp s and the name with two s',
+      'Stra\u00dfe',
+      'STRASSE',
+    ],
+  ])(
+    'takes %s for a collision, as a file system that ignores case does: the first keeps its name, the file name of an id is the id as it is',
+    (_what, first, second) => {
+      const { names, collisions } = assignFileNames([first, second]);
+
+      // the name of the first is the name it has always had, and the second gets none
+      expect([...names]).toEqual([[first, first]]);
+      expect(collisions).toEqual([{ id: second, firstId: first }]);
+    }
+  );
+
+  it('keeps two ids that a file system that ignores case does not take for one name, the dotless i and i', () => {
+    const { names, collisions } = assignFileNames(['\u0131', 'i', 'I']);
+
+    expect([...names]).toEqual([
+      ['\u0131', '\u0131'],
+      ['i', 'i'],
+    ]);
+    expect(collisions).toEqual([{ id: 'I', firstId: 'i' }]);
+  });
+
   it('takes two ids that are one name in two Unicode forms for a collision', () => {
     const { names, collisions } = assignFileNames(['é', 'é']);
 
