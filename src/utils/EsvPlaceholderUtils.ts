@@ -6,9 +6,9 @@ export type EsvPlaceholder = {
   name: string;
   /** The id of the ESV that the name maps to, for example `esv-example-name` (see `placeholderNameToEsvId`) */
   esvId: string;
-  /** True if every occurrence of the id has a default, `&{esv.example.name|default}`: such a placeholder resolves without the ESV */
+  /** True if every occurrence of the name has a default, `&{esv.example.name|default}`: such a placeholder resolves without the ESV */
   withDefault: boolean;
-  /** True if every occurrence of the id is written inside the default of another placeholder: it is part of a value that resolves without the ESV */
+  /** True if every occurrence of the name is written inside the default of another placeholder that is closed: it is part of a value that resolves without the ESV */
   insideDefault: boolean;
 };
 
@@ -36,8 +36,10 @@ function isNameCode(code: number): boolean {
 }
 
 /**
- * The id of the ESV that a placeholder names: a `.` of the name is a `-` of the id, so `esv.a.b` is `esv-a-b`.
- * Whether `_`, upper case and an existing `-` map the same way is not established; the name is only rewritten, not judged.
+ * The id of the ESV that a placeholder names: a `.` of the name is a `-` of the id, so `esv.a.b` is `esv-a-b`. That is the
+ * only mapping the platform documents: case, `_` and a `-` that is typed in the name are left as they are, and the name is
+ * only rewritten here, not judged (a name that types a `-` has no ESV, which the check decides; see
+ * `assertEsvPlaceholdersBeforeWrite`).
  * @param {string} name the name of the placeholder, as in `esv.example.name`
  * @returns {string} the id of the ESV, as in `esv-example-name`
  */
@@ -72,12 +74,20 @@ export function findEsvPlaceholders(text: string): EsvPlaceholder[] {
   const length = text.length;
   // the open braces of the outermost default that is being read, 0 outside a default
   let depth = 0;
+  // the entries of the placeholders that were written inside the default that is being read, until it is known to be closed
+  let inside: EsvPlaceholder[] = [];
+  // the default that is being read ends without its closing brace: what was written inside it is not inside a default
+  const leaveOpenDefault = () => {
+    for (const entry of inside) entry.insideDefault = false;
+    inside = [];
+    depth = 0;
+  };
   let i = 0;
   while (i < length) {
     const code = text.charCodeAt(i);
     if (code === LF || code === CR) {
       // an unclosed default ends with its line
-      depth = 0;
+      leaveOpenDefault();
       i++;
       continue;
     }
@@ -90,20 +100,22 @@ export function findEsvPlaceholders(text: string): EsvPlaceholder[] {
       if (depth > 0) depth++; // the brace of this placeholder is inside the default that is being read
       if (named && (terminator === CLOSE || terminator === PIPE)) {
         const name = text.slice(nameStart, end);
-        const esvId = placeholderNameToEsvId(name);
         const withDefault = terminator === PIPE;
         const insideDefault = depth > 0;
-        const known = found.get(esvId);
-        if (!known) {
-          found.set(esvId, { name, esvId, withDefault, insideDefault });
+        let entry = found.get(name);
+        if (!entry) {
+          entry = {
+            name,
+            esvId: placeholderNameToEsvId(name),
+            withDefault,
+            insideDefault,
+          };
+          found.set(name, entry);
         } else {
-          // an occurrence that needs the ESV makes the entry need it, and names it as it was written
-          if (known.withDefault || known.insideDefault) {
-            if (!withDefault && !insideDefault) known.name = name;
-          }
-          known.withDefault = known.withDefault && withDefault;
-          known.insideDefault = known.insideDefault && insideDefault;
+          entry.withDefault = entry.withDefault && withDefault;
+          entry.insideDefault = entry.insideDefault && insideDefault;
         }
+        if (insideDefault && entry.insideDefault) inside.push(entry);
         if (terminator === PIPE && depth === 0) depth = 1;
         i = terminator === PIPE ? end + 1 : end;
         continue;
@@ -114,9 +126,14 @@ export function findEsvPlaceholders(text: string): EsvPlaceholder[] {
     }
     if (depth > 0) {
       if (code === OPEN) depth++;
-      else if (code === CLOSE) depth--;
+      else if (code === CLOSE) {
+        depth--;
+        if (depth === 0) inside = []; // the default is closed: what was written inside it stays inside
+      }
     }
     i++;
   }
+  // the end of the text ends a default that was not closed
+  if (depth > 0) leaveOpenDefault();
   return [...found.values()];
 }

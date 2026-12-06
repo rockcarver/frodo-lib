@@ -104,10 +104,10 @@ describe('findEsvPlaceholders: what is found', () => {
     expect(needed(twin)).toEqual([]);
   });
 
-  test('4: two placeholders are found in the order of the text, each id once', () => {
+  test('4: two placeholders are found in the order of the text, each name once', () => {
     expect(
-      needed('&{esv.b} and &{esv.a.x} and &{esv.b} again, and &{esv.a-x}')
-    ).toEqual(['esv-b', 'esv-a-x']);
+      needed('&{esv.b} and &{esv.a.x} and &{esv.b} again, and &{esv.c}')
+    ).toEqual(['esv-b', 'esv-a-x', 'esv-c']);
   });
 
   test('5: the name is kept as it was written and the id is its mapping', () => {
@@ -196,9 +196,62 @@ describe('findEsvPlaceholders: defaults', () => {
   });
 
   test('12: a default that is not closed ends with its line', () => {
-    expect(needed('&{esv.a|&{esv.c}\n&{esv.d}')).toEqual(['esv-d']);
+    expect(needed('&{esv.a|x\n&{esv.d}')).toEqual(['esv-d']);
     expect(needed('&{esv.a|x\r\n&{esv.d}')).toEqual(['esv-d']);
     expect(needed('&{esv.a|x\r&{esv.d}')).toEqual(['esv-d']);
+  });
+
+  test('12a: a placeholder that was written inside a default that is not closed is needed: it is not hidden by it', () => {
+    // the default of `esv.a` is closed by its line, not by a brace: what was written inside it is read as written outside
+    expect(needed('&{esv.a|&{esv.c}\n&{esv.d}')).toEqual(['esv-c', 'esv-d']);
+    expect(needed('&{esv.a|&{esv.c}')).toEqual(['esv-c']);
+    expect(needed('&{esv.a|&{esv.c}\r\n')).toEqual(['esv-c']);
+    // inside a default that is closed it is still inside, and the same text on the next line does not change that
+    expect(needed('&{esv.a|&{esv.c}}\n&{esv.d}')).toEqual(['esv-d']);
+    // a placeholder with a default of its own stays a placeholder with a default
+    expect(needed('&{esv.a|&{esv.c|x}\n')).toEqual([]);
+  });
+
+  test('12b: a default that is left open does not hide a plain placeholder that follows it on the same line', () => {
+    // an open brace of the default itself that is never closed
+    expect(needed('&{esv.a|{x} &{esv.b}')).toEqual(['esv-b']);
+    // a default that is opened inside a string of a minified script and never closed
+    expect(needed('var s="&{esv.a|"; var t="&{esv.b}";')).toEqual(['esv-b']);
+    // the placeholder with the default itself is still not needed, and the first one is the only one that needs its ESV
+    expect(findEsvPlaceholders('&{esv.a|{x} &{esv.b}')).toEqual([
+      {
+        name: 'esv.a',
+        esvId: 'esv-a',
+        withDefault: true,
+        insideDefault: false,
+      },
+      {
+        name: 'esv.b',
+        esvId: 'esv-b',
+        withDefault: false,
+        insideDefault: false,
+      },
+    ]);
+  });
+
+  test('12c: a default that is closed after another one that was left open on the same line', () => {
+    // the first default is open at the line break: `esv.c` is then outside; the second line is a closed default
+    expect(needed('&{esv.a|&{esv.c}\n&{esv.b|&{esv.e}} &{esv.d}')).toEqual([
+      'esv-c',
+      'esv-d',
+    ]);
+  });
+
+  test('12d: a nested default does not close the default that it is written in', () => {
+    // `esv.c` has a default of its own inside the default of `esv.a`: the brace of `esv.c` does not end the outer default
+    expect(needed('&{esv.a|&{esv.c|x} &{esv.d}} &{esv.e}')).toEqual(['esv-e']);
+    const found = findEsvPlaceholders('&{esv.a|&{esv.c|x} &{esv.d}}');
+    expect(found.find((p) => p.name === 'esv.d')).toEqual({
+      name: 'esv.d',
+      esvId: 'esv-d',
+      withDefault: false,
+      insideDefault: true,
+    });
   });
 
   test('13: a plain occurrence of an id is not hidden by an earlier occurrence with a default', () => {
@@ -217,10 +270,24 @@ describe('findEsvPlaceholders: defaults', () => {
     expect(needed('&{esv.a|x} then &{esv.a|y}')).toEqual([]);
   });
 
-  test('14: the name of the entry is the one of the occurrence that needs the ESV', () => {
-    const [entry] = findEsvPlaceholders('&{esv.a.b|x} then &{esv.a-b}');
-    expect(entry.name).toBe('esv.a-b');
-    expect(entry.esvId).toBe('esv-a-b');
+  test('14: a name that types a hyphen is an entry of its own, whatever the ids of the others: it is never hidden by a placeholder that maps to the same id', () => {
+    const found = findEsvPlaceholders(
+      '&{esv.a.b|x} then &{esv.a-b} and &{esv.a.b}'
+    );
+    expect(found.map((p) => [p.name, p.esvId, p.withDefault])).toEqual([
+      ['esv.a.b', 'esv-a-b', false],
+      ['esv.a-b', 'esv-a-b', false],
+    ]);
+    // the plain one first, the one with a default after it
+    expect(
+      findEsvPlaceholders('&{esv.a.b} and &{esv.a-b|x}').map((p) => [
+        p.name,
+        p.withDefault,
+      ])
+    ).toEqual([
+      ['esv.a.b', false],
+      ['esv.a-b', true],
+    ]);
   });
 });
 
@@ -253,11 +320,11 @@ describe('findEsvPlaceholders: size', () => {
     expect(needed(text)).toEqual([ID]);
   });
 
-  test('19: many defaults that are never closed on one line do not slow it down and are not needed', () => {
+  test('19: many defaults that are never closed on one line do not slow it down; the default that is left open hides nothing', () => {
     const text = '&{esv.a|'.repeat(50000) + '&{esv.z}';
     const found: EsvPlaceholder[] = findEsvPlaceholders(text);
-    // every occurrence of `esv.a` has a default, and `esv.z` is inside the last default of the line
+    // every occurrence of `esv.a` has a default; no default is closed, so `esv.z` is read as written outside of them
     expect(found.map((p) => p.esvId)).toEqual(['esv-a', 'esv-z']);
-    expect(needed(text)).toEqual([]);
+    expect(needed(text)).toEqual(['esv-z']);
   });
 });
