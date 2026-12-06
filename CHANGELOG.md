@@ -10,6 +10,19 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-68] - 2026-12-06
+
+### Added
+- Introduced an ESV placeholder scanner that checks for unresolved ESV placeholders before writing script text. The library now refuses to write scripts that reference ESVs not held by the tenant, preventing potential issues with AM startup (#1254).
+- Added functionality to clear the ESV list on every ESV write, ensuring that stale data does not persist across operations (commit 968322094).
+
+### Changed
+- Updated the process for importing ESVs to release IDs before realms, preventing failed ESV imports from blocking script execution (commit f3de74c02).
+- Modified the behavior to find an ESV by documented ID mapping only, rejecting secrets that placeholders may not use (commit 756cb9b1d).
+
+### Fixed
+- Addressed an issue where custom node errors were not retained during verbose journey imports, ensuring that all errors are now properly captured and reported (commit dee4fad48).
+
 ## [v5.0.0-67] - 2026-12-05
 
 ### Added
@@ -3248,6 +3261,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-68]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-67...v5.0.0-68
 [v5.0.0-67]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-66...v5.0.0-67
 [v5.0.0-66]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-65...v5.0.0-66
 [v5.0.0-65]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-64...v5.0.0-65
