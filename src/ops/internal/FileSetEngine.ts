@@ -7,6 +7,7 @@ import {
 } from '../../utils/ExportFileFormatUtils';
 import {
   getErrorCallback,
+  notJson,
   replaceEnvSpecificValues,
 } from '../../utils/ExportImportUtils';
 import {
@@ -290,35 +291,6 @@ function textOfContent(content: unknown, path: string): string {
     throw new FrodoError(`The reader did not return text for ${path}.`);
   }
   return content;
-}
-
-/**
- * Where the parser of JSON says that a text is not JSON: the number after `at position` in its message (`... in JSON at position
- * 8`), and nothing else of the message. The messages of the parser that give a position hold no part of the text, and the
- * messages that show a window of the text (`Unexpected token 'x', "..." is not valid JSON`) hold quotes and give no position.
- * A message with a quote in it, or with anything after the position but the line and the column, is therefore not read, so a
- * text that itself says `at position 7` is not taken for a position.
- */
-const POSITION_OF_THE_PARSER =
-  /^[^"]* at position (\d+)(?: \(line \d+ column \d+\))?$/;
-
-/**
- * The error that says a text is not JSON, in place of the one of the parser. The text is the one after the placeholders are
- * filled, and the parser puts a window of the text into its message, the whole text when it is short, so a value that a
- * placeholder was filled with (a secret of the state or a variable of the process) would reach the message, the chain of causes
- * and the stack. The error here holds the position that the parser gives, if it gives one, and nothing else of what it said.
- * @param {unknown} error what the parser threw
- * @returns {FrodoError} the error to keep as the cause
- */
-function notJson(error: unknown): FrodoError {
-  const position = POSITION_OF_THE_PARSER.exec(
-    error instanceof Error ? error.message : ''
-  )?.[1];
-  return new FrodoError(
-    position === undefined
-      ? 'The text is not valid JSON.'
-      : `The text is not valid JSON at position ${position}, counted in the text after its placeholders are filled.`
-  );
 }
 
 /**

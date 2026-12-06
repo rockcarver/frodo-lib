@@ -34,6 +34,15 @@ import {
   TYPED_FILENAME_CASES,
   WORKING_DIRECTORIES,
 } from '../test/exportFileFormat/differentialCases';
+import {
+  chainOf,
+  everythingOf,
+  FILL_NAMES,
+  FILL_SECRET,
+  FILL_SECRET_START,
+  holdFillValues,
+  textsThatFailAfterTheFill,
+} from '../test/utils/FileSetTestKit';
 import * as format from './ExportFileFormatUtils';
 import {
   escapePlaceholders,
@@ -486,7 +495,7 @@ describe('replaceEnvSpecificValues and readJsonFile', () => {
     ]);
   });
 
-  test('a file that is not JSON is a FrodoError that names the file and carries the parse error', () => {
+  test('a file that is not JSON is a FrodoError that names the file and says where, and keeps the error of the parser out of its causes', () => {
     const state = makeFixedState();
     const file = nextFile();
     fs.writeFileSync(file, '{not json');
@@ -500,8 +509,163 @@ describe('replaceEnvSpecificValues and readJsonFile', () => {
     expect((thrown as FrodoError).message).toBe(
       `Error parsing JSON from ${file}`
     );
-    expect((thrown as FrodoError).originalErrors).toEqual([
-      expect.any(SyntaxError),
+    // it held the SyntaxError of the parser, which quotes a window of the text that was parsed (the text after the placeholders
+    // are filled): the cause says where the text fails and nothing of what it says
+    expect((thrown as FrodoError).originalErrors).toHaveLength(1);
+    expect((thrown as FrodoError).originalErrors[0]).not.toBeInstanceOf(
+      SyntaxError
+    );
+    expect((thrown as FrodoError).originalErrors[0].message).toBe(
+      'The text is not valid JSON at position 1, counted in the text after its placeholders are filled.'
+    );
+  });
+});
+
+describe('readJsonFile: a text that is not JSON once its placeholders are filled', () => {
+  // V8 puts a window of the text that failed into the message of its parse error, the whole text when it is short, and the text
+  // is the one after the fill: a value of the state or of the process would reach the message, the chain of causes and the stack
+  const EXPLAINED = 'The text is not valid JSON';
+  let restore: () => void = () => undefined;
+  afterEach(() => restore());
+
+  /**
+   * Read a file and give what was thrown and everything that was printed meanwhile (the debug and the verbose output are on).
+   * @param {string} text the text of the file
+   * @param {'state' | 'environment'} mode where the values of the placeholders are
+   * @param {boolean} resolvePlaceholders whether the placeholders are filled
+   * @returns {{ error: unknown; printed: string }} what was thrown, and what was printed
+   */
+  function readAndWatch(
+    text: string,
+    mode: 'state' | 'environment',
+    resolvePlaceholders = true
+  ): { error: unknown; printed: string } {
+    const state = makeFixedState();
+    state.setDebug(true);
+    state.setVerbose(true);
+    restore = holdFillValues(state, mode);
+    const file = nextFile();
+    fs.writeFileSync(file, text);
+    const printed: string[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
+      (name) =>
+        jest.spyOn(console, name).mockImplementation((...a: unknown[]) => {
+          printed.push(a.map(String).join(' '));
+        })
+    );
+    const out = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: unknown) => {
+        printed.push(String(chunk));
+        return true;
+      });
+    const err = jest
+      .spyOn(process.stderr, 'write')
+      .mockImplementation((chunk: unknown) => {
+        printed.push(String(chunk));
+        return true;
+      });
+    let error: unknown;
+    try {
+      readJsonFile({ filePath: file, resolvePlaceholders, state });
+    } catch (e) {
+      error = e;
+    } finally {
+      [...spies, out, err].forEach((spy) => spy.mockRestore());
+    }
+    return { error, printed: printed.join('\n') };
+  }
+
+  describe.each(['state', 'environment'] as const)(
+    'with the values in the %s',
+    (mode) => {
+      describe.each(textsThatFailAfterTheFill('"_id":"the-id",'))(
+        'a file that is $name',
+        ({ text }) => {
+          it('names the file and shows no part of the value, in the error or in what is printed', () => {
+            const { error, printed } = readAndWatch(text, mode);
+
+            expect(error).toBeInstanceOf(FrodoError);
+            expect((error as Error).message).toMatch(
+              /^Error parsing JSON from .*out-\d+\.json$/
+            );
+            expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+            expect(printed).not.toContain(FILL_SECRET_START);
+            expect(
+              chainOf(error).filter((e) => e instanceof SyntaxError)
+            ).toEqual([]);
+            expect((chainOf(error)[1] as Error).message).toMatch(EXPLAINED);
+          });
+        }
+      );
+    }
+  );
+
+  it('says where the text fails in the text after the fill, and that is all it says', () => {
+    // the member name is not followed by a colon: the parser says where, and that position is in the text after the fill
+    const filled = `{"z" ${FILL_SECRET}}`;
+    let position: string | undefined;
+    try {
+      JSON.parse(filled);
+    } catch (e) {
+      position = /position (\d+)/.exec((e as Error).message)?.[1];
+    }
+    expect(position).toBeDefined();
+
+    const { error } = readAndWatch(`{"z" \${${FILL_NAMES.token}}}`, 'state');
+
+    expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
+      expect.stringMatching(/^Error parsing JSON from /),
+      `${EXPLAINED} at position ${position}, counted in the text after its placeholders are filled.`,
     ]);
+  });
+
+  it('shows no text of a file that is read as it is written (the placeholders are not filled), and does not say that they were', () => {
+    // the placeholders are not filled, so what the file holds is what it holds: it may hold a value that a person typed into it
+    const { error, printed } = readAndWatch(
+      `{"z": ${FILL_SECRET}}`,
+      'state',
+      false
+    );
+
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+    expect(printed).not.toContain(FILL_SECRET_START);
+    const causes = chainOf(error).map((e) => (e as Error).message);
+    expect(causes[1]).toMatch(/^The text is not valid JSON/);
+    expect(causes[1]).not.toContain('counted in the text after');
+  });
+
+  it('gives the position of a file that is read as it is written, and does not say that its placeholders were filled', () => {
+    const text = `{"z" "${FILL_SECRET}"}`;
+    let position: string | undefined;
+    try {
+      JSON.parse(text);
+    } catch (e) {
+      position = /position (\d+)/.exec((e as Error).message)?.[1];
+    }
+    expect(position).toBeDefined();
+
+    const { error } = readAndWatch(text, 'state', false);
+
+    expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
+      expect.stringMatching(/^Error parsing JSON from /),
+      `${EXPLAINED} at position ${position}.`,
+    ]);
+    expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
+  });
+
+  it('reads a text that is JSON only after the fill, as it always did', () => {
+    const state = makeFixedState();
+    restore = holdFillValues(state, 'state', {
+      [FILL_NAMES.document]: `{"_id":"the-id","z":${JSON.stringify(FILL_SECRET)}}`,
+    });
+    const file = nextFile();
+    fs.writeFileSync(file, `\${${FILL_NAMES.document}}`);
+
+    expect(readJsonFile({ filePath: file, state })).toEqual({
+      _id: 'the-id',
+      z: FILL_SECRET,
+    });
   });
 });
