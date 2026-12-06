@@ -6218,7 +6218,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "importService",
     signature: "importService( serviceId: string, importData: ServiceExportInterface, options: ServiceImportOptions ): Promise<AmServiceSkeleton>",
-    description: "Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first",
+    description: "Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). The next descendents are written one by one, each as it is, with its own `enabled`.",
     params: [
       { name: "serviceId", type: "string", description: "The service id/name to add", required: true },
       { name: "importData", type: "ServiceExportInterface", description: "The service configuration export data to import", required: true },
@@ -6230,7 +6230,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "importServices",
     signature: "importServices( importData: ServiceExportInterface, options: ServiceImportOptions, resultCallback?: ResultCallback<AmServiceSkeleton> ): Promise<AmServiceSkeleton[]>",
-    description: "Imports multiple services from the same file. Optionally clean (remove) existing services first",
+    description: "Imports multiple services from the same file. Optionally clean (remove) existing services first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). The next descendents are written one by one, each as it is, with its own `enabled`.",
     params: [
       { name: "importData", type: "ServiceExportInterface", description: "The service configuration export data to import", required: true },
       { name: "options", type: "ServiceImportOptions", description: "Import options", required: true },
