@@ -1294,10 +1294,20 @@ releases missed):
   because the ESVs of a Cloud tenant cannot be read, with the new code
   `ESV_PLACEHOLDER_UNVERIFIED`; nothing is written. They used to write the text,
   which can stop AM from starting. The code is on the error that the function
-  throws, or on the error that it wraps, as for the other codes. A placeholder with
-  a default, a name outside `esv.`, a bare `esv.x` and a text without a placeholder
-  are not checked; a deployment that has no ESV API gets a notice and the write
-  goes on. The new state option `allowUnresolvedEsvPlaceholders`
+  throws, or on the error that it wraps, as for the other codes. The ESV of a
+  placeholder is found by the one documented mapping, each `.` of the name is a
+  `-` of the id (`esv.a.b` is `esv-a-b`), and by nothing else: a different case,
+  `_` or a `-` typed in the name (`&{esv.a-b}`) does not match, and the refusal
+  names an ESV with a similar spelling as a hint. A secret that exists but is not
+  allowed in placeholders is refused with `ESV_PLACEHOLDER_UNRESOLVED` as well.
+  Only the `script` field of a script and of a custom node is read, not their
+  other fields (the properties, the display name, the description). A placeholder with a default, a name outside
+  `esv.`, a bare `esv.x`, a form that is not the documented one (blanks inside the
+  braces, upper case `ESV`, a name split by a line break, a placeholder that is not
+  closed) and a text without a placeholder are not checked; a deployment that has no
+  ESV API gets a notice and the write goes on, and a deployment type that is not
+  known is asked like a Cloud tenant and refused when the ESVs cannot be read. The
+  new state option `allowUnresolvedEsvPlaceholders`
   (`state.setAllowUnresolvedEsvPlaceholders(true)`, off by default, never read from
   the environment) writes the text anyway, and the MCP server carries it to the
   instances that it makes for a request. The rule is recorded in

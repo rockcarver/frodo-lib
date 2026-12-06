@@ -37,7 +37,7 @@ const IDM_DEPLOYMENTS: McpDeploymentType[] = ['cloud', 'forgeops'];
  * holds them would move the script capabilities up in the results for a question about ESVs.
  */
 const ESV_PLACEHOLDER_NOTE =
-  'Script text must not contain `&{esv.<name>}` for an ESV that does not exist, not even in a comment: it can stop AM from starting, and the write is refused. To read an ESV in a script use `systemEnv.getProperty("esv.my.name")`.';
+  'Script text must not contain `&{esv.<name>}` for an ESV that does not exist, not even in a comment: it can stop AM from starting, and the write is refused. To read an ESV in a script use `systemEnv.getProperty("esv.my.name")`; the ESV must exist in that form too, and that form is not checked here.';
 
 /**
  * Static map of capability ID prefixes and exact IDs to explicit metadata overrides.
