@@ -210,6 +210,13 @@ describe('findEsvPlaceholders: defaults', () => {
     expect(needed('&{esv.a|&{esv.c}}\n&{esv.d}')).toEqual(['esv-d']);
     // a placeholder with a default of its own stays a placeholder with a default
     expect(needed('&{esv.a|&{esv.c|x}\n')).toEqual([]);
+    // the line break ends the default whichever line break it is, and what follows it is outside, with the closing brace plain
+    for (const lineBreak of ['\n', '\r', '\r\n']) {
+      expect(needed(`&{esv.a|&{esv.c}${lineBreak}&{esv.d}}`)).toEqual([
+        'esv-c',
+        'esv-d',
+      ]);
+    }
   });
 
   test('12b: a default that is left open does not hide a plain placeholder that follows it on the same line', () => {

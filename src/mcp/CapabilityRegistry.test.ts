@@ -1308,9 +1308,12 @@ describe('the notes about ESV placeholders in script text', () => {
     'script.updateScript',
     'script.updateScriptSource',
   ];
-  /** what an agent has to learn from the note: the form, that it must exist, that a comment counts, and how to read an ESV */
+  /**
+   * what an agent has to learn from the note: the form, that it must exist, that a comment counts, how to read an ESV, and that
+   * the ESV must exist in that form too, which the check does not look at
+   */
   const NOTE =
-    /&\{esv\.<name>\}.* ESV that does not exist, not even in a comment.*systemEnv\.getProperty\("esv\.my\.name"\)/s;
+    /&\{esv\.<name>\}.* ESV that does not exist, not even in a comment.*systemEnv\.getProperty\("esv\.my\.name"\).*the ESV must exist in that form too, and that form is not checked here\./s;
 
   const notesOf = () =>
     new Map(

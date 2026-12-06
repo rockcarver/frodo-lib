@@ -716,6 +716,7 @@ describe('the checker reports a gap', () => {
       'ops/Other.ts': `export { getScript } from '../api/ScriptApi';
        export * from './ScriptTypeOps';
        export type { ScriptSkeleton } from '../api/ScriptApi';
+       export type * from '../api/NodeApi';
        export { type ScriptSkeleton as S } from '../api/ScriptApi';
        export const f = () => import('./ScriptTypeOps');
        export const g = () => import(someVariable);`,
