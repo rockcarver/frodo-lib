@@ -7,7 +7,8 @@
  * and parses the text again. When a value breaks the JSON (a quote, a backslash), the parser's error quotes a window of the
  * text, which holds the value: a secret of the state would reach the message of the failed import, the chain of causes and the
  * stack. These tests prove that the failure of one object says only that the object is not JSON after the fill, and where,
- * and that the other objects are still imported.
+ * and that the other objects are still imported. A value that holds the characters of the replacement patterns of a string
+ * (`$$`, `$&`) is put into the object as it is.
  *
  * Only the api layer is faked. Hermetic: made-up ids and values, no network, no files.
  */
@@ -159,6 +160,29 @@ describe('import: an object that is not JSON once its placeholders are filled', 
       expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
       expect(printed.join('\n')).not.toContain(FILL_SECRET_START);
     });
+  });
+
+  // the value is put into the text of the object as it is: the characters of the replacement patterns of a string are characters of
+  // a password like any other (`p$$w` was imported as `p$w`)
+  it.each([
+    ['two dollar signs', 'p$$w'],
+    ['an ampersand pattern', 'a$&b'],
+    ['a pattern of the text before the match', 'a$`b'],
+    ['a pattern of the text after the match', "a$'b"],
+    ['a pattern of a group', 'a$1b'],
+    ['a dollar sign at the end', 'abc$'],
+  ])('imports a value with %s as it is', async (_what, value) => {
+    state.setEnv(NAME, value);
+
+    await importConfigEntities({
+      importData: importData() as never,
+      options: { entitiesToImport: undefined, validate: false } as never,
+      state,
+    });
+
+    expect(
+      putConfigEntity.mock.calls.map(([args]) => args.entityData)
+    ).toContainEqual({ _id: 'sample/broken', note: `a ${value} b` });
   });
 
   it('imports an object whose value needs no escape, as it always did', async () => {

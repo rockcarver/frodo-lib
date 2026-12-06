@@ -971,8 +971,9 @@ export function substituteEnvParams(input: string, reader: Reader): string {
 export function unSubstituteEnvParams(input: string, reader: Reader): string {
   Object.entries(reader).forEach(([key, value]) => {
     // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
-    // placeholder is replaced by the env VALUE.
-    input = input.replaceAll(`\${${key}}`, value);
+    // placeholder is replaced by the env VALUE, as it is: a function gives the
+    // replacement, so that `$$`, `$&` and `$1` of a value are not patterns.
+    input = input.replaceAll(`\${${key}}`, () => value);
   });
   return input;
 }

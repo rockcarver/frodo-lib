@@ -1457,8 +1457,13 @@ function unSubstituteEntityWithEnv(
   let configEntityString = stringify(entity);
   envReplaceParams.forEach(([key, value]) => {
     // replaceall(`${key}`, value, configEntityString) semantics: on import,
-    // the `${KEY}` placeholder is replaced by the env VALUE.
-    configEntityString = configEntityString.replaceAll(`\${${key}}`, value);
+    // the `${KEY}` placeholder is replaced by the env VALUE, as it is: a
+    // function gives the replacement, so that `$$`, `$&` and `$1` of a value
+    // are not patterns.
+    configEntityString = configEntityString.replaceAll(
+      `\${${key}}`,
+      () => value
+    );
   });
   try {
     return JSON.parse(configEntityString);
