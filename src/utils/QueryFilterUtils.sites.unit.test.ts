@@ -492,6 +492,12 @@ const VALUES: {
     double: 'Zoë 名前',
     single: 'Zoë 名前',
   },
+  {
+    name: 'leading and trailing blank',
+    value: ' a ',
+    double: ' a ',
+    single: ' a ',
+  },
   { name: 'asterisk', value: 'a*b', double: 'a*b', single: 'a*b' },
   { name: 'slash', value: 'a/b', double: 'a/b', single: 'a/b' },
   { name: 'percent sign', value: 'a%b', double: 'a%b', single: 'a%b' },
@@ -566,6 +572,37 @@ describe.each(SITES)('$site, a value without special characters', (site) => {
       expect(sent.map((call) => new URL(call.url).href)).toEqual([
         site.legacy.replace('{v}', encodeURIComponent(written)),
       ]);
+    }
+  );
+});
+
+/**
+ * values with a character that the request layer leaves raw in a query (`: , ; = @`): the library has always sent them raw at the
+ * sites that did not URL encode the filter (agents, policy sets, resource types and the IGA lookups), and sends them percent
+ * encoded now, as the other sites always did. The encoded text is written by hand here (not computed), so that a site that
+ * writes the character raw again fails.
+ */
+const ENCODED_VALUES = [
+  { value: 'a:b', encoded: 'a%3Ab' },
+  { value: 'a,b', encoded: 'a%2Cb' },
+  { value: 'a;b', encoded: 'a%3Bb' },
+  { value: 'a=b', encoded: 'a%3Db' },
+  { value: 'a@b', encoded: 'a%40b' },
+];
+
+describe.each(SITES)('$site, a value with : , ; = @', (site) => {
+  test.each(ENCODED_VALUES)(
+    '3: $value: the character is sent percent encoded: $encoded',
+    async ({ value, encoded }) => {
+      const sent = await lookups(site, value);
+      expect(sent.map((call) => new URL(call.url).href)).toEqual([
+        site.legacy.replace('{v}', encoded),
+      ]);
+      // and the filter decodes to the value that was typed
+      const { filters } = filterOf(sent[0]);
+      expect(readLiteralAfter(filters[0], site.prefix).value).toBe(
+        `${site.inside ?? ''}${value}`
+      );
     }
   );
 });

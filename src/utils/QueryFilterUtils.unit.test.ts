@@ -88,7 +88,13 @@ const ROWS: Row[] = [
     single: 'Zoë 名前 🙂',
   },
   {
-    name: 'control character (the grammar has no escape for it)',
+    name: 'leading and trailing blank (kept: a name is looked up as it was typed)',
+    value: ' a ',
+    double: ' a ',
+    single: ' a ',
+  },
+  {
+    name: 'control character (left as it is)',
     value: 'a\nb\tc',
     double: 'a\nb\tc',
     single: 'a\nb\tc',

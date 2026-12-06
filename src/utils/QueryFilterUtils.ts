@@ -12,8 +12,11 @@
  *
  * Only the quote that the site uses is escaped: the other type of quote is plain text inside a string, and a filter that holds
  * the value of an ordinary name is the same text as before. The function does not URL encode the value: the request that
- * carries the filter does (`encodeURIComponent`), and the characters of a URL are no concern of the filter grammar. The grammar
- * has no escape for a control character, so it is left as it is.
+ * carries the filter does (`encodeURIComponent`), and the characters of a URL are no concern of the filter grammar. A control
+ * character is left as it is. What is verified: the open source parser of the filter has no escape for a control character (it
+ * drops a backslash and keeps the next character, so a line feed after a backslash is read as a line feed), and the
+ * documentation points at RFC 7159, section 7, for the escape character. What is not verified: how a tenant reads a control
+ * character, a backslash or an apostrophe escape in its own service (AM, IDM, and the governance service of IGA).
  *
  * It does not replace a comparison of the answer with the value that was typed: the answer of a lookup is still checked where the
  * caller acts on it (`keepExactMatches`), as a second line of defence.

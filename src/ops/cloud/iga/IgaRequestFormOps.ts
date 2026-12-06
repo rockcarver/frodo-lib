@@ -142,7 +142,7 @@ export type RequestForm = {
    * @param {boolean} onlyWorkflow Optional flag to return only workflow related assignments. Default: false
    * @param {ResultCallback<RequestFormAssignment>} resultCallback Optional callback to process individual results
    * @returns {RequestFormAssignment[]} the deleted orphaned form assignments
-   * @throws {FrodoError} If the workflow id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. The other ids select which assignments are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed.
+   * @throws {FrodoError} If the workflow id leaves the route of the request where it goes into a path: the workflow of a listed assignment is read by its id, the request path guard of the library refuses an id that leaves the route, and nothing is written. The assignments are listed with the id inside a filter, where it is data and is sent as it is (a `#` as `%23`), so an id that no listed assignment carries ends the call with an empty list. The other ids select which assignments are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed.
    */
   deleteOrphanedRequestFormAssignments(
     formId?: string,
