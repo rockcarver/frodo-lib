@@ -1100,9 +1100,12 @@ export async function exportFullConfiguration({
 /**
  * Import full configuration
  *
- * The variables and secrets of the import data count as ESVs that exist while the import runs: a custom node is imported
- * before them, and a script or custom node script of the same import that names one of them is not refused for an ESV that
- * the import creates a moment later (see `declareEsvIds`).
+ * The variables and secrets of the import data count as ESVs that exist until their own steps are done: a custom node is
+ * imported before them, and a custom node script of the same import that names one of them is not refused for an ESV that
+ * the import creates a moment later (see `declareEsvIds`). The ids are declared by what the import data holds, not by what
+ * the import achieves: a custom node is written on the promise that its ESV is imported after it, and stays written when
+ * that import fails. The ids are released when the secrets and the variables have been imported, so that the scripts of the
+ * realms, which come after, are checked against the ESVs that the tenant holds.
  * @param {FullExportInterface} importData import data
  * @param {FullImportOptions} options import options
  * @param {ResultCallback} resultCallback Optional callback to process individual results
@@ -1131,7 +1134,7 @@ export async function importFullConfiguration(params: {
       : []
   );
   try {
-    return await importEverything(params);
+    return await importEverything({ ...params, releaseEsvIds: release });
   } finally {
     release();
   }
@@ -1155,11 +1158,14 @@ async function importEverything({
     includeDynamic: true,
   },
   resultCallback = void 0,
+  releaseEsvIds,
   state,
 }: {
   importData: FullExportInterface;
   options: FullImportOptions;
   resultCallback: ResultCallback<any>;
+  /** releases the ids that `importFullConfiguration` declared; called once the secrets and the variables are imported */
+  releaseEsvIds: () => void;
   state: State;
 }): Promise<(object | any[])[]> {
   let response: (object | any[])[] = [];
@@ -1320,6 +1326,9 @@ async function importEverything({
       isCloudDeployment && includeDynamic && !!importData.global.variable
     )
   );
+  // The ESVs of the import data were written (or their write failed): from here on the tenant holds what it holds, and a
+  // script that names an ESV that the import failed to create is refused.
+  releaseEsvIds();
   response.push(
     await importWithErrorHandling(
       importConfigEntities,

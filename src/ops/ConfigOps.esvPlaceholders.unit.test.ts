@@ -10,17 +10,35 @@
  *    names a variable of the same import data would be refused for an ESV that the import creates a moment later. The ids of
  *    the variables and secrets of the import data count as present while the import runs (`declareEsvIds`), and not after it.
  * 2. Every function of the library that creates, updates or deletes an ESV clears the list of the ESVs that the check kept
- *    (`forgetEsvIndex`), the facade `deleteSecret` too, which does not go through the function of the ops module.
+ *    (`forgetEsvIndex`), the facade `deleteSecret` too, which does not go through the function of the ops module, and a write
+ *    that fails too.
+ * 3. The ids of the import data count only until the secrets and the variables are imported: a script of a realm, which comes
+ *    after, that names an ESV whose import failed is refused.
  *
  * The request layer (`BaseApi`) is replaced by a fake tenant that keeps its variables and secrets and records the requests.
  * Unit test: no network, no recordings, no tenant. The names are made up.
  */
 import { jest } from '@jest/globals';
+import { AxiosError } from 'axios';
 
 type Entry = { _id: string; [key: string]: unknown };
 const variables = new Map<string, Entry>();
 const secrets = new Map<string, Entry>();
 let log: string[] = [];
+/** a request that fails: `before` is not applied by the tenant, `after` is applied and the answer is an error (by `METHOD /path`) */
+const failing = new Map<string, 'before' | 'after'>();
+
+const serverError = () => {
+  const error = new AxiosError(
+    'Request failed with status code 500',
+    'ERR_BAD_RESPONSE'
+  );
+  error.response = {
+    status: 500,
+    data: { code: 500, message: 'Internal Server Error' },
+  } as AxiosError['response'];
+  return error;
+};
 
 const notFound = () => ({
   response: { status: 404, data: { code: 404, message: 'Not Found' } },
@@ -29,6 +47,14 @@ const notFound = () => ({
 const answer = (method: string, url: string, body?: any) => {
   const path = new URL(url).pathname;
   log.push(`${method} ${path}`);
+  const failure = failing.get(`${method} ${path}`);
+  if (failure === 'before') throw serverError();
+  const result = respond(method, path, body);
+  if (failure === 'after') throw serverError();
+  return result;
+};
+
+const respond = (method: string, path: string, body?: any) => {
   const list = path.match(/^\/environment\/(variables|secrets)$/);
   if (list && method === 'GET') {
     const store = list[1] === 'variables' ? variables : secrets;
@@ -119,6 +145,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockImplementation(() => clock);
   variables.clear();
   secrets.clear();
+  failing.clear();
   log = [];
 });
 
@@ -139,6 +166,9 @@ function codeOf(error: any): string | undefined {
   }
   return undefined;
 }
+
+/** the codes of a list of errors, each with the first code that its chain holds */
+const codesOf = (errors: any[]) => errors.map(codeOf);
 
 async function outcome(promise: Promise<unknown>): Promise<string> {
   try {
@@ -296,6 +326,48 @@ describe('the ESVs of the same import data', () => {
     expect(nodeWrites().length).toBeGreaterThan(0);
   });
 
+  test('5b: the options of a caller that does not say includeDynamic import the ESVs, so their ids are declared (it is on by default)', async () => {
+    for (const options of [{ includeStatic: true }, undefined]) {
+      variables.clear();
+      log = [];
+      const frodo = instance();
+      const errors: any[] = [];
+      await frodo.config.importFullConfiguration(
+        payload('// &{esv.example.name}', ['esv-example-name']),
+        options as any,
+        (error) => error && errors.push(error)
+      );
+      expect(errors).toEqual([]);
+      expect(variables.has('esv-example-name')).toBe(true);
+      expect(nodeWrites().length).toBeGreaterThan(0);
+      expect(reads()).toBe(0);
+    }
+  });
+
+  test('5c: a secret of the import data is declared too, not only a variable', async () => {
+    const frodo = instance();
+    const errors: any[] = [];
+    const data = payload('// &{esv.example.name}', []);
+    data.global.secret = {
+      'esv-example-name': {
+        _id: 'esv-example-name',
+        description: 'd',
+        encoding: 'generic',
+        useInPlaceholders: true,
+        activeVersion: '1',
+        versions: [{ version: '1', valueBase64: 'eA==' }],
+      },
+    };
+    await frodo.config.importFullConfiguration(
+      data,
+      { includeStatic: true, includeDynamic: true } as any,
+      (error) => error && errors.push(error)
+    );
+    expect(nodeWrites().length).toBeGreaterThan(0);
+    expect(codesOf(errors)).not.toContain('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(reads()).toBe(0);
+  });
+
   test('6: a tenant that is not a Cloud tenant imports no ESVs and declares none', async () => {
     const frodo = FrodoLib({
       host: HOST,
@@ -377,6 +449,16 @@ describe('a write of an ESV clears the list that the check kept', () => {
     expect(await check(frodo, ID)).toBe('ESV_PLACEHOLDER_UNRESOLVED');
   });
 
+  test('13a: createVariable that fails clears the list too: the tenant may have applied the write', async () => {
+    const frodo = instance();
+    expect(await check(frodo, ID)).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    failing.set(`PUT /environment/variables/${ID}`, 'after');
+    await expect(
+      frodo.cloud.variable.createVariable(ID, 'value', 'd')
+    ).rejects.toBeDefined();
+    expect(await check(frodo, ID)).toBe('written');
+  });
+
   test('14: a write of one instance leaves the list of another instance alone', async () => {
     const first = instance();
     const second = instance();
@@ -388,5 +470,80 @@ describe('a write of an ESV clears the list that the check kept', () => {
     // the second instance still holds the list that it read: it is not told about the change of the other
     expect(await check(second, ID)).toBe('written');
     expect(await check(first, ID)).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+  });
+});
+
+describe('the ids of the import data are released before the realms', () => {
+  const SCRIPT_ID = '66666666-6666-6666-6666-666666666666';
+  const realmScript = (text: string) => ({
+    _id: SCRIPT_ID,
+    name: 'example script',
+    script: Buffer.from(text).toString('base64'),
+    language: 'JAVASCRIPT',
+    context: 'SOCIAL_IDP_PROFILE_TRANSFORMATION',
+    default: false,
+  });
+  /** the import data: the variable `esv-example-name`, and a script of the realm alpha that names it */
+  const withRealmScript = () =>
+    ({
+      meta: {},
+      global: {
+        variable: { 'esv-example-name': variableEntry('esv-example-name') },
+      },
+      realm: {
+        alpha: {
+          script: { [SCRIPT_ID]: realmScript('// &{esv.example.name}') },
+        },
+      },
+    }) as any;
+  const scriptWrites = () =>
+    log.filter(
+      (l) => l.startsWith('PUT ') && l.includes(`/scripts/${SCRIPT_ID}`)
+    );
+  const run = async (data: any) => {
+    const errors: any[] = [];
+    await instance().config.importFullConfiguration(
+      data,
+      { includeStatic: true, includeDynamic: true } as any,
+      (error) => error && errors.push(error)
+    );
+    return errors;
+  };
+
+  test('15: when the variable is written, the script of the realm that names it is written, with no read of the list', async () => {
+    const errors = await run(withRealmScript());
+    expect(errors).toEqual([]);
+    expect(variables.has('esv-example-name')).toBe(true);
+    expect(scriptWrites()).toHaveLength(1);
+  });
+
+  test('16: when the write of the variable fails, the script of the realm that names it is refused and not written', async () => {
+    failing.set('PUT /environment/variables/esv-example-name', 'before');
+    const errors = await run(withRealmScript());
+    expect(variables.has('esv-example-name')).toBe(false);
+    expect(scriptWrites()).toEqual([]);
+    expect(codesOf(errors)).toContain('ESV_PLACEHOLDER_UNRESOLVED');
+    // the failure of the variable is reported too: it is the cause
+    expect(errors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('17: the same when the tenant applied the write of the variable and the answer was an error: the list is read, and the variable is there', async () => {
+    failing.set('PUT /environment/variables/esv-example-name', 'after');
+    const errors = await run(withRealmScript());
+    expect(variables.has('esv-example-name')).toBe(true);
+    expect(scriptWrites()).toHaveLength(1);
+    expect(codesOf(errors)).not.toContain('ESV_PLACEHOLDER_UNRESOLVED');
+  });
+
+  test('18: a custom node of the import data is written before the variable, on the promise that the import follows, and stays written when it fails', async () => {
+    failing.set('PUT /environment/variables/esv-example-name', 'before');
+    const errors = await run(
+      payload('// &{esv.example.name}', ['esv-example-name'])
+    );
+    expect(variables.has('esv-example-name')).toBe(false);
+    expect(
+      log.filter((l) => l.includes('/json/node-designer/node-type')).length
+    ).toBeGreaterThan(0);
+    expect(codesOf(errors)).not.toContain('ESV_PLACEHOLDER_UNRESOLVED');
   });
 });
