@@ -517,6 +517,12 @@ describe('the merge', () => {
         },
       }),
     ],
+    [
+      'one member of idm that has another name than the id of the realm, with an entity that holds the id of the realm',
+      JSON.stringify({
+        idm: { 'fieldPolicy/bravo_user': { _id: 'fieldPolicy/alpha_user' } },
+      }),
+    ],
     ['an empty idm', '{"idm":{}}\n'],
     ['an idm that is a list', '{"idm":[]}\n'],
     [

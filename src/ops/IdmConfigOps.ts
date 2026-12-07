@@ -3734,8 +3734,9 @@ function unwrapPasswordPolicy({
   if (typeof idm === 'object' && idm !== null) {
     const members = Object.keys(idm);
     if (members.length === 1 && members[0] === id) {
-      // what the member is, is for the check of the id to say
-      return (idm as Record<string, unknown>)[id] as Record<string, unknown>;
+      // what the member is, is for the check of the id to say; the one that is taken is the only member that there is
+      const [only] = members;
+      return (idm as Record<string, Record<string, unknown>>)[only];
     }
   }
   return data;
