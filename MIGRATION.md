@@ -1625,9 +1625,11 @@ releases missed):
     named `__proto__`. Of these the commands wrote an endpoint script that is not a
     text as the text `undefined` or as JSON, the script of a custom node that is a
     list as its elements joined by commas, the script of a schedule that is an
-    object as a JSON file named for a script, and the pages or messages of an email
-    template that are a text as one file for each letter, and they took the part of
-    an id between its first and its second slash for the name.
+    object as a JSON file named for a script, the pages or messages of an email
+    template that are a list as one file for each element, and the pages or messages
+    that are a text as the file of the first letter, after which the command failed
+    the template; and they took the part of an id between its first and its second
+    slash for the name.
   - A push refuses with no request a file whose `_id` is not the id of the type
     (`endpoint/<name>`, `schedule/<name>` and `emailTemplate/<name>` with one name
     after the slash, one name for a custom node, and none holds `${`), where the
@@ -1643,12 +1645,13 @@ releases missed):
   - The script of a custom node is the file `<folder>.js` of its folder, whatever
     the `script.file` of its JSON says, as the command read it. Every other
     reference to a text file is read only when it is the one that a pull wrote: a
-    `file` that a placeholder made, that holds a placeholder or that leaves the
-    folder of the object is refused with no request, where the commands read the file
-    after the placeholders were filled. The text of a file is read as it is, and
-    the JSON has its placeholders filled; the import of the config entities of
-    IDM (endpoints and schedules) fills a `${NAME}` again for a name that the
-    state holds, as it always did.
+    `file` that a placeholder made or that holds a placeholder is refused with no
+    request, where the commands filled the placeholders and read the file that the
+    result names (a `file` that leaves the folder of the object, `../x` or an
+    absolute path, was refused by the commands as well). The text of a file is
+    read as it is, and the JSON has its placeholders filled; the import of the
+    config entities of IDM (endpoints and schedules) fills a `${NAME}` again for a
+    name that the state holds, as it always did.
   - A schedule whose script is a file on the server (its JSON holds a `file` and no
     `source`) is pulled as its JSON alone, with that reference, and a push of the
     folder looks for the file below the folder of the schedule and fails the folder
