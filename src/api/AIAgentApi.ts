@@ -25,7 +25,7 @@ const getApiConfig = () => {
 /**
  * An AI agent (agent type `AIAgent`) as Access Management answers it.
  */
-export type AIAgentSkeleton = AmConfigEntityInterface;
+type AIAgentSkeleton = AmConfigEntityInterface;
 
 /**
  * Get all AI agents of the realm

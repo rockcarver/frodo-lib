@@ -41,6 +41,8 @@ const agentGroupsURLTemplate =
 const apiVersion = 'protocol=2.1,resource=%s';
 const globalVersion = '1.0';
 const realmVersion = '1.0';
+// The resource version of the agent type AIAgent, for the requests that this file still builds for it (the global configuration and the agent groups).
+// The realm-level requests of the type are built by AIAgentApi.ts, which owns the version for AI agents: change it there first.
 const aiagentVersion = '2.0';
 
 const getApiConfig = (globalConfig: boolean, aiagent: boolean = false) => {

@@ -9,12 +9,11 @@
  * Some agent types have an api module and an ops module of their own (OAuth2
  * clients, CIMD profiles, AI agents). The generic agent code reads every agent
  * type that a realm lists, so it has to be told to skip them:
- * `AGENT_TYPES_WITH_OWN_MODULE`
- * in `AgentOps.ts`. A type that has a module and is not on that list is read by
- * both, and a full export holds every object of it twice, under `agent` and under
- * the key of its module; a full import writes it twice. That is what happened
- * to trusted JWT issuers from 4.0.0 on (lib PR #580) and went unnoticed because
- * each copy is correct on its own.
+ * `AGENT_TYPES_WITH_OWN_MODULE` in `AgentOps.ts`. A type that has a module and
+ * is not on that list is read by both, and a full export holds every object of
+ * it twice, under `agent` and under the key of its module; a full import writes
+ * it twice. That is what happened to trusted JWT issuers from 4.0.0 on (lib PR
+ * #580) and went unnoticed because each copy is correct on its own.
  *
  * What fails here:
  *
