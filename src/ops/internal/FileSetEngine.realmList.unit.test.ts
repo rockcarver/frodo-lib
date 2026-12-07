@@ -1612,6 +1612,54 @@ describe('withoutRequest: the error of a failed write without the request', () =
       expect((withoutRequest(answered) as AxiosError).status).toBe(502);
       expect(withoutRequest(plain)).toBe(plain);
     });
+
+    it('takes the status of the copy from the answer when the error has none of its own', () => {
+      const original = Object.assign(noAnswer(), {
+        status: undefined,
+        response: { status: 503, statusText: 'Service Unavailable' },
+      });
+
+      const copy = withoutRequest(original) as AxiosError;
+
+      expect(original.status).toBeUndefined();
+      expect(copy.status).toBe(503);
+      expect(copy.response?.status).toBe(503);
+    });
+
+    it('keeps the stack of the error, of an error of axios and of a FrodoError, and the text and the headers of the answer of the server', () => {
+      const original = Object.assign(noAnswer(), {
+        status: 502,
+        response: {
+          status: 502,
+          statusText: 'Bad Gateway',
+          data: { message: 'gw' },
+          headers: { 'x-served-by': 'gateway-1' },
+          config: { headers: { Authorization: `Bearer ${FILL_SECRET}` } },
+        },
+      });
+      const wrapper = new FrodoError('Error writing', original);
+
+      const copy = withoutRequest(original) as AxiosError;
+      const wrapped = withoutRequest(wrapper) as FrodoError;
+
+      expect(copy.stack).toBe(original.stack);
+      expect(wrapped.stack).toBe(wrapper.stack);
+      expect(copy.response?.statusText).toBe('Bad Gateway');
+      expect(copy.response?.data).toEqual({ message: 'gw' });
+      expect(copy.response?.headers).toEqual({ 'x-served-by': 'gateway-1' });
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+    });
+
+    it('gives the config of the copy and the one of its answer an empty set of headers, not none', () => {
+      const original = Object.assign(noAnswer(), {
+        response: { status: 502, statusText: 'Bad Gateway' },
+      });
+
+      const copy = withoutRequest(original) as AxiosError;
+
+      expect(copy.config?.headers).toEqual({});
+      expect(copy.response?.config?.headers).toEqual({});
+    });
   });
 
   it('keeps the transaction id and the code of a FrodoError, and an error that holds no request as it is', () => {
