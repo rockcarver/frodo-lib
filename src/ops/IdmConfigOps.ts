@@ -344,7 +344,7 @@ export type IdmConfig = {
    */
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
-   * Pull the organization privileges (the config entities that hold the privileges that the owners and the administrators of an organization have: `privilegeAssignments`, which is global, and one for each realm, `<realm>OrgPrivileges`, or `privileges` for the root realm of a deployment that is not PingOne Advanced Identity Cloud) as a file set. The file set holds one file for each entity, `org-privileges/<name>.json`, and owns the folder `org-privileges`, unless one realm was asked for: a read that was narrowed to one realm cannot say what the tenant no longer has, so the set owns no folder then. The pull reads the list of realms first (unless one realm was asked for), then `privilegeAssignments`, then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, except the file of the privilege assignments, which never has it, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an entity that cannot be read (the finding is `unreadable`, with the status), a realm that is not a name (`refused`, and no request is sent for it), an entry whose id is not an id of this type (`not-of-type`), an id that is not one name, or holds `${`, or leaves no file name (`refused`), and an id whose file name another one has (`collision`). A realm that has no configuration (the tenant answers 404) is a `notice` finding when no realm was asked for, and `unreadable` when one was: what was asked for has to exist. The privilege assignments have to exist. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no organization privileges: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the id of the entity. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the organization privileges (the config entities that hold the privileges that the owners and the administrators of an organization have: `privilegeAssignments`, which is global, and one for each realm, `<realm>OrgPrivileges`, or `privileges` for the root realm of a deployment that is not PingOne Advanced Identity Cloud) as a file set. The file set holds one file for each entity, `org-privileges/<name>.json`, and owns the folder `org-privileges`, unless one realm was asked for or an entity could not be read: a read that was narrowed to one realm cannot say what the tenant no longer has, and a set that lacks the file of an entity that could not be read must not let a caller that cleans an owned folder remove the file that it holds, so the set owns no folder then. The pull reads the list of realms first (unless one realm was asked for), then `privilegeAssignments`, then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, except the file of the privilege assignments, which never has it, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an entity that cannot be read (the finding is `unreadable`, with the status), a realm that is not a name (`refused`, and no request is sent for it), an entry whose id is not an id of this type (`not-of-type`), an id that is not one name, or holds `${`, or leaves no file name (`refused`), and an id whose file name another one has (`collision`). A realm that has no configuration (the tenant answers 404) is a `notice` finding when no realm was asked for, and `unreadable` when one was: what was asked for has to exist. The privilege assignments have to exist. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no organization privileges: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the id of the entity. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull (its entity, and the privilege assignments); every realm of the deployment when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
@@ -3541,7 +3541,9 @@ export async function mergeOrgPrivilegesConfig({
  * The root realm of a Cloud deployment is left out. A realm that has no entity is a notice when no realm was asked for, and a
  * failure when one was (what was asked for has to exist); the privilege assignments have to exist. An entity that cannot be read
  * is the finding of its id, and the others are still read; a list of realms that cannot be read gives one finding and nothing is
- * read. A pull that was narrowed to one realm owns no folder: it cannot say what the tenant no longer has.
+ * read. A pull that was narrowed to one realm owns no folder: it cannot say what the tenant no longer has. Neither does a pull
+ * that could not read an entity (a notice that an entity does not exist does not change that): the set lacks the file of that
+ * entity, and a caller that cleans an owned folder would remove the file that it holds.
  * @param {string} realm Optional. The one realm to pull; none, or the default key, means every realm
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and the findings
@@ -3619,10 +3621,14 @@ export async function pullOrgPrivilegesConfig({
     }
   }
   const split = splitOrgPrivilegesConfig(entities);
+  // a pull that was narrowed to one realm, or that could not read an entity, cannot say what the tenant no longer has: an entity
+  // that could not be read has no file in the set, and a caller that cleans an owned folder would remove the file that it holds
+  const complete =
+    !asked && !findings.some(({ kind }) => kind === 'unreadable');
   return {
-    fileSet: asked
-      ? buildFileSet({ files: split.fileSet.files, ownedFolders: [] })
-      : split.fileSet,
+    fileSet: complete
+      ? split.fileSet
+      : buildFileSet({ files: split.fileSet.files, ownedFolders: [] }),
     findings: [...findings, ...split.findings],
   };
 }

@@ -400,6 +400,9 @@ describe('the pull', () => {
       `${FOLDER}/bravoOrgPrivileges.json`,
       `${FOLDER}/privilegeAssignments.json`,
     ]);
+    // the set lacks the file of the entity that could not be read, so it must not own the folder: a caller that cleans an owned
+    // folder would remove the file that it holds
+    expect(result.fileSet.ownedFolders).toEqual([]);
     expect(result.findings).toEqual([
       {
         kind: 'unreadable',
@@ -407,6 +410,21 @@ describe('the pull', () => {
         message: 'it could not be read (HTTP 500)',
       },
     ]);
+  });
+
+  it('owns no folder when the privilege assignments could not be read either', async () => {
+    const tenant = routedTenant({
+      ...goldenRoutes(),
+      [GET('privilegeAssignments')]: { status: 500, data: { message: 'boom' } },
+    });
+
+    const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+    expect(result.fileSet.files.map((f) => f.path)).toEqual([
+      `${FOLDER}/alphaOrgPrivileges.json`,
+      `${FOLDER}/bravoOrgPrivileges.json`,
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual([]);
   });
 
   it('gives one finding that names the list when the list of realms cannot be read, and reads nothing else', async () => {
