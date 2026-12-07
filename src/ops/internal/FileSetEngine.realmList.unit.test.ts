@@ -1580,6 +1580,22 @@ describe('withoutRequest: the error of a failed write without the request', () =
       expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
     });
 
+    it('still copies an error that is named AxiosError and has no flag', () => {
+      const named = Object.assign(new Error('named only'), {
+        name: 'AxiosError',
+        config: {
+          url: 'https://openam-matrix.example.com/am/json/x',
+          headers: { Authorization: `Bearer ${FILL_SECRET}` },
+        },
+      });
+
+      const copy = withoutRequest(named);
+
+      expect(copy).not.toBe(named);
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+      expect(copy.name).toBe('AxiosError');
+    });
+
     it('keeps the status of an error that has an answer under the name of the error of the system, and does not copy a plain error that is not an error of axios', () => {
       const answered = Object.assign(noAnswer(), {
         status: 502,
