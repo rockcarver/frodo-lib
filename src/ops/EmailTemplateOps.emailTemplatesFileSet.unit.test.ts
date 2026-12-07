@@ -287,6 +287,34 @@ describe('splitEmailTemplatesConfig', () => {
     }
   });
 
+  it('refuses a template with a language named `__proto__` and writes no file for it, where the JSON could not name the page', () => {
+    // JSON.parse makes `__proto__` an own key, as the answer of a tenant does
+    const named = (property: 'html' | 'message') =>
+      template({
+        _id: 'emailTemplate/proto',
+        [property]: JSON.parse('{"en":"fine","__proto__":"<p>lost</p>"}'),
+      });
+    for (const bad of [named('html'), named('message')]) {
+      const { fileSet, findings } = splitEmailTemplatesConfig([
+        template(),
+        bad,
+      ]);
+
+      expect(findings).toEqual([
+        {
+          kind: 'refused',
+          id: 'emailTemplate/proto',
+          message: 'a language is named __proto__, which cannot be written',
+        },
+      ]);
+      // not even the page of the other language is written: no file of the template is left that its JSON does not refer to
+      expect(
+        pathsOf(fileSet).every((p) => p.startsWith(`${FOLDER}/sample/`))
+      ).toBe(true);
+      expect(fileSet.ownedFolders).toEqual([]);
+    }
+  });
+
   it('says what is wrong without a value of the template in the message', () => {
     const { findings } = splitEmailTemplatesConfig([
       template({
@@ -557,20 +585,30 @@ describe('mergeEmailTemplatesConfig', () => {
     expect(reads[0].object?.html).toEqual({ en: '<p>${SUBJECT}</p>\n' });
   });
 
-  it('reads a language named `__proto__` into the template as a language of its own', async () => {
+  it('fails a folder whose JSON names a page or a message of a language `__proto__`, and reads no file for it', async () => {
+    const asked: string[] = [];
+    const inner = readerOf({
+      [`${FOLDER}/abc/abc.json`]: `{"_id":"emailTemplate/abc","html":{"en":{"file":"abc.en.html"},"__proto__":{"file":"abc.__proto__.html"}}}\n`,
+      [`${FOLDER}/abc/abc.en.html`]: '<p>x</p>\n',
+      [`${FOLDER}/abc/abc.__proto__.html`]: '<p>y</p>\n',
+    });
+
     const reads = await mergeEmailTemplatesConfig({
-      reader: readerOf({
-        [`${FOLDER}/abc/abc.json`]: `{"_id":"emailTemplate/abc","html":{"__proto__":{"file":"abc.__proto__.html"}}}\n`,
-        [`${FOLDER}/abc/abc.__proto__.html`]: '<p>x</p>\n',
-      }),
+      reader: {
+        listDirectory: (path) => inner.listDirectory(path),
+        readFile: (path) => {
+          asked.push(path);
+          return inner.readFile(path);
+        },
+      },
       state: state(),
     });
 
-    expect(reads[0].error).toBeUndefined();
-    expect(Object.keys(reads[0].object?.html as object)).toEqual(['__proto__']);
-    expect(
-      Object.getOwnPropertyDescriptor(reads[0].object?.html, '__proto__')?.value
-    ).toBe('<p>x</p>\n');
+    expect(reads[0].object).toBeUndefined();
+    expect(everythingOf(reads[0].error)).toContain(
+      'a language is named __proto__, which cannot be written'
+    );
+    expect(asked).toEqual([`${FOLDER}/abc/abc.json`]);
   });
 
   it('sends a page or a style sheet that is a text as it is, as the command line did', async () => {

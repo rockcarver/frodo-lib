@@ -1606,13 +1606,13 @@ releases missed):
     whose script is not a text, a custom node whose script is not a text, a
     schedule whose script is not a text, an email template whose pages or messages
     are not an object of texts or whose style sheet is not a text, and an email
-    template with a language that is not a name that a file can have. Of these the
-    commands wrote an endpoint script that is not a text as the text `undefined` or
-    as JSON, the script of a custom node that is a list as its elements joined by
-    commas, the script of a schedule that is an object as a JSON file named for a
-    script, and the pages or messages of an email template that are a text as one
-    file for each letter, and they took the part of an id between its first and its
-    second slash for the name.
+    template with a language that is not a name that a file can have or that is
+    named `__proto__`. Of these the commands wrote an endpoint script that is not a
+    text as the text `undefined` or as JSON, the script of a custom node that is a
+    list as its elements joined by commas, the script of a schedule that is an
+    object as a JSON file named for a script, and the pages or messages of an email
+    template that are a text as one file for each letter, and they took the part of
+    an id between its first and its second slash for the name.
   - A push refuses with no request a file whose `_id` is not the id of the type
     (`endpoint/<name>`, `schedule/<name>` and `emailTemplate/<name>` with one name
     after the slash, one name for a custom node, and none holds `${`), where the
@@ -1649,7 +1649,11 @@ releases missed):
   - A key named `__proto__` in an entity is not written to its JSON file: the
     writer of the JSON files, which every pull shares, sorts the keys by assigning
     them, and an assignment to `__proto__` sets the prototype of the copy and not a
-    key.
+    key. An email template with a language named `__proto__` in its pages or
+    messages is refused for that reason, by a pull (a `refused` finding and no file
+    for the template, where its page would have been written to a file that nothing
+    refers to) and by a push (an error for its folder and no request, where the page
+    would not have been sent).
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
