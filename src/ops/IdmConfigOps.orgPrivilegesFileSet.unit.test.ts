@@ -557,6 +557,132 @@ describe('the pull', () => {
       expect(result.fileSet.ownedFolders).toEqual([]);
     });
 
+    it('gives the finding of the id that was asked for, with the sentence of another configuration, for an answer whose _id is the empty text', async () => {
+      const tenant = routedTenant({
+        ...goldenRoutes(),
+        [GET('alphaOrgPrivileges')]: {
+          data: { _id: '', privileges: [{ name: 'foreign-answer' }] },
+        },
+      });
+
+      const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+      // the text is an _id that is not the id that was asked for: the entity that failed is named, as for the _id of another entity
+      expect(result.findings).toEqual([
+        {
+          kind: 'unreadable',
+          id: 'alphaOrgPrivileges',
+          message:
+            'the tenant answered with another configuration than the one that was asked for',
+        },
+      ]);
+      expect(result.fileSet.files.map((f) => f.path)).toEqual([
+        `${FOLDER}/bravoOrgPrivileges.json`,
+        `${FOLDER}/privilegeAssignments.json`,
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([]);
+    });
+
+    it.each([
+      ['an empty object', {}],
+      ['a list', []],
+      ['a text', 'oops'],
+      ['nothing (null)', null],
+      ['an _id that is a number', { _id: 5 }],
+    ])(
+      'gives one finding for %s that names no id, as the split gives it for an entry that holds none, and writes no file for the entity',
+      async (_name, answer) => {
+        const tenant = routedTenant({
+          ...goldenRoutes(),
+          [GET('alphaOrgPrivileges')]: { data: answer },
+        });
+
+        const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+        // an answer that holds no _id that is a text has no id to name (the finding of the split); not the sentence of another configuration
+        expect(result.findings).toEqual([
+          {
+            kind: 'unreadable',
+            message:
+              'the entry is not an object that holds an id that is a text',
+          },
+        ]);
+        expect(result.fileSet.files.map((f) => f.path)).toEqual([
+          `${FOLDER}/bravoOrgPrivileges.json`,
+          `${FOLDER}/privilegeAssignments.json`,
+        ]);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+      }
+    );
+
+    it('checks the _id of the answer for the one realm that was asked for as well: the entity of another realm is no file of this one', async () => {
+      const tenant = routedTenant({
+        ...goldenRoutes(),
+        [GET('alphaOrgPrivileges')]: {
+          data: { _id: 'charlieOrgPrivileges', privileges: [] },
+        },
+      });
+
+      const result = await pullOrgPrivilegesConfig({
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(tenant.seen()).toEqual([
+        GET('privilegeAssignments'),
+        GET('alphaOrgPrivileges'),
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'unreadable',
+          id: 'alphaOrgPrivileges',
+          message:
+            'the tenant answered with another configuration than the one that was asked for',
+        },
+      ]);
+      expect(result.fileSet.files.map((f) => f.path)).toEqual([
+        `${FOLDER}/privilegeAssignments.json`,
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([]);
+    });
+
+    it.each([
+      ['alpha, then Alpha', ['alpha', 'Alpha']],
+      ['Alpha, then alpha', ['Alpha', 'alpha']],
+    ])(
+      'keeps the entity whose id sorts first for two realms of one name in two cases, whichever the tenant lists first (%s), and owns no folder',
+      async (_name, realmNames) => {
+        const tenant = routedTenant({
+          ...goldenRoutes(),
+          [REALMS_ROUTE]: realmsAnswer('/', ...realmNames),
+          [GET('AlphaOrgPrivileges')]: {
+            data: { _id: 'AlphaOrgPrivileges', privileges: [] },
+          },
+        });
+
+        const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+        expect(tenant.seen()).toEqual([
+          REALMS_ROUTE,
+          GET('privilegeAssignments'),
+          ...realmNames.map((name) => GET(`${name}OrgPrivileges`)),
+        ]);
+        expect(result.fileSet.files.map((f) => f.path)).toEqual([
+          `${FOLDER}/AlphaOrgPrivileges.json`,
+          `${FOLDER}/privilegeAssignments.json`,
+        ]);
+        expect(result.findings).toEqual([
+          {
+            kind: 'collision',
+            id: 'alphaOrgPrivileges',
+            firstId: 'AlphaOrgPrivileges',
+            message: 'another object has the same file name',
+          },
+        ]);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+      }
+    );
+
     it('keeps the folder owned when every entity gave its file or does not exist, so that a consumer removes what the tenant no longer has', async () => {
       const tenant = routedTenant({
         ...goldenRoutes(),
