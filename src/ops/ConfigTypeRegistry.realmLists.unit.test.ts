@@ -843,6 +843,20 @@ describe.each(ROWS)('the type $key: shared rows', (row) => {
       ]);
     });
 
+    it('still fails the whole pull for two realms that have one folder on a file system that ignores case: no type of this suite looks for such realms, and none gives a finding for them', async () => {
+      const upper = row.pullTenant('Alpha', [{ _id: 'Zion' }]);
+      const lower = row.pullTenant('alpha', [{ _id: 'Zion' }]);
+      const tenant = routedTenant({
+        ...upper.routes,
+        ...lower.routes,
+        [REALMS_ROUTE]: realmsAnswer('/', 'Alpha', 'alpha'),
+      });
+
+      await expect(row.pull({ state: tenant.state })).rejects.toThrow(
+        /same path on a file system that ignores case/
+      );
+    });
+
     describe('a realm whose name no folder can have: a part of more than 255 bytes', () => {
       const long = 'x'.repeat(256);
       const refusal = {

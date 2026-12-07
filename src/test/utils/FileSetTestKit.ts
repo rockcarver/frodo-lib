@@ -139,6 +139,54 @@ export function everythingOf(error: unknown): string {
 }
 
 /**
+ * Everything that a caller can reach from a value: the text of every string that sits in a property of it or of anything it
+ * holds, through the properties that are not enumerable as well (`cause`, `originalErrors`, `config`, `request`, `response` of an
+ * error), and the way the value prints (`util.inspect` with every field) and serializes (`JSON.stringify` with every own
+ * property of the value). A test that must show that a secret (a bearer token, say) is in none of what a push gives back
+ * looks for it here. A cycle is walked once, and a walk stops at a depth of 40.
+ * @param {unknown} value what a caller gets: an error, an outcome, a list of outcomes
+ * @returns {string} the text of all of it
+ */
+export function reachableTextOf(value: unknown): string {
+  const texts: string[] = [];
+  const seen = new Set<object>();
+  const walk = (node: unknown, depth: number): void => {
+    if (typeof node === 'string') {
+      texts.push(node);
+      return;
+    }
+    if (typeof node !== 'object' || node === null || depth > 40) return;
+    if (seen.has(node)) return;
+    seen.add(node);
+    for (const name of Object.getOwnPropertyNames(node)) {
+      texts.push(name);
+      let child: unknown;
+      try {
+        child = Reflect.get(node, name);
+      } catch {
+        continue;
+      }
+      walk(child, depth + 1);
+    }
+  };
+  walk(value, 0);
+  texts.push(inspect(value, { depth: null, showHidden: true }));
+  texts.push(
+    JSON.stringify(value, (_key, item) =>
+      item instanceof Error
+        ? Object.fromEntries(
+            Object.getOwnPropertyNames(item).map((name) => [
+              name,
+              Reflect.get(item, name),
+            ])
+          )
+        : item
+    ) ?? ''
+  );
+  return texts.join('\n');
+}
+
+/**
  * The value that the tests of a text that is not JSON once its placeholders are filled put behind a placeholder. It is short on
  * purpose: V8 puts a window of the text that failed into the message of its parse error, the whole text when the text is
  * short, so a value of this length shows in that message unless the error keeps it out.

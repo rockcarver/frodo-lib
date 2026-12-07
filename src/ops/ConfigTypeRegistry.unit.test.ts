@@ -34,6 +34,11 @@ import {
   softwarePublishersConfigType,
 } from './AgentOps';
 import {
+  authenticationSettingsConfigType,
+  pullAuthenticationSettingsConfig,
+  pushAuthenticationSettingsConfig,
+} from './AuthenticationSettingsOps';
+import {
   cspConfigType,
   pullCspConfig,
   pushCspConfig,
@@ -55,6 +60,8 @@ import {
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
+  orgPrivilegesConfigType,
+  passwordPolicyConfigType,
   pullAccessConfig,
   pullAuditConfig,
   pullConnectorServersConfig,
@@ -62,6 +69,8 @@ import {
   pullIdmAuthenticationConfig,
   pullKbaConfig,
   pullLocalesConfig,
+  pullOrgPrivilegesConfig,
+  pullPasswordPolicyConfig,
   pullTermsAndConditionsConfig,
   pullUiConfig,
   pushAccessConfig,
@@ -71,6 +80,8 @@ import {
   pushIdmAuthenticationConfig,
   pushKbaConfig,
   pushLocalesConfig,
+  pushOrgPrivilegesConfig,
+  pushPasswordPolicyConfig,
   pushTermsAndConditionsConfig,
   pushUiConfig,
   termsAndConditionsConfigType,
@@ -96,6 +107,11 @@ import {
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
+import {
+  pullSecretMappingsConfig,
+  pushSecretMappingsConfig,
+  secretMappingsConfigType,
+} from './SecretStoreOps';
 
 /** The names of the functions that the registry has to know. */
 const PULL_OR_PUSH = /^(pull|push)[A-Z]/;
@@ -322,6 +338,10 @@ describe('the registry of configuration types', () => {
       termsAndConditionsConfigType,
       uiConfigType,
       connectorServersConfigType,
+      orgPrivilegesConfigType,
+      passwordPolicyConfigType,
+      authenticationSettingsConfigType,
+      secretMappingsConfigType,
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
       cimdProfilesConfigType,
@@ -563,6 +583,72 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the organization privileges, once, with the fields that their owner gave them: a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === orgPrivilegesConfigType)
+    ).toHaveLength(1);
+    expect(orgPrivilegesConfigType).toEqual({
+      key: 'org-privileges',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 170,
+      importOrder: 160,
+      pull: pullOrgPrivilegesConfig,
+      push: pushOrgPrivilegesConfig,
+    });
+  });
+
+  it('lists the password policy, once, with the fields that its owner gave it: a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === passwordPolicyConfigType)
+    ).toHaveLength(1);
+    expect(passwordPolicyConfigType).toEqual({
+      key: 'password-policy',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 180,
+      importOrder: 170,
+      pull: pullPasswordPolicyConfig,
+      push: pushPasswordPolicyConfig,
+    });
+  });
+
+  it('lists the authentication settings, once, with the fields that their owner gave them: every deployment, a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter(
+        (type) => type === authenticationSettingsConfigType
+      )
+    ).toHaveLength(1);
+    expect(authenticationSettingsConfigType).toEqual({
+      key: 'authn',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 30,
+      importOrder: 260,
+      pull: pullAuthenticationSettingsConfig,
+      push: pushAuthenticationSettingsConfig,
+    });
+  });
+
+  it('lists the secret mappings, once, with the fields that their owner gave them: Cloud only, a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === secretMappingsConfigType)
+    ).toHaveLength(1);
+    expect(secretMappingsConfigType).toEqual({
+      key: 'secret-mappings',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud'],
+      exportOrder: 250,
+      importOrder: 240,
+      pull: pullSecretMappingsConfig,
+      push: pushSecretMappingsConfig,
+    });
+  });
+
   it('lists the CIMD profiles, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === cimdProfilesConfigType)
@@ -643,7 +729,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -653,6 +739,7 @@ describe('the registry of configuration types', () => {
     ).toEqual([
       ['access-config', 10, 10],
       ['audit', 20, 20],
+      ['authn', 30, 260],
       ['cookie-domains', 50, 60],
       ['csp', 70, 80],
       ['email-provider', 90, 100],
@@ -660,7 +747,10 @@ describe('the registry of configuration types', () => {
       ['internal-roles', 120, 1120],
       ['kba', 140, 130],
       ['locales', 150, 140],
+      ['org-privileges', 170, 160],
+      ['password-policy', 180, 170],
       ['connector-servers', 210, 190],
+      ['secret-mappings', 250, 240],
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
       ['oauth-cimd-profiles', 320, 1320],
@@ -727,6 +817,14 @@ describe('the registry of configuration types', () => {
         'pushAgentsConfig',
         'pullAiAgentsConfig',
         'pushAiAgentsConfig',
+        'pullSecretMappingsConfig',
+        'pushSecretMappingsConfig',
+        'pullOrgPrivilegesConfig',
+        'pushOrgPrivilegesConfig',
+        'pullPasswordPolicyConfig',
+        'pushPasswordPolicyConfig',
+        'pullAuthenticationSettingsConfig',
+        'pushAuthenticationSettingsConfig',
       ])
     );
   });
@@ -837,10 +935,12 @@ describe('the module stays pure', () => {
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
       './AgentOps',
+      './AuthenticationSettingsOps',
       './IdmConfigOps',
       './InternalRoleOps',
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
+      './SecretStoreOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
@@ -848,10 +948,12 @@ describe('the module stays pure', () => {
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./AgentOps');
+    expect(imports).toContain('./AuthenticationSettingsOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
+    expect(imports).toContain('./SecretStoreOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

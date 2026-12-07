@@ -1437,6 +1437,137 @@ releases missed):
   them is stored as `false`). Classic and ForgeOps deployments were not asked. The
   recordings of the library hold no PUT of a service entry. frodo-lib#1152 has the
   details.
+- New in 5.x: `frodo.secretStore.pullSecretMappingsConfig` and
+  `pushSecretMappingsConfig` (the mappings of the secret store `ESV` of every
+  realm), and `frodo.idm.config.pullOrgPrivilegesConfig` and
+  `pushOrgPrivilegesConfig` (the organization privileges: `privilegeAssignments`
+  and one entity for each realm). They carry the logic that the config-manager
+  commands of frodo-cli had for these types, and differ from what the commands
+  did in these ways, so a command line that moves to them changes with them:
+  - A push does not read the list of realms, it pushes the realm folders that the
+    file set holds (so the organization privileges of a realm that the tenant does
+    not have are pushed too, where the command pushed only the realms that the
+    tenant lists), and it writes in the order of the ids (the command wrote the
+    privilege assignments first, then the realms in the order of the list of
+    realms).
+  - A push of the secret mappings refuses with no request a file whose `_id` is
+    not one name, or whose `secretId` is not the `_id`, where the command sent
+    what the file held (the request is made for the `secretId`). Of two secret
+    mapping files whose ids differ only in case the later fails.
+  - A push of the organization privileges takes the id of an entity from the
+    `_id` that a `.json` file holds, whatever the file is called, and never from
+    its name. The command read only the file `<id>.json` of each id that it knew
+    and refused one whose `_id` differed from its name: it ignored a file
+    `x.json` that holds `alphaOrgPrivileges`, which is pushed now, and a file
+    `alphaOrgPrivileges.json` that holds `bravoOrgPrivileges` ended the command
+    with 1 after its one read of the list of realms and with no write, where it
+    is pushed now as `bravoOrgPrivileges`. The function, which reads nothing,
+    refuses with no request an `_id` that is not `privilegeAssignments`,
+    `privileges` or a name that ends in `OrgPrivileges`, and `privileges` when the
+    deployment is Cloud (the root realm of Cloud has no organization privileges, a
+    pull never reads it there, and the full push of the command never wrote it
+    there).
+  - The narrowing by name that the commands had (`-n`: one secret mapping on a
+    pull and on a push, one entity on a pull of the organization privileges, the
+    one file of a push of the organization privileges, each with an error for a
+    name that matches nothing) is not in these functions, which take a realm and
+    no name. It stays with the command line: it can choose among the files of the
+    file set that a pull gave, or give a push a reader that holds only the file.
+  - A push that has nothing to push gives no outcome and says nothing: a file set
+    without the folder `org-privileges`, a named realm of the secret mappings
+    without its folder, and the named root realm of a Cloud deployment (the
+    command printed an error and ended with 1 for the first two; it skipped the
+    root realm of Cloud without a word, as the push does, where a pull of it gives
+    a `notice` finding). The command line has to say what is missing.
+  - A pull writes every `${` as `\${`, so that a push reads it as text and fills
+    only the names of the state that a person wrote there; the command wrote the
+    text as it was. The recordings of the command hold no `${`, so the files of
+    their answers are the same, byte for byte.
+  - A pull writes no file for an id that is not one name (a path separator, a
+    leading or trailing space, a `%XX`, a control character, `.`, `..` or `${`),
+    and gives a `refused` finding that names it, where the command wrote a file
+    for it, with the separators and control characters percent-encoded and the
+    rest as it was; for `.` and `..` it wrote no file either, it refused them as
+    failed items. The file name of a long id is cut and ends with a checksum of
+    the whole id, and a push never reads a name.
+  - A pull gives a `collision` finding for two secret mappings of one realm whose
+    ids differ only in case or in Unicode form, and keeps the id that sorts first
+    (in ordinal order), where the command kept the one that the tenant listed
+    first. It gives one for two realms whose names give one folder (`alpha` and
+    `Alpha`) too, and for the secret mappings, the password policy and the
+    authentication settings it keeps the realm that the tenant listed first, as
+    the command did. For the organization privileges the two realms give two
+    entities whose ids differ only in case, `alphaOrgPrivileges` and
+    `AlphaOrgPrivileges`, and the function keeps the one whose id sorts first,
+    `AlphaOrgPrivileges`, whichever realm the tenant listed first, where the
+    command kept the entity of the realm that the tenant listed first: the file
+    differs when `alpha` is listed before `Alpha`. The command counted the one
+    that it did not keep as a failed item of its export and ended with 1; the
+    function gives the finding and the caller decides. A realm that cannot be
+    read, and an entity that cannot be read, are findings of the pull too, where
+    the command counted them as failed items and ended with 1; it went on with
+    the other realms and entities, and so does the function. It gives the files
+    of the others and a finding for each failure, and the caller decides the exit
+    code from the findings. A pull of the organization privileges in which an
+    entity did not become its file (it could not be read, the tenant answered
+    with another entity than the one that was asked for or with something that is
+    not an entity, or the tenant lists a realm whose name cannot be a name in a
+    request) owns no folder: the set lacks that file, and a caller that cleans an
+    owned folder would remove it.
+- New in 5.x: `frodo.idm.config.pullPasswordPolicyConfig` and
+  `pushPasswordPolicyConfig` (the password policy: the config entity
+  `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm
+  of a deployment that is not Cloud). They carry the logic that the config-manager
+  commands had for this type, with the same requests (the list of realms, then
+  one entity for each realm, and on a push one `PUT` for each file) and the same
+  file names, and differ in these ways: a push refuses with no request a file whose
+  `_id` is not the id of the entity of its realm, where the command sent the whole
+  `idm` map that the file held, whatever it named (a file may still hold the entity
+  itself or the entity as the only member of `idm`, and a file that holds both an
+  `_id` and an `idm` is read as the entity itself, where the command took the `idm`
+  map first); a push writes the realms in the order of the realm folders, and a
+  file set without a `realms` folder gives no outcome and says nothing, where the
+  command printed an error and ended with 1 (a named realm without its file still
+  fails, as it did); a realm whose entity cannot be read is a finding
+  that names the realm and holds the cause (the error, the request that failed and
+  what the tenant said, on one line), and the other realms are still pulled; every
+  `${` in a file that a pull writes is escaped, so that a push reads it as text and
+  fills only the names of the state that a person wrote there. The files are the
+  ones that the command wrote, byte for byte, for the answers of its recordings.
+- New in 5.x: `frodo.authn.settings.pullAuthenticationSettingsConfig` and
+  `pushAuthenticationSettingsConfig` (the authentication settings of every realm:
+  `realm-config/authentication`, which the config-manager commands call `authn`).
+  They carry the logic that the commands had for this type, with the same requests
+  (the list of realms, then the settings of each realm, and on a push one `PUT`
+  for each file, with `_rev` left out) and the same file,
+  `realms/<realm folder>/realm-config/authentication.json`, and differ in these
+  ways. A realm that answers that the operation is not available in PingOne
+  Advanced Identity Cloud (a realm that does not offer authentication settings) is
+  now a `notice` finding, where the command counted the realm as a failure and
+  ended with an error unless failures were allowed: a command line that moves to
+  the function skips such a realm with a message and exits with 0. A secret is
+  never written to a file or taken from one in the clear
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  secrets are never exported in the clear): the shared secret of the realm
+  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
+  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
+  realm whose settings hold anything else writes no file for that realm and gives
+  a `refused` finding that names the place and never the value, and a push of a
+  file that holds anything else (after its placeholders are filled) sends no
+  request for it and fails with an error that names the place, where the command
+  wrote and sent whatever the tenant or the file held (the answers of the
+  recordings of the command hold `null` or the reference, so their files are
+  unchanged). A push does not read the list of realms, it pushes the realm folders
+  that the file set holds, in the order of the folders, and a file set without a
+  `realms` folder gives no outcome and says nothing, where the command printed an
+  error and ended with 1 (a named realm without its file still fails, as it did); a
+  realm whose settings cannot be read is a finding that names the realm and holds
+  the cause (the error, the request that failed and what the tenant said, on one
+  line), and the other realms are still pulled; every `${` in a file that a pull
+  writes is escaped, so that a push reads it as text and fills only the names of
+  the state that a person wrote there. The set owns no folder, because the folder
+  `realm-config` of a realm holds the files of other types. The files are the ones
+  that the command wrote, byte for byte, for the answers of its recordings.
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of

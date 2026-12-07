@@ -6,6 +6,7 @@ import {
 import { State } from '../shared/State';
 import { debugMessage } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
 import {
@@ -13,7 +14,22 @@ import {
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
-import { type ExportMetaData } from './OpsTypes';
+import {
+  mergeAndWriteRealmSingletons,
+  mergeRealmSingletons,
+  readAndSplitRealmSingletons,
+  splitRealmSingletons,
+  type RealmSingletonFile,
+  type RealmSingletonRead,
+  type RealmSingletonSpec,
+} from './internal/RealmSingletonEngine';
+import {
+  type ConfigTypeDescriptor,
+  type ExportMetaData,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
+import { getRealms } from './RealmOps';
 
 export type AuthenticationSettings = {
   /**
@@ -52,6 +68,23 @@ export type AuthenticationSettings = {
     importData: AuthenticationSettingsExportInterface,
     globalConfig: boolean
   ): Promise<AuthenticationSettingsSkeleton>;
+  /**
+   * Pull the authentication settings of the realms (the settings of the realm, which the registry of the configuration types calls `authn`: the post-authentication processing, the security settings, the trees, the account lockout and the rest of the core settings of a realm) as a file set. The file set holds one file for each realm, `realms/<realm folder>/realm-config/authentication.json`, the folder of the root realm being `root`. The set owns no folder: the folder `realm-config` of a realm holds the files of other types too. The pull reads the list of realms first (unless one realm was asked for), then the settings of each realm in the order of the list, one request for each, as the tenant has them; it never reads the global settings. The file keeps `_rev`, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one realm that cannot be read does not stop the others: it is a finding of the kind `unreadable` that names the realm folder and holds the cause (the error, the request that failed and what the tenant said, on one line, with every control character escaped and the text cut), the realm leaves no file, and the other realms are pulled. A realm that does not offer authentication settings (the tenant answers that the operation is not available in PingOne Advanced Identity Cloud) is a finding of the kind `notice`, and not a failure: the realm leaves no file and the pull goes on. A realm that is not a name (`refused`, and no request is sent for it), an answer that is not an object (`unreadable`) and a file name that another realm has on a file system that ignores case (`collision`) are findings too. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no authentication settings of its own to pull: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the folder of the realm. A secret is never written in the clear, as secrets are never exported in the clear: the shared secret of the realm, `security.sharedSecret`, and the shared secret of the defaults, `defaults.security.sharedSecret`, have to be absent, `null`, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or `{ "$string": "&{name}" }` with the reference as the only member. Anything else makes the pull write no file for that realm and give one finding of the kind `refused` that names the place and never shows the value. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullAuthenticationSettingsConfig(realm?: string): Promise<PullResult>;
+  /**
+   * Push the authentication settings of the realms from a file set: for each realm, read its file (`realms/<realm folder>/realm-config/authentication.json`, and no other file of the folder), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), leave out `_rev` and put the settings with one request for each realm, in the order of the realm folders. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms, so a folder for a realm that the tenant does not have is pushed too. The global settings are never written. A realm folder that has no file is skipped with a note, and no request; a realm that was asked for and has no file fails. A file that cannot be used, and settings that the tenant refuses, are the error of their outcome, and the push does not throw for it: the other realms are pushed. The root realm of a Cloud deployment is never pushed. The id of an outcome is the folder of the realm, or the path of the file when it could not be used. A secret is never taken from a file in the clear: the shared secret of the realm, `security.sharedSecret`, and the shared secret of the defaults, `defaults.security.sharedSecret`, have to be absent, `null`, a reference to a secret (`&{name}`) or `{ "$string": "&{name}" }`, as they are after the placeholders are filled. A file that holds anything else fails with no request, and the error names the place and never shows the value.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each realm that was visited, in the order of the realm folders: the folder of the realm (the path of the file when it could not be used), the error if there was one, and the note when the realm was skipped
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushAuthenticationSettingsConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): AuthenticationSettings => {
@@ -79,6 +112,17 @@ export default (state: State): AuthenticationSettings => {
       globalConfig: boolean
     ): Promise<AuthenticationSettingsSkeleton> {
       return importAuthenticationSettings({ importData, globalConfig, state });
+    },
+    async pullAuthenticationSettingsConfig(
+      realm?: string
+    ): Promise<PullResult> {
+      return pullAuthenticationSettingsConfig({ realm, state });
+    },
+    async pushAuthenticationSettingsConfig(
+      reader: FileSetReader,
+      realm?: string
+    ): Promise<PushOutcome[]> {
+      return pushAuthenticationSettingsConfig({ reader, realm, state });
     },
   };
 };
@@ -230,4 +274,245 @@ export async function importAuthenticationSettings({
       error
     );
   }
+}
+
+// ── The authentication settings as a file set ───────────────────────────────────────────────────────────────────────
+//
+// The settings of a realm, which the registry of the configuration types calls `authn`: one object in every realm, at
+// `realms/<realm folder>/realm-config/authentication.json`, so it is split, merged, pulled and pushed by the functions of the
+// engine for such types (`internal/RealmSingletonEngine.ts`). This module says what is its own: the path of the file, that the
+// object holds no id that a file name or a realm could change, that the set owns no folder (the folder `realm-config` holds the
+// files of other types), and the rule about the shared secrets, which holds on a pull and on a push. The files keep `_rev`; a
+// push leaves it out.
+
+/**
+ * The authentication settings in the registry of the configuration types. It is the 3rd type of the full pull and the 26th of the
+ * list of static types that the full static pull and push share (the 3rd and the 26th in tens). Static, and one object in every
+ * realm. It is offered by every deployment, but the root realm of a Cloud deployment, which has none of its own.
+ */
+export const authenticationSettingsConfigType: ConfigTypeDescriptor = {
+  key: 'authn',
+  scope: 'realm',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 30,
+  importOrder: 260,
+  pull: pullAuthenticationSettingsConfig,
+  push: pushAuthenticationSettingsConfig,
+};
+
+/**
+ * What a shared secret may be when it is a text: a reference to a secret, `&{`, a name of one or more letters, digits, dots,
+ * hyphens and underscores, and `}`, and nothing else (no space, no bar, no brace, nothing before or after). A default
+ * (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
+ */
+const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
+
+/** The places of the settings that hold a shared secret, each as the names of its members from the top. */
+const SHARED_SECRET_PLACES: readonly (readonly string[])[] = [
+  ['security', 'sharedSecret'],
+  ['defaults', 'security', 'sharedSecret'],
+];
+
+/** Whether a value is a JSON object: not `null`, not a list. */
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Whether a shared secret is fit to be written: `null`, a reference to a secret as a text, or an object that has the reference
+ * as the text of its only member, `$string`.
+ * @param {unknown} value what the place holds
+ * @returns {boolean} true if the value is `null` or a reference, false for anything else
+ */
+function isReferenceOrNothing(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value === 'string') return SECRET_REFERENCE.test(value);
+  if (!isObject(value)) return false;
+  // `$string` as the only member: with one member that is a text, the member is `$string`
+  return (
+    Object.keys(value).length === 1 &&
+    typeof value.$string === 'string' &&
+    SECRET_REFERENCE.test(value.$string)
+  );
+}
+
+/**
+ * The rule about the shared secrets of the settings of a realm: a pull never writes one in the clear, and a push never takes one
+ * in the clear (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+ * secrets are never exported in the clear). The two places are looked at, `security.sharedSecret` and
+ * `defaults.security.sharedSecret`, and nothing else is: a place whose parent is not there (or is not an object) has no secret. A
+ * secret has to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; anything else (a text, a number, a list, an object
+ * of another shape, a reference with a default, a reference with text around it) is refused.
+ * @param {Record<string, unknown>} settings the settings of a realm, as the tenant answered them or as a file holds them after its placeholders are filled
+ * @returns {string | undefined} the sentence that names every place that is refused and never shows a value, or undefined when none is
+ */
+function refuseSharedSecretInTheClear(
+  settings: Record<string, unknown>
+): string | undefined {
+  const refused: string[] = [];
+  for (const names of SHARED_SECRET_PLACES) {
+    let holder: unknown = settings;
+    for (const name of names.slice(0, -1)) {
+      holder = isObject(holder) ? holder[name] : undefined;
+    }
+    const last = names[names.length - 1];
+    if (
+      isObject(holder) &&
+      Object.hasOwn(holder, last) &&
+      !isReferenceOrNothing(holder[last])
+    ) {
+      refused.push(`\`${names.join('.')}\``);
+    }
+  }
+  if (refused.length === 0) return undefined;
+  const places =
+    refused.length === 1
+      ? `The member ${refused[0]} holds a value that is`
+      : `The members ${refused.join(' and ')} hold values that are`;
+  return `${places} neither null nor a reference to a secret (&{name} or { "$string": "&{name}" }): a secret is never written in the clear.`;
+}
+
+/**
+ * What the functions of the engine for a type with one object in every realm need to know about the authentication settings: where
+ * the file of a realm is (`realms/<realm folder>/realm-config/authentication.json`), that the settings hold no id to check (their
+ * `_id` is an empty text, and it is not the way to find them), that the files keep `_rev`, that the set owns no folder, and the
+ * rule about the shared secrets.
+ */
+const AUTHENTICATION_SETTINGS_SPEC: RealmSingletonSpec = {
+  pathOf: (realmFolder) =>
+    `realms/${realmFolder}/realm-config/authentication.json`,
+  idOf: null,
+  keepRev: true,
+  ownsFolder: false,
+  refuse: refuseSharedSecretInTheClear,
+};
+
+/**
+ * Split the authentication settings of each realm into a file set: one file for each realm,
+ * `realms/<realm folder>/realm-config/authentication.json`, and no folder owned by the set. A file keeps `_rev` and leaves out the
+ * modified properties. Pure: it reads no tenant and no file. What could not be written is a finding and not thrown: a realm that is
+ * not a name (`refused`), settings that are not an object (`unreadable`), settings that hold a shared secret in the clear
+ * (`refused`, the finding names the place and never shows the value), and a realm whose file name another realm has on a file
+ * system that ignores case (`collision`). The root realm of a Cloud deployment is not looked at specially here: the pull never asks
+ * for it.
+ * @param {Record<string, unknown>} settings what the tenant answered, by realm (`/` for the root realm); they are not changed
+ * @returns {PullResult} the file set, and the findings
+ */
+export function splitAuthenticationSettingsConfig({
+  settings,
+}: {
+  settings: Record<string, unknown>;
+}): PullResult {
+  return splitRealmSingletons({
+    answers: Object.entries(settings).map(([realm, object]) => ({
+      realm,
+      read: { object },
+    })),
+    spec: AUTHENTICATION_SETTINGS_SPEC,
+  });
+}
+
+/**
+ * Merge a file set back into the authentication settings of each realm. Pure but for what the reader reads: the file of each realm
+ * is read (only that file), and its placeholders are filled. A realm whose file cannot be used has its path and an error that never
+ * holds a value (a file that holds a shared secret in the clear is such a file); a realm without a file is `missing`.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; none, or the default key, means every realm folder of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<RealmSingletonFile[]>} one result for each realm that was visited, in the order of the realm folders
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeAuthenticationSettingsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<RealmSingletonFile[]> {
+  return mergeRealmSingletons({
+    reader,
+    realm,
+    spec: AUTHENTICATION_SETTINGS_SPEC,
+    state,
+  });
+}
+
+/**
+ * Pull the authentication settings: read the list of realms (unless one realm was asked for), then the settings of each realm
+ * with `readAuthenticationSettings`, one request for each, with the state set to the realm, and split them. The root realm of a
+ * Cloud deployment is left out. A realm whose settings cannot be read is the finding of that realm, and the other realms are still
+ * read; a realm that does not offer them (the answer that the operation is not available in PingOne Advanced Identity Cloud) is a
+ * notice, and not a failure; a list of realms that cannot be read gives one finding and nothing is read.
+ * @param {string} realm Optional. The one realm to pull; none, or the default key, means every realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullAuthenticationSettingsConfig({
+  realm,
+  state,
+}: {
+  realm?: string;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmSingletons({
+    realm,
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: () =>
+      skipWhenNotAvailable<RealmSingletonRead>({
+        run: async () => ({
+          object: await readAuthenticationSettings({
+            state,
+            globalConfig: false,
+          }),
+        }),
+        fallback: { offered: false },
+        caller: 'AuthenticationSettingsOps.pullAuthenticationSettingsConfig',
+        what: 'reading the authentication settings',
+        state,
+      }),
+    spec: AUTHENTICATION_SETTINGS_SPEC,
+    state,
+  });
+}
+
+/**
+ * Push the authentication settings: merge the file of each realm and put its settings with `importAuthenticationSettings`, one
+ * request for each realm, in the order of the realm folders, with the state set to the realm and `_rev` left out of what is
+ * sent. The tenant is not asked for its realms. A realm folder without a file is skipped; a realm that was asked for and has no
+ * file fails. A file that cannot be used (a shared secret in the clear is such a file), and settings that the tenant refuses, are
+ * the error of their outcome, and the other realms are pushed. The push takes no result callback: the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; none, or the default key, means every realm folder of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each realm that was visited, in the order of the realm folders
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushAuthenticationSettingsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteRealmSingletons({
+    reader,
+    realm,
+    spec: AUTHENTICATION_SETTINGS_SPEC,
+    write: ({ object }) => {
+      const settings = { ...object };
+      delete settings._rev;
+      return importAuthenticationSettings({
+        importData: {
+          authentication: settings as AuthenticationSettingsSkeleton,
+        },
+        globalConfig: false,
+        state,
+      });
+    },
+    state,
+  });
 }

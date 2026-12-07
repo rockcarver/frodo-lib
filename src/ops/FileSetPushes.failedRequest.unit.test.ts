@@ -1,0 +1,347 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only -- src/ops/FileSetPushes.failedRequest
+ *
+ * What the outcome of a push gives a caller when the write of a file fails, for the four types that this change moves to the
+ * library: the secret mappings, the organization privileges, the password policy and the authentication settings. The error of a
+ * failed request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that
+ * its placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A
+ * write can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not
+ * resolve, the connection is reset, the answer does not come in time); the error of a connection that is refused, reset or not
+ * resolved has the name of the error of the system that axios wrapped and not `AxiosError` (the one of a timeout is named
+ * `AxiosError`), and it holds the request all the same. Every case is checked for every type,
+ * through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as it was
+ * thrown does hold the token, so that the check can fail.
+ *
+ * Hermetic: made-up files, a bearer token that is a marker, an axios adapter that fails the way the http adapter of axios does (the
+ * error of the system wrapped by `AxiosError.from`, with the config and the request) and, for a refused connection, the real http
+ * adapter against a port of this machine on which nothing listens.
+ */
+import { createServer } from 'node:net';
+import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
+import StateImpl, { type State } from '../shared/State';
+import {
+  REALMS_ROUTE,
+  realmsAnswer,
+  routedTenant,
+} from '../test/utils/AgentFamilyKit';
+import {
+  chainOf,
+  everythingOf,
+  reachableTextOf,
+  readerOf,
+  restoreAdapter,
+} from '../test/utils/FileSetTestKit';
+import { type FileSetReader } from '../utils/FileSetUtils';
+import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
+import { FrodoError } from './FrodoError';
+import {
+  pushOrgPrivilegesConfig,
+  pushPasswordPolicyConfig,
+} from './IdmConfigOps';
+import { type PushOutcome } from './OpsTypes';
+import { pushSecretMappingsConfig } from './SecretStoreOps';
+
+afterEach(restoreAdapter);
+
+/** The bearer token of the state, which must never be reachable from an outcome. */
+const TOKEN = 'canary-bearer-b1r3-9c41d7';
+/** A value in the file itself, which is the body of the request. */
+const BODY = 'canary-body-b1r3-5e02aa';
+/** A value that the placeholder in the file is filled with from the state, which is in the body of the request too. */
+const FILLED = 'canary-filled-b1r3-77b1c0';
+
+/** What a type needs to be pushed, and how its failed write is named in the outcome. */
+type Row = {
+  type: string;
+  /** The outcome of the file that failed has this id. */
+  id: string;
+  files: Record<string, string>;
+  push: (arguments_: {
+    reader: FileSetReader;
+    state: State;
+  }) => Promise<PushOutcome[]>;
+};
+
+/** A file of a type: its own members, then a note that holds the value of the file and one that is filled from the state. */
+const textOf = (members: Record<string, unknown>) =>
+  `${JSON.stringify({
+    ...members,
+    note: BODY,
+    filled: '${B1R3_FILLED}',
+  })}\n`;
+
+const ROWS: Row[] = [
+  {
+    type: 'secret mappings',
+    id: 'alpha/am.zion',
+    files: {
+      'realms/alpha/secret-mappings/zion.json': textOf({
+        _id: 'am.zion',
+        secretId: 'am.zion',
+      }),
+    },
+    push: ({ reader, state }) =>
+      pushSecretMappingsConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'organization privileges',
+    id: 'alphaOrgPrivileges',
+    files: {
+      'org-privileges/alphaOrgPrivileges.json': textOf({
+        _id: 'alphaOrgPrivileges',
+        privileges: [],
+      }),
+    },
+    push: pushOrgPrivilegesConfig,
+  },
+  {
+    type: 'password policy',
+    id: 'alpha',
+    files: {
+      'realms/alpha/password-policy/alpha_user-password-policy.json': textOf({
+        _id: 'fieldPolicy/alpha_user',
+      }),
+    },
+    push: pushPasswordPolicyConfig,
+  },
+  {
+    type: 'authentication settings',
+    id: 'alpha',
+    files: {
+      'realms/alpha/realm-config/authentication.json': textOf({}),
+    },
+    push: pushAuthenticationSettingsConfig,
+  },
+];
+
+/** A state that sends its requests to `host` with the bearer token that is the marker, and fills `${B1R3_FILLED}`. */
+function stateFor(host: string): State {
+  const state = StateImpl({ host });
+  state.setDeploymentType('cloud');
+  state.setUseBearerTokenForAmApis(true);
+  state.setBearerTokenMeta({
+    access_token: TOKEN,
+    token_type: 'Bearer',
+    scope: 'fr:am:* fr:idm:*',
+    expires_in: 3600,
+    expires: Date.now() + 60 * 60 * 1000,
+  } as never);
+  state.setEnv('B1R3_FILLED', FILLED);
+  return state;
+}
+
+/** The error of the system that axios wraps when a request gets no answer, with the properties that Node gives it. */
+const systemError = (message: string, code: string, syscall: string): Error =>
+  Object.assign(new Error(message), {
+    code,
+    errno: -1,
+    syscall,
+    address: '127.0.0.1',
+    port: 1,
+  });
+
+/**
+ * What the http adapter of axios builds for a request that got no answer: the error of the system, wrapped with the config of the
+ * request and the request itself (which holds the text of the header that went out, the token included).
+ * @param {Error} cause the error of the system
+ * @param {AxiosRequestConfig} config the config of the request
+ * @returns {AxiosError} the error, whose name is the one of the error of the system
+ */
+function withNoAnswer(cause: Error, config: AxiosRequestConfig): AxiosError {
+  const request = {
+    method: String(config.method).toUpperCase(),
+    path: config.url,
+    _header: `PUT ${config.url} HTTP/1.1\r\nAuthorization: Bearer ${TOKEN}\r\n\r\n`,
+  };
+  return AxiosError.from(cause, null as never, config as never, request);
+}
+
+/** How a write can fail. `thrown` fills in with the errors that the adapter threw, for the control. */
+type Failure = {
+  name: string;
+  /** What shows of the failure in the error of the outcome. */
+  shows: string[];
+  /** The code of the error that axios made, and the status of the answer when there is one. */
+  code: string;
+  status?: number;
+  /** The `name` of the error that axios made (a failure with no answer has the name of the error of the system). */
+  errorName: string;
+  /** Install the adapter; the errors that it throws are pushed to `thrown`. Gives the host of the state. */
+  install: (thrown: unknown[]) => Promise<string>;
+};
+
+/** An adapter that fails every request with what `make` gives. */
+const failing =
+  (make: (config: AxiosRequestConfig) => Error, thrown: unknown[]) =>
+  async (config: AxiosRequestConfig) => {
+    const error = make(config);
+    thrown.push(error);
+    throw error;
+  };
+
+/** A port of this machine on which nothing listens. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+const answered = (status: number): Failure => ({
+  name: `HTTP ${status}`,
+  shows: [String(status)],
+  code: status >= 500 ? 'ERR_BAD_RESPONSE' : 'ERR_BAD_REQUEST',
+  status,
+  errorName: 'AxiosError',
+  install: async (thrown) => {
+    const tenant = routedTenant({
+      'PUT *': { status, data: { message: `answered-${status}` } },
+    });
+    // the routed tenant has a state of its own; the adapter is what matters, wrapped so that the control can see the error
+    const adapter = axios.defaults.adapter as (
+      config: AxiosRequestConfig
+    ) => Promise<unknown>;
+    axios.defaults.adapter = async (config) => {
+      try {
+        return await adapter(config);
+      } catch (error) {
+        thrown.push(error);
+        throw error;
+      }
+    };
+    return new URL(tenant.state.getHost()).origin + '/am';
+  },
+});
+
+const noAnswer = (
+  name: string,
+  shows: string,
+  cause: () => Error
+): Failure => ({
+  name,
+  shows: [shows],
+  code: shows,
+  errorName: 'Error',
+  install: async (thrown) => {
+    axios.defaults.adapter = failing(
+      (config) => withNoAnswer(cause(), config),
+      thrown
+    ) as never;
+    return 'https://openam-b1r3.example.com/am';
+  },
+});
+
+const FAILURES: Failure[] = [
+  answered(500),
+  answered(403),
+  answered(400),
+  {
+    name: 'a connection that is refused (the real http adapter, a port with no listener)',
+    shows: ['ECONNREFUSED'],
+    code: 'ECONNREFUSED',
+    errorName: 'Error',
+    install: async (thrown) => {
+      const port = await closedPort();
+      const real = axios.getAdapter('http');
+      axios.defaults.adapter = async (config) => {
+        try {
+          return await real(config);
+        } catch (error) {
+          thrown.push(error);
+          throw error;
+        }
+      };
+      return `http://127.0.0.1:${port}/am`;
+    },
+  },
+  noAnswer('a name that does not resolve', 'ENOTFOUND', () =>
+    systemError(
+      'getaddrinfo ENOTFOUND openam-b1r3.example.com',
+      'ENOTFOUND',
+      'getaddrinfo'
+    )
+  ),
+  noAnswer('a connection that is reset', 'ECONNRESET', () =>
+    systemError('read ECONNRESET', 'ECONNRESET', 'read')
+  ),
+  noAnswer(
+    'a connection that is refused (the adapter wrapped by hand)',
+    'ECONNREFUSED',
+    () =>
+      systemError('connect ECONNREFUSED 127.0.0.1:1', 'ECONNREFUSED', 'connect')
+  ),
+  {
+    name: 'an answer that does not come in time',
+    shows: ['ECONNABORTED'],
+    code: 'ECONNABORTED',
+    errorName: 'AxiosError',
+    install: async (thrown) => {
+      axios.defaults.adapter = failing(
+        (config) =>
+          new AxiosError(
+            'timeout of 5ms exceeded',
+            'ECONNABORTED',
+            config as never,
+            {
+              _header: `PUT ${config.url} HTTP/1.1\r\nAuthorization: Bearer ${TOKEN}\r\n\r\n`,
+            }
+          ),
+        thrown
+      ) as never;
+      return 'https://openam-b1r3.example.com/am';
+    },
+  },
+];
+
+describe.each(ROWS)('the push of the $type', (row) => {
+  it.each(FAILURES)(
+    'gives an outcome for a write that fails with $name that holds no request: no token, no header and no body of the file',
+    async (failure) => {
+      const thrown: unknown[] = [];
+      const host = await failure.install(thrown);
+      const state = stateFor(host);
+
+      const outcomes = await row.push({
+        reader: readerOf(row.files),
+        state,
+      });
+
+      // the write was attempted, and failed: the control shows that the error as it was thrown holds what must not reach a caller
+      expect(thrown.length).toBeGreaterThan(0);
+      const control = reachableTextOf(thrown[0]);
+      expect((thrown[0] as Error).name).toBe(failure.errorName);
+      expect(control).toContain(TOKEN);
+      expect(control).toContain(BODY);
+      expect(control).toContain(FILLED);
+
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].id).toBe(row.id);
+      expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+      for (const shown of [outcomes[0].error, outcomes[0], outcomes]) {
+        const text = reachableTextOf(shown);
+        expect(text).not.toContain(TOKEN);
+        expect(text).not.toContain('Bearer ');
+        expect(text).not.toContain(BODY);
+        expect(text).not.toContain(FILLED);
+      }
+      // the failure itself is still there: the entity that failed and what the system or the server said
+      const kept = everythingOf(outcomes[0].error);
+      for (const word of failure.shows) expect(kept).toContain(word);
+      // and as data, down the chain of the error: the copy of the request keeps its name, its code and the answer of the server
+      const request = (
+        chainOf(outcomes[0].error) as {
+          isAxiosError?: boolean;
+          name?: string;
+          code?: string;
+          response?: { status?: number };
+        }[]
+      ).find(({ isAxiosError }) => isAxiosError);
+      expect(request?.name).toBe(failure.errorName);
+      expect(request?.code).toBe(failure.code);
+      expect(request?.response?.status).toBe(failure.status);
+    }
+  );
+});

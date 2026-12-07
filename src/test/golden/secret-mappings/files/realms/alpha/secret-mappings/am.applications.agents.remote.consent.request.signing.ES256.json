@@ -1,0 +1,14 @@
+{
+  "_id": "am.applications.agents.remote.consent.request.signing.ES256",
+  "_rev": "74952968",
+  "_type": {
+    "_id": "mappings",
+    "collection": true,
+    "name": "Mappings"
+  },
+  "aliases": [
+    "esv-matrix-signing-\\${HOST}",
+    "Schlüssel für Signatur"
+  ],
+  "secretId": "am.applications.agents.remote.consent.request.signing.ES256"
+}
