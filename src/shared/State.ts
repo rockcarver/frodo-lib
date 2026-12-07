@@ -367,6 +367,11 @@ export type State = {
   setDirectory(directory: string): void;
   setEnv(key: string, value: string): void;
   setEnvs(env: Record<string, string>, clear?: boolean): void;
+  /**
+   * Get the value that was set for a name (`setEnv`, `setEnvs`), which fills the placeholder `${NAME}`. Only a value that was set under that exact name counts: a name that is also a member of every object (`toString`, `constructor`) has no value until one is set.
+   * @param {string} key the name
+   * @returns {string | undefined} the value, or undefined if none was set under that name (an empty string is a value)
+   */
   getEnv(key: string): string | undefined;
   getEnvs(): Record<string, string>;
   getDirectory(): string;
@@ -972,7 +977,8 @@ export default (initialState: StateInterface): State => {
       state.env = mergeDeep(clear ? {} : state.env, env);
     },
     getEnv(key: string): string | undefined {
-      return state.env[key];
+      // an own value only: `constructor`, `toString` and `__proto__` are names of values like any other, not members that every object has
+      return Object.hasOwn(state.env, key) ? state.env[key] : undefined;
     },
     getEnvs() {
       return { ...state.env };

@@ -18,6 +18,7 @@ import {
   getResult,
   updateRemote,
 } from '../../../utils/ExportImportUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
@@ -277,7 +278,7 @@ export async function readScopeByName({
 }): Promise<ScopeSkeleton> {
   try {
     const answered = await queryScopes({
-      queryFilter: `name eq "${name}"`,
+      queryFilter: `name eq "${escapeFilterValue(name, '"')}"`,
       state,
     });
     const scopes = keepExactMatches(answered, name, (scope) => scope.name);

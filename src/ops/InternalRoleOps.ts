@@ -24,6 +24,7 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
@@ -442,7 +443,7 @@ async function _findInternalRolesByName({
       ? [...fields, 'name']
       : fields;
   const roles = await queryInternalRoles({
-    filter: `name eq '${roleName}'`,
+    filter: `name eq '${escapeFilterValue(roleName, "'")}'`,
     fields: asked,
     state,
   });

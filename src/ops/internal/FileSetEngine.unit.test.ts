@@ -289,6 +289,38 @@ describe('assignFileNames', () => {
     ]);
   });
 
+  it.each([
+    ['a sharp s and two s', '\u00df', 'ss'],
+    ['a capital sharp s and a sharp s', '\u1e9e', '\u00df'],
+    ['a ligature and its letters', '\ufb01', 'fi'],
+    ['a final sigma and a sigma', '\u03c2', '\u03c3'],
+    ['a long s and an s', '\u017f', 's'],
+    [
+      'a name that holds a sharp s and the name with two s',
+      'Stra\u00dfe',
+      'STRASSE',
+    ],
+  ])(
+    'takes %s for a collision, as a file system that ignores case does: the first keeps its name, the file name of an id is the id as it is',
+    (_what, first, second) => {
+      const { names, collisions } = assignFileNames([first, second]);
+
+      // the name of the first is the name it has always had, and the second gets none
+      expect([...names]).toEqual([[first, first]]);
+      expect(collisions).toEqual([{ id: second, firstId: first }]);
+    }
+  );
+
+  it('keeps two ids that a file system that ignores case does not take for one name, the dotless i and i', () => {
+    const { names, collisions } = assignFileNames(['\u0131', 'i', 'I']);
+
+    expect([...names]).toEqual([
+      ['\u0131', '\u0131'],
+      ['i', 'i'],
+    ]);
+    expect(collisions).toEqual([{ id: 'I', firstId: 'i' }]);
+  });
+
   it('takes two ids that are one name in two Unicode forms for a collision', () => {
     const { names, collisions } = assignFileNames(['é', 'é']);
 
@@ -1308,6 +1340,69 @@ describe('runPerObject', () => {
 
     expect(order).toEqual(['one', 'two', 'three']);
     expect(outcomes).toEqual([{ id: 'one' }, { id: 'two' }, { id: 'three' }]);
+  });
+
+  it('shows an id as it is in the message of a failure, however long it is, and keeps the id for the outcome', async () => {
+    const long = `${'n'.repeat(300)}-id`;
+
+    const outcomes = await runPerObject({
+      objects: [{ id: long }, { id: 'a b%2Fc:d' }],
+      work: async () => {
+        throw new Error('refused');
+      },
+    });
+
+    expect(outcomes.map((o) => o.id)).toEqual([long, 'a b%2Fc:d']);
+    expect(outcomes.map((o) => o.error?.message)).toEqual([
+      `Error processing ${long}`,
+      'Error processing a b%2Fc:d',
+    ]);
+  });
+
+  it('writes the control characters of an id as escapes in the message of a failure, and keeps the id for the outcome', async () => {
+    const id = 'roles/a\u001b[2Jb\nc.json';
+    const told: unknown[] = [];
+
+    const outcomes = await runPerObject({
+      objects: [{ id }],
+      work: async () => {
+        throw new Error('refused');
+      },
+      resultCallback: (error) => {
+        told.push(error);
+      },
+    });
+
+    expect(outcomes[0].id).toBe(id);
+    expect(outcomes[0].error?.message).toBe(
+      'Error processing roles/a\\u001b[2Jb\\u000ac.json'
+    );
+    expect((told[0] as Error).message).toBe(outcomes[0].error?.message);
+  });
+
+  it('writes a lone surrogate of an id as an escape in the message of a failure, which stays well-formed text, and keeps the id for the outcome', async () => {
+    const id = 'roles/a\ud800b.json';
+    const emoji = '\u{1f600}';
+    // the second id is long: shown, it is 7 characters and 92 more, and the pair of surrogates starts at the 100th, where the cut falls
+    const long = `x\udc00${'n'.repeat(92)}${emoji}${'m'.repeat(20)}`;
+
+    const outcomes = await runPerObject({
+      objects: [{ id }, { id: long }],
+      work: async () => {
+        throw new Error('refused');
+      },
+    });
+
+    expect(outcomes.map((o) => o.id)).toEqual([id, long]);
+    expect(outcomes[0].error?.message).toBe(
+      'Error processing roles/a\\ud800b.json'
+    );
+    expect(outcomes[1].error?.message).toBe(
+      `Error processing x\\udc00${'n'.repeat(92)}...`
+    );
+    for (const outcome of outcomes) {
+      expect(outcome.error?.message.isWellFormed()).toBe(true);
+    }
   });
 
   it('runs the objects one after the other, never two at once', async () => {

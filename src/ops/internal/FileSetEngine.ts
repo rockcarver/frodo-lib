@@ -7,14 +7,17 @@ import {
 } from '../../utils/ExportFileFormatUtils';
 import {
   getErrorCallback,
+  notJson,
   replaceEnvSpecificValues,
 } from '../../utils/ExportImportUtils';
 import {
   assertFileSetPath,
   fileNameOf,
+  isOneSafeSegment,
   nameInFolder,
   realmFolderOf,
   sameOnAnyFileSystem,
+  shownInMessage,
 } from '../../utils/FileSetPathUtils';
 import {
   buildFileSet,
@@ -293,35 +296,6 @@ function textOfContent(content: unknown, path: string): string {
 }
 
 /**
- * Where the parser of JSON says that a text is not JSON: the number after `at position` in its message (`... in JSON at position
- * 8`), and nothing else of the message. The messages of the parser that give a position hold no part of the text, and the
- * messages that show a window of the text (`Unexpected token 'x', "..." is not valid JSON`) hold quotes and give no position.
- * A message with a quote in it, or with anything after the position but the line and the column, is therefore not read, so a
- * text that itself says `at position 7` is not taken for a position.
- */
-const POSITION_OF_THE_PARSER =
-  /^[^"]* at position (\d+)(?: \(line \d+ column \d+\))?$/;
-
-/**
- * The error that says a text is not JSON, in place of the one of the parser. The text is the one after the placeholders are
- * filled, and the parser puts a window of the text into its message, the whole text when it is short, so a value that a
- * placeholder was filled with (a secret of the state or a variable of the process) would reach the message, the chain of causes
- * and the stack. The error here holds the position that the parser gives, if it gives one, and nothing else of what it said.
- * @param {unknown} error what the parser threw
- * @returns {FrodoError} the error to keep as the cause
- */
-function notJson(error: unknown): FrodoError {
-  const position = POSITION_OF_THE_PARSER.exec(
-    error instanceof Error ? error.message : ''
-  )?.[1];
-  return new FrodoError(
-    position === undefined
-      ? 'The text is not valid JSON.'
-      : `The text is not valid JSON at position ${position}, counted in the text after its placeholders are filled.`
-  );
-}
-
-/**
  * Fill the placeholders of a text from the state. The names in `fillValues` have the values that it gives for the fill of this one
  * text, in the place of the values of the state: the state holds its own values again as soon as the fill is done, whatever
  * happens, and a value of `fillValues` is never kept.
@@ -543,8 +517,10 @@ export async function runPerObject<T extends { id: string }, R>({
     try {
       result = await work({ object, errorCallback, leftOutCallback });
     } catch (error) {
+      // the id of a file that could not be used is its path, which can hold a control character or a lone surrogate: the message
+      // shows it escaped and cut (the id of the outcome stays what it is), and the message of every other id is the id as it is
       failure = new FrodoError(
-        `Error processing ${object.id}`,
+        `Error processing ${/[\p{Cc}\p{Cs}]/u.test(object.id) ? shownInMessage(object.id) : object.id}`,
         error instanceof Error ? error : new Error(String(error))
       );
     }
@@ -1048,13 +1024,46 @@ function objectOfListFile(
 }
 
 /**
+ * Check that a name that a reader listed is one name of a file of the folder, before a path is made of it and the reader is asked
+ * for that path. A listing of a real folder holds only such names, so this refuses a reader that is hostile or faulty: a name with
+ * a `/` (`a/b.json` is a file of a folder below, `../x.json` and `sub/../esc.json` leave the folder), an empty one, `.` or `..`,
+ * a backslash, a control character or `C:` (the library rewrites a path after it is built, so what it reads is not what was
+ * checked), and a path that is not a path of a file set (a lone surrogate, a part of more than 255 bytes). The rule is the one of
+ * the paths of a file set, not the one of an id (`isRequestSegment`): a file can be named `100%.json` or `a%2Fb.json`.
+ * @param {string} folder the folder that was listed
+ * @param {string} name the name of the entry, as the reader gave it
+ * @param {string} path the path that is made of the folder and the name
+ * @throws {FrodoError} if the name is not one name of a file; the message says what is wrong and shows the name with its control characters and lone surrogates escaped
+ */
+function assertListedName(folder: string, name: string, path: string): void {
+  if (isOneSafeSegment(name)) {
+    try {
+      assertFileSetPath(path);
+      return;
+    } catch (error) {
+      throw new FrodoError(
+        `The reader listed a file of the folder ${folder} whose path is not a path inside a file set.`,
+        error
+      );
+    }
+  }
+  // the message shows the name with its control characters and lone surrogates escaped and a long name cut, as the other messages about paths do
+  throw new FrodoError(
+    `The reader listed a file of the folder ${folder} whose name is not one name of a file: "${shownInMessage(name)}".`
+  );
+}
+
+/**
  * Read the files of a type with a list of objects, and check every id, for a push. Only the `.json` files that lie in the folder
  * are read, in the order of their paths; a folder that does not exist has no file, and nothing else is listed or read. The id
  * of an object is the `_id` that its file holds and never the name of the file: files can be renamed, or shortened because their
  * id is long, and the object is the same object. A file that cannot be used is a result of its own with its path for an id and
  * the error, and the other files are read: the reader cannot read the file, the text is not JSON, a placeholder has no value, the
  * file holds no `_id` that is a text that is not empty, the id is not an id of the type (see {@link ListSpec}), or it holds `${`, or another file that is
- * earlier in the order of the paths holds the same id (the later file is refused and the message names the earlier PATH). No
+ * earlier in the order of the paths holds the same id (the later file is refused and the message names the earlier PATH). A name
+ * that the reader lists and that is not one name of a file (`../x.json`, `a/b.json`, `a\b.json`, a name with a control character,
+ * a path of more than 255 bytes in a part) is a file that cannot be used as well: the reader is never asked for its path, and the
+ * result has the path for an id. No
  * message holds an id. The comparison of ids is exact, with no case folding and no Unicode normalisation, as for the single
  * object of a type.
  * @param {string} folder the folder of the type in the file set
@@ -1085,15 +1094,18 @@ export async function mergeList({
   } catch (error) {
     throw new FrodoError(`Error listing the folder ${folder}`, error);
   }
-  const paths = (entries ?? [])
+  const listed = (entries ?? [])
     .filter((entry) => !entry.isDirectory && entry.name.endsWith('.json'))
-    .map((entry) => `${folder}/${entry.name}`)
-    .sort(compareOrdinal);
+    .map((entry) => ({ name: entry.name, path: `${folder}/${entry.name}` }))
+    .sort((a, b) => compareOrdinal(a.path, b.path));
   const reads: ListRead[] = [];
   // the id of each object that was read, and the file it was read from
   const holders = new Map<string, string>();
-  for (const path of paths) {
+  for (const { name, path } of listed) {
     try {
+      // a name that is not one name of a file would lead the reader out of the folder (`../x.json`) or into another one
+      // (`a/b.json`): it is a file that cannot be used, and the reader is never asked for it
+      assertListedName(folder, name, path);
       // a reader that cannot read this file is one failed object, as a file that cannot be used: the others are read
       const content = await readFileSetContent(reader, path);
       if (content === undefined) {

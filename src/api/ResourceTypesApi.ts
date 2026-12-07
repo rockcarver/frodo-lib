@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { type NoIdObjectSkeletonInterface } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -88,7 +89,7 @@ export async function getResourceTypeByName({
     queryResourceTypeByNameURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    resourceTypeName
+    encodeURIComponent(escapeFilterValue(resourceTypeName, '"'))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),
