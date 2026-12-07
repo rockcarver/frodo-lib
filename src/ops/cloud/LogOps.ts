@@ -19,6 +19,7 @@ import {
   getSearchSpacingMs,
   parseLogApiRateLimit,
 } from '../../utils/LogApiRateLimitUtils';
+import { escapeFilterValue } from '../../utils/QueryFilterUtils';
 import { FrodoError, getFailedResponse } from '../FrodoError';
 
 /**
@@ -825,9 +826,15 @@ export async function fetch({
  * Builds a _queryFilter expression from structured search inputs. Multiple
  * event names are OR'd together (verified live: CREST supports both `or` and
  * parenthesized grouping on this endpoint, not just `and`); a principal
- * filter is AND'd on. Throws rather than risk filter injection if either
- * input contains a double-quote — legitimate event names and DN substrings
- * never do.
+ * filter is AND'd on.
+ *
+ * Two rules protect the filter, and each stands on its own: a backslash (and,
+ * for completeness, a double quote) in a value is escaped by
+ * `escapeFilterValue`, so that a value stays one string value, and a value
+ * that contains a double quote is still refused with an error, by design: a
+ * legitimate event name or DN substring never holds one. The refusal comes
+ * first, so the double quote branch of the escape is not reached from here;
+ * do not remove one of the two because the other exists.
  */
 function buildEventFilter({
   eventNames,
@@ -847,12 +854,12 @@ function buildEventFilter({
   const clauses: string[] = [];
   if (eventNames && eventNames.length > 0) {
     const eventClause = eventNames
-      .map((name) => `/payload/eventName eq "${name}"`)
+      .map((name) => `/payload/eventName eq "${escapeFilterValue(name, '"')}"`)
       .join(' or ');
     clauses.push(eventNames.length > 1 ? `(${eventClause})` : eventClause);
   }
   if (principal) {
-    clauses.push(`/payload/userId co "${principal}"`);
+    clauses.push(`/payload/userId co "${escapeFilterValue(principal, '"')}"`);
   }
   return clauses.length > 0 ? clauses.join(' and ') : undefined;
 }

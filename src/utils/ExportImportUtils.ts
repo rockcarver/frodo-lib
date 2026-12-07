@@ -1226,7 +1226,7 @@ export function getErrorCallback<T, R>(
  * @param {string} url The full url string to the endpoint to search on (e.g. 'https://<tenant-host>/iga/governance/requestTypes')
  * @param {number} pageSize Optional pageSize at which to query the results. Smaller page sizes will result in more API requests to get all results.
  *                          Default is 10000, which seems to be the max amount (any higher and no results will be returned from the API).
- * @param {string} queryFilter Optional filter to use when searching the results. No filter provided will result in returning all results.
+ * @param {string} queryFilter Optional filter to use when searching the results, as text of the filter grammar (a name in it is escaped by the caller, see `escapeFilterValue`); it is URL encoded here. No filter provided will result in returning all results.
  * @param {string[]} fields Optional fields array to specify which fields to return. No fields provided will result in returning all fields.
  * @param {State} state The library state
  * @returns An array of all search results
@@ -1244,7 +1244,9 @@ export async function getApiSearchAll<T>({
   fields?: string[];
   state: State;
 }): Promise<T[]> {
-  const initialParams = `_queryFilter=${queryFilter}${fields && fields.length ? `&_fields=${fields.join(',')}` : ''}`;
+  // the filter is text, not a query: a name in it may hold `&`, `+`, `%` or `#`, which must not end up as query syntax
+  // (the slash stays as it is: it is legal in a query, and the filters hold ids such as `workflow/<id>`)
+  const initialParams = `_queryFilter=${encodeURIComponent(queryFilter).replaceAll('%2F', '/')}${fields && fields.length ? `&_fields=${fields.join(',')}` : ''}`;
   return await governanceApiSearchAll<T>({
     url,
     pageSize,

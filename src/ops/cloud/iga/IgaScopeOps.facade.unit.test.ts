@@ -63,7 +63,9 @@ function handle(call: Call): { data: unknown } {
         }
         return { data: store[id] };
       }
-      const byName = /_queryFilter=name eq "(.*)"&_pageSize/.exec(query);
+      const byName = /_queryFilter=name%20eq%20%22(.*)%22&_pageSize/.exec(
+        query
+      );
       const list = Object.values(store).filter(
         (scope: any) => !byName || scope.name === byName[1]
       );
@@ -162,8 +164,9 @@ function scopeOf(id: string, name: string, description = `the ${name} scope`) {
 const sent = () =>
   calls.map((call) => `${call.method} ${call.url.slice(SCOPES.length)}`);
 const LIST = '?_queryFilter=true&_pageSize=10000&_pagedResultsOffset=0';
+// the filter is URL encoded in the request that the api layer builds
 const BY_NAME = (name: string) =>
-  `?_queryFilter=name eq "${name}"&_pageSize=10000&_pagedResultsOffset=0`;
+  `?_queryFilter=name%20eq%20%22${name}%22&_pageSize=10000&_pagedResultsOffset=0`;
 
 /** the debug messages, the progress bars that were created and the messages of the update calls of the facade state */
 let debugMessages: string[] = [];
