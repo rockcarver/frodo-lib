@@ -1579,19 +1579,32 @@ releases missed):
   `readConfigEntitiesByType`; a push is, for each custom node, the create request of
   `importCustomNodes` and, when the tenant answers that the node exists, its update
   request, and one update request for each email template, endpoint and schedule)
-  and the same files, byte for byte, for the entities of the reference exports of
-  the commands: a folder for each object, `custom-nodes/nodes/<name>/`,
+  and the same files: a folder for each object, `custom-nodes/nodes/<name>/`,
   `email-templates/<name>/`, `endpoints/<name>/` or `schedules/<name>/`, with the
   JSON `<name>.json` and the files of the texts that were taken out of it (the
   script `<name>.js`, and `<name>.groovy` for an endpoint of Groovy; the pages
   `<name>.<language>.html`, the messages `<name>.<language>.md` and the style sheet
-  `<name>.css` of an email template). They differ in these ways, so a command line
-  that moves to them changes with them:
-  - A pull cannot be narrowed to one object and a push has no filter for the names
-    of the script files: the caller narrows the file set that a pull gives, and a
-    push pushes every folder that the file set holds. Of the commands only the one
-    for email templates made another request when it was given a name: it read
-    that one template, where the function always reads the list.
+  `<name>.css` of an email template). The text files are the ones that the commands
+  wrote, byte for byte, and the JSON files are theirs too except for the escape of
+  `${` that the first item below describes (the reference exports that these
+  functions are tested against already hold it). The functions differ in these
+  ways, so a command line that moves to them changes with them:
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), so that a push
+    reads it as text and fills only the names of the state that a person wrote
+    there, where the commands wrote it as it was: a JSON file that a command wrote
+    and that holds `${NAME}` is filled on a push, and fails when the state has no
+    value for `NAME`. A pull of the same tenant therefore differs from what the
+    commands wrote in every JSON value that holds `${` (the `_queryFilter` of the
+    schedules `taskscan_activate` and `taskscan_expire` in the reference exports
+    holds `${Time.nowWithOffset}`). The text files (the scripts, the pages, the
+    messages and the style sheets) are written as they are, with no `${` escaped,
+    and a push reads them as they are.
+  - A pull cannot be narrowed to one object, and a push has no name or id to select
+    one object and no filter for the names of the script files: the caller narrows
+    the file set that a pull gives, and a push pushes every folder that the file set
+    holds. Of the commands only the one for email templates made another request
+    when it was given a name: it read that one template, where the function always
+    reads the list.
   - What the commands left out without a word is a `not-of-type` finding with its
     reason, and the pull still owns its folder: an endpoint whose script is a file
     on the server, whose context is a text that starts with `util`, or that is
