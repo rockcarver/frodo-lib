@@ -574,6 +574,48 @@ releases missed):
   for its CIMD profiles: that version does not know the key and skips them
   without a message.
 - `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
+  `exportAgent`, `deleteAgents` and `deleteAgent` (`src/ops/AgentOps.ts`, realm
+  level) no longer list, return, export, delete or find agents of the type
+  `AIAgent`, as they do not for the other types that have a module of their own
+  (the two entries above). AI agents are handled by the AI agent functions of
+  `frodo.agent` alone: `readAIAgents`, `exportAIAgents`, `deleteAIAgents`,
+  `importAIAgents`, the single-agent functions (`readAIAgent`, `createAIAgent`,
+  `updateAIAgent`, `deleteAIAgent`, `exportAIAgent`, `importAIAgent`) and the
+  file-set functions `pullAiAgentsConfig` and `pushAiAgentsConfig`. Two
+  consequences: `readAgent(id)`, `exportAgent(id)` and `deleteAgent(id)` of an AI
+  agent now fail with "not found", and `deleteAgents` no longer deletes AI
+  agents; use `deleteAIAgents`. `readAgentTypes` no longer lists `AIAgent`.
+  `readAgentByTypeAndId`, `importAgent` and `importAgents` still accept the
+  type, so an agent export file of the earlier layout keeps importing. The type
+  is on the constant `AGENT_TYPES_WITH_OWN_MODULE` in `src/ops/AgentOps.ts`, and
+  its requests are in the new `src/api/AIAgentApi.ts` (the requests themselves
+  are unchanged). One more change in the AI agent functions: `readAIAgents`, and
+  with it `exportAIAgents` and `deleteAIAgents`, read the list in one page and
+  throw an error for an answer that is not a page of AI agents or says it is
+  cut (a paged results cookie, or more results remaining), where they returned
+  the first page before; `deleteAIAgents` then deletes nothing.
+- `frodo.config.exportFullConfiguration` writes AI agents to
+  `realm.<realm>.aiAgent` and no longer to `realm.<realm>.agent` (the section
+  held them with every other agent type before). They are the objects of Access
+  Management as before, without identity and privileges. The key is left out for
+  a realm that has no AI agent, does not offer the type, or answers HTTP 501 to
+  its list (the feature is not enabled there), so an export of such a realm is
+  unchanged. Any other failure of the list, an answer that is not a page of AI
+  agents and a page that says it is cut are an error of the AI agent step of the
+  export, which leaves the key out and exports the rest of the realm.
+  `frodo.config.importFullConfiguration` reads both places and writes
+  each AI agent once, through the AI agent import: an export made by an earlier
+  version, with the AI agents in the `agent` section, imports completely (the
+  AI agent import looks for the agent before it writes it, so an old export
+  sends at least one read more for each AI agent; on Cloud and ForgeOps, an
+  agent that already exists in the target and has an identity there has that
+  identity and its privileges read as well, and a read that fails for another
+  reason than "not found" fails that agent); if both sections hold an AI agent
+  with the same id, the copy of `aiAgent` is the one written. An export made by
+  this version is read by an earlier version that does not know the key
+  `aiAgent` except for its AI agents, which that version skips without a
+  message.
+- `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` decide whether to leave out
   the Soap STS agent (`SoapSTSAgent`, a classic-only type) from the deployment
   type of the state they are called with, at the time of the call. The facade

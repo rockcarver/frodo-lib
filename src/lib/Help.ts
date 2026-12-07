@@ -85,7 +85,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAgentTypes",
     signature: "readAgentTypes(refreshCache?: boolean): Promise<AgentType[]>",
-    description: "Read all agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not part of the answer; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list; `frodo.oauth2oidc.cimd.isCIMDProfileAvailable` is the question that answers no without an error.",
+    description: "Read all agent types. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not part of the answer; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list; `frodo.oauth2oidc.cimd.isCIMDProfileAvailable` is the question that answers no without an error.",
     params: [
       { name: "refreshCache", type: "boolean", description: "true to ask the server again and replace the cached list of the realm. Default: false.", required: false },
     ],
@@ -106,7 +106,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAgents",
     signature: "readAgents(globalConfig: boolean): Promise<AgentSkeleton[]>",
-    description: "Read all agents. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without agents: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of agents fails as well.",
+    description: "Read all agents. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not included; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) is not a realm without agents: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of agents fails as well.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: true },
     ],
@@ -116,7 +116,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAgent",
     signature: "readAgent(agentId: string, globalConfig: boolean): Promise<AgentSkeleton>",
-    description: "Read agent. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`.",
+    description: "Read agent. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "agentId", type: "string", description: "agent id/name", required: true },
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: true },
@@ -127,7 +127,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteAgents",
     signature: "deleteAgents(resultCallback?: ResultCallback<AgentSkeleton>): Promise<void>",
-    description: "Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not deleted; see `frodo.oauth2oidc`.",
+    description: "Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not deleted; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "resultCallback", type: "ResultCallback<AgentSkeleton>", description: "Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.", required: false },
     ],
@@ -137,7 +137,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "deleteAgent",
     signature: "deleteAgent(agentId: string): Promise<void>",
-    description: "Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`.",
+    description: "Delete agent. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
     ],
@@ -147,7 +147,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "exportAgents",
     signature: "exportAgents(globalConfig: boolean): Promise<AgentExportInterface>",
-    description: "Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not included; see `frodo.oauth2oidc`. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.",
+    description: "Export all agents. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not included; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents. A realm that the deployment does not offer agents in (the root realm of a PingOne Advanced Identity Cloud tenant) has none to export: the result holds none, and nothing is reported.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: true },
     ],
@@ -157,7 +157,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "exportAgent",
     signature: "exportAgent( agentId: string, globalConfig: boolean ): Promise<AgentExportInterface>",
-    description: "Export agent. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`.",
+    description: "Export agent. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.",
     params: [
       { name: "agentId", type: "", description: "agent id/name", required: true },
       { name: "globalConfig", type: "boolean", description: "true if global agent is the target of the operation, false otherwise. Default: false.", required: true },
@@ -492,7 +492,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAIAgents",
     signature: "readAIAgents(includeAgentIdentity?: boolean): Promise<AgentSkeleton[]>",
-    description: "Read AI agents",
+    description: "Read AI agents. The list is read in one page: an answer that is not a page, or a page that says it is cut, is an error and never the first page of a longer list.",
     params: [
       { name: "includeAgentIdentity", type: "boolean", description: "whether to include related AI agent identity details", required: false },
     ],

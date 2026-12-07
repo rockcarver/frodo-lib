@@ -630,13 +630,16 @@ describe('AgentOps', () => {
           expect(response).toMatchSnapshot();
         });
 
+        // AI agents have a module of their own: the generic read does not find them any more (`readAIAgent` does). The title of the
+        // test names its recording, so it stays as it was recorded; the recording holds the requests that the generic read makes.
         test(`4: Read agent '${ai1.id}' (${ai1.type})`, async () => {
-          const response = await AgentOps.readAgent({
-            agentId: ai1.id,
-            globalConfig: false,
-            state,
-          });
-          expect(response).toMatchSnapshot();
+          await expect(
+            AgentOps.readAgent({
+              agentId: ai1.id,
+              globalConfig: false,
+              state,
+            })
+          ).rejects.toThrow(`agent '${ai1.id}' not found`);
         });
       });
 
@@ -948,15 +951,16 @@ describe('AgentOps', () => {
           });
         });
 
+        // AI agents have a module of their own: the generic export does not find them any more (`exportAIAgent` does). The title of
+        // the test names its recording, so it stays as it was recorded.
         test(`4: Export agent '${ai1.id}' (${ai1.type})`, async () => {
-          const response = await AgentOps.exportAgent({
-            agentId: ai1.id,
-            globalConfig: false,
-            state,
-          });
-          expect(response).toMatchSnapshot({
-            meta: expect.any(Object),
-          });
+          await expect(
+            AgentOps.exportAgent({
+              agentId: ai1.id,
+              globalConfig: false,
+              state,
+            })
+          ).rejects.toThrow(`Error exporting alpha realm agent ${ai1.id}`);
         });
       });
 
@@ -1598,9 +1602,12 @@ describe('AgentOps', () => {
           expect(true).toBeTruthy();
         });
 
+        // AI agents have a module of their own: the generic delete does not find them any more, so nothing is deleted
+        // (`deleteAIAgent` deletes them). The title of the test names its recording, so it stays as it was recorded.
         test(`4: Delete agent '${ai8.id}' (${ai8.type})`, async () => {
-          await AgentOps.deleteAgent({ agentId: ai8.id, state });
-          expect(true).toBeTruthy();
+          await expect(
+            AgentOps.deleteAgent({ agentId: ai8.id, state })
+          ).rejects.toThrow(`Error deleting alpha realm agent ${ai8.id}`);
         });
       });
 
