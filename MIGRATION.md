@@ -1358,9 +1358,31 @@ releases missed):
   `SocialIdentityProviders`, `pingOneWorkerService` and `selfServiceTrees`) and the
   global `idm-integration` entry of a classic deployment has `false` (4 recordings), so
   an import of that export now sends `false` for it, where it sent nothing before.
-  Not verified: the recordings of the library hold no PUT of a service entry, so no
-  test shows how a deployment type answers a PUT that carries `enabled`.
-  frodo-lib#1152 has the details.
+  In short, an import now sends a disabled entry as disabled, and a deployment that
+  refuses it answers with an error for that entry. By the code: `importService` throws that
+  error; `importServices` still tries every other entry and then throws one error
+  that names each entry that failed (with a result callback it reports each failure
+  to the callback instead and throws nothing); in `importFullConfiguration` the
+  failure of the services step is passed to the result callback and the import goes
+  on with the next step (without a callback the import stops at that step with the
+  error).
+  What was checked against a tenant: on a Cloud development tenant the global
+  `CorsService` entry (the keys `_id`, `_rev`, `_type` and `enabled`, with
+  `enabled: true`) was written three ways, and each answer was 200 and left the
+  stored entry unchanged (its revision did not change): a raw PUT of the entry as it
+  was read, `importService` of release 5.0.0-68 (which leaves the key out) and
+  `importService` of this change (which sends `enabled: true`). The same
+  `importService` with `enabled: false` was refused by the tenant with HTTP 400 (the
+  error was "Error importing service CorsService"), and the entry stayed
+  `enabled: true` (five fresh reads afterwards; the number of entries and the two
+  next descendents of the entry were unchanged); the body of the answer was not kept,
+  so the reason is not known. Not answered: whether a tenant stores `enabled: false`
+  through any PUT (the `false` could not be stored), and whether leaving the key out
+  re-enables an entry. Only
+  that one global entry was written (the tenant had no other global entry with
+  exactly those four keys, and none of its entries is stored as `false`), and
+  Classic and ForgeOps deployments were not asked. The recordings of the library
+  hold no PUT of a service entry. frodo-lib#1152 has the details.
 
 **Deprecation**:
 
