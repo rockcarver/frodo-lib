@@ -185,6 +185,32 @@ describe('import: an object that is not JSON once its placeholders are filled', 
     ).toContainEqual({ _id: 'sample/broken', note: `a ${value} b` });
   });
 
+  it('fills every occurrence of a placeholder that an object holds more than once, in every field', async () => {
+    state.setEnv(NAME, FILL_SECRET);
+
+    await importConfigEntities({
+      importData: {
+        idm: {
+          'sample/twice': {
+            _id: 'sample/twice',
+            note: `a \${${NAME}} b \${${NAME}}`,
+            other: `\${${NAME}}`,
+          },
+        },
+      } as never,
+      options: { entitiesToImport: undefined, validate: false } as never,
+      state,
+    });
+
+    expect(
+      putConfigEntity.mock.calls.map(([args]) => args.entityData)
+    ).toContainEqual({
+      _id: 'sample/twice',
+      note: `a ${FILL_SECRET} b ${FILL_SECRET}`,
+      other: FILL_SECRET,
+    });
+  });
+
   it('imports an object whose value needs no escape, as it always did', async () => {
     state.setEnv(NAME, FILL_SECRET);
 

@@ -39,6 +39,7 @@ describe('unSubstituteEnvParams', () => {
     ['a value with a backslash', 'a\\b', 'x a\\b y'],
     ['a value with a newline', 'a\nb', 'x a\nb y'],
     ['a value that holds a closing brace', 'a}b', 'x a}b y'],
+    ['a value with blanks around it', '  two  spaces ', 'x   two  spaces  y'],
   ])('puts %s in', (_what, value, expected) => {
     expect(unSubstituteEnvParams('x ${KEY} y', { KEY: value })).toBe(expected);
   });
