@@ -447,26 +447,15 @@ describe('the pull', () => {
     ];
 
     it.each([
-      ['an empty object', {}, 'unreadable'],
-      ['a list', [], 'unreadable'],
-      ['a text', 'oops', 'unreadable'],
-      ['nothing (null)', null, 'unreadable'],
-      ['an _id that is a number', { _id: 5 }, 'unreadable'],
-      ['an _id that is empty', { _id: '' }, 'unreadable'],
-      ['the _id of another config entity', { _id: 'managed' }, 'not-of-type'],
-      [
-        'the _id of an id that is not one name',
-        { _id: 'a/bOrgPrivileges' },
-        'refused',
-      ],
-      [
-        'the _id of another entity of the type',
-        { _id: 'bravoOrgPrivileges' },
-        'collision',
-      ],
+      ['an empty object', {}],
+      ['a list', []],
+      ['a text', 'oops'],
+      ['nothing (null)', null],
+      ['an _id that is a number', { _id: 5 }],
+      ['an _id that is empty', { _id: '' }],
     ])(
       'owns no folder for %s: the file of the entity is not in the set, and a consumer that cleans owned folders must not remove it',
-      async (_name, answer, kind) => {
+      async (_name, answer) => {
         const tenant = routedTenant({
           ...goldenRoutes(),
           [GET('alphaOrgPrivileges')]: { data: answer },
@@ -477,11 +466,95 @@ describe('the pull', () => {
         expect(result.fileSet.files.map((f) => f.path)).not.toContain(
           `${FOLDER}/alphaOrgPrivileges.json`
         );
-        expect(result.findings.map((finding) => finding.kind)).toContain(kind);
+        expect(result.findings.map((finding) => finding.kind)).toContain(
+          'unreadable'
+        );
         expect(result.fileSet.ownedFolders).toEqual([]);
         expect(removedByCleaning(result.fileSet, EXISTING)).toEqual([]);
       }
     );
+
+    it.each([
+      ['the _id of another config entity', 'managed'],
+      ['the _id of an id that is not one name', 'a/bOrgPrivileges'],
+      ['the _id of an id that holds ${', '${X}OrgPrivileges'],
+      [
+        'the _id of another entity of the type that answers for itself',
+        'bravoOrgPrivileges',
+      ],
+      [
+        'the valid _id of another entity of the type that nothing else claims',
+        'charlieOrgPrivileges',
+      ],
+      [
+        'the valid _id of another entity of the type that the tenant does not list',
+        'bravoOrgPrivileges',
+        { [GET('bravoOrgPrivileges')]: { status: 404, data: { code: 404 } } },
+      ],
+      [
+        'the _id of the same entity written in another case',
+        'AlphaOrgPrivileges',
+      ],
+      ['the _id of the privilege assignments', 'privilegeAssignments'],
+    ])(
+      'owns no folder for %s: it is a finding of the entity that was asked for, written as no file, and a consumer that cleans owned folders must not remove the file of that entity',
+      async (_name, foreign, more = {}) => {
+        const tenant = routedTenant({
+          ...goldenRoutes(),
+          [GET('alphaOrgPrivileges')]: {
+            data: { _id: foreign, privileges: [{ name: 'foreign-answer' }] },
+          },
+          ...more,
+        });
+
+        const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+        expect(result.fileSet.files.map((f) => f.path)).not.toContain(
+          `${FOLDER}/alphaOrgPrivileges.json`
+        );
+        expect(
+          result.findings.filter(({ id }) => id === 'alphaOrgPrivileges')
+        ).toEqual([
+          {
+            kind: 'unreadable',
+            id: 'alphaOrgPrivileges',
+            message:
+              'the tenant answered with another configuration than the one that was asked for',
+          },
+        ]);
+        // nothing of the answer is written, under the id that was asked for or under the one it holds
+        for (const file of result.fileSet.files) {
+          expect(file.content).not.toContain('foreign-answer');
+        }
+        expect(
+          JSON.stringify(
+            result.findings.filter(({ id }) => id === 'alphaOrgPrivileges')
+          )
+        ).not.toContain(foreign);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+        expect(removedByCleaning(result.fileSet, EXISTING)).toEqual([]);
+      }
+    );
+
+    it('owns no folder when the privilege assignments are answered with the entity of a realm, and writes the entity of that realm from its own answer only', async () => {
+      const tenant = routedTenant({
+        ...goldenRoutes(),
+        [GET('privilegeAssignments')]: {
+          data: { _id: 'alphaOrgPrivileges', privileges: [] },
+        },
+      });
+
+      const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+      expect(result.fileSet.files.map((f) => f.path)).toEqual([
+        `${FOLDER}/alphaOrgPrivileges.json`,
+        `${FOLDER}/bravoOrgPrivileges.json`,
+      ]);
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['unreadable', 'privilegeAssignments'],
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([]);
+    });
 
     it('keeps the folder owned when every entity gave its file or does not exist, so that a consumer removes what the tenant no longer has', async () => {
       const tenant = routedTenant({

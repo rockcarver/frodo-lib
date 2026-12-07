@@ -327,6 +327,42 @@ describe('the pull', () => {
     ]);
   });
 
+  it.each([
+    [
+      'the valid id of a realm that nothing else claims',
+      'fieldPolicy/charlie_user',
+    ],
+    [
+      'the id of the same realm written in another case',
+      'fieldPolicy/Alpha_user',
+    ],
+    [
+      'the id of another realm that answers for itself',
+      'fieldPolicy/bravo_user',
+    ],
+  ])(
+    'writes no file and owns no folder for a realm whose entity answers with %s, and pulls the other realm',
+    async (_name, foreign) => {
+      const tenant = routedTenant({
+        ...goldenRoutes(),
+        [GET('fieldPolicy/alpha_user')]: {
+          data: { ...ENTITIES.alpha, _id: foreign },
+        },
+      });
+
+      const result = await pullPasswordPolicyConfig({ state: tenant.state });
+
+      expect(result.fileSet.files.map((f) => f.path)).toEqual([BRAVO]);
+      expect(result.fileSet.ownedFolders).toEqual([
+        'realms/bravo/password-policy',
+      ]);
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['refused', 'alpha'],
+      ]);
+      expect(JSON.stringify(result.findings)).not.toContain(foreign);
+    }
+  );
+
   it('gives one finding that names a realm that cannot be read, with the cause, writes no file and owns no folder for it, and pulls the others', async () => {
     const tenant = routedTenant({
       ...goldenRoutes(),
