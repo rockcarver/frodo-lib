@@ -12,6 +12,7 @@
  * Hermetic: made-up objects and files, a reader over memory, a state with a made-up host, no tenant, no recording.
  */
 import { jest } from '@jest/globals';
+import { AxiosError } from 'axios';
 import Constants from '../../shared/Constants';
 import StateImpl, { type State } from '../../shared/State';
 import {
@@ -20,6 +21,7 @@ import {
   everythingOf,
   FILL_SECRET,
   newState,
+  reachableTextOf,
   readerOf,
 } from '../../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../../utils/FileSetUtils';
@@ -461,6 +463,132 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
       expect(
         splitOf([{ realm: 'alpha', read: lists(...objects) }]).fileSet
       ).toEqual(plain.fileSet);
+    });
+  });
+
+  describe('two realms whose folders are one folder on a file system that ignores case or Unicode form', () => {
+    const twins: RealmAnswer[] = [
+      { realm: 'Alpha', read: lists({ _id: 'Login' }) },
+      { realm: 'bravo', read: lists({ _id: 'Login' }) },
+      { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+    ];
+
+    it('refuses the set when the realms are not told to find them: the builder of file sets throws, as it always did', () => {
+      expect(() => splitOf(twins)).toThrow(
+        /same path on a file system that ignores case/
+      );
+    });
+
+    it('gives a collision for the later realm when the realms are told to find them, and writes and owns what the earlier realm and the others have', () => {
+      const result = splitOf(twins, { findRealmCollisions: true });
+
+      expect(pathsOf(result)).toEqual([
+        'realms/Alpha/toys/Login.json',
+        'realms/bravo/toys/Login.json',
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([
+        'realms/Alpha/toys',
+        'realms/bravo/toys',
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'collision',
+          id: 'alpha',
+          firstId: 'Alpha',
+          message: 'another realm has the same file name',
+        },
+      ]);
+    });
+
+    it('gives every later realm of one folder a collision that names the realm that was written, and not the one before it', () => {
+      const result = splitOf(
+        [
+          { realm: 'ALPHA', read: lists({ _id: 'Login' }) },
+          { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+          { realm: 'Alpha', read: lists({ _id: 'Neo' }) },
+        ],
+        { findRealmCollisions: true }
+      );
+
+      expect(pathsOf(result)).toEqual(['realms/ALPHA/toys/Login.json']);
+      expect(result.fileSet.ownedFolders).toEqual(['realms/ALPHA/toys']);
+      expect(
+        result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+      ).toEqual([
+        ['collision', 'alpha', 'ALPHA'],
+        ['collision', 'Alpha', 'ALPHA'],
+      ]);
+    });
+
+    it('gives a collision also for the realm that has the same folder written another way, and for a realm that has no object', () => {
+      const result = splitOf(
+        [
+          { realm: 'alpha', read: lists() },
+          { realm: '/alpha', read: lists({ _id: 'Login' }) },
+        ],
+        { findRealmCollisions: true }
+      );
+
+      expect(pathsOf(result)).toEqual([]);
+      expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/toys']);
+      expect(
+        result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+      ).toEqual([['collision', 'alpha', 'alpha']]);
+    });
+
+    it('does not let a realm that failed, or that does not offer the type, take the folder from the realm that comes after it', () => {
+      const result = splitOf(
+        [
+          { realm: 'Alpha', error: new Error('boom') },
+          { realm: 'alpha', read: { offered: false } },
+          { realm: 'ALPHA', read: lists({ _id: 'Login' }) },
+        ],
+        { findRealmCollisions: true }
+      );
+
+      expect(pathsOf(result)).toEqual(['realms/ALPHA/toys/Login.json']);
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['unreadable', 'Alpha'],
+        ['notice', 'alpha'],
+      ]);
+    });
+
+    it('reaches the split from the pull of the realms: both realms are read, and the later one is the finding', async () => {
+      const read = jest.fn(async (realm: string) =>
+        lists({ _id: `in-${realm}` })
+      );
+
+      const result = await readAndSplitRealmList({
+        realmNames: async () => ['Alpha', 'alpha'],
+        readRealm: read,
+        specOf: toySpecOf,
+        keepRev: false,
+        keepModifiedProperties: true,
+        findRealmCollisions: true,
+        state: newState(),
+      });
+
+      expect(read.mock.calls.map(([realm]) => realm)).toEqual([
+        'Alpha',
+        'alpha',
+      ]);
+      expect(pathsOf(result)).toEqual(['realms/Alpha/toys/in-Alpha.json']);
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['collision', 'alpha'],
+      ]);
+    });
+
+    it('stays the failure of the pull when the realms are not told to find them', async () => {
+      await expect(
+        readAndSplitRealmList({
+          realmNames: async () => ['Alpha', 'alpha'],
+          readRealm: async (realm) => lists({ _id: `in-${realm}` }),
+          specOf: toySpecOf,
+          keepRev: false,
+          keepModifiedProperties: true,
+          state: newState(),
+        })
+      ).rejects.toThrow(/same path on a file system that ignores case/);
     });
   });
 
@@ -1371,6 +1499,167 @@ describe('withoutRequest: the error of a failed write without the request', () =
     expect((copy.originalErrors[0] as FrodoError).httpStatus).toBe(400);
     // what was passed in is not changed
     expect(JSON.stringify(failed().config)).toContain(FILL_SECRET);
+  });
+
+  describe('a failure with no answer: axios names the error after the error of the system that it wrapped', () => {
+    const noAnswer = () => {
+      const system = Object.assign(
+        new Error('connect ECONNREFUSED 127.0.0.1:1'),
+        {
+          code: 'ECONNREFUSED',
+          syscall: 'connect',
+        }
+      );
+      const error = AxiosError.from(
+        system,
+        null as never,
+        {
+          url: 'https://openam-matrix.example.com/am/json/x',
+          method: 'put',
+          data: JSON.stringify({ jwkSet: FILL_SECRET }),
+          headers: { Authorization: `Bearer ${FILL_SECRET}` },
+        } as never,
+        { _header: `PUT /x HTTP/1.1\r\nAuthorization: Bearer ${FILL_SECRET}` }
+      );
+      Object.assign(error, {
+        nameResolutionDiagnosis: { message: 'the name does not exist' },
+        proxyFailure: {
+          code: 'PROXY_UNREACHABLE',
+          message: 'the proxy is down',
+        },
+      });
+      return error;
+    };
+
+    it('is told by isAxiosError, not by the name: the name is the one of the error of the system', () => {
+      const error = noAnswer();
+      expect(error.name).toBe('Error');
+      expect(error.isAxiosError).toBe(true);
+      expect(JSON.stringify(Object.getOwnPropertyNames(error))).toContain(
+        'config'
+      );
+    });
+
+    it('is copied without the config, the headers, the body, the request and the cause, and keeps the name, the message, the code, the method and the url', () => {
+      const original = noAnswer();
+
+      const copy = withoutRequest(original) as AxiosError;
+
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+      expect(reachableTextOf(copy)).not.toContain('Bearer');
+      expect(copy).not.toBe(original);
+      expect(copy.name).toBe('Error');
+      expect(copy.isAxiosError).toBe(true);
+      expect(copy.message).toBe('connect ECONNREFUSED 127.0.0.1:1');
+      expect(copy.code).toBe('ECONNREFUSED');
+      expect(copy.config?.url).toBe(
+        'https://openam-matrix.example.com/am/json/x'
+      );
+      expect(copy.config?.method).toBe('put');
+      expect(copy.config?.data).toBeUndefined();
+      expect(Object.keys(copy.config?.headers ?? {})).toEqual([]);
+      expect(copy).not.toHaveProperty('request');
+      expect(copy.cause).toBeUndefined();
+      // what the message of a failed request prints stays: the two facts that the library attached
+      expect(copy).toMatchObject({
+        nameResolutionDiagnosis: { message: 'the name does not exist' },
+        proxyFailure: { code: 'PROXY_UNREACHABLE' },
+      });
+      // what was passed in is not changed
+      expect(reachableTextOf(original)).toContain(FILL_SECRET);
+    });
+
+    it('gives the wrapper of the failure the same combined message, code and http fields as before the copy', () => {
+      const original = new FrodoError('Error writing', noAnswer());
+
+      const copy = withoutRequest(original) as FrodoError;
+
+      expect(copy.getCombinedMessage()).toBe(original.getCombinedMessage());
+      expect(copy.httpCode).toBe('ECONNREFUSED');
+      expect(copy.isHttpError).toBe(original.isHttpError);
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+    });
+
+    it('still copies an error that is named AxiosError and has no flag', () => {
+      const named = Object.assign(new Error('named only'), {
+        name: 'AxiosError',
+        config: {
+          url: 'https://openam-matrix.example.com/am/json/x',
+          headers: { Authorization: `Bearer ${FILL_SECRET}` },
+        },
+      });
+
+      const copy = withoutRequest(named);
+
+      expect(copy).not.toBe(named);
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+      expect(copy.name).toBe('AxiosError');
+    });
+
+    it('keeps the status of an error that has an answer under the name of the error of the system, and does not copy a plain error that is not an error of axios', () => {
+      const answered = Object.assign(noAnswer(), {
+        status: 502,
+        response: {
+          status: 502,
+          statusText: 'Bad Gateway',
+          data: { message: 'gw' },
+        },
+      });
+      const plain = Object.assign(new Error('plain'), {
+        config: { secret: 1 },
+      });
+
+      expect((withoutRequest(answered) as AxiosError).status).toBe(502);
+      expect(withoutRequest(plain)).toBe(plain);
+    });
+
+    it('takes the status of the copy from the answer when the error has none of its own', () => {
+      const original = Object.assign(noAnswer(), {
+        status: undefined,
+        response: { status: 503, statusText: 'Service Unavailable' },
+      });
+
+      const copy = withoutRequest(original) as AxiosError;
+
+      expect(original.status).toBeUndefined();
+      expect(copy.status).toBe(503);
+      expect(copy.response?.status).toBe(503);
+    });
+
+    it('keeps the stack of the error, of an error of axios and of a FrodoError, and the text and the headers of the answer of the server', () => {
+      const original = Object.assign(noAnswer(), {
+        status: 502,
+        response: {
+          status: 502,
+          statusText: 'Bad Gateway',
+          data: { message: 'gw' },
+          headers: { 'x-served-by': 'gateway-1' },
+          config: { headers: { Authorization: `Bearer ${FILL_SECRET}` } },
+        },
+      });
+      const wrapper = new FrodoError('Error writing', original);
+
+      const copy = withoutRequest(original) as AxiosError;
+      const wrapped = withoutRequest(wrapper) as FrodoError;
+
+      expect(copy.stack).toBe(original.stack);
+      expect(wrapped.stack).toBe(wrapper.stack);
+      expect(copy.response?.statusText).toBe('Bad Gateway');
+      expect(copy.response?.data).toEqual({ message: 'gw' });
+      expect(copy.response?.headers).toEqual({ 'x-served-by': 'gateway-1' });
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+    });
+
+    it('gives the config of the copy and the one of its answer an empty set of headers, not none', () => {
+      const original = Object.assign(noAnswer(), {
+        response: { status: 502, statusText: 'Bad Gateway' },
+      });
+
+      const copy = withoutRequest(original) as AxiosError;
+
+      expect(copy.config?.headers).toEqual({});
+      expect(copy.response?.config?.headers).toEqual({});
+    });
   });
 
   it('keeps the transaction id and the code of a FrodoError, and an error that holds no request as it is', () => {

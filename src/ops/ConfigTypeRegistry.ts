@@ -13,6 +13,7 @@ import {
   aiAgentsConfigType,
   softwarePublishersConfigType,
 } from './AgentOps';
+import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
 import {
@@ -23,6 +24,8 @@ import {
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
+  orgPrivilegesConfigType,
+  passwordPolicyConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
@@ -30,6 +33,7 @@ import { internalRolesConfigType } from './InternalRoleOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
+import { secretMappingsConfigType } from './SecretStoreOps';
 
 // the shape of a descriptor is declared in `OpsTypes.ts`, which the owner modules import too: the owner modules do not import
 // this module, and no import cycle is left
@@ -39,6 +43,7 @@ export type { ConfigType, ConfigTypeDescriptor } from './OpsTypes';
 export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   accessConfigType,
   auditConfigType,
+  authenticationSettingsConfigType,
   cookieDomainsConfigType,
   cspConfigType,
   emailProviderConfigType,
@@ -46,7 +51,10 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   internalRolesConfigType,
   kbaConfigType,
   localesConfigType,
+  orgPrivilegesConfigType,
+  passwordPolicyConfigType,
   connectorServersConfigType,
+  secretMappingsConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
   cimdProfilesConfigType,

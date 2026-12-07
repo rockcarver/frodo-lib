@@ -838,7 +838,7 @@ function findingOfVerdict(
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before the objects are looked at
  * @param {(name: string) => string} nameOf Optional. Gives the file name of an object from its id without the prefix. Default: `nameInFolder`
  * @param {unknown[]} objects what the tenant answered, one entry for each object, each of which should be an object that holds an `_id`
- * @param {boolean} keepRev true if the files keep the `_rev` keys; there is no default, because the defaults of the files of the types differ
+ * @param {boolean | ((id: string) => boolean)} keepRev true if the files keep the `_rev` keys, or a function of the whole id (the prefix included) that says it for each file that is written, for a list whose files differ in this (the organization privileges: the global assignments have no revision to keep, the files of the realms have); there is no default, because the defaults of the files of the types differ
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties; there is no default, as for `keepRev`
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
@@ -858,7 +858,7 @@ export function splitList({
   afterOverrides,
 }: ListSpec & {
   objects: unknown[];
-  keepRev: boolean;
+  keepRev: boolean | ((id: string) => boolean);
   keepModifiedProperties: boolean;
   overridesFor?: (id: string) => Record<string, unknown> | undefined;
   afterOverrides?: AfterOverrides;
@@ -930,7 +930,7 @@ export function splitList({
       object: entry.object,
       overrides: overridesFor?.(entry.id),
       afterOverrides,
-      keepRev,
+      keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
       keepModifiedProperties,
     });
     for (const message of notices) {
@@ -1285,7 +1285,7 @@ export type RealmSpecOf = (parameters: {
  * @param {string} realm the realm, as the state names it
  * @returns {string | undefined} the folder below `realms`, or undefined when the realm is not a name that can be used
  */
-function realmFolderIfName(realm: string): string | undefined {
+export function realmFolderIfName(realm: string): string | undefined {
   try {
     const folder = realmFolderOf(realm);
     if (
@@ -1403,6 +1403,7 @@ export type RealmAnswer =
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named: the file set owns no folder then, for a realm that was read or one that was not. Default: false
+ * @param {boolean} findRealmCollisions Optional. True when a realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`, or `alpha` and `/alpha`) is a finding of the kind `collision` for the later realm, which leaves nothing in the set, as the engine for a type with one object in every realm does it. Default: false, and the set is built with both realms, which the builder of file sets refuses by throwing
  * @returns {PullResult} the file set of every realm that was read, and the findings
  */
 export function splitRealmList({
@@ -1413,6 +1414,7 @@ export function splitRealmList({
   overrides,
   afterOverrides,
   partial = false,
+  findRealmCollisions = false,
 }: {
   answers: RealmAnswer[];
   specOf: RealmSpecOf;
@@ -1421,6 +1423,7 @@ export function splitRealmList({
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
   partial?: boolean;
+  findRealmCollisions?: boolean;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -1428,6 +1431,7 @@ export function splitRealmList({
   const matched = new Set<string>();
   const visited = new Set<string>();
   const folderOfVisited = new Map<string, string>();
+  const firstOfFolder = new Map<string, string>();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -1464,6 +1468,21 @@ export function splitRealmList({
         findings.push(failureFinding(failed, realmFolder));
       }
       continue;
+    }
+    if (findRealmCollisions) {
+      // only a realm that leaves files or an owned folder can collide: one that failed or does not offer the type leaves none
+      const key = sameOnAnyFileSystem(`realms/${realmFolder}`);
+      const first = firstOfFolder.get(key);
+      if (first !== undefined) {
+        findings.push({
+          kind: 'collision',
+          id: realmFolder,
+          firstId: first,
+          message: 'another realm has the same file name',
+        });
+        continue;
+      }
+      firstOfFolder.set(key, realmFolder);
     }
     for (const list of answer.read.lists) {
       for (const failed of list.failed ?? []) {
@@ -1537,6 +1556,7 @@ export function splitRealmList({
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named (a selection): the file set owns no folder then (see {@link splitRealmList}). Default: false
+ * @param {boolean} findRealmCollisions Optional. True when two realms whose folders are one folder on a file system that ignores case or Unicode form are a finding of the kind `collision` and not a failure of the pull (see {@link splitRealmList}). Default: false
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
  */
@@ -1551,6 +1571,7 @@ export async function readAndSplitRealmList({
   overrides,
   afterOverrides,
   partial = false,
+  findRealmCollisions = false,
   state,
 }: {
   realm?: string;
@@ -1563,6 +1584,7 @@ export async function readAndSplitRealmList({
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
   partial?: boolean;
+  findRealmCollisions?: boolean;
   state: State;
 }): Promise<PullResult> {
   if (isCloudRootRealm({ realm, state })) {
@@ -1626,16 +1648,22 @@ export async function readAndSplitRealmList({
     overrides,
     afterOverrides,
     partial,
+    findRealmCollisions,
   });
 }
 
 /**
  * An error as a caller of a push may keep it, without the request that failed. The error of a failed request holds the request:
- * its body and its headers, and the body of a write of an object that can hold a key set holds the key set, which the error view
- * redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError` keeps its message,
- * its code and its transaction id and holds the copies of its errors; the error of a request keeps its message, its code, the
- * method and the url of the request and the answer of the server (its status, its text and its body, which is the server's and
- * not ours) and nothing else; any other error is kept as it is. The object that was passed in is not changed.
+ * its body and its headers (the bearer token), and the body of a write of an object that can hold a key set holds the key set,
+ * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError`
+ * keeps its message, its code and its transaction id and holds the copies of its errors; the error of a request keeps its name,
+ * message and code, its status, the method and the url of the request, the answer of the server (its status, its text and its
+ * body, which is the server's and not ours) and the two facts that the library attaches to a failure of the network (the proxy
+ * that failed, why a name did not resolve), and nothing else. The error of a request is every error that axios made, which is
+ * told by `isAxiosError` and not by the name: a failure with no answer (the connection was refused, the name did not resolve,
+ * the connection was reset) has the name of the error of the system that axios wrapped, and holds the request and the headers
+ * all the same. Its `cause`, the error of the system, is not kept. Any other error is kept as it is. The object that was passed
+ * in is not changed.
  * @param {unknown} error what the write threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
@@ -1660,6 +1688,7 @@ export function withoutRequest(error: unknown, depth = 0): Error {
     return copy;
   }
   const request = error as Error & {
+    isAxiosError?: boolean;
     config?: { url?: string; method?: string };
     response?: {
       status?: number;
@@ -1667,18 +1696,24 @@ export function withoutRequest(error: unknown, depth = 0): Error {
       data?: unknown;
       headers?: unknown;
     };
+    status?: number;
     code?: string;
+    proxyFailure?: unknown;
+    nameResolutionDiagnosis?: unknown;
   };
-  if (error.name !== 'AxiosError') return error;
+  if (error.name !== 'AxiosError' && request.isAxiosError !== true) {
+    return error;
+  }
   const config = {
     url: request.config?.url,
     method: request.config?.method,
     headers: {},
   };
   const copy = Object.assign(new Error(error.message), {
-    name: 'AxiosError',
+    name: error.name,
     isAxiosError: true,
     code: request.code,
+    status: request.status ?? request.response?.status,
     config,
     response: request.response && {
       status: request.response.status,
@@ -1688,6 +1723,13 @@ export function withoutRequest(error: unknown, depth = 0): Error {
       config,
     },
   });
+  // the two facts that the library attaches to a failure of the network: they hold no credential (the proxy without its user info,
+  // a sentence), and the message of a failed request prints them
+  for (const fact of ['proxyFailure', 'nameResolutionDiagnosis'] as const) {
+    if (request[fact] !== undefined) {
+      Object.assign(copy, { [fact]: request[fact] });
+    }
+  }
   copy.stack = error.stack;
   return copy;
 }
@@ -1732,7 +1774,7 @@ export type RealmFolders = {
  * @param {FileSetReader} reader the reader of the file set
  * @returns {Promise<string[]>} the realms
  */
-async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
+export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
   return ((await reader.listDirectory('realms')) ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => realmOfDir(entry.name))
