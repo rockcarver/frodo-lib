@@ -350,7 +350,7 @@ export type IdmConfig = {
    */
   pullOrgPrivilegesConfig(realm?: string): Promise<PullResult>;
   /**
-   * Push the organization privileges from a file set: list the folder `org-privileges` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import each entity with `importConfigEntities`, one request for each, in the order of the ids. The id of an entity is the `_id` that its file holds and never the name of the file; it has to be `privilegeAssignments`, `privileges` or one name that ends in `OrgPrivileges` and has something before it, and must not hold `${`: a file that holds another id, which could be any other config entity of the tenant, fails with no request. No request asks the tenant for its realms, so a file for a realm that the tenant does not have is pushed too. A file that cannot be used, and an entity that the tenant refuses, are the error of their outcome, and the push does not throw for it: the other entities are pushed. A folder that does not exist has no file, so there is no outcome. The id of an outcome is the id of the entity, or the path of the file when it could not be used.
+   * Push the organization privileges from a file set: list the folder `org-privileges` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import each entity with `importConfigEntities`, one request for each, in the order of the ids. The id of an entity is the `_id` that its file holds and never the name of the file; it has to be `privilegeAssignments`, `privileges` (the entity of the root realm of a deployment that is not PingOne Advanced Identity Cloud, whose root realm has none: a file that holds it fails there) or one name that ends in `OrgPrivileges` and has something before it, and must not hold `${`: a file that holds another id, which could be any other config entity of the tenant, fails with no request. No request asks the tenant for its realms, so a file for a realm that the tenant does not have is pushed too. A file that cannot be used, and an entity that the tenant refuses, are the error of their outcome, and the push does not throw for it: the other entities are pushed. A folder that does not exist has no file, so there is no outcome. The id of an outcome is the id of the entity, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the entity (the path of the file when it could not be used) and the error, if there was one
    * @throws {FrodoError} if the reader cannot list the folder `org-privileges`
@@ -3505,10 +3505,11 @@ export function splitOrgPrivilegesConfig(entities: unknown[]): PullResult {
 /**
  * Merge a file set back into the organization privileges. Pure but for what the reader reads: the `.json` files of the folder
  * `org-privileges` are read, in the order of their paths, and nothing else is listed or read. The id of an entity is the `_id`
- * that its file holds, never the name of the file, and it has to be an id of this type. A file that cannot be used is a result of
+ * that its file holds, never the name of the file, and it has to be an id of this type: `privileges`, the entity of the root
+ * realm, is one only when the deployment is not Cloud, whose root realm has none (a pull never reads it there). A file that cannot be used is a result of
  * its own with its path for an id and the error, which never holds the id that the file holds: the reader cannot read it, it is
  * not JSON, a placeholder has no value, it holds no `_id` that is a text, the id is not one name, holds `${` or is not the id of an
- * organization privileges entity, or an earlier file holds the same id.
+ * organization privileges entity (or it is `privileges` and the deployment is Cloud), or an earlier file holds the same id.
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths
@@ -3521,17 +3522,30 @@ export async function mergeOrgPrivilegesConfig({
   reader: FileSetReader;
   state: State;
 }): Promise<ListRead[]> {
+  // the root realm of a Cloud deployment has no organization privileges, and a pull never reads `privileges` there
+  const cloud =
+    state.getDeploymentType() === Constants.CLOUD_DEPLOYMENT_TYPE_KEY;
+  const refused = (read: ListRead, message: string): ListRead => ({
+    id: read.path,
+    path: read.path,
+    error: new FrodoError(`The file ${read.path} ${message}`),
+  });
   return (await mergeList({ ...ORG_PRIVILEGES_SPEC, reader, state })).map(
-    (read) =>
-      read.error || isOrgPrivilegesId(read.id)
-        ? read
-        : {
-            id: read.path,
-            path: read.path,
-            error: new FrodoError(
-              `The file ${read.path} does not hold the id of an organization privileges configuration: it is not ${PRIVILEGE_ASSIGNMENTS_ID}, ${ROOT_ORG_PRIVILEGES_ID} or a name that ends in ${ORG_PRIVILEGES_SUFFIX}.`
-            ),
-          }
+    (read) => {
+      if (read.error) return read;
+      if (!isOrgPrivilegesId(read.id)) {
+        return refused(
+          read,
+          `does not hold the id of an organization privileges configuration: it is not ${PRIVILEGE_ASSIGNMENTS_ID}, ${ROOT_ORG_PRIVILEGES_ID} or a name that ends in ${ORG_PRIVILEGES_SUFFIX}.`
+        );
+      }
+      return cloud && read.id === ROOT_ORG_PRIVILEGES_ID
+        ? refused(
+            read,
+            'holds the id of the organization privileges of the root realm, which a Cloud deployment does not have.'
+          )
+        : read;
+    }
   );
 }
 

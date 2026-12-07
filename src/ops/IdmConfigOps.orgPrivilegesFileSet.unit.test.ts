@@ -601,6 +601,28 @@ describe('the merge', () => {
     }
   });
 
+  it('gives the file of the entity `privileges` as a result with its path and an error on Cloud, and as the entity when the deployment is not Cloud', async () => {
+    const reader = readerOf({
+      [`${FOLDER}/privileges.json`]: file('privileges'),
+    });
+
+    const onCloud = await mergeOrgPrivilegesConfig({
+      reader,
+      state: routedTenant({}).state,
+    });
+    const elsewhere = await mergeOrgPrivilegesConfig({
+      reader,
+      state: routedTenant({}, { deployment: 'forgeops' }).state,
+    });
+
+    expect(onCloud).toHaveLength(1);
+    expect(onCloud[0].id).toBe(`${FOLDER}/privileges.json`);
+    expect(onCloud[0].error).toBeInstanceOf(FrodoError);
+    expect(elsewhere.map((read) => [read.id, read.error])).toEqual([
+      ['privileges', undefined],
+    ]);
+  });
+
   it('gives no file for a folder that does not exist', async () => {
     const merged = await mergeOrgPrivilegesConfig({
       reader: readerOf({}),
@@ -661,7 +683,10 @@ describe('the push', () => {
   });
 
   it('takes the id of an entity from its file and never from the name of the file', async () => {
-    const tenant = routedTenant({ 'PUT *': { data: {} } });
+    const tenant = routedTenant(
+      { 'PUT *': { data: {} } },
+      { deployment: 'forgeops' }
+    );
 
     const outcomes = await pushOrgPrivilegesConfig({
       reader: readerOf({
@@ -679,6 +704,40 @@ describe('the push', () => {
       'alphaOrgPrivileges',
       'privileges',
     ]);
+  });
+
+  it('refuses the file of the entity `privileges` on Cloud, whose root realm has no organization privileges and where a pull never reads it: no request, the error of its outcome has the path, and the other files are pushed', async () => {
+    const tenant = routedTenant({ 'PUT *': { data: {} } });
+
+    const outcomes = await pushOrgPrivilegesConfig({
+      reader: readerOf({
+        [`${FOLDER}/alphaOrgPrivileges.json`]: file('alphaOrgPrivileges'),
+        [`${FOLDER}/privileges.json`]: file('privileges'),
+      }),
+      state: tenant.state,
+    });
+
+    expect(tenant.seen()).toEqual([PUT('alphaOrgPrivileges')]);
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes[0]).toEqual({ id: 'alphaOrgPrivileges' });
+    expect(outcomes[1].id).toBe(`${FOLDER}/privileges.json`);
+    expect(outcomes[1].error).toBeInstanceOf(FrodoError);
+    expect(everythingOf(outcomes[1].error)).toContain('root realm');
+  });
+
+  it('writes the file of the entity `privileges` when the deployment is not Cloud: the root realm has one there', async () => {
+    const tenant = routedTenant(
+      { 'PUT *': { data: {} } },
+      { deployment: 'classic' }
+    );
+
+    const outcomes = await pushOrgPrivilegesConfig({
+      reader: readerOf({ [`${FOLDER}/privileges.json`]: file('privileges') }),
+      state: tenant.state,
+    });
+
+    expect(tenant.seen()).toEqual([PUT('privileges')]);
+    expect(outcomes).toEqual([{ id: 'privileges' }]);
   });
 
   it('writes a file for a realm that the tenant does not have: no realm is looked up', async () => {
