@@ -498,6 +498,26 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
       ]);
     });
 
+    it('gives every later realm of one folder a collision that names the realm that was written, and not the one before it', () => {
+      const result = splitOf(
+        [
+          { realm: 'ALPHA', read: lists({ _id: 'Login' }) },
+          { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+          { realm: 'Alpha', read: lists({ _id: 'Neo' }) },
+        ],
+        { findRealmCollisions: true }
+      );
+
+      expect(pathsOf(result)).toEqual(['realms/ALPHA/toys/Login.json']);
+      expect(result.fileSet.ownedFolders).toEqual(['realms/ALPHA/toys']);
+      expect(
+        result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+      ).toEqual([
+        ['collision', 'alpha', 'ALPHA'],
+        ['collision', 'Alpha', 'ALPHA'],
+      ]);
+    });
+
     it('gives a collision also for the realm that has the same folder written another way, and for a realm that has no object', () => {
       const result = splitOf(
         [
