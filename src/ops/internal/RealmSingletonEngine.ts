@@ -43,7 +43,7 @@ import {
  * folder of the realm (the object of a realm has no other name). A type tells the engine only what is its own: the path of the
  * file, the id of the object (or that it has none), and what the files keep.
  *
- * The engine reads no tenant and no file of its own accord, prints nothing and knows nothing about a command line. These
+ * The engine reads no tenant and no file of its own accord, prints nothing and knows nothing about who calls it. These
  * functions are internal: none is on the facade.
  */
 

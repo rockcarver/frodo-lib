@@ -3758,8 +3758,9 @@ function unwrapPasswordPolicy({
 
 /**
  * What the functions of the engine for a type with one object in every realm need to know about the password policy: where the
- * file of a realm is (`realms/<realm folder>/password-policy/<name>.json`, the name made as the command line made it), the id
- * of the entity, that the files keep `_rev`, and that the set owns the folder of each realm that it holds a file for.
+ * file of a realm is (`realms/<realm folder>/password-policy/<name>.json`, where the name is `<realm>_user-password-policy`, and
+ * `user-password-policy` for the root realm, made safe for a file name), the id of the entity, that the files keep `_rev`, and
+ * that the set owns the folder of each realm that it holds a file for.
  */
 const PASSWORD_POLICY_SPEC: RealmSingletonSpec = {
   pathOf: (realmFolder) =>
