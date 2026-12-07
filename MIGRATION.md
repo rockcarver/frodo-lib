@@ -1392,19 +1392,26 @@ releases missed):
     ids differ only in case or in Unicode form, and keeps the id that sorts first
     (in ordinal order), where the command kept the one that the tenant listed
     first. It gives one for two realms whose names give one folder (`alpha` and
-    `Alpha`) too, and there it keeps the realm that the tenant listed first, as
-    the command did. The command counted the one that it did not keep as a failed
-    item of its export and ended with 1; the function gives the finding and the
-    caller decides. A realm that cannot be read, and an entity that cannot be read, are findings
-    of the pull too, where the command counted them as failed items and ended with
-    1; it went on with the other realms and entities, and so does the function.
-    It gives the files of the others and a finding for each failure, and the
-    caller decides the exit code from the findings. A pull of the organization
-    privileges in which an entity did not become its file (it could not be read,
-    the tenant answered with another entity than the one that was asked for or
-    with something that is not an entity, or the tenant lists a realm whose name
-    cannot be a name in a request) owns no folder: the set lacks that file, and a
-    caller that cleans an owned folder would remove it.
+    `Alpha`) too, and for the secret mappings, the password policy and the
+    authentication settings it keeps the realm that the tenant listed first, as
+    the command did. For the organization privileges the two realms give two
+    entities whose ids differ only in case, `alphaOrgPrivileges` and
+    `AlphaOrgPrivileges`, and the function keeps the one whose id sorts first,
+    `AlphaOrgPrivileges`, whichever realm the tenant listed first, where the
+    command kept the entity of the realm that the tenant listed first: the file
+    differs when `alpha` is listed before `Alpha`. The command counted the one
+    that it did not keep as a failed item of its export and ended with 1; the
+    function gives the finding and the caller decides. A realm that cannot be
+    read, and an entity that cannot be read, are findings of the pull too, where
+    the command counted them as failed items and ended with 1; it went on with
+    the other realms and entities, and so does the function. It gives the files
+    of the others and a finding for each failure, and the caller decides the exit
+    code from the findings. A pull of the organization privileges in which an
+    entity did not become its file (it could not be read, the tenant answered
+    with another entity than the one that was asked for or with something that is
+    not an entity, or the tenant lists a realm whose name cannot be a name in a
+    request) owns no folder: the set lacks that file, and a caller that cleans an
+    owned folder would remove it.
 - New in 5.x: `frodo.idm.config.pullPasswordPolicyConfig` and
   `pushPasswordPolicyConfig` (the password policy: the config entity
   `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm
