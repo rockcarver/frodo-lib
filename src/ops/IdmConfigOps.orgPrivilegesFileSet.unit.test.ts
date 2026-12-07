@@ -29,6 +29,7 @@ import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
   everythingOf,
   newState,
+  reachableTextOf,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -870,6 +871,41 @@ describe('the push', () => {
     expect(outcomes[0].id).toBe('alphaOrgPrivileges');
     expect(outcomes[0].error).toBeInstanceOf(FrodoError);
     expect(outcomes[1]).toEqual({ id: 'bravoOrgPrivileges' });
+  });
+
+  it('keeps the request that failed, and so the bearer token of the state, out of everything that the outcome of a refused entity gives a caller', async () => {
+    const CANARY = 'canary-bearer-b1-7f3a91';
+    const tenant = routedTenant({
+      [PUT('alphaOrgPrivileges')]: { status: 500, data: { message: 'boom' } },
+      [PUT('bravoOrgPrivileges')]: { data: {} },
+    });
+    tenant.state.setBearerTokenMeta({
+      access_token: CANARY,
+      token_type: 'Bearer',
+      scope: 'fr:am:* fr:idm:*',
+      expires_in: 3600,
+      expires: Date.now() + 60 * 60 * 1000,
+    } as never);
+
+    const outcomes = await pushOrgPrivilegesConfig({
+      reader: readerOf({
+        [`${FOLDER}/a.json`]: file('alphaOrgPrivileges', { note: 'body-b1' }),
+        [`${FOLDER}/b.json`]: file('bravoOrgPrivileges'),
+      }),
+      state: tenant.state,
+    });
+
+    expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    // what the caller can reach through the error, its causes, the outcome and the list of outcomes
+    for (const shown of [outcomes[0].error, outcomes[0], outcomes]) {
+      const text = reachableTextOf(shown);
+      expect(text).not.toContain(CANARY);
+      expect(text).not.toContain('Bearer ');
+      expect(text).not.toContain('body-b1');
+    }
+    // the failure itself is still there: the status that the tenant answered, and the entity
+    expect(reachableTextOf(outcomes[0])).toContain('500');
+    expect(reachableTextOf(outcomes[0])).toContain('alphaOrgPrivileges');
   });
 
   it('fills the placeholders of a file from the state, and fails the file whose placeholder has no value without showing a value', async () => {

@@ -61,6 +61,7 @@ import {
   splitList,
   splitSingleton,
   statusWords,
+  withoutRequest,
   type ListRead,
   type ListSpec,
 } from './internal/FileSetEngine';
@@ -3678,14 +3679,20 @@ export async function pushOrgPrivilegesConfig({
     objects: reads,
     work: async ({ object }) => {
       if (object.error) throw object.error;
-      return importOneConfigEntity({
-        importData: {
-          idm: {
-            [object.id]: object.object as IdObjectSkeletonInterface,
+      try {
+        return await importOneConfigEntity({
+          importData: {
+            idm: {
+              [object.id]: object.object as IdObjectSkeletonInterface,
+            },
           },
-        },
-        state,
-      });
+          state,
+        });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the entity: the
+        // outcome keeps a copy of the error without them, as the push of every other file-set type that is new here does
+        throw withoutRequest(error);
+      }
     },
   });
 }
