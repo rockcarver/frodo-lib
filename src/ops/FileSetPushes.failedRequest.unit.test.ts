@@ -8,8 +8,9 @@
  * failed request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that
  * its placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A
  * write can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not
- * resolve, the connection is reset, the answer does not come in time); the error of the second kind has the name of the error of
- * the system that axios wrapped and not `AxiosError`, and it holds the request all the same. Every case is checked for every type,
+ * resolve, the connection is reset, the answer does not come in time); the error of a connection that is refused, reset or not
+ * resolved has the name of the error of the system that axios wrapped and not `AxiosError` (the one of a timeout is named
+ * `AxiosError`), and it holds the request all the same. Every case is checked for every type,
  * through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as it was
  * thrown does hold the token, so that the check can fail.
  *
