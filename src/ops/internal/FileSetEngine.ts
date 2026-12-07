@@ -862,7 +862,7 @@ function findingOfVerdict(
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before the objects are looked at
  * @param {(name: string) => string} nameOf Optional. Gives the file name of an object from its id without the prefix. Default: `nameInFolder`
  * @param {unknown[]} objects what the tenant answered, one entry for each object, each of which should be an object that holds an `_id`
- * @param {boolean} keepRev true if the files keep the `_rev` keys; there is no default, because the defaults of the files of the types differ
+ * @param {boolean | ((id: string) => boolean)} keepRev true if the files keep the `_rev` keys, or a function of the whole id (the prefix included) that says it for each file that is written, for a list whose files differ in this (the organization privileges: the global assignments have no revision to keep, the files of the realms have); there is no default, because the defaults of the files of the types differ
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties; there is no default, as for `keepRev`
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
@@ -882,7 +882,7 @@ export function splitList({
   afterOverrides,
 }: ListSpec & {
   objects: unknown[];
-  keepRev: boolean;
+  keepRev: boolean | ((id: string) => boolean);
   keepModifiedProperties: boolean;
   overridesFor?: (id: string) => Record<string, unknown> | undefined;
   afterOverrides?: AfterOverrides;
@@ -954,7 +954,7 @@ export function splitList({
       object: entry.object,
       overrides: overridesFor?.(entry.id),
       afterOverrides,
-      keepRev,
+      keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
       keepModifiedProperties,
     });
     for (const message of notices) {

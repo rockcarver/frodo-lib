@@ -170,6 +170,42 @@ describe('splitList', () => {
       expect(content(false, false)).toEqual({ _id: 'uilocale/fr', text: 'x' });
     });
 
+    it('takes `keepRev` as a function of the id too, so that one list keeps the revision of some of its files and leaves it out of the others', () => {
+      const objects = [
+        { _id: 'uilocale/en', _rev: '1', text: 'hello' },
+        { _id: 'uilocale/fr', _rev: '2', text: 'bonjour' },
+      ];
+      const asked: string[] = [];
+
+      const result = split(LOCALES, objects, {
+        keepRev: (id) => {
+          asked.push(id);
+          return id === 'uilocale/fr';
+        },
+      });
+
+      const [en, fr] = result.fileSet.files.map((file) =>
+        JSON.parse(file.content)
+      );
+      expect(en).toEqual({ _id: 'uilocale/en', text: 'hello' });
+      expect(fr).toEqual({ _id: 'uilocale/fr', _rev: '2', text: 'bonjour' });
+      // the function is asked once for each object that is written, with the whole id (the prefix included)
+      expect(asked).toEqual(['uilocale/en', 'uilocale/fr']);
+    });
+
+    it('does not ask the function for an object that is not written', () => {
+      const asked: string[] = [];
+
+      const result = split(
+        LOCALES,
+        [{ _id: 'uilocale/en' }, { _id: 'access' }, { _id: 'uilocale/../x' }],
+        { keepRev: (id) => asked.push(id) > 0 }
+      );
+
+      expect(paths(result)).toEqual(['locales/en.json']);
+      expect(asked).toEqual(['uilocale/en']);
+    });
+
     it('takes both options from the caller: there is no default, because the defaults of the two files differ', () => {
       // read by tsc over the test files; a test run does not report a type error
       const probes = (): void => {
