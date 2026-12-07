@@ -1586,19 +1586,21 @@ releases missed):
   `<name>.<language>.html`, the messages `<name>.<language>.md` and the style sheet
   `<name>.css` of an email template). The text files are the ones that the commands
   wrote, byte for byte, and the JSON files are theirs too except for the escape of
-  `${` that the first item below describes (the reference exports that these
-  functions are tested against already hold it). The functions differ in these
-  ways, so a command line that moves to them changes with them:
+  `${` that the first item below describes (the exports of fr-config-manager that
+  these functions are tested against already hold the escaped form). The
+  functions differ in these ways, so a command line that moves to them changes
+  with them:
   - Every `${` in a JSON file that a pull writes is escaped (`\${`), so that a push
     reads it as text and fills only the names of the state that a person wrote
     there, where the commands wrote it as it was: a JSON file that a command wrote
     and that holds `${NAME}` is filled on a push, and fails when the state has no
     value for `NAME`. A pull of the same tenant therefore differs from what the
     commands wrote in every JSON value that holds `${` (the `_queryFilter` of the
-    schedules `taskscan_activate` and `taskscan_expire` in the reference exports
-    holds `${Time.nowWithOffset}`). The text files (the scripts, the pages, the
-    messages and the style sheets) are written as they are, with no `${` escaped,
-    and a push reads them as they are.
+    schedules `taskscan_activate` and `taskscan_expire` holds
+    `${Time.nowWithOffset}` in the answer of the tenant and in the IDM export, and
+    `\${Time.nowWithOffset}` in the export of fr-config-manager). The text files
+    (the scripts, the pages, the messages and the style sheets) are written as
+    they are, with no `${` escaped, and a push reads them as they are.
   - A pull cannot be narrowed to one object, and a push has no name or id to select
     one object and no filter for the names of the script files: the caller narrows
     the file set that a pull gives, and a push pushes every folder that the file set
@@ -1615,10 +1617,15 @@ releases missed):
     `not-of-type` finding too (the lists are read with a filter on the start of the
     id, which `endpointX` also matches); the commands took what follows the first
     slash of such an id for its name.
-  - What cannot be written is a `refused` finding, with no file for that object,
-    and the pull then owns no folder: an id that is not one name after the slash
-    (`endpoint/a/b`, or a name that holds `${` or a control character), an endpoint
-    whose script is not a text, a custom node whose script is not a text, a
+  - What cannot be written is a `refused` finding, with no file for that object, and
+    the pull then owns no folder: an id that is not one name after the slash (a name
+    that is empty, `.` or `..`, starts with `;` or `.;`, holds `/`, `\`, `?`, `#`,
+    `%`, `${` or a control character, or starts or ends with a blank:
+    `endpoint/a/b`, `endpoint/a?b`, `schedule/a#b`, `emailTemplate/a%b` and
+    `emailTemplate/;semi` are refused; so is a custom node whose `_id` is not one
+    name, `a?b-1` for the service `a?b`, while the display name that names the
+    folder of a custom node is written as a file name, and `a?b` stays `a?b`), an
+    endpoint whose script is not a text, a custom node whose script is not a text, a
     schedule whose script is not a text, an email template whose pages or messages
     are not an object of texts or whose style sheet is not a text, and an email
     template with a language that is not a name that a file can have or that is
@@ -1629,12 +1636,17 @@ releases missed):
     template that are a list as one file for each element, and the pages or messages
     that are a text as the file of the first letter, after which the command failed
     the template; and they took the part of an id between its first and its second
-    slash for the name.
+    slash for the name. For an id with `?`, `#`, `%`, a blank at an end or a leading
+    `;` they wrote a folder and its files as well, with the name as it was
+    (`endpoints/a?b/a?b.json`), and they wrote a custom node with such an `_id` to
+    the folder of its display name.
   - A push refuses with no request a file whose `_id` is not the id of the type
     (`endpoint/<name>`, `schedule/<name>` and `emailTemplate/<name>` with one name
     after the slash, one name for a custom node, and none holds `${`), where the
-    commands sent what the file held under the id that it named. The later of two
-    folders that hold one `_id` fails, where the commands let the later replace the
+    commands sent what the file held under the id that it named (a PUT for
+    `endpoint/a?b`, `schedule/a%b` and `emailTemplate/ lead` as well, and a POST
+    for a custom node whose `_id` was `a?b-1`). The later of two folders that hold
+    one `_id` fails, where the commands let the later replace the
     earlier (a custom node was written twice).
   - A push writes in the order of the folder names (by code unit), where the
     commands wrote in the order in which the file system lists the folders. Only a
