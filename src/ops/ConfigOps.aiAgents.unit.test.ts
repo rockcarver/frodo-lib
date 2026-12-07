@@ -1,15 +1,15 @@
 /**
- * Unit tests for AI agents in a full configuration import: the import side of the export key `aiAgent`.
+ * Unit tests for AI agents in a full configuration import: the export key `aiAgent` and the section `agent` of an export made
+ * before the key existed.
  *
  * Run with:
  *
  *        npm run test:only ConfigOps.aiAgents
  *
- * A full import reads the key `aiAgent` of a realm when the file has it, and writes each AI agent in it through the AI agent code
- * (`importAIAgents`), after the journeys and the scripts that an agent can name. A full export does not write the key yet: the AI
- * agents stay in the section `agent` until the agent code that handles every agent type lets go of them, so an export that holds an
- * AI agent only under `agent` is written by the agent import that routes by `_type`, once, as it always was, and an id that both sections hold is written once, from
- * `agent`. The step makes no entry in the progress bar of the realm.
+ * A full import writes every AI agent once, through the AI agent code (`importAIAgents`), after the journeys and the scripts that
+ * an agent can name, whichever section of the file holds it: the key `aiAgent` of an export of this version, or the section
+ * `agent` of an export made before the AI agents had a key of their own (the import routes it by `_type`). An id that both
+ * sections hold is written once, from `aiAgent`. The step makes no entry in the progress bar of the realm.
  *
  * The HTTP layer (`BaseApi`) is replaced by a fake tenant that records every request. A classic deployment keeps it small: an AI
  * agent has no identity there. No recording, no tenant.
@@ -200,7 +200,7 @@ describe('importFullConfiguration: AI agents', () => {
     }
   });
 
-  test('2: an export that holds an AI agent only under agent, as every export that exists, writes it once through the agent import that routes by `_type`', async () => {
+  test('2: an export made before the key existed holds an AI agent only under agent: it is written once, through the AI agent import, the other agents through the agent import', async () => {
     const { errors } = await runImport({
       agent: {
         'banking-assistant': aiAgent('banking-assistant'),
@@ -213,20 +213,25 @@ describe('importFullConfiguration: AI agents', () => {
     expect(aiAgentPuts()[0].path).toBe(
       `${ALPHA}/agents/AIAgent/banking-assistant`
     );
-    expect(
-      requests.filter(
-        (r) =>
-          r.method === 'PUT' && r.path === `${ALPHA}/agents/WebAgent/matrix-web`
-      )
-    ).toHaveLength(1);
+    // the AI agent import looks for the agent before it writes it, the generic agent import writes without looking: the read
+    // of the agent that precedes its one write is what shows which of the two wrote it
+    const forAiAgent = requests.filter(
+      (r) => r.path === `${ALPHA}/agents/AIAgent/banking-assistant`
+    );
+    expect(forAiAgent.map((r) => r.method)).toEqual(['GET', 'PUT']);
+    const forWebAgent = requests.filter(
+      (r) => r.path === `${ALPHA}/agents/WebAgent/matrix-web`
+    );
+    expect(forWebAgent.map((r) => r.method)).toEqual(['PUT']);
   });
 
-  test('3: a file that holds the same AI agent in both places writes it once, from agent; another id of the key is written too', async () => {
+  test('3: a file that holds the same AI agent in both places writes it once, from aiAgent; another id of either section is written too', async () => {
     const { errors } = await runImport({
       agent: {
         'banking-assistant': aiAgent('banking-assistant', {
           coreOAuth2ClientConfig: { status: 'Inactive' },
         }),
+        'old-agent': aiAgent('old-agent'),
       },
       aiAgent: {
         'banking-assistant': aiAgent('banking-assistant'),
@@ -242,11 +247,12 @@ describe('importFullConfiguration: AI agents', () => {
     ).toEqual([
       `${ALPHA}/agents/AIAgent/banking-assistant`,
       `${ALPHA}/agents/AIAgent/lending-agent`,
+      `${ALPHA}/agents/AIAgent/old-agent`,
     ]);
     expect(
       aiAgentPuts().find((r) => r.path.endsWith('banking-assistant')).body
         .coreOAuth2ClientConfig
-    ).toEqual({ status: 'Inactive' });
+    ).toEqual({ status: 'Active' });
   });
 
   test('4: a file that holds under agent an object that is not an AI agent, with an id of the key, does not hide the AI agent of the key', async () => {

@@ -35,6 +35,14 @@ function cimdProfile(
   };
 }
 
+function aiAgent(id: string, status = 'Active') {
+  return {
+    _id: id,
+    _type: { _id: 'AIAgent', name: 'AI Agent', collection: true },
+    coreOAuth2ClientConfig: { status },
+  };
+}
+
 function webAgent(id: string) {
   return {
     _id: id,
@@ -53,6 +61,63 @@ describe('AGENT_SECTION_ROUTES', () => {
 
   test('the CIMD profile is routed to its own export key', () => {
     expect(AGENT_SECTION_ROUTES.CIMDProfile).toBe('cimdProfile');
+  });
+});
+
+describe('routeAgentSection with AI agents', () => {
+  test('the AI agent is routed to its own export key', () => {
+    expect(AGENT_SECTION_ROUTES.AIAgent).toBe('aiAgent');
+  });
+
+  test('an AI agent that only the agent section has (an export made before the key existed) is routed to the module', () => {
+    const routing = routeAgentSection({
+      agent: {
+        'zion-web': webAgent('zion-web'),
+        'banking-assistant': aiAgent('banking-assistant'),
+      },
+    });
+
+    expect(routing.routed.aiAgent).toEqual({
+      'banking-assistant': aiAgent('banking-assistant'),
+    });
+    expect(routing.skipped).toEqual([]);
+    // the generic agent import is left with the other agent only
+    expect(Object.keys(routing.agent)).toEqual(['zion-web']);
+  });
+
+  test('both keys with the same id: the aiAgent copy wins and the agent copy is listed as skipped', () => {
+    const routing = routeAgentSection({
+      agent: { 'banking-assistant': aiAgent('banking-assistant', 'Inactive') },
+      aiAgent: { 'banking-assistant': aiAgent('banking-assistant') },
+    });
+
+    expect(routing.routed.aiAgent['banking-assistant']).toEqual(
+      aiAgent('banking-assistant')
+    );
+    expect(routing.skipped).toEqual([
+      { id: 'banking-assistant', key: 'aiAgent' },
+    ]);
+    expect(routing.agent).toBeUndefined();
+  });
+
+  test('an object of another type under agent with the id of an AI agent of the key is not an AI agent and is not skipped', () => {
+    const routing = routeAgentSection({
+      agent: { 'banking-assistant': webAgent('banking-assistant') },
+      aiAgent: { 'banking-assistant': aiAgent('banking-assistant') },
+    });
+
+    expect(routing.skipped).toEqual([]);
+    expect(routing.agent).toEqual({
+      'banking-assistant': webAgent('banking-assistant'),
+    });
+    expect(Object.keys(routing.routed.aiAgent)).toEqual(['banking-assistant']);
+  });
+
+  test('a realm without AI agents gets no aiAgent entry', () => {
+    const routing = routeAgentSection({
+      agent: { 'zion-web': webAgent('zion-web') },
+    });
+    expect('aiAgent' in routing.routed).toBe(false);
   });
 });
 
