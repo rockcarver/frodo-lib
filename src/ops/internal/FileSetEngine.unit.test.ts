@@ -1342,6 +1342,44 @@ describe('runPerObject', () => {
     expect(outcomes).toEqual([{ id: 'one' }, { id: 'two' }, { id: 'three' }]);
   });
 
+  it('shows an id as it is in the message of a failure, however long it is, and keeps the id for the outcome', async () => {
+    const long = `${'n'.repeat(300)}-id`;
+
+    const outcomes = await runPerObject({
+      objects: [{ id: long }, { id: 'a b%2Fc:d' }],
+      work: async () => {
+        throw new Error('refused');
+      },
+    });
+
+    expect(outcomes.map((o) => o.id)).toEqual([long, 'a b%2Fc:d']);
+    expect(outcomes.map((o) => o.error?.message)).toEqual([
+      `Error processing ${long}`,
+      'Error processing a b%2Fc:d',
+    ]);
+  });
+
+  it('writes the control characters of an id as escapes in the message of a failure, and keeps the id for the outcome', async () => {
+    const id = 'roles/a\u001b[2Jb\nc.json';
+    const told: unknown[] = [];
+
+    const outcomes = await runPerObject({
+      objects: [{ id }],
+      work: async () => {
+        throw new Error('refused');
+      },
+      resultCallback: (error) => {
+        told.push(error);
+      },
+    });
+
+    expect(outcomes[0].id).toBe(id);
+    expect(outcomes[0].error?.message).toBe(
+      'Error processing roles/a\\u001b[2Jb\\u000ac.json'
+    );
+    expect((told[0] as Error).message).toBe(outcomes[0].error?.message);
+  });
+
   it('runs the objects one after the other, never two at once', async () => {
     const events: string[] = [];
 

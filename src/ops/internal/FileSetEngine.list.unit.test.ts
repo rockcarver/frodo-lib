@@ -1201,6 +1201,10 @@ describe('mergeList', () => {
       for (const name of BAD) {
         const outcome = outcomes.find((o) => o.id === `locales/${name}`);
         expect(outcome?.error).toBeInstanceOf(FrodoError);
+        // the id of the outcome is the path as it was listed, and the message that a program prints holds no raw control character
+        expect(outcome?.id).toBe(`locales/${name}`);
+        expect(outcome?.error?.message).toMatch(/^Error processing locales\//);
+        expect(outcome?.error?.message).not.toMatch(/\p{Cc}/u);
         // the callback was told of the same failure
         expect(told).toContain(outcome?.error);
       }

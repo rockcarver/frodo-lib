@@ -517,8 +517,10 @@ export async function runPerObject<T extends { id: string }, R>({
     try {
       result = await work({ object, errorCallback, leftOutCallback });
     } catch (error) {
+      // the id of a file that could not be used is its path, which can hold a control character: the message shows it escaped and
+      // cut (the id of the outcome stays what it is), and the message of every other id is the id as it is
       failure = new FrodoError(
-        `Error processing ${object.id}`,
+        `Error processing ${/\p{Cc}/u.test(object.id) ? shownInMessage(object.id) : object.id}`,
         error instanceof Error ? error : new Error(String(error))
       );
     }
