@@ -62,6 +62,7 @@ import {
   auditConfigType,
   connectorServersConfigType,
   emailProviderConfigType,
+  endpointsConfigType,
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
@@ -71,6 +72,7 @@ import {
   pullAuditConfig,
   pullConnectorServersConfig,
   pullEmailProviderConfig,
+  pullEndpointsConfig,
   pullIdmAuthenticationConfig,
   pullKbaConfig,
   pullLocalesConfig,
@@ -82,6 +84,7 @@ import {
   pushAuditConfig,
   pushConnectorServersConfig,
   pushEmailProviderConfig,
+  pushEndpointsConfig,
   pushIdmAuthenticationConfig,
   pushKbaConfig,
   pushLocalesConfig,
@@ -361,6 +364,7 @@ describe('the registry of configuration types', () => {
       aiAgentsConfigType,
       customNodesConfigType,
       emailTemplatesConfigType,
+      endpointsConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -773,7 +777,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the endpoints, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === endpointsConfigType)
+    ).toHaveLength(1);
+    expect(endpointsConfigType).toEqual({
+      key: 'endpoints',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 110,
+      importOrder: 120,
+      pull: pullEndpointsConfig,
+      push: pushEndpointsConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -789,6 +809,7 @@ describe('the registry of configuration types', () => {
       ['custom-nodes', 80, 90],
       ['email-provider', 90, 100],
       ['email-templates', 100, 110],
+      ['endpoints', 110, 120],
       ['idm-authentication', 115, 125],
       ['internal-roles', 120, 1120],
       ['kba', 140, 130],

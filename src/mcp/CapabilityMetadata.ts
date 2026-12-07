@@ -818,6 +818,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.config.pushIdmAuthenticationConfig': { excluded: true },
   'idm.config.pullTermsAndConditionsConfig': { excluded: true },
   'idm.config.pushTermsAndConditionsConfig': { excluded: true },
+  'idm.config.pullEndpointsConfig': { excluded: true },
+  'idm.config.pushEndpointsConfig': { excluded: true },
   'role.pullInternalRolesConfig': { excluded: true },
   'role.pushInternalRolesConfig': { excluded: true },
   'cloud.env.pullCookieDomainsConfig': { excluded: true },

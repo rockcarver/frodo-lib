@@ -38,6 +38,7 @@ import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
 import { FrodoError } from './FrodoError';
 import {
+  pushEndpointsConfig,
   pushOrgPrivilegesConfig,
   pushPasswordPolicyConfig,
 } from './IdmConfigOps';
@@ -142,6 +143,19 @@ const ROWS: Row[] = [
       'email-templates/zion/zion.en.html': `<p>${BODY} \${B1R3_FILLED}</p>\n`,
     },
     push: pushEmailTemplatesConfig,
+  },
+  {
+    type: 'endpoints',
+    id: 'endpoint/zion',
+    files: {
+      'endpoints/zion/zion.json': textOf({
+        _id: 'endpoint/zion',
+        file: 'zion.js',
+      }),
+      // the script is raw: its text is the body of the request as well, and a placeholder in it is never filled
+      'endpoints/zion/zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
+    },
+    push: pushEndpointsConfig,
   },
 ];
 
