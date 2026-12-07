@@ -41,6 +41,7 @@ import {
   pushEndpointsConfig,
   pushOrgPrivilegesConfig,
   pushPasswordPolicyConfig,
+  pushSchedulesConfig,
 } from './IdmConfigOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { type PushOutcome } from './OpsTypes';
@@ -156,6 +157,20 @@ const ROWS: Row[] = [
       'endpoints/zion/zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
     },
     push: pushEndpointsConfig,
+  },
+  {
+    type: 'schedules',
+    id: 'schedule/zion',
+    files: {
+      'schedules/zion/zion.json': textOf({
+        _id: 'schedule/zion',
+        invokeContext: { script: { file: 'zion.js' } },
+        invokeService: 'script',
+      }),
+      // the script is raw: its text is the body of the request as well, and a placeholder in it is never filled
+      'schedules/zion/zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
+    },
+    push: pushSchedulesConfig,
   },
 ];
 

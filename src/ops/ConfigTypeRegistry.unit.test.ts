@@ -78,6 +78,7 @@ import {
   pullLocalesConfig,
   pullOrgPrivilegesConfig,
   pullPasswordPolicyConfig,
+  pullSchedulesConfig,
   pullTermsAndConditionsConfig,
   pullUiConfig,
   pushAccessConfig,
@@ -90,8 +91,10 @@ import {
   pushLocalesConfig,
   pushOrgPrivilegesConfig,
   pushPasswordPolicyConfig,
+  pushSchedulesConfig,
   pushTermsAndConditionsConfig,
   pushUiConfig,
+  schedulesConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
@@ -365,6 +368,7 @@ describe('the registry of configuration types', () => {
       customNodesConfigType,
       emailTemplatesConfigType,
       endpointsConfigType,
+      schedulesConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -793,7 +797,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the schedules, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === schedulesConfigType)
+    ).toHaveLength(1);
+    expect(schedulesConfigType).toEqual({
+      key: 'schedules',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 220,
+      importOrder: 200,
+      pull: pullSchedulesConfig,
+      push: pushSchedulesConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the connector servers, the schedules, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -817,6 +837,7 @@ describe('the registry of configuration types', () => {
       ['org-privileges', 170, 160],
       ['password-policy', 180, 170],
       ['connector-servers', 210, 190],
+      ['schedules', 220, 200],
       ['secret-mappings', 250, 240],
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],

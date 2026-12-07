@@ -66,6 +66,7 @@ import {
   type ListSpec,
 } from './internal/FileSetEngine';
 import {
+  isJsonObject,
   mergeAndWriteObjectFolders,
   mergeObjectFolders,
   ObjectFolderRefusal,
@@ -419,6 +420,19 @@ export type IdmConfig = {
    * @throws {FrodoError} if the reader cannot list the folder `endpoints`
    */
   pushEndpointsConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
+   * Pull the schedules as a file set. The pull reads the config entities whose id starts with `schedule` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the schedules one by one, and it cannot be narrowed to one schedule (narrow the file set that it gives). The file set holds a folder for each schedule, `schedules/<name>/`, with the JSON of the schedule, `<name>.json`, and, for a schedule that runs a script, the script, `<name>.js`. It owns the folder `schedules`. A script is taken out of the schedule in two places only: the source of a schedule that invokes the service `script` (`invokeContext.script.source`), and the source of a schedule that invokes the service `taskscanner` (`invokeContext.task.script.source`), when it is not empty; a schedule that has none is written as its JSON alone. In the JSON the source is replaced by a reference, `{ "file": "<name>.js" }` under the key `file` of the same place; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the schedule, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name, the same for both files. An entry whose id does not start with `schedule/` (the settings of the scheduler, `scheduler`, are one) is a `not-of-type` finding and does not stop the folder from being owned. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a schedule whose id is not that prefix and one name or holds `${`, one whose source is not a text, one whose name leaves no name of a file, and one whose folder name another schedule has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a schedule could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a schedule that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
+   * @throws {FrodoError} if the config entities cannot be read
+   */
+  pullSchedulesConfig(): Promise<PullResult>;
+  /**
+   * Push the schedules from a file set: list the folders of `schedules` through the reader (only directories are read, in the order of their names; a file that lies there is ignored, and so is a folder that holds no JSON of its own, `<folder>/<folder>.json`), read the JSON of each and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script is the file that the JSON refers to, under the key `file` of the place where a pull put it (`invokeContext.script` for the service `script`, `invokeContext.task.script` for the service `taskscanner`), a path below the folder of the schedule, read as it is, with no placeholder filled and no `${` unescaped, and put in the place of the reference as the `source`. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder, is empty or is an absolute path, and one that is not a text is refused. A JSON without a reference keeps the `source` that it holds. Each schedule is imported with `importConfigEntities`, one schedule at a time, one request. The id of a schedule is the `_id` that its JSON holds and never the name of its folder: it has to be `schedule/` and one name and hold no `${`, and the later of two folders that hold one id fails. A JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, a file that the JSON refers to and that is not there, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other schedules are pushed. No message holds an id or a script. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. A `${NAME}` that a script holds stays text, unless the state holds a value for `NAME`: the import fills it in again. The push takes no result callback: the outcomes say how it ended.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder that holds a JSON or cannot be used, in the order of the folder names: the id of the schedule, or the path of its JSON when the folder could not be used, and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `schedules`
+   */
+  pushSchedulesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): IdmConfig => {
@@ -624,6 +638,12 @@ export default (state: State): IdmConfig => {
     },
     async pushEndpointsConfig(reader: FileSetReader): Promise<PushOutcome[]> {
       return pushEndpointsConfig({ reader, state });
+    },
+    async pullSchedulesConfig(): Promise<PullResult> {
+      return pullSchedulesConfig({ state });
+    },
+    async pushSchedulesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushSchedulesConfig({ reader, state });
     },
   };
 };
@@ -4119,4 +4139,206 @@ export const endpointsConfigType: ConfigTypeDescriptor = {
   importOrder: 120,
   pull: pullEndpointsConfig,
   push: pushEndpointsConfig,
+};
+
+// ── The schedules as a file set ─────────────────────────────────────────────────────────────────────────────────────
+//
+// A schedule is a config entity `schedule/<name>`: when it runs, and what it invokes. The type has a folder for each schedule,
+// `schedules/<name>/`, which holds `<name>.json` and, for a schedule that runs a script, `<name>.js`; the engine for such types is
+// `internal/ObjectFolderEngine.ts`. This module says what is its own: which entries are schedules, where the script of a
+// schedule is, and which write puts a schedule back.
+
+/** The folder of the schedules in a file set: a folder for each schedule is below it. */
+const SCHEDULES_FOLDER = 'schedules';
+
+/** The start of the id of a schedule: the type, and the name of the schedule after the slash. */
+const SCHEDULE_ID_PREFIX = 'schedule/';
+
+/**
+ * The keys that lead from a schedule to the object that holds its script, by the service that the schedule invokes: a schedule
+ * that invokes `script` has the script in `invokeContext.script`, one that invokes `taskscanner` has it in
+ * `invokeContext.task.script`. A schedule that invokes another service has no script that is taken out.
+ */
+const SCHEDULE_SCRIPT_PLACES: Record<string, string[]> = {
+  script: ['invokeContext', 'script'],
+  taskscanner: ['invokeContext', 'task', 'script'],
+};
+
+/**
+ * The object of a schedule that holds its script, when the schedule invokes a service that has one.
+ * @param {Record<string, unknown>} schedule the schedule
+ * @returns {{ place: string[]; holder: Record<string, unknown> } | undefined} the keys that lead to the object and the object, or undefined when the service has none or the object is not there
+ */
+function scriptHolderOf(
+  schedule: Record<string, unknown>
+): { place: string[]; holder: Record<string, unknown> } | undefined {
+  const service = schedule.invokeService;
+  // an own key only: the name of a service is data, and `constructor` is not one
+  if (
+    typeof service !== 'string' ||
+    !Object.hasOwn(SCHEDULE_SCRIPT_PLACES, service)
+  ) {
+    return undefined;
+  }
+  const place = SCHEDULE_SCRIPT_PLACES[service];
+  let holder: unknown = schedule;
+  for (const key of place) {
+    if (!isJsonObject(holder)) return undefined;
+    holder = holder[key];
+  }
+  return isJsonObject(holder) ? { place, holder } : undefined;
+}
+
+/** What the engine for a folder for each object is told about the schedules. */
+const SCHEDULES_SPEC: ObjectFolderSpec = {
+  folder: SCHEDULES_FOLDER,
+  idPrefix: SCHEDULE_ID_PREFIX,
+  type: { key: 'schedules' },
+  // the command line kept `_rev` of a schedule
+  keepRev: true,
+  // a folder of the schedules that holds no JSON of its own is not a schedule, and the command line skipped it
+  missingFileFails: false,
+  planOf: (entry, id) => {
+    const found = scriptHolderOf(entry);
+    // as the command line did, an empty source is not taken out
+    const source = found?.holder.source;
+    const taken = found !== undefined && Boolean(source);
+    if (taken && typeof source !== 'string') {
+      throw new ObjectFolderRefusal('its script is not a text');
+    }
+    return {
+      name: id.slice(SCHEDULE_ID_PREFIX.length),
+      // the longest ending of the two files of a schedule: `<name>.json`
+      suffix: '.json',
+      extract: (stem) => {
+        if (!taken) return { object: { ...entry }, companions: [] };
+        const object = cloneDeep(entry) as Record<string, unknown>;
+        const copy = scriptHolderOf(object);
+        if (copy === undefined) {
+          throw new ObjectFolderRefusal('its script is not where it was');
+        }
+        delete copy.holder.source;
+        copy.holder.file = `${stem}.js`;
+        return {
+          object,
+          companions: [{ name: `${stem}.js`, text: source as string }],
+        };
+      },
+    };
+  },
+  referencesOf: (object) => {
+    const found = scriptHolderOf(object);
+    const file = found?.holder.file;
+    // as the command line did, nothing is read for a schedule that holds no reference
+    if (found === undefined || !file) return [];
+    if (typeof file !== 'string') {
+      throw new ObjectFolderRefusal(
+        'its reference to the script is not a text'
+      );
+    }
+    return [
+      {
+        file,
+        at: found.place,
+        label: 'the script',
+        put: (text) => {
+          found.holder.source = text;
+          delete found.holder.file;
+        },
+      },
+    ];
+  },
+};
+
+/**
+ * Split the config entities that a tenant answered for the schedules into a file set: a folder for each schedule with its JSON
+ * and, for one that runs a script, the script. Pure: it reads no tenant and no file. See `pullSchedulesConfig` for what the
+ * folders hold and what a finding is.
+ * @param {unknown[]} schedules the config entities, as `readConfigEntitiesByType` gives them for `schedule`; they are not changed
+ * @returns {PullResult} the file set and the findings
+ */
+export function splitSchedulesConfig(schedules: unknown[]): PullResult {
+  return splitObjectFolders({ spec: SCHEDULES_SPEC, entries: schedules });
+}
+
+/**
+ * Read the folders of the schedules of a file set for a push: the JSON of each schedule with its script in the place of the
+ * reference. Pure but for what the reader reads. See `pushSchedulesConfig` for what is refused.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ObjectFolderRead[]>} one result for each folder that holds a JSON or cannot be used, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the schedules
+ */
+export async function mergeSchedulesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ObjectFolderRead[]> {
+  return mergeObjectFolders({ spec: SCHEDULES_SPEC, reader, state });
+}
+
+/**
+ * Pull the schedules: read the config entities of the type with `readConfigEntitiesByType`, one request, and split them (see
+ * `pullSchedulesConfig`).
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and the findings
+ * @throws {FrodoError} if the config entities cannot be read
+ */
+export async function pullSchedulesConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitSchedulesConfig(
+    await readConfigEntitiesByType({ type: 'schedule', state })
+  );
+}
+
+/**
+ * Push the schedules: merge the folders, and import each schedule with `importConfigEntities` (see `pushSchedulesConfig`).
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder that holds a JSON or cannot be used, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the schedules
+ */
+export async function pushSchedulesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteObjectFolders({
+    spec: SCHEDULES_SPEC,
+    reader,
+    state,
+    write: async (schedule, id) => {
+      // one call for each schedule, in the order of the folders: the command line made one call for all of them, which is the
+      // same requests in the same order
+      await importOneConfigEntity({
+        importData: {
+          idm: { [id]: schedule as IdObjectSkeletonInterface },
+        },
+        state,
+      });
+    },
+  });
+}
+
+/**
+ * The schedules in the registry of the configuration types. The type is a global type of the deployments that keep them in the
+ * configuration of IDM, and is static. The order numbers are the place of the type in the Cloud list of the full pull (the
+ * 22nd) and in the list of static types that the full static pull and push share (the 20th), in tens.
+ */
+export const schedulesConfigType: ConfigTypeDescriptor = {
+  key: 'schedules',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 220,
+  importOrder: 200,
+  pull: pullSchedulesConfig,
+  push: pushSchedulesConfig,
 };

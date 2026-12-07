@@ -28,6 +28,7 @@ import {
   localesConfigType,
   orgPrivilegesConfigType,
   passwordPolicyConfigType,
+  schedulesConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
@@ -60,6 +61,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   orgPrivilegesConfigType,
   passwordPolicyConfigType,
   connectorServersConfigType,
+  schedulesConfigType,
   secretMappingsConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
