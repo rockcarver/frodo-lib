@@ -14,11 +14,13 @@
 import {
   combinationId,
   differentialCases,
+  expectedReplacement,
   FILE_PATH_NAMES,
   FIXED_METADATA,
   loadFrozenOutputs,
   makeFixedState,
   MODIFIED_KEYS,
+  mulberry32,
   OPTION_COMBINATIONS,
   PLACEHOLDER_CONTENTS,
   PLACEHOLDER_STATE_VALUES,
@@ -438,6 +440,35 @@ describe('resolvePlaceholders', () => {
     expect(asked).toEqual(['Y']);
   });
 
+  test('a value that ends in two backslashes keeps them when the text goes on with a `${` that is no placeholder, and is not joined with it', () => {
+    const two = '\\\\';
+    const content = '{"a":"${C}${open",\n"b":"x"}';
+
+    expect(resolvePlaceholders({ content, lookup: lookupOf({ C: two }) })).toBe(
+      `{"a":"${two}\${open",\n"b":"x"}`
+    );
+    // the same with the value in the middle of the text, with letters before it, and with a Base64 value
+    expect(
+      resolvePlaceholders({
+        content: 'x ${C}${open\ny',
+        lookup: lookupOf({ C: `v${two}` }),
+      })
+    ).toBe(`x v${two}\${open\ny`);
+    expect(
+      resolvePlaceholders({
+        content: '${BASE64:C}${open\n',
+        lookup: lookupOf({ C: Buffer.from(two).toString('base64') }),
+      })
+    ).toBe(`${two}\${open\n`);
+    // an escaped `${` that the text itself holds is still unescaped, next to a value that ends in two backslashes
+    expect(
+      resolvePlaceholders({
+        content: '${C}\\\\${open\n',
+        lookup: lookupOf({ C: two }),
+      })
+    ).toBe(`${two}\${open\n`);
+  });
+
   test('a placeholder with no closing brace is not a placeholder: it is not looked up, and an escaped one is written without the backslashes', () => {
     const asked: string[] = [];
     const lookup = (name: string) => {
@@ -480,18 +511,304 @@ describe('resolvePlaceholders', () => {
     );
   });
 
-  // KNOWN FAULT, not fixed here (a follow-up issue has the reproduction): every occurrence of a placeholder is filled, the
-  // escaped one too, when a file holds both forms of one name (a hand-written `${A}` and an escaped `\\${A}`): the escaped
-  // one loses its escape and keeps one backslash and the value. A file that a pull wrote holds only escaped placeholders, so
-  // a pull then a push cannot meet it. This test pins what happens today so that the day it is fixed, this test is changed
-  // to say `"b":"${A}"`.
-  test('known fault: an escaped placeholder is filled too when the same name is also a placeholder to fill', () => {
+  test('a placeholder and the same name escaped in one text: the first is filled and the second is the text (the case of lib#1163)', () => {
+    const asked: string[] = [];
+    const lookup = (name: string): string | undefined => {
+      asked.push(name);
+      return name === 'A' ? 'VALUE' : undefined;
+    };
+
     expect(
       resolvePlaceholders({
         content: '{"a":"${A}","b":"\\\\${A}"}',
+        lookup,
+      })
+    ).toBe('{"a":"VALUE","b":"${A}"}');
+    // only the placeholder is looked up
+    expect(asked).toEqual(['A']);
+  });
+
+  // [what it is, the text, what it reads as]; A is VALUE and E is the Base64 of `ve`
+  test.each([
+    [
+      'the escaped one first',
+      '{"b":"\\\\${A}","a":"${A}"}',
+      '{"b":"${A}","a":"VALUE"}',
+    ],
+    ['one of each, on one line', '${A} \\\\${A}', 'VALUE ${A}'],
+    ['one of each, the escaped one first', '\\\\${A} ${A}', '${A} VALUE'],
+    [
+      'two of each, alternating',
+      '${A} \\\\${A} ${A} \\\\${A}',
+      'VALUE ${A} VALUE ${A}',
+    ],
+    ['one on each of two lines', '\\\\${A}\n${A}\n', '${A}\nVALUE\n'],
+    ['three backslashes: two go, one stays', '${A} \\\\\\${A}', 'VALUE \\${A}'],
+    [
+      'four backslashes: two go, two stay',
+      '${A} \\\\\\\\${A}',
+      'VALUE \\\\${A}',
+    ],
+    [
+      'a Base64 placeholder and its escaped form',
+      '${BASE64:E} \\\\${BASE64:E}',
+      've ${BASE64:E}',
+    ],
+    [
+      'two names, each held in both forms',
+      '${A}${B} \\\\${B}\\\\${A} ${B}',
+      'VALUEvb ${B}${A} vb',
+    ],
+    [
+      'an escaped name that has no value next to a placeholder that has one',
+      '\\\\${NOPE} ${A}',
+      '${NOPE} VALUE',
+    ],
+    [
+      'an escaped name with no value, and the same name unescaped elsewhere in a list that is not a placeholder',
+      '"a": "\\\\${A}", "b": "${A',
+      '"a": "${A}", "b": "${A',
+    ],
+  ])(
+    'a file that holds both forms of a name: %s',
+    (_what, content, expected) => {
+      expect(
+        resolvePlaceholders({
+          content,
+          lookup: (name) =>
+            ({ A: 'VALUE', B: 'vb', E: Buffer.from('ve').toString('base64') })[
+              name
+            ],
+        })
+      ).toBe(expected);
+    }
+  );
+
+  test('a single backslash is not an escape: the name holds the backslash, as it always did', () => {
+    // `\${A}` is a placeholder whose name is `\A` (the backslash stays in the name), so it has no value here, however the same
+    // name is written elsewhere in the text
+    expect(() =>
+      resolvePlaceholders({
+        content: '${A} \\${A}',
         lookup: lookupOf({ A: 'VALUE' }),
       })
-    ).toBe('{"a":"VALUE","b":"\\\\VALUE"}');
+    ).toThrow('No value found for placeholder "\\A"');
+  });
+
+  // a value is put in as it is: it is not a pattern of a text replacement, it is not read for placeholders again, it is not unescaped
+  test.each([
+    ['`$&`', '$&', 'x $& y'],
+    ['`$$`', 'p$$q', 'x p$$q y'],
+    ['`$1`', 'a$1b', 'x a$1b y'],
+    ['a backquote pattern', 'a$`b', 'x a$`b y'],
+    ['a quote pattern', "a$'b", "x a$'b y"],
+    ['the text of its own placeholder', '${A}', 'x ${A} y'],
+    ['the text of another placeholder', '${B}', 'x ${B} y'],
+    ['an escaped placeholder', '\\\\${B}', 'x \\\\${B} y'],
+    ['a backslash at its end', 'q\\', 'x q\\ y'],
+  ])('a value that holds %s is put in as it is', (_what, value, expected) => {
+    expect(
+      resolvePlaceholders({
+        content: 'x ${A} y',
+        lookup: lookupOf({ A: value, B: 'other' }),
+      })
+    ).toBe(expected);
+  });
+
+  test('a value that holds the text of a later placeholder does not fill it, and the later placeholder is filled on its own', () => {
+    expect(
+      resolvePlaceholders({
+        content: '${A} ${B}',
+        lookup: lookupOf({ A: '${B}', B: 'other' }),
+      })
+    ).toBe('${B} other');
+  });
+
+  describe('against the function as it was before lib#1163 (a copy, kept as the oracle of this test)', () => {
+    /** The function as it was: two passes of text replacement. */
+    const legacyResolvePlaceholders = ({
+      content,
+      lookup,
+    }: {
+      content: string;
+      lookup: (name: string) => string | undefined;
+    }): string => {
+      let newContent = content;
+      const placeholders = content.match(/\\*?\${.*?}/g);
+      if (!placeholders) {
+        return unescapePlaceholders(newContent);
+      }
+      const resolvable = placeholders.filter((p) => !p.startsWith('\\\\'));
+      for (const placeholder of resolvable) {
+        let placeholderName = placeholder.replace(/\${(.*)}/, '$1');
+        let decodeValue = false;
+        if (placeholderName.startsWith('BASE64:')) {
+          decodeValue = true;
+          placeholderName = placeholderName.substring('BASE64:'.length);
+        }
+        const value = lookup(placeholderName);
+        if (value === undefined) {
+          throw new Error(
+            `No value found for placeholder "${placeholderName}"`
+          );
+        }
+        const resolvedValue = decodeValue
+          ? Buffer.from(value, 'base64').toString('utf-8')
+          : value;
+        newContent = newContent.replaceAll(placeholder, resolvedValue);
+      }
+      return unescapePlaceholders(newContent);
+    };
+
+    // plain values: no `$`, no backslash, no `${`, so that the only difference between the functions is the fault itself
+    const PLAIN_VALUES: Record<string, string> = {
+      A: 'va',
+      B: 'vb',
+      E: Buffer.from('ve').toString('base64'),
+    };
+    const plainLookup = (name: string): string | undefined =>
+      Object.hasOwn(PLAIN_VALUES, name) ? PLAIN_VALUES[name] : undefined;
+
+    const PIECES = [
+      '${A}',
+      '${A}',
+      '${B}',
+      '${BASE64:E}',
+      '\\\\${A}',
+      '\\\\${A}',
+      '\\\\${B}',
+      '\\\\${BASE64:E}',
+      '\\${A}',
+      '\\\\\\${A}',
+      '\\\\\\\\${B}',
+      '${C}',
+      '\\\\${C}',
+      '${',
+      '\\\\${',
+      '}',
+      '${a${A}}',
+      '${}',
+      '${BASE64:}',
+      '${A',
+      'x',
+      'yz',
+      '"',
+      '\n',
+      ' ',
+      '$',
+      '{',
+      '\\',
+    ];
+
+    const outcomeOf = (
+      resolve: typeof resolvePlaceholders,
+      content: string
+    ): { result: string | null; error: string | null } => {
+      try {
+        return {
+          result: resolve({ content, lookup: plainLookup }),
+          error: null,
+        };
+      } catch (error) {
+        return { result: null, error: (error as Error).message };
+      }
+    };
+
+    /**
+     * Whether the text of a placeholder that is to be filled is found in the content somewhere that is not the start of a
+     * placeholder of its own: inside an escaped one, say. That is the mix that the old function got wrong.
+     * @param {string} content the content
+     * @returns {boolean} true for such a content
+     */
+    const isMixed = (content: string): boolean => {
+      const found = content.match(/\\*?\${.*?}/g) ?? [];
+      return found
+        .filter((p) => !p.startsWith('\\\\'))
+        .some(
+          (p) =>
+            content.split(p).length - 1 > found.filter((q) => q === p).length
+        );
+    };
+
+    /**
+     * What the old function gives when the escaped placeholders are set aside first (each is put back, unescaped, afterwards): the
+     * reading that the issue asks for, made by the code that was there. Only a content that is not "mixed" in another way can
+     * be explained by it.
+     * @param {string} content the content
+     * @returns {{ result: string | null; error: string | null }} what it gives
+     */
+    const withEscapedSetAside = (
+      content: string
+    ): { result: string | null; error: string | null } => {
+      const aside: string[] = [];
+      const hidden = content.replace(/\\*?\${.*?}/g, (found) => {
+        if (!found.startsWith('\\\\')) return found;
+        aside.push(unescapePlaceholders(found));
+        return `\u0000${aside.length - 1}\u0000`;
+      });
+      const outcome = outcomeOf(legacyResolvePlaceholders, hidden);
+      return {
+        result:
+          outcome.result === null
+            ? null
+            : outcome.result.replace(
+                /\u0000(\d+)\u0000/g,
+                (_all, index) => aside[Number(index)]
+              ),
+        error: outcome.error,
+      };
+    };
+
+    test('160,000 random contents: the same result or the same error as before, except the contents that hold a name in both forms, which give the result of the old function with the escaped placeholders set aside', () => {
+      const random = mulberry32(20261206);
+      let same = 0;
+      let mixed = 0;
+      const unexplained: string[] = [];
+      for (let n = 0; n < 160000; n += 1) {
+        const length = 1 + Math.floor(random() * 7);
+        let content = '';
+        for (let i = 0; i < length; i += 1) {
+          content += PIECES[Math.floor(random() * PIECES.length)];
+        }
+        const now = outcomeOf(resolvePlaceholders, content);
+        const before = outcomeOf(legacyResolvePlaceholders, content);
+        if (now.result === before.result && now.error === before.error) {
+          same += 1;
+          continue;
+        }
+        const explained =
+          isMixed(content) &&
+          JSON.stringify(now) === JSON.stringify(withEscapedSetAside(content));
+        if (explained) mixed += 1;
+        else if (unexplained.length < 5)
+          unexplained.push(JSON.stringify(content));
+      }
+      expect(unexplained).toEqual([]);
+      // the corpus has both sorts of content, in numbers that make the check mean something
+      expect(same).toBeGreaterThan(100000);
+      expect(mixed).toBeGreaterThan(1000);
+    });
+
+    test('a difference from the old function is only found in a content that holds a name in both forms', () => {
+      const random = mulberry32(7);
+      let differing = 0;
+      for (let n = 0; n < 40000; n += 1) {
+        let content = '';
+        for (let i = 0; i < 5; i += 1) {
+          content += PIECES[Math.floor(random() * PIECES.length)];
+        }
+        const now = outcomeOf(resolvePlaceholders, content);
+        const before = outcomeOf(legacyResolvePlaceholders, content);
+        const differs =
+          now.result !== before.result || now.error !== before.error;
+        if (differs) {
+          differing += 1;
+          // a difference is never found in a content that holds no name in both forms
+          expect(isMixed(content)).toBe(true);
+        }
+      }
+      expect(differing).toBeGreaterThan(100);
+    });
   });
 
   test('a content without a placeholder is returned as it is and the lookup is not called', () => {
@@ -556,7 +873,11 @@ describe('resolvePlaceholders', () => {
       const usesProcessOnly = /PROC_|\$\{SHARED\}/.test(
         PLACEHOLDER_CONTENTS[row.case]
       );
-      if (!usesProcessOnly && (result !== row.result || error !== row.error)) {
+      const expected = expectedReplacement(row);
+      if (
+        !usesProcessOnly &&
+        (result !== expected.result || error !== expected.error)
+      ) {
         mismatches.push(`case ${row.case}`);
       }
     }

@@ -292,6 +292,12 @@ describe('buildFileSet', () => {
     ['a name in two Unicode forms', 'x/\u00e9.json', 'x/e\u0301.json'],
     ['a folder in two Unicode forms', '\u00e9/x.json', 'e\u0301/y.json'],
     ['an upper case letter with an accent', 'x/\u00c9.json', 'x/\u00e9.json'],
+    // the full case folding of a file system that ignores case (lib#1159): the sharp s is two s, a ligature is its letters
+    ['a sharp s and two s', 'x/Stra\u00dfe.json', 'x/STRASSE.json'],
+    ['a capital sharp s and two s', 'x/Stra\u1e9ee.json', 'x/strasse.json'],
+    ['a ligature and its letters', 'x/\ufb01le.json', 'x/FILE.json'],
+    ['a folder with a sharp s', 'stra\u00dfe/x.json', 'strasse/y.json'],
+    ['a final sigma and a sigma', 'x/\u03c2.json', 'x/\u03c3.json'],
   ])(
     'refuses %s: a file system that ignores it would keep only one',
     (_what, first, second) => {
@@ -308,6 +314,28 @@ describe('buildFileSet', () => {
       }
     }
   );
+
+  it('keeps the dotless i apart from i and I: a file system that ignores case does not take them for one name', () => {
+    const built = buildFileSet({
+      files: [
+        { path: 'x/\u0131.json', content: '1' },
+        { path: 'x/i.json', content: '2' },
+      ],
+    });
+    expect(built.files.map((file) => file.path)).toEqual([
+      'x/i.json',
+      'x/\u0131.json',
+    ]);
+    // `i` and `I` are one name, as always
+    expect(() =>
+      buildFileSet({
+        files: [
+          { path: 'x/i.json', content: '2' },
+          { path: 'x/I.json', content: '3' },
+        ],
+      })
+    ).toThrow('are the same path on a file system that ignores case');
+  });
 
   it('names both paths of two that are the same on a file system that ignores case', () => {
     expect(() =>

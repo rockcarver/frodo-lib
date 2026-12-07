@@ -29,6 +29,7 @@ import {
   getErrorCallback,
   getMetadata,
   getResult,
+  notJson,
 } from '../utils/ExportImportUtils';
 import {
   nameInFolder,
@@ -1519,10 +1520,23 @@ function unSubstituteEntityWithEnv(
   let configEntityString = stringify(entity);
   envReplaceParams.forEach(([key, value]) => {
     // replaceall(`${key}`, value, configEntityString) semantics: on import,
-    // the `${KEY}` placeholder is replaced by the env VALUE.
-    configEntityString = configEntityString.replaceAll(`\${${key}}`, value);
+    // the `${KEY}` placeholder is replaced by the env VALUE, as it is: a
+    // function gives the replacement, so that `$$`, `$&` and `$1` of a value
+    // are not patterns.
+    configEntityString = configEntityString.replaceAll(
+      `\${${key}}`,
+      () => value
+    );
   });
-  return JSON.parse(configEntityString);
+  try {
+    return JSON.parse(configEntityString);
+  } catch (error) {
+    // the text holds the values that the placeholders were filled with, and the error of the parser quotes a window of it
+    throw new FrodoError(
+      'The config object is not JSON once its placeholders are filled',
+      notJson(error)
+    );
+  }
 }
 
 // ── Configuration entities that are pulled to a file set and pushed from one ─────────────────────────────────────────
