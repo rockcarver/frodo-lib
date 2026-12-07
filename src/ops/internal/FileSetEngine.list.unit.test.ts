@@ -1046,6 +1046,10 @@ describe('mergeList', () => {
     });
   });
 
+  /** The message of an error and of every error nested in it. */
+  const messagesOf = (error: unknown): string[] =>
+    chainOf(error).map((e) => (e as Error).message);
+
   describe('a name that the reader lists and that is not one name of a file', () => {
     // a listing of a real folder cannot hold these names, so only a reader that is hostile or faulty gives them; the contract of
     // the reader is that every path it is asked for passes `assertFileSetPath`, and the engine makes the paths from the listing
@@ -1143,6 +1147,74 @@ describe('mergeList', () => {
         expect(one?.error?.message).not.toMatch(/\p{Cc}/u);
         expect(everythingOf(one?.error)).not.toMatch(/\u001b|\u0000/);
         expect(one?.error?.message.isWellFormed()).toBe(true);
+        // and so does every message of its chain: the cause of a refused path holds the path as well
+        for (const message of messagesOf(one?.error)) {
+          expect(message.isWellFormed()).toBe(true);
+          expect(message).not.toMatch(/\p{Cc}/u);
+        }
+      }
+    );
+
+    // the top message and the cause of a refused name, exactly: a name that is one segment but whose path is refused has the
+    // reason of `assertFileSetPath` as its cause, a name that is not one segment has none
+    const LONG_NAME = `${'n'.repeat(300)}.json`;
+    const TWO_BYTE_NAME = `${'\u00e9'.repeat(130)}.json`;
+    it.each([
+      [
+        '\ud800.json',
+        'The reader listed a file of the folder locales whose path is not a path inside a file set.',
+        "The path 'locales/\\ud800.json' is not a path inside a file set: it holds a character that is not text.",
+      ],
+      [
+        LONG_NAME,
+        'The reader listed a file of the folder locales whose path is not a path inside a file set.',
+        `The path 'locales/${'n'.repeat(92)}...' is not a path inside a file set: it has a part of more than 255 bytes.`,
+      ],
+      [
+        TWO_BYTE_NAME,
+        'The reader listed a file of the folder locales whose path is not a path inside a file set.',
+        `The path 'locales/${'\u00e9'.repeat(92)}...' is not a path inside a file set: it has a part of more than 255 bytes.`,
+      ],
+      [
+        'a/b\ud800.json',
+        'The reader listed a file of the folder locales whose name is not one name of a file: "a/b\\ud800.json".',
+        undefined,
+      ],
+      [
+        'a\u001b[2Jb\ud800.json',
+        'The reader listed a file of the folder locales whose name is not one name of a file: "a\\u001b[2Jb\\ud800.json".',
+        undefined,
+      ],
+      [
+        '../x.json',
+        'The reader listed a file of the folder locales whose name is not one name of a file: "../x.json".',
+        undefined,
+      ],
+    ])(
+      'says why in its cause when the path is what is refused, and has no cause when the name is, for %j',
+      async (name, message, cause) => {
+        const reader: FileSetReader = {
+          async listDirectory() {
+            return [{ name, isDirectory: false }];
+          },
+          async readFile() {
+            throw new Error('must not be asked');
+          },
+        };
+
+        const [one] = await mergeList({ ...LOCALES, reader, state });
+
+        expect(one.error?.message).toBe(message);
+        if (cause === undefined) {
+          expect(one.error?.originalErrors).toEqual([]);
+        } else {
+          expect(one.error?.originalErrors).toHaveLength(1);
+          const [reason] = one.error?.originalErrors ?? [];
+          // the reason of the gate itself: a plain error, not one of the library, with the text that the gate gives
+          expect(reason).not.toBeInstanceOf(FrodoError);
+          expect(reason.name).toBe('Error');
+          expect(reason.message).toBe(cause);
+        }
       }
     );
 
@@ -1207,8 +1279,46 @@ describe('mergeList', () => {
         expect(outcome?.error?.message).not.toMatch(/\p{Cc}/u);
         // the callback was told of the same failure
         expect(told).toContain(outcome?.error);
+        // every message of the chain, the cause of a refused path among them, is well-formed text without a control character
+        for (const message of messagesOf(outcome?.error)) {
+          expect(message.isWellFormed()).toBe(true);
+          expect(message).not.toMatch(/\p{Cc}/u);
+        }
       }
     });
+
+    it.each([
+      ['\ud800.json', 'Error processing locales/\\ud800.json'],
+      ['a/b\ud800.json', 'Error processing locales/a/b\\ud800.json'],
+      [
+        'a\u001b[2Jb\ud800.json',
+        'Error processing locales/a\\u001b[2Jb\\ud800.json',
+      ],
+    ])(
+      'writes a control character and a lone surrogate of the path as escapes in the message of its outcome, and keeps the path for the id, for %j',
+      async (name, message) => {
+        const reader: FileSetReader = {
+          async listDirectory() {
+            return [{ name, isDirectory: false }];
+          },
+          async readFile() {
+            throw new Error('must not be asked');
+          },
+        };
+
+        const outcomes = await mergeAndWriteList({
+          ...LOCALES,
+          reader,
+          state,
+          write: jest.fn(async () => ({})),
+        });
+
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(`locales/${name}`);
+        expect(outcomes[0].error?.message).toBe(message);
+        expect(outcomes[0].error?.message.isWellFormed()).toBe(true);
+      }
+    );
   });
 
   describe('a file that does not hold an id that is usable', () => {

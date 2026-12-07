@@ -399,18 +399,22 @@ export function nameInStem(
 }
 
 /**
- * A value as a message shows it: a control character is written as `\u0001`, so that it cannot change what a terminal
- * shows, and a long value is cut.
+ * A value as a message shows it: a control character and a lone surrogate (a half of a pair, which is not text) are written as
+ * `\u0001` and `\ud800`, so that they cannot change what a terminal shows and the message stays well-formed text, and a long
+ * value is cut (at 100 characters, never inside a pair).
  * @param {string} text the value
  * @returns {string} the value for a message
  */
 export function shownInMessage(text: string): string {
   const escaped = String(text).replace(
-    /\p{Cc}/gu,
+    /[\p{Cc}\p{Cs}]/gu,
     (character) =>
       `\\u${(character.codePointAt(0) as number).toString(16).padStart(4, '0')}`
   );
-  return escaped.length > 100 ? `${escaped.slice(0, 100)}...` : escaped;
+  if (escaped.length <= 100) return escaped;
+  // every surrogate that is left is half of a pair: a cut between the halves would leave a lone one
+  const cut = /[\ud800-\udbff]/.test(escaped[99]) ? 99 : 100;
+  return `${escaped.slice(0, cut)}...`;
 }
 
 /**
@@ -601,7 +605,7 @@ function whyNotOneName(segment: string): string {
  * ordinary. It looks at the text only: it knows no file system, so it cannot see a link, and it cannot see that two paths
  * are one file on a file system that ignores case; {@link sameOnAnyFileSystem} is the key for that.
  * @param {string} path the path of a file or of a folder, relative to the root of the file set
- * @throws {Error} if the path is not a path inside a file set; the message holds the path (a control character is written as an escape) and the reason
+ * @throws {Error} if the path is not a path inside a file set; the message holds the path (a control character and a lone surrogate are written as escapes) and the reason
  */
 export function assertFileSetPath(path: string): void {
   if (typeof path !== 'string' || path === '') {

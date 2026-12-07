@@ -58,6 +58,7 @@ import FileSetPathUtils, {
   safeFileName,
   safeFileNameUnderscore,
   sameOnAnyFileSystem,
+  shownInMessage,
 } from './FileSetPathUtils';
 
 const FOLDER = '/work/set/sync/connectors';
@@ -2005,6 +2006,20 @@ describe('assertFileSetPath', () => {
     );
   });
 
+  it('writes a lone surrogate of the path as an escape in the message, so that the message is well-formed text', () => {
+    let message = '';
+    try {
+      assertFileSetPath('a/b\ud800.json');
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toBe(
+      "The path 'a/b\\ud800.json' is not a path inside a file set: it holds a character that is not text."
+    );
+    expect(message.isWellFormed()).toBe(true);
+  });
+
   it('cuts a long path in the message', () => {
     expect(() => assertFileSetPath(`${'a'.repeat(300)}`)).toThrow(
       `The path '${'a'.repeat(100)}...' is not a path inside a file set`
@@ -2052,6 +2067,110 @@ describe('assertFileSetPath', () => {
     expect(() => FileSetPathUtils().assertFileSetPath('a//b')).toThrow(
       'has an empty part'
     );
+  });
+});
+
+describe('shownInMessage', () => {
+  it.each([
+    ['text that needs nothing', 'a/b c.json', 'a/b c.json'],
+    ['an empty text', '', ''],
+    [
+      'a text with a pair of surrogates (an emoji)',
+      'a\u{1f600}b',
+      'a\u{1f600}b',
+    ],
+    ['a control character of the C0 range', 'a\u001bb', 'a\\u001bb'],
+    ['NUL', 'a\u0000b', 'a\\u0000b'],
+    ['a newline and a tab', 'a\nb\tc', 'a\\u000ab\\u0009c'],
+    ['DEL', 'a\u007fb', 'a\\u007fb'],
+    ['a control character of the C1 range', 'a\u0085b', 'a\\u0085b'],
+    ['a lone high surrogate', 'a\ud800b', 'a\\ud800b'],
+    ['a lone low surrogate', 'a\udc00b', 'a\\udc00b'],
+    [
+      'a lone surrogate at the start and at the end',
+      '\udbff x \ud83d',
+      '\\udbff x \\ud83d',
+    ],
+    ['two halves in the wrong order', '\ude00\ud83d', '\\ude00\\ud83d'],
+    ['a pair after a lone half', '\ud83d\ud83d\ude00', '\\ud83d\ud83d\ude00'],
+    [
+      'the escape of a character that is already written as an escape',
+      'a\\u001bb',
+      'a\\u001bb',
+    ],
+  ])('shows %s as it must be shown', (_what, text, shown) => {
+    expect(shownInMessage(text)).toBe(shown);
+    expect(shownInMessage(text).isWellFormed()).toBe(true);
+  });
+
+  it('keeps a text of 100 characters and cuts one of 101 with three dots', () => {
+    expect(shownInMessage('a'.repeat(100))).toBe('a'.repeat(100));
+    expect(shownInMessage('a'.repeat(101))).toBe(`${'a'.repeat(100)}...`);
+    expect(shownInMessage('a'.repeat(5000))).toBe(`${'a'.repeat(100)}...`);
+  });
+
+  it('cuts after the escapes are written, so the cut is 100 characters of what is shown', () => {
+    // 98 plain characters, then an escape of six that would end at 104: the cut is inside it, as the cut of any text is
+    expect(shownInMessage(`${'a'.repeat(98)}\u001b${'b'.repeat(10)}`)).toBe(
+      `${'a'.repeat(98)}\\u...`
+    );
+  });
+
+  it('never cuts between the halves of a pair: the message stays well-formed text', () => {
+    const emoji = '\u{1f600}';
+    // the pair starts at index 99 (the cut would leave its first half) and at every other place around the cut
+    for (let at = 90; at <= 105; at++) {
+      const text = `${'a'.repeat(at)}${emoji}${'b'.repeat(20)}`;
+
+      const shown = shownInMessage(text);
+
+      expect(shown.isWellFormed()).toBe(true);
+      expect(shown.endsWith('...')).toBe(true);
+      expect(shown.length).toBeGreaterThanOrEqual(102);
+      expect(shown.length).toBeLessThanOrEqual(103);
+      // the pair is there whole or not at all
+      expect(shown.includes(emoji)).toBe(at + 2 <= 100);
+    }
+    // the cut that leaves 99 characters: the pair is dropped whole
+    expect(shownInMessage(`${'a'.repeat(99)}${emoji}b`)).toBe(
+      `${'a'.repeat(99)}...`
+    );
+    expect(shownInMessage(`${'a'.repeat(98)}${emoji}b`)).toBe(
+      `${'a'.repeat(98)}${emoji}...`
+    );
+  });
+
+  it('gives well-formed text without a raw control character for any mix of text, controls, pairs and lone halves', () => {
+    const PIECES = [
+      'a',
+      'é',
+      '\u{1f600}',
+      '\ud800',
+      '\udc00',
+      '\u0000',
+      '\u001b',
+      '\n',
+      '\u007f',
+      '\u0085',
+      '/',
+      '\\',
+    ];
+    let seed = 12345;
+    const next = (): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return seed;
+    };
+    for (let run = 0; run < 3000; run++) {
+      const length = next() % 140;
+      let text = '';
+      for (let i = 0; i < length; i++) text += PIECES[next() % PIECES.length];
+
+      const shown = shownInMessage(text);
+
+      expect(shown.isWellFormed()).toBe(true);
+      expect(shown).not.toMatch(/\p{Cc}/u);
+      expect(shown.length).toBeLessThanOrEqual(103);
+    }
   });
 });
 

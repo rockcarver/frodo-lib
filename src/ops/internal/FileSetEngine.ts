@@ -517,10 +517,10 @@ export async function runPerObject<T extends { id: string }, R>({
     try {
       result = await work({ object, errorCallback, leftOutCallback });
     } catch (error) {
-      // the id of a file that could not be used is its path, which can hold a control character: the message shows it escaped and
-      // cut (the id of the outcome stays what it is), and the message of every other id is the id as it is
+      // the id of a file that could not be used is its path, which can hold a control character or a lone surrogate: the message
+      // shows it escaped and cut (the id of the outcome stays what it is), and the message of every other id is the id as it is
       failure = new FrodoError(
-        `Error processing ${/\p{Cc}/u.test(object.id) ? shownInMessage(object.id) : object.id}`,
+        `Error processing ${/[\p{Cc}\p{Cs}]/u.test(object.id) ? shownInMessage(object.id) : object.id}`,
         error instanceof Error ? error : new Error(String(error))
       );
     }
@@ -1033,7 +1033,7 @@ function objectOfListFile(
  * @param {string} folder the folder that was listed
  * @param {string} name the name of the entry, as the reader gave it
  * @param {string} path the path that is made of the folder and the name
- * @throws {FrodoError} if the name is not one name of a file; the message says what is wrong and shows the name with its control characters escaped
+ * @throws {FrodoError} if the name is not one name of a file; the message says what is wrong and shows the name with its control characters and lone surrogates escaped
  */
 function assertListedName(folder: string, name: string, path: string): void {
   if (isOneSafeSegment(name)) {
@@ -1047,9 +1047,9 @@ function assertListedName(folder: string, name: string, path: string): void {
       );
     }
   }
-  // the message shows the name with its control characters escaped and a long name cut, as the other messages about paths do
+  // the message shows the name with its control characters and lone surrogates escaped and a long name cut, as the other messages about paths do
   throw new FrodoError(
-    `The reader listed a file of the folder ${folder} whose name is not one name of a file: "${shownInMessage(name.toWellFormed())}".`
+    `The reader listed a file of the folder ${folder} whose name is not one name of a file: "${shownInMessage(name)}".`
   );
 }
 

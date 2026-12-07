@@ -1380,6 +1380,31 @@ describe('runPerObject', () => {
     expect((told[0] as Error).message).toBe(outcomes[0].error?.message);
   });
 
+  it('writes a lone surrogate of an id as an escape in the message of a failure, which stays well-formed text, and keeps the id for the outcome', async () => {
+    const id = 'roles/a\ud800b.json';
+    const emoji = '\u{1f600}';
+    // the second id is long: shown, it is 7 characters and 92 more, and the pair of surrogates starts at the 100th, where the cut falls
+    const long = `x\udc00${'n'.repeat(92)}${emoji}${'m'.repeat(20)}`;
+
+    const outcomes = await runPerObject({
+      objects: [{ id }, { id: long }],
+      work: async () => {
+        throw new Error('refused');
+      },
+    });
+
+    expect(outcomes.map((o) => o.id)).toEqual([id, long]);
+    expect(outcomes[0].error?.message).toBe(
+      'Error processing roles/a\\ud800b.json'
+    );
+    expect(outcomes[1].error?.message).toBe(
+      `Error processing x\\udc00${'n'.repeat(92)}...`
+    );
+    for (const outcome of outcomes) {
+      expect(outcome.error?.message.isWellFormed()).toBe(true);
+    }
+  });
+
   it('runs the objects one after the other, never two at once', async () => {
     const events: string[] = [];
 
