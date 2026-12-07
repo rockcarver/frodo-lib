@@ -27,6 +27,7 @@ import {
 } from '../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
+  chainOf,
   everythingOf,
   newState,
   reachableTextOf,
@@ -768,6 +769,10 @@ describe('the merge', () => {
       expect(read.error).toBeInstanceOf(FrodoError);
       expect(everythingOf(read.error)).not.toContain('"managed"');
     }
+    // the sentence says which file and what an id of the type is, and not what the file holds
+    expect(merged[0].error?.message).toBe(
+      `The file ${FOLDER}/m.json does not hold the id of an organization privileges configuration: it is not privilegeAssignments, privileges or a name that ends in OrgPrivileges.`
+    );
   });
 
   it('gives the file of the entity `privileges` as a result with its path and an error on Cloud, and as the entity when the deployment is not Cloud', async () => {
@@ -1008,6 +1013,20 @@ describe('the push', () => {
     // the failure itself is still there: the status that the tenant answered, and the entity
     expect(reachableTextOf(outcomes[0])).toContain('500');
     expect(reachableTextOf(outcomes[0])).toContain('alphaOrgPrivileges');
+    // and as data, down the chain of the error: the copy keeps the errors, the code and the answer of the server, as a caller reads
+    // them, and not only their text
+    const chain = chainOf(outcomes[0].error) as {
+      isAxiosError?: boolean;
+      code?: string;
+      httpStatus?: number;
+      response?: { status?: number; data?: { message?: string } };
+    }[];
+    expect(chain.length).toBeGreaterThan(2);
+    const request = chain.find(({ isAxiosError }) => isAxiosError);
+    expect(request?.code).toBe('ERR_BAD_RESPONSE');
+    expect(request?.response?.status).toBe(500);
+    expect(request?.response?.data?.message).toBe('boom');
+    expect(chain.some(({ httpStatus }) => httpStatus === 500)).toBe(true);
   });
 
   it('fills the placeholders of a file from the state, and fails the file whose placeholder has no value without showing a value', async () => {

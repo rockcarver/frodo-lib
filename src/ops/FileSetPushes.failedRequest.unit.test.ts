@@ -26,6 +26,7 @@ import {
   routedTenant,
 } from '../test/utils/AgentFamilyKit';
 import {
+  chainOf,
   everythingOf,
   reachableTextOf,
   readerOf,
@@ -161,6 +162,9 @@ type Failure = {
   name: string;
   /** What shows of the failure in the error of the outcome. */
   shows: string[];
+  /** The code of the error that axios made, and the status of the answer when there is one. */
+  code: string;
+  status?: number;
   /** The `name` of the error that axios made (a failure with no answer has the name of the error of the system). */
   errorName: string;
   /** Install the adapter; the errors that it throws are pushed to `thrown`. Gives the host of the state. */
@@ -188,6 +192,8 @@ async function closedPort(): Promise<number> {
 const answered = (status: number): Failure => ({
   name: `HTTP ${status}`,
   shows: [String(status)],
+  code: status >= 500 ? 'ERR_BAD_RESPONSE' : 'ERR_BAD_REQUEST',
+  status,
   errorName: 'AxiosError',
   install: async (thrown) => {
     const tenant = routedTenant({
@@ -216,6 +222,7 @@ const noAnswer = (
 ): Failure => ({
   name,
   shows: [shows],
+  code: shows,
   errorName: 'Error',
   install: async (thrown) => {
     axios.defaults.adapter = failing(
@@ -233,6 +240,7 @@ const FAILURES: Failure[] = [
   {
     name: 'a connection that is refused (the real http adapter, a port with no listener)',
     shows: ['ECONNREFUSED'],
+    code: 'ECONNREFUSED',
     errorName: 'Error',
     install: async (thrown) => {
       const port = await closedPort();
@@ -267,6 +275,7 @@ const FAILURES: Failure[] = [
   {
     name: 'an answer that does not come in time',
     shows: ['ECONNABORTED'],
+    code: 'ECONNABORTED',
     errorName: 'AxiosError',
     install: async (thrown) => {
       axios.defaults.adapter = failing(
@@ -320,6 +329,18 @@ describe.each(ROWS)('the push of the $type', (row) => {
       // the failure itself is still there: the entity that failed and what the system or the server said
       const kept = everythingOf(outcomes[0].error);
       for (const word of failure.shows) expect(kept).toContain(word);
+      // and as data, down the chain of the error: the copy of the request keeps its name, its code and the answer of the server
+      const request = (
+        chainOf(outcomes[0].error) as {
+          isAxiosError?: boolean;
+          name?: string;
+          code?: string;
+          response?: { status?: number };
+        }[]
+      ).find(({ isAxiosError }) => isAxiosError);
+      expect(request?.name).toBe(failure.errorName);
+      expect(request?.code).toBe(failure.code);
+      expect(request?.response?.status).toBe(failure.status);
     }
   );
 });
