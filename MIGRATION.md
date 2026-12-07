@@ -1342,19 +1342,25 @@ releases missed):
   MCP server), used to remove the top-level `enabled` of every entry before the PUT.
   The line dates from 2022 and its reason is not recorded. They now send the entry
   as the export holds it: an entry that was exported as disabled (for example the
-  global `CorsService`, or `SocialIdentityProviders` of a realm) is sent as disabled,
-  and an entry that was exported as enabled is sent as enabled; before, the import
-  never sent the switch. An entry that has no `enabled` is sent without it; none is
-  added. `_rev`, `location` and `nextDescendents` are still removed from the PUT of
-  the entry (the first PUT of the email service also leaves out `transportType`, which
-  its second PUT carries; that second PUT is made only when the entry has next
-  descendents). The next descendents are written one by one, as before,
-  each with its own `enabled`. If you relied on the old behaviour (an import that
-  never sends the switch of an entry), remove `enabled` from the entries of your
-  export data before you import them, or set it to the value that the tenant should
-  have. Not verified: the recordings of the library hold no PUT of a service entry,
-  so no test shows how a deployment type answers a PUT that carries `enabled` (every
-  entry that was read has `true`). frodo-lib#1152 has the details.
+  global `CorsService`, or the global `idm-integration` entry of a classic
+  deployment) is sent as disabled, and an entry that was exported as enabled is sent
+  as enabled; before, the import never sent the switch. An entry that has no
+  `enabled` is sent without it; none is added. `_rev`, `location` and
+  `nextDescendents` are still removed from the PUT of the entry (the first PUT of the
+  email service also leaves out `transportType`, which its second PUT carries; that
+  second PUT is made only when the entry has next descendents). Each next descendent
+  is written with its own PUT, as it is, with its own `enabled`. If you relied on the
+  old behaviour (an import that never sends the switch of an entry), remove `enabled`
+  from the entries of your export data before you import them, or set it to the value
+  that the tenant should have. In the library's recordings seven service entries
+  carry the switch: six have `true` (the global `CorsService`,
+  `GoogleCloudServiceAccountService` and `monitoring`, and the realm
+  `SocialIdentityProviders`, `pingOneWorkerService` and `selfServiceTrees`) and the
+  global `idm-integration` entry of a classic deployment has `false` (4 recordings), so
+  an import of that export now sends `false` for it, where it sent nothing before.
+  Not verified: the recordings of the library hold no PUT of a service entry, so no
+  test shows how a deployment type answers a PUT that carries `enabled`.
+  frodo-lib#1152 has the details.
 
 **Deprecation**:
 

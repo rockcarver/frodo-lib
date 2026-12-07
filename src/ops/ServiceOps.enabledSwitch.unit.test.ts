@@ -16,6 +16,10 @@
  * request path guard (`assertRequestPath`) before it records a request, as the
  * real request layer does.
  *
+ * The services step of `importFullConfiguration` (global and realm) is reached
+ * through the same fake: the export data holds only services, so no other step
+ * runs.
+ *
  * What these tests do not show: how any deployment answers a PUT of a service
  * entry that carries `enabled`. The fake answers with the body it was given.
  */
@@ -32,6 +36,17 @@ type Call = {
 const calls: Call[] = [];
 /** the descendents that the fake lists for any service */
 let listed: any[] = [];
+const realms = [
+  { _id: 'L3Jvb3Q', name: '/', parentPath: null, active: true },
+  { _id: 'YWxwaGE', name: 'alpha', parentPath: '/', active: true },
+];
+const emptyPage = {
+  result: [],
+  resultCount: 0,
+  pagedResultsCookie: null,
+  totalPagedResults: 0,
+  remainingPagedResults: 0,
+};
 
 function generate(args: any) {
   const apiVersion: string = args?.resource?.apiVersion;
@@ -49,7 +64,12 @@ function generate(args: any) {
       });
       if (method === 'POST') return { data: { result: listed } };
       if (method === 'PUT') return { data: body };
-      return { data: { _id: 'deleted' } };
+      if (method === 'DELETE') return { data: { _id: 'deleted' } };
+      // a read: the realms of the tenant (the full import asks for them), else an empty page
+      if (url.includes('/json/global-config/realms/?_queryFilter=true')) {
+        return { data: { ...emptyPage, result: realms, resultCount: 2 } };
+      }
+      return { data: { ...emptyPage } };
     };
   return {
     get: record('GET'),
@@ -75,6 +95,7 @@ jest.unstable_mockModule('../api/BaseApi', () => ({
 
 const refusal = await import('../api/RequestPathRefusal');
 const ServiceOps = await import('./ServiceOps');
+const { importFullConfiguration } = await import('./ConfigOps');
 const { default: State } = await import('../shared/State');
 
 const HOST = 'https://openam-matrix.example.com/am';
@@ -110,6 +131,17 @@ const sentEntry = (
 });
 
 const puts = () => calls.filter((call) => call.method === 'PUT');
+
+const importOptions = {
+  reUuidJourneys: false,
+  reUuidScripts: false,
+  reUuidCustomNodes: false,
+  cleanServices: false,
+  includeDefault: false,
+  includeActiveValues: true,
+  source: '',
+  onlyCustom: false,
+};
 
 const globalOptions = { clean: false, global: true, realm: false };
 const realmOptions = { clean: false, global: false, realm: true };
@@ -368,6 +400,72 @@ describe('the PUT of a service entry that leaves the api layer (frodo-lib#1152)'
     );
   });
 
+  test('importServices with clean deletes each entry first and the PUT that follows carries enabled=false', async () => {
+    await ServiceOps.importServices({
+      importData: {
+        service: {
+          CorsService: entry('CorsService', { enabled: false }),
+          selfServiceTrees: entry('selfServiceTrees', {
+            enabled: false,
+            location: 'alpha',
+          }),
+        },
+      },
+      options: { clean: true, global: false, realm: false },
+      state: newState(),
+    });
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      `POST ${GLOBAL}/CorsService?_action=nextdescendents`,
+      `DELETE ${GLOBAL}/CorsService`,
+      `PUT ${GLOBAL}/CorsService`,
+      `POST ${REALM}/selfServiceTrees?_action=nextdescendents`,
+      `DELETE ${REALM}/selfServiceTrees`,
+      `PUT ${REALM}/selfServiceTrees`,
+    ]);
+    expect(puts()[0].body).toEqual(
+      sentEntry('CorsService', { enabled: false })
+    );
+    expect(puts()[1].body).toEqual(
+      sentEntry('selfServiceTrees', { enabled: false })
+    );
+  });
+
+  test('the email service without enabled is sent twice and neither body has one', async () => {
+    await ServiceOps.importService({
+      serviceId: 'email',
+      importData: {
+        service: {
+          email: entry('email', {
+            location: 'alpha',
+            transportType: 'smtp',
+            nextDescendents: [
+              { _id: 'smtp', _type: { _id: 'smtp', name: 'SMTP' } },
+            ],
+          }),
+        },
+      },
+      options: realmOptions,
+      state: newState(),
+    });
+
+    expect(puts().map((call) => call.url)).toEqual([
+      `${REALM}/email`,
+      `${REALM}/email/smtp/smtp`,
+      `${REALM}/email`,
+    ]);
+    expect(puts()[0].body).toEqual(sentEntry('email'));
+    expect(Object.keys(puts()[0].body).sort()).toEqual(['_id', '_type']);
+    expect(puts()[2].body).toEqual(
+      sentEntry('email', { transportType: 'smtp' })
+    );
+    expect(Object.keys(puts()[2].body).sort()).toEqual([
+      '_id',
+      '_type',
+      'transportType',
+    ]);
+  });
+
   test('the facade sends enabled=false of a global entry in the body of its PUT', async () => {
     const facade = ServiceOps.default(newState());
 
@@ -382,4 +480,98 @@ describe('the PUT of a service entry that leaves the api layer (frodo-lib#1152)'
       sentEntry('CorsService', { enabled: false })
     );
   });
+});
+
+describe('the services step of importFullConfiguration sends the enabled switch of an entry (frodo-lib#1152)', () => {
+  async function runImport(importData: any, flags: object = {}) {
+    const errors: string[] = [];
+    await importFullConfiguration({
+      importData,
+      options: { ...importOptions, ...flags } as never,
+      resultCallback: (error) => {
+        if (error) errors.push(error.message);
+      },
+      state: newState(),
+    });
+    expect(errors).toEqual([]);
+  }
+
+  test('a global entry with enabled=false', async () => {
+    await runImport({
+      meta: {},
+      global: {
+        service: { CorsService: entry('CorsService', { enabled: false }) },
+      },
+      realm: {},
+    });
+
+    expect(puts().map((call) => call.url)).toEqual([`${GLOBAL}/CorsService`]);
+    expect(puts()[0].body).toEqual(
+      sentEntry('CorsService', { enabled: false })
+    );
+  });
+
+  test('a realm entry with enabled=false', async () => {
+    await runImport({
+      meta: {},
+      global: {},
+      realm: {
+        'root-alpha': {
+          service: {
+            selfServiceTrees: entry('selfServiceTrees', {
+              enabled: false,
+              location: 'alpha',
+            }),
+          },
+        },
+      },
+    });
+
+    expect(puts().map((call) => call.url)).toEqual([
+      `${REALM}/selfServiceTrees`,
+    ]);
+    expect(puts()[0].body).toEqual(
+      sentEntry('selfServiceTrees', { enabled: false })
+    );
+  });
+
+  test.each([false, true])(
+    'a global and a realm entry with enabled=%s, with cleanServices on or off',
+    async (enabled) => {
+      for (const cleanServices of [false, true]) {
+        calls.length = 0;
+        await runImport(
+          {
+            meta: {},
+            global: {
+              service: { CorsService: entry('CorsService', { enabled }) },
+            },
+            realm: {
+              'root-alpha': {
+                service: {
+                  selfServiceTrees: entry('selfServiceTrees', {
+                    enabled,
+                    location: 'alpha',
+                  }),
+                },
+              },
+            },
+          },
+          { cleanServices }
+        );
+
+        expect(puts().map((call) => call.url)).toEqual([
+          `${GLOBAL}/CorsService`,
+          `${REALM}/selfServiceTrees`,
+        ]);
+        expect(puts()[0].body).toEqual(sentEntry('CorsService', { enabled }));
+        expect(puts()[1].body).toEqual(
+          sentEntry('selfServiceTrees', { enabled })
+        );
+        expect(calls.some((call) => call.method === 'DELETE')).toBe(
+          cleanServices
+        );
+      }
+    }
+  );
 });
