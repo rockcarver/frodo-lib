@@ -22,15 +22,32 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata, getResult } from '../utils/ExportImportUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { FrodoError } from './FrodoError';
+import {
+  mergeAndWriteRealmList,
+  mergeRealmList,
+  readAndSplitRealmList,
+  splitRealmList,
+  type ListRead,
+  type RealmRead,
+  type RealmSpecOf,
+} from './internal/FileSetEngine';
 import {
   itemsOfPage,
   objectOfAnswer,
   skipWhenNotAvailable,
   wrapFailure,
 } from './internal/OperationNotAvailable';
-import { ExportMetaData, ResultCallback } from './OpsTypes';
+import {
+  ExportMetaData,
+  ResultCallback,
+  type ConfigTypeDescriptor,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
+import { getRealms } from './RealmOps';
 
 export type SecretStore = {
   /**
@@ -229,6 +246,23 @@ export type SecretStore = {
    * @returns true if the given secret store type can have mappings, false otherwise
    */
   canSecretStoreHaveMappings(secretStoreTypeId: string): boolean;
+  /**
+   * Pull the secret mappings of the ESV secret store of every realm (or of one realm) as a file set. The file set holds one file for each mapping, `realms/<realm folder>/secret-mappings/<name>.json`, where the folder of a realm is its name, and owns the folder of every realm that was read, also when the realm has no mapping. The pull reads the mappings of a realm with `readSecretStoreMappings` of the store `ESV` of the type `GoogleSecretManagerSecretStoreProvider`, which is one request for the list, and splits the list items as they are: a mapping is never read a second time, and the list of realms is read first when no realm was asked for. The file is the mapping as the tenant has it, with its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of a file is the id of the mapping, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a mapping whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another mapping (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status. The root realm has no secret mappings of this store and no request is made for it: a Cloud deployment leaves it out of the list of realms and answers it with a `notice` finding when it was asked for, and any other deployment answers it with a `notice` finding. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullSecretMappingsConfig(realm?: string): Promise<PullResult>;
+  /**
+   * Push the secret mappings of the ESV secret store from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/secret-mappings` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping with `updateSecretStoreMapping` (one `PUT` for each, without its `_rev`), with the state set to its realm. The id of a mapping is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`, and the `secretId` of the file has to be the same text, because the request is made for the `secretId`: a file whose two differ fails with no request. The mappings are written in the order of their ids, realm by realm. The root realm is not visited: a Cloud deployment leaves it out, and any other deployment answers it with one outcome that has `skipped` and no error. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A mapping is never deleted. Whatever fails for a mapping (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other mappings are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushSecretMappingsConfig(
+    reader: FileSetReader,
+    realm?: string
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): SecretStore => {
@@ -412,6 +446,12 @@ export default (state: State): SecretStore => {
       });
     },
     canSecretStoreHaveMappings,
+    async pullSecretMappingsConfig(realm) {
+      return pullSecretMappingsConfig({ realm, state });
+    },
+    async pushSecretMappingsConfig(reader, realm) {
+      return pushSecretMappingsConfig({ reader, realm, state });
+    },
   };
 };
 
@@ -1244,4 +1284,202 @@ async function findSecretStore({
     );
   }
   return stores[0];
+}
+
+// ── The secret mappings as a file set ───────────────────────────────────────────────────────────────────────────────
+//
+// A type that is visited by realm: one folder of files for each realm, `realms/<realm folder>/secret-mappings`, one file for
+// each mapping of the ESV secret store of the realm. The functions for a realm are the engine's (`splitRealmList`,
+// `readAndSplitRealmList`, `mergeRealmList` and `mergeAndWriteRealmList`). What this type tells them: where the files are, that
+// an id is one name, what the files keep (`_rev`, not the modified properties), that the list of a realm is one request, and
+// that the root realm has none.
+
+/** The id of the secret store whose mappings are pulled and pushed: the one that holds the mappings of the ESV secrets. */
+const ESV_SECRET_STORE_ID = 'ESV';
+
+/** The type of the secret store `ESV`. */
+const ESV_SECRET_STORE_TYPE = 'GoogleSecretManagerSecretStoreProvider';
+
+/**
+ * The secret mappings in the registry of the configuration types. The type is static and is visited by realm, and only
+ * PingOne Advanced Identity Cloud offers it. The order numbers are the place of the type in the Cloud list of the full pull (the
+ * 25th) and in the list of static types that the full static pull and push share (the 24th), in tens.
+ */
+export const secretMappingsConfigType: ConfigTypeDescriptor = {
+  key: 'secret-mappings',
+  scope: 'realm',
+  isStatic: true,
+  deployments: ['cloud'],
+  exportOrder: 250,
+  importOrder: 240,
+  pull: pullSecretMappingsConfig,
+  push: pushSecretMappingsConfig,
+};
+
+/**
+ * What the engine needs to know about the folder of the secret mappings of a realm: where it is, and that an id is one name. A
+ * file is called after the id of its mapping, with every character of a path written as `%XX`.
+ */
+const secretMappingsSpecOf: RealmSpecOf = ({ realmFolder }) => ({
+  folder: `realms/${realmFolder}/secret-mappings`,
+  idPrefix: '',
+  type: secretMappingsConfigType,
+});
+
+/**
+ * Split the secret mappings that a tenant answered into a file set: one file for each mapping in the folder of its realm (see
+ * `pullSecretMappingsConfig`). Pure: it reads no tenant and no file, and prints nothing.
+ * @param {Record<string, unknown[]>} mappings the list that the tenant answered for each realm, as `readSecretStoreMappings` gives it; they are not changed
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitSecretMappingsConfig({
+  mappings,
+}: {
+  mappings: Record<string, unknown[]>;
+}): PullResult {
+  return splitRealmList({
+    answers: Object.entries(mappings).map(([realm, objects]) => ({
+      realm,
+      read: { lists: [{ objects }] },
+    })),
+    specOf: secretMappingsSpecOf,
+    keepRev: true,
+    keepModifiedProperties: false,
+  });
+}
+
+/**
+ * Merge a file set back into the secret mappings of every realm that it has a folder for: the `.json` files of the folder of each
+ * realm are read, in the order of their paths, and nothing else is listed or read. The id of a mapping is the `_id` that its file
+ * holds, never the name of the file. A file that cannot be used is a result of its own with its path and the error, which never
+ * holds the id that the file holds. Pure but for what the reader reads.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, ListRead[]>>} the files of each realm, with the mapping of each file that could be used
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function mergeSecretMappingsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<Record<string, ListRead[]>> {
+  const merged: [string, ListRead[]][] = [];
+  for (const files of await mergeRealmList({
+    reader,
+    realm,
+    specOf: secretMappingsSpecOf,
+    state,
+  })) {
+    merged.push([files.realm, files.lists.flatMap((list) => list.reads)]);
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * What a read of the secret mappings of one realm gives the engine: the list of the store `ESV`, one request. The root realm has
+ * none, and no request is made for it.
+ * @param {string} realm the realm, which the state is set to
+ * @param {State} state the state
+ * @returns {Promise<RealmRead>} that the realm does not offer the type, or its mappings as the tenant has them
+ * @throws {FrodoError} if the list cannot be read or the answer holds no list
+ */
+async function readSecretMappingsOfRealm({
+  realm,
+  state,
+}: {
+  realm: string;
+  state: State;
+}): Promise<RealmRead> {
+  if (realm === '/') return { offered: false };
+  const mappings = await readSecretStoreMappings({
+    secretStoreId: ESV_SECRET_STORE_ID,
+    secretStoreTypeId: ESV_SECRET_STORE_TYPE,
+    globalConfig: false,
+    state,
+  });
+  // an answer that holds no list is not an empty list: a caller that cleans the folders that a set owns would remove every
+  // mapping that the realm holds
+  if (!Array.isArray(mappings)) {
+    throw new FrodoError(
+      'Error reading the secret mappings: the answer of the tenant holds no list'
+    );
+  }
+  return { lists: [{ objects: mappings }] };
+}
+
+/**
+ * Pull the secret mappings: for every realm that is visited, read the list of the mappings of the store `ESV` (one request each,
+ * in the realm), and split it. A mapping is the list item, so no request is made for one mapping. A read that fails is the finding
+ * of its realm and gives no file set for it: an empty file set would own the folder, and a caller that cleans an owned folder would
+ * remove every mapping that it holds.
+ * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullSecretMappingsConfig({
+  realm,
+  state,
+}: {
+  realm?: string;
+  state: State;
+}): Promise<PullResult> {
+  return readAndSplitRealmList({
+    realm,
+    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    readRealm: (visit) => readSecretMappingsOfRealm({ realm: visit, state }),
+    specOf: secretMappingsSpecOf,
+    keepRev: true,
+    keepModifiedProperties: false,
+    state,
+  });
+}
+
+/**
+ * Push the secret mappings: merge the files of the folder of every realm and write each mapping with `updateSecretStoreMapping`,
+ * one request for each, in the order of the ids. The request is made for the `secretId` of the mapping, so a file whose `secretId`
+ * is not its `_id` fails before any request. The root realm receives nothing. The push takes no result callback: the outcomes say
+ * how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file
+ * @throws {FrodoError} if the reader cannot list the folder `realms`
+ */
+export async function pushSecretMappingsConfig({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteRealmList({
+    reader,
+    realm,
+    specOf: secretMappingsSpecOf,
+    isOffered: async () => state.getRealm() !== '/',
+    state,
+    write: async ({ id, object }) => {
+      // the url of the write is made from the `secretId`, and the id of the file was checked: they have to be one name
+      if (object.secretId !== id) {
+        throw new FrodoError(
+          'The mapping holds a secretId that is not its _id: the request is made for the secretId, so nothing is sent.'
+        );
+      }
+      // the write takes `_rev` off the body itself, so that the file keeps the revision that the tenant had and a push never sends it
+      return updateSecretStoreMapping({
+        secretStoreId: ESV_SECRET_STORE_ID,
+        secretStoreTypeId: ESV_SECRET_STORE_TYPE,
+        secretStoreMappingData: object as SecretStoreMappingSkeleton,
+        globalConfig: false,
+        state,
+      });
+    },
+  });
 }

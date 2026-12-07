@@ -96,6 +96,11 @@ import {
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
+import {
+  pullSecretMappingsConfig,
+  pushSecretMappingsConfig,
+  secretMappingsConfigType,
+} from './SecretStoreOps';
 
 /** The names of the functions that the registry has to know. */
 const PULL_OR_PUSH = /^(pull|push)[A-Z]/;
@@ -322,6 +327,7 @@ describe('the registry of configuration types', () => {
       termsAndConditionsConfigType,
       uiConfigType,
       connectorServersConfigType,
+      secretMappingsConfigType,
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
       cimdProfilesConfigType,
@@ -563,6 +569,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the secret mappings, once, with the fields that their owner gave them: Cloud only, a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === secretMappingsConfigType)
+    ).toHaveLength(1);
+    expect(secretMappingsConfigType).toEqual({
+      key: 'secret-mappings',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud'],
+      exportOrder: 250,
+      importOrder: 240,
+      pull: pullSecretMappingsConfig,
+      push: pushSecretMappingsConfig,
+    });
+  });
+
   it('lists the CIMD profiles, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === cimdProfilesConfigType)
@@ -643,7 +665,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -661,6 +683,7 @@ describe('the registry of configuration types', () => {
       ['kba', 140, 130],
       ['locales', 150, 140],
       ['connector-servers', 210, 190],
+      ['secret-mappings', 250, 240],
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
       ['oauth-cimd-profiles', 320, 1320],
@@ -727,6 +750,8 @@ describe('the registry of configuration types', () => {
         'pushAgentsConfig',
         'pullAiAgentsConfig',
         'pushAiAgentsConfig',
+        'pullSecretMappingsConfig',
+        'pushSecretMappingsConfig',
       ])
     );
   });
@@ -841,6 +866,7 @@ describe('the module stays pure', () => {
       './InternalRoleOps',
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
+      './SecretStoreOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
@@ -852,6 +878,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
+    expect(imports).toContain('./SecretStoreOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

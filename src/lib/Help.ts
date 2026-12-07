@@ -6119,6 +6119,27 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "true if the given secret store type can have mappings, false otherwise",
   },
   {
+    typeName: "SecretStore",
+    methodName: "pullSecretMappingsConfig",
+    signature: "pullSecretMappingsConfig(realm?: string): Promise<PullResult>",
+    description: "Pull the secret mappings of the ESV secret store of every realm (or of one realm) as a file set. The file set holds one file for each mapping, `realms/<realm folder>/secret-mappings/<name>.json`, where the folder of a realm is its name, and owns the folder of every realm that was read, also when the realm has no mapping. The pull reads the mappings of a realm with `readSecretStoreMappings` of the store `ESV` of the type `GoogleSecretManagerSecretStoreProvider`, which is one request for the list, and splits the list items as they are: a mapping is never read a second time, and the list of realms is read first when no realm was asked for. The file is the mapping as the tenant has it, with its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of a file is the id of the mapping, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a mapping whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another mapping (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status. The root realm has no secret mappings of this store and no request is made for it: a Cloud deployment leaves it out of the list of realms and answers it with a `notice` finding when it was asked for, and any other deployment answers it with a `notice` finding. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.",
+    params: [
+      { name: "realm", type: "string", description: "Optional. The one realm to pull; every realm of the deployment when it is left out", required: false },
+    ],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told",
+  },
+  {
+    typeName: "SecretStore",
+    methodName: "pushSecretMappingsConfig",
+    signature: "pushSecretMappingsConfig( reader: FileSetReader, realm?: string ): Promise<PushOutcome[]>",
+    description: "Push the secret mappings of the ESV secret store from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/secret-mappings` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping with `updateSecretStoreMapping` (one `PUT` for each, without its `_rev`), with the state set to its realm. The id of a mapping is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`, and the `secretId` of the file has to be the same text, because the request is made for the `secretId`: a file whose two differ fails with no request. The mappings are written in the order of their ids, realm by realm. The root realm is not visited: a Cloud deployment leaves it out, and any other deployment answers it with one outcome that has `skipped` and no error. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A mapping is never deleted. Whatever fails for a mapping (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other mappings are pushed. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+      { name: "realm", type: "string", description: "Optional. The one realm to push; every realm that the file set has a folder for when it is left out", required: false },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one",
+  },
+  {
     typeName: "Service",
     methodName: "createServiceExportTemplate",
     signature: "createServiceExportTemplate(): ServiceExportInterface",
