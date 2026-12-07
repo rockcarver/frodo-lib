@@ -930,6 +930,40 @@ describe('the merge', () => {
     expect(written).toEqual(['toy/ok']);
   });
 
+  it('writes a lone surrogate in the name of a folder that cannot be used as a message does, so that the id of its outcome is text that can be shown', async () => {
+    const lone = 'a\ud800b';
+    const reader: FileSetReader = {
+      listDirectory: async (path) =>
+        path === 'toys'
+          ? [
+              { name: lone, isDirectory: true },
+              { name: 'ok', isDirectory: true },
+            ]
+          : undefined,
+      readFile: async (path) =>
+        path === 'toys/ok/ok.json' ? json(toy('ok')) : undefined,
+    };
+    const written: string[] = [];
+
+    const outcomes = await mergeAndWriteObjectFolders({
+      spec: TOY,
+      reader,
+      state: state(),
+      write: async (_object, id) => {
+        written.push(id);
+      },
+    });
+
+    expect(outcomes.map(({ id }) => id)).toEqual([
+      'toys/a\\ud800b/a\\ud800b.json',
+      'toy/ok',
+    ]);
+    expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(outcomes[0].id.isWellFormed()).toBe(true);
+    expect(outcomes[0].error?.message).not.toMatch(/\p{Cs}/u);
+    expect(written).toEqual(['toy/ok']);
+  });
+
   it('fails a folder whose JSON is not an object, and a folder whose companion file the reader answers with something that is not text', async () => {
     const reads = await mergeObjectFolders({
       spec: TOY,

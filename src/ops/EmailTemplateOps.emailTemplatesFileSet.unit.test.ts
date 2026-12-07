@@ -860,6 +860,35 @@ describe('pushEmailTemplatesConfig', () => {
     expect(outcomes[2]).toEqual({ id: 'emailTemplate/zed' });
   });
 
+  it('names a template that Cloud protects by the text of its file when its `_id` holds a placeholder, and never by the value that the state holds for the name', async () => {
+    const forbidden = {
+      status: 403,
+      data: { code: 403, message: 'forbidden' },
+    };
+    const tenant = routedTenant({
+      [`${PUT}/frOnboarding`]: forbidden,
+      'PUT *': { data: {} },
+    });
+    tenant.state.setEnv('PROTECTED', 'frOnboarding');
+
+    const outcomes = await pushEmailTemplatesConfig({
+      reader: readerOf({
+        ...filesOf('first', { _id: 'emailTemplate/${PROTECTED}' }),
+        ...filesOf('zed'),
+      }),
+      state: tenant.state,
+    });
+
+    // the write went to the id that the state filled in
+    expect(tenant.seen()).toEqual([`${PUT}/frOnboarding`, `${PUT}/zed`]);
+    expect(outcomes[0]).toEqual({
+      id: 'emailTemplate/${PROTECTED}',
+      skipped: expect.any(String),
+    });
+    expect(outcomes[0].skipped).not.toMatch(/frOnboarding/);
+    expect(outcomes[1]).toEqual({ id: 'emailTemplate/zed' });
+  });
+
   it('does not skip the same template on a deployment that is not Cloud: its refusal is an error', async () => {
     const tenant = routedTenant(
       {
