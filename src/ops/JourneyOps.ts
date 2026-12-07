@@ -3852,9 +3852,21 @@ export async function importJourney({
         if (nodeType === 'PageNode' && reUuid) {
           for (const [, inPageNodeData] of Object.entries(nodeData['nodes'])) {
             const currentId = inPageNodeData['_id'];
-            nodeData = JSON.parse(
-              JSON.stringify(nodeData).replaceAll(currentId, uuidMap[currentId])
-            );
+            try {
+              nodeData = JSON.parse(
+                JSON.stringify(nodeData).replaceAll(
+                  currentId,
+                  uuidMap[currentId]
+                )
+              );
+            } catch (error) {
+              // an id that is JSON text makes the text invalid once it is replaced, and the node holds values that placeholders were
+              // filled with: the error of the parser quotes a window of that text, so only the position is kept
+              throw new FrodoError(
+                `Error replacing the ids of the inner nodes of ${getCurrentRealmName(state) + ' realm'} node ${nodeId} in journey ${treeId}`,
+                notJson(error)
+              );
+            }
           }
         }
 
@@ -3988,7 +4000,15 @@ export async function importJourney({
       for (const [oldId, newId] of Object.entries(uuidMap)) {
         journeyText = journeyText.replaceAll(oldId, newId);
       }
-      importData.tree = JSON.parse(journeyText);
+      try {
+        importData.tree = JSON.parse(journeyText);
+      } catch (error) {
+        // as for the inner nodes of a page node: only the position of the parser is kept, never a window of the text
+        throw new FrodoError(
+          `Error replacing the ids of ${getCurrentRealmName(state) + ' realm'} journey ${treeId}`,
+          notJson(error)
+        );
+      }
     }
 
     // If the tree has an identityResource config setting
