@@ -139,8 +139,10 @@ describe('ServiceOps unit coverage for AM service management', () => {
     expect(putServiceMock.mock.calls[0][0].serviceData).not.toHaveProperty(
       '_rev'
     );
-    expect(putServiceMock.mock.calls[0][0].serviceData).not.toHaveProperty(
-      'enabled'
+    // the enable switch of the entry is written (frodo-lib#1152): it was dropped before
+    expect(putServiceMock.mock.calls[0][0].serviceData).toHaveProperty(
+      'enabled',
+      true
     );
     expect(putServiceMock.mock.calls[0][0].serviceData).not.toHaveProperty(
       'location'
@@ -586,6 +588,287 @@ describe('ServiceOps unit coverage for AM service management', () => {
         state,
       })
     );
+  });
+});
+
+// These tests replace the api function `putService` and see the argument that the
+// ops layer hands to it. The body that leaves the api layer is checked in
+// ServiceOps.enabledSwitch.unit.test.ts.
+describe('the enabled switch of a service entry is written (frodo-lib#1152)', () => {
+  /**
+   * The body of every PUT of an entry (not of a descendent) as it was when the
+   * request was made: the mock keeps the object it was given, which the code
+   * under test may change afterwards (the email service does).
+   */
+  let sent: any[];
+  const entryBody = (index = 0) => sent[index];
+
+  beforeEach(() => {
+    sent = [];
+    const respond = putServiceMock.getMockImplementation() as (
+      args: any
+    ) => Promise<any>;
+    putServiceMock.mockImplementation(async (args: any) => {
+      sent.push(JSON.parse(JSON.stringify(args.serviceData)));
+      return respond(args);
+    });
+  });
+
+  test.each([
+    ['global', false, true],
+    ['global', true, true],
+    ['realm', false, false],
+    ['realm', true, false],
+  ] as const)(
+    'putFullService sends the %s entry with enabled=%s exactly as given',
+    async (_where, enabled, globalConfig) => {
+      await ServiceOps.putFullService({
+        serviceId: 'CorsService',
+        fullServiceData: makeService({ _id: '', enabled, config: 'value' }),
+        clean: false,
+        globalConfig,
+        state,
+      });
+
+      expect(putServiceMock).toHaveBeenCalledTimes(1);
+      expect(putServiceMock.mock.calls[0][0].globalConfig).toBe(globalConfig);
+      expect(entryBody()).toHaveProperty('enabled', enabled);
+      expect(entryBody()).toEqual({
+        _id: '',
+        _type: expect.any(Object),
+        enabled,
+        config: 'value',
+      });
+    }
+  );
+
+  test.each([true, false])(
+    'putFullService does not invent enabled for an entry that has none (global %s)',
+    async (globalConfig) => {
+      await ServiceOps.putFullService({
+        serviceId: 'svc',
+        fullServiceData: makeService({ config: 'value' }),
+        clean: false,
+        globalConfig,
+        state,
+      });
+
+      expect(Object.keys(entryBody())).not.toContain('enabled');
+    }
+  );
+
+  test('putFullService still strips _rev, location and nextDescendents when it keeps enabled', async () => {
+    const fullServiceData = makeService({
+      _rev: '7',
+      enabled: false,
+      location: 'global',
+      nextDescendents: [makeDescendent()],
+    });
+    const original = JSON.parse(JSON.stringify(fullServiceData));
+
+    await ServiceOps.putFullService({
+      serviceId: 'svc',
+      fullServiceData,
+      clean: false,
+      globalConfig: true,
+      state,
+    });
+
+    expect(Object.keys(entryBody()).sort()).toEqual([
+      '_id',
+      '_type',
+      'enabled',
+    ]);
+    expect(fullServiceData).toEqual(original);
+  });
+
+  test('putFullService puts the descendents as they are, with their own enabled and without the one of the entry', async () => {
+    const withEnabled = makeDescendent({
+      _id: 'on',
+      enabled: true,
+      custom: 1,
+    });
+    const withoutEnabled = makeDescendent({ _id: 'plain', custom: 2 });
+
+    await ServiceOps.putFullService({
+      serviceId: 'svc',
+      fullServiceData: makeService({
+        enabled: false,
+        nextDescendents: [withEnabled, withoutEnabled],
+      }),
+      clean: false,
+      globalConfig: false,
+      state,
+    });
+
+    expect(entryBody()).toHaveProperty('enabled', false);
+    expect(putServiceNextDescendentMock).toHaveBeenCalledTimes(2);
+    const bodies = Object.fromEntries(
+      putServiceNextDescendentMock.mock.calls.map(([args]: any[]) => [
+        args.serviceNextDescendentId,
+        args.serviceNextDescendentData,
+      ])
+    );
+    expect(bodies.on).toEqual({ ...withEnabled });
+    expect(bodies.plain).toEqual({ ...withoutEnabled });
+    expect(Object.keys(bodies.plain)).not.toContain('enabled');
+  });
+
+  test('putFullService keeps enabled in both PUTs of the email service', async () => {
+    await ServiceOps.putFullService({
+      serviceId: 'email',
+      fullServiceData: makeService({
+        _id: 'email',
+        enabled: false,
+        transportType: 'smtp',
+        nextDescendents: [makeDescendent()],
+      }),
+      clean: false,
+      globalConfig: false,
+      state,
+    });
+
+    expect(putServiceMock).toHaveBeenCalledTimes(2);
+    expect(entryBody(0)).toHaveProperty('enabled', false);
+    expect(entryBody(0)).not.toHaveProperty('transportType');
+    expect(entryBody(1)).toHaveProperty('enabled', false);
+    expect(entryBody(1)).toHaveProperty('transportType', 'smtp');
+  });
+
+  test.each([
+    ['global', { clean: false, global: true, realm: false }, 'global'],
+    ['realm', { clean: false, global: false, realm: true }, 'alpha'],
+    [
+      'global by its location',
+      { clean: false, global: false, realm: false },
+      'global',
+    ],
+    [
+      'realm by its location',
+      { clean: false, global: false, realm: false },
+      'alpha',
+    ],
+  ] as const)(
+    'importService writes enabled=false and enabled=true of a service of the %s',
+    async (_where, options, location) => {
+      for (const enabled of [false, true]) {
+        putServiceMock.mockClear();
+        sent.length = 0;
+        await ServiceOps.importService({
+          serviceId: 'svc',
+          importData: { service: { svc: makeService({ location, enabled }) } },
+          options,
+          state,
+        });
+
+        expect(putServiceMock).toHaveBeenCalledTimes(1);
+        expect(putServiceMock.mock.calls[0][0].globalConfig).toBe(
+          location === 'global'
+        );
+        expect(entryBody()).toHaveProperty('enabled', enabled);
+      }
+    }
+  );
+
+  test('importServices writes the enabled switch of every service it routes, and invents none', async () => {
+    await ServiceOps.importServices({
+      importData: {
+        service: {
+          globalOff: makeService({
+            _id: 'globalOff',
+            location: 'global',
+            enabled: false,
+          }),
+          globalOn: makeService({
+            _id: 'globalOn',
+            location: 'global',
+            enabled: true,
+          }),
+          realmOff: makeService({
+            _id: 'realmOff',
+            location: 'alpha',
+            enabled: false,
+          }),
+          realmNone: makeService({ _id: 'realmNone', location: 'alpha' }),
+        },
+      },
+      options: { clean: false, global: false, realm: false },
+      state,
+    });
+
+    const bodies = Object.fromEntries(
+      putServiceMock.mock.calls.map(([args]: any[]) => [
+        args.serviceId,
+        args.serviceData,
+      ])
+    );
+    expect(putServiceMock).toHaveBeenCalledTimes(4);
+    expect(bodies.globalOff).toHaveProperty('enabled', false);
+    expect(bodies.globalOn).toHaveProperty('enabled', true);
+    expect(bodies.realmOff).toHaveProperty('enabled', false);
+    expect(Object.keys(bodies.realmNone)).not.toContain('enabled');
+  });
+
+  test.each([
+    ['global', { clean: false, global: true, realm: false }],
+    ['realm', { clean: false, global: false, realm: true }],
+  ] as const)(
+    'importServices into the %s target writes enabled=false',
+    async (_where, options) => {
+      await ServiceOps.importServices({
+        importData: {
+          service: { svc: makeService({ location: 'alpha', enabled: false }) },
+        },
+        options,
+        state,
+      });
+
+      expect(putServiceMock).toHaveBeenCalledTimes(1);
+      expect(entryBody()).toHaveProperty('enabled', false);
+    }
+  );
+
+  test('putFullServices writes enabled=false to the global and to the realm entry of one payload', async () => {
+    await ServiceOps.putFullServices({
+      serviceEntries: [
+        ['svc', makeService({ location: 'global', enabled: false })],
+      ] as any,
+      clean: false,
+      globalConfig: true,
+      realmConfig: true,
+      state,
+    });
+
+    expect(putServiceMock).toHaveBeenCalledTimes(2);
+    expect(
+      putServiceMock.mock.calls.map(([args]: any[]) => args.globalConfig)
+    ).toEqual([true, false]);
+    expect(entryBody(0)).toHaveProperty('enabled', false);
+    expect(entryBody(1)).toHaveProperty('enabled', false);
+  });
+
+  test('the facade importService and importServices write the enabled switch', async () => {
+    const importData = {
+      service: {
+        svc: makeService({ _id: 'svc', location: 'global', enabled: false }),
+      },
+    };
+    const facade = ServiceOps.default({ state });
+
+    await facade.importService('svc', importData, {
+      clean: false,
+      global: true,
+      realm: false,
+    });
+    await facade.importServices(importData, {
+      clean: false,
+      global: true,
+      realm: false,
+    });
+
+    expect(putServiceMock).toHaveBeenCalledTimes(2);
+    expect(entryBody(0)).toHaveProperty('enabled', false);
+    expect(entryBody(1)).toHaveProperty('enabled', false);
   });
 });
 
