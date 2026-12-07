@@ -1634,6 +1634,11 @@ releases missed):
     the JSON has its placeholders filled; the import of the config entities of
     IDM (endpoints and schedules) fills a `${NAME}` again for a name that the
     state holds, as it always did.
+  - A schedule whose script is a file on the server (its JSON holds a `file` and no
+    `source`) is pulled as its JSON alone, with that reference, and a push of the
+    folder looks for the file below the folder of the schedule and fails the folder
+    when it is not there, as the command did; it is not a `not-of-type` finding, as
+    an endpoint with a `file` is.
   - A push gives an outcome for each folder, and one that cannot be used (it holds
     no `_id` that is a text, a file is missing, a text is not JSON once the
     placeholders are filled) is the error of its outcome, and the other folders are

@@ -307,6 +307,29 @@ describe('splitSchedulesConfig', () => {
     }
   });
 
+  it('writes a schedule whose script is a file on the server as its JSON alone, with its own reference, as the command line did, and owns the folder', () => {
+    const { fileSet, findings } = splitSchedulesConfig([
+      schedule(),
+      schedule({
+        _id: 'schedule/srv',
+        invokeContext: {
+          script: { type: 'text/javascript', file: 'script/server.js' },
+        },
+      }),
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(pathsOf(fileSet)).toEqual([
+      `${FOLDER}/sample/sample.js`,
+      `${FOLDER}/sample/sample.json`,
+      `${FOLDER}/srv/srv.json`,
+    ]);
+    expect(jsonAt(fileSet, `${FOLDER}/srv/srv.json`).invokeContext).toEqual({
+      script: { file: 'script/server.js', type: 'text/javascript' },
+    });
+    expect(fileSet.ownedFolders).toEqual([FOLDER]);
+  });
+
   it('says what is wrong without a value of the schedule in the message', () => {
     const { findings } = splitSchedulesConfig([
       schedule({ _id: 'schedule/bad' }, { canary: 'SCRIPT-CANARY' }),
@@ -506,6 +529,38 @@ describe('the ownership of the folder', () => {
 
 describe('mergeSchedulesConfig', () => {
   const state = () => routedTenant({}).state;
+
+  it('looks for the file of a script that is a file on the server below the folder of the schedule, as the command line did, and fails the folder when it is not there', async () => {
+    const json = jsonText({
+      _id: 'schedule/srv',
+      enabled: true,
+      invokeContext: {
+        script: { type: 'text/javascript', file: 'script/server.js' },
+      },
+      invokeService: 'script',
+    });
+
+    const reads = await mergeSchedulesConfig({
+      reader: readerOf({
+        [`${FOLDER}/srv/srv.json`]: json,
+        [`${FOLDER}/there/there.json`]: json.replace(
+          'schedule/srv',
+          'schedule/there'
+        ),
+        [`${FOLDER}/there/script/server.js`]: 'return 1;\n',
+      }),
+      state: state(),
+    });
+
+    expect(reads.map(({ id, error }) => [id, error !== undefined])).toEqual([
+      [`${FOLDER}/srv/srv.json`, true],
+      ['schedule/there', false],
+    ]);
+    expect(everythingOf(reads[0].error)).toContain('does not exist');
+    expect(reads[1].object?.invokeContext).toEqual({
+      script: { source: 'return 1;\n', type: 'text/javascript' },
+    });
+  });
 
   it('reads the folders in the order of their names, with the script in the place of its reference, as the file holds it', async () => {
     const reads = await mergeSchedulesConfig({
