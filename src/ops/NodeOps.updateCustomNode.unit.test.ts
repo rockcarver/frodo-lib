@@ -94,6 +94,32 @@ describe('updateCustomNode(): answers that carry a message', () => {
     expect(data.displayName).toBe('Sample Node');
   });
 
+  test.each([
+    [
+      'ends like the conflict but does not start like it',
+      'Something already exists',
+    ],
+    [
+      'starts like the conflict but does not end like it',
+      'Node Type with display name Sample Node is taken',
+    ],
+  ])(
+    '2b: a 409 whose text %s is wrapped as it is and nothing is renamed',
+    async (_name, message) => {
+      const original = failedRequestWithBody(409, { message });
+      putCustomNode.mockRejectedValue(original);
+      const data = node();
+
+      await expectWrappedFailure(
+        updateCustomNode({ nodeId: 'sample-node', nodeData: data, state }),
+        MESSAGE,
+        original
+      );
+      expect(putCustomNode).toHaveBeenCalledTimes(1);
+      expect(data.displayName).toBe('Sample Node');
+    }
+  );
+
   test('3: a 500 is wrapped as it is', async () => {
     const original = failedRequestWithBody(500, {
       message: 'Node Type with display name Sample Node already exists',
