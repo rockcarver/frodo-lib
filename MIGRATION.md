@@ -1359,19 +1359,27 @@ releases missed):
   cause is no longer the `SyntaxError` of the parser: it is a `FrodoError` that says
   `The text is not valid JSON`, followed by `at position N, counted in the text after
   its placeholders are filled` when the parser gives a position. As measured on
-  Node.js 26.5, the parser gives a position when it expects a character that is not
-  there or finds one after the end of the value, and gives none for `Unexpected
-  token` (a word or a character that cannot start a value, such as `{"a": abc}`) or
-  for a text that ends too early: then the cause says only that the text is not
-  JSON, and the file name is what tells where to look. With `resolvePlaceholders`
+  Node.js 26.5, the parser gives a position for a `:` that is missing after a
+  property name, a `,` or `}` that is missing after a value (also when the text ends
+  there, `{"a":1`), a property name that is not a double-quoted string, a string
+  that is not closed, a bad escape and text after the value. It gives none for
+  `Unexpected token` (a word or a character where a value must start, such as
+  `{"a": abc}` or `[1,]`) and for `Unexpected end of JSON input` (a text that ends
+  where a value must start, such as `{"a":`, or an empty text): then the cause says
+  only that the text is not JSON, and the file name is what tells where to look. With `resolvePlaceholders`
   false nothing is filled, and the cause is still the `SyntaxError` of the parser
   with its window. The import of an IDM config object that is not JSON after the fill
   (`frodo.idm.config.importConfigEntities`) now fails with `The config object is not
   JSON once its placeholders are filled` and the same cause, and the import of a
   journey (`frodo.authn.journey.importJourney`) whose script is a text that is not
   JSON fails with `Error importing <realm> realm script <name> (<id>) in journey
-  <id>` and the same cause (the cause was the `SyntaxError` of the parser in both).
-  Code that reads the class or the message of that cause must read the new one.
+  <id>` and the same cause. A journey import with `reUuid` writes the new ids into
+  the text of a page node and of the tree and parses it again: when an id is itself
+  JSON text and makes the text invalid, the import fails with `Error replacing the
+  ids of the inner nodes of <realm> realm node <id> in journey <id>` or `Error
+  replacing the ids of <realm> realm journey <id>` and the same cause. In all
+  four the cause was the `SyntaxError` of the parser. Code that reads the class or
+  the message of that cause must read the new one.
 - **A placeholder that is named like a member of every object has no value unless
   one is set.** `${toString}`, `${valueOf}`, `${hasOwnProperty}`, `${constructor}`
   and the other names that every object has found that member in the values of the

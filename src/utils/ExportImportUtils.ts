@@ -853,11 +853,12 @@ const POSITION_OF_THE_PARSER =
  * parser puts a window of the text into its message, the whole text when it is short, so a value that a placeholder was filled
  * with (a secret of the state or a variable of the process) would reach the message, the chain of causes and the stack. The
  * error here holds the position that the parser gives, if it gives one, and nothing else of what it said. The parser (V8, as
- * measured on Node.js 26.5) gives a position when it expects a character that is not there or finds one after the end of the
- * value (`Expected ',' or '}' after property value`, `Bad escaped character`, `Unterminated string`, `Unexpected non-whitespace
- * character after JSON`) and gives none when it meets a word or a character that cannot start a value (`Unexpected token 'a'`,
- * `{"a": abc}`) or the end of the text (`Unexpected end of JSON input`): then the error says only that the text is not JSON, and
- * the caller names the file or the object.
+ * measured on Node.js 26.5) gives a position for a `:` that is missing after a property name (`{"a" 1}`), a `,` or `}` that is
+ * missing after a value (also when the text ends there: `{"a":1`), a property name that is not a double-quoted string (`{a: 1}`,
+ * `{"a": 1,}`), a string that is not closed, a bad escape and text after the value, and gives none for `Unexpected token` (a word or
+ * a character where a value must start: `{"a": abc}`, `[1,]`, `{"a": }`) and for `Unexpected end of JSON input` (a text that ends
+ * where a value must start: `{"a":`, `[1,`, an empty text, blanks only): then the error says only that the text is not JSON, and the
+ * caller names the file or the object.
  * @param {unknown} error what the parser threw
  * @returns {FrodoError} the error to keep as the cause
  */
@@ -877,7 +878,7 @@ export function notJson(error: unknown): FrodoError {
  * @param {string | number} filePath path or file descriptor to the JSON file
  * @param {boolean} resolvePlaceholders optional boolen to ignore placeholders
  * @returns {object} the parsed JSON with placeholders resolved
- * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token` and for a text that ends too early), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
+ * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token`, where a word or a character stands that cannot start a value, and for a text that ends where a value must start), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
  */
 export function readJsonFile({
   filePath,

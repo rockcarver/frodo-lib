@@ -662,7 +662,8 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
   describe.each([
     ['a word that is not a value', '{"a": abc}'],
     ['a character that cannot start a value', '{"a": }'],
-    ['a text that ends too early', '{"a": "x"'],
+    ['a text that ends where a value must start', '{"a": '],
+    ['a list that ends where a value must start', '[1,'],
     ['an empty text', ''],
   ])('%s (the parser gives no position)', (_what, text) => {
     it('says only that the text is not JSON, with the file name in the error above it', () => {
@@ -680,6 +681,38 @@ describe('readJsonFile: a text that is not JSON once its placeholders are filled
       expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
         expect.stringMatching(/^Error parsing JSON from /),
         `${EXPLAINED}.`,
+      ]);
+    });
+  });
+
+  describe.each([
+    ['a colon that is missing after a property name', '{"a" 1}'],
+    ['a comma or a brace that is missing after a value', '{"a": 1 "b": 2}'],
+    [
+      'a text that ends after a value, where a comma or a brace should be',
+      '{"a":1',
+    ],
+    ['a property name that is not a double-quoted string', '{a: 1}'],
+    ['a comma that is followed by a brace', '{"a": 1,}'],
+    ['a string that is not closed', '{"a": "x'],
+    ['a bad escape', '{"a": "\\q"}'],
+    ['text after the value', '{"a": 1} x'],
+  ])('%s (the parser gives a position)', (_what, text) => {
+    it('gives the position that the parser gives, in the text after the fill, and nothing else of the text', () => {
+      let position: string | undefined;
+      try {
+        JSON.parse(text);
+      } catch (e) {
+        position = /at position (\d+)/.exec((e as Error).message)?.[1];
+      }
+      // the premise: V8 gives a position for this text (it differs between the versions of Node.js, so the case is skipped when it does not)
+      if (position === undefined) return;
+
+      const { error } = readAndWatch(text, 'state');
+
+      expect(chainOf(error).map((e) => (e as Error).message)).toEqual([
+        expect.stringMatching(/^Error parsing JSON from /),
+        `${EXPLAINED} at position ${position}, counted in the text after its placeholders are filled.`,
       ]);
     });
   });
