@@ -10,6 +10,18 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-69] - 2026-12-07
+
+### Added
+- Introduced a dedicated module for handling AI agents, including functions such as `readAIAgents`, `createAIAgent`, `importAIAgents`, and `pullAiAgentsConfig`. This change isolates AI agent handling from generic agent operations, improving modularity and maintainability (#1268).
+- Implemented file-set functions for managing secret mappings, organization privileges, password policies, and authentication settings. These configurations can now be pulled and pushed as file sets, enhancing configuration management flexibility (#1267).
+
+### Fixed
+- Resolved an issue where the `enabled` switch of a service entry was not correctly written during import. The `enabled` state is now preserved and accurately reflected in service entries (#1264).
+- Enhanced file-set engine and placeholder code by fixing parse-error leaks, improving placeholder lookups, ensuring correct name listings, and applying case folding for comparison keys (#1265).
+- Corrected the `_queryFilter` construction to escape names and IDs properly, preventing errors caused by unescaped special characters such as quotes and backslashes (#1263).
+- Fixed an issue in journey imports where network errors were not retained if the tree lookup received no response. Network errors are now correctly preserved for accurate error reporting (#1262).
+
 ## [v5.0.0-68] - 2026-12-06
 
 ### Added
@@ -3261,6 +3273,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-69]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-68...v5.0.0-69
 [v5.0.0-68]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-67...v5.0.0-68
 [v5.0.0-67]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-66...v5.0.0-67
 [v5.0.0-66]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-65...v5.0.0-66
