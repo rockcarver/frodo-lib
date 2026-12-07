@@ -1345,10 +1345,14 @@ releases missed):
   read, and imported, as `pa$word`, and `$&` gave back the placeholder. They now put
   the value in as it is. In the functions that read files (`readJsonFile` and the
   pushes), a value that holds `${B}` is no longer read again as the placeholder `B`,
-  and a value that holds `\\${` is no longer unescaped; a file that holds `${A}`
-  and the escaped `\\${A}` filled both with the value (the escaped one with its two
-  backslashes in front of it) and now reads the first as the value and the second
-  as the text `${A}`. Not changed: `unSubstituteEnvParams` and the import of IDM config
+  and a value that holds `\\${` is no longer unescaped. A value that ends in two
+  backslashes was also joined with what follows it: when the text went on with a `${`
+  that is no placeholder (one that is never closed on its line), the two backslashes
+  and that `${` were read as the escaped `${`, and the backslashes were dropped; the
+  value now keeps its backslashes. A file that holds `${A}` and the escaped `\\${A}`
+  filled both with the value (the escaped one with its two backslashes in front of
+  it) and now reads the first as the value and the second as the text `${A}`. Not
+  changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
 - **The error of a text that is not JSON after its placeholders are filled holds no
@@ -1383,12 +1387,16 @@ releases missed):
 - **A placeholder that is named like a member of every object has no value unless
   one is set.** `${toString}`, `${valueOf}`, `${hasOwnProperty}`, `${constructor}`
   and the other names that every object has found that member in the values of the
-  state: they read `[object Undefined]`, the text of the placeholder itself, or
-  threw a `TypeError`. They now fail like any name that has no value, with `No value
-  found for placeholder "toString"`, and `state.getEnv('toString')` gives
-  `undefined`. A value that is set under such a name (`state.setEnv`,
-  `state.setEnvs`) is read as for any other name; `__proto__` cannot be set and
-  stays without a value.
+  state. As measured on the version before this change, with no value set,
+  `${toString}` read `[object Undefined]`, `${constructor}` read the text of the
+  placeholder itself, `${isPrototypeOf}` read `false`, `${__proto__}` read `[object
+  Object]`, and the other eight (`hasOwnProperty`, `valueOf`, `propertyIsEnumerable`,
+  `toLocaleString`, `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`,
+  `__lookupSetter__`) threw a `TypeError`. They now fail like any name that has no
+  value, with `No value found for placeholder "toString"`, and
+  `state.getEnv('toString')` gives `undefined`. A value that is set under such a name
+  (`state.setEnv`, `state.setEnvs`) is read as for any other name; `__proto__`
+  cannot be set and stays without a value.
 - **Two ids or names that a case-insensitive file system takes for one file are
   reported as a collision in more cases.** The pulls of the types to a file set
   compare the file names that two objects would get as such a file system does:

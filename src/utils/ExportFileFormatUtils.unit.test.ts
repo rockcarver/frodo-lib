@@ -440,6 +440,35 @@ describe('resolvePlaceholders', () => {
     expect(asked).toEqual(['Y']);
   });
 
+  test('a value that ends in two backslashes keeps them when the text goes on with a `${` that is no placeholder, and is not joined with it', () => {
+    const two = '\\\\';
+    const content = '{"a":"${C}${open",\n"b":"x"}';
+
+    expect(resolvePlaceholders({ content, lookup: lookupOf({ C: two }) })).toBe(
+      `{"a":"${two}\${open",\n"b":"x"}`
+    );
+    // the same with the value in the middle of the text, with letters before it, and with a Base64 value
+    expect(
+      resolvePlaceholders({
+        content: 'x ${C}${open\ny',
+        lookup: lookupOf({ C: `v${two}` }),
+      })
+    ).toBe(`x v${two}\${open\ny`);
+    expect(
+      resolvePlaceholders({
+        content: '${BASE64:C}${open\n',
+        lookup: lookupOf({ C: Buffer.from(two).toString('base64') }),
+      })
+    ).toBe(`${two}\${open\n`);
+    // an escaped `${` that the text itself holds is still unescaped, next to a value that ends in two backslashes
+    expect(
+      resolvePlaceholders({
+        content: '${C}\\\\${open\n',
+        lookup: lookupOf({ C: two }),
+      })
+    ).toBe(`${two}\${open\n`);
+  });
+
   test('a placeholder with no closing brace is not a placeholder: it is not looked up, and an escaped one is written without the backslashes', () => {
     const asked: string[] = [];
     const lookup = (name: string) => {
@@ -755,7 +784,7 @@ describe('resolvePlaceholders', () => {
           unexplained.push(JSON.stringify(content));
       }
       expect(unexplained).toEqual([]);
-      // the corpus has both kinds, in numbers that make the check mean something
+      // the corpus has both sorts of content, in numbers that make the check mean something
       expect(same).toBeGreaterThan(100000);
       expect(mixed).toBeGreaterThan(1000);
     });
