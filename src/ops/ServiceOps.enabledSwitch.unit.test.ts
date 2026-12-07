@@ -36,10 +36,6 @@ type Call = {
 const calls: Call[] = [];
 /** the descendents that the fake lists for any service */
 let listed: any[] = [];
-const realms = [
-  { _id: 'L3Jvb3Q', name: '/', parentPath: null, active: true },
-  { _id: 'YWxwaGE', name: 'alpha', parentPath: '/', active: true },
-];
 const emptyPage = {
   result: [],
   resultCount: 0,
@@ -65,10 +61,7 @@ function generate(args: any) {
       if (method === 'POST') return { data: { result: listed } };
       if (method === 'PUT') return { data: body };
       if (method === 'DELETE') return { data: { _id: 'deleted' } };
-      // a read: the realms of the tenant (the full import asks for them), else an empty page
-      if (url.includes('/json/global-config/realms/?_queryFilter=true')) {
-        return { data: { ...emptyPage, result: realms, resultCount: 2 } };
-      }
+      // a read: none of these tests makes one, an empty page is the answer if one did
       return { data: { ...emptyPage } };
     };
   return {
@@ -560,16 +553,24 @@ describe('the services step of importFullConfiguration sends the enabled switch 
           { cleanServices }
         );
 
-        expect(puts().map((call) => call.url)).toEqual([
-          `${GLOBAL}/CorsService`,
-          `${REALM}/selfServiceTrees`,
-        ]);
+        // the requests of the two steps, in order: with cleanServices each step lists the
+        // descendents of its entry and deletes the entry before the PUT, without it there is
+        // nothing but the two PUTs
+        expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(
+          cleanServices
+            ? [
+                `POST ${GLOBAL}/CorsService?_action=nextdescendents`,
+                `DELETE ${GLOBAL}/CorsService`,
+                `PUT ${GLOBAL}/CorsService`,
+                `POST ${REALM}/selfServiceTrees?_action=nextdescendents`,
+                `DELETE ${REALM}/selfServiceTrees`,
+                `PUT ${REALM}/selfServiceTrees`,
+              ]
+            : [`PUT ${GLOBAL}/CorsService`, `PUT ${REALM}/selfServiceTrees`]
+        );
         expect(puts()[0].body).toEqual(sentEntry('CorsService', { enabled }));
         expect(puts()[1].body).toEqual(
           sentEntry('selfServiceTrees', { enabled })
-        );
-        expect(calls.some((call) => call.method === 'DELETE')).toBe(
-          cleanServices
         );
       }
     }
