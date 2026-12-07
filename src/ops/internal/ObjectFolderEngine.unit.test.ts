@@ -671,6 +671,54 @@ describe('the merge', () => {
     expect(reads.find((read) => read.object)?.id).toBe('toy/ok');
   });
 
+  it('writes the control characters of a folder name that cannot be used as a message does in the id of its outcome, and leaves the id of a folder with an ordinary name as it is, a long one included', async () => {
+    // a message cuts a long value, and the id of an ordinary folder is not cut
+    const long = 'n'.repeat(120);
+    const reader: FileSetReader = {
+      listDirectory: async (path) =>
+        path === 'toys'
+          ? [
+              { name: 'a\u001b[31mb', isDirectory: true },
+              { name: long, isDirectory: true },
+              { name: 'ok', isDirectory: true },
+            ]
+          : undefined,
+      readFile: async (path) =>
+        path === 'toys/ok/ok.json' ? json(toy('ok')) : undefined,
+    };
+    const written: string[] = [];
+
+    const reads = await mergeObjectFolders({
+      spec: TOY,
+      reader,
+      state: state(),
+    });
+    const outcomes = await mergeAndWriteObjectFolders({
+      spec: TOY,
+      reader,
+      state: state(),
+      write: async (_object, id) => {
+        written.push(id);
+      },
+    });
+
+    // the path of the JSON is what the read keeps, and the id is what a caller shows
+    expect(reads.map(({ id }) => id)).toEqual([
+      'toys/a\\u001b[31mb/a\\u001b[31mb.json',
+      `toys/${long}/${long}.json`,
+      'toy/ok',
+    ]);
+    expect(reads[0].path).toBe('toys/a\u001b[31mb/a\u001b[31mb.json');
+    expect(outcomes.map(({ id }) => id)).toEqual([
+      'toys/a\\u001b[31mb/a\\u001b[31mb.json',
+      `toys/${long}/${long}.json`,
+      'toy/ok',
+    ]);
+    expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(outcomes[0].id).not.toMatch(/\p{Cc}/u);
+    expect(written).toEqual(['toy/ok']);
+  });
+
   it('refuses a type that is unbounded, before it lists anything', async () => {
     let listed = false;
     await expect(

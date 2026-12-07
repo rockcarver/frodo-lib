@@ -521,8 +521,9 @@ async function readObjectFolder({
  * Read the folders of a type for a push. Only the directories of the folder of the type are objects (a file that lies there is
  * not one), in the order of their names; a folder that does not exist has none. The id of an object is the `_id` that its JSON
  * holds and never the name of its folder: folders can be renamed, or cut because the name is long, and the object is the same
- * object. A folder that cannot be used is a result of its own with the path of its JSON for an id and the error (a copy that
- * holds no request, as for a write), and the other folders are read: the reader cannot read a file, the text is not JSON, a placeholder has no value, the JSON holds no `_id` that
+ * object. A folder that cannot be used is a result of its own with the path of its JSON for an id (a control character in it is
+ * written as `\u0001`, as a message shows it) and the error (a copy that holds no request, as for a write), and the other
+ * folders are read: the reader cannot read a file, the text is not JSON, a placeholder has no value, the JSON holds no `_id` that
  * is a text that is an id of the type, or another folder that is earlier holds the same id (the later is refused and the
  * message names the earlier PATH), a reference is not the one that a pull wrote or leaves the folder, a file that it names is
  * not there, or the JSON is not there (when the type says that it must be). A folder whose name is not one name of a file is a
@@ -580,7 +581,8 @@ export async function mergeObjectFolders({
       reads.push({ id: read.id, path, object: read.object });
     } catch (error) {
       reads.push({
-        id: path,
+        // a control character of a folder name is written as `\u0001`, as a message shows it
+        id: /[\p{Cc}\p{Cs}]/u.test(path) ? shownInMessage(path) : path,
         path,
         // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
         error: withoutRequest(error),
