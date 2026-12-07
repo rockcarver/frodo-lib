@@ -93,6 +93,11 @@ import {
   pushInternalRolesConfig,
 } from './InternalRoleOps';
 import {
+  customNodesConfigType,
+  pullCustomNodesConfig,
+  pushCustomNodesConfig,
+} from './NodeOps';
+import {
   cimdProfilesConfigType,
   pullCimdProfilesConfig,
   pushCimdProfilesConfig,
@@ -349,6 +354,7 @@ describe('the registry of configuration types', () => {
       softwarePublishersConfigType,
       agentsConfigType,
       aiAgentsConfigType,
+      customNodesConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -729,7 +735,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the custom nodes, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === customNodesConfigType)
+    ).toHaveLength(1);
+    expect(customNodesConfigType).toEqual({
+      key: 'custom-nodes',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 80,
+      importOrder: 90,
+      pull: pullCustomNodesConfig,
+      push: pushCustomNodesConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -742,6 +764,7 @@ describe('the registry of configuration types', () => {
       ['authn', 30, 260],
       ['cookie-domains', 50, 60],
       ['csp', 70, 80],
+      ['custom-nodes', 80, 90],
       ['email-provider', 90, 100],
       ['idm-authentication', 115, 125],
       ['internal-roles', 120, 1120],
@@ -938,6 +961,7 @@ describe('the module stays pure', () => {
       './AuthenticationSettingsOps',
       './IdmConfigOps',
       './InternalRoleOps',
+      './NodeOps',
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
       './SecretStoreOps',
@@ -951,6 +975,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./AuthenticationSettingsOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
+    expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
     expect(imports).toContain('./SecretStoreOps');

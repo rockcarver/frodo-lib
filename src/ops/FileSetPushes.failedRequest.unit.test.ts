@@ -40,6 +40,7 @@ import {
   pushOrgPrivilegesConfig,
   pushPasswordPolicyConfig,
 } from './IdmConfigOps';
+import { pushCustomNodesConfig } from './NodeOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 
@@ -113,6 +114,20 @@ const ROWS: Row[] = [
       'realms/alpha/realm-config/authentication.json': textOf({}),
     },
     push: pushAuthenticationSettingsConfig,
+  },
+  {
+    type: 'custom nodes',
+    id: 'zion-1',
+    files: {
+      'custom-nodes/nodes/Zion/Zion.json': textOf({
+        _id: 'zion-1',
+        displayName: 'Zion',
+        script: { file: 'Zion.js' },
+      }),
+      // the script is raw: its text is the body of the request as well, and a placeholder in it is never filled
+      'custom-nodes/nodes/Zion/Zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
+    },
+    push: pushCustomNodesConfig,
   },
 ];
 
@@ -199,6 +214,8 @@ const answered = (status: number): Failure => ({
   install: async (thrown) => {
     const tenant = routedTenant({
       'PUT *': { status, data: { message: `answered-${status}` } },
+      // a custom node is created before it is updated
+      'POST *': { status, data: { message: `answered-${status}` } },
     });
     // the routed tenant has a state of its own; the adapter is what matters, wrapped so that the control can see the error
     const adapter = axios.defaults.adapter as (

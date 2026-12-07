@@ -30,6 +30,7 @@ import {
   uiConfigType,
 } from './IdmConfigOps';
 import { internalRolesConfigType } from './InternalRoleOps';
+import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
@@ -46,6 +47,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   authenticationSettingsConfigType,
   cookieDomainsConfigType,
   cspConfigType,
+  customNodesConfigType,
   emailProviderConfigType,
   idmAuthenticationConfigType,
   internalRolesConfigType,

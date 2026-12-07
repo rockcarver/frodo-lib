@@ -4282,6 +4282,24 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<CustomNodeUsage>} a promise that resolves to an object containing a custom node usage object",
   },
   {
+    typeName: "Node",
+    methodName: "pullCustomNodesConfig",
+    signature: "pullCustomNodesConfig(): Promise<PullResult>",
+    description: "Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ \"file\": \"<display name>.js\" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it.",
+    params: [],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull",
+  },
+  {
+    typeName: "Node",
+    methodName: "pushCustomNodesConfig",
+    signature: "pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]>",
+    description: "Push the custom nodes from a file set: list the folders of `custom-nodes/nodes` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script of a custom node is the file `<folder>/<folder>.js`, read as it is, with no placeholder filled and no `${` unescaped; the reference that the JSON holds is not read, so a hand edit of it changes nothing. Each custom node is imported with `importCustomNodes`, one node at a time (the create request, and the update request when the node exists). A custom node whose script names an ESV placeholder that the tenant does not hold is refused before it is written, as an import refuses it. The id of a custom node is the `_id` that its JSON holds and never the name of its folder: it has to be one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without its script, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other custom nodes are pushed. No message holds an id or a script. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the custom node, or the path of its JSON when the folder could not be used, and the error, if there was one",
+  },
+  {
     typeName: "OAuth2CIMDProfile",
     methodName: "isCIMDProfileAvailable",
     signature: "isCIMDProfileAvailable(refreshCache?: boolean): Promise<boolean>",
