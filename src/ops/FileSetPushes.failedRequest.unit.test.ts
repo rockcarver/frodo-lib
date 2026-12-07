@@ -3,8 +3,9 @@
  *
  *        npm run test:only -- src/ops/FileSetPushes.failedRequest
  *
- * What the outcome of a push gives a caller when the write of a file fails, for the four types that this change moves to the
- * library: the secret mappings, the organization privileges, the password policy and the authentication settings. The error of a
+ * What the outcome of a push gives a caller when the write of a file fails, for the types that are pushed from a file set: the
+ * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
+ * templates, the endpoints and the schedules. The error of a
  * failed request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that
  * its placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A
  * write can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not
