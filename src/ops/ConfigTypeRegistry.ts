@@ -23,6 +23,7 @@ import {
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
+  orgPrivilegesConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
@@ -47,6 +48,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   internalRolesConfigType,
   kbaConfigType,
   localesConfigType,
+  orgPrivilegesConfigType,
   connectorServersConfigType,
   secretMappingsConfigType,
   termsAndConditionsConfigType,

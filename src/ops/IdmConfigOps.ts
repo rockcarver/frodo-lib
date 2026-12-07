@@ -38,6 +38,7 @@ import {
 } from '../utils/FileSetPathUtils';
 import {
   buildFileSet,
+  compareOrdinal,
   type FileSetReader,
   type VirtualFile,
   type VirtualFileSet,
@@ -47,12 +48,18 @@ import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   fileOfObject,
+  isCloudRootRealm,
   mergeAndWriteList,
   mergeAndWriteSingleton,
   mergeList,
   mergeSingleton,
+  realmFolderIfName,
+  realmsToVisit,
+  refusalOfListId,
+  runPerObject,
   splitList,
   splitSingleton,
+  statusWords,
   type ListRead,
   type ListSpec,
 } from './internal/FileSetEngine';
@@ -64,6 +71,7 @@ import {
   PushOutcome,
   ResultCallback,
 } from './OpsTypes';
+import { getRealms } from './RealmOps';
 
 export type IdmConfig = {
   /** Read configured managed-object type names. */
@@ -327,6 +335,19 @@ export type IdmConfig = {
    */
   pushConnectorServersConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
+   * Pull the organization privileges (the config entities that hold the privileges that the owners and the administrators of an organization have: `privilegeAssignments`, which is global, and one for each realm, `<realm>OrgPrivileges`, or `privileges` for the root realm of a deployment that is not PingOne Advanced Identity Cloud) as a file set. The file set holds one file for each entity, `org-privileges/<name>.json`, and owns the folder `org-privileges`, unless one realm was asked for: a read that was narrowed to one realm cannot say what the tenant no longer has, so the set owns no folder then. The pull reads the list of realms first (unless one realm was asked for), then `privilegeAssignments`, then the entity of each realm in the order of the list, one request for each, as the tenant has them (no value of the state is put back as a placeholder, which an export would do). The file keeps `_rev`, except the file of the privilege assignments, which never has it, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: an entity that cannot be read (the finding is `unreadable`, with the status), a realm that is not a name (`refused`, and no request is sent for it), an entry whose id is not an id of this type (`not-of-type`), an id that is not one name, or holds `${`, or leaves no file name (`refused`), and an id whose file name another one has (`collision`). A realm that has no configuration (the tenant answers 404) is a `notice` finding when no realm was asked for, and `unreadable` when one was: what was asked for has to exist. The privilege assignments have to exist. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no organization privileges: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the id of the entity. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string} realm Optional. The one realm to pull (its entity, and the privilege assignments); every realm of the deployment when it is left out
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullOrgPrivilegesConfig(realm?: string): Promise<PullResult>;
+  /**
+   * Push the organization privileges from a file set: list the folder `org-privileges` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import each entity with `importConfigEntities`, one request for each, in the order of the ids. The id of an entity is the `_id` that its file holds and never the name of the file; it has to be `privilegeAssignments`, `privileges` or one name that ends in `OrgPrivileges` and has something before it, and must not hold `${`: a file that holds another id, which could be any other config entity of the tenant, fails with no request. No request asks the tenant for its realms, so a file for a realm that the tenant does not have is pushed too. A file that cannot be used, and an entity that the tenant refuses, are the error of their outcome, and the push does not throw for it: the other entities are pushed. A folder that does not exist has no file, so there is no outcome. The id of an outcome is the id of the entity, or the path of the file when it could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the entity (the path of the file when it could not be used) and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `org-privileges`
+   */
+  pushOrgPrivilegesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
    * Pull the IDM authentication configuration (the config entity `authentication`: the filter of the resource server, the mappings of the users and the script that augments the security context) as a file set. The file set holds one file, `idm-authentication-config/authentication.json`, and owns the folder `idm-authentication-config`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: a push fills such a `${NAME}` in again when it is not escaped). The references that the server of the tenant reads (`&{name}`) are text and are written as they are, and so is the script. A secret is never written in the clear, as secrets are never exported in the clear. The whole entity is looked at, at any depth: a member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`), such as `rsFilter.clientSecret`, has to be absent, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or an encrypted value in the shape that IDM writes (`{ "$crypto": { "type": ..., "value": { ... } } }`, with `$crypto` as the only member, `type` a name of letters, digits, dots, hyphens and underscores, and `value` an object that holds a `data` text and nothing but texts and numbers). An encrypted value is not looked into beyond that shape: a clear text in it cannot be told from a cipher. A reference with a default is not a reference, because the default is in the clear, with one exception: the text `&{rs.client.secret|password}` as it stands, which a stock deployment of ForgeOps has for the secret of the resource server and which is the word `password` and no secret. Anything else (a text, a number, a list, `null`, an object that is not an encrypted value of that shape, any other reference with a default, a reference with a space in it or with text around it) makes the pull write no file for the entity and own no folder, and give one finding of the kind `refused` that holds the id of the entity and names the first place, in the order of the entity, by its path, and how many more there are. The names in the finding are text of the tenant, so they are written with every control character escaped and are cut. The finding, an error, a message and every output never hold the value. A member that has one of the five names and is not a secret (an object that holds a password policy, say, or a list called `secret`) is refused as well, because the rule goes by the name; a reference cannot stand in for an object or a list, so such a member has to be renamed or moved in the configuration of the tenant before the type can be pulled. Not looked at: every other name (`privateKey`, `token` and the like), the content of an encrypted value, every other configuration type, and the push. The answer of the tenant is not checked otherwise: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: none, or one finding of the kind `refused` and an empty file set when a secret may be in the clear
    * @throws {FrodoError} if the entity cannot be read
@@ -516,6 +537,14 @@ export default (state: State): IdmConfig => {
       reader: FileSetReader
     ): Promise<PushOutcome[]> {
       return pushConnectorServersConfig({ reader, state });
+    },
+    async pullOrgPrivilegesConfig(realm?: string): Promise<PullResult> {
+      return pullOrgPrivilegesConfig({ realm, state });
+    },
+    async pushOrgPrivilegesConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushOrgPrivilegesConfig({ reader, state });
     },
     async pullIdmAuthenticationConfig(): Promise<PullResult> {
       return pullIdmAuthenticationConfig({ state });
@@ -3310,3 +3339,278 @@ export const termsAndConditionsConfigType: ConfigTypeDescriptor = {
   pull: pullTermsAndConditionsConfig,
   push: pushTermsAndConditionsConfig,
 };
+
+// ── The organization privileges ─────────────────────────────────────────────────────────────────────────────────────
+//
+// The config entities that hold what the owners and the administrators of an organization may do: `privilegeAssignments`, which
+// is global, and one for each realm that can have one, `<realm>OrgPrivileges` (`privileges` for the root realm of a deployment
+// that is not Cloud, whose root realm has none). A type with a list of objects in one folder, whose ids are three shapes of name,
+// so the id check that the engine makes (one name) is followed by the one of this type (`isOrgPrivilegesId`), which keeps a push
+// from writing any other config entity of the tenant. The files of the realms keep `_rev`, the file of the assignments never has
+// one: the engine's `keepRev` is a function of the id for it.
+
+/** The id of the config entity that holds the privilege assignments, which are global. */
+const PRIVILEGE_ASSIGNMENTS_ID = 'privilegeAssignments';
+
+/** The id of the config entity of the organization privileges of the root realm of a deployment that is not Cloud. */
+const ROOT_ORG_PRIVILEGES_ID = 'privileges';
+
+/** What the id of the config entity of any other realm ends with, behind the name of the realm: `alphaOrgPrivileges`. */
+const ORG_PRIVILEGES_SUFFIX = 'OrgPrivileges';
+
+/**
+ * The organization privileges in the registry of the configuration types. The type is exported inside the config entities of a
+ * full export (`idm`), so it has no `export` and no `import` of its own. It is static and has one config entity for each realm,
+ * and a global one. The order numbers are the place of the type in the Cloud list of the full pull (the 17th) and in the list of
+ * static types that the full static pull and push share (the 16th), in tens.
+ */
+export const orgPrivilegesConfigType: ConfigTypeDescriptor = {
+  key: 'org-privileges',
+  scope: 'realm',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 170,
+  importOrder: 160,
+  pull: pullOrgPrivilegesConfig,
+  push: pushOrgPrivilegesConfig,
+};
+
+/**
+ * What the list functions of the engine need to know about the organization privileges: the folder, what an id looks like (one
+ * name, which the check of this type narrows), and the type. The names of the files are the engine's default.
+ */
+const ORG_PRIVILEGES_SPEC: ListSpec = {
+  folder: 'org-privileges',
+  idPrefix: '',
+  type: orgPrivilegesConfigType,
+};
+
+/**
+ * The id of the config entity of the organization privileges of a realm.
+ * @param {string} realm the name of the realm; `/` for the root realm
+ * @returns {string} `privileges` for the root realm, `<realm>OrgPrivileges` for any other
+ */
+function orgPrivilegesIdOf(realm: string): string {
+  return realm === '/'
+    ? ROOT_ORG_PRIVILEGES_ID
+    : `${realm}${ORG_PRIVILEGES_SUFFIX}`;
+}
+
+/**
+ * Whether an id is the id of a config entity of this type: the privilege assignments, the privileges of the root realm, or a name
+ * that ends in `OrgPrivileges` with the name of a realm in front of it. It does not say whether the id is one name: the engine
+ * checks that.
+ * @param {string} id the id
+ * @returns {boolean} true for an id of this type
+ */
+function isOrgPrivilegesId(id: string): boolean {
+  return (
+    id === PRIVILEGE_ASSIGNMENTS_ID ||
+    id === ROOT_ORG_PRIVILEGES_ID ||
+    (id.length > ORG_PRIVILEGES_SUFFIX.length &&
+      id.endsWith(ORG_PRIVILEGES_SUFFIX))
+  );
+}
+
+/**
+ * Split the organization privileges into a file set: one file for each config entity, `org-privileges/<name>.json`, and the
+ * folder `org-privileges` owned by the set, also when there is none. A file keeps `_rev` (the privilege assignments have none
+ * to keep) and leaves out the modified properties. Pure: it reads no tenant and no file. What could not be written is a finding
+ * and not thrown: an entry that is not an object that holds an id that is a text, an entry whose id is not the id of an
+ * organization privileges entity (a notice, `not-of-type`), an id that is not one name or holds `${`, and an entity whose file
+ * name another one has (the id that sorts first keeps it).
+ * @param {unknown[]} entities what the tenant answered, one entry for each config entity; they are not changed
+ * @returns {PullResult} the file set, and the findings
+ */
+export function splitOrgPrivilegesConfig(entities: unknown[]): PullResult {
+  const ofType: unknown[] = [];
+  const foreign: PullFinding[] = [];
+  for (const entity of entities) {
+    const id =
+      typeof entity === 'object' && entity !== null
+        ? (entity as { _id?: unknown })._id
+        : undefined;
+    if (typeof id === 'string' && id !== '' && !isOrgPrivilegesId(id)) {
+      foreign.push({
+        kind: 'not-of-type',
+        id,
+        message:
+          'its id is not the id of an organization privileges configuration',
+      });
+    } else {
+      ofType.push(entity);
+    }
+  }
+  const result = splitList({
+    ...ORG_PRIVILEGES_SPEC,
+    objects: ofType,
+    keepRev: (id) => id !== PRIVILEGE_ASSIGNMENTS_ID,
+    keepModifiedProperties: false,
+  });
+  foreign.sort((a, b) => compareOrdinal(a.id as string, b.id as string));
+  return {
+    fileSet: result.fileSet,
+    findings: [...result.findings, ...foreign],
+  };
+}
+
+/**
+ * Merge a file set back into the organization privileges. Pure but for what the reader reads: the `.json` files of the folder
+ * `org-privileges` are read, in the order of their paths, and nothing else is listed or read. The id of an entity is the `_id`
+ * that its file holds, never the name of the file, and it has to be an id of this type. A file that cannot be used is a result of
+ * its own with its path for an id and the error, which never holds the id that the file holds: the reader cannot read it, it is
+ * not JSON, a placeholder has no value, it holds no `_id` that is a text, the id is not one name, holds `${` or is not the id of an
+ * organization privileges entity, or an earlier file holds the same id.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function mergeOrgPrivilegesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ListRead[]> {
+  return (await mergeList({ ...ORG_PRIVILEGES_SPEC, reader, state })).map(
+    (read) =>
+      read.error || isOrgPrivilegesId(read.id)
+        ? read
+        : {
+            id: read.path,
+            path: read.path,
+            error: new FrodoError(
+              `The file ${read.path} does not hold the id of an organization privileges configuration: it is not ${PRIVILEGE_ASSIGNMENTS_ID}, ${ROOT_ORG_PRIVILEGES_ID} or a name that ends in ${ORG_PRIVILEGES_SUFFIX}.`
+            ),
+          }
+  );
+}
+
+/**
+ * Pull the organization privileges: read the list of realms (unless one realm was asked for), then the config entity of the
+ * privilege assignments and the one of each realm with `readConfigEntity`, one request for each, in that order, and split them.
+ * The root realm of a Cloud deployment is left out. A realm that has no entity is a notice when no realm was asked for, and a
+ * failure when one was (what was asked for has to exist); the privilege assignments have to exist. An entity that cannot be read
+ * is the finding of its id, and the others are still read; a list of realms that cannot be read gives one finding and nothing is
+ * read. A pull that was narrowed to one realm owns no folder: it cannot say what the tenant no longer has.
+ * @param {string} realm Optional. The one realm to pull; none, or the default key, means every realm
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullOrgPrivilegesConfig({
+  realm,
+  state,
+}: {
+  realm?: string;
+  state: State;
+}): Promise<PullResult> {
+  const nothing = (finding: PullFinding): PullResult => ({
+    fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+    findings: [finding],
+  });
+  if (isCloudRootRealm({ realm, state })) {
+    return nothing({
+      kind: 'notice',
+      id: 'root',
+      message:
+        'the root realm of a Cloud deployment has no objects of this type',
+    });
+  }
+  let realms: string[];
+  try {
+    realms = await realmsToVisit({
+      realm,
+      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      state,
+    });
+  } catch (error) {
+    return nothing({
+      kind: 'unreadable',
+      id: 'realms',
+      message: `the list of realms could not be read${statusWords(error)}`,
+    });
+  }
+  // what was asked for has to exist; a realm that the tenant lists just may have no configuration
+  const asked = realm !== undefined && realm !== Constants.DEFAULT_REALM_KEY;
+  const entities: unknown[] = [];
+  const findings: PullFinding[] = [];
+  const ids = [PRIVILEGE_ASSIGNMENTS_ID];
+  for (const name of realms) {
+    // the id is made from the name of a realm: a name that is not a name of a realm reaches no request
+    if (realmFolderIfName(name) === undefined) {
+      findings.push({
+        kind: 'refused',
+        id: name,
+        message:
+          'it is not the name of a realm: a request is never sent for it',
+      });
+    } else {
+      ids.push(orgPrivilegesIdOf(name));
+    }
+  }
+  for (const id of ids) {
+    // and the id has to be one name, as for every list
+    const refusal = refusalOfListId(id, ORG_PRIVILEGES_SPEC.idPrefix);
+    if (refusal) {
+      findings.push(refusal);
+      continue;
+    }
+    try {
+      entities.push(await readConfigEntity({ entityId: id, state }));
+    } catch (error) {
+      findings.push(
+        isNotFoundError(error) && id !== PRIVILEGE_ASSIGNMENTS_ID && !asked
+          ? { kind: 'notice', id, message: 'it does not exist' }
+          : {
+              kind: 'unreadable',
+              id,
+              message: `it could not be read${statusWords(error)}`,
+            }
+      );
+    }
+  }
+  const split = splitOrgPrivilegesConfig(entities);
+  return {
+    fileSet: asked
+      ? buildFileSet({ files: split.fileSet.files, ownedFolders: [] })
+      : split.fileSet,
+    findings: [...findings, ...split.findings],
+  };
+}
+
+/**
+ * Push the organization privileges: merge the files of the folder `org-privileges` and import each entity with
+ * `importConfigEntities`, one request for each, in the order of the ids. A file whose id is not the id of an organization
+ * privileges entity fails with no request. The tenant is not asked for its realms. A file that cannot be used, and an entity
+ * that the tenant refuses, are the error of their outcome, and the other entities are pushed. The push takes no result callback:
+ * the outcomes say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the entity, or the path of the file when it could not be used, and the error
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function pushOrgPrivilegesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  const reads = await mergeOrgPrivilegesConfig({ reader, state });
+  reads.sort((a, b) => compareOrdinal(a.id, b.id));
+  return runPerObject({
+    objects: reads,
+    work: async ({ object }) => {
+      if (object.error) throw object.error;
+      return importOneConfigEntity({
+        importData: {
+          idm: {
+            [object.id]: object.object as IdObjectSkeletonInterface,
+          },
+        },
+        state,
+      });
+    },
+  });
+}

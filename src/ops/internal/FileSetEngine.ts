@@ -1273,7 +1273,7 @@ export type RealmSpecOf = (parameters: {
  * @param {string} realm the realm, as the state names it
  * @returns {string | undefined} the folder below `realms`, or undefined when the realm is not a name that can be used
  */
-function realmFolderIfName(realm: string): string | undefined {
+export function realmFolderIfName(realm: string): string | undefined {
   try {
     const folder = realmFolderOf(realm);
     if (

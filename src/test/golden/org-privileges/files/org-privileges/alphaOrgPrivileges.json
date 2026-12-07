@@ -1,0 +1,53 @@
+{
+  "_id": "alphaOrgPrivileges",
+  "privileges": [
+    {
+      "accessFlags": [
+        {
+          "attribute": "name",
+          "readOnly": false
+        },
+        {
+          "attribute": "description",
+          "readOnly": false
+        },
+        {
+          "attribute": "owners",
+          "readOnly": false
+        }
+      ],
+      "actions": [],
+      "filter": "/ownerIDs eq \"{{_id}}\" or /parentOwnerIDs eq \"{{_id}}\"",
+      "name": "owner-view-update-delete-orgs",
+      "path": "managed/alpha_organization",
+      "permissions": [
+        "VIEW",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "accessFlags": [
+        {
+          "attribute": "name",
+          "readOnly": false
+        },
+        {
+          "attribute": "description",
+          "readOnly": false
+        },
+        {
+          "attribute": "owners",
+          "readOnly": false
+        }
+      ],
+      "actions": [],
+      "filter": "/parent pr",
+      "name": "owner-create-orgs",
+      "path": "managed/alpha_organization",
+      "permissions": [
+        "CREATE"
+      ]
+    }
+  ]
+}

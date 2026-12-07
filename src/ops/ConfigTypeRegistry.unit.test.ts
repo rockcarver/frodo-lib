@@ -55,6 +55,7 @@ import {
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
+  orgPrivilegesConfigType,
   pullAccessConfig,
   pullAuditConfig,
   pullConnectorServersConfig,
@@ -62,6 +63,7 @@ import {
   pullIdmAuthenticationConfig,
   pullKbaConfig,
   pullLocalesConfig,
+  pullOrgPrivilegesConfig,
   pullTermsAndConditionsConfig,
   pullUiConfig,
   pushAccessConfig,
@@ -71,6 +73,7 @@ import {
   pushIdmAuthenticationConfig,
   pushKbaConfig,
   pushLocalesConfig,
+  pushOrgPrivilegesConfig,
   pushTermsAndConditionsConfig,
   pushUiConfig,
   termsAndConditionsConfigType,
@@ -327,6 +330,7 @@ describe('the registry of configuration types', () => {
       termsAndConditionsConfigType,
       uiConfigType,
       connectorServersConfigType,
+      orgPrivilegesConfigType,
       secretMappingsConfigType,
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
@@ -569,6 +573,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the organization privileges, once, with the fields that their owner gave them: a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === orgPrivilegesConfigType)
+    ).toHaveLength(1);
+    expect(orgPrivilegesConfigType).toEqual({
+      key: 'org-privileges',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 170,
+      importOrder: 160,
+      pull: pullOrgPrivilegesConfig,
+      push: pushOrgPrivilegesConfig,
+    });
+  });
+
   it('lists the secret mappings, once, with the fields that their owner gave them: Cloud only, a type of every realm, static, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === secretMappingsConfigType)
@@ -665,7 +685,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the organization privileges, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -682,6 +702,7 @@ describe('the registry of configuration types', () => {
       ['internal-roles', 120, 1120],
       ['kba', 140, 130],
       ['locales', 150, 140],
+      ['org-privileges', 170, 160],
       ['connector-servers', 210, 190],
       ['secret-mappings', 250, 240],
       ['terms-and-conditions', 280, 210],
@@ -752,6 +773,8 @@ describe('the registry of configuration types', () => {
         'pushAiAgentsConfig',
         'pullSecretMappingsConfig',
         'pushSecretMappingsConfig',
+        'pullOrgPrivilegesConfig',
+        'pushOrgPrivilegesConfig',
       ])
     );
   });
