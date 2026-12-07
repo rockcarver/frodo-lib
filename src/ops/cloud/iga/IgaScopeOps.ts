@@ -509,7 +509,7 @@ export async function importScopes({
           createFn: async () => await createScope({ scopeData: scope, state }),
           notFoundCheck: (error) =>
             error.response?.status === 404 &&
-            error.response?.data?.message &&
+            typeof error.response?.data?.message === 'string' &&
             error.response.data.message.startsWith('Cannot find scope with id'),
           ignoreAttributes: ['metadata'],
           state,

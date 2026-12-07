@@ -620,7 +620,7 @@ export async function importEvents({
       } catch (error) {
         if (
           error.response?.status === 404 &&
-          error.response?.data?.message &&
+          typeof error.response?.data?.message === 'string' &&
           error.response.data.message.startsWith('Cannot find event with id')
         ) {
           result = await createEvent({
