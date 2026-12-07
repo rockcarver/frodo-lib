@@ -1170,6 +1170,183 @@ describe('the push', () => {
   });
 });
 
+describe('an object that the type refuses', () => {
+  const SENTENCE = 'the member `secret` holds a text, not a reference';
+  /** The toy, which refuses an object whose member `secret` is a text, and says where and never what. */
+  const REFUSING: RealmSingletonSpec = {
+    ...TOY,
+    refuse: (object) =>
+      typeof object.secret === 'string' ? SENTENCE : undefined,
+  };
+  const CLEAR = 'sample-clear-value-7f3a';
+
+  it('writes no file for it on a pull: a finding of the kind `refused` that holds the sentence of the type, names the realm folder and never shows the value, and the other realms are written', () => {
+    const result = splitRealmSingletons({
+      answers: [
+        read('alpha', toy('alpha', { secret: CLEAR })),
+        read('bravo', toy('bravo', { secret: null })),
+      ],
+      spec: REFUSING,
+    });
+
+    expect(result.fileSet.files.map((f) => f.path)).toEqual([
+      'realms/bravo/toy/one.json',
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual(['realms/bravo/toy']);
+    expect(result.findings).toEqual([
+      { kind: 'refused', id: 'alpha', message: SENTENCE },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(CLEAR);
+  });
+
+  it('is given the object as the tenant answered it, and an answer that is not an object is `unreadable` before the type is asked', () => {
+    const asked = jest.fn((_object: Record<string, unknown>) => undefined);
+
+    const result = splitRealmSingletons({
+      answers: [
+        read('alpha', toy('alpha', { secret: null })),
+        read('bravo', null),
+        read('charlie', { _id: 'toy/other', secret: CLEAR }),
+      ],
+      spec: { ...TOY, refuse: asked },
+    });
+
+    expect(asked.mock.calls).toEqual([[toy('alpha', { secret: null })]]);
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['unreadable', 'bravo'],
+      ['refused', 'charlie'],
+    ]);
+  });
+
+  it('keeps an object that the type does not refuse, and a type that has no sentence for it refuses nothing', () => {
+    const answers = [read('alpha', toy('alpha', { secret: CLEAR }))];
+
+    const plain = splitRealmSingletons({ answers, spec: TOY });
+    const fit = splitRealmSingletons({
+      answers: [read('alpha', toy('alpha', { secret: 7 }))],
+      spec: REFUSING,
+    });
+
+    expect(plain.findings).toEqual([]);
+    expect(plain.fileSet.files).toHaveLength(1);
+    expect(fit.findings).toEqual([]);
+    expect(fit.fileSet.files).toHaveLength(1);
+  });
+
+  it('is applied to the object that a pull reads, so that no file is written that a push would refuse', async () => {
+    const result = await readAndSplitRealmSingletons({
+      realm: 'alpha',
+      realmNames: async () => [],
+      readRealm: async () => ({ object: toy('alpha', { secret: CLEAR }) }),
+      spec: REFUSING,
+      state: newState(),
+    });
+
+    expect(result.fileSet).toEqual({ files: [], ownedFolders: [] });
+    expect(result.findings).toEqual([
+      { kind: 'refused', id: 'alpha', message: SENTENCE },
+    ]);
+  });
+
+  it('refuses the file of a realm on a merge with an error that names the file and holds the sentence, never the value, and merges the other realms', async () => {
+    const merged = await mergeRealmSingletons({
+      reader: readerOf({
+        'realms/alpha/toy/one.json': fileOfToy('alpha', { secret: CLEAR }),
+        'realms/bravo/toy/one.json': fileOfToy('bravo', { secret: null }),
+      }),
+      spec: REFUSING,
+      state: newState(),
+    });
+
+    expect(merged[0].object).toBeUndefined();
+    expect(merged[0].path).toBe('realms/alpha/toy/one.json');
+    expect(merged[0].error).toBeInstanceOf(FrodoError);
+    expect(merged[0].error?.message).toBe(
+      `The file realms/alpha/toy/one.json is refused: ${SENTENCE}`
+    );
+    expect(everythingOf(merged[0].error)).not.toContain(CLEAR);
+    expect(merged[1].object).toEqual(toy('bravo', { secret: null }));
+  });
+
+  it('is given the object with its placeholders filled, so that a placeholder cannot carry a value past it, and the error shows neither the placeholder nor the value', async () => {
+    const state = newState();
+    state.setEnv('SAMPLE_VALUE', CLEAR);
+
+    const merged = await mergeRealmSingletons({
+      reader: readerOf({
+        'realms/alpha/toy/one.json': fileOfToy('alpha', {
+          secret: '${SAMPLE_VALUE}',
+        }),
+      }),
+      spec: REFUSING,
+      state,
+    });
+
+    expect(merged[0].error?.message).toContain(SENTENCE);
+    expect(everythingOf(merged[0].error)).not.toContain(CLEAR);
+    expect(everythingOf(merged[0].error)).not.toContain('SAMPLE_VALUE');
+  });
+
+  it('is given the object that a file holds inside its wrapper, after the id was checked', async () => {
+    const asked = jest.fn((_object: Record<string, unknown>) => undefined);
+
+    await mergeRealmSingletons({
+      reader: readerOf({
+        'realms/alpha/toy/one.json': JSON.stringify({
+          wrapper: toy('alpha', { v: 1 }),
+        }),
+        'realms/bravo/toy/one.json': fileOfToy('bravo', { v: 2 }),
+        'realms/charlie/toy/one.json': fileOfToy('delta'),
+      }),
+      spec: {
+        ...TOY,
+        unwrap: ({ data }) => (data.wrapper ?? data) as Record<string, unknown>,
+        refuse: asked,
+      },
+      state: newState(),
+    });
+
+    expect(asked.mock.calls).toEqual([
+      [toy('alpha', { v: 1 })],
+      [toy('bravo', { v: 2 })],
+    ]);
+  });
+
+  it('is applied to the file of a type that has no id, which is given to it as it is', async () => {
+    const merged = await mergeRealmSingletons({
+      reader: readerOf({
+        'realms/alpha/toy/one.json': '{"secret":"x"}',
+        'realms/bravo/toy/one.json': '{"secret":null}',
+      }),
+      spec: { ...REFUSING, idOf: null },
+      state: newState(),
+    });
+
+    expect(merged[0].error?.message).toContain(SENTENCE);
+    expect(merged[1].object).toEqual({ secret: null });
+  });
+
+  it('sends no request for it on a push, gives the path of the file as the id of the outcome and writes the other realms', async () => {
+    const write = jest.fn(async (_parameters: unknown) => undefined);
+
+    const outcomes = await mergeAndWriteRealmSingletons({
+      reader: readerOf({
+        'realms/alpha/toy/one.json': fileOfToy('alpha', { secret: CLEAR }),
+        'realms/bravo/toy/one.json': fileOfToy('bravo', { secret: null }),
+      }),
+      spec: REFUSING,
+      write,
+      state: newState(),
+    });
+
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(outcomes[0].id).toBe('realms/alpha/toy/one.json');
+    expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(everythingOf(outcomes[0].error)).not.toContain(CLEAR);
+    expect(outcomes[1]).toEqual({ id: 'bravo' });
+  });
+});
+
 describe('the facade', () => {
   it('has none of the functions of the engine: they are internal', () => {
     const paths = facadePaths(FrodoLib()).join('\n');

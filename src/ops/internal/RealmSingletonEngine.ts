@@ -55,6 +55,7 @@ import {
  * @property {boolean} keepModifiedProperties Optional. True if the files keep the modified properties. Default: false, the rule of the files of the single-object types
  * @property {boolean} ownsFolder true if the set owns the folder of the file of each realm that was read (the folder holds nothing but this type, so a consumer that cleans owned folders may remove what the tenant no longer has); false if the folder also holds the files of other types
  * @property {(parameters: { data: Record<string, unknown>; id: string }) => Record<string, unknown>} unwrap Optional. Takes the object out of a file that holds it inside a wrapper (`{ "idm": { "<id>": { ... } } }`), before the id is checked: a push accepts both forms. It is given the data of the file with its placeholders filled, and the id of the object; it gives what is to be checked, and gives the data back unchanged for a file that is not wrapped
+ * @property {(object: Record<string, unknown>) => string | undefined} refuse Optional. Says what in an object keeps it out of a file set and out of a tenant: a sentence that names the place and never shows a value, or `undefined` for an object that is fit. A pull writes no file for an object that it refuses (a finding of the kind `refused` that holds the sentence), and a push sends no request for a file that it refuses (the error of the outcome holds the sentence). It is the way for a type to keep a rule about a secret on both sides, so that no pull writes what a push would refuse. It is given the object as the tenant answered it, and the object of a file with its placeholders filled and taken out of its wrapper (what a push would send)
  */
 export type RealmSingletonSpec = {
   pathOf: (realmFolder: string) => string;
@@ -66,6 +67,7 @@ export type RealmSingletonSpec = {
     data: Record<string, unknown>;
     id: string;
   }) => Record<string, unknown>;
+  refuse?: (object: Record<string, unknown>) => string | undefined;
 };
 
 /**
@@ -123,7 +125,8 @@ const isJsonObject = (value: unknown): value is Record<string, unknown> =>
  *   the realm leaves no file and no owned folder, and the other realms are still written. A realm that does not offer the type
  *   is a finding of the kind `notice` and leaves no file and no owned folder either.
  * - An answer that is not an object is `unreadable`; an object whose `_id` is not the id that the type gives the realm
- *   (`idOf`) is `refused`, because a push would refuse its file (a pull never writes a file that a push refuses). A realm for
+ *   (`idOf`) is `refused`, because a push would refuse its file (a pull never writes a file that a push refuses); so is an
+ *   object that the type refuses (`refuse`), with the sentence of the type as the message. A realm for
  *   which the path of the file cannot be made is `refused`, and a realm whose file has the path of an earlier realm on a file
  *   system that ignores case or Unicode form is a `collision` (the finding names the earlier realm folder as `firstId`).
  * - The id of a finding is the folder of the realm. No message holds an id.
@@ -186,6 +189,11 @@ export function splitRealmSingletons({
         message:
           'its _id is not the id that the object of this type has in a realm: a push would refuse the file',
       });
+      continue;
+    }
+    const refusal = spec.refuse?.(object);
+    if (refusal !== undefined) {
+      findings.push({ kind: 'refused', id: realmFolder, message: refusal });
       continue;
     }
     let path: string;
@@ -333,8 +341,8 @@ async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
 
 /**
  * Read the file of one realm, and check it: it is JSON once the placeholders are filled, it is an object (taken out of its
- * wrapper when the spec says how), and, for a type whose object has an id, it holds the id that the type gives the realm. The
- * comparison of the ids is exact (no case folding, no trimming, no Unicode normalisation), and no message holds the id that the
+ * wrapper when the spec says how), for a type whose object has an id it holds the id that the type gives the realm, and the type
+ * does not refuse it (`refuse` of the spec). The comparison of the ids is exact (no case folding, no trimming, no Unicode normalisation), and no message holds the id that the
  * file holds, which can be the value of a placeholder.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realm the realm
@@ -342,7 +350,7 @@ async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
  * @param {RealmSingletonSpec} spec what the type is
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<Record<string, unknown> | undefined>} the object, or undefined when there is no file
- * @throws {FrodoError} if the file cannot be read, a placeholder has no value, the text is not JSON, the file does not hold an object, or the object holds no id that is a text or holds the id of another object
+ * @throws {FrodoError} if the file cannot be read, a placeholder has no value, the text is not JSON, the file does not hold an object, the object holds no id that is a text or holds the id of another object, or the type refuses the object (the error holds the sentence of the type, which names a place and never a value)
  */
 async function objectOfRealmFile(
   reader: FileSetReader,
@@ -356,17 +364,23 @@ async function objectOfRealmFile(
   if (!isJsonObject(read)) {
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
   }
-  if (spec.idOf === null) return read;
-  const id = spec.idOf(realm);
-  const object = spec.unwrap ? spec.unwrap({ data: read, id }) : read;
-  const held = isJsonObject(object) ? object._id : undefined;
-  if (typeof held !== 'string' || held === '') {
-    throw new FrodoError(`The file ${path} holds no _id that is a text.`);
+  let object = read;
+  if (spec.idOf !== null) {
+    const id = spec.idOf(realm);
+    object = spec.unwrap ? spec.unwrap({ data: read, id }) : read;
+    const held = isJsonObject(object) ? object._id : undefined;
+    if (typeof held !== 'string' || held === '') {
+      throw new FrodoError(`The file ${path} holds no _id that is a text.`);
+    }
+    if (held !== id) {
+      throw new FrodoError(
+        `The file ${path} does not hold the id of this type in this realm, ${JSON.stringify(id)}.`
+      );
+    }
   }
-  if (held !== id) {
-    throw new FrodoError(
-      `The file ${path} does not hold the id of this type in this realm, ${JSON.stringify(id)}.`
-    );
+  const refusal = spec.refuse?.(object);
+  if (refusal !== undefined) {
+    throw new FrodoError(`The file ${path} is refused: ${refusal}`);
   }
   return object;
 }
