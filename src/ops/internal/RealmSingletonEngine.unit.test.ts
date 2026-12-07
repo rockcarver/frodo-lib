@@ -934,6 +934,23 @@ describe('the merge', () => {
       })
     ).toEqual([]);
   });
+
+  it('takes the folders below `realms` for realms and leaves a plain file there alone: it is not a realm and nothing is read for it', async () => {
+    const { reader, asked } = countingReader({
+      'realms/alpha/toy/one.json': fileOfToy('alpha'),
+      'realms/stray.txt': 'not a realm',
+      'realms/zeta.json': fileOfToy('zeta'),
+    });
+
+    const merged = await mergeRealmSingletons({
+      reader,
+      spec: TOY,
+      state: newState(),
+    });
+
+    expect(merged.map(({ realm }) => realm)).toEqual(['alpha']);
+    expect(asked.read).toEqual(['realms/alpha/toy/one.json']);
+  });
 });
 
 describe('the push', () => {
@@ -962,6 +979,23 @@ describe('the push', () => {
     ]);
     expect(outcomes).toEqual([{ id: 'alpha' }, { id: 'bravo' }]);
     expect(state.getRealm()).toBe('caller');
+  });
+
+  it('gives no outcome for a plain file below `realms`: it is not a realm folder', async () => {
+    const write = jest.fn(async (_parameters: unknown) => undefined);
+
+    const outcomes = await mergeAndWriteRealmSingletons({
+      reader: readerOf({
+        ...files,
+        'realms/stray.txt': 'not a realm',
+      }),
+      spec: TOY,
+      write,
+      state: newState(),
+    });
+
+    expect(outcomes).toEqual([{ id: 'alpha' }, { id: 'bravo' }]);
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
   it('writes the one realm that was asked for', async () => {
