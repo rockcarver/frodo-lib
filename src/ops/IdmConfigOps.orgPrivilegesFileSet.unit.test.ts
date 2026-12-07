@@ -427,6 +427,76 @@ describe('the pull', () => {
     expect(result.fileSet.ownedFolders).toEqual([]);
   });
 
+  describe('an answer of HTTP 200 that is not the entity that was asked for', () => {
+    /** What a consumer that cleans owned folders removes: every file below an owned folder that the set does not hold. */
+    const removedByCleaning = (
+      fileSet: { files: { path: string }[]; ownedFolders: string[] },
+      existing: string[]
+    ): string[] =>
+      existing.filter(
+        (path) =>
+          fileSet.ownedFolders.some((folder) =>
+            path.startsWith(`${folder}/`)
+          ) && !fileSet.files.some((file) => file.path === path)
+      );
+    const EXISTING = [
+      `${FOLDER}/alphaOrgPrivileges.json`,
+      `${FOLDER}/bravoOrgPrivileges.json`,
+      `${FOLDER}/privilegeAssignments.json`,
+    ];
+
+    it.each([
+      ['an empty object', {}, 'unreadable'],
+      ['a list', [], 'unreadable'],
+      ['a text', 'oops', 'unreadable'],
+      ['nothing (null)', null, 'unreadable'],
+      ['an _id that is a number', { _id: 5 }, 'unreadable'],
+      ['an _id that is empty', { _id: '' }, 'unreadable'],
+      ['the _id of another config entity', { _id: 'managed' }, 'not-of-type'],
+      [
+        'the _id of an id that is not one name',
+        { _id: 'a/bOrgPrivileges' },
+        'refused',
+      ],
+      [
+        'the _id of another entity of the type',
+        { _id: 'bravoOrgPrivileges' },
+        'collision',
+      ],
+    ])(
+      'owns no folder for %s: the file of the entity is not in the set, and a consumer that cleans owned folders must not remove it',
+      async (_name, answer, kind) => {
+        const tenant = routedTenant({
+          ...goldenRoutes(),
+          [GET('alphaOrgPrivileges')]: { data: answer },
+        });
+
+        const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+        expect(result.fileSet.files.map((f) => f.path)).not.toContain(
+          `${FOLDER}/alphaOrgPrivileges.json`
+        );
+        expect(result.findings.map((finding) => finding.kind)).toContain(kind);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+        expect(removedByCleaning(result.fileSet, EXISTING)).toEqual([]);
+      }
+    );
+
+    it('keeps the folder owned when every entity gave its file or does not exist, so that a consumer removes what the tenant no longer has', async () => {
+      const tenant = routedTenant({
+        ...goldenRoutes(),
+        [GET('bravoOrgPrivileges')]: { status: 404, data: { code: 404 } },
+      });
+
+      const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+      expect(result.fileSet.ownedFolders).toEqual([FOLDER]);
+      expect(removedByCleaning(result.fileSet, EXISTING)).toEqual([
+        `${FOLDER}/bravoOrgPrivileges.json`,
+      ]);
+    });
+  });
+
   it('gives one finding that names the list when the list of realms cannot be read, and reads nothing else', async () => {
     const tenant = routedTenant({
       ...goldenRoutes(),
