@@ -1375,6 +1375,38 @@ releases missed):
   `${` in a file that a pull writes is escaped, so that a push reads it as text and
   fills only the names of the state that a person wrote there. The files are the
   ones that the command wrote, byte for byte, for the answers of its recordings.
+- New in 5.x: `frodo.authn.settings.pullAuthenticationSettingsConfig` and
+  `pushAuthenticationSettingsConfig` (the authentication settings of every realm:
+  `realm-config/authentication`, which the config-manager commands call `authn`).
+  They carry the logic that the commands had for this type, with the same requests
+  (the list of realms, then the settings of each realm, and on a push one `PUT`
+  for each file, with `_rev` left out) and the same file,
+  `realms/<realm folder>/realm-config/authentication.json`, and differ in these
+  ways. A realm that answers that the operation is not available in PingOne
+  Advanced Identity Cloud (a realm that does not offer authentication settings) is
+  now a `notice` finding, where the command counted the realm as a failure and
+  ended with an error unless failures were allowed: a command line that moves to
+  the function skips such a realm with a message and exits with 0. A secret is
+  never written to a file or taken from one in the clear
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  secrets are never exported in the clear): the shared secret of the realm
+  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
+  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
+  realm whose settings hold anything else writes no file for that realm and gives
+  a `refused` finding that names the place and never the value, and a push of a
+  file that holds anything else (after its placeholders are filled) sends no
+  request for it and fails with an error that names the place, where the command
+  wrote and sent whatever the tenant or the file held (the answers of the
+  recordings of the command hold `null` or the reference, so their files are
+  unchanged). A push does not read the list of realms, it pushes the realm folders
+  that the file set holds, in the order of the folders; a realm whose settings
+  cannot be read is a finding that names the realm and holds the cause (the error,
+  the request that failed and what the tenant said, on one line), and the other
+  realms are still pulled; every `${` in a file that a pull writes is escaped, so
+  that a push reads it as text and fills only the names of the state that a person
+  wrote there. The set owns no folder, because the folder `realm-config` of a
+  realm holds the files of other types. The files are the ones that the command
+  wrote, byte for byte, for the answers of its recordings.
 
 **Deprecation**:
 

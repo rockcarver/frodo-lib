@@ -13,6 +13,7 @@ import {
   aiAgentsConfigType,
   softwarePublishersConfigType,
 } from './AgentOps';
+import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
 import {
@@ -42,6 +43,7 @@ export type { ConfigType, ConfigTypeDescriptor } from './OpsTypes';
 export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   accessConfigType,
   auditConfigType,
+  authenticationSettingsConfigType,
   cookieDomainsConfigType,
   cspConfigType,
   emailProviderConfigType,

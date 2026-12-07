@@ -840,6 +840,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.config.pushPasswordPolicyConfig': { excluded: true },
   'secretStore.pullSecretMappingsConfig': { excluded: true },
   'secretStore.pushSecretMappingsConfig': { excluded: true },
+  'authn.settings.pullAuthenticationSettingsConfig': { excluded: true },
+  'authn.settings.pushAuthenticationSettingsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

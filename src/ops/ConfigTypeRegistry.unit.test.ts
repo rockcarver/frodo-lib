@@ -34,6 +34,11 @@ import {
   softwarePublishersConfigType,
 } from './AgentOps';
 import {
+  authenticationSettingsConfigType,
+  pullAuthenticationSettingsConfig,
+  pushAuthenticationSettingsConfig,
+} from './AuthenticationSettingsOps';
+import {
   cspConfigType,
   pullCspConfig,
   pushCspConfig,
@@ -335,6 +340,7 @@ describe('the registry of configuration types', () => {
       connectorServersConfigType,
       orgPrivilegesConfigType,
       passwordPolicyConfigType,
+      authenticationSettingsConfigType,
       secretMappingsConfigType,
       idmAuthenticationConfigType,
       cookieDomainsConfigType,
@@ -609,6 +615,24 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the authentication settings, once, with the fields that their owner gave them: every deployment, a type of every realm, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter(
+        (type) => type === authenticationSettingsConfigType
+      )
+    ).toHaveLength(1);
+    expect(authenticationSettingsConfigType).toEqual({
+      key: 'authn',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 30,
+      importOrder: 260,
+      pull: pullAuthenticationSettingsConfig,
+      push: pushAuthenticationSettingsConfig,
+    });
+  });
+
   it('lists the secret mappings, once, with the fields that their owner gave them: Cloud only, a type of every realm, static, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === secretMappingsConfigType)
@@ -705,7 +729,7 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access, audit, e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -715,6 +739,7 @@ describe('the registry of configuration types', () => {
     ).toEqual([
       ['access-config', 10, 10],
       ['audit', 20, 20],
+      ['authn', 30, 260],
       ['cookie-domains', 50, 60],
       ['csp', 70, 80],
       ['email-provider', 90, 100],
@@ -798,6 +823,8 @@ describe('the registry of configuration types', () => {
         'pushOrgPrivilegesConfig',
         'pullPasswordPolicyConfig',
         'pushPasswordPolicyConfig',
+        'pullAuthenticationSettingsConfig',
+        'pushAuthenticationSettingsConfig',
       ])
     );
   });
@@ -908,6 +935,7 @@ describe('the module stays pure', () => {
     // errors, the engine, the full export) is not on it, so that the registry cannot become a hub that imports the layer
     const OWNER_MODULES = [
       './AgentOps',
+      './AuthenticationSettingsOps',
       './IdmConfigOps',
       './InternalRoleOps',
       './OAuth2CIMDProfileOps',
@@ -920,6 +948,7 @@ describe('the module stays pure', () => {
     const TYPES_MODULE = './OpsTypes';
 
     expect(imports).toContain('./AgentOps');
+    expect(imports).toContain('./AuthenticationSettingsOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
