@@ -1603,8 +1603,10 @@ releases missed):
     one object and no filter for the names of the script files: the caller narrows
     the file set that a pull gives, and a push pushes every folder that the file set
     holds. Of the commands only the one for email templates made another request
-    when it was given a name: it read that one template, where the function always
-    reads the list.
+    when it was given a name: it read that one template by its id, where the
+    function always reads the list, and the list leaves out the templates that the
+    tenant gives as default templates, so the named read could also reach a template
+    that the list does not return.
   - What the commands left out without a word is a `not-of-type` finding with its
     reason, and the pull still owns its folder: an endpoint whose script is a file
     on the server, whose context is a text that starts with `util`, or that is
