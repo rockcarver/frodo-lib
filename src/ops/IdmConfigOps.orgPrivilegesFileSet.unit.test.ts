@@ -794,6 +794,10 @@ describe('the push', () => {
     expect(outcomes[1].id).toBe(`${FOLDER}/privileges.json`);
     expect(outcomes[1].error).toBeInstanceOf(FrodoError);
     expect(everythingOf(outcomes[1].error)).toContain('root realm');
+    // the sentence of the refusal itself names the file, apart from the one that the push puts around it ("Error processing ...")
+    expect(everythingOf(outcomes[1].error)).toContain(
+      `The file ${FOLDER}/privileges.json holds the id of the organization privileges of the root realm`
+    );
   });
 
   it('writes the file of the entity `privileges` when the deployment is not Cloud: the root realm has one there', async () => {

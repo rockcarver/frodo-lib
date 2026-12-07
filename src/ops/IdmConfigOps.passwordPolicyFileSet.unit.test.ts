@@ -543,6 +543,22 @@ describe('the merge', () => {
     }
   );
 
+  it('refuses a file whose idm is null with the sentence that says it holds no id, and not with the error that a read of null gives', async () => {
+    const [merged] = await mergePasswordPolicyConfig({
+      reader: readerOf({ [ALPHA]: '{"idm":null}\n' }),
+      state: routedTenant({}).state,
+    });
+
+    expect(merged.object).toBeUndefined();
+    expect(merged.error).toBeInstanceOf(FrodoError);
+    expect(merged.error?.message).toBe(
+      `The file ${ALPHA} holds no _id that is a text.`
+    );
+    expect(everythingOf(merged.error)).not.toMatch(
+      /TypeError|Cannot convert|Error reading the file/
+    );
+  });
+
   it('prefers the entity of the file itself over a wrapper that it also holds', async () => {
     const entity = { _id: 'fieldPolicy/alpha_user', type: 'password-policy' };
     const [merged] = await mergePasswordPolicyConfig({
