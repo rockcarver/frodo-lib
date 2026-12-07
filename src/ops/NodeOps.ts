@@ -1208,10 +1208,12 @@ export async function updateCustomNode({
   try {
     result = await putCustomNode({ nodeId, nodeData, state });
   } catch (error) {
+    const message = error.response?.data?.message;
     if (
       error.response?.status === 409 &&
-      error.response?.data.message.startsWith('Node Type with display name') &&
-      error.response?.data.message.endsWith('already exists')
+      typeof message === 'string' &&
+      message.startsWith('Node Type with display name') &&
+      message.endsWith('already exists')
     ) {
       verboseMessage({
         message: `updateCustomNode WARNING: custom node with display name ${nodeData.displayName} already exists, using renaming policy... <name> => <name - imported (n)>`,
