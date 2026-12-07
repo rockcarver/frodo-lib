@@ -300,7 +300,7 @@ export type Node = {
   /**
    * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
-   * @throws {FrodoError} if the custom nodes cannot be read
+   * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
    */
   pullCustomNodesConfig(): Promise<PullResult>;
   /**
@@ -1876,7 +1876,7 @@ export async function mergeCustomNodesConfig({
  * Pull the custom nodes: read them with `readCustomNodes`, one request, and split them (see `pullCustomNodesConfig`).
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set and the findings
- * @throws {FrodoError} if the custom nodes cannot be read
+ * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
  */
 export async function pullCustomNodesConfig({
   state,

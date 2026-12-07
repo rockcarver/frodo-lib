@@ -410,7 +410,7 @@ export type IdmConfig = {
   /**
    * Pull the custom endpoints as a file set. The pull reads the config entities whose id starts with `endpoint` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the endpoints one by one, and it cannot be narrowed to one endpoint (narrow the file set that it gives). The file set holds a folder for each endpoint, `endpoints/<name>/`, with the JSON of the endpoint, `<name>.json`, and its script, `<name>.groovy` for a script of Groovy (its `type` is `groovy`) and `<name>.js` for any other. It owns the folder `endpoints`. In the JSON the script (`source`) is replaced by a reference, `{ "file": "<script file name>" }` under the key `file`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the endpoint, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for both files. What is not a custom endpoint of the tenant is a `not-of-type` finding with its reason, and does not stop the folder from being owned: an entry whose id does not start with `endpoint/`, one whose script is a file on the server (it holds a `file` of its own), one whose context is a text that starts with `util`, and the endpoint `endpoint/linkedView`. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an endpoint whose id is not that prefix and one name or holds `${`, one that has no script that is a text, one whose name leaves no name of a file, and one whose folder name another endpoint has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which an endpoint could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of an endpoint that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
-   * @throws {FrodoError} if the config entities cannot be read
+   * @throws {FrodoError} if the config entities cannot be read, or the answer of the tenant holds no list
    */
   pullEndpointsConfig(): Promise<PullResult>;
   /**
@@ -423,7 +423,7 @@ export type IdmConfig = {
   /**
    * Pull the schedules as a file set. The pull reads the config entities whose id starts with `schedule` with `readConfigEntitiesByType`, one request, and splits what it read; it does not read the schedules one by one, and it cannot be narrowed to one schedule (narrow the file set that it gives). The file set holds a folder for each schedule, `schedules/<name>/`, with the JSON of the schedule, `<name>.json`, and, for a schedule that runs a script, the script, `<name>.js`. It owns the folder `schedules`. A script is taken out of the schedule in two places only: the source of a schedule that invokes the service `script` (`invokeContext.script.source`), and the source of a schedule that invokes the service `taskscanner` (`invokeContext.task.script.source`), when it is not empty; a schedule that has none is written as its JSON alone (a schedule whose script is a file on the server, a `file` and no `source`, is one of them: it is written with its own reference, and a push of it looks for that file below the folder of the schedule). In the JSON the source is replaced by a reference, `{ "file": "<name>.js" }` under the key `file` of the same place; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the name of the schedule, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name, the same for both files. An entry whose id does not start with `schedule/` (the settings of the scheduler, `scheduler`, are one) is a `not-of-type` finding and does not stop the folder from being owned. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a schedule whose id is not that prefix and one name or holds `${`, one whose source is not a text, one whose name leaves no name of a file, and one whose folder name another schedule has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a schedule could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a schedule that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
-   * @throws {FrodoError} if the config entities cannot be read
+   * @throws {FrodoError} if the config entities cannot be read, or the answer of the tenant holds no list
    */
   pullSchedulesConfig(): Promise<PullResult>;
   /**
@@ -4083,7 +4083,7 @@ export async function mergeEndpointsConfig({
  * (see `pullEndpointsConfig`).
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set and the findings
- * @throws {FrodoError} if the config entities cannot be read
+ * @throws {FrodoError} if the config entities cannot be read, or the answer of the tenant holds no list
  */
 export async function pullEndpointsConfig({
   state,
@@ -4284,7 +4284,7 @@ export async function mergeSchedulesConfig({
  * `pullSchedulesConfig`).
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set and the findings
- * @throws {FrodoError} if the config entities cannot be read
+ * @throws {FrodoError} if the config entities cannot be read, or the answer of the tenant holds no list
  */
 export async function pullSchedulesConfig({
   state,

@@ -119,7 +119,7 @@ export type EmailTemplate = {
   /**
    * Pull the email templates as a file set. The pull reads them with `readEmailTemplates` (the templates that the tenant lists: the ones that the tenant gives as default templates are not read), one request, and splits what it read; it does not read the templates one by one, and it cannot be narrowed to one template (narrow the file set that it gives). The file set holds a folder for each template, `email-templates/<name>/`, with the JSON of the template, `<name>.json`, and a file for each text that a person edits: the page of each language, `<name>.<language>.html`, the message of each language, `<name>.<language>.md`, and the style sheet, `<name>.css`. It owns the folder `email-templates`. In the JSON each text is replaced by a reference, `{ "file": "<file name>" }`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The texts are written as the tenant has them, with no `${` escaped, and each ends with a newline (one is added when the text has none). The name of a folder is the name of the template, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for every file of the template. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an entry whose id does not start with `emailTemplate/` is a `not-of-type` finding (the list is read with a filter on the start of the id), one whose id is not that prefix and one name or holds `${`, one whose pages or messages are not an object of texts, whose style sheet is not a text, one that has a language that is not a name that a file can have or is named `__proto__`, and one whose folder name another template has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a template could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a template that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
-   * @throws {FrodoError} if the email templates cannot be read
+   * @throws {FrodoError} if the email templates cannot be read, or the answer of the tenant holds no list
    */
   pullEmailTemplatesConfig(): Promise<PullResult>;
   /**
@@ -761,7 +761,7 @@ export async function mergeEmailTemplatesConfig({
  * Pull the email templates: read them with `readEmailTemplates`, one request, and split them (see `pullEmailTemplatesConfig`).
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set and the findings
- * @throws {FrodoError} if the email templates cannot be read
+ * @throws {FrodoError} if the email templates cannot be read, or the answer of the tenant holds no list
  */
 export async function pullEmailTemplatesConfig({
   state,
