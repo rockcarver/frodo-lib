@@ -15,6 +15,10 @@
  * through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as it was
  * thrown does hold the token, so that the check can fail.
  *
+ * The four types whose objects each have a folder (the custom nodes, the email templates, the endpoints and the schedules) are
+ * checked for a failing reader as well: a reader on a remote store fails with the error of its own request, and the outcome of a
+ * folder that cannot be read, and the rejection for a folder that cannot be listed, must hold neither its headers nor its body.
+ *
  * Hermetic: made-up files, a bearer token that is a marker, an axios adapter that fails the way the http adapter of axios does (the
  * error of the system wrapped by `AxiosError.from`, with the config and the request) and, for a refused connection, the real http
  * adapter against a port of this machine on which nothing listens.
@@ -406,3 +410,114 @@ describe.each(ROWS)('the push of the $type', (row) => {
     }
   );
 });
+
+/** The types whose folders are read and written by the engine for a type whose objects each have a folder. */
+const FOLDER_ROWS = ROWS.filter(({ type }) =>
+  ['custom nodes', 'email templates', 'endpoints', 'schedules'].includes(type)
+);
+
+/**
+ * The error that a reader on a remote store fails with: the error of a request that got no answer, whose config holds the
+ * headers (the bearer token) and the body of the request and whose request holds the text of the header that went out.
+ * @returns {AxiosError} the error
+ */
+const readerFailure = (): AxiosError =>
+  withNoAnswer(
+    systemError(
+      'getaddrinfo ENOTFOUND store.example.com',
+      'ENOTFOUND',
+      'getaddrinfo'
+    ),
+    {
+      url: 'https://store.example.com/files',
+      method: 'get',
+      headers: { Authorization: `Bearer ${TOKEN}` } as never,
+      data: BODY,
+    }
+  );
+
+describe.each(FOLDER_ROWS)(
+  'the push of the $type from a reader that fails',
+  (row) => {
+    const [jsonPath, textPath] = Object.keys(row.files);
+    const failing = (
+      failOn: { read?: string; list?: boolean },
+      thrown: unknown[]
+    ): FileSetReader => {
+      const inner = readerOf(row.files);
+      return {
+        async listDirectory(path) {
+          if (failOn.list) {
+            const error = readerFailure();
+            thrown.push(error);
+            throw error;
+          }
+          return inner.listDirectory(path);
+        },
+        async readFile(path) {
+          if (path === failOn.read) {
+            const error = readerFailure();
+            thrown.push(error);
+            throw error;
+          }
+          return inner.readFile(path);
+        },
+      };
+    };
+
+    it.each([
+      ['the JSON of the folder', jsonPath],
+      ['a text file that the JSON refers to', textPath],
+    ])(
+      'gives an outcome for %s that cannot be read that holds no request: no token, no header and no body of the request of the reader',
+      async (_name, path) => {
+        const thrown: unknown[] = [];
+
+        const outcomes = await row.push({
+          reader: failing({ read: path }, thrown),
+          state: stateFor('https://openam-b1r3.example.com/am'),
+        });
+
+        // the read failed, and the control shows that the error as it was thrown holds what must not reach a caller
+        expect(thrown).toHaveLength(1);
+        const control = reachableTextOf(thrown[0]);
+        expect(control).toContain(TOKEN);
+        expect(control).toContain(BODY);
+
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        for (const shown of [outcomes[0].error, outcomes[0], outcomes]) {
+          const text = reachableTextOf(shown);
+          expect(text).not.toContain(TOKEN);
+          expect(text).not.toContain('Bearer ');
+          expect(text).not.toContain(BODY);
+        }
+        // the failure itself is still there: what the system said
+        expect(everythingOf(outcomes[0].error)).toContain('ENOTFOUND');
+      }
+    );
+
+    it('rejects, for a folder that cannot be listed, with an error that holds no request', async () => {
+      const thrown: unknown[] = [];
+
+      const rejection = await row
+        .push({
+          reader: failing({ list: true }, thrown),
+          state: stateFor('https://openam-b1r3.example.com/am'),
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error
+        );
+
+      expect(thrown).toHaveLength(1);
+      expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+      expect(rejection).toBeInstanceOf(FrodoError);
+      const text = reachableTextOf(rejection);
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain('Bearer ');
+      expect(text).not.toContain(BODY);
+      expect(everythingOf(rejection)).toContain('ENOTFOUND');
+    });
+  }
+);

@@ -521,8 +521,8 @@ async function readObjectFolder({
  * Read the folders of a type for a push. Only the directories of the folder of the type are objects (a file that lies there is
  * not one), in the order of their names; a folder that does not exist has none. The id of an object is the `_id` that its JSON
  * holds and never the name of its folder: folders can be renamed, or cut because the name is long, and the object is the same
- * object. A folder that cannot be used is a result of its own with the path of its JSON for an id and the error, and the other
- * folders are read: the reader cannot read a file, the text is not JSON, a placeholder has no value, the JSON holds no `_id` that
+ * object. A folder that cannot be used is a result of its own with the path of its JSON for an id and the error (a copy that
+ * holds no request, as for a write), and the other folders are read: the reader cannot read a file, the text is not JSON, a placeholder has no value, the JSON holds no `_id` that
  * is a text that is an id of the type, or another folder that is earlier holds the same id (the later is refused and the
  * message names the earlier PATH), a reference is not the one that a pull wrote or leaves the folder, a file that it names is
  * not there, or the JSON is not there (when the type says that it must be). A folder whose name is not one name of a file is a
@@ -531,7 +531,7 @@ async function readObjectFolder({
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ObjectFolderRead[]>} one result for every folder that holds an object or cannot be used, in the order of the folder names
- * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder of the type ("Error listing the folder")
+ * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder of the type ("Error listing the folder", with the error of the reader as a copy that holds no request)
  */
 export async function mergeObjectFolders({
   spec,
@@ -547,7 +547,11 @@ export async function mergeObjectFolders({
   try {
     entries = await reader.listDirectory(spec.folder);
   } catch (error) {
-    throw new FrodoError(`Error listing the folder ${spec.folder}`, error);
+    // a reader on a remote store fails with the error of its request, which holds its headers (a bearer token) and its body
+    throw new FrodoError(
+      `Error listing the folder ${spec.folder}`,
+      withoutRequest(error)
+    );
   }
   const names = (entries ?? [])
     .filter((entry) => entry.isDirectory)
@@ -578,7 +582,8 @@ export async function mergeObjectFolders({
       reads.push({
         id: path,
         path,
-        error: error instanceof Error ? error : new Error(String(error)),
+        // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+        error: withoutRequest(error),
       });
     }
   }
