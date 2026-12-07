@@ -178,6 +178,29 @@ describe('the split', () => {
     }
   });
 
+  it('gives the findings of the unreadable entries first, in the order of the answer, and every other finding by id, whichever stage of the pull found it', () => {
+    const { findings } = splitObjectFolders({
+      spec: TOY,
+      entries: [
+        // found while the list is read: left out by the type, and an entry that holds no id
+        toy('zz', { leaveOut: true }),
+        { name: 'no id' },
+        // found after the list is read, when the folders are named and the files are made: a folder name that another has, and a
+        // text that is not a text; both ids sort before the one that was found first
+        toy('Aa'),
+        toy('aa'),
+        toy('bb', { text: 7 }),
+      ],
+    });
+
+    expect(findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['unreadable', undefined],
+      ['collision', 'toy/aa'],
+      ['refused', 'toy/bb'],
+      ['not-of-type', 'toy/zz'],
+    ]);
+  });
+
   it('owns the folder when the only findings are notices and entries that are not of the type, and owns none when an entry could not be written', () => {
     const left = splitObjectFolders({
       spec: TOY,
