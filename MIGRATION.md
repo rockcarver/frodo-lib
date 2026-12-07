@@ -589,18 +589,28 @@ releases missed):
   type, so an agent export file of the earlier layout keeps importing. The type
   is on the constant `AGENT_TYPES_WITH_OWN_MODULE` in `src/ops/AgentOps.ts`, and
   its requests are in the new `src/api/AIAgentApi.ts` (the requests themselves
-  are unchanged).
+  are unchanged). One more change in the AI agent functions: `readAIAgents`, and
+  with it `exportAIAgents` and `deleteAIAgents`, read the list in one page and
+  throw an error for an answer that is not a page of AI agents or says it is
+  cut (a paged results cookie, or more results remaining), where they returned
+  the first page before; `deleteAIAgents` then deletes nothing.
 - `frodo.config.exportFullConfiguration` writes AI agents to
   `realm.<realm>.aiAgent` and no longer to `realm.<realm>.agent` (the section
   held them with every other agent type before). They are the objects of Access
   Management as before, without identity and privileges. The key is left out for
   a realm that has no AI agent, does not offer the type, or answers HTTP 501 to
   its list (the feature is not enabled there), so an export of such a realm is
-  unchanged. `frodo.config.importFullConfiguration` reads both places and writes
+  unchanged. Any other failure of the list, an answer that is not a page of AI
+  agents and a page that says it is cut are an error of the AI agent step of the
+  export, which leaves the key out and exports the rest of the realm.
+  `frodo.config.importFullConfiguration` reads both places and writes
   each AI agent once, through the AI agent import: an export made by an earlier
   version, with the AI agents in the `agent` section, imports completely (the
   AI agent import looks for the agent before it writes it, so an old export
-  sends one read more for each AI agent); if both sections hold an AI agent
+  sends at least one read more for each AI agent; on Cloud and ForgeOps, an
+  agent that already exists in the target and has an identity there has that
+  identity and its privileges read as well, and a read that fails for another
+  reason than "not found" fails that agent); if both sections hold an AI agent
   with the same id, the copy of `aiAgent` is the one written. An export made by
   this version is read by an earlier version that does not know the key
   `aiAgent` except for its AI agents, which that version skips without a
