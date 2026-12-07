@@ -27,6 +27,7 @@ import {
   transformScriptArraysToStrings,
   transformScriptStringsToArrays,
 } from '../../../utils/ExportImportUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { queryApplications } from '../../ApplicationOps';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
@@ -141,7 +142,7 @@ export type RequestForm = {
    * @param {boolean} onlyWorkflow Optional flag to return only workflow related assignments. Default: false
    * @param {ResultCallback<RequestFormAssignment>} resultCallback Optional callback to process individual results
    * @returns {RequestFormAssignment[]} the deleted orphaned form assignments
-   * @throws {FrodoError} If the workflow id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. The other ids select which assignments are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed.
+   * @throws {FrodoError} If the workflow id leaves the route of the request where it goes into a path: the workflow of a listed assignment is read by its id, the request path guard of the library refuses an id that leaves the route, and nothing is written. The assignments are listed with the id inside a filter, where it is data and is sent as it is (a `#` as `%23`), so an id that no listed assignment carries ends the call with an empty list. The other ids select which assignments are looked at, and the assignments are removed with the body of a POST that holds what the tenant listed.
    */
   deleteOrphanedRequestFormAssignments(
     formId?: string,
@@ -348,7 +349,7 @@ export async function readRequestFormByName({
 }): Promise<RequestFormSkeleton> {
   try {
     const answered = await queryRequestForms({
-      queryFilter: `name eq "${formName}"`,
+      queryFilter: `name eq "${escapeFilterValue(formName, '"')}"`,
       state,
     });
     // the name goes into the filter of the lookup, which can answer more than the request form that was named
@@ -846,7 +847,9 @@ export async function deleteOrphanedRequestFormAssignments({
         existingApplicationIds = new Set(
           (
             await queryApplications({
-              filter: applicationId ? `_id eq "${applicationId}"` : 'true',
+              filter: applicationId
+                ? `_id eq "${escapeFilterValue(applicationId, '"')}"`
+                : 'true',
               fields: ['_id'],
               state,
             })
@@ -860,7 +863,9 @@ export async function deleteOrphanedRequestFormAssignments({
         existingRequestTypeIds = new Set(
           (
             await queryRequestTypes({
-              queryFilter: requestTypeId ? `id eq "${requestTypeId}"` : 'true',
+              queryFilter: requestTypeId
+                ? `id eq "${escapeFilterValue(requestTypeId, '"')}"`
+                : 'true',
               fields: ['id'],
               state,
             })

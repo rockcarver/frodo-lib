@@ -3,6 +3,7 @@ import { EMAIL_TEMPLATE_TYPE } from '../ops/EmailTemplateOps';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getIdmBaseUrl } from '../utils/ForgeRockUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   IdObjectSkeletonInterface,
   NoIdObjectSkeletonInterface,
@@ -111,7 +112,7 @@ export async function getConfigEntitiesByType({
     util.format(
       idmConfigEntityQueryTemplate,
       getIdmBaseUrl(state),
-      encodeURIComponent(`_id sw '${type}'`)
+      encodeURIComponent(`_id sw '${escapeFilterValue(type, "'")}'`)
     ) + fieldsParameter;
   const { data } = await generateIdmApi({
     requiredScopes: [Constants.AVAILABLE_SCOPES.IdmFullScope],
