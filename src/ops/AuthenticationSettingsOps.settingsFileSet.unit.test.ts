@@ -10,9 +10,8 @@
  * for these settings before the move (the list of realms, then the settings of each realm, then one `PUT` for each file), the
  * file that it wrote, a realm that does not offer the settings (the answer that the operation is not available in PingOne
  * Advanced Identity Cloud: a notice, and not a failure), a realm that cannot be read (a finding that names it, the others are
- * pulled), the rule about the shared secrets (a pull never writes one in the clear and a push never takes one in the clear:
- * https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md, secrets
- * are never exported in the clear), `_rev` left out of what is pushed, and the texts that hold `${`. The rules about the
+ * pulled), the rule about the shared secrets (a pull never writes one in the clear and a push never takes one in the clear,
+ * as secrets are never exported in the clear), `_rev` left out of what is pushed, and the texts that hold `${`. The rules about the
  * realms that every type with one object in a realm shares are proved with a toy in
  * `src/ops/internal/RealmSingletonEngine.unit.test.ts`.
  *
