@@ -1359,13 +1359,18 @@ releases missed):
   global `idm-integration` entry of a classic deployment has `false` (4 recordings), so
   an import of that export now sends `false` for it, where it sent nothing before.
   In short, an import now sends a disabled entry as disabled, and a deployment that
-  refuses it answers with an error for that entry. By the code: `importService` throws that
-  error; `importServices` still tries every other entry and then throws one error
-  that names each entry that failed (with a result callback it reports each failure
-  to the callback instead and throws nothing); in `importFullConfiguration` the
-  failure of the services step is passed to the result callback and the import goes
-  on with the next step (without a callback the import stops at that step with the
-  error).
+  refuses it answers with an error for that entry. By the code: `importService`
+  throws that error as `Error importing service <id>`. `importServices` still tries
+  every other entry. Without a result callback it collects the error of each failed
+  entry (the error of the request: the entry id is only in the path of the failed
+  request, not in a message) and then throws ONE `FrodoError`, `Error putting global
+  full service configs` (or `Error putting <realm> realm full service configs`),
+  which holds all of them and which `importServices` wraps as `Error importing
+  services`. With a result callback each failure is reported to the callback as
+  `Error importing service <id>` and nothing is thrown. In `importFullConfiguration`
+  the failure of the services step is wrapped as `Error Importing Services`; with a
+  result callback it is passed to the callback and the import goes on with the next
+  step, without a callback the import stops at that step with the error.
   What was checked against a tenant: on a Cloud development tenant the global
   `CorsService` entry (the keys `_id`, `_rev`, `_type` and `enabled`, with
   `enabled: true`) was written three ways, and each answer was 200 and left the
