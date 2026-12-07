@@ -1335,6 +1335,66 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
+- **A service entry is written with its `enabled` switch.** The functions that
+  write the entries of the services of Access Management, `frodo.service.importService`
+  and `importServices`, `frodo.config.importFullConfiguration` (its services step)
+  and everything that imports service entries through them (the command line and the
+  MCP server), used to remove the top-level `enabled` of every entry before the PUT.
+  The line dates from 2022 and its reason is not recorded. They now send the entry
+  as the export holds it: an entry that was exported as disabled (for example the
+  global `CorsService`, or the global `idm-integration` entry of a classic
+  deployment) is sent as disabled, and an entry that was exported as enabled is sent
+  as enabled; before, the import never sent the switch. An entry that has no
+  `enabled` is sent without it; none is added. `_rev`, `location` and
+  `nextDescendents` are still removed from the PUT of the entry (the first PUT of the
+  email service also leaves out `transportType`, which its second PUT carries; that
+  second PUT is made only when the entry has next descendents). Each next descendent
+  is written with its own PUT, and its own `enabled` is sent as it is. If you relied
+  on the old behaviour (an import that never sends the switch of an entry), remove
+  `enabled` from the entries of your export data before you import them, or set it
+  to the value that the tenant should have. In the library's recordings seven
+  service entries carry the switch: six have `true` (the global `CorsService`,
+  `GoogleCloudServiceAccountService` and `monitoring`, and the realm
+  `SocialIdentityProviders`, `pingOneWorkerService` and `selfServiceTrees`) and the
+  global `idm-integration` entry of a classic deployment has `false` (4 recordings), so
+  an import of that export now sends `false` for it, where it sent nothing before.
+  In short, an import now sends a disabled entry as disabled, and a deployment that
+  refuses it answers with an error for that entry. What each function does with
+  that error: `importService` throws `Error importing service <id>`, whose cause is
+  `Error putting global full service config <id>` (for an entry of a realm: `Error
+  putting <realm> realm full service config <id>`), which holds the error of the
+  request. `importServices` still tries every other entry. Without a result callback
+  it throws, after the last entry, ONE `FrodoError`, `Error putting global full
+  service configs` (or `Error putting <realm> realm full service configs`), whose
+  causes are one `Error putting ... full service config <id>` for each failed entry
+  (each of them names its entry and holds the error of its request), and
+  `importServices` wraps it as `Error importing services`. With a result callback
+  each failed entry is reported to the callback as `Error importing service <id>`
+  (with the same cause below it), the entries that could be written are reported as
+  results, and nothing is thrown. In `importFullConfiguration` a failure of the
+  services step is wrapped once more, as `Error Importing Services`; with a result
+  callback it is passed to the callback and the import goes on with the next step,
+  without a callback the import stops at that step with the error.
+  What was checked against a tenant: on a Cloud development tenant the global
+  `CorsService` entry (the keys `_id`, `_rev`, `_type` and `enabled`, with
+  `enabled: true`) was written three ways, and each answer was 200 and left the
+  stored entry unchanged (its revision did not change): a raw PUT of the entry as it
+  was read, `importService` of release 5.0.0-68 (which leaves the key out) and
+  `importService` of this change (which sends `enabled: true`). The same
+  `importService` with `enabled: false` was refused by the tenant with HTTP 400 (the
+  error was "Error importing service CorsService"), and the entry stayed
+  `enabled: true` (five fresh reads afterwards; the number of entries and the two
+  next descendents of the entry were unchanged); the body of the answer was not kept,
+  so the reason is not known. Not answered: whether a tenant stores `enabled: false`
+  through any PUT (in the check the one PUT with `false` was refused, so no `false`
+  was stored), and whether leaving the key out re-enables an entry. Only that one
+  global entry was written. The check looked for another entry that could take a
+  write of its own value (a global entry with exactly the keys `_id`, `_rev`, `_type`
+  and `enabled`, a boolean `enabled` and no next descendents) and found none (the
+  tenant had 2 global entries, 12 in the realm alpha and 5 in bravo, and none of
+  them is stored as `false`). Classic and ForgeOps deployments were not asked. The
+  recordings of the library hold no PUT of a service entry. frodo-lib#1152 has the
+  details.
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
