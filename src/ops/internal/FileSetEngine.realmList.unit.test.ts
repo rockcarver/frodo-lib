@@ -464,6 +464,112 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
     });
   });
 
+  describe('two realms whose folders are one folder on a file system that ignores case or Unicode form', () => {
+    const twins: RealmAnswer[] = [
+      { realm: 'Alpha', read: lists({ _id: 'Login' }) },
+      { realm: 'bravo', read: lists({ _id: 'Login' }) },
+      { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+    ];
+
+    it('refuses the set when the realms are not told to find them: the builder of file sets throws, as it always did', () => {
+      expect(() => splitOf(twins)).toThrow(
+        /same path on a file system that ignores case/
+      );
+    });
+
+    it('gives a collision for the later realm when the realms are told to find them, and writes and owns what the earlier realm and the others have', () => {
+      const result = splitOf(twins, { findRealmCollisions: true });
+
+      expect(pathsOf(result)).toEqual([
+        'realms/Alpha/toys/Login.json',
+        'realms/bravo/toys/Login.json',
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([
+        'realms/Alpha/toys',
+        'realms/bravo/toys',
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'collision',
+          id: 'alpha',
+          firstId: 'Alpha',
+          message: 'another realm has the same file name',
+        },
+      ]);
+    });
+
+    it('gives a collision also for the realm that has the same folder written another way, and for a realm that has no object', () => {
+      const result = splitOf(
+        [
+          { realm: 'alpha', read: lists() },
+          { realm: '/alpha', read: lists({ _id: 'Login' }) },
+        ],
+        { findRealmCollisions: true }
+      );
+
+      expect(pathsOf(result)).toEqual([]);
+      expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/toys']);
+      expect(
+        result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+      ).toEqual([['collision', 'alpha', 'alpha']]);
+    });
+
+    it('does not let a realm that failed, or that does not offer the type, take the folder from the realm that comes after it', () => {
+      const result = splitOf(
+        [
+          { realm: 'Alpha', error: new Error('boom') },
+          { realm: 'alpha', read: { offered: false } },
+          { realm: 'ALPHA', read: lists({ _id: 'Login' }) },
+        ],
+        { findRealmCollisions: true }
+      );
+
+      expect(pathsOf(result)).toEqual(['realms/ALPHA/toys/Login.json']);
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['unreadable', 'Alpha'],
+        ['notice', 'alpha'],
+      ]);
+    });
+
+    it('reaches the split from the pull of the realms: both realms are read, and the later one is the finding', async () => {
+      const read = jest.fn(async (realm: string) =>
+        lists({ _id: `in-${realm}` })
+      );
+
+      const result = await readAndSplitRealmList({
+        realmNames: async () => ['Alpha', 'alpha'],
+        readRealm: read,
+        specOf: toySpecOf,
+        keepRev: false,
+        keepModifiedProperties: true,
+        findRealmCollisions: true,
+        state: newState(),
+      });
+
+      expect(read.mock.calls.map(([realm]) => realm)).toEqual([
+        'Alpha',
+        'alpha',
+      ]);
+      expect(pathsOf(result)).toEqual(['realms/Alpha/toys/in-Alpha.json']);
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['collision', 'alpha'],
+      ]);
+    });
+
+    it('stays the failure of the pull when the realms are not told to find them', async () => {
+      await expect(
+        readAndSplitRealmList({
+          realmNames: async () => ['Alpha', 'alpha'],
+          readRealm: async (realm) => lists({ _id: `in-${realm}` }),
+          specOf: toySpecOf,
+          keepRev: false,
+          keepModifiedProperties: true,
+          state: newState(),
+        })
+      ).rejects.toThrow(/same path on a file system that ignores case/);
+    });
+  });
+
   it('does not change what it was given', () => {
     const answers: RealmAnswer[] = [
       { realm: 'alpha', read: lists({ _id: 'Zion', nested: { a: 1 } }) },

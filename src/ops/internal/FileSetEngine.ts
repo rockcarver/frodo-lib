@@ -1403,6 +1403,7 @@ export type RealmAnswer =
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named: the file set owns no folder then, for a realm that was read or one that was not. Default: false
+ * @param {boolean} findRealmCollisions Optional. True when a realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`, or `alpha` and `/alpha`) is a finding of the kind `collision` for the later realm, which leaves nothing in the set, as the engine for a type with one object in every realm does it. Default: false, and the set is built with both realms, which the builder of file sets refuses by throwing
  * @returns {PullResult} the file set of every realm that was read, and the findings
  */
 export function splitRealmList({
@@ -1413,6 +1414,7 @@ export function splitRealmList({
   overrides,
   afterOverrides,
   partial = false,
+  findRealmCollisions = false,
 }: {
   answers: RealmAnswer[];
   specOf: RealmSpecOf;
@@ -1421,6 +1423,7 @@ export function splitRealmList({
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
   partial?: boolean;
+  findRealmCollisions?: boolean;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -1428,6 +1431,7 @@ export function splitRealmList({
   const matched = new Set<string>();
   const visited = new Set<string>();
   const folderOfVisited = new Map<string, string>();
+  const firstOfFolder = new Map<string, string>();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -1464,6 +1468,21 @@ export function splitRealmList({
         findings.push(failureFinding(failed, realmFolder));
       }
       continue;
+    }
+    if (findRealmCollisions) {
+      // only a realm that leaves files or an owned folder can collide: one that failed or does not offer the type leaves none
+      const key = sameOnAnyFileSystem(`realms/${realmFolder}`);
+      const first = firstOfFolder.get(key);
+      if (first !== undefined) {
+        findings.push({
+          kind: 'collision',
+          id: realmFolder,
+          firstId: first,
+          message: 'another realm has the same file name',
+        });
+        continue;
+      }
+      firstOfFolder.set(key, realmFolder);
     }
     for (const list of answer.read.lists) {
       for (const failed of list.failed ?? []) {
@@ -1537,6 +1556,7 @@ export function splitRealmList({
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named (a selection): the file set owns no folder then (see {@link splitRealmList}). Default: false
+ * @param {boolean} findRealmCollisions Optional. True when two realms whose folders are one folder on a file system that ignores case or Unicode form are a finding of the kind `collision` and not a failure of the pull (see {@link splitRealmList}). Default: false
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
  */
@@ -1551,6 +1571,7 @@ export async function readAndSplitRealmList({
   overrides,
   afterOverrides,
   partial = false,
+  findRealmCollisions = false,
   state,
 }: {
   realm?: string;
@@ -1563,6 +1584,7 @@ export async function readAndSplitRealmList({
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
   partial?: boolean;
+  findRealmCollisions?: boolean;
   state: State;
 }): Promise<PullResult> {
   if (isCloudRootRealm({ realm, state })) {
@@ -1626,6 +1648,7 @@ export async function readAndSplitRealmList({
     overrides,
     afterOverrides,
     partial,
+    findRealmCollisions,
   });
 }
 

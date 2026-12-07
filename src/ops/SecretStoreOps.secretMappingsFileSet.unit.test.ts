@@ -173,6 +173,53 @@ describe('the split', () => {
     ]);
   });
 
+  it.each([
+    ['Alpha', 'alpha', 'alpha'],
+    ['alpha', '/alpha', 'alpha'],
+  ])(
+    'gives a collision for the realm %s whose folder is the folder of the realm %s, writes the first and owns the folder of the first only, and does not throw',
+    (first, second, secondFolder) => {
+      const result = splitSecretMappingsConfig({
+        mappings: {
+          [first]: [{ _id: 'am.one' }],
+          bravo: [{ _id: 'am.two' }],
+          [second]: [{ _id: 'am.three' }],
+        },
+      });
+
+      expect(result.fileSet.files.map((f) => f.path)).toEqual([
+        `${FOLDER(first)}/am.one.json`,
+        `${FOLDER('bravo')}/am.two.json`,
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([
+        FOLDER(first),
+        FOLDER('bravo'),
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'collision',
+          id: secondFolder,
+          firstId: first,
+          message: 'another realm has the same file name',
+        },
+      ]);
+    }
+  );
+
+  it('gives a collision for a realm that has no mapping, when its folder is the folder of an earlier realm that has one', () => {
+    const result = splitSecretMappingsConfig({
+      mappings: { Alpha: [{ _id: 'am.one' }], alpha: [] },
+    });
+
+    expect(result.fileSet.files.map((f) => f.path)).toEqual([
+      `${FOLDER('Alpha')}/am.one.json`,
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual([FOLDER('Alpha')]);
+    expect(
+      result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+    ).toEqual([['collision', 'alpha', 'Alpha']]);
+  });
+
   it('reports an entry that is not an object that holds an id as unreadable', () => {
     const result = splitSecretMappingsConfig({
       mappings: { alpha: ['text', {}, null, { _id: 'am.ok' }] },
@@ -297,6 +344,45 @@ describe('the pull', () => {
     });
     expect(result.findings[0].message).toContain('HTTP 500');
   });
+
+  it.each([
+    ['Alpha', 'alpha', 'alpha'],
+    ['alpha', '/alpha', 'alpha'],
+  ])(
+    'gives a collision for the realm %s whose folder is the folder of the realm %s, reads both, writes the first and the other realms, and does not throw',
+    async (first, second, secondFolder) => {
+      const tenant = routedTenant({
+        [REALMS_ROUTE]: realmsAnswer('/', first, 'bravo', second),
+        [LIST(first)]: listAnswer(...ENTITIES.alpha),
+        [LIST('bravo')]: listAnswer(...ENTITIES.bravo),
+        [LIST(secondFolder)]: listAnswer(...ENTITIES.alpha),
+      });
+
+      const result = await pullSecretMappingsConfig({ state: tenant.state });
+
+      expect(tenant.seen()).toEqual([
+        REALMS_ROUTE,
+        LIST(first),
+        LIST('bravo'),
+        LIST(secondFolder),
+      ]);
+      expect([
+        ...new Set(result.fileSet.files.map((f) => f.path.split('/')[1])),
+      ]).toEqual([first, 'bravo']);
+      expect(result.fileSet.ownedFolders).toEqual([
+        FOLDER(first),
+        FOLDER('bravo'),
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'collision',
+          id: secondFolder,
+          firstId: first,
+          message: 'another realm has the same file name',
+        },
+      ]);
+    }
+  );
 
   it('gives one finding that names the list when the list of realms cannot be read, and no file set to clean', async () => {
     const tenant = routedTenant({

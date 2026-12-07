@@ -247,7 +247,7 @@ export type SecretStore = {
    */
   canSecretStoreHaveMappings(secretStoreTypeId: string): boolean;
   /**
-   * Pull the secret mappings of the ESV secret store of every realm (or of one realm) as a file set. The file set holds one file for each mapping, `realms/<realm folder>/secret-mappings/<name>.json`, where the folder of a realm is its name, and owns the folder of every realm that was read, also when the realm has no mapping. The pull reads the mappings of a realm with `readSecretStoreMappings` of the store `ESV` of the type `GoogleSecretManagerSecretStoreProvider`, which is one request for the list, and splits the list items as they are: a mapping is never read a second time, and the list of realms is read first when no realm was asked for. The file is the mapping as the tenant has it, with its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of a file is the id of the mapping, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a mapping whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another mapping (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status. The root realm has no secret mappings of this store and no request is made for it: a Cloud deployment leaves it out of the list of realms and answers it with a `notice` finding when it was asked for, and any other deployment answers it with a `notice` finding. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the secret mappings of the ESV secret store of every realm (or of one realm) as a file set. The file set holds one file for each mapping, `realms/<realm folder>/secret-mappings/<name>.json`, where the folder of a realm is its name, and owns the folder of every realm that was read, also when the realm has no mapping. The pull reads the mappings of a realm with `readSecretStoreMappings` of the store `ESV` of the type `GoogleSecretManagerSecretStoreProvider`, which is one request for the list, and splits the list items as they are: a mapping is never read a second time, and the list of realms is read first when no realm was asked for. The file is the mapping as the tenant has it, with its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of a file is the id of the mapping, made into a name that a file can have. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a mapping whose id is not one name, or holds `${`, or leaves no file name, or has the file name of another mapping (the id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`) is a `collision` finding that names its folder and the folder of the earlier realm, and the earlier realm is written. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status. The root realm has no secret mappings of this store and no request is made for it: a Cloud deployment leaves it out of the list of realms and answers it with a `notice` finding when it was asked for, and any other deployment answers it with a `notice` finding. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
@@ -1329,8 +1329,10 @@ const secretMappingsSpecOf: RealmSpecOf = ({ realmFolder }) => ({
 /**
  * Split the secret mappings that a tenant answered into a file set: one file for each mapping in the folder of its realm (see
  * `pullSecretMappingsConfig`). Pure: it reads no tenant and no file, and prints nothing.
+ * A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form is a finding of the
+ * kind `collision` and leaves nothing in the set: the set would not be one that a file system can hold.
  * @param {Record<string, unknown[]>} mappings the list that the tenant answered for each realm, as `readSecretStoreMappings` gives it; they are not changed
- * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`, and `<realm folder>` for a finding about a realm)
  */
 export function splitSecretMappingsConfig({
   mappings,
@@ -1345,6 +1347,7 @@ export function splitSecretMappingsConfig({
     specOf: secretMappingsSpecOf,
     keepRev: true,
     keepModifiedProperties: false,
+    findRealmCollisions: true,
   });
 }
 
@@ -1416,7 +1419,8 @@ async function readSecretMappingsOfRealm({
  * Pull the secret mappings: for every realm that is visited, read the list of the mappings of the store `ESV` (one request each,
  * in the realm), and split it. A mapping is the list item, so no request is made for one mapping. A read that fails is the finding
  * of its realm and gives no file set for it: an empty file set would own the folder, and a caller that cleans an owned folder would
- * remove every mapping that it holds.
+ * remove every mapping that it holds. Two realms whose folders are one folder on a file system that ignores case or Unicode form
+ * are a finding of the kind `collision` for the later one, and not a failure of the pull.
  * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and the findings
@@ -1435,6 +1439,7 @@ export async function pullSecretMappingsConfig({
     specOf: secretMappingsSpecOf,
     keepRev: true,
     keepModifiedProperties: false,
+    findRealmCollisions: true,
     state,
   });
 }
