@@ -190,3 +190,95 @@ describe('Environment values of a state', () => {
     ).toThrow('No value found for placeholder "NAME"');
   });
 });
+
+describe('A name that every object has as a member', () => {
+  // `state.env` is a plain object, so `state.env['toString']` is a function and `state.env['__proto__']` is the prototype of
+  // every object: a placeholder with such a name read a value that nobody set (`[object Undefined]`, `[object Object]`) or threw
+  const MEMBER_NAMES = [
+    'toString',
+    'constructor',
+    'valueOf',
+    'hasOwnProperty',
+    'isPrototypeOf',
+    'propertyIsEnumerable',
+    'toLocaleString',
+    '__proto__',
+    '__defineGetter__',
+  ];
+
+  test.each(MEMBER_NAMES)(
+    '13: %s has no value in a state that was given none, and its placeholder is reported as missing',
+    (name) => {
+      const state = StateImpl({ host });
+
+      expect(state.getEnv(name)).toBeUndefined();
+      expect(state.getEnvs()).toEqual({});
+      expect(() =>
+        replaceEnvSpecificValues({ content: `{"v":"\${${name}}"}`, state })
+      ).toThrow(`No value found for placeholder "${name}"`);
+    }
+  );
+
+  test.each(MEMBER_NAMES)(
+    '14: %s has no value when the state holds other values, with the switch for the process environment on too',
+    (name) => {
+      const state = StateImpl({ host });
+      state.setEnv('OTHER', 'other-value');
+      state.setUseProcessEnvironmentForPlaceholders(true);
+
+      expect(state.getEnv(name)).toBeUndefined();
+      expect(() =>
+        replaceEnvSpecificValues({ content: `\${${name}}`, state })
+      ).toThrow(`No value found for placeholder "${name}"`);
+    }
+  );
+
+  test.each(MEMBER_NAMES.filter((name) => name !== '__proto__'))(
+    '15: a value that is set under %s is read back, by setEnv, setEnvs and the initial values, and fills its placeholder',
+    (name) => {
+      const viaSetEnv = StateImpl({ host });
+      viaSetEnv.setEnv(name, 'set-by-setEnv');
+      const viaSetEnvs = StateImpl({ host });
+      viaSetEnvs.setEnvs(JSON.parse(`{"${name}":"set-by-setEnvs"}`));
+      const viaInitial = StateImpl({
+        host,
+        env: JSON.parse(`{"${name}":"set-initially"}`),
+      });
+
+      expect(viaSetEnv.getEnv(name)).toBe('set-by-setEnv');
+      expect(viaSetEnvs.getEnv(name)).toBe('set-by-setEnvs');
+      expect(viaInitial.getEnv(name)).toBe('set-initially');
+      expect(
+        replaceEnvSpecificValues({
+          content: `{"v":"\${${name}}"}`,
+          state: viaSetEnv,
+        })
+      ).toBe('{"v":"set-by-setEnv"}');
+      // an empty string is a value
+      viaSetEnv.setEnv(name, '');
+      expect(viaSetEnv.getEnv(name)).toBe('');
+    }
+  );
+
+  test('16: __proto__ can never be set (the assignment and the merge skip it), so its placeholder is always reported as missing, and no state is changed by trying', () => {
+    const state = StateImpl({ host });
+    state.setEnv('__proto__', 'polluted');
+    state.setEnvs(JSON.parse('{"__proto__":{"polluted":"yes"}}'));
+
+    expect(state.getEnv('__proto__')).toBeUndefined();
+    expect(state.getEnv('polluted')).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(() =>
+      replaceEnvSpecificValues({ content: '${__proto__}', state })
+    ).toThrow('No value found for placeholder "__proto__"');
+  });
+
+  test('17: a name is looked up as it is written, not by a prefix of it or in another case', () => {
+    const state = StateImpl({ host });
+    state.setEnv('toString', 'a-value');
+
+    expect(state.getEnv('tostring')).toBeUndefined();
+    expect(state.getEnv('toStrin')).toBeUndefined();
+    expect(state.getEnv('toString')).toBe('a-value');
+  });
+});

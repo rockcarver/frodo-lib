@@ -839,10 +839,46 @@ export async function readFiles(directory: string): Promise<
 }
 
 /**
+ * Where the parser of JSON says that a text is not JSON: the number after `at position` in its message (`... in JSON at position
+ * 8`), and nothing else of the message. The messages of the parser that give a position hold no part of the text. The messages
+ * that show a window of the text (`Unexpected token 'x', "..." is not valid JSON`) hold quotes and give no position, and so does
+ * `Unexpected end of JSON input`. A message with a quote in it, or with anything after the position but the line and the column,
+ * is therefore not read, so a text that itself says `at position 7` is not taken for a position.
+ */
+const POSITION_OF_THE_PARSER =
+  /^[^"]* at position (\d+)(?: \(line \d+ column \d+\))?$/;
+
+/**
+ * The error that says a text is not JSON, in place of the one of the parser, for a text whose placeholders were filled. The
+ * parser puts a window of the text into its message, the whole text when it is short, so a value that a placeholder was filled
+ * with (a secret of the state or a variable of the process) would reach the message, the chain of causes and the stack. The
+ * error here holds the position that the parser gives, if it gives one, and nothing else of what it said. The parser (V8, as
+ * measured on Node.js 26.5) gives a position for a `:` that is missing after a property name (`{"a" 1}`), a `,` or `}` that is
+ * missing after a value (also when the text ends there: `{"a":1`), a property name that is not a double-quoted string (`{a: 1}`,
+ * `{"a": 1,}`), a string that is not closed, a bad escape and text after the value, and gives none for `Unexpected token` (a word or
+ * a character where a value must start: `{"a": abc}`, `[1,]`, `{"a": }`) and for `Unexpected end of JSON input` (a text that ends
+ * where a value must start: `{"a":`, `[1,`, an empty text, blanks only): then the error says only that the text is not JSON, and the
+ * caller names the file or the object.
+ * @param {unknown} error what the parser threw
+ * @returns {FrodoError} the error to keep as the cause
+ */
+export function notJson(error: unknown): FrodoError {
+  const position = POSITION_OF_THE_PARSER.exec(
+    error instanceof Error ? error.message : ''
+  )?.[1];
+  return new FrodoError(
+    position === undefined
+      ? 'The text is not valid JSON.'
+      : `The text is not valid JSON at position ${position}, counted in the text after its placeholders are filled.`
+  );
+}
+
+/**
  * Reads a JSON file and resolves any environment placeholders.
  * @param {string | number} filePath path or file descriptor to the JSON file
  * @param {boolean} resolvePlaceholders optional boolen to ignore placeholders
  * @returns {object} the parsed JSON with placeholders resolved
+ * @throws {FrodoError} if the file cannot be read ("Error reading file"), a placeholder has no value, or the text is not JSON ("Error parsing JSON from" and the file name). When the placeholders are filled the cause gives the position that the parser gives, if it gives one (it gives none for `Unexpected token`, where a word or a character stands that cannot start a value, and for a text that ends where a value must start), and never a part of the text, because the text holds the values that the placeholders were filled with. When they are not filled (`resolvePlaceholders` false) the cause is the error of the parser, which quotes a window of the file as it is written
  */
 export function readJsonFile({
   filePath,
@@ -865,7 +901,12 @@ export function readJsonFile({
   try {
     return parseExportJson(content);
   } catch (error) {
-    throw new FrodoError(`Error parsing JSON from ${filePath}`, error);
+    // the error of the parser holds a window of the text. After the fill the text holds the values of the placeholders, so the
+    // window is never kept; a file that was not filled holds what a person wrote into it, and the window is what helps them
+    throw new FrodoError(
+      `Error parsing JSON from ${filePath}`,
+      resolvePlaceholders ? notJson(error) : error
+    );
   }
 }
 
@@ -931,8 +972,9 @@ export function substituteEnvParams(input: string, reader: Reader): string {
 export function unSubstituteEnvParams(input: string, reader: Reader): string {
   Object.entries(reader).forEach(([key, value]) => {
     // replaceall(`${key}`, value, input) semantics: on import, the `${KEY}`
-    // placeholder is replaced by the env VALUE.
-    input = input.replaceAll(`\${${key}}`, value);
+    // placeholder is replaced by the env VALUE, as it is: a function gives the
+    // replacement, so that `$$`, `$&` and `$1` of a value are not patterns.
+    input = input.replaceAll(`\${${key}}`, () => value);
   });
   return input;
 }
