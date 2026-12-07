@@ -35,6 +35,7 @@ import {
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
+import { pushEmailTemplatesConfig } from './EmailTemplateOps';
 import { FrodoError } from './FrodoError';
 import {
   pushOrgPrivilegesConfig,
@@ -128,6 +129,19 @@ const ROWS: Row[] = [
       'custom-nodes/nodes/Zion/Zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
     },
     push: pushCustomNodesConfig,
+  },
+  {
+    type: 'email templates',
+    id: 'emailTemplate/zion',
+    files: {
+      'email-templates/zion/zion.json': textOf({
+        _id: 'emailTemplate/zion',
+        html: { en: { file: 'zion.en.html' } },
+      }),
+      // the page is raw: its text is the body of the request as well, and a placeholder in it is never filled
+      'email-templates/zion/zion.en.html': `<p>${BODY} \${B1R3_FILLED}</p>\n`,
+    },
+    push: pushEmailTemplatesConfig,
   },
 ];
 

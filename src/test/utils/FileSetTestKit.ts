@@ -1,9 +1,19 @@
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import { inspect } from 'node:util';
 import axios, { type AxiosRequestConfig } from 'axios';
 import StateImpl, { type State } from '../../shared/State';
 import {
   createMemoryFileSetReader,
   type FileSetReader,
+  type VirtualFileSet,
 } from '../../utils/FileSetUtils';
 import { stubAdapter, type StubAnswer } from './StubAdapter';
 
@@ -363,3 +373,41 @@ export const ROUND_TRIP_TEXTS: {
     afterImport: 'a filled-by-the-state here',
   },
 ];
+
+/**
+ * Every file below a folder of the machine, by its path below the folder, with its text.
+ * @param {string} folder the folder
+ * @param {string} prefix Optional. The path below the folder that is read (for the recursion)
+ * @returns {Record<string, string>} the texts by path
+ */
+export function filesBelow(
+  folder: string,
+  prefix = ''
+): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(join(folder, prefix))) {
+    const path = prefix === '' ? name : `${prefix}/${name}`;
+    if (statSync(join(folder, path)).isDirectory()) {
+      Object.assign(found, filesBelow(folder, path));
+    } else {
+      found[path] = readFileSync(join(folder, path), 'utf8');
+    }
+  }
+  return found;
+}
+
+/**
+ * A consumer of a file set that does what a command line does with one: it removes the folders that the set owns, then writes
+ * the files. For the tests that prove what a pull that owns no folder protects.
+ * @param {string} root the folder that the file set is written below
+ * @param {VirtualFileSet} fileSet the file set
+ */
+export function writeFileSet(root: string, fileSet: VirtualFileSet): void {
+  for (const folder of fileSet.ownedFolders) {
+    rmSync(join(root, folder), { recursive: true, force: true });
+  }
+  for (const { path, content } of fileSet.files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+}

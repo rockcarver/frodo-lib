@@ -844,6 +844,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'authn.settings.pushAuthenticationSettingsConfig': { excluded: true },
   'authn.node.pullCustomNodesConfig': { excluded: true },
   'authn.node.pushCustomNodesConfig': { excluded: true },
+  'email.template.pullEmailTemplatesConfig': { excluded: true },
+  'email.template.pushEmailTemplatesConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

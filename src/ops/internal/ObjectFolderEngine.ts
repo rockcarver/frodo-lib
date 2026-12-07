@@ -129,8 +129,14 @@ export type ObjectFolderSpec = {
   ) => ObjectReference[];
 };
 
-/** Whether a value is a JSON object: not `null`, not an array. */
-const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+/**
+ * Whether a value is a JSON object: not `null`, not an array.
+ * @param {unknown} value the value
+ * @returns {boolean} true for an object that is not a list
+ */
+export const isJsonObject = (
+  value: unknown
+): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The findings that do not mean that an object is missing from the file set: a notice, and an entry that is not an object of the type. */

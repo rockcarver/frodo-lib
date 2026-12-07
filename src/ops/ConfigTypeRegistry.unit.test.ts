@@ -53,6 +53,11 @@ import {
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
 import {
+  emailTemplatesConfigType,
+  pullEmailTemplatesConfig,
+  pushEmailTemplatesConfig,
+} from './EmailTemplateOps';
+import {
   accessConfigType,
   auditConfigType,
   connectorServersConfigType,
@@ -355,6 +360,7 @@ describe('the registry of configuration types', () => {
       agentsConfigType,
       aiAgentsConfigType,
       customNodesConfigType,
+      emailTemplatesConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -751,7 +757,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the email templates, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === emailTemplatesConfigType)
+    ).toHaveLength(1);
+    expect(emailTemplatesConfigType).toEqual({
+      key: 'email-templates',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 100,
+      importOrder: 110,
+      pull: pullEmailTemplatesConfig,
+      push: pushEmailTemplatesConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -766,6 +788,7 @@ describe('the registry of configuration types', () => {
       ['csp', 70, 80],
       ['custom-nodes', 80, 90],
       ['email-provider', 90, 100],
+      ['email-templates', 100, 110],
       ['idm-authentication', 115, 125],
       ['internal-roles', 120, 1120],
       ['kba', 140, 130],
@@ -959,6 +982,7 @@ describe('the module stays pure', () => {
     const OWNER_MODULES = [
       './AgentOps',
       './AuthenticationSettingsOps',
+      './EmailTemplateOps',
       './IdmConfigOps',
       './InternalRoleOps',
       './NodeOps',
@@ -973,6 +997,7 @@ describe('the module stays pure', () => {
 
     expect(imports).toContain('./AgentOps');
     expect(imports).toContain('./AuthenticationSettingsOps');
+    expect(imports).toContain('./EmailTemplateOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./NodeOps');

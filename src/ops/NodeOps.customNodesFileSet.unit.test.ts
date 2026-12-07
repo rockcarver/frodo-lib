@@ -21,18 +21,9 @@
  * Hermetic: made-up data and the reference exports, no tenant, no recording; the one folder that is written is a temporary folder
  * that the test removes. The sample host is `https://openam-matrix.example.com/am`.
  */
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FrodoLib } from '../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
@@ -40,13 +31,14 @@ import { routedTenant } from '../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
   everythingOf,
+  filesBelow,
   newState,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
+  writeFileSet,
 } from '../test/utils/FileSetTestKit';
 import { saveJsonToFile, saveTextToFile } from '../utils/ExportImportUtils';
-import { type VirtualFileSet } from '../utils/FileSetUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
 import { FrodoError } from './FrodoError';
 import {
@@ -72,19 +64,6 @@ const CREATE = 'POST /am/json/node-designer/node-type';
 const entities = (): Record<string, unknown>[] =>
   JSON.parse(readFileSync(join(GOLDEN, 'entities.json'), 'utf8'));
 
-/** Every file below a folder, by its path below the folder. */
-function filesBelow(folder: string, prefix = ''): Record<string, string> {
-  const found: Record<string, string> = {};
-  for (const name of readdirSync(join(folder, prefix))) {
-    const path = prefix === '' ? name : `${prefix}/${name}`;
-    if (statSync(join(folder, path)).isDirectory()) {
-      Object.assign(found, filesBelow(folder, path));
-    } else {
-      found[path] = readFileSync(join(folder, path), 'utf8');
-    }
-  }
-  return found;
-}
 const goldenFiles = (): Record<string, string> =>
   filesBelow(join(GOLDEN, 'files'));
 
@@ -123,17 +102,6 @@ const filesOf = (
   }),
   [`${FOLDER}/${name}/${name}.js`]: script,
 });
-
-/** A consumer of a file set that does what a command line does with one: cleans the owned folders, writes the files. */
-function writeFileSet(root: string, fileSet: VirtualFileSet): void {
-  for (const folder of fileSet.ownedFolders) {
-    rmSync(join(root, folder), { recursive: true, force: true });
-  }
-  for (const { path, content } of fileSet.files) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
-  }
-}
 
 describe('splitCustomNodesConfig', () => {
   it('gives the golden file set, byte for byte: the JSON and the script of each node, and the folder `custom-nodes/nodes` owned', () => {

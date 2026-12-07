@@ -16,6 +16,7 @@ import {
 import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
+import { emailTemplatesConfigType } from './EmailTemplateOps';
 import {
   accessConfigType,
   auditConfigType,
@@ -49,6 +50,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   cspConfigType,
   customNodesConfigType,
   emailProviderConfigType,
+  emailTemplatesConfigType,
   idmAuthenticationConfigType,
   internalRolesConfigType,
   kbaConfigType,
