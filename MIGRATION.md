@@ -1335,6 +1335,30 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
+- New in 5.x: `frodo.secretStore.pullSecretMappingsConfig` and
+  `pushSecretMappingsConfig` (the mappings of the secret store `ESV` of every
+  realm), and `frodo.idm.config.pullOrgPrivilegesConfig` and
+  `pushOrgPrivilegesConfig` (the organization privileges: `privilegeAssignments`
+  and one entity for each realm). They carry the logic that the config-manager
+  commands of frodo-cli had for these types, and differ from what the commands
+  did in these ways, so a command line that moves to them changes with them:
+  a push does not read the list of realms, it pushes the realm folders that the
+  file set holds (so the organization privileges of a realm that the tenant does
+  not have are pushed too, where the command pushed only the realms that the
+  tenant lists); a push refuses with no request a file whose `_id` is not an id
+  of the type (the secret mappings: an id that is not one name, or a `secretId`
+  that is not the `_id`, because the request is made for the `secretId`; the
+  organization privileges: any id but `privilegeAssignments`, `privileges` or a
+  name that ends in `OrgPrivileges`), where the command sent what the file held;
+  a push writes in the order of the ids (the command wrote the privilege
+  assignments first, then the realms in the order of the list of realms); of
+  two secret mapping files whose ids differ only in case the later fails; the
+  file name of a long id is cut and ends with a checksum of the whole id, and a
+  push never reads a name. A realm that cannot be read, and an entity that cannot
+  be read, are findings of the pull and no longer stop it: the other realms and
+  entities are still pulled, and the caller decides the exit code from the
+  findings. The same files are written, byte for byte, for the answers that the
+  recordings of the command hold.
 
 **Deprecation**:
 
