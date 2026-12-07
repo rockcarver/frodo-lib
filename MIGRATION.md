@@ -1359,6 +1359,22 @@ releases missed):
   entities are still pulled, and the caller decides the exit code from the
   findings. The same files are written, byte for byte, for the answers that the
   recordings of the command hold.
+- New in 5.x: `frodo.idm.config.pullPasswordPolicyConfig` and
+  `pushPasswordPolicyConfig` (the password policy: the config entity
+  `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm
+  of a deployment that is not Cloud). They carry the logic that the config-manager
+  commands had for this type, with the same requests (the list of realms, then
+  one entity for each realm, and on a push one `PUT` for each file) and the same
+  file names, and differ in these ways: a push refuses with no request a file whose
+  `_id` is not the id of the entity of its realm, where the command sent the whole
+  `idm` map that the file held, whatever it named (a file may still hold the entity
+  itself or the entity as the only member of `idm`); a push writes the realms in
+  the order of the realm folders; a realm whose entity cannot be read is a finding
+  that names the realm and holds the cause (the error, the request that failed and
+  what the tenant said, on one line), and the other realms are still pulled; every
+  `${` in a file that a pull writes is escaped, so that a push reads it as text and
+  fills only the names of the state that a person wrote there. The files are the
+  ones that the command wrote, byte for byte, for the answers of its recordings.
 
 **Deprecation**:
 

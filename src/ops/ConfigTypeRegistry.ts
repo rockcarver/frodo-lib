@@ -24,6 +24,7 @@ import {
   kbaConfigType,
   localesConfigType,
   orgPrivilegesConfigType,
+  passwordPolicyConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
@@ -49,6 +50,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   kbaConfigType,
   localesConfigType,
   orgPrivilegesConfigType,
+  passwordPolicyConfigType,
   connectorServersConfigType,
   secretMappingsConfigType,
   termsAndConditionsConfigType,

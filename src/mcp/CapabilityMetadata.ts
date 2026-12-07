@@ -836,6 +836,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'agent.pushAiAgentsConfig': { excluded: true },
   'idm.config.pullOrgPrivilegesConfig': { excluded: true },
   'idm.config.pushOrgPrivilegesConfig': { excluded: true },
+  'idm.config.pullPasswordPolicyConfig': { excluded: true },
+  'idm.config.pushPasswordPolicyConfig': { excluded: true },
   'secretStore.pullSecretMappingsConfig': { excluded: true },
   'secretStore.pushSecretMappingsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
