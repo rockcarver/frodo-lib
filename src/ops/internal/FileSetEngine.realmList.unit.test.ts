@@ -12,6 +12,7 @@
  * Hermetic: made-up objects and files, a reader over memory, a state with a made-up host, no tenant, no recording.
  */
 import { jest } from '@jest/globals';
+import { AxiosError } from 'axios';
 import Constants from '../../shared/Constants';
 import StateImpl, { type State } from '../../shared/State';
 import {
@@ -20,6 +21,7 @@ import {
   everythingOf,
   FILL_SECRET,
   newState,
+  reachableTextOf,
   readerOf,
 } from '../../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../../utils/FileSetUtils';
@@ -1497,6 +1499,103 @@ describe('withoutRequest: the error of a failed write without the request', () =
     expect((copy.originalErrors[0] as FrodoError).httpStatus).toBe(400);
     // what was passed in is not changed
     expect(JSON.stringify(failed().config)).toContain(FILL_SECRET);
+  });
+
+  describe('a failure with no answer: axios names the error after the error of the system that it wrapped', () => {
+    const noAnswer = () => {
+      const system = Object.assign(
+        new Error('connect ECONNREFUSED 127.0.0.1:1'),
+        {
+          code: 'ECONNREFUSED',
+          syscall: 'connect',
+        }
+      );
+      const error = AxiosError.from(
+        system,
+        null as never,
+        {
+          url: 'https://openam-matrix.example.com/am/json/x',
+          method: 'put',
+          data: JSON.stringify({ jwkSet: FILL_SECRET }),
+          headers: { Authorization: `Bearer ${FILL_SECRET}` },
+        } as never,
+        { _header: `PUT /x HTTP/1.1\r\nAuthorization: Bearer ${FILL_SECRET}` }
+      );
+      Object.assign(error, {
+        nameResolutionDiagnosis: { message: 'the name does not exist' },
+        proxyFailure: {
+          code: 'PROXY_UNREACHABLE',
+          message: 'the proxy is down',
+        },
+      });
+      return error;
+    };
+
+    it('is told by isAxiosError, not by the name: the name is the one of the error of the system', () => {
+      const error = noAnswer();
+      expect(error.name).toBe('Error');
+      expect(error.isAxiosError).toBe(true);
+      expect(JSON.stringify(Object.getOwnPropertyNames(error))).toContain(
+        'config'
+      );
+    });
+
+    it('is copied without the config, the headers, the body, the request and the cause, and keeps the name, the message, the code, the method and the url', () => {
+      const original = noAnswer();
+
+      const copy = withoutRequest(original) as AxiosError;
+
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+      expect(reachableTextOf(copy)).not.toContain('Bearer');
+      expect(copy).not.toBe(original);
+      expect(copy.name).toBe('Error');
+      expect(copy.isAxiosError).toBe(true);
+      expect(copy.message).toBe('connect ECONNREFUSED 127.0.0.1:1');
+      expect(copy.code).toBe('ECONNREFUSED');
+      expect(copy.config?.url).toBe(
+        'https://openam-matrix.example.com/am/json/x'
+      );
+      expect(copy.config?.method).toBe('put');
+      expect(copy.config?.data).toBeUndefined();
+      expect(Object.keys(copy.config?.headers ?? {})).toEqual([]);
+      expect(copy).not.toHaveProperty('request');
+      expect(copy.cause).toBeUndefined();
+      // what the message of a failed request prints stays: the two facts that the library attached
+      expect(copy).toMatchObject({
+        nameResolutionDiagnosis: { message: 'the name does not exist' },
+        proxyFailure: { code: 'PROXY_UNREACHABLE' },
+      });
+      // what was passed in is not changed
+      expect(reachableTextOf(original)).toContain(FILL_SECRET);
+    });
+
+    it('gives the wrapper of the failure the same combined message, code and http fields as before the copy', () => {
+      const original = new FrodoError('Error writing', noAnswer());
+
+      const copy = withoutRequest(original) as FrodoError;
+
+      expect(copy.getCombinedMessage()).toBe(original.getCombinedMessage());
+      expect(copy.httpCode).toBe('ECONNREFUSED');
+      expect(copy.isHttpError).toBe(original.isHttpError);
+      expect(reachableTextOf(copy)).not.toContain(FILL_SECRET);
+    });
+
+    it('keeps the status of an error that has an answer under the name of the error of the system, and does not copy a plain error that is not an error of axios', () => {
+      const answered = Object.assign(noAnswer(), {
+        status: 502,
+        response: {
+          status: 502,
+          statusText: 'Bad Gateway',
+          data: { message: 'gw' },
+        },
+      });
+      const plain = Object.assign(new Error('plain'), {
+        config: { secret: 1 },
+      });
+
+      expect((withoutRequest(answered) as AxiosError).status).toBe(502);
+      expect(withoutRequest(plain)).toBe(plain);
+    });
   });
 
   it('keeps the transaction id and the code of a FrodoError, and an error that holds no request as it is', () => {

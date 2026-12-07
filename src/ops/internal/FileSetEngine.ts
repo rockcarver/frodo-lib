@@ -1654,11 +1654,16 @@ export async function readAndSplitRealmList({
 
 /**
  * An error as a caller of a push may keep it, without the request that failed. The error of a failed request holds the request:
- * its body and its headers, and the body of a write of an object that can hold a key set holds the key set, which the error view
- * redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError` keeps its message,
- * its code and its transaction id and holds the copies of its errors; the error of a request keeps its message, its code, the
- * method and the url of the request and the answer of the server (its status, its text and its body, which is the server's and
- * not ours) and nothing else; any other error is kept as it is. The object that was passed in is not changed.
+ * its body and its headers (the bearer token), and the body of a write of an object that can hold a key set holds the key set,
+ * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError`
+ * keeps its message, its code and its transaction id and holds the copies of its errors; the error of a request keeps its name,
+ * message and code, its status, the method and the url of the request, the answer of the server (its status, its text and its
+ * body, which is the server's and not ours) and the two facts that the library attaches to a failure of the network (the proxy
+ * that failed, why a name did not resolve), and nothing else. The error of a request is every error that axios made, which is
+ * told by `isAxiosError` and not by the name: a failure with no answer (the connection was refused, the name did not resolve,
+ * the connection was reset) has the name of the error of the system that axios wrapped, and holds the request and the headers
+ * all the same. Its `cause`, the error of the system, is not kept. Any other error is kept as it is. The object that was passed
+ * in is not changed.
  * @param {unknown} error what the write threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
@@ -1683,6 +1688,7 @@ export function withoutRequest(error: unknown, depth = 0): Error {
     return copy;
   }
   const request = error as Error & {
+    isAxiosError?: boolean;
     config?: { url?: string; method?: string };
     response?: {
       status?: number;
@@ -1690,18 +1696,24 @@ export function withoutRequest(error: unknown, depth = 0): Error {
       data?: unknown;
       headers?: unknown;
     };
+    status?: number;
     code?: string;
+    proxyFailure?: unknown;
+    nameResolutionDiagnosis?: unknown;
   };
-  if (error.name !== 'AxiosError') return error;
+  if (error.name !== 'AxiosError' && request.isAxiosError !== true) {
+    return error;
+  }
   const config = {
     url: request.config?.url,
     method: request.config?.method,
     headers: {},
   };
   const copy = Object.assign(new Error(error.message), {
-    name: 'AxiosError',
+    name: error.name,
     isAxiosError: true,
     code: request.code,
+    status: request.status ?? request.response?.status,
     config,
     response: request.response && {
       status: request.response.status,
@@ -1711,6 +1723,13 @@ export function withoutRequest(error: unknown, depth = 0): Error {
       config,
     },
   });
+  // the two facts that the library attaches to a failure of the network: they hold no credential (the proxy without its user info,
+  // a sentence), and the message of a failed request prints them
+  for (const fact of ['proxyFailure', 'nameResolutionDiagnosis'] as const) {
+    if (request[fact] !== undefined) {
+      Object.assign(copy, { [fact]: request[fact] });
+    }
+  }
   copy.stack = error.stack;
   return copy;
 }
