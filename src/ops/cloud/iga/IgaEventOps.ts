@@ -20,6 +20,7 @@ import {
   getMetadata,
   getResult,
 } from '../../../utils/ExportImportUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import {
   EmailTemplateSkeleton,
   importEmailTemplates,
@@ -333,7 +334,7 @@ export async function readEventByName({
 }): Promise<EventSkeleton> {
   try {
     const answered = await queryEvents({
-      queryFilter: `name eq "${eventName}"`,
+      queryFilter: `name eq "${escapeFilterValue(eventName, '"')}"`,
       state,
     });
     // the name goes into the filter of the lookup, which can answer more than the event that was named

@@ -36,6 +36,7 @@ import {
   transformScriptStringsToArrays,
 } from '../../../utils/ExportImportUtils';
 import { mergeDeep } from '../../../utils/JsonUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import {
   EmailTemplateSkeleton,
   importEmailTemplates,
@@ -1129,7 +1130,7 @@ async function getWorkflowRequestFormAndTypeDependencies({
         (
           await queryRequestTypes({
             // This query only works if the workflow ID is all lowercase (probably because workflow IDs are case insensitive)
-            queryFilter: `workflow/id eq "${workflowId.toLowerCase()}"`,
+            queryFilter: `workflow/id eq "${escapeFilterValue(workflowId.toLowerCase(), '"')}"`,
             fields: ['id'],
             state,
           })
