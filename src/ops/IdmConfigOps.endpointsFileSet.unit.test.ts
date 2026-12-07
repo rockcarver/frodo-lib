@@ -123,6 +123,20 @@ describe('splitEndpointsConfig', () => {
     expect(result.fileSet.ownedFolders).toEqual([FOLDER]);
   });
 
+  it('takes an endpoint whose `file` is empty for an endpoint of the tenant that holds its script, as the command line did, and not for a file on the server', () => {
+    const { fileSet, findings } = splitEndpointsConfig([
+      endpoint({ file: '', source: 'return 1;' }),
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(pathsOf(fileSet)).toEqual([
+      `${FOLDER}/sample/sample.js`,
+      `${FOLDER}/sample/sample.json`,
+    ]);
+    expect(fileSet.files[0].content).toBe('return 1;\n');
+    expect(JSON.parse(fileSet.files[1].content).file).toBe('sample.js');
+  });
+
   it('gives the bytes that the command line writes today: the JSON of `saveJsonToFile` with its `_rev`, and the script of `saveTextToFile`', () => {
     const directory = mkdtempSync(join(tmpdir(), 'frodo-endpoints-'));
     try {

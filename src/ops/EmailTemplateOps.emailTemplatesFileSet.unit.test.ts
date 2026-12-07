@@ -261,6 +261,18 @@ describe('splitEmailTemplatesConfig', () => {
     );
   });
 
+  it('leaves a style sheet that is null in the JSON as it is, and writes no file for it, as for a template that holds none', () => {
+    const { fileSet, findings } = splitEmailTemplatesConfig([
+      template({ html: {}, message: {}, styles: null }),
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(pathsOf(fileSet)).toEqual([`${FOLDER}/sample/sample.json`]);
+    expect(JSON.parse(jsonOf(fileSet))).toEqual(
+      expect.objectContaining({ styles: null })
+    );
+  });
+
   it('refuses a template whose pages or messages are not an object of texts, whose style sheet is not a text, or whose language is not a name, writes the others and owns no folder', () => {
     for (const bad of [
       template({ _id: 'emailTemplate/bad', html: '<p>a text</p>' }),

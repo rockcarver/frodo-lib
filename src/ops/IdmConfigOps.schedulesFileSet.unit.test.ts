@@ -682,6 +682,26 @@ describe('mergeSchedulesConfig', () => {
     });
   });
 
+  it('sends the script that the JSON holds when its reference is empty, as the command line did, and reads no file for it', async () => {
+    const reads = await mergeSchedulesConfig({
+      reader: readerOf({
+        [`${FOLDER}/empty/empty.json`]: jsonText({
+          _id: 'schedule/empty',
+          invokeContext: { script: { file: '', source: 'inline();' } },
+          invokeService: 'script',
+        }),
+      }),
+      state: state(),
+    });
+
+    expect(reads.map(({ id, error }) => [id, error])).toEqual([
+      ['schedule/empty', undefined],
+    ]);
+    expect(reads[0].object?.invokeContext).toEqual({
+      script: { file: '', source: 'inline();' },
+    });
+  });
+
   it('fails the folder with a reference that is not one that a pull wrote, and names no reference', async () => {
     const s = state();
     s.setEnv('PLACE', 'placeholder');

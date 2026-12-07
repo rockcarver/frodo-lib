@@ -377,6 +377,109 @@ describe('the split', () => {
     expect(JSON.stringify(entries)).toBe(before);
   });
 
+  it('leaves the modified properties out of the JSON at every depth, and keeps every other key', () => {
+    const { fileSet } = splitObjectFolders({
+      spec: TOY,
+      entries: [
+        toy('a', {
+          createdBy: 'x',
+          creationDate: 'x',
+          lastModifiedBy: 'x',
+          lastModifiedDate: 'x',
+          nested: {
+            modifiedDate: 'x',
+            kept: 1,
+            deeper: [{ lastChanged: 'x', kept: 2 }],
+          },
+        }),
+      ],
+    });
+
+    expect(fileSet.files).toEqual([
+      {
+        path: 'toys/a/a.json',
+        content: json({
+          _id: 'toy/a',
+          nested: { deeper: [{ kept: 2 }], kept: 1 },
+        }),
+      },
+    ]);
+  });
+
+  it('throws an error that is not a refusal, from the plan of an entry or from the files of its plan, and does not turn it into a finding', () => {
+    const planFails: ObjectFolderSpec = {
+      ...TOY,
+      planOf: () => {
+        throw new TypeError('a bug in the type');
+      },
+    };
+    const extractFails: ObjectFolderSpec = {
+      ...TOY,
+      planOf: (entry, id) => {
+        const plan = TOY.planOf(entry, id);
+        if ('notOfType' in plan) return plan;
+        return {
+          ...plan,
+          extract: () => {
+            throw new TypeError('a bug in the files of the type');
+          },
+        };
+      },
+    };
+
+    expect(() =>
+      splitObjectFolders({ spec: planFails, entries: [toy('a')] })
+    ).toThrow('a bug in the type');
+    expect(() =>
+      splitObjectFolders({ spec: extractFails, entries: [toy('a')] })
+    ).toThrow('a bug in the files of the type');
+  });
+
+  it('refuses an object one of whose files would have a name that a file set cannot hold (a companion file whose ending is longer than the type said), and writes the others', () => {
+    const overlong: ObjectFolderSpec = {
+      ...TOY,
+      planOf: (entry, id) => {
+        const plan = TOY.planOf(entry, id);
+        if ('notOfType' in plan) return plan;
+        return {
+          ...plan,
+          extract: (stem, folderName) => {
+            const made = plan.extract(stem, folderName);
+            return {
+              object: made.object,
+              companions: [
+                ...made.companions,
+                {
+                  name: `${stem}.an-ending-longer-than-the-type-said.txt`,
+                  text: 'x',
+                },
+              ],
+            };
+          },
+        };
+      },
+    };
+
+    const { fileSet, findings } = splitObjectFolders({
+      spec: overlong,
+      entries: [toy('short'), toy('n'.repeat(300))],
+    });
+
+    expect(findings).toEqual([
+      {
+        kind: 'refused',
+        id: `toy/${'n'.repeat(300)}`,
+        message:
+          'one of its files would have a name that a file set cannot hold',
+      },
+    ]);
+    expect(fileSet.files.map(({ path }) => path)).toEqual([
+      'toys/short/short.an-ending-longer-than-the-type-said.txt',
+      'toys/short/short.json',
+    ]);
+    expect(fileSet.ownedFolders).toEqual([]);
+  });
+
   it.each([
     ['undefined', undefined],
     ['null', null],
@@ -601,6 +704,46 @@ describe('the merge', () => {
     expect(reads[0].object).toEqual({ _id: 'toy/a', text: 'dollar name\n' });
   });
 
+  it('reads a reference at a key that holds two escaped `${`, as a pull writes it', async () => {
+    const KEY = 'k${a}${b}';
+    const keyed: ObjectFolderSpec = {
+      ...TOY,
+      referencesOf: (object) => {
+        const holder = object[KEY] as { file: string } | undefined;
+        return holder === undefined
+          ? []
+          : [
+              {
+                file: holder.file,
+                at: [KEY],
+                label: 'the text',
+                put: (value: string) => {
+                  object[KEY] = value;
+                },
+              },
+            ];
+      },
+    };
+    // a pull writes the key with every `${` escaped
+    const written = json({
+      _id: 'toy/a',
+      [KEY.replaceAll('${', '\\${')]: { file: 'a.txt' },
+    });
+    expect(written).toContain('\\\\${a}');
+
+    const reads = await mergeObjectFolders({
+      spec: keyed,
+      reader: readerOf({
+        'toys/a/a.json': written,
+        'toys/a/a.txt': 'two escapes\n',
+      }),
+      state: state(),
+    });
+
+    expect(reads[0].error).toBeUndefined();
+    expect(reads[0].object).toEqual({ _id: 'toy/a', [KEY]: 'two escapes\n' });
+  });
+
   it('refuses a name of a key that a placeholder made (a reference is looked for by the keys that were written)', async () => {
     const s = state();
     s.setEnv('K', 'text');
@@ -695,6 +838,50 @@ describe('the merge', () => {
     expect(reads.find((read) => read.object)?.id).toBe('toy/ok');
   });
 
+  it('fails a folder whose name is one name but is too long to be the name of a file of a file set, and asks for none of its files', async () => {
+    const long = 'n'.repeat(300);
+    const asked: string[] = [];
+    const reader: FileSetReader = {
+      listDirectory: async (path) =>
+        path === 'toys' ? [{ name: long, isDirectory: true }] : undefined,
+      readFile: async (path) => {
+        asked.push(path);
+        return json(toy(long));
+      },
+    };
+
+    const reads = await mergeObjectFolders({
+      spec: TOY,
+      reader,
+      state: state(),
+    });
+
+    expect(asked).toEqual([]);
+    expect(reads).toHaveLength(1);
+    expect(reads[0].error?.message).toMatch(
+      /is not a path inside a file set: it has a part of more than 255 bytes/
+    );
+  });
+
+  it('refuses a reference when a key that a placeholder made takes the place of another key of the file, even when both name the same file', async () => {
+    const s = state();
+    s.setEnv('K', 'text');
+    const reads = await mergeObjectFolders({
+      spec: TOY,
+      reader: readerOf({
+        // the two keys are one key once the placeholder is filled, and the last of them wins: the file holds two references, and
+        // the one that is read is not the one at the key that a pull wrote
+        'toys/a/a.json':
+          '{ "_id": "toy/a", "text": { "file": "a.txt" }, "${K}": { "file": "a.txt" } }\n',
+        'toys/a/a.txt': 'x\n',
+      }),
+      state: s,
+    });
+
+    expect(reads[0].object).toBeUndefined();
+    expect(reads[0].error?.message).toMatch(/keys are not the same/);
+  });
+
   it('writes the control characters of a folder name that cannot be used as a message does in the id of its outcome, and leaves the id of a folder with an ordinary name as it is, a long one included', async () => {
     // a message cuts a long value, and the id of an ordinary folder is not cut
     const long = 'n'.repeat(120);
@@ -741,6 +928,38 @@ describe('the merge', () => {
     expect(outcomes[0].error).toBeInstanceOf(FrodoError);
     expect(outcomes[0].id).not.toMatch(/\p{Cc}/u);
     expect(written).toEqual(['toy/ok']);
+  });
+
+  it('fails a folder whose JSON is not an object, and a folder whose companion file the reader answers with something that is not text', async () => {
+    const reads = await mergeObjectFolders({
+      spec: TOY,
+      reader: {
+        listDirectory: async (path) =>
+          path === 'toys'
+            ? ['a', 'b', 'c', 'd'].map((name) => ({ name, isDirectory: true }))
+            : undefined,
+        readFile: async (path) =>
+          ({
+            'toys/a/a.json': '[{ "_id": "toy/a" }]\n',
+            'toys/b/b.json': 'null\n',
+            'toys/c/c.json': json({ _id: 'toy/c', text: { file: 'c.txt' } }),
+            'toys/c/c.txt': 7 as unknown as string,
+            'toys/d/d.json': json({ _id: 'toy/d', text: { file: 'd.txt' } }),
+            'toys/d/d.txt': 'fine\n',
+          })[path],
+      },
+      state: state(),
+    });
+
+    expect(reads.map(({ id, error }) => [id, error?.message])).toEqual([
+      ['toys/a/a.json', 'The file toys/a/a.json does not hold an object.'],
+      ['toys/b/b.json', 'The file toys/b/b.json does not hold an object.'],
+      [
+        'toys/c/c.json',
+        'The reader did not return text for the file of the text.',
+      ],
+      ['toy/d', undefined],
+    ]);
   });
 
   it('names an object whose `_id` a placeholder filled by the text of the file, and the write is given the id with the value', async () => {

@@ -176,7 +176,13 @@ describe('splitCustomNodesConfig', () => {
       const { fileSet, findings } = splitCustomNodesConfig([node(), bad]);
 
       expect(findings).toEqual([
-        { kind: 'refused', id: 'bad-1', message: expect.any(String) },
+        {
+          kind: 'refused',
+          id: 'bad-1',
+          message: expect.stringMatching(
+            /^it has no display name that is a text$|^its script is not a text$/
+          ),
+        },
       ]);
       expect(fileSet.files.map((f) => f.path)).toEqual([
         `${FOLDER}/Abc/Abc.js`,
@@ -226,6 +232,21 @@ describe('splitCustomNodesConfig', () => {
     expect(
       [...new Set(fileSet.files.map((f) => f.path.split('/')[2]))].sort()
     ).toEqual(['C%3Ax', 'a%2Fb', 'with space', 'x%07y', '${NAME}'].sort());
+  });
+
+  it('names the script of a node whose display name starts with a letter and a colon like the folder, as the command line did, and not with the `%3A` that the files of other types use after such a letter', () => {
+    const { fileSet, findings } = splitCustomNodesConfig([
+      node({ displayName: 'a:b' }),
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(fileSet.files.map((f) => f.path)).toEqual([
+      `${FOLDER}/a:b/a:b.js`,
+      `${FOLDER}/a:b/a:b.json`,
+    ]);
+    expect(JSON.parse(fileSet.files[1].content).script).toEqual({
+      file: 'a:b.js',
+    });
   });
 
   it('refuses a display name that leaves no name of a file (`..`, `.`), and writes the others', () => {
