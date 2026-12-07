@@ -611,6 +611,29 @@ describe('the pull', () => {
       'refused',
     ]);
     expect(result.fileSet.files).toHaveLength(2);
+    // the tenant lists realms whose entities were not read: the set lacks what they have, so it owns no folder
+    expect(result.fileSet.ownedFolders).toEqual([]);
+  });
+
+  it('owns no folder for a realm whose name is too long for a folder: the entity of that realm was not read', async () => {
+    const long = 'x'.repeat(300);
+    const tenant = routedTenant({
+      ...goldenRoutes(),
+      [REALMS_ROUTE]: realmsAnswer('alpha', long),
+    });
+
+    const result = await pullOrgPrivilegesConfig({ state: tenant.state });
+
+    expect(tenant.seen()).toEqual([
+      REALMS_ROUTE,
+      GET('privilegeAssignments'),
+      GET('alphaOrgPrivileges'),
+    ]);
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['refused', long],
+    ]);
+    expect(result.fileSet.files).toHaveLength(2);
+    expect(result.fileSet.ownedFolders).toEqual([]);
   });
 
   it('refuses a realm that is a path of names when the id made from it is not one name, before any request', async () => {
@@ -629,6 +652,8 @@ describe('the pull', () => {
     expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
       ['refused', 'a/bOrgPrivileges'],
     ]);
+    expect(result.fileSet.files).toHaveLength(2);
+    expect(result.fileSet.ownedFolders).toEqual([]);
   });
 
   it('takes the default realm key for every realm: the list of realms is read, and a realm without an entity is a notice', async () => {
