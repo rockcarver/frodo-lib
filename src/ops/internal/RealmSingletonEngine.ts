@@ -6,7 +6,6 @@ import {
 } from '../../utils/FileSetPathUtils';
 import {
   buildFileSet,
-  compareOrdinal,
   type FileSetReader,
   type VirtualFile,
 } from '../../utils/FileSetUtils';
@@ -23,7 +22,7 @@ import {
   ownedFoldersOf,
   readFileSetJson,
   realmFolderIfName,
-  realmOfDir,
+  realmsOfTree,
   realmsToVisit,
   runPerObject,
   statusWords,
@@ -326,18 +325,6 @@ export type RealmSingletonFile = {
   missing?: true;
   error?: FrodoError;
 };
-
-/**
- * The realms that a file set has folders for: the folders below `realms`, as realms, in ordinal order.
- * @param {FileSetReader} reader the reader of the file set
- * @returns {Promise<string[]>} the realms
- */
-async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
-  return ((await reader.listDirectory('realms')) ?? [])
-    .filter((entry) => entry.isDirectory)
-    .map((entry) => realmOfDir(entry.name))
-    .sort(compareOrdinal);
-}
 
 /**
  * Read the file of one realm, and check it: it is JSON once the placeholders are filled, it is an object (taken out of its

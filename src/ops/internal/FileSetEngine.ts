@@ -1755,7 +1755,7 @@ export type RealmFolders = {
  * @param {FileSetReader} reader the reader of the file set
  * @returns {Promise<string[]>} the realms
  */
-async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
+export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
   return ((await reader.listDirectory('realms')) ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => realmOfDir(entry.name))
