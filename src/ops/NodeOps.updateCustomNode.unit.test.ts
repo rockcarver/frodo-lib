@@ -82,7 +82,8 @@ describe('updateCustomNode(): answers that carry a message', () => {
     const original = failedRequestWithBody(409, {
       message: 'Another conflict',
     });
-    putCustomNode.mockRejectedValue(original);
+    // a second write, if the code made one, would succeed: the assertions below then fail instead of the test looping
+    putCustomNode.mockRejectedValueOnce(original).mockResolvedValue(node());
     const data = node();
 
     await expectWrappedFailure(
@@ -107,7 +108,8 @@ describe('updateCustomNode(): answers that carry a message', () => {
     '2b: a 409 whose text %s is wrapped as it is and nothing is renamed',
     async (_name, message) => {
       const original = failedRequestWithBody(409, { message });
-      putCustomNode.mockRejectedValue(original);
+      // a second write, if the code made one, would succeed: the assertions below then fail instead of the test looping
+      putCustomNode.mockRejectedValueOnce(original).mockResolvedValue(node());
       const data = node();
 
       await expectWrappedFailure(
