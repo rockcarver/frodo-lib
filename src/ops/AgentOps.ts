@@ -404,7 +404,7 @@ export type Agent = {
   ): Promise<AgentSkeleton>;
   // AIAgent
   /**
-   * Read AI agents
+   * Read AI agents. The list is read in one page: an answer that is not a page, or a page that says it is cut, is an error and never the first page of a longer list.
    * @param {boolean} includeAgentIdentity whether to include related AI agent identity details
    * @returns {Promise<AgentSkeleton[]>} a promise that resolves to an array of AIAgent objects
    */
@@ -2868,11 +2868,12 @@ export async function importWebAgent({
 }
 
 /**
- * Get AI agents
+ * Get AI agents. The list is read in one page, and an answer that is not a page, or a page that says it is cut (a paged results cookie, or more results remaining), is an error: a read never returns the first page of a longer list.
  * @param {object} params structured and named parameters
  * @param {boolean} [params.includeAgentIdentity=true] whether to also read agent identity and privileges and merge into result (only for cloud/ForgeOps)
  * @param {State} params.state state object
  * @returns {Promise} a promise that resolves to an array of AIAgent objects
+ * @throws {FrodoError} if the agents cannot be read, the answer is not a page of AI agents or the page is cut
  */
 export async function readAIAgents({
   includeAgentIdentity = true,
@@ -2883,10 +2884,13 @@ export async function readAIAgents({
 }): Promise<AgentSkeleton[]> {
   try {
     debugMessage({ message: `AgentOps.readAIAgents: start`, state });
-    const { result } = await _getAgentsByType({
-      agentType: 'AIAgent',
-      state,
-    });
+    const result = itemsOfPage<AgentSkeleton>(
+      await _getAgentsByType({
+        agentType: 'AIAgent',
+        state,
+      }),
+      'AI agents'
+    );
     if (includeAgentIdentity) {
       switch (state.getDeploymentType()) {
         case Constants.CLOUD_DEPLOYMENT_TYPE_KEY:

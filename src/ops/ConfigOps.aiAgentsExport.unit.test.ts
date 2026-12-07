@@ -32,6 +32,8 @@ let listedTypes: string[] = [];
 let aiAgentIds: string[] = [];
 /** the status that the list of the AI agents answers: 200, or a failure */
 let aiListStatus = 200;
+/** what the list of the AI agents adds to its page: the marks of a page that says that it is cut, or nothing */
+let aiPageMarks: Record<string, unknown> = {};
 
 const typeObject = (type: string, id: string) => ({
   _id: id,
@@ -88,6 +90,7 @@ function answer(method: string, url: string) {
           ...empty,
           result: ids.map((id) => typeObject(type, id)),
           resultCount: ids.length,
+          ...(type === 'AIAgent' ? aiPageMarks : {}),
         },
       };
     }
@@ -185,6 +188,7 @@ beforeEach(() => {
   listedTypes = ['WebAgent', 'AIAgent'];
   aiAgentIds = ['lending-agent', 'banking-assistant'];
   aiListStatus = 200;
+  aiPageMarks = {};
 });
 
 describe('exportFullConfiguration: AI agents', () => {
@@ -276,6 +280,41 @@ describe('exportFullConfiguration: AI agents', () => {
     expect(errors.some((message) => message.includes('AI Agents'))).toBe(true);
     expect('aiAgent' in realm).toBe(false);
     expect(Object.keys(realm.agent)).toEqual(['matrix-WebAgent']);
+  });
+
+  // a read never returns the first page of a list that says it is cut (core 0024): the full export that held the AI agents in its
+  // agent section failed that section for such a page, and it fails the section of the AI agents now
+  test.each([
+    ['a paged results cookie', { pagedResultsCookie: 'abc' }],
+    ['results remaining', { remainingPagedResults: 5 }],
+    [
+      'a cookie and results remaining',
+      { pagedResultsCookie: 'abc', remainingPagedResults: 5 },
+    ],
+  ])(
+    '6b: a page of the AI agents that says it is cut (%s) is an error of the callback, not the first page',
+    async (_name, marks) => {
+      aiPageMarks = marks;
+      const { realm, errors } = await exportRealm();
+
+      expect(errors.some((message) => message.includes('AI Agents'))).toBe(
+        true
+      );
+      expect('aiAgent' in realm).toBe(false);
+      // the rest of the realm is still exported, and no AI agent is written anywhere
+      expect(Object.keys(realm.agent)).toEqual(['matrix-WebAgent']);
+    }
+  );
+
+  test('6c: a page that does not say it is cut is believed, also with an empty cookie and nothing remaining', async () => {
+    aiPageMarks = { pagedResultsCookie: null, remainingPagedResults: 0 };
+    const { realm, errors } = await exportRealm();
+
+    expect(errors).toEqual([]);
+    expect(Object.keys(realm.aiAgent)).toEqual([
+      'banking-assistant',
+      'lending-agent',
+    ]);
   });
 
   test('7: dynamic configuration that is not wanted asks for no AI agent', async () => {

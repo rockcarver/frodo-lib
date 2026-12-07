@@ -492,7 +492,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Agent",
     methodName: "readAIAgents",
     signature: "readAIAgents(includeAgentIdentity?: boolean): Promise<AgentSkeleton[]>",
-    description: "Read AI agents",
+    description: "Read AI agents. The list is read in one page: an answer that is not a page, or a page that says it is cut, is an error and never the first page of a longer list.",
     params: [
       { name: "includeAgentIdentity", type: "boolean", description: "whether to include related AI agent identity details", required: false },
     ],
