@@ -264,4 +264,59 @@ describe('importJourney(): an answer that carries the list is repaired as before
     expect(sent[1]).toHaveProperty('entryNodeId', 'node');
     expect(sent[1]).toHaveProperty('_id', 'Sample');
   });
+
+  // An empty list is an answer that carries the list, so the repair starts as it always did. Nothing here says that this
+  // is right: the tests only pin what the code does today, so that a change of it is a decision and not an accident.
+  test.each([
+    ['an inner node', 'inner'],
+    ['a node', 'node'],
+  ])(
+    "4: %s, an empty list (today's behaviour): every attribute but _id is left out and the object is sent again",
+    async (_site, refusedId) => {
+      const sent: any[] = [];
+      updateNode.mockImplementation(async ({ nodeId, nodeData }: any) => {
+        if (nodeId !== refusedId) return nodeData;
+        sent.push(JSON.parse(JSON.stringify(nodeData)));
+        if ('unknownAttribute' in nodeData)
+          throw refusedNode(
+            failedRequestWithBody(400, {
+              message: INVALID,
+              detail: { validAttributes: [] },
+            })
+          );
+        return nodeData;
+      });
+
+      await importJourney({
+        importData: journeyExport(),
+        options: { reUuid: false, deps: false },
+        state,
+      });
+
+      expect(sent).toHaveLength(2);
+      expect(Object.keys(sent[1])).toEqual(['_id']);
+    }
+  );
+
+  test("5: the tree, an empty list (today's behaviour): every attribute but _id is left out and the tree is sent again", async () => {
+    const sent: any[] = [];
+    putTree.mockImplementation(async ({ treeData }: any) => {
+      sent.push(JSON.parse(JSON.stringify(treeData)));
+      if ('unknownAttribute' in treeData)
+        throw failedRequestWithBody(400, {
+          message: INVALID,
+          detail: { validAttributes: [] },
+        });
+      return treeData;
+    });
+
+    await importJourney({
+      importData: journeyExport(),
+      options: { reUuid: false, deps: false },
+      state,
+    });
+
+    expect(sent).toHaveLength(2);
+    expect(Object.keys(sent[1])).toEqual(['_id']);
+  });
 });

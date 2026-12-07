@@ -94,6 +94,30 @@ describe('updateSocialIdentityProvider(): other answers', () => {
     expect(result).toEqual({ _id: 'sample', clientId: 'sample-client' });
   });
 
+  test("2b: an empty list (today's behaviour): every attribute is left out and the provider is written again", async () => {
+    // nothing here says that this is right: the test pins what the code does today
+    const sent: any[] = [];
+    putProviderByTypeAndId.mockImplementation(async ({ providerData }: any) => {
+      sent.push(JSON.parse(JSON.stringify(providerData)));
+      if ('unknownAttribute' in providerData)
+        throw failedRequestWithBody(400, {
+          message: 'Invalid attribute specified.',
+          detail: { validAttributes: [] },
+        });
+      return providerData;
+    });
+
+    await updateSocialIdentityProvider({
+      providerType: 'googleConfig',
+      providerId: 'sample',
+      providerData: provider(),
+      state,
+    });
+
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({});
+  });
+
   test('3: another 400 is wrapped as it is and the provider is not written again', async () => {
     const original = failedRequestWithBody(400, { message: 'Bad request' });
     putProviderByTypeAndId.mockRejectedValue(original);

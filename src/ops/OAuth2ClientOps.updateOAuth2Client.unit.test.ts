@@ -102,6 +102,32 @@ describe('updateOAuth2Client(): other answers', () => {
     );
   });
 
+  test("2b: an empty list (today's behaviour): every attribute of every section is left out and the client is written again", async () => {
+    // nothing here says that this is right: the test pins what the code does today
+    const sent: any[] = [];
+    putOAuth2Client.mockImplementation(async ({ clientData }: any) => {
+      sent.push(JSON.parse(JSON.stringify(clientData)));
+      if ('unknownAttribute' in clientData.coreOAuth2ClientConfig)
+        throw failedRequestWithBody(400, {
+          message: 'Invalid attribute specified.',
+          detail: { validAttributes: [] },
+        });
+      return clientData;
+    });
+
+    await updateOAuth2Client({
+      clientId: 'sample-client',
+      clientData: client(),
+      state,
+    });
+
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({
+      coreOAuth2ClientConfig: {},
+      advancedOAuth2ClientConfig: {},
+    });
+  });
+
   test('3: another 400 is wrapped as it is and the client is not written again', async () => {
     const original = failedRequestWithBody(400, { message: 'Bad request' });
     putOAuth2Client.mockRejectedValue(original);
