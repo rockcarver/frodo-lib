@@ -60,6 +60,8 @@ const TOKEN = 'canary-bearer-b1r3-9c41d7';
 const BODY = 'canary-body-b1r3-5e02aa';
 /** A value that the placeholder in the file is filled with from the state, which is in the body of the request too. */
 const FILLED = 'canary-filled-b1r3-77b1c0';
+/** The value of the placeholder that is part of the `_id` of a file: it is the id that the request goes to, and no outcome may show it. */
+const ID_VALUE = 'canary-id-b2q14-3d9e61';
 
 /** What a type needs to be pushed, and how its failed write is named in the outcome. */
 type Row = {
@@ -192,6 +194,7 @@ function stateFor(host: string): State {
     expires: Date.now() + 60 * 60 * 1000,
   } as never);
   state.setEnv('B1R3_FILLED', FILLED);
+  state.setEnv('B1R3_ID', ID_VALUE);
   return state;
 }
 
@@ -519,5 +522,68 @@ describe.each(FOLDER_ROWS)(
       expect(text).not.toContain(BODY);
       expect(everythingOf(rejection)).toContain('ENOTFOUND');
     });
+  }
+);
+
+describe.each(FOLDER_ROWS)(
+  'the push of the $type with a placeholder in the `_id` of a file',
+  (row) => {
+    // `zion` in the id of the row is the part that the file leaves to the state
+    const written = row.id.replace('zion', '${B1R3_ID}');
+    const filled = row.id.replace('zion', ID_VALUE);
+    const files = (): Record<string, string> => {
+      const [jsonPath] = Object.keys(row.files);
+      return {
+        ...row.files,
+        [jsonPath]: row.files[jsonPath].replace(
+          JSON.stringify(row.id),
+          JSON.stringify(written)
+        ),
+      };
+    };
+
+    it('writes to the id that the state gives and names the object in its outcome by the text of the file', async () => {
+      const tenant = routedTenant({
+        'PUT *': { data: {} },
+        'POST *': { data: {} },
+      });
+      tenant.state.setEnv('B1R3_ID', ID_VALUE);
+      tenant.state.setEnv('B1R3_FILLED', FILLED);
+
+      const outcomes = await row.push({
+        reader: readerOf(files()),
+        state: tenant.state,
+      });
+
+      // the control: the request goes to the id with the value, so that the check below can fail
+      expect(JSON.stringify(tenant.requests())).toContain(ID_VALUE);
+      expect(outcomes).toEqual([{ id: written }]);
+    });
+
+    it.each(FAILURES)(
+      'gives an outcome for a write that fails with $name whose id and message hold the text of the file and not the value of the state',
+      async (failure) => {
+        const thrown: unknown[] = [];
+        const state = stateFor(await failure.install(thrown));
+
+        const outcomes = await row.push({
+          reader: readerOf(files()),
+          state,
+        });
+
+        // the control: the request went to the id with the value, so that the check below can fail
+        expect(thrown.length).toBeGreaterThan(0);
+        expect(reachableTextOf(thrown[0])).toContain(ID_VALUE);
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(written);
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        expect(outcomes[0].error?.message).toBe(`Error processing ${written}`);
+        expect(outcomes[0].id).not.toContain(ID_VALUE);
+        // no request, no token: as for a file without a placeholder in its id
+        const text = reachableTextOf(outcomes);
+        expect(text).not.toContain(TOKEN);
+        expect(text).not.toContain('Bearer ');
+      }
+    );
   }
 );

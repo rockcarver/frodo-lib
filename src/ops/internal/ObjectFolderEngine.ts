@@ -324,13 +324,15 @@ function filesOfObject({
 
 /**
  * One object of a folder of a file set, read for a push: the object, or why the folder cannot be used.
- * @property {string} id the id of the object, as its JSON holds it; when the folder cannot be used, the path of its JSON
+ * @property {string} id the id of the object, as its JSON holds it with its placeholders filled; when the folder cannot be used, the path of its JSON
+ * @property {string} shown Optional. How an outcome and a message name the object when `id` is not what they may show: the text that the JSON holds for an id that a placeholder filled (the value of a placeholder is never shown), or the path of the JSON when that text cannot be told. Not there when `id` can be shown as it is
  * @property {string} path the path of the JSON of the object
  * @property {Record<string, unknown>} object the object with its placeholders filled and the text of its companion files put in; not there when the folder cannot be used
  * @property {Error} error why the folder cannot be used; never holds the id that the JSON holds, which can be the value of a placeholder, and never a reference
  */
 export type ObjectFolderRead = {
   id: string;
+  shown?: string;
   path: string;
   object?: Record<string, unknown>;
   error?: Error;
@@ -421,12 +423,48 @@ async function readCompanionText(
 }
 
 /**
+ * A text of a file as a message shows it: with a control character or a lone surrogate written as `\u0001` and cut, as every other
+ * message of a file set shows such a name; a text without one as it is.
+ * @param {string} text the text
+ * @returns {string} the text to show
+ */
+const asShown = (text: string): string =>
+  /[\p{Cc}\p{Cs}]/u.test(text) ? shownInMessage(text) : text;
+
+/**
+ * How an outcome and a message name an object whose id was filled by a placeholder: the text that the file holds for the id
+ * (`endpoint/${NAME}`), never the value that the state holds for the name. The text is the one of the file as the reader gave it:
+ * the id that it fills to is an id that holds no control character, and the text differs from it only by placeholders.
+ * @param {string} given the text of the JSON as the reader gave it, before the placeholders were filled
+ * @param {string} id the id that the JSON holds once the placeholders are filled
+ * @param {string} path the path of the JSON
+ * @returns {string | undefined} what to show instead of the id, or undefined when the id may be shown as it is
+ */
+function shownIdOf(
+  given: string,
+  id: string,
+  path: string
+): string | undefined {
+  // nothing can have been filled in a text that holds no `${`
+  if (!given.includes('${')) return undefined;
+  let text: unknown;
+  try {
+    text = (parseExportJson(given) as Record<string, unknown>)._id;
+  } catch {
+    // the file is JSON only once its placeholders are filled, so the text of the id cannot be told: the path names the folder
+    return path;
+  }
+  if (text === id) return undefined;
+  return typeof text === 'string' ? text : path;
+}
+
+/**
  * Read the folder of one object: its JSON, and the files that the JSON refers to.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @param {string} name the name of the folder
- * @returns {Promise<ObjectFolderRead | undefined>} the object, or undefined when the folder holds no JSON
+ * @returns {Promise<{ id: string; shown?: string; object: Record<string, unknown> } | undefined>} the object (see {@link ObjectFolderRead}), or undefined when the folder holds no JSON
  * @throws {FrodoError} if the folder cannot be used
  */
 async function readObjectFolder({
@@ -439,7 +477,9 @@ async function readObjectFolder({
   reader: FileSetReader;
   state: State;
   name: string;
-}): Promise<{ id: string; object: Record<string, unknown> } | undefined> {
+}): Promise<
+  { id: string; shown?: string; object: Record<string, unknown> } | undefined
+> {
   const folder = `${spec.folder}/${name}`;
   const path = `${folder}/${name}.json`;
   // a name that is not one name of a file would lead the reader out of the folder or into another one: the reader is never asked
@@ -514,7 +554,8 @@ async function readObjectFolder({
     }
     reference.put(await readCompanionText(reader, filePath, reference.label));
   }
-  return { id, object: data };
+  const shown = shownIdOf(given as string, id, path);
+  return { id, ...(shown === undefined ? {} : { shown }), object: data };
 }
 
 /**
@@ -527,7 +568,8 @@ async function readObjectFolder({
  * is a text that is an id of the type, or another folder that is earlier holds the same id (the later is refused and the
  * message names the earlier PATH), a reference is not the one that a pull wrote or leaves the folder, a file that it names is
  * not there, or the JSON is not there (when the type says that it must be). A folder whose name is not one name of a file is a
- * folder that cannot be used as well, and the reader is never asked for its files. No message holds an id or a reference.
+ * folder that cannot be used as well, and the reader is never asked for its files. No message of such an error holds an id or a
+ * reference. An object whose `_id` holds a placeholder has the id with the value of the state and, in `shown`, the text of the file.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
@@ -578,11 +620,16 @@ export async function mergeObjectFolders({
         );
       }
       holders.set(read.id, path);
-      reads.push({ id: read.id, path, object: read.object });
+      reads.push({
+        id: read.id,
+        ...(read.shown === undefined ? {} : { shown: read.shown }),
+        path,
+        object: read.object,
+      });
     } catch (error) {
       reads.push({
         // a control character of a folder name is written as `\u0001`, as a message shows it
-        id: /[\p{Cc}\p{Cs}]/u.test(path) ? shownInMessage(path) : path,
+        id: asShown(path),
         path,
         // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
         error: withoutRequest(error),
@@ -603,7 +650,11 @@ export type ObjectFolderWritten = void | { skipped: string };
  * the order of the folder names. Whatever fails for an object is the error of its outcome and is not thrown, and the other
  * objects are written; an error of a write is kept as a copy that holds no request, because the error of a failed request holds
  * its headers (the bearer token) and its body (the object, with its scripts). An object that the write skips is an outcome with
- * `skipped` and no error. A folder that cannot be used has the path of its JSON for an id and nothing is written for it.
+ * `skipped` and no error. A folder that cannot be used has the path of its JSON for an id and nothing is written for it. The id of
+ * the outcome of an object whose `_id` holds a placeholder is the text of the file (see {@link ObjectFolderRead}) and never the
+ * value of the state, and so is the id in `Error processing <id>`; the write is given the id that the object has, with the value,
+ * and the errors that it throws (which are the errors of the write, kept as copies that hold no request) name the object by that
+ * id and are not changed.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
@@ -628,13 +679,19 @@ export async function mergeAndWriteObjectFolders({
   const reads = await mergeObjectFolders({ spec, reader, state });
   const skipped = new Map<string, string>();
   const outcomes = await runPerObject({
-    objects: reads,
+    // an id that a placeholder filled is named by the text of the file in the outcome and in its message, never by the value that
+    // the state holds: the write is given the id that the object has
+    objects: reads.map((read) => ({
+      ...read,
+      id: read.shown ?? read.id,
+      filledId: read.id,
+    })),
     work: async ({ object }) => {
       if (object.error) throw object.error;
       try {
         const result = await write(
           object.object as Record<string, unknown>,
-          object.id
+          object.filledId
         );
         if (result) skipped.set(object.path, result.skipped);
       } catch (error) {

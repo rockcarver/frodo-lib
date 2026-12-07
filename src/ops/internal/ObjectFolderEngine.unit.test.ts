@@ -719,6 +719,77 @@ describe('the merge', () => {
     expect(written).toEqual(['toy/ok']);
   });
 
+  it('names an object whose `_id` a placeholder filled by the text of the file, and the write is given the id with the value', async () => {
+    const VALUE = 'canary-value-q14';
+    const s = state();
+    s.setEnv('NAME', VALUE);
+    s.setEnv('NOTE', 'x');
+    const reader = readerOf({
+      // the placeholder is in the id
+      'toys/a/a.json': json({ _id: 'toy/${NAME}', note: 'plain' }),
+      // the placeholder is elsewhere: the id is as it is
+      'toys/b/b.json': json({ _id: 'toy/b', note: '${NOTE}' }),
+      // no placeholder at all
+      'toys/c/c.json': json(toy('c')),
+      // an id that a placeholder filled and that cannot be used (a control character): the folder is named by its path
+      'toys/d/d.json': json({ _id: 'toy/${NAME}\u0001' }),
+    });
+    const written: string[] = [];
+
+    const reads = await mergeObjectFolders({ spec: TOY, reader, state: s });
+    const outcomes = await mergeAndWriteObjectFolders({
+      spec: TOY,
+      reader,
+      state: s,
+      write: async (_object, id) => {
+        written.push(id);
+        if (id === `toy/${VALUE}`) throw new Error('refused');
+      },
+    });
+
+    expect(reads.map(({ id, shown }) => ({ id, shown }))).toEqual([
+      { id: `toy/${VALUE}`, shown: 'toy/${NAME}' },
+      { id: 'toy/b', shown: undefined },
+      { id: 'toy/c', shown: undefined },
+      // the id of this one is refused when it holds a control character: its folder is named by its path
+      { id: 'toys/d/d.json', shown: undefined },
+    ]);
+    // the write has the value, the outcome and its message have the text of the file
+    expect(written).toEqual([`toy/${VALUE}`, 'toy/b', 'toy/c']);
+    expect(outcomes.map(({ id }) => id)).toEqual([
+      'toy/${NAME}',
+      'toy/b',
+      'toy/c',
+      'toys/d/d.json',
+    ]);
+    expect(outcomes[0].error?.message).toBe('Error processing toy/${NAME}');
+    expect(JSON.stringify(outcomes.map(({ id }) => id))).not.toContain(VALUE);
+    expect(outcomes[0].error?.message).not.toContain(VALUE);
+  });
+
+  it('names an object whose `_id` a placeholder filled by the path of its JSON when the text of the file is not JSON until its placeholders are filled', async () => {
+    const s = state();
+    s.setEnv('NAME', 'canary-value-q14');
+    s.setEnv('COUNT', '3');
+    const reader = readerOf({
+      // a placeholder outside a text: the file is JSON only once it is filled, so the text of the id cannot be told
+      'toys/a/a.json': '{ "_id": "toy/${NAME}", "count": ${COUNT} }\n',
+    });
+
+    const outcomes = await mergeAndWriteObjectFolders({
+      spec: TOY,
+      reader,
+      state: s,
+      write: async (object) => {
+        expect(object).toEqual({ _id: 'toy/canary-value-q14', count: 3 });
+        throw new Error('refused');
+      },
+    });
+
+    expect(outcomes.map(({ id }) => id)).toEqual(['toys/a/a.json']);
+    expect(outcomes[0].error?.message).toBe('Error processing toys/a/a.json');
+  });
+
   it('refuses a type that is unbounded, before it lists anything', async () => {
     let listed = false;
     await expect(
