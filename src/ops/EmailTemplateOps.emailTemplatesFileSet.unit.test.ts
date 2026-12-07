@@ -504,6 +504,30 @@ describe('pullEmailTemplatesConfig', () => {
       pullEmailTemplatesConfig({ state: tenant.state })
     ).rejects.toThrow('Error reading email templates');
   });
+
+  it.each([
+    ['an object that holds no result', {}],
+    ['a list', []],
+    ['a text', '<html>bad gateway</html>'],
+    ['a result that is not a list', { result: {} }],
+  ])(
+    'rejects for an answer that is %s and not a page of a list: no file set is made for it, as one with no folder to own would let a cleaning consumer remove every folder of the type',
+    async (_name, data) => {
+      const tenant = routedTenant({ [LIST_URL]: { data } });
+
+      const rejection = await pullEmailTemplatesConfig({
+        state: tenant.state,
+      }).then(
+        () => undefined,
+        (error: unknown) => error
+      );
+
+      expect(rejection).toBeInstanceOf(FrodoError);
+      expect((rejection as FrodoError).message).toBe(
+        'Error reading the email-templates: the answer of the tenant holds no list'
+      );
+    }
+  );
 });
 
 describe('the ownership of the folder', () => {

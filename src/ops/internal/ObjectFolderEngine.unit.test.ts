@@ -377,6 +377,30 @@ describe('the split', () => {
     expect(JSON.stringify(entries)).toBe(before);
   });
 
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['an object', {}],
+    ['a text', '<html>gateway</html>'],
+    ['a number', 5],
+  ])(
+    'throws for an answer that is %s and not a list, and not for an empty list: nothing is known of the objects, so no folder may be owned',
+    (_name, answer) => {
+      expect(() =>
+        splitObjectFolders({ spec: TOY, entries: answer as unknown[] })
+      ).toThrow(FrodoError);
+      expect(() =>
+        splitObjectFolders({ spec: TOY, entries: answer as unknown[] })
+      ).toThrow(
+        'Error reading the toys: the answer of the tenant holds no list'
+      );
+      expect(splitObjectFolders({ spec: TOY, entries: [] }).fileSet).toEqual({
+        files: [],
+        ownedFolders: ['toys'],
+      });
+    }
+  );
+
   it('refuses a type that is unbounded, before it looks at an entry', () => {
     expect(() =>
       splitObjectFolders({

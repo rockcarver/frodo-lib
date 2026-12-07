@@ -158,14 +158,14 @@ const HARMLESS_FINDINGS: PullFinding['kind'][] = ['notice', 'not-of-type'];
  * - `collision`: another object has the same folder name, and `firstId` is the id that has it (an id that the answer holds twice
  *   collides with itself).
  * The findings are in this order: the unreadable ones in the order of the answer, then the others by id in ordinal order. No
- * message holds an id.
+ * message holds an id. An answer that is not a list is not an empty list and is an error, as nothing is known of the objects.
  *
  * The file set owns the folder of the type only when every entry became its folder or was left out as not being an object of the
  * type: a caller that cleans an owned folder would delete the folder of an object that was refused, because the set lacks it.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {unknown[]} entries what the tenant answered, one entry for each object
  * @returns {PullResult} the file set, and the findings
- * @throws {FrodoError} if the type is unbounded
+ * @throws {FrodoError} if the type is unbounded, or the entries are not a list ("Error reading the <type>: the answer of the tenant holds no list")
  */
 export function splitObjectFolders({
   spec,
@@ -175,6 +175,13 @@ export function splitObjectFolders({
   entries: unknown[];
 }): PullResult {
   assertBounded(spec.type);
+  // an answer that holds no list is not an empty list: a consumer that cleans the folders that a set owns would remove every
+  // folder of the type
+  if (!Array.isArray(entries)) {
+    throw new FrodoError(
+      `Error reading the ${spec.type.key}: the answer of the tenant holds no list`
+    );
+  }
   const unreadable: PullFinding[] = [];
   const objects: { id: string; entry: Record<string, unknown> }[] = [];
   for (const entry of entries) {
