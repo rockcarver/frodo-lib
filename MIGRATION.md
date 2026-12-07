@@ -1358,8 +1358,9 @@ releases missed):
     and refused one whose `_id` differed from its name: it ignored a file
     `x.json` that holds `alphaOrgPrivileges`, which is pushed now, and a file
     `alphaOrgPrivileges.json` that holds `bravoOrgPrivileges` ended the command
-    with 1 with no request, where it is pushed now as `bravoOrgPrivileges`. The
-    function refuses with no request an `_id` that is not `privilegeAssignments`,
+    with 1 after its one read of the list of realms and with no write, where it
+    is pushed now as `bravoOrgPrivileges`. The function, which reads nothing,
+    refuses with no request an `_id` that is not `privilegeAssignments`,
     `privileges` or a name that ends in `OrgPrivileges`, and `privileges` when the
     deployment is Cloud (the root realm of Cloud has no organization privileges, a
     pull never reads it there, and the full push of the command never wrote it
@@ -1384,21 +1385,26 @@ releases missed):
     leading or trailing space, a `%XX`, a control character, `.`, `..` or `${`),
     and gives a `refused` finding that names it, where the command wrote a file
     for it, with the separators and control characters percent-encoded and the
-    rest as it was. The file name of a long id is cut and ends with a checksum of
+    rest as it was; for `.` and `..` it wrote no file either, it refused them as
+    failed items. The file name of a long id is cut and ends with a checksum of
     the whole id, and a push never reads a name.
-  - A pull gives a `collision` finding, and writes the first, for two secret
-    mappings of one realm whose ids differ only in case or in Unicode form, and
-    for two realms whose names give one folder (`alpha` and `Alpha`), where the
-    command wrote the first and counted the second as a failed item of its export.
-    A realm that cannot be read, and an entity that cannot be read, are findings
+  - A pull gives a `collision` finding for two secret mappings of one realm whose
+    ids differ only in case or in Unicode form, and keeps the id that sorts first
+    (in ordinal order), where the command kept the one that the tenant listed
+    first. It gives one for two realms whose names give one folder (`alpha` and
+    `Alpha`) too, and there it keeps the realm that the tenant listed first, as
+    the command did. The command counted the one that it did not keep as a failed
+    item of its export and ended with 1; the function gives the finding and the
+    caller decides. A realm that cannot be read, and an entity that cannot be read, are findings
     of the pull too, where the command counted them as failed items and ended with
     1; it went on with the other realms and entities, and so does the function.
     It gives the files of the others and a finding for each failure, and the
     caller decides the exit code from the findings. A pull of the organization
     privileges in which an entity did not become its file (it could not be read,
-    or the tenant answered with something that is not that entity) owns no folder:
-    the set lacks that file, and a caller that cleans an owned folder would remove
-    it.
+    the tenant answered with another entity than the one that was asked for or
+    with something that is not an entity, or the tenant lists a realm whose name
+    cannot be a name in a request) owns no folder: the set lacks that file, and a
+    caller that cleans an owned folder would remove it.
 - New in 5.x: `frodo.idm.config.pullPasswordPolicyConfig` and
   `pushPasswordPolicyConfig` (the password policy: the config entity
   `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm
