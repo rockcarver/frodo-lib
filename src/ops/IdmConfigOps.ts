@@ -3779,6 +3779,7 @@ export async function pushOrgPrivilegesConfig({
       try {
         await assertEsvPlaceholdersInDataBeforeWrite({
           data: object.object,
+          fromFiles: true,
           state,
         });
         return await importOneConfigEntity({

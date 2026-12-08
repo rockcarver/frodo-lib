@@ -46,6 +46,7 @@ const {
   declareEsvIds,
   ESV_INDEX_TTL_MS,
   forgetEsvIndex,
+  noteEsvNamesWrittenInFile,
 } = await import('./EsvPlaceholderPrecondition');
 const { FrodoError } = await import('../FrodoError');
 type State = ReturnType<typeof StateImpl>;
@@ -142,6 +143,9 @@ async function refusal(promise: Promise<unknown>): Promise<any> {
 
 const check = (data: unknown, state: State, subject?: string) =>
   assertEsvPlaceholdersInDataBeforeWrite({ data, state, subject });
+/** the check of an object that was read from files, whose placeholders were filled */
+const checkFromFiles = (data: unknown, state: State) =>
+  assertEsvPlaceholdersInDataBeforeWrite({ data, state, fromFiles: true });
 
 /** every list answers an empty page unless a test says otherwise */
 beforeEach(() => {
@@ -655,6 +659,20 @@ describe('the lists of the ESVs are shared with the check of script text, and ca
     expect(requests()).toEqual({ variables: 1, secrets: 1 });
   });
 
+  test('42: the lifetime is ten seconds from the read, and a hit does not renew it: read at 0, hit at 6 s, read again at 11 s', async () => {
+    getVariablesMock.mockResolvedValue(page([variable('esv-example-name')]));
+    const { state } = cloudState();
+    elapsed = 0;
+    await check(connector(), state);
+    expect(requests()).toEqual({ variables: 1, secrets: 1 });
+    elapsed = 6000;
+    await check(connector(), state);
+    expect(requests()).toEqual({ variables: 1, secrets: 1 });
+    elapsed = 11000;
+    await check(connector(), state);
+    expect(requests()).toEqual({ variables: 2, secrets: 2 });
+  });
+
   test('35: after the lifetime the lists are read again, and an ESV that was created in the meantime is seen', async () => {
     const { state } = cloudState();
     const first = await refusal(check(connector(), state));
@@ -728,5 +746,182 @@ describe('the ids that the payload of an import defines', () => {
     const hyphen = await refusal(check({ a: '&{esv.a-b}' }, state));
     expect(hyphen.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
     release();
+  });
+});
+
+describe('an object from files: a reference that no file wrote is never named, whatever filled it', () => {
+  /** the value that fills a placeholder of a file: it looks like a token, and must be shown nowhere */
+  const VALUE = 'ghp_Abc123DefSecretValue-9.x';
+  /** what the object holds after filling: `&{esv.${PART}}` with the value of PART */
+  const built = (member: string = VALUE) => ({ note: `&{esv.${member}}` });
+  const BUILT_MISSING =
+    "Configuration names an ESV through a value that is filled in, and that ESV is not found in this tenant (the documented name has a '.' for each '-' of the id).";
+
+  test('43: without the option an object is told as it is, whichever names it holds', async () => {
+    const { state } = cloudState();
+    const error = await refusal(check(connector(), state));
+    expect(error.message).toBe(
+      'Configuration names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name).'
+    );
+  });
+
+  test('44: with the option, a name that a file wrote is told by its name', async () => {
+    const { state } = cloudState();
+    noteEsvNamesWrittenInFile({
+      text: '{ "configurationProperties": { "clientSecret": "&{esv.example.name}" } }',
+      state,
+    });
+    const error = await refusal(checkFromFiles(connector(), state));
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      'Configuration names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name).'
+    );
+  });
+
+  test('45: with the option, a name that no file wrote is told by a fixed sentence with the same code, and the value is nowhere', async () => {
+    const { state, output } = cloudState();
+    const error = await refusal(checkFromFiles(built(), state));
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(BUILT_MISSING);
+    const shown = [
+      error.message,
+      String(error.stack),
+      JSON.stringify(error),
+      ...output.printed,
+      ...output.debugged,
+      ...output.verbose,
+    ].join('\n');
+    expect(shown).not.toContain(VALUE);
+    expect(shown).not.toContain('Abc123');
+    expect(shown).not.toContain('ghp-');
+  });
+
+  test('46: a built reference whose name has a hyphen is refused with the same sentence, also when the ESV that its hyphens would map to exists', async () => {
+    getVariablesMock.mockResolvedValue(
+      page([variable('esv-ghp_Abc123DefSecretValue-9-x')])
+    );
+    const { state } = cloudState();
+    const error = await refusal(checkFromFiles(built(), state));
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(BUILT_MISSING);
+  });
+
+  test('47: a built reference is checked: when the ESV that it names exists, the write goes on, with no word about it', async () => {
+    getVariablesMock.mockResolvedValue(
+      page([variable('esv-ghp_Abc123DefSecretValue9-x')])
+    );
+    const { state, output } = cloudState();
+    await expect(
+      checkFromFiles(built('ghp_Abc123DefSecretValue9.x'), state)
+    ).resolves.toBeUndefined();
+    expect(output.printed).toEqual([]);
+  });
+
+  test('48: a name that a file wrote and a name that no file wrote are told together: the first by its name, the second by its number', async () => {
+    const { state } = cloudState();
+    noteEsvNamesWrittenInFile({ text: '"&{esv.example.name}"', state });
+    const error = await refusal(
+      checkFromFiles(
+        { ...connector(), note: '&{esv.x.one} &{esv.x.two}' },
+        state
+      )
+    );
+    expect(error.message).toBe(
+      "Configuration names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name). Configuration names ESVs through values that are filled in, and those ESVs are not found in this tenant (the documented name has a '.' for each '-' of the id)."
+    );
+    expect(error.message).not.toContain('x.one');
+    expect(error.message).not.toContain('esv-x');
+  });
+
+  test('49: the names that the files wrote are those of the state: another state names nothing, and the text of a file that has no placeholder adds nothing', async () => {
+    const wrote = cloudState();
+    const other = cloudState();
+    noteEsvNamesWrittenInFile({
+      text: '"&{esv.example.name}"',
+      state: wrote.state,
+    });
+    noteEsvNamesWrittenInFile({
+      text: 'no placeholder in this text',
+      state: other.state,
+    });
+    expect(
+      (await refusal(checkFromFiles(connector(), wrote.state))).message
+    ).toContain('&{esv.example.name}');
+    expect(
+      (await refusal(checkFromFiles(connector(), other.state))).message
+    ).not.toContain('example');
+  });
+
+  test('50: a name that a file wrote in a form that only the parser of JSON reads (an escaped ampersand) is not taken for written: it is never named', async () => {
+    const { state } = cloudState();
+    noteEsvNamesWrittenInFile({ text: '"\\u0026{esv.example.name}"', state });
+    const error = await refusal(checkFromFiles(connector(), state));
+    expect(error.message).toBe(BUILT_MISSING);
+  });
+
+  test('51: a built reference that cannot be verified: the scope is missing, the reads fail, and the placeholders that a file wrote are named next to the number of the others', async () => {
+    const noScope = cloudState({ scope: 'fr:am:*' });
+    const onlyBuilt = await refusal(checkFromFiles(built(), noScope.state));
+    expect(onlyBuilt.code).toBe('ESV_PLACEHOLDER_UNVERIFIED');
+    expect(onlyBuilt.message).toBe(
+      'Configuration names an ESV placeholder through a value that is filled in, but the ESVs of this tenant cannot be read (scope fr:idc:esv:read not granted), so it is not verified.'
+    );
+    expect(requests()).toEqual({ variables: 0, secrets: 0 });
+
+    getVariablesMock.mockRejectedValue(answered(503, 'down'));
+    getSecretsMock.mockRejectedValue(answered(503, 'down'));
+    const failing = cloudState();
+    noteEsvNamesWrittenInFile({ text: '"&{esv.a}"', state: failing.state });
+    const mixed = await refusal(
+      checkFromFiles(
+        { one: '&{esv.a}', two: '&{esv.b.c} &{esv.d.e}' },
+        failing.state
+      )
+    );
+    expect(mixed.code).toBe('ESV_PLACEHOLDER_UNVERIFIED');
+    expect(mixed.message).toBe(
+      'Configuration names ESV placeholders (&{esv.a}) and 2 more through values that are filled in, but the ESVs of this tenant cannot be read (read failed), so they are not verified.'
+    );
+    expect(mixed.originalErrors).toHaveLength(2);
+    expect(String(JSON.stringify(mixed))).not.toMatch(/b\.c|d\.e/);
+  });
+
+  test('52: the notices of a built reference are fixed sentences, printed once, whichever the value is', async () => {
+    const { state, warnings } = cloudState({ deploymentType: 'forgeops' });
+    await checkFromFiles(built(), state);
+    await checkFromFiles(built('another.value'), state);
+    expect(warnings).toEqual([
+      'Configuration names an ESV placeholder through a value that is filled in, but this deployment has no ESV API, so it is not verified.',
+    ]);
+
+    getVariablesMock.mockResolvedValue(
+      page([
+        variable('esv-ghp_Abc123DefSecretValue9-x', { loaded: false }),
+        variable('esv-other-secret-token-part', { loaded: false }),
+      ])
+    );
+    const applying = cloudState();
+    await checkFromFiles(built('ghp_Abc123DefSecretValue9.x'), applying.state);
+    await checkFromFiles(built('other.secret.token.part'), applying.state);
+    await checkFromFiles(built('ghp_Abc123DefSecretValue9.x'), applying.state);
+    expect(applying.warnings).toEqual([
+      'An ESV that is named through a value that is filled in exists but is not applied yet; the placeholder resolves after the next apply.',
+    ]);
+  });
+
+  test('53: a built reference to a secret that placeholders may not use is told by a sentence of its own, without the id', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([
+        secret('esv-ghp_Abc123DefSecretValue9-x', { useInPlaceholders: false }),
+      ])
+    );
+    const { state } = cloudState();
+    const error = await refusal(
+      checkFromFiles(built('ghp_Abc123DefSecretValue9.x'), state)
+    );
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      'Configuration names an ESV through a value that is filled in, and it exists but is a secret that is not allowed in placeholders.'
+    );
   });
 });

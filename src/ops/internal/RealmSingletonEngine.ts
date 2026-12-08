@@ -528,6 +528,7 @@ export async function mergeAndWriteRealmSingletons<R>({
                 try {
                   await assertEsvPlaceholdersInDataBeforeWrite({
                     data: file.object,
+                    fromFiles: true,
                     state,
                   });
                   return await write({

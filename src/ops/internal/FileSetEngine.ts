@@ -37,7 +37,10 @@ import {
   type PushOutcome,
   type ResultCallback,
 } from '../OpsTypes';
-import { assertEsvPlaceholdersInDataBeforeWrite } from './EsvPlaceholderPrecondition';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  noteEsvNamesWrittenInFile,
+} from './EsvPlaceholderPrecondition';
 
 /**
  * The parts of a pull to a file set and a push from one that do not depend on the configuration type: which realms to
@@ -343,6 +346,8 @@ function parseFileSetText(
   state: State,
   fillValues?: Record<string, string>
 ): object {
+  // the check of the ESVs that the object names is told which placeholders the file wrote before they are filled
+  noteEsvNamesWrittenInFile({ text: content, state });
   const resolved = replaceWithValues(content, state, fillValues);
   try {
     return parseExportJson(resolved);
@@ -687,6 +692,7 @@ export async function mergeAndWriteSingleton<M, R>({
       try {
         await assertEsvPlaceholdersInDataBeforeWrite({
           data: object.merged,
+          fromFiles: true,
           state,
         });
       } catch (error) {
@@ -1217,6 +1223,7 @@ export async function mergeAndWriteList<R>({
       try {
         await assertEsvPlaceholdersInDataBeforeWrite({
           data: object.object,
+          fromFiles: true,
           state,
         });
       } catch (error) {
@@ -2054,6 +2061,7 @@ export async function mergeAndWriteRealmList<R>({
               try {
                 await assertEsvPlaceholdersInDataBeforeWrite({
                   data: object.read.object,
+                  fromFiles: true,
                   state: folders.state,
                 });
                 return await write({

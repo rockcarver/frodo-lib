@@ -21,7 +21,14 @@ import {
   type RoutedTenant,
 } from '../test/utils/AgentFamilyKit';
 import {
+  bankingObject,
+  bankingReader,
+  ONE_PUSH,
+  pushRoutes,
+} from '../test/utils/AiAgentPushKit';
+import {
   chainOf,
+  everythingOf,
   reachableTextOf,
   readerOf,
   restoreAdapter,
@@ -42,6 +49,25 @@ const SCOPE_WITHOUT_ESV = SCOPE.replace(' fr:idc:esv:read', '');
 const MISSING = '&{esv.example.name}';
 const REFUSAL =
   'Configuration names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name).';
+
+/** A placeholder whose name the file builds by filling: the part is a value of the state. */
+const BUILT = '&{esv.${ESV_PART}}';
+/** The value that fills it, which looks like a token: it holds the characters that a name may hold, and must be shown nowhere. */
+const VALUE = 'ghp_Abc123DefSecretValue9.x';
+const VALUE_WITH_HYPHEN = 'ghp_Abc123DefSecretValue-9.x';
+/** The id of the ESV that the name `esv.<VALUE>` maps to. */
+const ESV_OF_VALUE = 'esv-ghp_Abc123DefSecretValue9-x';
+/** What the messages say of a reference that the file did not write, whatever the value is. */
+const BUILT_MISSING =
+  "Configuration names an ESV through a value that is filled in, and that ESV is not found in this tenant (the documented name has a '.' for each '-' of the id).";
+const BUILT_UNVERIFIED =
+  'Configuration names an ESV placeholder through a value that is filled in, but the ESVs of this tenant cannot be read (scope fr:idc:esv:read not granted), so it is not verified.';
+const BUILT_RESTRICTED =
+  'Configuration names an ESV through a value that is filled in, and it exists but is a secret that is not allowed in placeholders.';
+const BUILT_NOT_APPLIED =
+  'An ESV that is named through a value that is filled in exists but is not applied yet; the placeholder resolves after the next apply.';
+const BUILT_NOT_CLOUD =
+  'Configuration names an ESV placeholder through a value that is filled in, but this deployment has no ESV API, so it is not verified.';
 
 /** The answer of a list of the ESV api. */
 const page = (ids: string[]) => ({
@@ -92,6 +118,19 @@ const esvReads = (tenant: RoutedTenant) =>
       ({ method, path }) =>
         method === 'GET' && /^\/environment\/(variables|secrets)/.test(path)
     );
+
+/**
+ * Listen to what the state of a tenant prints, debugs and says in verbose mode.
+ * @param {RoutedTenant} tenant the tenant
+ * @returns {string[]} the texts, as they come
+ */
+function listen(tenant: RoutedTenant): string[] {
+  const heard: string[] = [];
+  tenant.state.setPrintHandler((message) => heard.push(String(message)));
+  tenant.state.setDebugHandler((message) => heard.push(String(message)));
+  tenant.state.setVerboseHandler((message) => heard.push(String(message)));
+  return heard;
+}
 
 /** The requests that write (a request that only asks, with a POST, is not one of them). */
 const writes = (tenant: RoutedTenant) =>
@@ -382,8 +421,9 @@ const ROWS: Row[] = [
 const SHARE_THE_ENGINE_OF_A_ROW = [
   'oauth-cimd-profiles',
   'oauth-software-publishers',
-  'aiagents',
 ];
+/** The registry types that are tested apart below, because their push needs more than the answers of a row. */
+const TESTED_APART = ['aiagents'];
 
 /**
  * Push the files of a row with the push of the registry.
@@ -451,9 +491,11 @@ describe('the rows of this table', () => {
     const pushed = ConfigTypeRegistry.filter(({ push }) => push).map(
       ({ key }) => key
     );
-    expect(pushed.filter((key) => !rowKeys.includes(key))).toEqual(
-      SHARE_THE_ENGINE_OF_A_ROW
-    );
+    expect(pushed.filter((key) => !rowKeys.includes(key))).toEqual([
+      ...SHARE_THE_ENGINE_OF_A_ROW,
+      'aiagents',
+    ]);
+    expect(TESTED_APART).toEqual(['aiagents']);
     expect(rowKeys.filter((key) => !pushed.includes(key))).toEqual([]);
     expect(new Set(rowKeys).size).toBe(rowKeys.length);
   });
@@ -533,22 +575,177 @@ describe.each(ROWS)('the push of $key ($engine)', (row) => {
     expect(writes(tenant)).toEqual([]);
   });
 
-  it('refuses a reference that a placeholder of the file builds, with the name that it was filled with', async () => {
-    const tenant = tenantWith();
-    tenant.state.setEnv('ESV_PART', 'built.name');
+  describe('a reference that a placeholder of the file builds', () => {
+    /** the value that fills the placeholder: it looks like a token and holds the characters that a name may hold */
+    const fill = (tenant: RoutedTenant, value: string = VALUE) => {
+      tenant.state.setEnv('ESV_PART', value);
+      return listen(tenant);
+    };
+    const built = (members: Record<string, unknown> = {}) =>
+      named({ note: BUILT, ...members });
+    /** everything that a caller or a log can see of a push: what it gave back, and what the state printed or debugged */
+    const shown = (outcomes: PushOutcome[], heard: string[]) =>
+      [
+        reachableTextOf(outcomes),
+        ...outcomes.map(({ error }) => everythingOf(error)),
+        ...heard,
+      ].join('\n');
 
-    const outcomes = await pushRow(
-      row,
-      named({ note: '&{esv.${ESV_PART}}' }),
-      tenant
-    );
+    it('is refused when the tenant does not hold the ESV, with a sentence that names nothing of the object, and the value is shown nowhere', async () => {
+      const tenant = tenantWith();
+      const heard = fill(tenant);
 
-    const refused = outcomes.filter(({ error }) => error);
-    expect(refused.length).toBeGreaterThan(0);
-    expect(guardErrorOf(refused[0])?.message).toBe(
-      'Configuration names an ESV that does not exist in this tenant: &{esv.built.name} (id esv-built-name).'
-    );
-    expect(writes(tenant)).toEqual([]);
+      const outcomes = await pushRow(row, built(), tenant);
+
+      const refused = outcomes.filter(({ error }) => error);
+      expect(refused.length).toBeGreaterThan(0);
+      for (const outcome of refused) {
+        expect(guardErrorOf(outcome)?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+        expect(guardErrorOf(outcome)?.message).toBe(BUILT_MISSING);
+      }
+      expect(writes(tenant)).toEqual([]);
+      expect(shown(outcomes, heard)).not.toContain(VALUE);
+      expect(shown(outcomes, heard)).not.toContain(VALUE.replace(/[.]/g, '-'));
+    });
+
+    it('is refused as not verified when the ESVs cannot be read, and the value is shown nowhere', async () => {
+      const tenant = tenantWith([], SCOPE_WITHOUT_ESV);
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      const refused = outcomes.filter(({ error }) => error);
+      expect(refused.length).toBeGreaterThan(0);
+      expect(guardErrorOf(refused[0])?.code).toBe('ESV_PLACEHOLDER_UNVERIFIED');
+      expect(guardErrorOf(refused[0])?.message).toBe(BUILT_UNVERIFIED);
+      expect(esvReads(tenant)).toEqual([]);
+      expect(writes(tenant)).toEqual([]);
+      expect(shown(outcomes, heard)).not.toContain(VALUE);
+    });
+
+    it('is refused as not verified when the lists fail, and neither the error nor its causes show the value', async () => {
+      const tenant = tenantWith();
+      tenant.route({
+        'GET /environment/variables': {
+          status: 503,
+          data: { code: 503, message: 'down' },
+        },
+        'GET /environment/secrets': {
+          status: 503,
+          data: { code: 503, message: 'down' },
+        },
+      });
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      const refused = outcomes.filter(({ error }) => error);
+      expect(refused.length).toBeGreaterThan(0);
+      expect(guardErrorOf(refused[0])?.message).toBe(
+        BUILT_UNVERIFIED.replace(
+          'scope fr:idc:esv:read not granted',
+          'read failed'
+        )
+      );
+      expect(shown(outcomes, heard)).not.toContain(VALUE);
+    });
+
+    it('is refused when its name has a hyphen, also when an ESV with that id exists, with the same sentence, and the value is shown nowhere', async () => {
+      const tenant = tenantWith(['esv-ghp_Abc123DefSecretValue-9-x']);
+      const heard = fill(tenant, VALUE_WITH_HYPHEN);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      const refused = outcomes.filter(({ error }) => error);
+      expect(refused.length).toBeGreaterThan(0);
+      expect(guardErrorOf(refused[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+      expect(guardErrorOf(refused[0])?.message).toBe(BUILT_MISSING);
+      expect(writes(tenant)).toEqual([]);
+      expect(shown(outcomes, heard)).not.toContain(VALUE_WITH_HYPHEN);
+      expect(shown(outcomes, heard)).not.toContain('ghp_Abc123DefSecretValue');
+    });
+
+    it('is refused when the ESV is a secret that placeholders may not use, with a sentence of its own, and the value is shown nowhere', async () => {
+      const tenant = tenantWith();
+      tenant.route({
+        'GET /environment/secrets': {
+          data: {
+            ...page([]),
+            result: [{ _id: ESV_OF_VALUE, useInPlaceholders: false }],
+          },
+        },
+      });
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      const refused = outcomes.filter(({ error }) => error);
+      expect(refused.length).toBeGreaterThan(0);
+      expect(guardErrorOf(refused[0])?.message).toBe(BUILT_RESTRICTED);
+      expect(writes(tenant)).toEqual([]);
+      expect(shown(outcomes, heard)).not.toContain(VALUE);
+      expect(shown(outcomes, heard)).not.toContain(ESV_OF_VALUE);
+    });
+
+    it('is told next to a reference that the file wrote: the one by its name, the other by a fixed sentence', async () => {
+      const tenant = tenantWith();
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built({ plain: MISSING }), tenant);
+
+      const refused = outcomes.filter(({ error }) => error);
+      expect(refused.length).toBeGreaterThan(0);
+      expect(guardErrorOf(refused[0])?.message).toBe(
+        `${REFUSAL} ${BUILT_MISSING}`
+      );
+      expect(shown(outcomes, heard)).not.toContain(VALUE);
+    });
+
+    it('is written when the tenant holds the ESV that the filled name maps to: the check is of the object that is written', async () => {
+      const tenant = tenantWith([ESV_OF_VALUE]);
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(writes(tenant).length).toBeGreaterThan(0);
+      expect(esvReads(tenant)).toHaveLength(2);
+      expect(heard.join('\n')).not.toContain(VALUE);
+    });
+
+    it('with an ESV that is not applied yet gives a notice that names nothing of the object, and the object is written', async () => {
+      const tenant = tenantWith();
+      tenant.route({
+        'GET /environment/variables': {
+          data: {
+            ...page([]),
+            result: [{ _id: ESV_OF_VALUE, loaded: false }],
+          },
+        },
+      });
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(writes(tenant).length).toBeGreaterThan(0);
+      expect(heard).toContain(BUILT_NOT_APPLIED);
+      expect(heard.join('\n')).not.toContain(VALUE);
+      expect(heard.join('\n')).not.toContain(ESV_OF_VALUE);
+    });
+
+    it('on a deployment that has no ESV API gives a notice that names nothing of the object, and the object is written', async () => {
+      const tenant = tenantWith();
+      tenant.state.setDeploymentType('forgeops');
+      const heard = fill(tenant);
+
+      const outcomes = await pushRow(row, built(), tenant);
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(esvReads(tenant)).toEqual([]);
+      expect(heard).toContain(BUILT_NOT_CLOUD);
+      expect(heard.join('\n')).not.toContain(VALUE);
+    });
   });
 
   it('writes the object that names a missing ESV when the state allows it, and asks for no ESV', async () => {
@@ -667,6 +864,77 @@ describe.each(ROWS)('the push of $key ($engine)', (row) => {
       expect(esvReads(tenant)).toHaveLength(2);
     });
   }
+});
+
+describe('the push of aiagents (its write rewrites the names of users and applications into ids after the guard)', () => {
+  /** the tenant of a push of one AI agent, that answers the lists of the ESVs as `tenantWith` does */
+  const tenantOfAnAgent = (variables: string[] = []): RoutedTenant =>
+    routedTenant(
+      pushRoutes({
+        'GET /environment/variables': { data: page(variables) },
+        'GET /environment/secrets': { data: page([]) },
+      }),
+      { scope: SCOPE }
+    );
+  const agentNaming = (reference: string) =>
+    bankingReader({ ...bankingObject(), note: reference });
+
+  it('refuses an AI agent that names an ESV that the tenant does not hold: the error is its outcome and nothing is written, not the object, not a privilege, not the owners', async () => {
+    const tenant = tenantOfAnAgent();
+
+    const outcomes = await ONE_PUSH(tenant, agentNaming(MISSING));
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].id).toBe('alpha/banking-assistant');
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(REFUSAL);
+    expect(writes(tenant)).toEqual([]);
+    expect(esvReads(tenant).map(({ path }) => path)).toEqual([
+      '/environment/variables',
+      '/environment/secrets',
+    ]);
+  });
+
+  it('refuses a reference of a privilege of the identity as well: the guard reads the whole object', async () => {
+    const tenant = tenantOfAnAgent();
+    const object = bankingObject() as {
+      _aiAgentIdentity: { _privileges: { description?: string }[] };
+    };
+    object._aiAgentIdentity._privileges[0].description = MISSING;
+
+    const outcomes = await ONE_PUSH(tenant, bankingReader(object));
+
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('writes the AI agent, its privileges and its owners when the tenant holds the ESV', async () => {
+    const tenant = tenantOfAnAgent(['esv-example-name']);
+
+    const outcomes = await ONE_PUSH(tenant, agentNaming(MISSING));
+
+    expect(outcomes).toEqual([{ id: 'alpha/banking-assistant' }]);
+    expect(writes(tenant).length).toBeGreaterThan(0);
+    expect(esvReads(tenant)).toHaveLength(2);
+  });
+
+  it('refuses a reference that a placeholder of the file builds, with a sentence that names nothing of the object, and the value is shown nowhere', async () => {
+    const tenant = tenantOfAnAgent();
+    tenant.state.setEnv('ESV_PART', VALUE);
+    const heard = listen(tenant);
+
+    const outcomes = await ONE_PUSH(tenant, agentNaming(BUILT));
+
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(BUILT_MISSING);
+    expect(writes(tenant)).toEqual([]);
+    const shown = [
+      reachableTextOf(outcomes),
+      everythingOf(outcomes[0].error),
+      ...heard,
+    ].join('\n');
+    expect(shown).not.toContain(VALUE);
+  });
 });
 
 describe('the guard is not asked twice for script text that the write of a custom node checks as script text', () => {

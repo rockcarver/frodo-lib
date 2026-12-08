@@ -38,6 +38,12 @@ import { itemsOfPage, wrapFailure } from './OperationNotAvailable';
  * (`esv.a.b` is `esv-a-b`) and nothing else is folded: not the case, not `_`, and not a `-` that is typed in the name
  * (`&{esv.a-b}` is not the ESV `esv-a-b`). An ESV whose id differs only in case, `_`, `-` or `.` is not the ESV of the
  * placeholder; it is named in the refusal as a hint (`similarIds`).
+ *
+ * The files of a push have their placeholders filled before the object is checked, and the value that fills a placeholder is
+ * never shown (secrets are never written in the clear). A reference whose name no file wrote, because the name was built by
+ * filling (`&{esv.${PART}}`), is still checked, and the message for it is a fixed sentence that names no text of the object:
+ * the files that a push reads tell the check which names they wrote (`noteEsvNamesWrittenInFile`), and the caller says that its
+ * object comes from files (`fromFiles`).
  */
 
 /** How long the list of the ESVs of a tenant is kept, in milliseconds. A write of an ESV by the library clears it earlier (`forgetEsvIndex`). */
@@ -78,6 +84,9 @@ const INDEX_KEY = 'esv-index';
 
 /** The ids that the payload of an import defines, by state, with how many calls declared each. */
 const declaredIds = new WeakMap<State, Map<string, number>>();
+
+/** The names of the ESV placeholders that the files read with a state wrote down (before any placeholder was filled), by state. */
+const namesWrittenInFiles = new WeakMap<State, Set<string>>();
 
 /** When a notice was last printed, by state and notice, so that a long import does not print the same notice for every script. */
 const noticesPrinted = new WeakMap<State, Map<string, number>>();
@@ -196,20 +205,41 @@ function nameIds(ids: string[]): string {
   return more > 0 ? `${head} and ${more} more` : head;
 }
 
+/** How many placeholders a fixed sentence is about: one, or several. */
+const several = (count: number) => count !== 1;
+
+/**
+ * The words for references that exist only because a placeholder of the files was filled: they name no text of the object,
+ * because the name is, or holds, the value that filled the placeholder, which is never shown.
+ * @param {number} count how many references
+ * @returns {string} `through a value that is filled in`, or `through values that are filled in`
+ */
+function throughFilling(count: number): string {
+  return several(count)
+    ? 'through values that are filled in'
+    : 'through a value that is filled in';
+}
+
 /**
  * The error of a placeholder that does not resolve: both lists were read and none holds the id, or the name types a `-`,
  * which is not the documented form, or the ESV is a secret that is not allowed in placeholders. One message tells each case.
- * @param {EsvPlaceholder[]} missing the placeholders that no ESV matches
- * @param {string[]} restricted the ids of the secrets that exist and are not allowed in placeholders
+ * A reference that exists only because the files filled a placeholder is told by a fixed sentence, which names no text of the
+ * object.
+ * @param {EsvPlaceholder[]} missing the placeholders that no ESV matches, that a file wrote
+ * @param {string[]} restricted the ids of the secrets that exist and are not allowed in placeholders, that a file wrote
  * @param {(placeholder: EsvPlaceholder) => string | undefined} similar the id of an ESV with a similar name, if there is one
  * @param {string} subject what names the placeholders, as the first words of a sentence: `Script text`
+ * @param {number} builtMissing how many references that no ESV matches were built by filling
+ * @param {number} builtRestricted how many references to a secret that is not allowed in placeholders were built by filling
  * @returns {FrodoError} the error, with the code `ESV_PLACEHOLDER_UNRESOLVED`
  */
 function unresolved(
   missing: EsvPlaceholder[],
   restricted: string[],
   similar: (placeholder: EsvPlaceholder) => string | undefined,
-  subject: string
+  subject: string,
+  builtMissing: number = 0,
+  builtRestricted: number = 0
 ): FrodoError {
   const absent = missing.filter((p) => !typesHyphen(p));
   const hyphenated = missing.filter(typesHyphen);
@@ -226,11 +256,21 @@ function unresolved(
       `${subject} names ${hyphenated.length === 1 ? 'a placeholder' : 'placeholders'} with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): ${nameThem(hyphenated, false, similar)}.`
     );
   }
+  if (builtMissing > 0) {
+    sentences.push(
+      `${subject} names ${several(builtMissing) ? 'ESVs' : 'an ESV'} ${throughFilling(builtMissing)}, and ${several(builtMissing) ? 'those ESVs are' : 'that ESV is'} not found in this tenant (the documented name has a '.' for each '-' of the id).`
+    );
+  }
   if (restricted.length > 0) {
     sentences.push(
       restricted.length === 1
         ? `ESV ${nameIds(restricted)} exists but is a secret that is not allowed in placeholders.`
         : `ESVs ${nameIds(restricted)} exist but are secrets that are not allowed in placeholders.`
+    );
+  }
+  if (builtRestricted > 0) {
+    sentences.push(
+      `${subject} names ${several(builtRestricted) ? 'ESVs' : 'an ESV'} ${throughFilling(builtRestricted)}, and ${several(builtRestricted) ? 'they exist but are secrets that are not allowed in placeholders' : 'it exists but is a secret that is not allowed in placeholders'}.`
     );
   }
   return new FrodoError(
@@ -241,9 +281,27 @@ function unresolved(
 }
 
 /**
+ * The words that name what a check could not verify, in the message of a notice or of an error: the placeholders that a file
+ * wrote, with their names, and the ones that the files built by filling, by their number only.
+ * @param {EsvPlaceholder[]} plain the placeholders that a file wrote
+ * @param {number} built how many references were built by filling
+ * @returns {string} the words that follow `names`, as in `an ESV placeholder (&{esv.a})`
+ */
+function whatIsNamed(plain: EsvPlaceholder[], built: number): string {
+  if (built === 0) {
+    return `${plain.length === 1 ? 'an ESV placeholder' : 'ESV placeholders'} (${nameThem(plain, false)})`;
+  }
+  if (plain.length === 0) {
+    return `${several(built) ? 'ESV placeholders' : 'an ESV placeholder'} ${throughFilling(built)}`;
+  }
+  return `ESV placeholders (${nameThem(plain, false)}) and ${several(built) ? `${built} more` : 'one more'} ${throughFilling(built)}`;
+}
+
+/**
  * The error of a placeholder that cannot be checked: the ESVs of the tenant could not be read, which is not the same as
  * the tenant holding none.
- * @param {EsvPlaceholder[]} unknown the placeholders that could not be checked
+ * @param {EsvPlaceholder[]} unknown the placeholders that could not be checked, that a file wrote
+ * @param {number} built how many references that could not be checked were built by filling: they are told by their number
  * @param {string} reason why the ESVs cannot be read, as in `read failed`
  * @param {Error[]} causes the errors of the reads that failed, kept in `originalErrors`
  * @param {string} subject what names the placeholders, as the first words of a sentence: `Script text`
@@ -251,14 +309,12 @@ function unresolved(
  */
 function unverified(
   unknown: EsvPlaceholder[],
+  built: number,
   reason: string,
   causes: Error[],
   subject: string
 ): FrodoError {
-  const text =
-    unknown.length === 1
-      ? `${subject} names an ESV placeholder (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so it is not verified.`
-      : `${subject} names ESV placeholders (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so they are not verified.`;
+  const text = `${subject} names ${whatIsNamed(unknown, built)}, but the ESVs of this tenant cannot be read (${reason}), so ${unknown.length + built === 1 ? 'it is' : 'they are'} not verified.`;
   const error = causes.length > 0 ? causes : null;
   return new FrodoError(text, error, 'ESV_PLACEHOLDER_UNVERIFIED');
 }
@@ -374,6 +430,34 @@ function esvReadScopeIsMissing(state: State): boolean {
   );
 }
 
+/**
+ * Tell the check which ESV placeholders a file wrote, before the placeholders of the file are filled. A push reads its files
+ * through the functions that fill them, and each of those calls this with the text as the reader gave it. The object that is
+ * checked later has its placeholders filled, and a reference whose name no file wrote (`&{esv.${PART}}` filled with a value)
+ * exists only because of the value, which is never shown: the message for it names nothing of the object (see
+ * `assertEsvPlaceholdersInDataBeforeWrite`, `fromFiles`). A text that holds no `&{esv.` costs one search and keeps nothing.
+ * @param {object} params structured and named parameters
+ * @param {string} params.text the text of the file as it was read, with its placeholders not filled
+ * @param {State} params.state the state the push runs with
+ */
+export function noteEsvNamesWrittenInFile({
+  text,
+  state,
+}: {
+  text: string;
+  state: State;
+}): void {
+  if (!text.includes('&{esv.')) return;
+  let names = namesWrittenInFiles.get(state);
+  if (!names) {
+    names = new Set<string>();
+    namesWrittenInFiles.set(state, names);
+  }
+  for (const placeholder of findEsvPlaceholders(text)) {
+    names.add(placeholder.name);
+  }
+}
+
 /** What names script text in a message, as the first words of a sentence (a debug line says it in lower case). */
 const SCRIPT_TEXT = 'Script text';
 
@@ -441,10 +525,15 @@ export async function assertEsvPlaceholdersBeforeWrite({
  * own write is left out of the object by the caller, so that it is not checked twice. An object that names no placeholder that
  * needs its ESV returns at once and reads nothing: no request, no state.
  *
- * The message names the placeholders and the ids, never a value of the object and never a value of an ESV.
+ * The message names the placeholders and the ids, never a value of the object and never a value of an ESV. An object that comes
+ * from files (`fromFiles`) had its placeholders filled, and a name that a placeholder built (`&{esv.${PART}}`) holds the value
+ * that filled it: such a reference is checked like any other, and the message for it is a fixed sentence that names no text of
+ * the object, with the same code. A name is a built one when no file that was read with the state wrote it (see
+ * `noteEsvNamesWrittenInFile`); an object that does not come from files is told as it is.
  * @param {object} params structured and named parameters
  * @param {unknown} params.data the object that is about to be written (any data: only its strings and member names are read)
  * @param {string} params.subject Optional. What names the placeholders, as the first words of a sentence, for example `Configuration`: words only, never a value of the object. Default: `Configuration`
+ * @param {boolean} params.fromFiles Optional. True if the object was read from files whose placeholders were filled: a name that no file wrote is never shown. Default: false
  * @param {State} params.state the state object
  * @throws {FrodoError} `ESV_PLACEHOLDER_UNRESOLVED` if a placeholder names an ESV that does not exist (or names it in a form that
  * is not the documented one, or the ESV is a secret that is not allowed in placeholders), `ESV_PLACEHOLDER_UNVERIFIED` if the
@@ -454,14 +543,20 @@ export async function assertEsvPlaceholdersBeforeWrite({
 export async function assertEsvPlaceholdersInDataBeforeWrite({
   data,
   subject = CONFIGURATION,
+  fromFiles = false,
   state,
 }: {
   data: unknown;
   subject?: string;
+  fromFiles?: boolean;
   state: State;
 }): Promise<void> {
   await assertPlaceholdersBeforeWrite({
     placeholders: () => findEsvPlaceholdersInData(data),
+    isBuilt: fromFiles
+      ? (placeholder) =>
+          !(namesWrittenInFiles.get(state)?.has(placeholder.name) ?? false)
+      : () => false,
     subject,
     state,
   });
@@ -471,15 +566,18 @@ export async function assertEsvPlaceholdersInDataBeforeWrite({
  * The decision of both checks, once the placeholders of what is to be written are known: the steps from the second, in order,
  * after the first has found that something has to be checked.
  * @param {() => EsvPlaceholder[]} placeholders finds the placeholders of what is to be written (the scan of the text or the walk of the object)
+ * @param {(placeholder: EsvPlaceholder) => boolean} isBuilt Optional. True for a placeholder whose name no file wrote, which a message never names. Default: none
  * @param {string} subject what names the placeholders in a message, as the first words of a sentence
  * @param {State} state the state object
  */
 async function assertPlaceholdersBeforeWrite({
   placeholders: findPlaceholders,
+  isBuilt,
   subject,
   state,
 }: {
   placeholders: () => EsvPlaceholder[];
+  isBuilt?: (placeholder: EsvPlaceholder) => boolean;
   subject: string;
   state: State;
 }): Promise<void> {
@@ -504,6 +602,10 @@ async function assertPlaceholdersBeforeWrite({
     ? placeholders.filter((p) => typesHyphen(p) || !declared.has(p.esvId))
     : placeholders;
   if (open.length === 0) return;
+  // what a message may name: the placeholders that a file wrote, and the others by their number
+  const builtOf = isBuilt ?? (() => false);
+  const openPlain = open.filter((p) => !builtOf(p));
+  const openBuilt = open.length - openPlain.length;
 
   // 4. a tenant that is not a Cloud tenant has no ESV to ask for (an unknown deployment type is asked, a failure refuses)
   const deploymentType = state.getDeploymentType();
@@ -513,8 +615,10 @@ async function assertPlaceholdersBeforeWrite({
   ) {
     noticeOnce(
       state,
-      `not-cloud|${open.map((p) => p.esvId).join(',')}`,
-      `${subject} names an ESV placeholder (${nameThem(open, false)}), but this deployment has no ESV API, so it is not verified.`
+      `not-cloud|${openPlain.map((p) => p.esvId).join(',')}|${openBuilt}`,
+      openBuilt === 0
+        ? `${subject} names an ESV placeholder (${nameThem(openPlain, false)}), but this deployment has no ESV API, so it is not verified.`
+        : `${subject} names ${whatIsNamed(openPlain, openBuilt)}, but this deployment has no ESV API, so ${open.length === 1 ? 'it is' : 'they are'} not verified.`
     );
     return;
   }
@@ -522,7 +626,8 @@ async function assertPlaceholdersBeforeWrite({
   // 5. no request, no escalation of the credential, when the scope is known to be missing
   if (esvReadScopeIsMissing(state)) {
     throw unverified(
-      open,
+      openPlain,
+      openBuilt,
       `scope ${Constants.AVAILABLE_SCOPES.ESVReadScope} not granted`,
       [],
       subject
@@ -550,18 +655,33 @@ async function assertPlaceholdersBeforeWrite({
     }
     return undefined;
   };
-  const found = open.map((p) => ({ placeholder: p, entry: find(p) }));
-  const absent = found.filter((f) => !f.entry).map((f) => f.placeholder);
+  const found = open.map((p) => ({
+    placeholder: p,
+    entry: find(p),
+    built: builtOf(p),
+  }));
+  const absentAll = found.filter((f) => !f.entry);
+  const absent = absentAll.filter((f) => !f.built).map((f) => f.placeholder);
+  const builtAbsent = absentAll.length - absent.length;
+  const restrictedAll = found.filter(
+    (f) => f.entry?.useInPlaceholders === false
+  );
   const restricted = [
     ...new Set(
-      found
-        .filter((f) => f.entry?.useInPlaceholders === false)
-        .map((f) => f.placeholder.esvId)
+      restrictedAll.filter((f) => !f.built).map((f) => f.placeholder.esvId)
     ),
   ];
-  if (absent.length > 0) {
+  const builtRestricted = restrictedAll.filter((f) => f.built).length;
+  if (absentAll.length > 0) {
     if (variables.read && secrets.read) {
-      throw unresolved(absent, restricted, similarId, subject);
+      throw unresolved(
+        absent,
+        restricted,
+        similarId,
+        subject,
+        builtAbsent,
+        builtRestricted
+      );
     }
     const failed = lists.filter(
       (list): list is { read: false; error: FrodoError } => !list.read
@@ -574,20 +694,23 @@ async function assertPlaceholdersBeforeWrite({
           : 'the list of variables could not be read';
     throw unverified(
       absent,
+      builtAbsent,
       reason,
       failed.map((list) => list.error),
       subject
     );
   }
-  if (restricted.length > 0) {
-    throw unresolved([], restricted, similarId, subject);
+  if (restrictedAll.length > 0) {
+    throw unresolved([], restricted, similarId, subject, 0, builtRestricted);
   }
-  for (const { placeholder, entry } of found) {
+  for (const { placeholder, entry, built } of found) {
     if (entry?.loaded === false) {
       noticeOnce(
         state,
-        `${placeholder.esvId}|not-applied`,
-        `ESV ${cut(placeholder.esvId)} exists but is not applied yet; the placeholder resolves after the next apply.`
+        built ? 'built|not-applied' : `${placeholder.esvId}|not-applied`,
+        built
+          ? 'An ESV that is named through a value that is filled in exists but is not applied yet; the placeholder resolves after the next apply.'
+          : `ESV ${cut(placeholder.esvId)} exists but is not applied yet; the placeholder resolves after the next apply.`
       );
     }
   }

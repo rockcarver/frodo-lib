@@ -458,7 +458,11 @@ export async function pushCspConfig({
         );
       }
       try {
-        await assertEsvPlaceholdersInDataBeforeWrite({ data: value, state });
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: value,
+          fromFiles: true,
+          state,
+        });
         return await (object.name === 'enforced'
           ? updateEnforcedContentSecurityPolicy({
               policy: value as ContentSecurityPolicy,

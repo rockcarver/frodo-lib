@@ -25,7 +25,10 @@ import {
   type PullResult,
   type PushOutcome,
 } from '../OpsTypes';
-import { assertEsvPlaceholdersInDataBeforeWrite } from './EsvPlaceholderPrecondition';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  noteEsvNamesWrittenInFile,
+} from './EsvPlaceholderPrecondition';
 import {
   assertBounded,
   assignFileNames,
@@ -404,17 +407,20 @@ function whyNotWritten(
 }
 
 /**
- * Read the text of a file that an object refers to. The text is read as it is: nothing is filled or unescaped.
+ * Read the text of a file that an object refers to. The text is read as it is: nothing is filled or unescaped. The check of the
+ * ESVs that the object names is told which placeholders the text wrote.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {string} label the words that name the text in a message
+ * @param {State} state the state the push runs with
  * @returns {Promise<string>} the text
  * @throws {FrodoError} if the file cannot be read, does not exist, or the reader gives something that is not text
  */
 async function readCompanionText(
   reader: FileSetReader,
   path: string,
-  label: string
+  label: string,
+  state: State
 ): Promise<string> {
   let content: string | undefined;
   try {
@@ -430,6 +436,7 @@ async function readCompanionText(
       `The reader did not return text for the file of ${label}.`
     );
   }
+  noteEsvNamesWrittenInFile({ text: content, state });
   return content;
 }
 
@@ -563,7 +570,9 @@ async function readObjectFolder({
         );
       }
     }
-    reference.put(await readCompanionText(reader, filePath, reference.label));
+    reference.put(
+      await readCompanionText(reader, filePath, reference.label, state)
+    );
   }
   const shown = shownIdOf(given as string, id, path);
   return { id, ...(shown === undefined ? {} : { shown }), object: data };
@@ -725,6 +734,7 @@ export async function mergeAndWriteObjectFolders({
             object.object as Record<string, unknown>,
             spec.esvCheckedByWrite
           ),
+          fromFiles: true,
           state,
         });
         const result = await write(
