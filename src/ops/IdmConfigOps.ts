@@ -1676,7 +1676,15 @@ async function pushConfigEntity({
     id: entityId,
     path,
     merge,
-    write: (importData) => importOneConfigEntity({ importData, state }),
+    write: async (importData) => {
+      try {
+        return await importOneConfigEntity({ importData, state });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the entity: the
+        // outcome keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
+    },
     resultCallback,
   });
 }
@@ -2363,11 +2371,18 @@ export async function pushLocalesConfig({
     ...LOCALES_SPEC,
     reader,
     state,
-    write: (locale, id) =>
-      importOneConfigEntity({
-        importData: { idm: { [id]: locale as IdObjectSkeletonInterface } },
-        state,
-      }),
+    write: async (locale, id) => {
+      try {
+        return await importOneConfigEntity({
+          importData: { idm: { [id]: locale as IdObjectSkeletonInterface } },
+          state,
+        });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the locale: the
+        // outcome keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
+    },
   });
 }
 
@@ -3006,12 +3021,19 @@ export async function pushIdmAuthenticationConfig({
     id: IDM_AUTHENTICATION_ENTITY_ID,
     path: IDM_AUTHENTICATION_PATH,
     merge: () => mergeIdmAuthenticationConfig({ reader, state }),
-    write: (importData) =>
-      updateConfigEntity({
-        entityId: IDM_AUTHENTICATION_ENTITY_ID,
-        entityData: importData.idm[IDM_AUTHENTICATION_ENTITY_ID],
-        state,
-      }),
+    write: async (importData) => {
+      try {
+        return await updateConfigEntity({
+          entityId: IDM_AUTHENTICATION_ENTITY_ID,
+          entityData: importData.idm[IDM_AUTHENTICATION_ENTITY_ID],
+          state,
+        });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the entity: the
+        // outcome keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
+    },
   });
 }
 
