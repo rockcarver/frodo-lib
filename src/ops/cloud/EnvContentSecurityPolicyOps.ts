@@ -12,6 +12,7 @@ import {
   type VirtualFileSet,
 } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
+import { assertEsvPlaceholdersInDataBeforeWrite } from '../internal/EsvPlaceholderPrecondition';
 import {
   fileOfObject,
   mergeSingleton,
@@ -457,6 +458,7 @@ export async function pushCspConfig({
         );
       }
       try {
+        await assertEsvPlaceholdersInDataBeforeWrite({ data: value, state });
         return await (object.name === 'enforced'
           ? updateEnforcedContentSecurityPolicy({
               policy: value as ContentSecurityPolicy,

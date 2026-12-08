@@ -37,6 +37,7 @@ import {
   type PushOutcome,
   type ResultCallback,
 } from '../OpsTypes';
+import { assertEsvPlaceholdersInDataBeforeWrite } from './EsvPlaceholderPrecondition';
 
 /**
  * The parts of a pull to a file set and a push from one that do not depend on the configuration type: which realms to
@@ -45,7 +46,9 @@ import {
  * the type are named) and the rules of the family are written once.
  *
  * The engine does not print, reads no file (a file set is read through a {@link FileSetReader} that the caller gives it) and
- * knows nothing about a command line. It reaches the tenant only through what the caller passes in.
+ * knows nothing about a command line. It reaches the tenant only through what the caller passes in, with one exception: before
+ * a push writes an object, it asks the tenant for the ESVs that the object names (`assertEsvPlaceholdersInDataBeforeWrite`),
+ * and refuses the object, and only it, when one of them does not exist. An object that names no ESV causes no request.
  */
 
 /**
@@ -650,6 +653,7 @@ export async function mergeSingleton({
  * @param {() => Promise<M>} merge merges the file into what the write needs; it throws for a file that cannot be used (see {@link mergeSingleton})
  * @param {(merged: M) => Promise<R>} write writes what the merge gave to the tenant, and gives what the tenant answered
  * @param {ResultCallback<R>} resultCallback Optional. Told once how the push of the object ended
+ * @param {State} state the state, which the check of the ESVs that the merged object names is made with: the object is refused, with no request to write it, when it names an ESV that the tenant does not hold (see {@link assertEsvPlaceholdersInDataBeforeWrite})
  * @returns {Promise<PushOutcome[]>} one outcome
  */
 export async function mergeAndWriteSingleton<M, R>({
@@ -658,12 +662,14 @@ export async function mergeAndWriteSingleton<M, R>({
   merge,
   write,
   resultCallback,
+  state,
 }: {
   id: string;
   path: string;
   merge: () => Promise<M>;
   write: (merged: M) => Promise<R>;
   resultCallback?: ResultCallback<R>;
+  state: State;
 }): Promise<PushOutcome[]> {
   let read: { id: string; merged?: M; error?: Error };
   try {
@@ -678,6 +684,15 @@ export async function mergeAndWriteSingleton<M, R>({
     objects: [read],
     work: async ({ object }) => {
       if (object.error) throw object.error;
+      try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: object.merged,
+          state,
+        });
+      } catch (error) {
+        // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+        throw withoutRequest(error);
+      }
       return write(object.merged as M);
     },
     resultCallback,
@@ -1148,6 +1163,9 @@ export async function mergeList({
  * one after the other, in the order of their ids (a file that cannot be used has its path for an id and sorts with the others,
  * and nothing is written for it). Whatever fails for an object is the error of its outcome and is not thrown, and the other
  * objects are written; see {@link runPerObject} for what the outcomes and the callbacks are, which is what this function hands on.
+ * Before an object is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}): an
+ * object that names an ESV that the tenant does not hold, or that cannot be checked, is the error of its outcome, and no write
+ * is sent for it. An object that names none sends no request for the check.
  * @param {string} folder the folder of the type in the file set
  * @param {string | null} idPrefix what the id of the type looks like (see {@link ListSpec})
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before anything is listed, read or written
@@ -1196,6 +1214,15 @@ export async function mergeAndWriteList<R>({
     objects: reads,
     work: async ({ object, leftOutCallback: leftOut }) => {
       if (object.error) throw object.error;
+      try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: object.object,
+          state,
+        });
+      } catch (error) {
+        // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+        throw withoutRequest(error);
+      }
       return write(
         object.object as Record<string, unknown>,
         object.id,
@@ -1922,6 +1949,10 @@ export async function mergeRealmList({
  * - Two files of one folder whose ids differ only in case are not both pushed: the later one fails with an error that names the
  *   earlier file.
  * - An error of a write is given back as a copy without the request that failed (`withoutRequest`).
+ * - Before an object is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}), with
+ *   the state set to the realm: an object that names an ESV that the tenant does not hold, or that cannot be checked, is the error
+ *   of its outcome (a copy without the request that failed), and no write is sent for it. An object that names none sends no
+ *   request for the check.
  * - `beforeWrites` is asked once for each realm that offers the type and has a file that can be used, with the state set to the
  *   realm, after the question about the type and before the first write, with the objects of those files (in the order of the
  *   writes). A type that needs something of all the files of a realm at once (the ids of the names that all its files use) finds it
@@ -2021,6 +2052,10 @@ export async function mergeAndWriteRealmList<R>({
             work: async ({ object }) => {
               if (object.read.error) throw object.read.error;
               try {
+                await assertEsvPlaceholdersInDataBeforeWrite({
+                  data: object.read.object,
+                  state: folders.state,
+                });
                 return await write({
                   realm,
                   group: object.group,

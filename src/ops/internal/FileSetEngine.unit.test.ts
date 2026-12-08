@@ -950,6 +950,7 @@ describe('a text that is not JSON once its placeholders are filled', () => {
                 }),
               write,
               resultCallback,
+              state,
             });
 
             expect(write).not.toHaveBeenCalled();
@@ -1975,6 +1976,7 @@ describe('mergeSingleton', () => {
             }),
           write: async () => ({}),
           resultCallback,
+          state: given,
         });
       } finally {
         [...spies, out, err].forEach((spy) => spy.mockRestore());
@@ -2193,6 +2195,7 @@ describe('mergeAndWriteSingleton', () => {
       merge,
       write,
       resultCallback,
+      state: stateOf('cloud'),
     });
     return { outcomes, resultCallback, write, merge };
   };
@@ -2262,6 +2265,7 @@ describe('mergeAndWriteSingleton', () => {
         path: 'dir/x.json',
         merge: async () => 1,
         write: async () => 2,
+        state: stateOf('cloud'),
       })
     ).resolves.toEqual([{ id: 'the-id' }]);
   });
@@ -2321,9 +2325,11 @@ describe('the module stays pure', () => {
     ).toEqual([]);
   });
 
-  it('imports exactly what it needs: the shared state and constants, the format and path rules, the file set types, and the helpers of the ops layer', () => {
+  it('imports exactly what it needs: the shared state and constants, the format and path rules, the file set types, the helpers of the ops layer and the check of the ESVs that an object names', () => {
     // `ExportImportUtils` holds the filling of placeholders and `getErrorCallback`; it is the one module of the list that
-    // reaches the file system, for the functions that the engine does not call
+    // reaches the file system, for the functions that the engine does not call. `EsvPlaceholderPrecondition` is the one that
+    // reaches the tenant (the lists of the ESVs), for the check before a write, and it reaches it only for an object that
+    // names an ESV; it imports no module of the file system
     expect([...imports].sort()).toEqual([
       '../../shared/Constants',
       '../../shared/State',
@@ -2335,6 +2341,7 @@ describe('the module stays pure', () => {
       '../../utils/RequestPathUtils',
       '../FrodoError',
       '../OpsTypes',
+      './EsvPlaceholderPrecondition',
     ]);
   });
 });

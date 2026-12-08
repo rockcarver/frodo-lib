@@ -9,6 +9,8 @@
  * what is tested here is where the walker looks, how it joins what it found, and that it survives what a file can hold. Unit
  * test: no network, no recordings, no state. The names are made up.
  */
+import ts from 'typescript';
+import { parsedSource } from '../test/utils/SourceText';
 import {
   findEsvPlaceholders,
   findEsvPlaceholdersInData,
@@ -395,5 +397,37 @@ describe('findEsvPlaceholdersInData: what a file can hold', () => {
     );
     expect(needed(data)).toEqual(['esv-a']);
     expect(Object.prototype).not.toHaveProperty('a');
+  });
+});
+
+describe('the module of the walker stays pure', () => {
+  const source = parsedSource('utils/EsvPlaceholderUtils.ts');
+
+  test('29: it imports nothing, so that it reaches no state, no file and no network', () => {
+    expect(source.statements.filter(ts.isImportDeclaration)).toEqual([]);
+  });
+
+  test('30: it has no dynamic import, no require and no call of a function of the process or of the machine', () => {
+    const calls: string[] = [];
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        if (
+          callee.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(callee) &&
+            ['require', 'fetch', 'eval'].includes(callee.text)) ||
+          (ts.isPropertyAccessExpression(callee) &&
+            ts.isIdentifier(callee.expression) &&
+            ['process', 'fs', 'os', 'child_process'].includes(
+              callee.expression.text
+            ))
+        ) {
+          calls.push(callee.getText());
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(calls).toEqual([]);
   });
 });

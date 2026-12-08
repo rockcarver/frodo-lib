@@ -47,6 +47,7 @@ import {
 import { cloneDeep, stringify } from '../utils/JsonUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
+import { assertEsvPlaceholdersInDataBeforeWrite } from './internal/EsvPlaceholderPrecondition';
 import {
   fileOfObject,
   isCloudRootRealm,
@@ -1686,6 +1687,7 @@ async function pushConfigEntity({
       }
     },
     resultCallback,
+    state,
   });
 }
 
@@ -3034,6 +3036,7 @@ export async function pushIdmAuthenticationConfig({
         throw withoutRequest(error);
       }
     },
+    state,
   });
 }
 
@@ -3774,6 +3777,10 @@ export async function pushOrgPrivilegesConfig({
     work: async ({ object }) => {
       if (object.error) throw object.error;
       try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: object.object,
+          state,
+        });
         return await importOneConfigEntity({
           importData: {
             idm: {

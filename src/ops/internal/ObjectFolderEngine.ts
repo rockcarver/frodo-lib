@@ -25,6 +25,7 @@ import {
   type PullResult,
   type PushOutcome,
 } from '../OpsTypes';
+import { assertEsvPlaceholdersInDataBeforeWrite } from './EsvPlaceholderPrecondition';
 import {
   assertBounded,
   assignFileNames,
@@ -54,8 +55,9 @@ import {
  * The companion files hold text as it is: a pull does not escape a `${` in them and a push does not fill a placeholder in them.
  * The JSON escapes `${` on a pull and has its placeholders filled on a push, as every file of a file set does.
  *
- * The engine reads no tenant and no file of its own accord, prints nothing and knows nothing about who calls it. These
- * functions are internal: none is on the facade.
+ * The engine reads no file of its own accord, prints nothing and knows nothing about who calls it. It reads the tenant only
+ * for the check before a write (the ESVs that an object names, `assertEsvPlaceholdersInDataBeforeWrite`), and only for an object
+ * that names one. These functions are internal: none is on the facade.
  */
 
 /**
@@ -112,6 +114,7 @@ export type ObjectReference = {
  * @property {boolean} missingFileFails true if a folder without its JSON is a failed object, false if it is not an object and is left alone
  * @property {(entry: Record<string, unknown>, id: string) => ObjectPlan | { notOfType: string }} planOf decides on one entry of the answer whose id is an id of the type: its plan, or the reason that the entry is not an object of the type (a sentence that holds no value of the entry). It throws {@link ObjectFolderRefusal} for an entry that cannot be written
  * @property {(object: Record<string, unknown>, folderName: string) => ObjectReference[]} referencesOf the references that the JSON of an object holds, for a push: one for each file that is to be read. It is given the object with its placeholders filled, and the name of the folder. It throws {@link ObjectFolderRefusal} for an object whose shape cannot be used
+ * @property {string[]} esvCheckedByWrite Optional. The members of the object (by name, at the top) whose text the write of the type checks for the ESVs that it names as script text, so that the engine does not check it twice. The other members are checked by the engine before the write. Default: none, the whole object is checked by the engine
  */
 export type ObjectFolderSpec = {
   folder: string;
@@ -127,6 +130,7 @@ export type ObjectFolderSpec = {
     object: Record<string, unknown>,
     folderName: string
   ) => ObjectReference[];
+  esvCheckedByWrite?: string[];
 };
 
 /**
@@ -647,6 +651,22 @@ export async function mergeObjectFolders({
 }
 
 /**
+ * A shallow copy of an object without some of its members, for the check of the ESVs that the object names. The object is not changed.
+ * @param {Record<string, unknown>} object the object
+ * @param {string[]} names the names of the members to leave out; none leaves the object as it is
+ * @returns {Record<string, unknown>} the object, or a copy of it without those members
+ */
+function withoutMembers(
+  object: Record<string, unknown>,
+  names: string[] = []
+): Record<string, unknown> {
+  if (names.length === 0) return object;
+  return Object.fromEntries(
+    Object.entries(object).filter(([name]) => !names.includes(name))
+  );
+}
+
+/**
  * What a write of one object answers: nothing, or that nothing was written although nothing failed.
  * @property {string} skipped why nothing was written (the tenant protects the object), a sentence that holds no value of the object
  */
@@ -661,7 +681,11 @@ export type ObjectFolderWritten = void | { skipped: string };
  * the outcome of an object whose `_id` holds a placeholder is the text of the file (see {@link ObjectFolderRead}) and never the
  * value of the state, and so is the id in `Error processing <id>`; the write is given the id that the object has, with the value,
  * and the errors that it throws (which are the errors of the write, kept as copies that hold no request) name the object by that
- * id and are not changed.
+ * id and are not changed. Before an object is written it is checked for the ESVs that it names, with its companion files put in
+ * and its placeholders filled (see {@link assertEsvPlaceholdersInDataBeforeWrite}), except for the members that the spec says
+ * the write checks itself (`esvCheckedByWrite`): an object that names an ESV that the tenant does not hold, or that cannot be
+ * checked, is the error of its outcome (a copy without the request that failed), and no write is sent for it. An object that
+ * names none sends no request for the check.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
@@ -696,6 +720,13 @@ export async function mergeAndWriteObjectFolders({
     work: async ({ object }) => {
       if (object.error) throw object.error;
       try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: withoutMembers(
+            object.object as Record<string, unknown>,
+            spec.esvCheckedByWrite
+          ),
+          state,
+        });
         const result = await write(
           object.object as Record<string, unknown>,
           object.filledId
