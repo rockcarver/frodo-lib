@@ -58,6 +58,7 @@ import {
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
+import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
 import { FrodoError } from './FrodoError';
 import {
@@ -875,6 +876,57 @@ const MORE_ROWS: Row[] = [
 /** Every push of a file set that the facade has: the types of the tests above and the three that they leave out. */
 const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
 
+/** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
+const REGISTRY_KEY_OF_ROW: Record<string, string> = {
+  'secret mappings': 'secret-mappings',
+  'organization privileges': 'org-privileges',
+  'password policy': 'password-policy',
+  'authentication settings': 'authn',
+  'custom nodes': 'custom-nodes',
+  'email templates': 'email-templates',
+  endpoints: 'endpoints',
+  schedules: 'schedules',
+  'KBA configuration': 'kba',
+  'audit configuration': 'audit',
+  'email provider configuration': 'email-provider',
+  'UI configuration': 'ui-config',
+  'access configuration': 'access-config',
+  'connector servers': 'connector-servers',
+  'terms and conditions': 'terms-and-conditions',
+  'IDM authentication configuration': 'idm-authentication',
+  locales: 'locales',
+  'internal roles': 'internal-roles',
+  'cookie domains': 'cookie-domains',
+  'enforced content security policy': 'csp',
+  'report-only content security policy': 'csp',
+  'both content security policies': 'csp',
+  'CIMD profiles': 'oauth-cimd-profiles',
+  'software publishers': 'oauth-software-publishers',
+  'AI agents': 'aiagents',
+  'trusted JWT issuers': 'oauth-issuers',
+  agents: 'agents',
+};
+
+describe('the rows of the tests of a reader that fails', () => {
+  it('cover every configuration type of the registry, so that a push that is added without a row fails here', () => {
+    const rowKeys = ALL_ROWS.map(({ type }) => REGISTRY_KEY_OF_ROW[type]);
+    // every row is a type that the table above names
+    expect(
+      ALL_ROWS.filter(({ type }) => REGISTRY_KEY_OF_ROW[type] === undefined)
+    ).toEqual([]);
+    // every type of the registry has a row, and no row stands for a type that the registry does not have
+    const registryKeys = ConfigTypeRegistry.map(({ key }) => key);
+    expect(registryKeys.filter((key) => !rowKeys.includes(key))).toEqual([]);
+    expect(rowKeys.filter((key) => !registryKeys.includes(key))).toEqual([]);
+  });
+});
+
+/** The pushes that, asked for no realm, list the folder `realms` and reject with the error of the reader when they cannot: they add no message to it. */
+const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
+  'password policy',
+  'authentication settings',
+]);
+
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
 const TYPES_THAT_LIST = new Set([
   'secret mappings',
@@ -1070,6 +1122,18 @@ describe.each(ALL_ROWS)(
             reachableTextOf(rejection === undefined ? outcomes : rejection)
           )
         ).toEqual(NO_CANARIES);
+        if (
+          TYPES_THAT_REJECT_WITH_THE_READER_ERROR.has(row.type) &&
+          fault.list
+        ) {
+          // the folder of the realms cannot be listed: the push rejects with the error of the reader and no message of its own, as a
+          // copy without the request, or as the very same error when it holds none
+          expect(rejection).toBeInstanceOf(Error);
+          expect((rejection as Error).message).toBe(
+            (thrown[0] as Error).message
+          );
+          if (!failure.holdsRequest) expect(rejection).toBe(thrown[0]);
+        }
         // the failure itself is still there: what the reader said, in the message and as data down the chain of the error
         const failures = failuresOfPush(rejection, outcomes);
         expect(failures.length).toBeGreaterThan(0);
