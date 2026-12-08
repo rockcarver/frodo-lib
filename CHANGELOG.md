@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-70] - 2026-12-08
+
+### Added
+- Added support for pulling and pushing custom nodes, email templates, endpoints, and schedules as file sets. This enhancement allows for more flexible and comprehensive configuration management (#1271).
+
+### Fixed
+- Fixed an issue where handlers would throw a `TypeError` when reading a missing field from a server response, causing the real error to be obscured. The server's response is now preserved, ensuring accurate error reporting (#1272).
+
 ## [v5.0.0-69] - 2026-12-07
 
 ### Added
@@ -3273,6 +3281,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-70]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-69...v5.0.0-70
 [v5.0.0-69]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-68...v5.0.0-69
 [v5.0.0-68]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-67...v5.0.0-68
 [v5.0.0-67]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-66...v5.0.0-67
