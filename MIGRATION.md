@@ -1690,6 +1690,90 @@ releases missed):
     refers to) and by a push (an error for its folder and no request, where the page
     would not have been sent).
 
+- New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
+  `pushConnectorDefinitionsConfig` (the connector definitions),
+  `frodo.idm.remoteProxy.pullRemoteProxiesConfig` and `pushRemoteProxiesConfig`
+  (the remote proxies, Cloud only), and
+  `frodo.idm.mapping.pullConnectorMappingsConfig` and
+  `pushConnectorMappingsConfig` (the connector mappings). They carry the logic that
+  the config-manager commands of frodo-cli had for these three types, with the
+  files that the commands wrote: `sync/connectors/<name>.json`,
+  `remote-proxies/<name>.json`, and for each mapping a folder
+  `sync/mappings/<name>/` with `<name>.json` and one `<name>.<member>.js` for each
+  script of the top level of the mapping. The functions differ in these ways, so a
+  command line that moves to them changes with them:
+  - A secret is never written to a file in the clear, and a pull does not refuse
+    an object for it. The values that are replaced by a reference to an ESV are: a
+    text that is not empty and not a reference, a reference with a default
+    (`&{name|value}`) and a value that the tenant has encrypted (an object whose
+    only member is `$crypto`), in a member called `key`, `secret`, `password`,
+    `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) of a
+    remote proxy at any depth and of the properties of a connector
+    (`configurationProperties`); and every encrypted value of a connector or a
+    remote proxy, at any depth. The reference is
+    `&{esv.connector.<name of the connector>.<place of the value>}` for a connector
+    and `&{esv.remote.proxy.<name of the proxy>.<place of the value>}` for a remote
+    proxy, in lower case; a name that repeats or is longer than 100 characters ends
+    with a checksum. Each reference is a `notice` finding that names the place and
+    the reference, never the value: an ESV with that name has to hold the value
+    before the file is pushed, and a push writes a reference as it is and looks
+    nothing up. A pull of connector definitions wrote the values as the tenant
+    answered them (an encrypted value, or a text); a pull of the mappings looks for
+    no secret and changes none.
+  - A remote proxy whose `instanceUrl` or `tokenEndpoint` has the host written out
+    is pulled as it is and gets a `notice` finding: the same file goes to that host
+    on every tenant that it is pushed to. A remote proxy with a name that IDM
+    cannot read back (not 1 to 100 characters of letters, digits, `.`, `_` and
+    `-`, starting with a letter or a digit) is a `refused` finding and is not
+    written, where the commands left it out with a warning, and the pull then owns
+    no folder.
+  - A push of remote proxies checks and writes each file on its own: a file that
+    fails is the error of its outcome and the others are written, where
+    `importRemoteProxies` checks every file first and sends nothing when one is
+    bad. A push of connector definitions does the same. A failed write keeps its
+    error without the request, so that the bearer token and the body, which holds
+    the secrets, are not in it.
+  - A pull cannot be narrowed to one object, and a push has no name to select one:
+    the caller narrows the file set that a pull gives, and a push pushes every
+    folder that the file set holds. A pull of one connector or one remote proxy by
+    its name was a read of that object (`GET config/provisioner.openicf/<name>` or
+    `GET config/external.idm/<name>`); it is now the one list request, and the
+    recordings of a command line that pulls one object by its name have to be
+    made again.
+  - The order of the mappings of the `sync` configuration is not kept: the
+    folders have no order, and a push writes the mappings in the order of the
+    names of their folders. `syncAfter` is what orders the run of mappings.
+  - By default a pull of the mappings reads them as `readMappings` does: the
+    entries of the `sync` configuration and the configurations `mapping/<name>`,
+    with the `_id` and the `syncAfter` that the library derives (two requests).
+    With `legacyOnly` it reads the `sync` configuration only, one request, and
+    writes each entry as it is stored. A new and a legacy mapping with one name
+    are a `collision` and the legacy one is written.
+  - A push of the mappings writes each one with `updateMapping` and deletes none:
+    a legacy mapping is one read and one write of the `sync` configuration, a new
+    one (`_id` `mapping/<name>`) is one write of its own. `updateMapping` also
+    writes the `_id` and `syncAfter` that it derives for the other entries of the
+    list and keeps no other property of `sync`, which the per-mapping write of the
+    commands (`importSubConfigEntity`) did not.
+  - A push of the mappings with `replaceAll` sends one `PUT config/sync` with the
+    legacy mappings of the file set and DELETES every legacy mapping that the file
+    set lacks, and every other property of the stored `sync` configuration. A file
+    set that holds the folders of applications (the mappings that an application
+    owns are in the `sync` configuration too) must be pushed WITHOUT `replaceAll`.
+    The replacement is refused, and nothing is sent, when a folder cannot be read
+    or used, when a folder is a new mapping, and when the file set holds no mapping
+    (the call is rejected).
+  - A script of a mapping is read back only when it is a reference to a file of
+    the folder at the top level of the mapping (`{ "type": "text/javascript",
+    "file": "<name>.<member>.js" }`); a reference to a file of the server passes
+    as it is, and a reference to a file of the folder below the top level is
+    refused, where the commands read a reference at any depth.
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push
+    reads it as text, as for the types above.
+  - The three types are in the registry (`connector-definitions` 350 for a pull
+    and 40 for a push, `remote-proxies` 200 and 180 on Cloud only,
+    `connector-mappings` 370 and 50) and are left out of MCP for now.
+
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
   the types that read files, `frodo.utils.unSubstituteEnvParams` and the import of
