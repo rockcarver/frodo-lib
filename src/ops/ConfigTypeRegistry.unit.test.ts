@@ -53,10 +53,16 @@ import {
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
 import {
+  emailTemplatesConfigType,
+  pullEmailTemplatesConfig,
+  pushEmailTemplatesConfig,
+} from './EmailTemplateOps';
+import {
   accessConfigType,
   auditConfigType,
   connectorServersConfigType,
   emailProviderConfigType,
+  endpointsConfigType,
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
@@ -66,24 +72,29 @@ import {
   pullAuditConfig,
   pullConnectorServersConfig,
   pullEmailProviderConfig,
+  pullEndpointsConfig,
   pullIdmAuthenticationConfig,
   pullKbaConfig,
   pullLocalesConfig,
   pullOrgPrivilegesConfig,
   pullPasswordPolicyConfig,
+  pullSchedulesConfig,
   pullTermsAndConditionsConfig,
   pullUiConfig,
   pushAccessConfig,
   pushAuditConfig,
   pushConnectorServersConfig,
   pushEmailProviderConfig,
+  pushEndpointsConfig,
   pushIdmAuthenticationConfig,
   pushKbaConfig,
   pushLocalesConfig,
   pushOrgPrivilegesConfig,
   pushPasswordPolicyConfig,
+  pushSchedulesConfig,
   pushTermsAndConditionsConfig,
   pushUiConfig,
+  schedulesConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
@@ -92,6 +103,11 @@ import {
   pullInternalRolesConfig,
   pushInternalRolesConfig,
 } from './InternalRoleOps';
+import {
+  customNodesConfigType,
+  pullCustomNodesConfig,
+  pushCustomNodesConfig,
+} from './NodeOps';
 import {
   cimdProfilesConfigType,
   pullCimdProfilesConfig,
@@ -349,6 +365,10 @@ describe('the registry of configuration types', () => {
       softwarePublishersConfigType,
       agentsConfigType,
       aiAgentsConfigType,
+      customNodesConfigType,
+      emailTemplatesConfigType,
+      endpointsConfigType,
+      schedulesConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -729,7 +749,71 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the internal roles, the organization privileges, the password policy, the connector servers, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
+  it('lists the custom nodes, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === customNodesConfigType)
+    ).toHaveLength(1);
+    expect(customNodesConfigType).toEqual({
+      key: 'custom-nodes',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 80,
+      importOrder: 90,
+      pull: pullCustomNodesConfig,
+      push: pushCustomNodesConfig,
+    });
+  });
+
+  it('lists the email templates, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === emailTemplatesConfigType)
+    ).toHaveLength(1);
+    expect(emailTemplatesConfigType).toEqual({
+      key: 'email-templates',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 100,
+      importOrder: 110,
+      pull: pullEmailTemplatesConfig,
+      push: pushEmailTemplatesConfig,
+    });
+  });
+
+  it('lists the endpoints, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === endpointsConfigType)
+    ).toHaveLength(1);
+    expect(endpointsConfigType).toEqual({
+      key: 'endpoints',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 110,
+      importOrder: 120,
+      pull: pullEndpointsConfig,
+      push: pushEndpointsConfig,
+    });
+  });
+
+  it('lists the schedules, once, with the fields that their owner gave them: a global type, static, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === schedulesConfigType)
+    ).toHaveLength(1);
+    expect(schedulesConfigType).toEqual({
+      key: 'schedules',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 220,
+      importOrder: 200,
+      pull: pullSchedulesConfig,
+      push: pushSchedulesConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the connector servers, the schedules, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -742,7 +826,10 @@ describe('the registry of configuration types', () => {
       ['authn', 30, 260],
       ['cookie-domains', 50, 60],
       ['csp', 70, 80],
+      ['custom-nodes', 80, 90],
       ['email-provider', 90, 100],
+      ['email-templates', 100, 110],
+      ['endpoints', 110, 120],
       ['idm-authentication', 115, 125],
       ['internal-roles', 120, 1120],
       ['kba', 140, 130],
@@ -750,6 +837,7 @@ describe('the registry of configuration types', () => {
       ['org-privileges', 170, 160],
       ['password-policy', 180, 170],
       ['connector-servers', 210, 190],
+      ['schedules', 220, 200],
       ['secret-mappings', 250, 240],
       ['terms-and-conditions', 280, 210],
       ['ui-config', 300, 230],
@@ -936,8 +1024,10 @@ describe('the module stays pure', () => {
     const OWNER_MODULES = [
       './AgentOps',
       './AuthenticationSettingsOps',
+      './EmailTemplateOps',
       './IdmConfigOps',
       './InternalRoleOps',
+      './NodeOps',
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
       './SecretStoreOps',
@@ -949,8 +1039,10 @@ describe('the module stays pure', () => {
 
     expect(imports).toContain('./AgentOps');
     expect(imports).toContain('./AuthenticationSettingsOps');
+    expect(imports).toContain('./EmailTemplateOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
+    expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
     expect(imports).toContain('./SecretStoreOps');

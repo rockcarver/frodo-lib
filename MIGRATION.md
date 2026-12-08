@@ -1568,6 +1568,127 @@ releases missed):
   the state that a person wrote there. The set owns no folder, because the folder
   `realm-config` of a realm holds the files of other types. The files are the ones
   that the command wrote, byte for byte, for the answers of its recordings.
+- New in 5.x: `frodo.authn.node.pullCustomNodesConfig` and
+  `pushCustomNodesConfig` (the custom nodes, the node types of the node designer),
+  `frodo.email.template.pullEmailTemplatesConfig` and `pushEmailTemplatesConfig`,
+  `frodo.idm.config.pullEndpointsConfig` and `pushEndpointsConfig` (the custom
+  endpoints), and `frodo.idm.config.pullSchedulesConfig` and
+  `pushSchedulesConfig`. They carry the logic that the config-manager commands of
+  frodo-cli had for these four types, with the same requests in the same order (a
+  pull is the one list request of `readCustomNodes`, `readEmailTemplates` or
+  `readConfigEntitiesByType`; a push is, for each custom node, the create request of
+  `importCustomNodes` and, when the tenant answers that the node exists, its update
+  request, and one update request for each email template, endpoint and schedule)
+  and the same files: a folder for each object, `custom-nodes/nodes/<name>/`,
+  `email-templates/<name>/`, `endpoints/<name>/` or `schedules/<name>/`, with the
+  JSON `<name>.json` and the files of the texts that were taken out of it (the
+  script `<name>.js`, and `<name>.groovy` for an endpoint of Groovy; the pages
+  `<name>.<language>.html`, the messages `<name>.<language>.md` and the style sheet
+  `<name>.css` of an email template). The text files are the ones that the commands
+  wrote, byte for byte, and the JSON files are theirs too except for the escape of
+  `${` that the first item below describes (the exports of fr-config-manager that
+  these functions are tested against already hold the escaped form). The
+  functions differ in these ways, so a command line that moves to them changes
+  with them:
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), so that a push
+    reads it as text and fills only the names of the state that a person wrote
+    there, where the commands wrote it as it was: a JSON file that a command wrote
+    and that holds `${NAME}` is filled on a push, and fails when the state has no
+    value for `NAME`. A pull of the same tenant therefore differs from what the
+    commands wrote in every JSON value that holds `${` (the `_queryFilter` of the
+    schedules `taskscan_activate` and `taskscan_expire` holds
+    `${Time.nowWithOffset}` in the answer of the tenant and in the IDM export, and
+    `\${Time.nowWithOffset}` in the export of fr-config-manager). The text files
+    (the scripts, the pages, the messages and the style sheets) are written as
+    they are, with no `${` escaped, and a push reads them as they are.
+  - A pull cannot be narrowed to one object, and a push has no name or id to select
+    one object and no filter for the names of the script files: the caller narrows
+    the file set that a pull gives, and a push pushes every folder that the file set
+    holds. Of the commands only the one for email templates made another request
+    when it was given a name: it read that one template by its id, where the
+    function always reads the list, and the list leaves out the templates that the
+    tenant gives as default templates, so the named read could also reach a template
+    that the list does not return.
+  - What the commands left out without a word is a `not-of-type` finding with its
+    reason, and the pull still owns its folder: an endpoint whose script is a file
+    on the server, whose context is a text that starts with `util`, or that is
+    `endpoint/linkedView`, and the settings of the scheduler (`scheduler`). An id
+    that does not start with `endpoint/`, `schedule/` or `emailTemplate/` is a
+    `not-of-type` finding too (the lists are read with a filter on the start of the
+    id, which `endpointX` also matches); the commands took what follows the first
+    slash of such an id for its name.
+  - What cannot be written is a `refused` finding, with no file for that object, and
+    the pull then owns no folder: an id that is not one name after the slash (a name
+    that is empty, `.` or `..`, starts with `;` or `.;`, holds `/`, `\`, `?`, `#`,
+    `%`, `${` or a control character, or starts or ends with a blank:
+    `endpoint/a/b`, `endpoint/a?b`, `schedule/a#b`, `emailTemplate/a%b` and
+    `emailTemplate/;semi` are refused; so is a custom node whose `_id` is not one
+    name, `a?b-1` for the service `a?b`, while the display name that names the
+    folder of a custom node is written as a file name, and `a?b` stays `a?b`), an
+    endpoint whose script is not a text, a custom node whose script is not a text, a
+    schedule whose script is not a text, an email template whose pages or messages
+    are not an object of texts or whose style sheet is not a text, and an email
+    template with a language that is not a name that a file can have or that is
+    named `__proto__`. Of these the commands wrote an endpoint script that is not a
+    text as the text `undefined` or as JSON, the script of a custom node that is a
+    list as its elements joined by commas, the script of a schedule that is an
+    object as a JSON file named for a script, the pages or messages of an email
+    template that are a list as one file for each element, and the pages or messages
+    that are a text as the file of the first letter, after which the command failed
+    the template; and they took the part of an id between its first and its second
+    slash for the name. For an id with `?`, `#`, `%`, a blank at an end or a leading
+    `;` they wrote a folder and its files as well, with the name as it was
+    (`endpoints/a?b/a?b.json`), and they wrote a custom node with such an `_id` to
+    the folder of its display name.
+  - A push refuses with no request a file whose `_id` is not the id of the type
+    (`endpoint/<name>`, `schedule/<name>` and `emailTemplate/<name>` with one name
+    after the slash, one name for a custom node, and none holds `${`), where the
+    commands sent what the file held under the id that it named (a PUT for
+    `endpoint/a?b`, `schedule/a%b` and `emailTemplate/ lead` as well, and a POST
+    for a custom node whose `_id` was `a?b-1`). The later of two folders that hold
+    one `_id` fails, where the commands let the later replace the
+    earlier (a custom node was written twice).
+  - A push writes in the order of the folder names (by code unit), where the
+    commands wrote in the order in which the file system lists the folders. Only a
+    folder is an object: a file that lies in the folder of a type is ignored, where
+    the commands took it for a folder and failed it (the command for schedules
+    skipped it); a folder of the schedules that holds no JSON of its own is skipped
+    as it was, and every other type fails it.
+  - The script of a custom node is the file `<folder>.js` of its folder, whatever
+    the `script.file` of its JSON says, as the command read it. Every other
+    reference to a text file is read only when it is the one that a pull wrote: a
+    `file` that a placeholder made or that holds a placeholder is refused with no
+    request, where the commands filled the placeholders and read the file that the
+    result names (a `file` that leaves the folder of the object, `../x` or an
+    absolute path, was refused by the commands as well). The text of a file is
+    read as it is, and the JSON has its placeholders filled; the import of the
+    config entities of IDM (endpoints and schedules) fills a `${NAME}` again for a
+    name that the state holds, as it always did.
+  - A schedule whose script is a file on the server (its JSON holds a `file` and no
+    `source`) is pulled as its JSON alone, with that reference, and a push of the
+    folder looks for the file below the folder of the schedule and fails the folder
+    when it is not there, as the command did; it is not a `not-of-type` finding, as
+    an endpoint with a `file` is.
+  - A push gives an outcome for each folder, and one that cannot be used (it holds
+    no `_id` that is a text, a file is missing, a text is not JSON once the
+    placeholders are filled) is the error of its outcome, and the other folders are
+    pushed. An email template that Cloud protects is an outcome with `skipped` and
+    no error. A file set without the folder of the type gives no outcome and says
+    nothing, where the commands printed an error and ended with 1.
+  - Two names that one file system takes for one (they differ only in case or in
+    the form of Unicode) are reported as a collision for the later id, in the
+    order of the ids and not of the answer of the tenant, and no file is written
+    for it. A pull in which an object could not be written owns no folder: the set
+    lacks the folder of that object, and a caller that cleans an owned folder would
+    remove it.
+  - A key named `__proto__` in an entity is not written to its JSON file: the
+    writer of the JSON files, which every pull shares, sorts the keys by assigning
+    them, and an assignment to `__proto__` sets the prototype of the copy and not a
+    key. An email template with a language named `__proto__` in its pages or
+    messages is refused for that reason, by a pull (a `refused` finding and no file
+    for the template, where its page would have been written to a file that nothing
+    refers to) and by a push (an error for its folder and no request, where the page
+    would not have been sent).
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of

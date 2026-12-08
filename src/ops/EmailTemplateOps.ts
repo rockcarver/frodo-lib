@@ -13,13 +13,32 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { nameInFolder } from '../utils/FileSetPathUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   AIC_PROTECTED_ENTITIES,
   readConfigEntitiesByType,
 } from './IdmConfigOps';
 import { assertIdHasPrefix } from './internal/IdPrefix';
-import { ExportMetaData, ResultCallback } from './OpsTypes';
+import {
+  isJsonObject,
+  mergeAndWriteObjectFolders,
+  mergeObjectFolders,
+  ObjectFolderRefusal,
+  splitObjectFolders,
+  type ObjectCompanion,
+  type ObjectFolderRead,
+  type ObjectFolderSpec,
+  type ObjectReference,
+} from './internal/ObjectFolderEngine';
+import {
+  ExportMetaData,
+  ResultCallback,
+  type ConfigTypeDescriptor,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
 
 export type EmailTemplate = {
   /**
@@ -97,6 +116,19 @@ export type EmailTemplate = {
    * @throws {FrodoError} If the template id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
    */
   deleteEmailTemplate(templateId: string): Promise<EmailTemplateSkeleton>;
+  /**
+   * Pull the email templates as a file set. The pull reads them with `readEmailTemplates` (the templates that the tenant lists: the ones that the tenant gives as default templates are not read), one request, and splits what it read; it does not read the templates one by one, and it cannot be narrowed to one template (narrow the file set that it gives). The file set holds a folder for each template, `email-templates/<name>/`, with the JSON of the template, `<name>.json`, and a file for each text that a person edits: the page of each language, `<name>.<language>.html`, the message of each language, `<name>.<language>.md`, and the style sheet, `<name>.css`. It owns the folder `email-templates`. In the JSON each text is replaced by a reference, `{ "file": "<file name>" }`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The texts are written as the tenant has them, with no `${` escaped, and each ends with a newline (one is added when the text has none). The name of a folder is the name of the template, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for every file of the template. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an entry whose id does not start with `emailTemplate/` is a `not-of-type` finding (the list is read with a filter on the start of the id), one whose id is not that prefix and one name or holds `${`, one whose pages or messages are not an object of texts, whose style sheet is not a text, one that has a language that is not a name that a file can have or is named `__proto__`, and one whose folder name another template has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a template could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a template that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
+   * @throws {FrodoError} if the email templates cannot be read, or the answer of the tenant holds no list
+   */
+  pullEmailTemplatesConfig(): Promise<PullResult>;
+  /**
+   * Push the email templates from a file set: list the folders of `email-templates` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). A page, a message and the style sheet are the files that the JSON refers to, `{ "file": "<file name>" }`, below the folder of the template, read as they are, with no placeholder filled and no `${` unescaped. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder and one that is not a text is refused, and so is the reference of a page or a message of a language named `__proto__`. Each template is imported with `importEmailTemplates`, one template at a time (one update request). The id of a template is the `_id` that its JSON holds and never the name of its folder: it has to be `emailTemplate/` and one name and hold no `${`, and the later of two folders that hold one id fails. A template that the tenant protects (PingOne Advanced Identity Cloud refuses an update of some of the templates that it provides) is an outcome with `skipped` and no error. A folder without its JSON or without a file that its JSON refers to, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other templates are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no text. The id of the outcome of a template that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose text is JSON only once its placeholders are filled (a bare `${N}` or `${B}` for a number or a boolean, in the `_id` or anywhere else in the file) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the texts) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the template (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its text is JSON only once its placeholders are filled, and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `email-templates`
+   */
+  pushEmailTemplatesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): EmailTemplate => {
@@ -141,6 +173,14 @@ export default (state: State): EmailTemplate => {
       templateId: string
     ): Promise<EmailTemplateSkeleton> {
       return deleteEmailTemplate({ templateId, state });
+    },
+    async pullEmailTemplatesConfig(): Promise<PullResult> {
+      return pullEmailTemplatesConfig({ state });
+    },
+    async pushEmailTemplatesConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushEmailTemplatesConfig({ reader, state });
     },
   };
 };
@@ -512,3 +552,278 @@ export async function deleteEmailTemplate({
     throw new FrodoError(`Error deleting email template ${templateId}`, error);
   }
 }
+
+// ── The email templates as a file set ───────────────────────────────────────────────────────────────────────────────
+//
+// An email template is a config entity `emailTemplate/<name>` with its subject, its pages and messages (one for each language) and
+// its style sheet. The type has a folder for each template, `email-templates/<name>/`, which holds `<name>.json` and the files that
+// were taken out of it: the pages, `<name>.<language>.html`, the messages, `<name>.<language>.md`, and the style sheet,
+// `<name>.css`; the engine for such types is `internal/ObjectFolderEngine.ts`. This module says what is its own: which entries are
+// templates, which texts are taken out, what the files are called, and which write puts a template back.
+
+/** The folder of the email templates in a file set: a folder for each template is below it. */
+const EMAIL_TEMPLATES_FOLDER = 'email-templates';
+
+/** The start of the id of an email template: the type, and the name of the template after the slash. */
+const EMAIL_TEMPLATE_ID_PREFIX = `${EMAIL_TEMPLATE_TYPE}/`;
+
+/**
+ * Why a language that is named `__proto__` is refused. The writer of the JSON files of a file set and the update of an IDM config
+ * entity both copy an object key by key, and a key `__proto__` is not copied (an assignment to it sets the prototype of the copy), so
+ * the page of such a language would be written to a file that no reference of the JSON names, or would not be sent.
+ */
+const LANGUAGE_PROTO = 'a language is named __proto__, which cannot be written';
+
+/** The two properties that hold a text for each language, and the extension of the file of each text. */
+const LANGUAGE_PROPERTIES = [
+  { property: 'html', extension: 'html', words: 'page' },
+  { property: 'message', extension: 'md', words: 'message' },
+] as const;
+
+/**
+ * The texts of one property that are taken out of a template, for each language: the name of the language as the file name has
+ * it, and the text.
+ * @param {Record<string, unknown>} template the template, as the tenant has it
+ * @param {'html' | 'message'} property the property
+ * @returns {{ language: string; name: string; text: string }[]} the texts in the order of the languages of the template; none when the property is not there
+ * @throws {ObjectFolderRefusal} if the property is not an object of texts, or a language is not a name that a file can have, or is named `__proto__`
+ */
+function textsOfLanguages(
+  template: Record<string, unknown>,
+  property: 'html' | 'message'
+): { language: string; name: string; text: string }[] {
+  const value = template[property];
+  if (value === undefined || value === null) return [];
+  if (!isJsonObject(value)) {
+    throw new ObjectFolderRefusal(
+      `its ${property === 'html' ? 'pages are' : 'messages are'} not an object of texts`
+    );
+  }
+  return Object.entries(value).map(([language, text]) => {
+    if (typeof text !== 'string') {
+      throw new ObjectFolderRefusal(
+        `a ${property === 'html' ? 'page' : 'message'} is not a text`
+      );
+    }
+    if (language === '__proto__') throw new ObjectFolderRefusal(LANGUAGE_PROTO);
+    try {
+      return { language, name: nameInFolder(language), text };
+    } catch {
+      throw new ObjectFolderRefusal(
+        'a language is not a name that a file can have'
+      );
+    }
+  });
+}
+
+/**
+ * The longest ending that a file of one template has after the name of the template: `.json` for the file of the template,
+ * `.<language>.html` and `.<language>.md` for each page and message, and `.css` for the style sheet. Counted in bytes, and the
+ * first of the longest one when two are as long.
+ * @param {string[]} endings the endings
+ * @returns {string} the longest one
+ */
+function longestEnding(endings: string[]): string {
+  return endings.reduce((longest, ending) =>
+    Buffer.byteLength(ending) > Buffer.byteLength(longest) ? ending : longest
+  );
+}
+
+/** What the engine for a folder for each object is told about the email templates. */
+const EMAIL_TEMPLATES_SPEC: ObjectFolderSpec = {
+  folder: EMAIL_TEMPLATES_FOLDER,
+  idPrefix: EMAIL_TEMPLATE_ID_PREFIX,
+  type: { key: 'email-templates' },
+  // the command line kept `_rev` of an email template
+  keepRev: true,
+  missingFileFails: true,
+  planOf: (entry, id) => {
+    const pages = textsOfLanguages(entry, 'html');
+    const messages = textsOfLanguages(entry, 'message');
+    const styles = entry.styles;
+    if (styles !== undefined && styles !== null && typeof styles !== 'string') {
+      throw new ObjectFolderRefusal('its style sheet is not a text');
+    }
+    // an empty style sheet is not taken out: there is no text to edit
+    const hasStyles = typeof styles === 'string' && styles !== '';
+    const suffix = longestEnding([
+      '.json',
+      ...(hasStyles ? ['.css'] : []),
+      ...pages.map(({ name }) => `.${name}.html`),
+      ...messages.map(({ name }) => `.${name}.md`),
+    ]);
+    return {
+      name: id.slice(EMAIL_TEMPLATE_ID_PREFIX.length),
+      suffix,
+      extract: (stem) => {
+        const companions: ObjectCompanion[] = [];
+        const object: Record<string, unknown> = { ...entry };
+        for (const { property, extension } of LANGUAGE_PROPERTIES) {
+          const texts = property === 'html' ? pages : messages;
+          if (texts.length === 0) continue;
+          object[property] = Object.fromEntries(
+            texts.map(({ language, name, text }) => {
+              const file = `${stem}.${name}.${extension}`;
+              companions.push({ name: file, text });
+              return [language, { file }];
+            })
+          );
+        }
+        if (hasStyles) {
+          companions.push({ name: `${stem}.css`, text: styles });
+          object.styles = { file: `${stem}.css` };
+        }
+        return { object, companions };
+      },
+    };
+  },
+  referencesOf: (object) => {
+    const references: ObjectReference[] = [];
+    for (const { property, words } of LANGUAGE_PROPERTIES) {
+      const texts = object[property];
+      // a text (or nothing) is not a list of references: it is sent as it is, as the command line did
+      if (!texts || typeof texts !== 'object') continue;
+      if (Array.isArray(texts)) {
+        throw new ObjectFolderRefusal(`its ${words}s are a list`);
+      }
+      Object.entries(texts).forEach(([language, reference], place) => {
+        const label = `the ${words} number ${place + 1}`;
+        if (language === '__proto__')
+          throw new ObjectFolderRefusal(LANGUAGE_PROTO);
+        if (!isJsonObject(reference) || typeof reference.file !== 'string') {
+          throw new ObjectFolderRefusal(
+            `${label} does not refer to a file by a name that is a text`
+          );
+        }
+        references.push({
+          file: reference.file,
+          at: [property, language],
+          label,
+          put: (text) => {
+            (texts as Record<string, unknown>)[language] = text;
+          },
+        });
+      });
+    }
+    const styles = object.styles;
+    if (styles && typeof styles === 'object') {
+      if (!isJsonObject(styles) || typeof styles.file !== 'string') {
+        throw new ObjectFolderRefusal(
+          'the style sheet does not refer to a file by a name that is a text'
+        );
+      }
+      references.push({
+        file: styles.file,
+        at: ['styles'],
+        label: 'the style sheet',
+        put: (text) => {
+          object.styles = text;
+        },
+      });
+    }
+    return references;
+  },
+};
+
+/**
+ * Split the email templates that a tenant answered into a file set: a folder for each template with its JSON and the files of
+ * its texts. Pure: it reads no tenant and no file. See `pullEmailTemplatesConfig` for what the folders hold and what a finding
+ * is.
+ * @param {unknown[]} templates the email templates, as `readEmailTemplates` gives them; they are not changed
+ * @returns {PullResult} the file set and the findings
+ */
+export function splitEmailTemplatesConfig(templates: unknown[]): PullResult {
+  return splitObjectFolders({
+    spec: EMAIL_TEMPLATES_SPEC,
+    entries: templates,
+  });
+}
+
+/**
+ * Read the folders of the email templates of a file set for a push: the JSON of each template with its texts in the place of the
+ * references. Pure but for what the reader reads. See `pushEmailTemplatesConfig` for what is refused.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ObjectFolderRead[]>} one result for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the email templates
+ */
+export async function mergeEmailTemplatesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ObjectFolderRead[]> {
+  return mergeObjectFolders({ spec: EMAIL_TEMPLATES_SPEC, reader, state });
+}
+
+/**
+ * Pull the email templates: read them with `readEmailTemplates`, one request, and split them (see `pullEmailTemplatesConfig`).
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and the findings
+ * @throws {FrodoError} if the email templates cannot be read, or the answer of the tenant holds no list
+ */
+export async function pullEmailTemplatesConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitEmailTemplatesConfig(await readEmailTemplates({ state }));
+}
+
+/**
+ * Push the email templates: merge the folders, and import each template with `importEmailTemplates` (see
+ * `pushEmailTemplatesConfig`).
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the email templates
+ */
+export async function pushEmailTemplatesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteObjectFolders({
+    spec: EMAIL_TEMPLATES_SPEC,
+    reader,
+    state,
+    write: async (template, id) => {
+      // one call for each template, as the command line made it for all of them: the requests are the same, in the same order
+      const imported = await importEmailTemplates({
+        importData: {
+          emailTemplate: {
+            [id.slice(EMAIL_TEMPLATE_ID_PREFIX.length)]:
+              template as EmailTemplateSkeleton,
+          },
+        },
+        state,
+      });
+      // a template that the tenant protects is skipped inside the import, without an error: nothing came back
+      if (imported.length === 0) {
+        return {
+          skipped:
+            'the tenant protects this email template and did not update it',
+        };
+      }
+    },
+  });
+}
+
+/**
+ * The email templates in the registry of the configuration types. The type is a global type of the deployments that keep them in
+ * the configuration of IDM, and is static. The order numbers are the place of the type in the Cloud list of the full pull (the
+ * 10th) and in the list of static types that the full static pull and push share (the 11th), in tens.
+ */
+export const emailTemplatesConfigType: ConfigTypeDescriptor = {
+  key: 'email-templates',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 100,
+  importOrder: 110,
+  pull: pullEmailTemplatesConfig,
+  push: pushEmailTemplatesConfig,
+};

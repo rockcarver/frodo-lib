@@ -16,20 +16,24 @@ import {
 import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
+import { emailTemplatesConfigType } from './EmailTemplateOps';
 import {
   accessConfigType,
   auditConfigType,
   connectorServersConfigType,
   emailProviderConfigType,
+  endpointsConfigType,
   idmAuthenticationConfigType,
   kbaConfigType,
   localesConfigType,
   orgPrivilegesConfigType,
   passwordPolicyConfigType,
+  schedulesConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
 } from './IdmConfigOps';
 import { internalRolesConfigType } from './InternalRoleOps';
+import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
@@ -46,7 +50,10 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   authenticationSettingsConfigType,
   cookieDomainsConfigType,
   cspConfigType,
+  customNodesConfigType,
   emailProviderConfigType,
+  emailTemplatesConfigType,
+  endpointsConfigType,
   idmAuthenticationConfigType,
   internalRolesConfigType,
   kbaConfigType,
@@ -54,6 +61,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   orgPrivilegesConfigType,
   passwordPolicyConfigType,
   connectorServersConfigType,
+  schedulesConfigType,
   secretMappingsConfigType,
   termsAndConditionsConfigType,
   uiConfigType,
