@@ -30,14 +30,14 @@ const CHECKSUM_LENGTH = 8;
  * of one or more letters, digits, dots, hyphens and underscores, and `}`, and nothing else. A reference with a default
  * (`&{name|default}`) is not one, because the default is a value in the clear.
  */
-const REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
+export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
 /**
  * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
  * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. A name that only holds one of
  * these (`headerPassword`, `privateKey`) is not in the list: a member is looked at by its whole name.
  */
-const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
+export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'key',
   'secret',
   'password',
@@ -46,11 +46,16 @@ const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /** The characters of the type of an encrypted value. */
-const ENCRYPTION_TYPE = /^[A-Za-z0-9._-]+$/;
+export const ENCRYPTION_TYPE = /^[A-Za-z0-9._-]+$/;
 
-/** Whether a value is an object that is neither `null` nor a list. */
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+/**
+ * Whether a value is an object that is neither `null` nor a list.
+ * @param {unknown} value the value
+ * @returns {boolean} true for an object
+ */
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 /**
  * Whether a value is an encrypted value in the closed shape that IDM writes: an object with `$crypto` as its only member, which
@@ -82,6 +87,7 @@ export function isEncryptedValue(value: unknown): boolean {
   return (
     typeof data === 'string' &&
     data !== '' &&
+    Object.keys(inner).includes('data') &&
     Object.values(inner).every(
       (member) => typeof member === 'string' || typeof member === 'number'
     )
@@ -93,7 +99,7 @@ export function isEncryptedValue(value: unknown): boolean {
  * @param {string} name the name of the member
  * @returns {boolean} true for a name that holds a secret
  */
-function isSecretMemberName(name: string): boolean {
+export function isSecretMemberName(name: string): boolean {
   return SECRET_MEMBER_NAMES.has(name.toLowerCase().replace(/[_-]/g, ''));
 }
 
@@ -266,7 +272,7 @@ export function replaceSecrets({
     const isNamedSecret =
       typeof value === 'string' &&
       value !== '' &&
-      !REFERENCE.test(value) &&
+      !SECRET_REFERENCE.test(value) &&
       below &&
       isSecretMemberName(key);
     if (isEncryptedValue(value) || isNamedSecret) {
