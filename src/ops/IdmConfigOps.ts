@@ -3282,7 +3282,11 @@ async function textOfTranslation(
   try {
     content = await reader.readFile(path);
   } catch (error) {
-    throw new FrodoError(`Error reading the file of ${where}`, error);
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw new FrodoError(
+      `Error reading the file of ${where}`,
+      withoutRequest(error)
+    );
   }
   if (content === undefined) {
     throw new FrodoError(`The file of ${where} does not exist.`);
