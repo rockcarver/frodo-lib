@@ -38,6 +38,7 @@ import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
+import { remoteProxiesConfigType } from './RemoteProxyOps';
 import { secretMappingsConfigType } from './SecretStoreOps';
 
 // the shape of a descriptor is declared in `OpsTypes.ts`, which the owner modules import too: the owner modules do not import
@@ -61,6 +62,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   localesConfigType,
   orgPrivilegesConfigType,
   passwordPolicyConfigType,
+  remoteProxiesConfigType,
   connectorServersConfigType,
   schedulesConfigType,
   secretMappingsConfigType,

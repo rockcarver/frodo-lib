@@ -38,8 +38,12 @@ jest.unstable_mockModule('../api/ServerInfoApi', () => ({
   getIdmLoginInfo,
 }));
 
+// the names that the engine for the file sets, which RemoteProxyOps imports, takes from this module; the tests below call none of them
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: () => ({ origin: 'unit-test' }),
+  getErrorCallback: () => undefined,
+  notJson: () => undefined,
+  replaceEnvSpecificValues: () => undefined,
 }));
 
 jest.unstable_mockModule('../utils/Console', () => ({

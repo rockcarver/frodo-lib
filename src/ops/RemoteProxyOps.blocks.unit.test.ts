@@ -33,8 +33,12 @@ jest.unstable_mockModule('./IdmConfigOps', () => ({
   readConfigEntitiesByType: jest.fn(async (_args?: any): Promise<any[]> => []),
 }));
 
+// the names that the engine for the file sets, which RemoteProxyOps imports, takes from this module; the tests below call none of them
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: () => ({ origin: 'unit-test' }),
+  getErrorCallback: () => undefined,
+  notJson: () => undefined,
+  replaceEnvSpecificValues: () => undefined,
 }));
 
 jest.unstable_mockModule('../utils/Console', () => ({

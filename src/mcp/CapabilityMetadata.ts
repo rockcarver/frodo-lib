@@ -852,6 +852,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'email.template.pushEmailTemplatesConfig': { excluded: true },
   'idm.connector.pullConnectorDefinitionsConfig': { excluded: true },
   'idm.connector.pushConnectorDefinitionsConfig': { excluded: true },
+  'idm.remoteProxy.pullRemoteProxiesConfig': { excluded: true },
+  'idm.remoteProxy.pushRemoteProxiesConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

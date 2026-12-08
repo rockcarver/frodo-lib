@@ -5,7 +5,7 @@
  *
  * What the outcome of a push gives a caller when the write of a file fails, for the types that are pushed from a file set: the
  * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
- * templates, the endpoints, the schedules and the connector definitions. The error of a
+ * templates, the endpoints, the schedules, the connector definitions and the remote proxies. The error of a
  * failed request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that
  * its placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A
  * write can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not
@@ -51,6 +51,7 @@ import {
 } from './IdmConfigOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { type PushOutcome } from './OpsTypes';
+import { pushRemoteProxiesConfig } from './RemoteProxyOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 
 afterEach(restoreAdapter);
@@ -190,6 +191,21 @@ const ROWS: Row[] = [
       }),
     },
     push: pushConnectorDefinitionsConfig,
+  },
+  {
+    type: 'remote proxies',
+    id: 'external.idm/zion',
+    files: {
+      'remote-proxies/zion.json': textOf({
+        _id: 'external.idm/zion',
+        authType: 'bearer',
+        clientId: 'zion-proxy',
+        clientSecret: '&{esv.zion.proxy.secret}',
+        instanceUrl: 'https://zion.example.com/openidm/',
+        tokenEndpoint: 'https://zion.example.com/am/oauth2/access_token',
+      }),
+    },
+    push: pushRemoteProxiesConfig,
   },
 ];
 

@@ -1,0 +1,10 @@
+{
+  "_id": "external.idm/trinity",
+  "_rev": "-1",
+  "authType": "bearer",
+  "clientId": "trinity-proxy",
+  "clientSecret": "&{esv.trinity.proxy.secret}",
+  "enabled": true,
+  "instanceUrl": "&{esv.trinity.proxy.url}",
+  "tokenEndpoint": "&{esv.trinity.proxy.token}"
+}

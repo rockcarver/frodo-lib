@@ -129,6 +129,11 @@ import {
   type PushOutcome,
 } from './OpsTypes';
 import {
+  pullRemoteProxiesConfig,
+  pushRemoteProxiesConfig,
+  remoteProxiesConfigType,
+} from './RemoteProxyOps';
+import {
   pullSecretMappingsConfig,
   pushSecretMappingsConfig,
   secretMappingsConfigType,
@@ -837,7 +842,24 @@ describe('the registry of configuration types', () => {
     });
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the connector servers, the schedules, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents and the AI agents', () => {
+  it('lists the remote proxies, once, with the fields that their owner gave them: a global type, static, bounded, and Cloud only', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === remoteProxiesConfigType)
+    ).toHaveLength(1);
+    expect(remoteProxiesConfigType).toEqual({
+      key: 'remote-proxies',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud'],
+      exportOrder: 200,
+      importOrder: 180,
+      volume: 'bounded',
+      pull: pullRemoteProxiesConfig,
+      push: pushRemoteProxiesConfig,
+    });
+  });
+
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -860,6 +882,7 @@ describe('the registry of configuration types', () => {
       ['locales', 150, 140],
       ['org-privileges', 170, 160],
       ['password-policy', 180, 170],
+      ['remote-proxies', 200, 180],
       ['connector-servers', 210, 190],
       ['schedules', 220, 200],
       ['secret-mappings', 250, 240],
@@ -940,6 +963,8 @@ describe('the registry of configuration types', () => {
         'pushAuthenticationSettingsConfig',
         'pullConnectorDefinitionsConfig',
         'pushConnectorDefinitionsConfig',
+        'pullRemoteProxiesConfig',
+        'pushRemoteProxiesConfig',
       ])
     );
   });
@@ -1058,6 +1083,7 @@ describe('the module stays pure', () => {
       './NodeOps',
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
+      './RemoteProxyOps',
       './SecretStoreOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
@@ -1074,6 +1100,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
+    expect(imports).toContain('./RemoteProxyOps');
     expect(imports).toContain('./SecretStoreOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
