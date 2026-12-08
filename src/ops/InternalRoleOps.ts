@@ -32,6 +32,7 @@ import {
   mergeAndWriteList,
   mergeList,
   splitList,
+  withoutRequest,
   type ListRead,
   type ListSpec,
 } from './internal/FileSetEngine';
@@ -1213,12 +1214,19 @@ export async function pushInternalRolesConfig({
     ...INTERNAL_ROLES_SPEC,
     reader,
     state,
-    write: (role, id) =>
-      importInternalRoles({
-        importData: {
-          internalRole: { [id]: role as InternalRoleSkeleton },
-        },
-        state,
-      }),
+    write: async (role, id) => {
+      try {
+        return await importInternalRoles({
+          importData: {
+            internalRole: { [id]: role as InternalRoleSkeleton },
+          },
+          state,
+        });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the role: the
+        // outcome keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
+    },
   });
 }

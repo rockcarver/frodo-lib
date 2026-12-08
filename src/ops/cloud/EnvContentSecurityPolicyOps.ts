@@ -17,6 +17,7 @@ import {
   mergeSingleton,
   ownedFoldersOf,
   runPerObject,
+  withoutRequest,
 } from '../internal/FileSetEngine';
 import {
   type ConfigTypeDescriptor,
@@ -455,15 +456,21 @@ export async function pushCspConfig({
           `The file ${CSP_PATH} holds no policy named ${object.name} that is a JSON object.`
         );
       }
-      return object.name === 'enforced'
-        ? updateEnforcedContentSecurityPolicy({
-            policy: value as ContentSecurityPolicy,
-            state,
-          })
-        : updateReportOnlyContentSecurityPolicy({
-            policy: value as ContentSecurityPolicy,
-            state,
-          });
+      try {
+        return await (object.name === 'enforced'
+          ? updateEnforcedContentSecurityPolicy({
+              policy: value as ContentSecurityPolicy,
+              state,
+            })
+          : updateReportOnlyContentSecurityPolicy({
+              policy: value as ContentSecurityPolicy,
+              state,
+            }));
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which is the policy: the outcome
+        // keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
     },
   });
 }
