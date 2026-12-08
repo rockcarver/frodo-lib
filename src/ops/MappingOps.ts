@@ -1865,7 +1865,7 @@ const CONNECTOR_MAPPINGS_SPEC: ObjectFolderSpec = {
   idPrefix: null,
   idProperty: 'name',
   type: connectorMappingsConfigType,
-  // the command line keeps `_rev`
+  // a pull keeps `_rev`
   keepRev: true,
   missingFileFails: true,
   planOf: (entry, name) => {

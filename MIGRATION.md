@@ -1710,7 +1710,12 @@ releases missed):
     `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) of a
     remote proxy at any depth and of the properties of a connector
     (`configurationProperties`); and every encrypted value of a connector or a
-    remote proxy, at any depth. The reference is
+    remote proxy, at any depth. A member with one of those names that holds a list
+    or an object is a secret as a whole: every text in it, at any depth and
+    whatever it is called, is replaced (the name of the member or the number of
+    the entry goes on in the place of the reference, for example
+    `&{esv.connector.zion.password.0}`), and an object in it that has `$crypto` as
+    a member is replaced as a whole, whatever else it holds. The reference is
     `&{esv.connector.<name of the connector>.<place of the value>}` for a connector
     and `&{esv.remote.proxy.<name of the proxy>.<place of the value>}` for a remote
     proxy, in lower case; a name that repeats or is longer than 100 characters ends
@@ -1727,6 +1732,11 @@ releases missed):
     `-`, starting with a letter or a digit) is a `refused` finding and is not
     written, where the commands left it out with a warning, and the pull then owns
     no folder.
+  - A pull in which a connector definition, a remote proxy or a mapping could not
+    be written (a `refused`, `collision` or `unreadable` finding) owns no folder,
+    so that a caller that cleans an owned folder cannot remove the file of the
+    object that the pull lacks. An entity that is not of the type (the connector
+    servers among the connector definitions) leaves the folder owned.
   - A push of remote proxies checks and writes each file on its own: a file that
     fails is the error of its outcome and the others are written, where
     `importRemoteProxies` checks every file first and sends nothing when one is
@@ -1749,12 +1759,15 @@ releases missed):
     With `legacyOnly` it reads the `sync` configuration only, one request, and
     writes each entry as it is stored. A new and a legacy mapping with one name
     are a `collision` and the legacy one is written.
-  - A push of the mappings writes each one with `updateMapping` and deletes none:
-    a legacy mapping is one read and one write of the `sync` configuration, a new
-    one (`_id` `mapping/<name>`) is one write of its own. `updateMapping` also
-    writes the `_id` and `syncAfter` that it derives for the other entries of the
-    list and keeps no other property of `sync`, which the per-mapping write of the
-    commands (`importSubConfigEntity`) did not.
+  - A push of the mappings writes each one and deletes none: a legacy mapping is
+    one read and one write of the `sync` configuration as it is stored, with the
+    mapping put in the place of the entry that has its name or added at the end,
+    and every other entry and every other property written back as it was read
+    (no `_id` and no `syncAfter` is added to another entry), as the per-mapping
+    write of the commands (`importSubConfigEntity`) did. A new one (`_id`
+    `mapping/<name>`) is one write of its own. `updateMapping`, which derives the
+    `_id` and `syncAfter` of every entry and keeps no other property of `sync`, is
+    not what the push uses and is not changed here.
   - A push of the mappings with `replaceAll` sends one `PUT config/sync` with the
     legacy mappings of the file set and DELETES every legacy mapping that the file
     set lacks, and every other property of the stored `sync` configuration. A file
@@ -1762,7 +1775,11 @@ releases missed):
     owns are in the `sync` configuration too) must be pushed WITHOUT `replaceAll`.
     The replacement is refused, and nothing is sent, when a folder cannot be read
     or used, when a folder is a new mapping, and when the file set holds no mapping
-    (the call is rejected).
+    (the call is rejected). The body is what
+    the JSON files hold: a file set that a pull gave without `legacyOnly` holds
+    the `_id` and the `syncAfter` that the library derives in every JSON, and the
+    replacement writes them into every entry of the stored configuration, so the
+    pull that feeds a `replaceAll` push is the one that passes `legacyOnly`.
   - A script of a mapping is read back only when it is a reference to a file of
     the folder at the top level of the mapping (`{ "type": "text/javascript",
     "file": "<name>.<member>.js" }`); a reference to a file of the server passes
