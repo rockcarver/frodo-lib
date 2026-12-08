@@ -211,7 +211,7 @@ export type Mapping = {
   pullConnectorMappingsConfig(legacyOnly?: boolean): Promise<PullResult>;
   /**
    * Push the connector mappings from a file set: read the folders of `sync/mappings` through the reader, in the order of their names, put the text of each script file in the place of its reference (the member of the top level that holds `{ type: 'text/javascript', file }` with a plain file name, no slash and no backslash in it, and no `source`; a script that is any other reference to a file passes as it is, because it names a file of the server), fill the placeholders (`${NAME}`) of each JSON with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping. The name of a mapping is the `name` that its JSON holds and never the name of its folder, and two folders that hold one name make the later fail. A JSON with no `_id` is a legacy mapping; one with `_id` `sync/<name>` is too, and one with `_id` `mapping/<name>` is a new mapping, and the `_id` of a JSON has to be one of the three. A script that is a reference to a file of the folder and lies below the top level of the mapping is refused, because a pull never writes one.
-   * By default each mapping is written with `updateMapping`, one after the other, in the order of the folder names: a legacy mapping is one `GET config/sync` and one `PUT config/sync` (the list of the `sync` configuration with this mapping put in its place, or added at the end; what `updateMapping` writes for the other entries of the list is what it does for every caller), a new mapping is one `PUT config/mapping/<name>`. Nothing is deleted: a mapping that the tenant has and the file set lacks stays. A folder that cannot be read, a name or an `_id` that cannot be used, or a write that the tenant refuses is the error of the outcome of that folder, and the other mappings are written. With `replaceAll` the `sync` configuration is replaced with the legacy mappings of the file set, in the order of the folder names, in one `PUT config/sync` of `{ _id: 'sync', mappings }`: every legacy mapping that the file set lacks is DELETED from the tenant, and every other property of the stored `sync` configuration is dropped. It is a replacement and not an addition, so it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when a folder is a new mapping (the replacement writes the `sync` configuration only), and when the file set holds no mapping at all (the call is rejected). A caller must not use it for a file set that lacks mappings that something else owns (the mappings that an application owns are in the `sync` configuration too). The push takes no result callback: the outcomes say how it ended.
+   * By default each mapping is written one after the other, in the order of the folder names: a legacy mapping is one `GET config/sync` and one `PUT config/sync` of the configuration as it is stored, with this mapping put in the place of the entry that has its name, or added at the end, and every other entry and every other property of the configuration written back exactly as it was read (nothing is derived for them: no `_id` and no `syncAfter` is added to another entry), a new mapping is one `PUT config/mapping/<name>`. Nothing is deleted: a mapping that the tenant has and the file set lacks stays. A folder that cannot be read, a name or an `_id` that cannot be used, or a write that the tenant refuses is the error of the outcome of that folder, and the other mappings are written. With `replaceAll` the `sync` configuration is replaced with the legacy mappings of the file set, in the order of the folder names, in one `PUT config/sync` of `{ _id: 'sync', mappings }`: every legacy mapping that the file set lacks is DELETED from the tenant, and every other property of the stored `sync` configuration is dropped. The body is what the JSON files hold: a file set that a pull gave without `legacyOnly` holds the `_id` and the `syncAfter` that the library derives in every JSON, and a replacement writes them into every entry of the stored configuration, so the pull that feeds a replacement is the one with `legacyOnly`. It is a replacement and not an addition, so it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when a folder is a new mapping (the replacement writes the `sync` configuration only), and when the file set holds no mapping at all (the call is rejected). A caller must not use it for a file set that lacks mappings that something else owns (the mappings that an application owns are in the `sync` configuration too). The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @param {boolean} replaceAll Optional. Replace the `sync` configuration with the legacy mappings of the file set, which deletes the ones that it lacks (one request). Default: false, which writes each mapping and deletes none
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the name of the mapping (the path of the JSON when the folder could not be used) and the error, if there was one
@@ -2003,8 +2003,35 @@ export async function mergeConnectorMappingsConfig({
 }
 
 /**
- * The entries of the `sync` configuration as it stores them: no `_id` and no `syncAfter` that were not stored, null entries
- * included (they are findings of the split). A tenant with no `sync` configuration has none.
+ * The `sync` configuration as it is stored, and its list of mappings: no `_id` and no `syncAfter` that were not stored, null
+ * entries included (they are findings of the split). A tenant with no `sync` configuration has none, and no mapping.
+ * @param {State} state the state
+ * @returns {Promise<{ sync: Record<string, unknown> | undefined; mappings: unknown[] }>} the configuration (undefined when the tenant has none) and its entries
+ * @throws {FrodoError} if the configuration cannot be read, or holds no list of mappings
+ */
+async function readStoredSync({ state }: { state: State }): Promise<{
+  sync: Record<string, unknown> | undefined;
+  mappings: unknown[];
+}> {
+  let sync: unknown;
+  try {
+    sync = await readConfigEntity({ entityId: 'sync', state });
+  } catch (error) {
+    // a deployment without the legacy sync configuration holds no legacy mapping
+    if (noLegacySyncMappings(error)) return { sync: undefined, mappings: [] };
+    throw new FrodoError('Error reading sync mappings', error);
+  }
+  const mappings = isJsonObject(sync) ? sync.mappings : undefined;
+  if (!isJsonObject(sync) || !Array.isArray(mappings)) {
+    throw new FrodoError(
+      'Error reading sync mappings: the sync configuration does not hold a list of mappings'
+    );
+  }
+  return { sync, mappings };
+}
+
+/**
+ * The entries of the `sync` configuration as it stores them (see {@link readStoredSync}).
  * @param {State} state the state
  * @returns {Promise<unknown[]>} the entries
  * @throws {FrodoError} if the configuration cannot be read, or holds no list of mappings
@@ -2014,21 +2041,48 @@ async function readStoredSyncMappings({
 }: {
   state: State;
 }): Promise<unknown[]> {
-  let sync: unknown;
+  return (await readStoredSync({ state })).mappings;
+}
+
+/**
+ * Write one legacy mapping into the `sync` configuration without touching anything else of it: read the configuration as it is
+ * stored (`GET config/sync`), put the mapping in the place of the entry that has its name, or add it at the end, and write the
+ * configuration back (`PUT config/sync`) with every other entry and every other property as they were read. The derived `_id` and
+ * `syncAfter` that the library gives a mapping it reads are not added to the other entries, as `updateMapping` does.
+ * @param {string} name the name of the mapping
+ * @param {Record<string, unknown>} mapping the mapping, with its placeholders filled, as the file holds it
+ * @param {State} state the state
+ * @returns {Promise<void>} a promise that resolves when the configuration is written
+ * @throws {FrodoError} if the configuration cannot be read or written, or holds no list of mappings
+ */
+async function writeLegacyMapping({
+  name,
+  mapping,
+  state,
+}: {
+  name: string;
+  mapping: Record<string, unknown>;
+  state: State;
+}): Promise<void> {
+  const { sync, mappings } = await readStoredSync({ state });
+  const place = mappings.findIndex(
+    (entry) => isJsonObject(entry) && entry.name === name
+  );
+  const written = [...mappings];
+  if (place === -1) written.push(mapping);
+  else written[place] = mapping;
   try {
-    sync = await readConfigEntity({ entityId: 'sync', state });
+    await putConfigEntity({
+      entityId: 'sync',
+      entityData: { ...sync, mappings: written } as IdObjectSkeletonInterface,
+      state,
+    });
   } catch (error) {
-    // a deployment without the legacy sync configuration holds no legacy mapping
-    if (noLegacySyncMappings(error)) return [];
-    throw new FrodoError('Error reading sync mappings', error);
-  }
-  const mappings = isJsonObject(sync) ? sync.mappings : undefined;
-  if (!Array.isArray(mappings)) {
     throw new FrodoError(
-      'Error reading sync mappings: the sync configuration does not hold a list of mappings'
+      `Error updating sync mapping ${SYNC_MAPPING_PREFIX}${name}`,
+      error
     );
   }
-  return mappings;
 }
 
 /**
@@ -2163,8 +2217,9 @@ async function replaceSyncMappings({
 }
 
 /**
- * Push the connector mappings (see the facade method). Without `replaceAll` each mapping is written with `updateMapping`; with it
- * the `sync` configuration is replaced with the legacy mappings of the file set.
+ * Push the connector mappings (see the facade method). Without `replaceAll` each legacy mapping is written into the stored `sync`
+ * configuration with `writeLegacyMapping` and each new mapping with `updateMapping`; with it the `sync` configuration is replaced
+ * with the legacy mappings of the file set.
  * @param {FileSetReader} reader the reader of the file set
  * @param {boolean} replaceAll Optional. Replace the `sync` configuration, which deletes the legacy mappings that the file set lacks. Default: false
  * @param {State} state the state
@@ -2186,11 +2241,17 @@ export async function pushConnectorMappingsConfig({
     reader,
     state,
     write: async (mapping, name) => {
-      await updateMapping({
-        mappingId: mappingIdOf(mapping, name),
-        mappingData: mapping as MappingSkeleton,
-        state,
-      });
+      const mappingId = mappingIdOf(mapping, name);
+      // a legacy mapping is one entry of the stored `sync` configuration, which is read and written back as it is
+      if (isLegacyMapping(mappingId)) {
+        await writeLegacyMapping({ name, mapping, state });
+      } else {
+        await updateMapping({
+          mappingId,
+          mappingData: mapping as MappingSkeleton,
+          state,
+        });
+      }
     },
   });
 }

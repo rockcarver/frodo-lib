@@ -13,8 +13,9 @@
  * - By default the pull sends the two requests of `readMappings`; with `legacyOnly` it sends one, and writes the entries of the
  *   `sync` configuration as they are stored.
  * - A new mapping and a legacy mapping of one name are a `collision` and the legacy one is written.
- * - The push reads the folders in the order of their names, and writes each mapping with `updateMapping`, by the `_id` that its
- *   file holds (none: legacy), and deletes nothing. A file that cannot be used, an `_id` that is not the one of its name and a
+ * - The push reads the folders in the order of their names, and writes each mapping by the `_id` that its file holds (none:
+ *   legacy), and deletes nothing. A legacy mapping is written into the `sync` configuration as it is stored: the entry that has
+ *   its name is replaced or the mapping is added, and every other entry and every other property is written back as it was read. A file that cannot be used, an `_id` that is not the one of its name and a
  *   name that cannot be the name of a mapping configuration are the error of their own outcome and send no request.
  * - With `replaceAll` the push sends one `PUT config/sync` of `{ _id: 'sync', mappings }` in the order of the folder names, and
  *   sends nothing when a folder cannot be used, when a folder is a new mapping, or when the file set holds no mapping.
@@ -806,7 +807,7 @@ describe('pushConnectorMappingsConfig', () => {
   const bodyOf = (request: { body: unknown }) =>
     request.body as Record<string, unknown>;
 
-  it('writes each mapping of the golden folder in the order of the folder names with `updateMapping`: one write for a new mapping, a read and a write of the `sync` configuration for a legacy one, and nothing is deleted or read besides', async () => {
+  it('writes each mapping of the golden folder in the order of the folder names: one write for a new mapping, a read and a write of the `sync` configuration for a legacy one, and nothing is deleted or read besides', async () => {
     const tenant = routedTenant(routes);
 
     const outcomes = await pushConnectorMappingsConfig({
@@ -822,6 +823,114 @@ describe('pushConnectorMappingsConfig', () => {
       SYNC,
       PUT_SYNC,
     ]);
+  });
+
+  describe('a legacy mapping, which is one entry of the stored `sync` configuration', () => {
+    /** The configuration as the tenant stores it: another property, entries of every shape, and no `_id` or `syncAfter` that was not stored. */
+    const stored = () => ({
+      _id: 'sync',
+      other: 1,
+      mappings: [
+        { name: 'c', source: 'm', target: 't' },
+        null,
+        { name: 'b', source: 'old', target: 'old', syncAfter: ['c'] },
+        { description: 'an entry with no name' },
+        {
+          name: 'd',
+          source: 'm',
+          target: 't',
+          policies: [{ action: 'ASYNC' }],
+        },
+      ],
+    });
+    const oneFile = (value: Record<string, unknown>) =>
+      readerOf({
+        [`${FOLDER}/${value.name}/${value.name}.json`]: jsonText(value),
+      });
+
+    it('puts the mapping in the place of the entry that has its name and writes every other entry and every other property as they were read: nothing is derived and nothing is dropped', async () => {
+      const tenant = routedTenant({
+        [SYNC]: { data: stored() },
+        [PUT_SYNC]: echo,
+      });
+      const file = mapping('b', {
+        _id: 'sync/b',
+        source: 'new',
+        syncAfter: ['d'],
+      });
+
+      const outcomes = await pushConnectorMappingsConfig({
+        reader: oneFile(file),
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: 'b' }]);
+      expect(tenant.seen()).toEqual([SYNC, PUT_SYNC]);
+      const before = stored();
+      expect(bodyOf(tenant.requests()[1])).toEqual({
+        ...before,
+        mappings: [
+          before.mappings[0],
+          null,
+          file,
+          before.mappings[3],
+          before.mappings[4],
+        ],
+      });
+    });
+
+    it('adds a mapping that the stored configuration lacks at the end of the list, and still changes nothing else', async () => {
+      const tenant = routedTenant({
+        [SYNC]: { data: stored() },
+        [PUT_SYNC]: echo,
+      });
+      const file = mapping('a');
+
+      await pushConnectorMappingsConfig({
+        reader: oneFile(file),
+        state: tenant.state,
+      });
+
+      const before = stored();
+      expect(bodyOf(tenant.requests()[1])).toEqual({
+        ...before,
+        mappings: [...before.mappings, file],
+      });
+    });
+
+    it('writes the configuration with a list of the one mapping for a tenant that has none (the answer is 404)', async () => {
+      const tenant = routedTenant({
+        [SYNC]: { status: 404, data: { message: 'Not Found' } },
+        [PUT_SYNC]: echo,
+      });
+      const file = mapping('a');
+
+      const outcomes = await pushConnectorMappingsConfig({
+        reader: oneFile(file),
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: 'a' }]);
+      expect(bodyOf(tenant.requests()[1])).toEqual({ mappings: [file] });
+    });
+
+    it('is the error of the outcome, with no write, when the stored configuration cannot be read or holds no list', async () => {
+      for (const answer of [
+        { status: 500, data: { message: 'broken' } },
+        { data: { _id: 'sync' } },
+        { data: { _id: 'sync', mappings: {} } },
+      ]) {
+        const tenant = routedTenant({ [SYNC]: answer, [PUT_SYNC]: echo });
+
+        const outcomes = await pushConnectorMappingsConfig({
+          reader: oneFile(mapping('a')),
+          state: tenant.state,
+        });
+
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        expect(tenant.seen()).toEqual([SYNC]);
+      }
+    });
   });
 
   it('sends the new mapping with its scripts in place of the references, and the `_id` that the file holds', async () => {
