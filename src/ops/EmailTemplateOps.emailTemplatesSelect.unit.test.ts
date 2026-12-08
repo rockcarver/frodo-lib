@@ -23,6 +23,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import axios from 'axios';
 import { FrodoLib } from '../lib/FrodoLib';
 import { routedTenant } from '../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../test/utils/FileSetGolden';
@@ -152,25 +153,30 @@ describe('pullEmailTemplatesConfig with select', () => {
     expect(result.findings).toEqual([]);
   });
 
-  it('gives the files of the full pull for each of the templates that are named, the same for any order of the names, and reads them in the order that they are named', async () => {
-    const tenant = tenantOf();
+  it('gives the files of the full pull for the templates that are named, the same result for every order of the names, and reads them in the order that they are named', async () => {
+    const orders = [
+      ['welcome', 'forgottenUsername', 'registration'],
+      ['registration', 'forgottenUsername', 'welcome'],
+      ['forgottenUsername', 'registration', 'welcome'],
+    ];
+    const results = [];
+    for (const select of orders) {
+      const tenant = tenantOf();
 
-    const result = await pullEmailTemplatesConfig({
-      select: ['welcome', 'forgottenUsername', 'registration'],
-      state: tenant.state,
-    });
+      const result = await pullEmailTemplatesConfig({
+        select,
+        state: tenant.state,
+      });
 
-    expect(tenant.seen()).toEqual([
-      ONE('welcome'),
-      ONE('forgottenUsername'),
-      ONE('registration'),
-    ]);
-    expect(result.fileSet.files).toEqual(
-      filesOfFullPull(['welcome', 'forgottenUsername', 'registration'])
-    );
-    expect(result.findings).toEqual([]);
-    const sorted = [...result.fileSet.files.map(({ path }) => path)].sort();
-    expect(result.fileSet.files.map(({ path }) => path)).toEqual(sorted);
+      expect(tenant.seen()).toEqual(select.map(ONE));
+      expect(result.fileSet.files).toEqual(filesOfFullPull(select));
+      expect(result.findings).toEqual([]);
+      const sorted = [...result.fileSet.files.map(({ path }) => path)].sort();
+      expect(result.fileSet.files.map(({ path }) => path)).toEqual(sorted);
+      results.push(result);
+    }
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(results[0]);
   });
 
   it('gives the golden files when every template is named, and owns the folder of each of them and not the folder of the type', async () => {
@@ -207,18 +213,27 @@ describe('pullEmailTemplatesConfig with select', () => {
     ]);
   });
 
-  it('reads a name that is given twice once', async () => {
-    const tenant = tenantOf();
+  it.each([
+    ['next to each other', ['registration', 'registration'], ['registration']],
+    ['again later', ['b', 'a', 'b', 'c', 'a'], ['b', 'a', 'c']],
+  ])(
+    'reads a name that is given twice once, also when it comes %s, and in the order of its first appearance',
+    async (_where, select, requested) => {
+      const answer = ['a', 'b', 'c', 'registration'].map((name) =>
+        template({ _id: `emailTemplate/${name}` })
+      );
+      const tenant = tenantOf(answer);
 
-    const result = await pullEmailTemplatesConfig({
-      select: ['registration', 'registration'],
-      state: tenant.state,
-    });
+      const result = await pullEmailTemplatesConfig({
+        select,
+        state: tenant.state,
+      });
 
-    expect(tenant.seen()).toEqual([ONE('registration')]);
-    expect(result.fileSet.files).toEqual(filesOfFullPull(['registration']));
-    expect(result.findings).toEqual([]);
-  });
+      expect(tenant.seen()).toEqual(requested.map(ONE));
+      expect(result.fileSet.files).toEqual(filesOfFullPull(requested, answer));
+      expect(result.findings).toEqual([]);
+    }
+  );
 
   it('does not change the list of names that it is given', async () => {
     const tenant = tenantOf();
@@ -324,27 +339,48 @@ describe('a named template that cannot be read', () => {
     expect(result.fileSet.files).toEqual(filesOfFullPull(['welcome']));
   });
 
-  it('is a finding when the tenant answers with a template of another id than the one that was asked for, and writes no file for it', async () => {
-    const tenant = tenantOf();
-    tenant.route({
-      [ONE('welcome')]: { data: template({ _id: 'emailTemplate/other' }) },
-    });
+  it.each([
+    ['another name', 'welcome', 'emailTemplate/other'],
+    ['the same name in another case', 'welcome', 'emailTemplate/Welcome'],
+    [
+      'the same name with a blank at the end',
+      'welcome',
+      'emailTemplate/welcome ',
+    ],
+    [
+      'the same name in another Unicode form',
+      'e\u0301',
+      'emailTemplate/\u00e9',
+    ],
+    ['no prefix', 'welcome', 'welcome'],
+  ])(
+    'is a finding when the tenant answers with a template of another id than the one that was asked for (%s), and writes no file for it',
+    async (_difference, name, answered) => {
+      const tenant = tenantOf();
+      // the route of the name, and the one that catches the name when the path of the request spells it another way
+      const answer = { data: template({ _id: answered }) };
+      tenant.route({
+        [ONE(name)]: answer,
+        'GET /openidm/config/emailTemplate/*': answer,
+      });
 
-    const result = await pullEmailTemplatesConfig({
-      select: ['welcome'],
-      state: tenant.state,
-    });
+      const result = await pullEmailTemplatesConfig({
+        select: [name],
+        state: tenant.state,
+      });
 
-    expect(result.fileSet.files).toEqual([]);
-    expect(result.fileSet.ownedFolders).toEqual([]);
-    expect(result.findings).toEqual([
-      {
-        kind: 'unreadable',
-        id: 'emailTemplate/welcome',
-        message: expect.any(String),
-      },
-    ]);
-  });
+      expect(tenant.seen()).toHaveLength(1);
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.fileSet.ownedFolders).toEqual([]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'unreadable',
+          id: `emailTemplate/${name}`,
+          message: expect.any(String),
+        },
+      ]);
+    }
+  );
 
   it.each([
     ['a text', '<html>bad gateway</html>'],
@@ -367,6 +403,34 @@ describe('a named template that cannot be read', () => {
         kind: 'unreadable',
         id: 'emailTemplate/welcome',
       });
+    }
+  );
+
+  it.each([[null], [0], [false], [''], ['text'], [[]], [[1]]])(
+    'is a finding, and not a TypeError, when the body of the answer is %j (an adapter that answers with it as it is)',
+    async (data) => {
+      const tenant = tenantOf();
+      axios.defaults.adapter = async (config) => ({
+        status: 200,
+        statusText: 'sample status',
+        headers: {},
+        config,
+        data,
+      });
+
+      const result = await pullEmailTemplatesConfig({
+        select: ['welcome'],
+        state: tenant.state,
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'unreadable',
+          id: 'emailTemplate/welcome',
+          message: expect.any(String),
+        },
+      ]);
     }
   );
 
