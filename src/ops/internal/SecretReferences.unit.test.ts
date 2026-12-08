@@ -100,8 +100,10 @@ describe('which values are secrets', () => {
     ['an empty text', ''],
     ['a number', 7],
     ['a boolean', false],
-    ['a list', [CLEAR]],
-    ['an object that is not an encrypted value', { policy: 'x' }],
+    ['an empty list', []],
+    ['an empty object', {}],
+    ['a list of values that are no secrets', ['&{a}', null, '', 7, true]],
+    ['an object of values that are no secrets', { a: '&{a}', b: null, c: 0 }],
   ])('leaves %s at the member password as it is', (_words, value) => {
     const { data, replaced } = walk({ password: value });
 
@@ -243,6 +245,227 @@ describe('which values are secrets', () => {
   });
 });
 
+describe('a member that is called like a secret and holds more than a text', () => {
+  const NAMES = ['key', 'secret', 'password', 'sharedKey', 'clientSecret'];
+
+  it.each(NAMES)(
+    'replaces every text of a list at the member %s, and names the place of each by its number',
+    (name) => {
+      const { data, replaced } = walk({ [name]: [CLEAR, '&{esv.a}', CLEAR] });
+
+      const base = `esv.connector.zion.${name.toLowerCase()}`;
+      expect(data).toEqual({
+        [name]: [`&{${base}.0}`, '&{esv.a}', `&{${base}.2}`],
+      });
+      expect(replaced.map(({ path }) => path)).toEqual([
+        [name, 0],
+        [name, 2],
+      ]);
+      expect(JSON.stringify([data, replaced])).not.toContain(CLEAR);
+    }
+  );
+
+  it.each(NAMES)(
+    'replaces every text of an object at the member %s, whatever the member of the text is called',
+    (name) => {
+      const { data, replaced } = walk({
+        [name]: {
+          value: CLEAR,
+          clear: CLEAR,
+          nested: [{ any: CLEAR }],
+          kept: '',
+        },
+      });
+
+      const base = `esv.connector.zion.${name.toLowerCase()}`;
+      expect(data).toEqual({
+        [name]: {
+          value: `&{${base}.value}`,
+          clear: `&{${base}.clear}`,
+          nested: [{ any: `&{${base}.nested.0.any}` }],
+          kept: '',
+        },
+      });
+      expect(replaced).toHaveLength(3);
+      expect(JSON.stringify([data, replaced])).not.toContain(CLEAR);
+    }
+  );
+
+  it('replaces a reference with a default in a list or an object below the member, and leaves a reference without one, null, an empty text, a number and a boolean', () => {
+    const { data, replaced } = walk({
+      password: [
+        `&{esv.a|${CLEAR}}`,
+        '&{esv.b}',
+        null,
+        '',
+        7,
+        false,
+        { c: `&{esv.c|${CLEAR}}`, d: null },
+      ],
+    });
+
+    expect(data).toEqual({
+      password: [
+        '&{esv.connector.zion.password.0}',
+        '&{esv.b}',
+        null,
+        '',
+        7,
+        false,
+        { c: '&{esv.connector.zion.password.6.c}', d: null },
+      ],
+    });
+    expect(replaced).toHaveLength(2);
+    expect(JSON.stringify(data)).not.toContain(CLEAR);
+  });
+
+  it.each([
+    ['an extra member beside $crypto', { ...crypto(), extra: CLEAR }],
+    [
+      'an extra member in $crypto',
+      { $crypto: { ...crypto().$crypto, extra: CLEAR } },
+    ],
+    [
+      'a member of the value that is a list',
+      { $crypto: { type: 'x', value: { data: 'd', list: [CLEAR] } } },
+    ],
+    [
+      'a member of the value that is an object',
+      { $crypto: { type: 'x', value: { data: 'd', nested: { a: CLEAR } } } },
+    ],
+    [
+      'a member of the value that is a boolean or null',
+      {
+        $crypto: {
+          type: 'x',
+          value: { data: 'd', a: true, b: null },
+          c: CLEAR,
+        },
+      },
+    ],
+    [
+      'a type that is not a type',
+      { $crypto: { type: 'a b', value: { data: 'd', clear: CLEAR } } },
+    ],
+    [
+      'an empty data',
+      { $crypto: { type: 'x', value: { data: '', clear: CLEAR } } },
+    ],
+    ['no value', { $crypto: { type: 'x', clear: CLEAR } }],
+    ['a $crypto that is a text', { $crypto: CLEAR }],
+  ])(
+    'replaces an object with $crypto in it as a whole, with %s: what else it holds is not told from a secret',
+    (_words, value) => {
+      const { data, replaced } = walk({ password: value });
+
+      expect(data).toEqual({ password: '&{esv.connector.zion.password}' });
+      expect(replaced).toEqual([
+        { path: ['password'], reference: '&{esv.connector.zion.password}' },
+      ]);
+      expect(JSON.stringify([data, replaced])).not.toContain(CLEAR);
+    }
+  );
+
+  it('replaces an object with $crypto in it below the member, and names its place', () => {
+    const { data, replaced } = walk({
+      key: [{ ...crypto(), extra: CLEAR }, { inner: { $crypto: CLEAR } }],
+    });
+
+    expect(data).toEqual({
+      key: [
+        '&{esv.connector.zion.key.0}',
+        { inner: '&{esv.connector.zion.key.1.inner}' },
+      ],
+    });
+    expect(replaced.map(({ path }) => path)).toEqual([
+      ['key', 0],
+      ['key', 1, 'inner'],
+    ]);
+  });
+
+  it('leaves an object with $crypto in it that stands below no such member as it is, and walks into it', () => {
+    const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
+    const { data, replaced } = walk({ token: open });
+
+    expect(data.token).toBe(open);
+    expect(replaced).toEqual([]);
+  });
+
+  it('does it for a list or an object that holds itself, and ends', () => {
+    const loop: Record<string, unknown> = { text: CLEAR };
+    loop.self = loop;
+    const { replaced } = walk({ password: loop });
+
+    expect(loop.text).toBe('&{esv.connector.zion.password.text}');
+    expect(replaced).toHaveLength(1);
+  });
+
+  it('counts the names only below the member that holds the properties, when it is told, and then replaces everything below a name', () => {
+    const { data, replaced } = walk(
+      {
+        password: [CLEAR],
+        objectClasses: { password: { type: 'string' } },
+        configurationProperties: {
+          password: [CLEAR],
+          clientSecret: { clear: CLEAR },
+        },
+      },
+      { namedMembersBelow: 'configurationProperties' }
+    );
+
+    expect(data).toEqual({
+      password: [CLEAR],
+      objectClasses: { password: { type: 'string' } },
+      configurationProperties: {
+        password: ['&{esv.connector.zion.password.0}'],
+        clientSecret: { clear: '&{esv.connector.zion.clientsecret.clear}' },
+      },
+    });
+    expect(replaced.map(({ path }) => path)).toEqual([
+      ['configurationProperties', 'clientSecret', 'clear'],
+      ['configurationProperties', 'password', 0],
+    ]);
+  });
+});
+
+describe('what a reference is', () => {
+  it.each([
+    ['a reference before text', '&{esv.a}my-real-password'],
+    ['text before a reference', 'my-real-password&{esv.a}'],
+    [
+      'a text in the middle of two references',
+      '&{esv.a}my-real-password&{esv.b}',
+    ],
+    ['an empty reference', '&{}'],
+    ['a name with a blank at its ends', '&{ esv.a }'],
+    ['a name with a blank in it', '&{esv a}'],
+    ['a name with a bar, which is a default', '&{esv.a|password}'],
+    ['a name with a brace', '&{esv.{a}}'],
+    ['a reference with a newline after it', '&{esv.a}\n'],
+    ['text that starts with the characters of a reference', '&{esv.a'],
+  ])(
+    'is not %s: the text is a secret in the clear and is replaced',
+    (_words, text) => {
+      const { data, replaced } = walk({ password: text });
+
+      expect(data).toEqual({ password: '&{esv.connector.zion.password}' });
+      expect(replaced).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    ['letters and digits', '&{esv.a1}'],
+    ['a hyphen, an underscore and a dot', '&{a-b_c.d}'],
+    ['a single character', '&{a}'],
+    ['upper case', '&{ESV.A}'],
+  ])('is %s: the text stays as it is', (_words, text) => {
+    const { data, replaced } = walk({ password: text });
+
+    expect(data).toEqual({ password: text });
+    expect(replaced).toEqual([]);
+  });
+});
+
 describe('the members below the one that holds the properties of an object', () => {
   const connector = () => ({
     configurationProperties: {
@@ -354,6 +577,34 @@ describe('the name of a reference', () => {
       [],
       'connector',
       'esv.connector.a.b.password',
+    ],
+    [
+      'a dot at the start, at the end and doubled in the name of the object leaves no empty segment',
+      '.hidden',
+      [],
+      'connector',
+      'esv.connector.hidden.password',
+    ],
+    [
+      'a doubled dot in the name of the object',
+      'x..y',
+      [],
+      'connector',
+      'esv.connector.x.y.password',
+    ],
+    [
+      'a dot at the end of the name of the object',
+      'a.',
+      [],
+      'connector',
+      'esv.connector.a.password',
+    ],
+    [
+      'a dot at the start, at the end and doubled in the name of a member',
+      'zion',
+      ['.m..n.'],
+      'connector',
+      'esv.connector.zion.m.n.password',
     ],
     [
       'a letter with an accent is a break',

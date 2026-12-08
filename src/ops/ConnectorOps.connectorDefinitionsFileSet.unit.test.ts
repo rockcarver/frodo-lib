@@ -231,6 +231,49 @@ describe('splitConnectorDefinitionsConfig', () => {
     });
   });
 
+  it.each([
+    ['a list of texts', [CLEAR], ['&{esv.connector.zion.password.0}']],
+    [
+      'an object that holds a text',
+      { value: CLEAR },
+      { value: '&{esv.connector.zion.password.value}' },
+    ],
+    [
+      'a list of objects that hold a text',
+      [{ clear: CLEAR }],
+      [{ clear: '&{esv.connector.zion.password.0.clear}' }],
+    ],
+    [
+      'an envelope of encryption with a member beside it',
+      { ...encrypted(), clear: CLEAR },
+      '&{esv.connector.zion.password}',
+    ],
+    [
+      'an envelope of encryption with a member too many',
+      { $crypto: { ...encrypted().$crypto, clear: CLEAR } },
+      '&{esv.connector.zion.password}',
+    ],
+    [
+      'an envelope of encryption with a value that holds a list',
+      { $crypto: { type: 'x', value: { data: 'd', clear: [CLEAR] } } },
+      '&{esv.connector.zion.password}',
+    ],
+  ])(
+    'never leaves a clear text in a member that is called like a secret and holds %s: every text in it is replaced',
+    (_words, value, expected) => {
+      const { fileSet, findings } = splitConnectorDefinitionsConfig([
+        connector('zion', { password: value }),
+      ]);
+
+      expect(dataOf(fileSet).configurationProperties.password).toEqual(
+        expected
+      );
+      expect(findings.length).toBeGreaterThan(0);
+      expect(findings.every(({ kind }) => kind === 'notice')).toBe(true);
+      expect(JSON.stringify({ fileSet, findings })).not.toContain(CLEAR);
+    }
+  );
+
   it('finds an encrypted value of the closed shape at any depth and under any name, and only one of that shape', () => {
     const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
     const { fileSet, findings } = splitConnectorDefinitionsConfig([

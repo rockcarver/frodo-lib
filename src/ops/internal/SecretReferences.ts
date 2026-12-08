@@ -197,11 +197,15 @@ export type ReplacedSecret = {
   reference: string;
 };
 
-/** One value that the walk has still to look at, with the object or list that holds it. */
+/**
+ * One value that the walk has still to look at, with the object or list that holds it, and whether it stands below a member that
+ * is called like a secret (`secret`): then every text in it is a secret, whatever it is called or wherever it stands in a list.
+ */
 type Step = {
   holder: Record<string, unknown> | unknown[];
   key: string;
   path: (string | number)[];
+  secret: boolean;
 };
 
 /**
@@ -209,22 +213,25 @@ type Step = {
  * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place.
  * @param {Record<string, unknown> | unknown[]} holder the object or list
  * @param {(string | number)[]} path where the holder is
+ * @param {boolean} secret whether the holder stands below a member that is called like a secret
  * @returns {Step[]} the steps
  */
 function stepsOf(
   holder: Record<string, unknown> | unknown[],
-  path: (string | number)[]
+  path: (string | number)[],
+  secret: boolean
 ): Step[] {
   if (Array.isArray(holder)) {
     return holder.map((_, place) => ({
       holder,
       key: String(place),
       path: [...path, place],
+      secret,
     }));
   }
   return Object.keys(holder)
     .sort(compareOrdinal)
-    .map((key) => ({ holder, key, path: [...path, key] }));
+    .map((key) => ({ holder, key, path: [...path, key], secret }));
 }
 
 /**
@@ -234,11 +241,17 @@ function stepsOf(
  * - it is an encrypted value in the closed shape (see {@link isEncryptedValue}), wherever it stands and whatever its member is
  *   called: IDM makes ciphertext of a secret property when it writes it, so a property that came back as ciphertext is a secret,
  *   and the ciphertext belongs to the tenant that made it, so it is replaced and nothing keeps it, or
- * - it is a text that is not empty and is not a reference, at a member whose name holds a secret (see `SECRET_MEMBER_NAMES`): a
- *   text in the clear, and a reference with a default (`&{name|value}`), whose default is a value in the clear.
- * Everything else stays as it is: a reference without a default, `null`, an empty text, an absent member, a number, a boolean, a
- * list, and an object that is not an encrypted value (it is walked into, and the secrets in it are replaced). A member that holds
- * a secret by its name and holds an object (the schema of a property called `password`) is not a secret.
+ * - it is a text that is not empty and is not a reference, at a member whose name holds a secret (see `SECRET_MEMBER_NAMES`) or
+ *   anywhere below such a member: a text in the clear, and a reference with a default (`&{name|value}`), whose default is a value
+ *   in the clear. A member called like a secret that holds a list or an object is a secret as a whole, so every text in it is
+ *   replaced, whatever it is called and wherever it stands in a list, and the place of the reference goes on with the name of
+ *   the member or the number of the entry, or
+ * - it is an object that has a `$crypto` member, at a member whose name holds a secret or below one, whatever other members it
+ *   has: it is the envelope of IDM and not the closed shape, and what else it holds cannot be told from a secret, so the object
+ *   is replaced as a whole by one reference.
+ * Everything else stays as it is: a reference without a default, `null`, an empty text, an absent member, a number, a boolean,
+ * and, when no member that is called like a secret holds it, a list and an object that is not an encrypted value (it is walked
+ * into, and the secrets in it are replaced).
  * @param {Record<string, unknown>} data the object, which is changed
  * @param {string} typeWord the words of the type in the name of a reference, as they stand between dots (`connector`, `remote.proxy`)
  * @param {string} objectName the name of the object, as the tenant has it
@@ -263,19 +276,21 @@ export function replaceSecrets({
   if (!isObject(data)) return replaced;
   const seen = new Set<object>([data]);
   // the first step is taken first: the steps are put on the stack in reverse
-  const stack: Step[] = stepsOf(data, []).reverse();
+  const stack: Step[] = stepsOf(data, [], false).reverse();
   for (let step = stack.pop(); step; step = stack.pop()) {
     const { holder, key, path } = step;
     const value = (holder as Record<string, unknown>)[key];
     const below =
       namedMembersBelow === undefined || path[0] === namedMembersBelow;
-    const isNamedSecret =
-      typeof value === 'string' &&
-      value !== '' &&
-      !SECRET_REFERENCE.test(value) &&
-      below &&
-      isSecretMemberName(key);
-    if (isEncryptedValue(value) || isNamedSecret) {
+    // a secret by the name of the member, or by standing below one
+    const secret = step.secret || (below && isSecretMemberName(key));
+    const isClearSecret =
+      secret &&
+      ((typeof value === 'string' &&
+        value !== '' &&
+        !SECRET_REFERENCE.test(value)) ||
+        (isObject(value) && Object.hasOwn(value, '$crypto')));
+    if (isEncryptedValue(value) || isClearSecret) {
       // the place of the secret below the member that holds the properties of the object, or its whole place
       const named =
         namedMembersBelow !== undefined && path[0] === namedMembersBelow
@@ -295,7 +310,11 @@ export function replaceSecrets({
     if (value !== null && typeof value === 'object' && !seen.has(value)) {
       seen.add(value);
       stack.push(
-        ...stepsOf(value as Record<string, unknown> | unknown[], path).reverse()
+        ...stepsOf(
+          value as Record<string, unknown> | unknown[],
+          path,
+          secret
+        ).reverse()
       );
     }
   }
