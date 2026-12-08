@@ -107,6 +107,7 @@ export type ObjectReference = {
  * What a type tells the engine about itself.
  * @property {string} folder the folder of the type in the file set; the set owns it
  * @property {string | null} idPrefix what the id of an object of the type looks like (see `ListSpec` in `FileSetEngine.ts`): checked on a pull, on the id that the tenant gave, and on a push, on the id that the file holds
+ * @property {string} idProperty Optional. The member of an object that holds what the object is known by: `_id` unless the type says otherwise (a mapping is known by its `name`, and has no `_id` of its own when it is stored in the `sync` configuration). It is the member that a pull reads the id from, that a push reads it from, and that the messages name. Default: `_id`
  * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself, so that the flag that makes the engine refuse an unbounded type has one source
  * @property {boolean} keepRev true if the JSON of an object keeps its `_rev` keys
  * @property {boolean} missingFileFails true if a folder without its JSON is a failed object, false if it is not an object and is left alone
@@ -116,6 +117,7 @@ export type ObjectReference = {
 export type ObjectFolderSpec = {
   folder: string;
   idPrefix: string | null;
+  idProperty?: string;
   type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
   keepRev: boolean;
   missingFileFails: boolean;
@@ -138,6 +140,9 @@ export const isJsonObject = (
   value: unknown
 ): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The member that holds the id of an object unless the type names another one. */
+const DEFAULT_ID_PROPERTY = '_id';
 
 /** The findings that do not mean that an object is missing from the file set: a notice, and an entry that is not an object of the type. */
 const HARMLESS_FINDINGS: PullFinding['kind'][] = ['notice', 'not-of-type'];
@@ -184,8 +189,9 @@ export function splitObjectFolders({
   }
   const unreadable: PullFinding[] = [];
   const objects: { id: string; entry: Record<string, unknown> }[] = [];
+  const idProperty = spec.idProperty ?? DEFAULT_ID_PROPERTY;
   for (const entry of entries) {
-    const id = isJsonObject(entry) ? entry._id : undefined;
+    const id = isJsonObject(entry) ? entry[idProperty] : undefined;
     if (typeof id !== 'string' || id === '') {
       unreadable.push({
         kind: 'unreadable',
@@ -445,18 +451,20 @@ const asShown = (text: string): string =>
  * @param {string} given the text of the JSON as the reader gave it, before the placeholders were filled
  * @param {string} id the id that the JSON holds once the placeholders are filled
  * @param {string} path the path of the JSON
+ * @param {string} idProperty the member of the JSON that holds the id
  * @returns {string | undefined} what to show instead of the id, or undefined when the id may be shown as it is
  */
 function shownIdOf(
   given: string,
   id: string,
-  path: string
+  path: string,
+  idProperty: string
 ): string | undefined {
   // nothing can have been filled in a text that holds no `${`
   if (!given.includes('${')) return undefined;
   let text: unknown;
   try {
-    text = (parseExportJson(given) as Record<string, unknown>)._id;
+    text = (parseExportJson(given) as Record<string, unknown>)[idProperty];
   } catch {
     // the file is JSON only once its placeholders are filled, so the text of the id cannot be told: the path names the folder
     return path;
@@ -512,9 +520,12 @@ async function readObjectFolder({
   if (!isJsonObject(data)) {
     throw new FrodoError(`The file ${path} does not hold an object.`);
   }
-  const id = data._id;
+  const idProperty = spec.idProperty ?? DEFAULT_ID_PROPERTY;
+  const id = data[idProperty];
   if (typeof id !== 'string' || id === '') {
-    throw new FrodoError(`The file ${path} holds no _id that is a text.`);
+    throw new FrodoError(
+      `The file ${path} holds no ${idProperty} that is a text.`
+    );
   }
   const refusal = refusalOfListId(id, spec.idPrefix);
   if (refusal) {
@@ -561,7 +572,7 @@ async function readObjectFolder({
     }
     reference.put(await readCompanionText(reader, filePath, reference.label));
   }
-  const shown = shownIdOf(given as string, id, path);
+  const shown = shownIdOf(given as string, id, path, idProperty);
   return { id, ...(shown === undefined ? {} : { shown }), object: data };
 }
 
@@ -623,7 +634,7 @@ export async function mergeObjectFolders({
       const earlier = holders.get(read.id);
       if (earlier !== undefined) {
         throw new FrodoError(
-          `The file ${path} holds the same _id as the file ${earlier}.`
+          `The file ${path} holds the same ${spec.idProperty ?? DEFAULT_ID_PROPERTY} as the file ${earlier}.`
         );
       }
       holders.set(read.id, path);

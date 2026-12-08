@@ -1204,6 +1204,100 @@ describe('the push', () => {
   });
 });
 
+describe('an object that is known by another member than `_id`', () => {
+  // the mapping of the `sync` configuration: its name is its id, and it has no `_id` of its own
+  const BY_NAME: ObjectFolderSpec = {
+    folder: 'named',
+    idPrefix: null,
+    idProperty: 'name',
+    type: { key: 'named' },
+    keepRev: false,
+    missingFileFails: true,
+    planOf: (entry, id) => ({
+      name: id,
+      suffix: '.json',
+      extract: () => ({ object: { ...entry }, companions: [] }),
+    }),
+    referencesOf: () => [],
+  };
+  const state = () => newState();
+  const json = (value: unknown): string =>
+    `${JSON.stringify(value, null, 2)}\n`;
+
+  it('splits by the member that the spec names: an entry with a `name` is an object, an `_id` is not looked at, and an entry without a `name` is unreadable', () => {
+    const { fileSet, findings } = splitObjectFolders({
+      spec: BY_NAME,
+      entries: [
+        { name: 'b', _id: 'other/x', source: 'one' },
+        { name: 'a' },
+        // the member of the default is not the id of this type
+        { _id: 'only-an-id' },
+        { name: '' },
+        { name: 7 },
+        null,
+      ],
+    });
+
+    expect(fileSet.files.map(({ path }) => path)).toEqual([
+      'named/a/a.json',
+      'named/b/b.json',
+    ]);
+    expect(JSON.parse(fileSet.files[1].content)).toEqual({
+      _id: 'other/x',
+      name: 'b',
+      source: 'one',
+    });
+    expect(findings.map(({ kind }) => kind)).toEqual([
+      'unreadable',
+      'unreadable',
+      'unreadable',
+      'unreadable',
+    ]);
+    // an entry that is unreadable leaves no folder owned: the pull is not whole
+    expect(fileSet.ownedFolders).toEqual([]);
+  });
+
+  it('reads the id of a folder from the member that the spec names, and names that member in its messages', async () => {
+    const reads = await mergeObjectFolders({
+      spec: BY_NAME,
+      reader: readerOf({
+        'named/a/a.json': json({ name: 'a', _id: 'sync/ignored' }),
+        'named/b/b.json': json({ _id: 'sync/b' }),
+        'named/c/c.json': json({ name: 'a' }),
+      }),
+      state: state(),
+    });
+
+    // the id is the `name`, not the `_id`
+    expect(reads[0]).toMatchObject({ id: 'a', path: 'named/a/a.json' });
+    expect(reads[1].error?.message).toBe(
+      'The file named/b/b.json holds no name that is a text.'
+    );
+    expect(reads[2].error?.message).toBe(
+      'The file named/c/c.json holds the same name as the file named/a/a.json.'
+    );
+  });
+
+  it('names an object whose name a placeholder filled by the text of the file, as it does for an `_id`', async () => {
+    const VALUE = 'canary-name-b3';
+    const s = state();
+    s.setEnv('NAME', VALUE);
+    const reads = await mergeObjectFolders({
+      spec: BY_NAME,
+      reader: readerOf({
+        'named/a/a.json': json({ name: '${NAME}' }),
+        'named/b/b.json': json({ name: 'b' }),
+      }),
+      state: s,
+    });
+
+    expect(reads.map(({ id, shown }) => ({ id, shown }))).toEqual([
+      { id: VALUE, shown: '${NAME}' },
+      { id: 'b', shown: undefined },
+    ]);
+  });
+});
+
 describe('the facade', () => {
   it('has none of the functions of the engine: they are internal', () => {
     const paths = facadePaths(FrodoLib()).join('\n');
