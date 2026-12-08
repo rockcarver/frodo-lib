@@ -126,6 +126,7 @@ import Saml2Ops, { Saml2 } from '../ops/Saml2Ops';
 import ScriptOps, { Script } from '../ops/ScriptOps';
 import ScriptTypeOps, { ScriptType } from '../ops/ScriptTypeOps';
 import SecretStoreOps, { SecretStore } from '../ops/SecretStoreOps';
+import SecurityOps, { Security } from '../ops/security/SecurityOps';
 import ServiceOps, { Service } from '../ops/ServiceOps';
 import SessionOps, { Session } from '../ops/SessionOps';
 import StaticUserMappingOps, {
@@ -276,6 +277,7 @@ export type Frodo = {
   scriptType: ScriptType;
   server: Server;
   secretStore: SecretStore;
+  security: Security;
   service: Service;
   session: Session;
   site: Site;
@@ -626,6 +628,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
     scriptType: ScriptTypeOps(state),
     server: ServerOps(state),
     secretStore: SecretStoreOps(state),
+    security: SecurityOps(state),
     service: ServiceOps(state),
     session: SessionOps(state),
     site: SiteOps(state),

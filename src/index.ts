@@ -357,6 +357,40 @@ export type {
 } from './ops/ScriptOps';
 
 export type {
+  SecurityAcknowledgement,
+  SecurityBaseline,
+  SecurityBaselineFinding,
+  SecurityCatalogueDocument,
+  SecurityCatalogueLayer,
+  SecurityCatalogueStatus,
+  SecurityCheck,
+  SecurityCheckTest,
+  SecurityCheckTestResult,
+  SecurityChecksValidationResult,
+  SecurityComparedFinding,
+  SecurityCoverage,
+  SecurityDeployment,
+  SecurityFinding,
+  SecurityLoadedCatalogue,
+  SecurityMitigation,
+  SecurityMitigationPlan,
+  SecurityNotLoaded,
+  SecurityOrigin,
+  SecurityResolvedWrite,
+  SecurityRisk,
+  SecurityScanReport,
+  SecuritySourceFailure,
+  SecuritySourceReader,
+  SecurityVersions,
+} from './ops/security/SecurityTypes';
+export type { ScanSecurityOptions } from './ops/security/SecurityOps';
+export type { LoadSecurityCatalogueOptions } from './ops/security/Catalogue';
+export type {
+  AcceptSecurityBaselineOptions,
+  CompareSecurityBaselineOptions,
+} from './ops/security/Baseline';
+
+export type {
   ServiceExportInterface,
   ServiceImportOptions,
 } from './ops/ServiceOps';

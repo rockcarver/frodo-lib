@@ -1,0 +1,246 @@
+# Frodo security command group
+
+**Status: confirmed by Volker on 2026-12-08; W1–W4 implementation and PR submission authorized. No automatic merging.**
+
+This document replaces `SPEC-secure.md`. The initial CLI command group is marked **experimental**. The command group is `frodo security`; the library namespace is `frodo.security`. Finding ids retain the `SEC-` prefix. No tenant writes are part of release 1.
+
+## 1. Scope and delivery
+
+`frodo journey validate` remains unchanged: it checks journey integrity during import/export. The security group answers a different question: the security posture of one or more realms, across configuration artifacts, with persistent findings and baselines.
+
+- **Release 1, read-only:** `scan`, `describe`, `baseline`, and `checks list|describe|validate|status`; 13 settings checks plus journey session gating; customer data layers and policy overrides; read-only MCP tools.
+- **Release 2, guarded writes:** `mitigate` and `revert`, plus their MCP tools behind the existing approval gate. Release 2 waits for sandbox experiments Q12 and Q14.
+- **Later:** `checks update`, catalogue download/signing/cache/pin/rollback.
+- **Deployments:** Cloud first. ForgeOps and classic run best-effort and always print “not validated on this deployment type.”
+- **Catalogue:** bundled in release 1, under frodo-lib, with independent `catalogue-YYYY.MM.DD` tags. After a reviewed PR, any authorized frodo-lib maintainer may cut the catalogue tag. Definitions are data; the commands, evaluator, source adapters, and allow-listed writers are code.
+
+Maintainers approve checks and mitigations by reviewing them into the repository. Guide citations and verified claims are optional provenance, not an approval gate. A cited quote that disappears still fails verification.
+
+## 2. CLI
+
+Conventions follow existing `FrodoCommand` positional arguments, authentication, `--json`, `-d/--dry-run`, `-y/--yes`, id/all options, and local commands. Existing reserved short options are not reused.
+
+```text
+frodo security scan      [host] [realm]
+frodo security describe  [host] [realm]
+frodo security baseline  create|update|diff|accept
+frodo security checks    list|describe|validate|status
+frodo security mitigate  [host] [realm]   # release 2
+frodo security revert    [host] [realm]   # release 2
+```
+
+### 2.1 Scan
+
+Options:
+
+- `-b, --baseline <file>`; default `.frodo/security-scan/<alias>.baseline.json`.
+- `--fail-on <risk>`, default `high`; only new or reopened findings fail the scan.
+- `--risk <risk>` hides lower-risk findings without removing them from counts.
+- `--checks <id...>`, `--families <name...>`, `--all-realms`, `--references`.
+- `--policy <file>`, `--catalogue <file...>`, `--strict-catalogue`.
+- `--no-custom-layer-warning` silences only the run-level warning for custom layers. The enduring `origin: custom` marks and per-plan warnings cannot be silenced. `.frodo/security-scan/config.json` can instead contain `"customLayerWarnings": false`.
+
+Without `--all-realms`, scan the realm argument, defaulting to `alpha` on Cloud and `/` otherwise. Select applicable checks using `applies.deployments`.
+
+Output always reports coverage: checks run and skipped, unreadable sources, definitions not loaded and why, and advisory-only checks. A clean result must never imply security when coverage is incomplete. Text groups findings by check, prints stable finding ids, and points new/reopened findings to `frodo security describe -i <id>`.
+
+Exit codes:
+
+- `0`: no new or reopened finding at or above `--fail-on`.
+- `1`: such a finding exists; `checks validate` also uses 1 for validation/test failures. Bad arguments, login failure, and failed independent realm operations also use 1, following existing CLI records.
+- `2`: a scan ran but its coverage is incomplete because a source was unreadable, or under `--strict-catalogue` a definition was not loaded. Coverage failures take precedence over finding exit 1 for a single scan; a failed independent realm summary remains 1 under the multi-operation record.
+
+### 2.2 Other read-only commands
+
+`describe -i <id>` prints the finding, evidence, rationale, mitigation plan with resolved `from`/`to`, parameters and bounds, preconditions, blast radius, reversibility, manual console/REST/docs routes, and minimum versions.
+
+`baseline create` records an initial open baseline. `baseline update` refreshes it and `--prune` removes resolved findings. `baseline diff` reports configuration and catalogue changes. `baseline accept -i <id> --reason <text> --owner <who> [--expires <date>]` accepts a finding; `--check <id>` accepts a group. `--owner` is mandatory. The default expiry is **90 days** from acceptance unless an explicit date is supplied.
+
+`checks list` summarizes id, family, risk, applicability, strategy, and minimum version; `--skipped` includes load failures. `checks describe <id>` includes the full definition and tests. `checks validate <file...>` validates customer layers and runs inline tests, including mitigation simulation. `checks status` reports versions, layer hashes, runtime versions, and definitions not loaded. These commands are local and require no tenant. Catalogue update is not in release 1.
+
+### 2.3 Mitigate and revert — release 2
+
+`mitigate` takes `-i/--id <id...>` or `-a/--all`; `--all` includes guarded mitigations and confirms each finding individually unless `--yes` is supplied. No bundled check is `automatic` today. It also supports `--max-risk`, bounded `--param <check>.<name>=<value>`, dry-run, baseline, journal, policy, and catalogue options.
+
+Application flow:
+
+1. Freshly read the artifact and refuse if its fingerprint changed.
+2. Check preconditions and whether the deployment accepts direct writes. On immutable upper Cloud environments, recommend development plus promotion.
+3. Show resolved changes, blast radius, reversibility, and all warnings; repeat custom-layer warnings.
+4. Confirm guarded changes.
+5. Simulate on a copy and re-run the check. Refuse unless the finding disappears and all assertions pass.
+6. Write only changed properties, one step at a time, using optimistic concurrency where supported (`_rev`/`If-Match`).
+7. Read back and verify, journal resolved writes, then set baseline status `mitigated`.
+
+Guardrails: never delete an artifact, write a credential, or touch a secret. Writers are allow-listed per source and have fake-tenant tests. Mitigation refuses a read-only scan credential.
+
+`revert -i <id...>` or `--run <journal-run>` writes `from` back only while the current property still equals `to`; otherwise it refuses and shows the difference. Only reversible mitigations can be reverted.
+
+## 3. Findings and JSON
+
+```text
+Finding {
+  id, check, subject {type,id}, risk, confidence?, title,
+  evidence, fingerprint, guide[], applies[], origin, mitigation
+}
+```
+
+- Id: `SEC-<family>-<8 uppercase hex>` from SHA-256 of check id, realm, subject type, and subject id joined with NUL. Extend on collision.
+- Families: JRN, ATH, SES, OA2, PWD, SCR, ESV, IDM, LOG, ENV, ADM. Customer families begin with X.
+- Fingerprint: first 12 hex of SHA-256 over evidence JSON. Changed evidence reopens an acknowledgement.
+- Risk: `critical high medium low review info`; `review` requires human review and does not fail CI by default.
+- Origin: `frodo` for bundled definitions, `custom` for every customer layer.
+- Evidence never contains secret values. Script secrets are represented only by location and hash, with output/baseline/journal leak tests.
+
+JSON has `schema: 1` and contains tool versions; environment and deployment; catalogue version, layers, hashes and not-loaded reasons; coverage; risk/status summary; findings; `failOn`; and `exitCode`.
+
+## 4. Mitigation definitions
+
+Strengths are `automatic`, `guarded`, and `manual`. No bundled check is automatic today. A custom layer may declare automatic mitigations only when it sets `allowAutomatic: true`; runtime use additionally requires the operator’s `--allow-custom-automatic` option or `"allowCustomAutomatic": true` in `.frodo/security-scan/config.json`. Without runtime enablement, the finding remains visible, its mitigation degrades to a manual plan, and a warning explains why. All reports retain `origin: custom`, including when custom automatic mitigation is enabled.
+
+A mitigation has a summary, optional minimum versions, typed bounded parameters, data-only script steps, preconditions, reversibility, and a manual route. Interpretation resolves `${policy.x}`, `${param.x}`, and `${<foreach-name>.field}` into a flat list of writes. That list drives plans, dry-runs, journals, and writers.
+
+Operations: `set`, `remove-values`, `add-element`, `set-in-element`, one-level `foreach`, and `assert`; steps may have `when`, and `foreach` may have `where`. `path: "."` addresses the current item. Parameters support number/string/boolean, defaults, min/max, enum, and explicit overrides.
+
+Precondition kinds: `confirm`, `references`, and `traffic`. Every mitigation states its consequence. Scripts cannot execute code, call URLs, read files, escape the source artifact, delete artifacts, or write secrets. Simulation must clear the finding and satisfy every assertion both in catalogue validation and before any live write.
+
+Persistent account lockout is the safety example: AM duration 0 means persistent lockout, so changing 0 to 15 would weaken the control. The shipped mitigation only enables lockout and confirms helpdesk unlock handling and denial-of-service consequences.
+
+## 5. Baseline and journal
+
+The baseline is a sorted, reviewable configuration file with schema/tool/environment/catalogue/policy hashes and one record per finding:
+
+```json
+{
+  "fingerprint": "7e901ea4daaa",
+  "status": "acknowledged",
+  "firstSeen": "2026-12-08",
+  "lastSeen": "2026-12-08",
+  "acknowledgement": {
+    "reason": "called by an app",
+    "owner": "owner",
+    "created": "2026-12-08",
+    "expires": "2027-06-08",
+    "fingerprint": "7e901ea4daaa"
+  }
+}
+```
+
+Statuses: `open`, `acknowledged`, `accepted-risk`, `mitigated`, `false-positive`.
+
+| Scan state | Baseline state | Comparison | CI |
+| --- | --- | --- | --- |
+| present | absent | new | fails at/above threshold |
+| present | open, same fingerprint | known | no |
+| present | acknowledged, same fingerprint, unexpired | acknowledged | no |
+| present | changed fingerprint or expired acknowledgement | reopened | fails at/above threshold |
+| absent | any | resolved | no |
+
+This is a ratchet: an existing estate can accept its current baseline and fail only on new/reopened findings. Catalogue additions, retirements, and risk changes are distinguished from tenant changes in diffs.
+
+Repository files: `.frodo/security-scan/<alias>.baseline.json`, `<alias>.journal.json`, `policy.json`, `layers/*.json`, and `config.json`. Per-user downloaded catalogues, when later supported, live at `~/.frodo/security/catalogue/<version>/` with an atomic `current` switch.
+
+Release 2 journal entries contain finding id, timestamp, credential identity, check/catalogue version, and resolved changed properties only. They never contain whole artifacts or secrets. Baselines and journals are pure library data; the CLI owns file I/O.
+
+## 6. Catalogue, layers, and policy
+
+A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?}`. Built-ins live at `catalogue/checks.json`.
+
+Each check has `id`, three-character `family`, title, risk, mandatory `requires.lib`, optional `requires.cli`, deployments, optional guides/claims/basis, one `read` source, evaluator, subject templates, evidence paths, mitigation, and inline tests.
+
+Release 1 sources: `authn-settings`, `session-service`, `oauth2-provider`, `oauth2-clients`, `password-policy`, and the named `journeys` built-in evaluator. Future sources include scripts, CORS, ESV, `service-accounts`, IDM config, and AM global settings.
+
+Evaluators: `property`, `each`, `lacks`, `select`, and named built-ins for real graph analysis. Predicates: `eq ne gt lt in absent present containsAny anyMatches`, combined with `all`, `any`, and `not`.
+
+Layer order is bundled, pulled (later), then customer. Customers may add namespaced checks, disable checks, and override risk only. They cannot redefine built-ins, change bundled mitigations, or bring code. Automatic custom mitigations require both the layer declaration and explicit operator enablement described above. Invalid/too-new runtime entries are skipped with warnings; author validation reports every problem. Every run warns once per custom layer unless explicitly silenced as described above. Every custom finding stays marked `origin: custom`; every custom mitigation plan has an unsilenceable warning.
+
+`catalogue/policy.defaults.json` supplies thresholds, initially session idle 15 minutes, maximum session 120 minutes, and minimum password length 12. Repository or explicit policy files deep-merge overrides; the effective policy hash enters the baseline.
+
+Planned low-risk check `serviceaccount.broad-scopes` warns when the scan credential substantially exceeds the required read-only scopes. It requires the future `service-accounts` source and Q13 verification. Documentation must recommend a separate read-only service account for scans.
+
+## 7. Version and capability gates
+
+| Gate | Too old or unsupported |
+| --- | --- |
+| check `requires.lib` / optional `requires.cli` | do not load; warn with required version |
+| mitigation `requires` | report finding but degrade mitigation to its manual plan and warn |
+| unknown source/evaluator/predicate/script op | do not load regardless of declared version |
+| malformed definition | skip with warning at runtime; report every problem in author mode |
+
+`capabilities.json` records the first lib version supporting every capability. Validation derives minimum versions and rejects a lower declaration. Semver comparison includes numeric prerelease ordering. Warnings appear on each affected run, in JSON `catalogue.notLoaded`, and in coverage; strict mode turns them into exit 2.
+
+`5.0.0-71` is a placeholder for the first releasing lib version and must be replaced when the release is cut.
+
+## 8. Distribution — later
+
+Release 1 is bundled and offline; scans never pull definitions. Later `checks update` will fetch a manifest from a pinned configurable HTTPS URL, reject older or hash-mismatched content, validate with the same loader, atomically switch the per-user version cache, and retain rollback/pinning. Signing is required before pulling/autoupdate. Update requests carry no tenant data. MCP never updates the catalogue or accepts caller-supplied layer paths. Pulled definitions cannot exceed `guarded` strength. Locally configured customer automatic mitigations use the separate explicit layer and operator options described above.
+
+## 9. Library and implementation layout
+
+```ts
+frodo.security.scan(options)
+frodo.security.describe(finding)
+frodo.security.checks.{load,validate,status}       // update later
+frodo.security.baseline.{compare,accept}
+frodo.security.mitigate.{plan,simulate,apply,revert}  // apply/revert release 2
+```
+
+Pure functions receive caller-supplied I/O. A scan reads each source once. Unreadable sources are returned explicitly, never silently skipped.
+
+frodo-lib: new `src/ops/security/` with `SecurityOps.ts`, `Evaluate.ts`, `Interpret.ts`, `Catalogue.ts`, `Version.ts`, `Baseline.ts`, `Journal.ts`, `Sources/*.ts`, and later `Update.ts`; bundled catalogue alongside. Expose `security` in `src/lib/FrodoLib.ts`; add MCP capability metadata and policy tests, help, and docs.
+
+frodo-cli: new `src/cli/security/` commands, group registration in `src/app.ts`, and sample help data. `checks` commands are local. MCP exposes all read-only operations first; mutations wait for release 2 and use the existing approval gate.
+
+## 10. Initial checks and journey family
+
+The 13 built-in checks are:
+
+| Id | Risk | Strategy |
+| --- | --- | --- |
+| authn.lockout-disabled | high | guarded |
+| authn.tree-cookie-not-httponly | medium | guarded |
+| authn.demo-key-alias | info | manual |
+| session.idle-timeout-long | medium | guarded |
+| session.max-time-long | low | guarded |
+| oauth2.pkce-not-enforced | medium | guarded |
+| oauth2.client.idtoken-not-encrypted | low | manual |
+| oauth2.client.insecure-redirect | medium | manual |
+| oauth2.client.implicit-grant | medium | guarded |
+| oauth2.client.password-grant | medium | guarded |
+| password.min-length | medium | guarded |
+| password.no-repeated-characters | low | guarded |
+| password.no-dictionary | low | guarded |
+
+The PKCE mitigation currently uses the exported string value `"true"`; Q14 must verify the provider’s accepted live payload type and update semantics before release 2. Cookie and PKCE checks rest on maintainer judgement where guides are silent; that judgement is retained in `basis`.
+
+Journey gating is a named built-in evaluator over one realm-wide journey snapshot. It classifies direct/inner/transactional/disabled surfaces, session creation, credential/possession/inherence/federation gates, identity sources, callers, opaque nodes, and conditional outcomes. Unknown nodes are opaque and never implicitly gates. Automated analysis may only move toward more findings; declared custom gates remain visible and can be distrusted.
+
+Critical findings combine direct session creation, an ungated path, and an attacker-influenced identity source. Inner/outer reuse is not itself a finding: a fully gated outer journey reused as inner is accepted; an ungated inner-used journey directly callable by name is the offender. Its default risk is **low** when no identity source is on the path. Entry-point references decide whether to gate or mark inner-only.
+
+Scripted Decision nodes are opaque by default. Release 1 supports explicit declarations and opt-in static negative proof, but never infers that a script is a gate or sends every script-containing journey for review when an independent gate protects it. All three declaration mechanisms are supported: Node Designer tags, script annotations, and a registry file, with deterministic precedence and visible provenance. The primary Node Designer syntax is `session-gate` plus `session-gate-pass:<Outcome>`; description text `[frodo-session-gate pass=Authorized]` is the fallback until Q7 verifies tag syntax, length, and promotion behavior. Full node classification, declaration precedence, findings, and open experiments remain in `PLAN-journey-gating.md`.
+
+## 11. Work breakdown
+
+| Piece | Acceptance | Release |
+| --- | --- | --- |
+| W1 evaluator/interpreter/version/loader | catalogue validation in lib CI; prototype parity | 1 |
+| W2 five readers | fake tenant per reader; explicit unreadable results | 1 |
+| W3 scan/ids/fingerprints/coverage/baseline | stable ids; baseline-state tests | 1 |
+| W4 CLI walking skeleton and all read-only commands | scan on corpus prints findings and coverage | 1 |
+| W5 journeys source and gating | analyzer parity on corpus and synthetic controls | 1 |
+| W6 layers/policy/origin/warnings/service-account check | examples reproduced; Q13 scoped | 1 |
+| W7 read-only MCP | policy tests; no caller layer paths or updates | 1 |
+| W8 writers/apply/revert/journal | exact-change fake tests, simulation/read-back, credential/fingerprint refusal | 2 after Q12/Q14 |
+| W9 CLI and MCP mutations | per-finding `--all` confirmation; bounded params; approval gate | 2 |
+| W10 update/signing/cache | hash refusal and offline scans | later |
+| W11 repo update skill, maintainer-rotated monthly plus on-demand reviews | first reviewed catalogue release; any authorized lib maintainer may tag it | with 1 |
+
+Order: W1 → W2 → W3 → W4 for the first PR; W5/W6/W7 can follow in parallel. Every phase requires green CI in both repositories and no change to `journey validate`. No mitigation ships without its writer and exact-property-change test.
+
+## 12. Risks and open verification
+
+Risks: false confidence from incomplete coverage; breaking callers during mitigation; noise; guide drift; sensitive configuration in reviewable files. Coverage reporting, preconditions, baselines, catalogue hashes, and secret-leak tests are mandatory controls.
+
+Open sandbox questions: Q12 immutable upper environments; Q13 minimal read scopes; Q14 update semantics, `_rev`, and the PKCE value type; Q15 id stability across promotion; Q16 customer policy ownership; Q17 version-specific AM/IDM recommendations. Journey Q2–Q11 and the inner-journey rule are tracked in the journey plan. No tenant write, active login probe, import, or deletion is authorized by this specification.
+
+Final whole-spec approval is required before calling the design settled or opening the W1–W4 implementation PR. Pushing, opening a PR, tagging, or deleting anything requires explicit approval.

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "catalogue": "frodo-security",
+  "version": "2026.12.08",
+  "minimumVersions": {
+    "lib": "5.0.0-71",
+    "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
+  },
+  "checks": 13,
+  "files": {
+    "checks.json": "0f73c6357308f7f7240e9ea21c5aea26f685f23ee0cbb550d012971d08345f86",
+    "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515"
+  },
+  "history": [
+    {
+      "version": "2026.12.08",
+      "note": "Apply reviewed security naming, provenance, origins, and guarded mitigation decisions",
+      "checks": 13
+    }
+  ]
+}

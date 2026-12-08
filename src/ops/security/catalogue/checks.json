@@ -1,0 +1,1167 @@
+{
+ "schema": 1,
+ "catalogue": "2026-12-08",
+ "note": "Declarative checks only. A check that needs real analysis (journey path analysis, cross-artifact joins) is a named built-in evaluator in code and is listed in the catalogue with evaluate.type = builtin. Maintainers approve checks and mitigations at their declared strength; claims and guides are optional provenance, so an uncited quote is not a gate. A cited quote must still be verified.",
+ "checks": [
+  {
+   "id": "authn.lockout-disabled",
+   "family": "ATH",
+   "title": "Account lockout is not enabled for the realm",
+   "risk": "high",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+   ],
+   "claims": [
+    "aic-lockout-persistent",
+    "am-lockout-persistent-zero"
+   ],
+   "read": "authn-settings",
+   "evaluate": {
+    "type": "property",
+    "path": "accountlockout.loginFailureLockoutMode",
+    "op": "eq",
+    "value": false
+   },
+   "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+   },
+   "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.loginFailureCount"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Enable lockout. With the duration left at 0 this is persistent lockout, which the guide recommends (a positive duration of at least 15 minutes is the alternative).",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Persistent lockout sets the account to inactive until an administrator unlocks it. Is the helpdesk process ready?"
+     },
+     {
+      "kind": "confirm",
+      "message": "Persistent lockout lets an attacker lock a known user out with failed attempts. Decide whether a duration lockout fits better."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Realm > Authentication > Settings > Account Lockout",
+     "docs": [
+      "am:security/account-lockout"
+     ]
+    },
+    "script": [
+     {
+      "op": "set",
+      "path": "accountlockout.loginFailureLockoutMode",
+      "to": true
+     },
+     {
+      "op": "assert",
+      "that": {
+       "path": "accountlockout.loginFailureLockoutMode",
+       "op": "eq",
+       "value": true
+      }
+     }
+    ]
+   },
+   "tests": [
+    {
+     "name": "lockout off is a finding",
+     "data": {
+      "accountlockout": {
+       "loginFailureLockoutMode": false,
+       "loginFailureCount": 5
+      }
+     },
+     "expect": "finding",
+     "expectTo": true
+    },
+    {
+     "name": "lockout on is clean",
+     "data": {
+      "accountlockout": {
+       "loginFailureLockoutMode": true,
+       "loginFailureCount": 5
+      }
+     },
+     "expect": "none"
+    }
+   ],
+   "requires": {
+    "lib": "5.0.0-71"
+   }
+  },
+  {
+   "id": "authn.tree-cookie-not-httponly",
+   "family": "ATH",
+   "title": "The journey cookie is readable by scripts (HttpOnly is off)",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "am:security/sec-rest-httponly"
+   ],
+   "claims": [],
+   "read": "authn-settings",
+   "evaluate": {
+    "type": "property",
+    "path": "trees.authenticationTreeCookieHttpOnly",
+    "op": "eq",
+    "value": false
+   },
+   "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+   },
+   "evidence": [
+    "trees.authenticationTreeCookieHttpOnly"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Enable the HttpOnly flag on the journey cookie.",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Any client script that reads the journey cookie will stop working when HttpOnly is enabled."
+     }
+    ],
+    "script": [
+     {
+      "op": "set",
+      "path": "trees.authenticationTreeCookieHttpOnly",
+      "to": true
+     },
+     {
+      "op": "assert",
+      "that": {
+       "path": "trees.authenticationTreeCookieHttpOnly",
+       "op": "eq",
+       "value": true
+      }
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Realm > Authentication > Settings > Trees",
+     "docs": [
+      "am:security/sec-rest-httponly"
+     ]
+    }
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "journey cookie readable by scripts",
+     "data": {
+      "trees": {
+       "authenticationTreeCookieHttpOnly": false
+      }
+     },
+     "expect": "finding"
+    },
+    {
+     "name": "HttpOnly set is clean",
+     "data": {
+      "trees": {
+       "authenticationTreeCookieHttpOnly": true
+      }
+     },
+     "expect": "none"
+    }
+   ],
+   "basis": "By analogy to the session-cookie HttpOnly guidance (am:security/sec-rest-httponly). No reviewed page states it for the journey (authId) cookie. Maintainers approve this as a guarded mitigation based on that judgement; a guide quote is not required."
+  },
+  {
+   "id": "authn.demo-key-alias",
+   "family": "ATH",
+   "title": "The realm uses the demo key alias \"test\"",
+   "risk": "info",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ],
+    "note": "informational on cloud: the platform manages keys"
+   },
+   "guide": [
+    "am:security/change-signing-key"
+   ],
+   "claims": [],
+   "read": "authn-settings",
+   "evaluate": {
+    "type": "property",
+    "path": "security.keyAlias",
+    "op": "eq",
+    "value": "test"
+   },
+   "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+   },
+   "evidence": [
+    "security.keyAlias"
+   ],
+   "mitigation": {
+    "strategy": "manual",
+    "summary": "Self-managed AM: create a production key alias and point the realm at it. On Advanced Identity Cloud the platform manages the keys; confirm with Ping before changing it.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+     "console": "Realm > Authentication > Settings > Security > Key alias",
+     "docs": [
+      "am:security/change-signing-key"
+     ]
+    },
+    "script": []
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   }
+  },
+  {
+   "id": "session.idle-timeout-long",
+   "family": "SES",
+   "title": "Session idle timeout is longer than the recommended {policy.session.maxIdleMinutes} minutes",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens",
+    "am:security/session-state-session-termination"
+   ],
+   "claims": [
+    "aic-session-15"
+   ],
+   "read": "session-service",
+   "evaluate": {
+    "type": "property",
+    "path": "maxIdleTime",
+    "op": "gt",
+    "value": "${policy.session.maxIdleMinutes}"
+   },
+   "subject": {
+    "type": "session-service",
+    "id": "{realm}"
+   },
+   "evidence": [
+    "maxIdleTime"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Reduce the idle timeout to the policy value.",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Users are signed out after the new idle time."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Realm > Services > Session",
+     "docs": [
+      "am:security/session-state-session-termination"
+     ]
+    },
+    "script": [
+     {
+      "op": "set",
+      "path": "maxIdleTime",
+      "to": "${policy.session.maxIdleMinutes}"
+     }
+    ]
+   },
+   "tests": [
+    {
+     "name": "30 minutes exceeds the 15 minute default",
+     "data": {
+      "maxIdleTime": 30
+     },
+     "expect": "finding"
+    },
+    {
+     "name": "15 minutes is clean",
+     "data": {
+      "maxIdleTime": 15
+     },
+     "expect": "none"
+    }
+   ],
+   "requires": {
+    "lib": "5.0.0-71"
+   }
+  },
+  {
+   "id": "session.max-time-long",
+   "family": "SES",
+   "title": "Maximum session time is longer than {policy.session.maxSessionMinutes} minutes",
+   "risk": "low",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens"
+   ],
+   "claims": [
+    "aic-session-15"
+   ],
+   "read": "session-service",
+   "evaluate": {
+    "type": "property",
+    "path": "maxSessionTime",
+    "op": "gt",
+    "value": "${policy.session.maxSessionMinutes}"
+   },
+   "subject": {
+    "type": "session-service",
+    "id": "{realm}:max"
+   },
+   "evidence": [
+    "maxSessionTime"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Reduce the maximum session time to the policy value.",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Users must sign in again after the new maximum."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Realm > Services > Session",
+     "docs": [
+      "am:security/session-state-session-termination"
+     ]
+    },
+    "script": [
+     {
+      "op": "set",
+      "path": "maxSessionTime",
+      "to": "${policy.session.maxSessionMinutes}"
+     }
+    ]
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "8 hours exceeds the default",
+     "data": {
+      "maxSessionTime": 480
+     },
+     "expect": "finding",
+     "expectTo": 120
+    },
+    {
+     "name": "2 hours is clean",
+     "data": {
+      "maxSessionTime": 120
+     },
+     "expect": "none"
+    }
+   ]
+  },
+  {
+   "id": "oauth2.pkce-not-enforced",
+   "family": "OA2",
+   "title": "The OAuth 2.0 provider does not enforce PKCE",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "am:oauth2-authz-grant-pkce"
+   ],
+   "claims": [],
+   "read": "oauth2-provider",
+   "evaluate": {
+    "type": "property",
+    "path": "advancedOAuth2Config.codeVerifierEnforced",
+    "op": "in",
+    "value": [
+     "false",
+     false
+    ]
+   },
+   "subject": {
+    "type": "oauth2-provider",
+    "id": "{realm}"
+   },
+   "evidence": [
+    "advancedOAuth2Config.codeVerifierEnforced"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Enforce PKCE for authorization code grant clients.",
+    "preconditions": [
+     {
+      "kind": "references",
+      "message": "Clients using the authorization code grant without PKCE will fail until they send a code challenge and verifier."
+     }
+    ],
+    "script": [
+     {
+      "op": "set",
+      "path": "advancedOAuth2Config.codeVerifierEnforced",
+      "to": "true"
+     },
+     {
+      "op": "assert",
+      "that": {
+       "path": "advancedOAuth2Config.codeVerifierEnforced",
+       "op": "eq",
+       "value": "true"
+      }
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Realm > Services > OAuth2 Provider > Advanced",
+     "docs": [
+      "am:am-oauth2/oauth2-authz-grant-pkce"
+     ]
+    }
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "PKCE off (string value as exported)",
+     "data": {
+      "advancedOAuth2Config": {
+       "codeVerifierEnforced": "false"
+      }
+     },
+     "expect": "finding",
+     "expectTo": "true"
+    },
+    {
+     "name": "PKCE enforced",
+     "data": {
+      "advancedOAuth2Config": {
+       "codeVerifierEnforced": "true"
+      }
+     },
+     "expect": "none"
+    }
+   ],
+   "basis": "am:am-oauth2/oauth2-authz-grant-pkce says AM honours a code exchange when the client sends code_challenge regardless of the Code Verifier Parameter Required setting, and does not recommend enforcing it. Enforcing breaks clients that send no verifier. Maintainers approve this as a medium, guarded check. The script uses the exported string form; Q14 must verify the live writer's accepted payload type before release 2."
+  },
+  {
+   "id": "oauth2.client.idtoken-not-encrypted",
+   "family": "OA2",
+   "title": "OIDC client \"{element._id}\" receives unencrypted ID tokens",
+   "risk": "low",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#encrypt-oidc-id-tokens"
+   ],
+   "claims": [
+    "aic-idtoken-encrypt"
+   ],
+   "read": "oauth2-clients",
+   "evaluate": {
+    "type": "each",
+    "where": {
+     "all": [
+      {
+       "path": "coreOAuth2ClientConfig.scopes",
+       "op": "anyMatches",
+       "value": "^openid(\\||$)"
+      },
+      {
+       "path": "signEncOAuth2ClientConfig.idTokenEncryptionEnabled",
+       "op": "ne",
+       "value": true
+      }
+     ]
+    }
+   },
+   "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+   },
+   "evidence": [
+    "signEncOAuth2ClientConfig.idTokenEncryptionEnabled"
+   ],
+   "mitigation": {
+    "strategy": "manual",
+    "summary": "Enable ID token encryption and give the client a public key it can decrypt with; enabling it without the client's key breaks sign-in.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+     "console": "Applications > client > Advanced > ID Token Encryption",
+     "docs": [
+      "aic:plan-security#encrypt-oidc-id-tokens"
+     ]
+    },
+    "script": []
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   }
+  },
+  {
+   "id": "oauth2.client.insecure-redirect",
+   "family": "OA2",
+   "title": "Client \"{element._id}\" has http or wildcard redirect URIs",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "am:oauth2-authz-grant"
+   ],
+   "claims": [],
+   "read": "oauth2-clients",
+   "evaluate": {
+    "type": "each",
+    "where": {
+     "path": "coreOAuth2ClientConfig.redirectionUris",
+     "op": "anyMatches",
+     "value": "^http://|\\*"
+    }
+   },
+   "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+   },
+   "evidence": [
+    {
+     "name": "redirectionUris",
+     "path": "coreOAuth2ClientConfig.redirectionUris",
+     "matching": "^http://|\\*"
+    }
+   ],
+   "mitigation": {
+    "strategy": "manual",
+    "summary": "Replace http and wildcard redirect URIs with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+     "console": "Applications > client > Sign-in URLs",
+     "docs": [
+      "am:oauth2-authz-grant"
+     ]
+    },
+    "script": []
+   },
+   "tests": [
+    {
+     "name": "http redirect is a finding",
+     "data": [
+      {
+       "_id": "c1",
+       "coreOAuth2ClientConfig": {
+        "redirectionUris": [
+         "http://app.example.com/cb"
+        ]
+       }
+      }
+     ],
+     "expect": "finding"
+    },
+    {
+     "name": "https redirect is clean",
+     "data": [
+      {
+       "_id": "c1",
+       "coreOAuth2ClientConfig": {
+        "redirectionUris": [
+         "https://app.example.com/cb"
+        ]
+       }
+      }
+     ],
+     "expect": "none"
+    }
+   ],
+   "requires": {
+    "lib": "5.0.0-71"
+   }
+  },
+  {
+   "id": "oauth2.client.implicit-grant",
+   "family": "OA2",
+   "title": "Client {element._id} allows the implicit grant",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "am:oauth2-implicit-grant"
+   ],
+   "claims": [
+    "am-implicit-grant"
+   ],
+   "read": "oauth2-clients",
+   "evaluate": {
+    "type": "each",
+    "where": {
+     "path": "advancedOAuth2ClientConfig.grantTypes",
+     "op": "containsAny",
+     "value": [
+      "implicit"
+     ]
+    }
+   },
+   "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+   },
+   "evidence": [
+    "advancedOAuth2ClientConfig.grantTypes"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Remove the implicit grant from the client. Applications that still use it must move to the authorization code grant with PKCE first.",
+    "preconditions": [
+     {
+      "kind": "traffic",
+      "message": "Confirm the client does not use the grant; the client stops working if it does."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Applications > client > Advanced > Grant types",
+     "docs": [
+      "am:oauth2-implicit-grant"
+     ]
+    },
+    "script": [
+     {
+      "op": "remove-values",
+      "path": "advancedOAuth2ClientConfig.grantTypes",
+      "values": [
+       "implicit"
+      ]
+     },
+     {
+      "op": "assert",
+      "that": {
+       "not": {
+        "op": "containsAny",
+        "path": "advancedOAuth2ClientConfig.grantTypes",
+        "value": [
+         "implicit"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "implicit is removed, others kept",
+     "data": [
+      {
+       "_id": "c1",
+       "advancedOAuth2ClientConfig": {
+        "grantTypes": [
+         "authorization_code",
+         "implicit"
+        ]
+       }
+      }
+     ],
+     "expect": "finding",
+     "expectTo": [
+      "authorization_code"
+     ]
+    },
+    {
+     "name": "code flow only is clean",
+     "data": [
+      {
+       "_id": "c1",
+       "advancedOAuth2ClientConfig": {
+        "grantTypes": [
+         "authorization_code",
+         "password"
+        ]
+       }
+      }
+     ],
+     "expect": "none"
+    }
+   ]
+  },
+  {
+   "id": "oauth2.client.password-grant",
+   "family": "OA2",
+   "title": "Client {element._id} allows the resource owner password grant",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "am:oauth2-implicit-grant"
+   ],
+   "claims": [],
+   "read": "oauth2-clients",
+   "evaluate": {
+    "type": "each",
+    "where": {
+     "path": "advancedOAuth2ClientConfig.grantTypes",
+     "op": "containsAny",
+     "value": [
+      "password"
+     ]
+    }
+   },
+   "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+   },
+   "evidence": [
+    "advancedOAuth2ClientConfig.grantTypes"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Remove the password grant. Applications that use it must move to the authorization code grant with PKCE first.",
+    "preconditions": [
+     {
+      "kind": "references",
+      "message": "Applications using the password grant will fail until they move to the authorization code grant with PKCE."
+     }
+    ],
+    "script": [
+     {
+      "op": "remove-values",
+      "path": "advancedOAuth2ClientConfig.grantTypes",
+      "values": [
+       "password"
+      ]
+     },
+     {
+      "op": "assert",
+      "that": {
+       "not": {
+        "op": "containsAny",
+        "path": "advancedOAuth2ClientConfig.grantTypes",
+        "value": [
+         "password"
+        ]
+       }
+      }
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Applications > client > Advanced > Grant types",
+     "docs": [
+      "am:am-oauth2/oauth2-authz-grant-pkce"
+     ]
+    }
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "password grant is a finding",
+     "data": [
+      {
+       "_id": "c1",
+       "advancedOAuth2ClientConfig": {
+        "grantTypes": [
+         "password"
+        ]
+       }
+      }
+     ],
+     "expect": "finding",
+     "expectTo": []
+    },
+    {
+     "name": "implicit only is clean for this check",
+     "data": [
+      {
+       "_id": "c1",
+       "advancedOAuth2ClientConfig": {
+        "grantTypes": [
+         "implicit"
+        ]
+       }
+      }
+     ],
+     "expect": "none"
+    }
+   ],
+   "basis": "The resource owner password credentials grant hands the user password to the client. None of the guide pages reviewed so far recommends against it. Maintainers nevertheless approve this as a medium, guarded check; removing the grant requires the stated migration to authorization code with PKCE."
+  },
+  {
+   "id": "password.min-length",
+   "family": "PWD",
+   "title": "Minimum password length is shorter than {policy.password.minLength}",
+   "risk": "medium",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#harden-password-policy",
+    "idm:security-guide/passwords"
+   ],
+   "claims": [
+    "aic-password-12"
+   ],
+   "read": "password-policy",
+   "evaluate": {
+    "type": "select",
+    "from": "validator",
+    "where": {
+     "path": "type",
+     "op": "eq",
+     "value": "length-based"
+    },
+    "then": {
+     "path": "minPasswordLength",
+     "op": "lt",
+     "value": "${policy.password.minLength}"
+    }
+   },
+   "subject": {
+    "type": "password-policy",
+    "id": "{realm}_user"
+   },
+   "evidence": [
+    "minPasswordLength"
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Raise the minimum password length to the policy value.",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Existing users keep their password until they change it; new passwords need the new length."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Security > Password Policy",
+     "docs": [
+      "aic:plan-security#harden-password-policy"
+     ]
+    },
+    "script": [
+     {
+      "op": "set-in-element",
+      "from": "validator",
+      "where": {
+       "path": "type",
+       "op": "eq",
+       "value": "length-based"
+      },
+      "path": "minPasswordLength",
+      "to": "${param.minLength}"
+     }
+    ],
+    "params": {
+     "minLength": {
+      "type": "number",
+      "default": "${policy.password.minLength}",
+      "min": 8,
+      "max": 128
+     }
+    }
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "8 raised to the policy default",
+     "data": {
+      "validator": [
+       {
+        "type": "length-based",
+        "minPasswordLength": 8
+       }
+      ]
+     },
+     "expect": "finding",
+     "expectTo": 12
+    },
+    {
+     "name": "operator picks 14",
+     "data": {
+      "validator": [
+       {
+        "type": "length-based",
+        "minPasswordLength": 8
+       }
+      ]
+     },
+     "params": {
+      "minLength": 14
+     },
+     "expect": "finding",
+     "expectTo": 14
+    },
+    {
+     "name": "16 is clean",
+     "data": {
+      "validator": [
+       {
+        "type": "length-based",
+        "minPasswordLength": 16
+       }
+      ]
+     },
+     "expect": "none"
+    }
+   ]
+  },
+  {
+   "id": "password.no-repeated-characters",
+   "family": "PWD",
+   "title": "The password policy does not prevent repetitive characters",
+   "risk": "low",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#harden-password-policy"
+   ],
+   "claims": [
+    "aic-password-repeat"
+   ],
+   "read": "password-policy",
+   "evaluate": {
+    "type": "lacks",
+    "from": "validator",
+    "where": {
+     "path": "type",
+     "op": "eq",
+     "value": "repeated-characters"
+    }
+   },
+   "subject": {
+    "type": "password-policy",
+    "id": "{realm}_user:repeated-characters"
+   },
+   "evidence": [
+    {
+     "name": "validators",
+     "list": "validator",
+     "path": "type"
+    }
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Add a repeated-characters validator to the password policy.",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Confirm the rule parameters with the security team."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Security > Password Policy",
+     "docs": [
+      "aic:plan-security#harden-password-policy"
+     ]
+    },
+    "script": [
+     {
+      "op": "add-element",
+      "to": "validator",
+      "value": {
+       "type": "repeated-characters",
+       "enabled": true
+      }
+     }
+    ]
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "policy lacks the validator",
+     "data": {
+      "validator": [
+       {
+        "type": "length-based",
+        "minPasswordLength": 12
+       }
+      ]
+     },
+     "expect": "finding"
+    },
+    {
+     "name": "policy has it",
+     "data": {
+      "validator": [
+       {
+        "type": "repeated-characters",
+        "enabled": true
+       }
+      ]
+     },
+     "expect": "none"
+    }
+   ]
+  },
+  {
+   "id": "password.no-dictionary",
+   "family": "PWD",
+   "title": "The password policy does not prevent commonly used passwords",
+   "risk": "low",
+   "applies": {
+    "deployments": [
+     "cloud",
+     "forgeops",
+     "classic"
+    ]
+   },
+   "guide": [
+    "aic:plan-security#harden-password-policy"
+   ],
+   "claims": [
+    "aic-password-common"
+   ],
+   "read": "password-policy",
+   "evaluate": {
+    "type": "lacks",
+    "from": "validator",
+    "where": {
+     "path": "type",
+     "op": "eq",
+     "value": "dictionary"
+    }
+   },
+   "subject": {
+    "type": "password-policy",
+    "id": "{realm}_user:dictionary"
+   },
+   "evidence": [
+    {
+     "name": "validators",
+     "list": "validator",
+     "path": "type"
+    }
+   ],
+   "mitigation": {
+    "strategy": "guarded",
+    "summary": "Add a dictionary validator to the password policy.",
+    "preconditions": [
+     {
+      "kind": "confirm",
+      "message": "Confirm the rule parameters with the security team."
+     }
+    ],
+    "reversible": true,
+    "manual": {
+     "console": "Security > Password Policy",
+     "docs": [
+      "aic:plan-security#harden-password-policy"
+     ]
+    },
+    "script": [
+     {
+      "op": "add-element",
+      "to": "validator",
+      "value": {
+       "type": "dictionary",
+       "enabled": true
+      }
+     }
+    ]
+   },
+   "requires": {
+    "lib": "5.0.0-71"
+   },
+   "tests": [
+    {
+     "name": "policy lacks the validator",
+     "data": {
+      "validator": [
+       {
+        "type": "length-based",
+        "minPasswordLength": 12
+       }
+      ]
+     },
+     "expect": "finding"
+    },
+    {
+     "name": "policy has it",
+     "data": {
+      "validator": [
+       {
+        "type": "dictionary",
+        "enabled": true
+       }
+      ]
+     },
+     "expect": "none"
+    }
+   ]
+  }
+ ]
+}

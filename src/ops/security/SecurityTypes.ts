@@ -1,0 +1,361 @@
+export type SecurityDeployment = 'cloud' | 'forgeops' | 'classic';
+export type SecurityOrigin = 'frodo' | 'custom';
+export type SecurityRisk =
+  'critical' | 'high' | 'medium' | 'low' | 'review' | 'info';
+export type SecurityMitigationStrategy = 'automatic' | 'guarded' | 'manual';
+export type SecurityPreconditionKind = 'confirm' | 'references' | 'traffic';
+export type SecuritySourceName =
+  | 'authn-settings'
+  | 'session-service'
+  | 'oauth2-provider'
+  | 'oauth2-clients'
+  | 'password-policy';
+export type SecurityEvaluateType = 'property' | 'each' | 'lacks' | 'select';
+export type SecurityPredicateOperator =
+  | 'eq'
+  | 'ne'
+  | 'gt'
+  | 'lt'
+  | 'in'
+  | 'absent'
+  | 'present'
+  | 'containsAny'
+  | 'anyMatches';
+export type SecurityScriptOperation =
+  | 'set'
+  | 'remove-values'
+  | 'add-element'
+  | 'set-in-element'
+  | 'foreach'
+  | 'assert';
+
+export interface SecurityVersions {
+  lib: string;
+  cli?: string;
+}
+
+export interface SecurityRequirement {
+  lib?: string;
+  cli?: string;
+}
+
+export interface SecurityPredicate {
+  path?: string;
+  op?: SecurityPredicateOperator;
+  value?: unknown;
+  all?: SecurityPredicate[];
+  any?: SecurityPredicate[];
+  not?: SecurityPredicate;
+}
+
+export interface SecurityEvaluation extends SecurityPredicate {
+  type: SecurityEvaluateType;
+  from?: string;
+  where?: SecurityPredicate;
+  then?: SecurityPredicate;
+}
+
+export interface SecuritySubject {
+  type: string;
+  id: string;
+}
+
+export interface SecurityEvidenceList {
+  name: string;
+  list: string;
+  path: string;
+}
+
+export interface SecurityEvidenceMatching {
+  name: string;
+  path: string;
+  matching: string;
+}
+
+export type SecurityEvidence =
+  string | SecurityEvidenceList | SecurityEvidenceMatching;
+
+export interface SecurityParameter {
+  type: 'number' | 'string' | 'boolean';
+  default?: unknown;
+  min?: number;
+  max?: number;
+  enum?: unknown[];
+}
+
+export interface SecurityScriptStep {
+  op: SecurityScriptOperation;
+  path?: string;
+  from?: string;
+  to?: unknown;
+  value?: unknown;
+  values?: unknown;
+  matching?: string;
+  in?: string;
+  as?: string;
+  where?: SecurityPredicate;
+  when?: SecurityPredicate;
+  do?: SecurityScriptStep[];
+  that?: SecurityPredicate;
+}
+
+export interface SecurityPrecondition {
+  kind: SecurityPreconditionKind;
+  message: string;
+}
+
+export interface SecurityManualMitigation {
+  console?: string;
+  rest?: string;
+  docs?: string[];
+}
+
+export interface SecurityMitigation {
+  strategy: SecurityMitigationStrategy;
+  summary: string;
+  requires?: SecurityRequirement;
+  params?: Record<string, SecurityParameter>;
+  script?: SecurityScriptStep[];
+  preconditions?: SecurityPrecondition[];
+  reversible: boolean;
+  manual?: SecurityManualMitigation;
+  degraded?: {
+    was: SecurityMitigationStrategy;
+    customAutomaticDisabled?: boolean;
+    need?: string;
+    have?: string;
+  };
+}
+
+export interface SecurityCheckTest {
+  name: string;
+  data: unknown;
+  expect: 'finding' | 'none';
+  expectTo?: unknown;
+  params?: Record<string, unknown>;
+}
+
+export interface SecurityCheck {
+  id: string;
+  family: string;
+  title: string;
+  risk: SecurityRisk;
+  requires: SecurityRequirement;
+  applies: { deployments: SecurityDeployment[] };
+  guide?: string[];
+  claims?: string[];
+  basis?: string;
+  read: SecuritySourceName;
+  evaluate: SecurityEvaluation;
+  subject: SecuritySubject;
+  evidence: SecurityEvidence[];
+  mitigation: SecurityMitigation;
+  tests?: SecurityCheckTest[];
+  origin?: SecurityOrigin;
+}
+
+export interface SecurityCatalogueDocument {
+  schema: number;
+  catalogue: string;
+  namespace?: string;
+  allowAutomatic?: boolean;
+  checks: SecurityCheck[];
+  disable?: string[];
+  override?: Record<string, { risk?: SecurityRisk }>;
+}
+
+export interface SecurityCatalogueLayer {
+  name: string;
+  origin: SecurityOrigin;
+  checks: number;
+  declared: number;
+  sha256: string;
+}
+
+export interface SecurityNotLoaded {
+  id: string;
+  scope: 'check' | 'mitigation';
+  layer: string;
+  reason: string;
+  need?: string;
+  have?: string;
+}
+
+export interface SecurityResolvedWrite {
+  op: SecurityScriptOperation;
+  path?: string;
+  list?: string;
+  index?: number;
+  element?: string | null;
+  from?: unknown;
+  to?: unknown;
+  that?: SecurityPredicate;
+  writes: boolean;
+}
+
+export interface SecurityMitigationPlan {
+  strategy: SecurityMitigationStrategy;
+  summary: string;
+  params: Record<string, unknown>;
+  steps: SecurityResolvedWrite[];
+  preconditions?: SecurityPrecondition[];
+  reversible: boolean;
+  manual?: SecurityManualMitigation;
+  degraded?: SecurityMitigation['degraded'];
+  warning?: string;
+}
+
+export interface SecurityFinding {
+  id: string;
+  check: string;
+  subject: SecuritySubject;
+  risk: SecurityRisk;
+  title: string;
+  evidence: Record<string, unknown>;
+  fingerprint: string;
+  origin: SecurityOrigin;
+  guide?: string[];
+  mitigation: SecurityMitigationPlan;
+}
+
+export interface SecurityCapabilities {
+  schema: number;
+  baseline: string;
+  baselineNote?: string;
+  sources: Record<string, string>;
+  evaluate: Record<string, string>;
+  predicates: Record<string, string>;
+  script: Record<string, string>;
+}
+
+export type SecurityCapabilityKind =
+  'sources' | 'evaluate' | 'predicates' | 'script';
+
+export interface SecurityCapability {
+  kind: SecurityCapabilityKind;
+  name: string;
+}
+
+export interface SecurityLoadedCatalogue {
+  checks: SecurityCheck[];
+  layers: SecurityCatalogueLayer[];
+  notLoaded: SecurityNotLoaded[];
+  problems: string[];
+}
+
+export interface SecuritySourceFailure {
+  source: SecuritySourceName;
+  error: string;
+}
+
+export interface SecurityCoverage {
+  checksRun: number;
+  checksNotLoaded: number;
+  checksSkipped: number;
+  sourcesUnreadable: SecuritySourceFailure[];
+  advisoryOnly: number;
+}
+
+export interface SecurityScanResult {
+  findings: SecurityFinding[];
+  coverage: SecurityCoverage;
+  layers: SecurityCatalogueLayer[];
+  notLoaded: SecurityNotLoaded[];
+  problems: string[];
+}
+
+export type SecurityBaselineStatus =
+  'open' | 'acknowledged' | 'accepted-risk' | 'mitigated' | 'false-positive';
+
+export interface SecurityAcknowledgement {
+  reason: string;
+  owner: string;
+  created: string;
+  expires: string;
+  fingerprint: string;
+}
+
+export interface SecurityBaselineFinding {
+  check: string;
+  subject: SecuritySubject;
+  risk: SecurityRisk;
+  fingerprint: string;
+  status: SecurityBaselineStatus;
+  firstSeen: string;
+  lastSeen: string;
+  acknowledgement?: SecurityAcknowledgement;
+}
+
+export interface SecurityBaseline {
+  schema: 1;
+  findings: Record<string, SecurityBaselineFinding>;
+  [key: string]: unknown;
+}
+
+export type SecurityComparisonStatus =
+  'new' | 'known' | 'acknowledged' | 'reopened' | 'resolved';
+
+export interface SecurityComparedFinding extends SecurityFinding {
+  status: SecurityComparisonStatus;
+  fails: boolean;
+}
+
+export interface SecurityBaselineComparison {
+  findings: SecurityComparedFinding[];
+  resolved: (SecurityBaselineFinding & { id: string })[];
+  summary: Record<SecurityComparisonStatus, number>;
+}
+
+export type SecuritySourceReader = (
+  name: SecuritySourceName
+) => unknown | Promise<unknown>;
+
+export interface SecurityScanReport {
+  schema: 1;
+  tool: { lib: string; cli?: string };
+  environment: {
+    host?: string;
+    deployment: SecurityDeployment;
+    realms: string[];
+  };
+  catalogue: {
+    version: string;
+    source: 'bundled+custom' | 'bundled';
+    layers: SecurityCatalogueLayer[];
+    notLoaded: SecurityNotLoaded[];
+    problems: string[];
+  };
+  coverage: SecurityCoverage;
+  summary: {
+    total: number;
+    byRisk: Partial<Record<SecurityRisk, number>>;
+    byStatus: Record<SecurityComparisonStatus, number>;
+  };
+  findings: SecurityComparedFinding[];
+  failOn: SecurityRisk;
+  exitCode: 0 | 1 | 2;
+  deploymentValidated: boolean;
+  nextBaseline: SecurityBaseline;
+}
+
+export interface SecurityCheckTestResult {
+  check: string;
+  name: string;
+  ok: boolean;
+  detail?: string;
+}
+
+export interface SecurityChecksValidationResult {
+  problems: string[];
+  notLoaded: SecurityNotLoaded[];
+  testResults: SecurityCheckTestResult[];
+  layers: SecurityCatalogueLayer[];
+  ok: boolean;
+}
+
+export interface SecurityCatalogueStatus {
+  version: string;
+  layers: SecurityCatalogueLayer[];
+  versions?: SecurityVersions;
+  notLoaded: SecurityNotLoaded[];
+}
