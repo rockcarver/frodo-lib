@@ -1970,9 +1970,10 @@ export async function mergeAndWriteRealmList<R>({
         offered = false;
         failures.push({
           id: realmFolder as string,
+          // the request that failed holds its headers, which hold the bearer token: the outcome keeps a copy of the error without it
           error: new FrodoError(
             `Error finding out whether the realm ${realmFolder} offers this type`,
-            error
+            withoutRequest(error)
           ),
         });
       }

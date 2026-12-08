@@ -5,15 +5,21 @@
  *
  * What the outcome of a push gives a caller when the write of a file fails, for the types that are pushed from a file set: the
  * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
- * templates, the endpoints, the schedules, the connector definitions, the remote proxies and the connector mappings. The error of a
- * failed request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that
- * its placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A
- * write can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not
- * resolve, the connection is reset, the answer does not come in time); the error of a connection that is refused, reset or not
- * resolved has the name of the error of the system that axios wrapped and not `AxiosError` (the one of a timeout is named
- * `AxiosError`), and it holds the request all the same. Every case is checked for every type,
- * through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as it was
- * thrown does hold the token, so that the check can fail.
+ * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
+ * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
+ * two content security policies, the connector definitions, the remote proxies and the connector mappings. The error of a failed
+ * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
+ * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
+ * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
+ * the connection is reset, the answer does not come in time); the error
+ * of a connection that is refused, reset or not resolved has the name of the error of the system that axios wrapped and not
+ * `AxiosError` (the one of a timeout is named `AxiosError`), and it holds the request all the same. Every case is checked for
+ * every type, through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as
+ * it was thrown does hold the token, so that the check can fail.
+ *
+ * The three types that are pushed one realm after the other and ask a realm first whether it offers the type (the CIMD profiles, the
+ * software publishers and the AI agents) are checked for a question that fails as well: the outcome of the realm holds the error of
+ * the question without its request.
  *
  * The four types whose objects each have a folder (the custom nodes, the email templates, the endpoints and the schedules) are
  * checked for a failing reader as well: a reader on a remote store fails with the error of its own request, and the outcome of a
@@ -39,18 +45,32 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
+import { pushAiAgentsConfig, pushSoftwarePublishersConfig } from './AgentOps';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
+import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
+import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
 import { pushConnectorDefinitionsConfig } from './ConnectorOps';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
 import { FrodoError } from './FrodoError';
 import {
+  pushAccessConfig,
+  pushAuditConfig,
+  pushConnectorServersConfig,
+  pushEmailProviderConfig,
   pushEndpointsConfig,
+  pushIdmAuthenticationConfig,
+  pushKbaConfig,
+  pushLocalesConfig,
   pushOrgPrivilegesConfig,
   pushPasswordPolicyConfig,
   pushSchedulesConfig,
+  pushTermsAndConditionsConfig,
+  pushUiConfig,
 } from './IdmConfigOps';
+import { pushInternalRolesConfig } from './InternalRoleOps';
 import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
+import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
@@ -65,6 +85,17 @@ const BODY = 'canary-body-b1r3-5e02aa';
 const FILLED = 'canary-filled-b1r3-77b1c0';
 /** The value of the placeholder that is part of the `_id` of a file: it is the id that the request goes to, and no outcome may show it. */
 const ID_VALUE = 'canary-id-b2q14-3d9e61';
+
+/** Which of the canaries a text holds: the bearer token (and its header line), the value of the file, the value that the state fills. */
+const canariesIn = (text: string) => ({
+  token: text.includes(TOKEN),
+  bearer: text.includes('Bearer '),
+  body: text.includes(BODY),
+  filled: text.includes(FILLED),
+});
+
+/** What `canariesIn` says of a text that holds none of them. */
+const NO_CANARIES = canariesIn('');
 
 /** What a type needs to be pushed, and how its failed write is named in the outcome. */
 type Row = {
@@ -85,6 +116,12 @@ const textOf = (members: Record<string, unknown>) =>
     note: BODY,
     filled: '${B1R3_FILLED}',
   })}\n`;
+
+/** A content security policy whose directive holds a value of the file and a value that the state fills. */
+const cspPolicy = {
+  active: true,
+  directives: { 'default-src': [BODY, '${B1R3_FILLED}'] },
+};
 
 const ROWS: Row[] = [
   {
@@ -222,6 +259,101 @@ const ROWS: Row[] = [
     },
     push: pushConnectorMappingsConfig,
   },
+  ...[
+    {
+      type: 'KBA configuration',
+      id: 'selfservice.kba',
+      path: 'kba/selfservice.kba.json',
+      push: pushKbaConfig,
+    },
+    {
+      type: 'audit configuration',
+      id: 'audit',
+      path: 'audit/audit.json',
+      push: pushAuditConfig,
+    },
+    {
+      type: 'email provider configuration',
+      id: 'external.email',
+      path: 'email-provider/external.email.json',
+      push: pushEmailProviderConfig,
+    },
+    {
+      type: 'UI configuration',
+      id: 'ui/configuration',
+      path: 'ui/ui-configuration.json',
+      push: pushUiConfig,
+    },
+    {
+      type: 'access configuration',
+      id: 'access',
+      path: 'access-config/access.json',
+      push: pushAccessConfig,
+    },
+    {
+      type: 'connector servers',
+      id: 'provisioner.openicf.connectorinfoprovider',
+      path: 'sync/rcs/provisioner.openicf.connectorinfoprovider.json',
+      push: pushConnectorServersConfig,
+    },
+    {
+      type: 'terms and conditions',
+      id: 'selfservice.terms',
+      path: 'terms-conditions/terms-conditions.json',
+      // the texts of a version are text of the file and not a reference to another file
+      members: {
+        versions: [
+          { version: '0.1', termsTranslations: { en: `<p>${BODY}</p>` } },
+        ],
+      },
+      push: pushTermsAndConditionsConfig,
+    },
+    {
+      type: 'IDM authentication configuration',
+      id: 'authentication',
+      path: 'idm-authentication-config/authentication.json',
+      push: pushIdmAuthenticationConfig,
+    },
+  ].map(({ type, id, path, members, push }): Row => ({
+    type,
+    id,
+    files: { [path]: textOf({ _id: id, ...members }) },
+    push,
+  })),
+  {
+    type: 'locales',
+    id: 'uilocale/zion',
+    files: { 'locales/zion.json': textOf({ _id: 'uilocale/zion' }) },
+    push: pushLocalesConfig,
+  },
+  {
+    type: 'internal roles',
+    id: 'zion',
+    files: { 'internal-roles/zion.json': textOf({ _id: 'zion' }) },
+    push: pushInternalRolesConfig,
+  },
+  {
+    type: 'cookie domains',
+    id: 'cookie-domains',
+    files: {
+      'cookie-domains/cookie-domains.json': textOf({
+        domains: ['zion.example.com'],
+      }),
+    },
+    push: pushCookieDomainsConfig,
+  },
+  ...(['enforced', 'report-only'] as const).map((policy): Row => ({
+    type: `${policy} content security policy`,
+    id: policy,
+    // the policy is what the request sends: the value of the file and the value that the state fills are in it
+    files: {
+      'csp/csp.json': `${JSON.stringify({
+        enforced: cspPolicy,
+        'report-only': cspPolicy,
+      })}\n`,
+    },
+    push: ({ reader, state }) => pushCspConfig({ reader, policy, state }),
+  })),
 ];
 
 /** A state that sends its requests to `host` with the bearer token that is the marker, and fills `${B1R3_FILLED}`. */
@@ -232,7 +364,8 @@ function stateFor(host: string): State {
   state.setBearerTokenMeta({
     access_token: TOKEN,
     token_type: 'Bearer',
-    scope: 'fr:am:* fr:idm:*',
+    scope:
+      'fr:am:* fr:idm:* fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
     expires_in: 3600,
     expires: Date.now() + 60 * 60 * 1000,
   } as never);
@@ -299,18 +432,30 @@ async function closedPort(): Promise<number> {
   return port;
 }
 
-const answered = (status: number): Failure => ({
+/**
+ * A tenant that answers with an HTTP status.
+ * @param {number} status the status
+ * @param {string[]} verbs the verbs that get it. Default: PUT and POST, the verbs of a write (a custom node is created before it is updated). The list of the agent types, which a realm is asked for, is read with POST
+ * @returns {Failure} the failure
+ */
+const answered = (
+  status: number,
+  verbs: string[] = ['PUT', 'POST']
+): Failure => ({
   name: `HTTP ${status}`,
   shows: [String(status)],
   code: status >= 500 ? 'ERR_BAD_RESPONSE' : 'ERR_BAD_REQUEST',
   status,
   errorName: 'AxiosError',
   install: async (thrown) => {
-    const tenant = routedTenant({
-      'PUT *': { status, data: { message: `answered-${status}` } },
-      // a custom node is created before it is updated
-      'POST *': { status, data: { message: `answered-${status}` } },
-    });
+    const tenant = routedTenant(
+      Object.fromEntries(
+        verbs.map((verb) => [
+          `${verb} *`,
+          { status, data: { message: `answered-${status}` } },
+        ])
+      )
+    );
     // the routed tenant has a state of its own; the adapter is what matters, wrapped so that the control can see the error
     const adapter = axios.defaults.adapter as (
       config: AxiosRequestConfig
@@ -345,10 +490,12 @@ const noAnswer = (
   },
 });
 
-const FAILURES: Failure[] = [
-  answered(500),
-  answered(403),
-  answered(400),
+/** The ways that a request can fail; `answer` makes the ones that are an HTTP status. */
+const failuresOf = (answer: (status: number) => Failure): Failure[] => [
+  answer(500),
+  answer(403),
+  answer(400),
+  answer(404),
   {
     name: 'a connection that is refused (the real http adapter, a port with no listener)',
     shows: ['ECONNREFUSED'],
@@ -407,6 +554,9 @@ const FAILURES: Failure[] = [
   },
 ];
 
+const FAILURES = failuresOf((status) => answered(status));
+const QUESTION_FAILURES = failuresOf((status) => answered(status, ['POST']));
+
 describe.each(ROWS)('the push of the $type', (row) => {
   it.each(FAILURES)(
     'gives an outcome for a write that fails with $name that holds no request: no token, no header and no body of the file',
@@ -431,12 +581,11 @@ describe.each(ROWS)('the push of the $type', (row) => {
       expect(outcomes).toHaveLength(1);
       expect(outcomes[0].id).toBe(row.id);
       expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+      // what the outcome says of the failure is the same as ever
+      expect(outcomes[0].error?.message).toBe(`Error processing ${row.id}`);
+      // each of the four canaries is looked for on its own, so that a failure says which of them a caller can reach
       for (const shown of [outcomes[0].error, outcomes[0], outcomes]) {
-        const text = reachableTextOf(shown);
-        expect(text).not.toContain(TOKEN);
-        expect(text).not.toContain('Bearer ');
-        expect(text).not.toContain(BODY);
-        expect(text).not.toContain(FILLED);
+        expect(canariesIn(reachableTextOf(shown))).toEqual(NO_CANARIES);
       }
       // the failure itself is still there: the entity that failed and what the system or the server said
       const kept = everythingOf(outcomes[0].error);
@@ -626,6 +775,94 @@ describe.each(FOLDER_ROWS)(
         const text = reachableTextOf(outcomes);
         expect(text).not.toContain(TOKEN);
         expect(text).not.toContain('Bearer ');
+      }
+    );
+  }
+);
+
+/**
+ * The types that are pushed one realm after the other and ask a realm first whether it offers the type. The folder of the files
+ * is the one of the agent type; a realm that is asked and cannot answer is one outcome of its own, with the id of the realm.
+ */
+const REALM_ROWS: Row[] = [
+  {
+    type: 'CIMD profiles',
+    folder: 'CIMDProfile',
+    push: ({ reader, state }) =>
+      pushCimdProfilesConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'software publishers',
+    folder: 'SoftwarePublisher',
+    push: ({ reader, state }) =>
+      pushSoftwarePublishersConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'AI agents',
+    folder: 'AIAgent',
+    push: ({ reader, state }) =>
+      pushAiAgentsConfig({ reader, realm: 'alpha', state }),
+  },
+].map(({ type, folder, push }): Row => ({
+  type,
+  id: 'alpha',
+  files: {
+    [`realms/alpha/realm-config/agents/${folder}/zion.json`]: textOf({
+      _id: 'zion',
+    }),
+  },
+  push,
+}));
+
+describe.each(REALM_ROWS)(
+  'the push of the $type when the realm is asked whether it offers the type',
+  (row) => {
+    it.each(QUESTION_FAILURES)(
+      'gives an outcome for the realm for a question that fails with $name that holds no request: no token and no header',
+      async (failure) => {
+        const thrown: unknown[] = [];
+        const state = stateFor(await failure.install(thrown));
+
+        const outcomes = await row.push({
+          reader: readerOf(row.files),
+          state,
+        });
+
+        // the question was asked, and failed: the control shows that the error as it was thrown holds what must not reach a caller
+        expect(thrown.length).toBeGreaterThan(0);
+        expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+        // nothing was written for the file of the realm, which is not asked for: the outcome is the realm's alone
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(row.id);
+        if (failure.status === 404) {
+          // a deployment without the list of agent types has no types: the realm does not offer this one, which is no failure
+          expect(outcomes[0].error).toBeUndefined();
+          expect(outcomes[0].skipped).toBeDefined();
+          return;
+        }
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        // what the outcome says of the failure is the same as ever
+        expect(outcomes[0].error?.message).toBe(
+          'Error finding out whether the realm alpha offers this type'
+        );
+        for (const shown of [outcomes[0].error, outcomes[0], outcomes]) {
+          expect(canariesIn(reachableTextOf(shown))).toEqual(NO_CANARIES);
+        }
+        // the failure itself is still there: what the system or the server said
+        const kept = everythingOf(outcomes[0].error);
+        for (const word of failure.shows) expect(kept).toContain(word);
+        // and as data, down the chain of the error: the copy of the request keeps its name, its code and the answer of the server
+        const request = (
+          chainOf(outcomes[0].error) as {
+            isAxiosError?: boolean;
+            name?: string;
+            code?: string;
+            response?: { status?: number };
+          }[]
+        ).find(({ isAxiosError }) => isAxiosError);
+        expect(request?.name).toBe(failure.errorName);
+        expect(request?.code).toBe(failure.code);
+        expect(request?.response?.status).toBe(failure.status);
       }
     );
   }
