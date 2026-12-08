@@ -5,7 +5,7 @@
  *
  * What the outcome of a push gives a caller when the write of a file fails, for the types that are pushed from a file set: the
  * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
- * templates, the endpoints, the schedules, the connector definitions and the remote proxies. The error of a
+ * templates, the endpoints, the schedules, the connector definitions, the remote proxies and the connector mappings. The error of a
  * failed request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that
  * its placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A
  * write can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not
@@ -49,6 +49,7 @@ import {
   pushPasswordPolicyConfig,
   pushSchedulesConfig,
 } from './IdmConfigOps';
+import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
@@ -206,6 +207,20 @@ const ROWS: Row[] = [
       }),
     },
     push: pushRemoteProxiesConfig,
+  },
+  {
+    // a mapping that is a configuration of its own is one write; a legacy mapping is read first, which fails before its body is sent
+    type: 'connector mappings',
+    id: 'zion',
+    files: {
+      'sync/mappings/zion/zion.json': textOf({
+        _id: 'mapping/zion',
+        name: 'zion',
+        source: 'managed/alpha_user',
+        target: 'system/zion/account',
+      }),
+    },
+    push: pushConnectorMappingsConfig,
   },
 ];
 

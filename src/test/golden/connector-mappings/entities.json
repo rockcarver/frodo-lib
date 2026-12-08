@@ -1,0 +1,98 @@
+[
+  {
+    "_id": "sync/systemZionAccounts_managedUser",
+    "name": "systemZionAccounts_managedUser",
+    "source": "system/zion/account",
+    "target": "managed/alpha_user",
+    "syncAfter": [],
+    "description": "cost ${price} stays text",
+    "correlationQuery": {
+      "type": "text/javascript",
+      "source": "var map = {'linkQualifier': 'default', 'expressionTree': {'all': ['userName']}};\nmap;"
+    },
+    "onCreate": {
+      "type": "text/javascript",
+      "source": [
+        "if (object.mail == null) {",
+        "  object.mail = source.uid + '@zion.example.com';",
+        "}",
+        "target.cost = 'US${price}';"
+      ]
+    },
+    "validSource": {
+      "type": "text/javascript",
+      "source": "source.enabled === true"
+    },
+    "properties": [
+      {
+        "source": "uid",
+        "target": "userName"
+      },
+      {
+        "source": "",
+        "target": "description",
+        "transform": {
+          "type": "text/javascript",
+          "globals": {},
+          "source": "'Zion ' + source.uid"
+        }
+      }
+    ],
+    "policies": [
+      {
+        "action": "UPDATE",
+        "situation": "CONFIRMED"
+      },
+      {
+        "action": "CREATE",
+        "situation": "ABSENT"
+      }
+    ]
+  },
+  {
+    "_id": "mapping/managedUser_systemMatrixAccounts",
+    "_rev": "1-sample-rev",
+    "name": "managedUser_systemMatrixAccounts",
+    "source": "managed/alpha_user",
+    "target": "system/matrix/account",
+    "syncAfter": [
+      "systemZionAccounts_managedUser"
+    ],
+    "onUpdate": {
+      "type": "text/javascript",
+      "source": "target.sn = source.sn;\n"
+    },
+    "result": {
+      "type": "text/javascript",
+      "file": "script/matrix.js"
+    },
+    "properties": [
+      {
+        "source": "userName",
+        "target": "uid"
+      }
+    ],
+    "linkQualifiers": [
+      "default"
+    ]
+  },
+  {
+    "_id": "sync/systemTrinityGroups_managedRole",
+    "name": "systemTrinityGroups_managedRole",
+    "source": "system/trinity/group",
+    "target": "managed/alpha_role",
+    "syncAfter": [
+      "systemZionAccounts_managedUser"
+    ],
+    "onDelete": {
+      "type": "text/javascript",
+      "source": ""
+    },
+    "properties": [
+      {
+        "source": "cn",
+        "target": "name"
+      }
+    ]
+  }
+]

@@ -34,6 +34,7 @@ import {
   uiConfigType,
 } from './IdmConfigOps';
 import { internalRolesConfigType } from './InternalRoleOps';
+import { connectorMappingsConfigType } from './MappingOps';
 import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
@@ -73,5 +74,6 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   softwarePublishersConfigType,
   connectorDefinitionsConfigType,
   agentsConfigType,
+  connectorMappingsConfigType,
   aiAgentsConfigType,
 ];
