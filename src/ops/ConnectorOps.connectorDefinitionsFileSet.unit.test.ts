@@ -418,7 +418,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     }
   });
 
-  it('leaves out what is not a connector definition with its reason, and still owns the folder: the entity of the connector servers is a notice, the others are refused with no id in the message', () => {
+  it('leaves out what is not a connector definition with its reason: the entity of the connector servers is a notice, the others are refused with no id in the message, and the folder is not owned while one could not be written', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector('zion'),
       { _id: 'provisioner.openicf.connectorinfoprovider' },
@@ -430,7 +430,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     ]);
 
     expect(pathsOf(fileSet)).toEqual([`${FOLDER}/zion.json`]);
-    expect(fileSet.ownedFolders).toEqual([FOLDER]);
+    expect(fileSet.ownedFolders).toEqual([]);
     expect(findings.map(({ kind, id }) => [kind, id]).sort()).toEqual([
       ['not-of-type', 'provisioner.openicf.connectorinfoprovider'],
       ['refused', 'provisioner.openicf/${X}'],
@@ -444,6 +444,39 @@ describe('splitConnectorDefinitionsConfig', () => {
     }
   });
 
+  it.each([
+    ['an entry that is not an object', ['not an object']],
+    ['an entry with no id', [{ name: 'no id' }]],
+    ['an id that is a number', [{ _id: 7 }]],
+    ['an id that is not one name', [connector('a/b')]],
+    [
+      'two names that make one file name',
+      [connector('Zion'), connector('zion')],
+    ],
+  ])(
+    'does not own the folder when it could not write a connector of the tenant: %s, and a caller that cleans an owned folder cannot remove the file of that connector',
+    (_words, extra) => {
+      const { fileSet, findings } = splitConnectorDefinitionsConfig([
+        connector('other'),
+        ...extra,
+      ]);
+
+      expect(findings.length).toBeGreaterThan(0);
+      expect(fileSet.ownedFolders).toEqual([]);
+      expect(pathsOf(fileSet)).toContain(`${FOLDER}/other.json`);
+    }
+  );
+
+  it('still owns the folder when the only thing it left out is the entity of the connector servers, which is no connector', () => {
+    const { fileSet, findings } = splitConnectorDefinitionsConfig([
+      connector('zion'),
+      { _id: 'provisioner.openicf.connectorinfoprovider' },
+    ]);
+
+    expect(findings.map(({ kind }) => kind)).toEqual(['not-of-type']);
+    expect(fileSet.ownedFolders).toEqual([FOLDER]);
+  });
+
   it('gives the folder of two names that differ only in case to the id that sorts first, and a collision for the other', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector('Zion', { password: CLEAR }),
@@ -451,6 +484,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     ]);
 
     expect(pathsOf(fileSet)).toEqual([`${FOLDER}/Zion.json`]);
+    expect(fileSet.ownedFolders).toEqual([]);
     expect(findings.filter(({ kind }) => kind === 'collision')).toEqual([
       {
         kind: 'collision',

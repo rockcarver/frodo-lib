@@ -49,6 +49,7 @@ import {
   ExportMetaData,
   type ConfigTypeDescriptor,
   type ObjectReference,
+  type PullFinding,
   type PullResult,
   type PushOutcome,
   type ResultCallback,
@@ -164,7 +165,7 @@ export type Connector = {
     resultCallback?: ResultCallback<ConnectorSkeleton>
   ): Promise<ConnectorSkeleton[]>;
   /**
-   * Pull the connector definitions as a file set. The pull reads the configuration entities whose id starts with `provisioner.openicf` with `readConnectors`, one request, and splits what it read; it does not read the connectors one by one, and it cannot be narrowed to one connector (narrow the file set that it gives). The file set holds one file for each connector definition, `sync/connectors/<name>.json`, with `_rev` kept, the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text, and owns the folder `sync/connectors`. The entity that holds the connector servers (`provisioner.openicf.connectorinfoprovider`) is not a connector definition and is not read here. A secret is never written to a file in the clear, and the pull does not refuse the connector for it: a value of the properties of the connector (`configurationProperties`) that is called `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without an underscore or a hyphen) and is a text that is not empty and is not a reference, a reference with a default (`&{name|value}`), and a value that the tenant has encrypted (an object with `$crypto` as its only member) at any depth of the connector, are replaced by a reference to an ESV, `&{esv.connector.<name of the connector>.<place of the value>}`, with the words of the name and of the place in lower case. A member that is called like that and holds a list or an object is a secret as a whole: every text in it, at any depth, is replaced (the member or the number of the entry goes on in the place), and an object in it that has `$crypto` as a member, whatever else it holds, is replaced as a whole. A reference without a default, `null`, an empty text, a number, a boolean and a member that is absent stay as they are. Each reference that the pull made is a `notice` finding of the connector: it names the place of the value and the reference, never the value, and says that an ESV with that name must hold the value before the connector is pushed. An entry whose id does not start with `provisioner.openicf/` is not a connector definition. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an id that is not that prefix and one name or holds `${`, an entry that has no id, a name that leaves no name of a file, and a name whose file another connector has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A name that does not fit in a file name is shortened and ends with a checksum of the whole name. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the connector definitions as a file set. The pull reads the configuration entities whose id starts with `provisioner.openicf` with `readConnectors`, one request, and splits what it read; it does not read the connectors one by one, and it cannot be narrowed to one connector (narrow the file set that it gives). The file set holds one file for each connector definition, `sync/connectors/<name>.json`, with `_rev` kept, the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text, and owns the folder `sync/connectors` (unless a connector could not be written, see below). The entity that holds the connector servers (`provisioner.openicf.connectorinfoprovider`) is not a connector definition and is not read here. A secret is never written to a file in the clear, and the pull does not refuse the connector for it: a value of the properties of the connector (`configurationProperties`) that is called `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without an underscore or a hyphen) and is a text that is not empty and is not a reference, a reference with a default (`&{name|value}`), and a value that the tenant has encrypted (an object with `$crypto` as its only member) at any depth of the connector, are replaced by a reference to an ESV, `&{esv.connector.<name of the connector>.<place of the value>}`, with the words of the name and of the place in lower case. A member that is called like that and holds a list or an object is a secret as a whole: every text in it, at any depth, is replaced (the member or the number of the entry goes on in the place), and an object in it that has `$crypto` as a member, whatever else it holds, is replaced as a whole. A reference without a default, `null`, an empty text, a number, a boolean and a member that is absent stay as they are. Each reference that the pull made is a `notice` finding of the connector: it names the place of the value and the reference, never the value, and says that an ESV with that name must hold the value before the connector is pushed. An entry whose id does not start with `provisioner.openicf/` is not a connector definition. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an id that is not that prefix and one name or holds `${`, an entry that has no id, a name that leaves no name of a file, and a name whose file another connector has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a connector could not be written owns no folder, so that a caller that cleans owned folders cannot remove the file of a connector that the pull lacks. A name that does not fit in a file name is shortened and ends with a checksum of the whole name. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the connectors cannot be read, or the answer of the tenant holds no list
    */
@@ -1756,20 +1757,31 @@ const CONNECTOR_DEFINITIONS_SPEC: ListSpec = {
 };
 
 /**
- * Split the connector definitions into a file set: one file for each connector, `sync/connectors/<name>.json`, and the folder
- * `sync/connectors` owned by the set, also when there is no connector. A file keeps `_rev` and leaves out the modified
- * properties. The secrets of each connector are replaced by references to ESVs, and each reference is a `notice` finding of the
- * connector (see `pullConnectorDefinitionsConfig`). Pure: it reads no tenant and no file. What could not be written is a finding
- * and not thrown: an entry that is not an object that holds an id that is a text, an entry whose id does not start with
- * `provisioner.openicf/` (a notice), an id that is not the prefix and one name or holds `${`, and a connector whose file name
- * another one has (the id that sorts first keeps it).
+ * The types of finding of a split that mean a connector definition of the tenant is not in the file set: the folder is then not
+ * owned, because a consumer that cleans an owned folder would remove the file of that connector.
+ */
+const MISSING_CONNECTOR_FINDINGS: PullFinding['kind'][] = [
+  'refused',
+  'collision',
+  'unreadable',
+];
+
+/**
+ * Split the connector definitions into a file set: one file for each connector, `sync/connectors/<name>.json`. A file keeps
+ * `_rev` and leaves out the modified properties. The secrets of each connector are replaced by references to ESVs, and each
+ * reference is a `notice` finding of the connector (see `pullConnectorDefinitionsConfig`). Pure: it reads no tenant and no file.
+ * What could not be written is a finding and not thrown: an entry that is not an object that holds an id that is a text, an entry
+ * whose id does not start with `provisioner.openicf/` (a notice), an id that is not the prefix and one name or holds `${`, and a
+ * connector whose file name another one has (the id that sorts first keeps it). The set owns the folder `sync/connectors`, also
+ * when there is no connector, unless one of those could not be written: a consumer that cleans an owned folder would remove the
+ * file of that connector.
  * @param {unknown[]} connectors what the tenant answered, one entry for each connector definition; they are not changed
  * @returns {PullResult} the file set, and the findings
  */
 export function splitConnectorDefinitionsConfig(
   connectors: unknown[]
 ): PullResult {
-  return splitList({
+  const { fileSet, findings } = splitList({
     ...CONNECTOR_DEFINITIONS_SPEC,
     objects: connectors,
     keepRev: true,
@@ -1780,6 +1792,13 @@ export function splitConnectorDefinitionsConfig(
       namedMembersBelow: 'configurationProperties',
     }),
   });
+  const complete = !findings.some(({ kind }) =>
+    MISSING_CONNECTOR_FINDINGS.includes(kind)
+  );
+  return {
+    fileSet: complete ? fileSet : { ...fileSet, ownedFolders: [] },
+    findings,
+  };
 }
 
 /**
