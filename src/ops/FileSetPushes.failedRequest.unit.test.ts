@@ -16,6 +16,10 @@
  * every type, through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as
  * it was thrown does hold the token, so that the check can fail.
  *
+ * The three types that are pushed one realm after the other and ask a realm first whether it offers the type (the CIMD profiles, the
+ * software publishers and the AI agents) are checked for a question that fails as well: the outcome of the realm holds the error of
+ * the question without its request.
+ *
  * The four types whose objects each have a folder (the custom nodes, the email templates, the endpoints and the schedules) are
  * checked for a failing reader as well: a reader on a remote store fails with the error of its own request, and the outcome of a
  * folder that cannot be read, and the rejection for a folder that cannot be listed, must hold neither its headers nor its body.
@@ -40,6 +44,7 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
+import { pushAiAgentsConfig, pushSoftwarePublishersConfig } from './AgentOps';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
@@ -62,6 +67,7 @@ import {
 } from './IdmConfigOps';
 import { pushInternalRolesConfig } from './InternalRoleOps';
 import { pushCustomNodesConfig } from './NodeOps';
+import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 
@@ -385,7 +391,7 @@ async function closedPort(): Promise<number> {
 /**
  * A tenant that answers with an HTTP status.
  * @param {number} status the status
- * @param {string[]} verbs the verbs that get it. Default: the verbs of a write (a custom node is created before it is updated, so POST as well); the list of the agent types, which a realm is asked for, is read with a POST
+ * @param {string[]} verbs the verbs that get it. Default: PUT and POST, the verbs of a write (a custom node is created before it is updated). The list of the agent types, which a realm is asked for, is read with POST
  * @returns {Failure} the failure
  */
 const answered = (
@@ -505,6 +511,7 @@ const failuresOf = (answer: (status: number) => Failure): Failure[] => [
 ];
 
 const FAILURES = failuresOf((status) => answered(status));
+const QUESTION_FAILURES = failuresOf((status) => answered(status, ['POST']));
 
 describe.each(ROWS)('the push of the $type', (row) => {
   it.each(FAILURES)(
@@ -724,6 +731,94 @@ describe.each(FOLDER_ROWS)(
         const text = reachableTextOf(outcomes);
         expect(text).not.toContain(TOKEN);
         expect(text).not.toContain('Bearer ');
+      }
+    );
+  }
+);
+
+/**
+ * The types that are pushed one realm after the other and ask a realm first whether it offers the type. The folder of the files
+ * is the one of the agent type; a realm that is asked and cannot answer is one outcome of its own, with the id of the realm.
+ */
+const REALM_ROWS: Row[] = [
+  {
+    type: 'CIMD profiles',
+    folder: 'CIMDProfile',
+    push: ({ reader, state }) =>
+      pushCimdProfilesConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'software publishers',
+    folder: 'SoftwarePublisher',
+    push: ({ reader, state }) =>
+      pushSoftwarePublishersConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'AI agents',
+    folder: 'AIAgent',
+    push: ({ reader, state }) =>
+      pushAiAgentsConfig({ reader, realm: 'alpha', state }),
+  },
+].map(({ type, folder, push }): Row => ({
+  type,
+  id: 'alpha',
+  files: {
+    [`realms/alpha/realm-config/agents/${folder}/zion.json`]: textOf({
+      _id: 'zion',
+    }),
+  },
+  push,
+}));
+
+describe.each(REALM_ROWS)(
+  'the push of the $type when the realm is asked whether it offers the type',
+  (row) => {
+    it.each(QUESTION_FAILURES)(
+      'gives an outcome for the realm for a question that fails with $name that holds no request: no token and no header',
+      async (failure) => {
+        const thrown: unknown[] = [];
+        const state = stateFor(await failure.install(thrown));
+
+        const outcomes = await row.push({
+          reader: readerOf(row.files),
+          state,
+        });
+
+        // the question was asked, and failed: the control shows that the error as it was thrown holds what must not reach a caller
+        expect(thrown.length).toBeGreaterThan(0);
+        expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+        // nothing was written for the file of the realm, which is not asked for: the outcome is the realm's alone
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(row.id);
+        if (failure.status === 404) {
+          // a deployment without the list of agent types has no types: the realm does not offer this one, which is no failure
+          expect(outcomes[0].error).toBeUndefined();
+          expect(outcomes[0].skipped).toBeDefined();
+          return;
+        }
+        expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+        // what the outcome says of the failure is the same as ever
+        expect(outcomes[0].error?.message).toBe(
+          'Error finding out whether the realm alpha offers this type'
+        );
+        for (const shown of [outcomes[0].error, outcomes[0], outcomes]) {
+          expect(canariesIn(reachableTextOf(shown))).toEqual(NO_CANARIES);
+        }
+        // the failure itself is still there: what the system or the server said
+        const kept = everythingOf(outcomes[0].error);
+        for (const word of failure.shows) expect(kept).toContain(word);
+        // and as data, down the chain of the error: the copy of the request keeps its name, its code and the answer of the server
+        const request = (
+          chainOf(outcomes[0].error) as {
+            isAxiosError?: boolean;
+            name?: string;
+            code?: string;
+            response?: { status?: number };
+          }[]
+        ).find(({ isAxiosError }) => isAxiosError);
+        expect(request?.name).toBe(failure.errorName);
+        expect(request?.code).toBe(failure.code);
+        expect(request?.response?.status).toBe(failure.status);
       }
     );
   }
