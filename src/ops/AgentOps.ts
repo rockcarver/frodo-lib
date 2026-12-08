@@ -54,6 +54,7 @@ import {
   refusalOfListId,
   splitRealmList,
   statusWords,
+  withoutRequest,
   type ListRead,
   type RealmObjectFailure,
   type RealmObjects,
@@ -4353,10 +4354,16 @@ async function agentTypesOfFolders({
   realmFolder: string;
   reader: FileSetReader;
 }): Promise<string[]> {
-  return (
-    (await reader.listDirectory(`realms/${realmFolder}/realm-config/agents`)) ??
-    []
-  )
+  let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
+  try {
+    entries = await reader.listDirectory(
+      `realms/${realmFolder}/realm-config/agents`
+    );
+  } catch (error) {
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw withoutRequest(error);
+  }
+  return (entries ?? [])
     .filter(
       (entry) =>
         entry.isDirectory &&

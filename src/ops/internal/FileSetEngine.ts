@@ -267,7 +267,7 @@ export function realmOfDir(dir: string): string {
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @returns {Promise<unknown>} what the reader gave: the text of the file, or undefined when the file does not exist
- * @throws {FrodoError} if the reader fails ("Error reading file")
+ * @throws {FrodoError} if the reader fails ("Error reading file"); the error of the reader is kept as a copy without the request that failed (`withoutRequest`)
  */
 async function readFileSetContent(
   reader: FileSetReader,
@@ -276,7 +276,8 @@ async function readFileSetContent(
   try {
     return await reader.readFile(path);
   } catch (error) {
-    throw new FrodoError(`Error reading file ${path}`, error);
+    // a reader on a remote store fails with the error of its own request, which holds its headers (a bearer token) and its body
+    throw new FrodoError(`Error reading file ${path}`, withoutRequest(error));
   }
 }
 
@@ -1073,7 +1074,7 @@ function assertListedName(folder: string, name: string, path: string): void {
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
- * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject
+ * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject. The error of a reader is kept as a copy without the request that failed (`withoutRequest`)
  */
 export async function mergeList({
   folder,
@@ -1092,7 +1093,11 @@ export async function mergeList({
   try {
     entries = await reader.listDirectory(folder);
   } catch (error) {
-    throw new FrodoError(`Error listing the folder ${folder}`, error);
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw new FrodoError(
+      `Error listing the folder ${folder}`,
+      withoutRequest(error)
+    );
   }
   const listed = (entries ?? [])
     .filter((entry) => !entry.isDirectory && entry.name.endsWith('.json'))
@@ -1773,9 +1778,17 @@ export type RealmFolders = {
  * The realms that a file set has folders for: the folders below `realms`, as realms, in ordinal order.
  * @param {FileSetReader} reader the reader of the file set
  * @returns {Promise<string[]>} the realms
+ * @throws {Error} if the reader cannot list the folder `realms`: the error of the reader, as a copy without the request that failed (`withoutRequest`)
  */
 export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
-  return ((await reader.listDirectory('realms')) ?? [])
+  let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
+  try {
+    entries = await reader.listDirectory('realms');
+  } catch (error) {
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw withoutRequest(error);
+  }
+  return (entries ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => realmOfDir(entry.name))
     .sort(compareOrdinal);

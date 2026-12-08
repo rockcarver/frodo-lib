@@ -24,6 +24,12 @@
  * checked for a failing reader as well: a reader on a remote store fails with the error of its own request, and the outcome of a
  * folder that cannot be read, and the rejection for a folder that cannot be listed, must hold neither its headers nor its body.
  *
+ * Every push is checked for a failing reader as well, for a reader that cannot read a file, one that cannot list a folder and one that
+ * can do neither, and for the three ways that a reader on a remote store can fail (no answer, an HTTP answer, an error that is not
+ * the error of a request): the error of the reader is nested in the outcome or the rejection of the push, and what a caller
+ * reaches of it must not hold the request of the reader (its headers with the bearer token, its body), while its message, its code,
+ * its status and the answer of the store stay.
+ *
  * Hermetic: made-up files, a bearer token that is a marker, an axios adapter that fails the way the http adapter of axios does (the
  * error of the system wrapped by `AxiosError.from`, with the config and the request) and, for a refused connection, the real http
  * adapter against a port of this machine on which nothing listens.
@@ -44,10 +50,15 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
-import { pushAiAgentsConfig, pushSoftwarePublishersConfig } from './AgentOps';
+import {
+  pushAgentsConfig,
+  pushAiAgentsConfig,
+  pushSoftwarePublishersConfig,
+} from './AgentOps';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
+import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
 import { FrodoError } from './FrodoError';
 import {
@@ -68,6 +79,7 @@ import {
 import { pushInternalRolesConfig } from './InternalRoleOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
+import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 
@@ -823,3 +835,375 @@ describe.each(REALM_ROWS)(
     );
   }
 );
+
+/** The pushes that the tests above do not name: they are pushed by realm, from the folders of the types below `realm-config/agents`. */
+const MORE_ROWS: Row[] = [
+  {
+    type: 'trusted JWT issuers',
+    id: 'realms/alpha/realm-config/agents/TrustedJwtIssuer/zion.json',
+    files: {
+      'realms/alpha/realm-config/agents/TrustedJwtIssuer/zion.json': textOf({
+        _id: 'zion',
+      }),
+    },
+    push: ({ reader, state }) =>
+      pushTrustedJwtIssuersConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'agents',
+    id: 'realms/alpha/realm-config/agents/IdentityGatewayAgent/zion.json',
+    files: {
+      'realms/alpha/realm-config/agents/IdentityGatewayAgent/zion.json': textOf(
+        { _id: 'zion' }
+      ),
+    },
+    push: ({ reader, state }) =>
+      pushAgentsConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'both content security policies',
+    id: 'enforced',
+    files: {
+      'csp/csp.json': `${JSON.stringify({
+        enforced: cspPolicy,
+        'report-only': cspPolicy,
+      })}\n`,
+    },
+    push: ({ reader, state }) => pushCspConfig({ reader, state }),
+  },
+];
+
+/** Every push of a file set that the facade has: the types of the tests above and the three that they leave out. */
+const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
+
+/** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
+const REGISTRY_KEY_OF_ROW: Record<string, string> = {
+  'secret mappings': 'secret-mappings',
+  'organization privileges': 'org-privileges',
+  'password policy': 'password-policy',
+  'authentication settings': 'authn',
+  'custom nodes': 'custom-nodes',
+  'email templates': 'email-templates',
+  endpoints: 'endpoints',
+  schedules: 'schedules',
+  'KBA configuration': 'kba',
+  'audit configuration': 'audit',
+  'email provider configuration': 'email-provider',
+  'UI configuration': 'ui-config',
+  'access configuration': 'access-config',
+  'connector servers': 'connector-servers',
+  'terms and conditions': 'terms-and-conditions',
+  'IDM authentication configuration': 'idm-authentication',
+  locales: 'locales',
+  'internal roles': 'internal-roles',
+  'cookie domains': 'cookie-domains',
+  'enforced content security policy': 'csp',
+  'report-only content security policy': 'csp',
+  'both content security policies': 'csp',
+  'CIMD profiles': 'oauth-cimd-profiles',
+  'software publishers': 'oauth-software-publishers',
+  'AI agents': 'aiagents',
+  'trusted JWT issuers': 'oauth-issuers',
+  agents: 'agents',
+};
+
+describe('the rows of the tests of a reader that fails', () => {
+  it('cover every configuration type of the registry, so that a push that is added without a row fails here', () => {
+    const rowKeys = ALL_ROWS.map(({ type }) => REGISTRY_KEY_OF_ROW[type]);
+    // every row is a type that the table above names
+    expect(
+      ALL_ROWS.filter(({ type }) => REGISTRY_KEY_OF_ROW[type] === undefined)
+    ).toEqual([]);
+    // every type of the registry has a row, and no row stands for a type that the registry does not have
+    const registryKeys = ConfigTypeRegistry.map(({ key }) => key);
+    expect(registryKeys.filter((key) => !rowKeys.includes(key))).toEqual([]);
+    expect(rowKeys.filter((key) => !registryKeys.includes(key))).toEqual([]);
+  });
+});
+
+/** The pushes that, asked for no realm, list the folder `realms` and reject with the error of the reader when they cannot: they add no message to it. */
+const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
+  'password policy',
+  'authentication settings',
+]);
+
+/** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
+const TYPES_THAT_LIST = new Set([
+  'secret mappings',
+  'organization privileges',
+  'password policy',
+  'authentication settings',
+  'custom nodes',
+  'email templates',
+  'endpoints',
+  'schedules',
+  'locales',
+  'internal roles',
+  'trusted JWT issuers',
+  'agents',
+  'CIMD profiles',
+  'software publishers',
+  'AI agents',
+]);
+
+/**
+ * A reader over made-up files that fails where it is told to.
+ * @param {Record<string, string>} files the files of the set
+ * @param {boolean | string} read `true`: every read fails; a path: the read of that file fails; `false`: no read fails
+ * @param {boolean} list whether every listing of a folder fails
+ * @param {() => Error} make builds the error that a failure throws
+ * @param {unknown[]} thrown fills in with each error that the reader threw, for the control
+ * @returns {FileSetReader} the reader
+ */
+function readerThatFails({
+  files,
+  read,
+  list,
+  make,
+  thrown,
+}: {
+  files: Record<string, string>;
+  read: boolean | string;
+  list: boolean;
+  make: () => Error;
+  thrown: unknown[];
+}): FileSetReader {
+  const inner = readerOf(files);
+  const fail = (): never => {
+    const error = make();
+    thrown.push(error);
+    throw error;
+  };
+  return {
+    async listDirectory(path) {
+      if (list) return fail();
+      return inner.listDirectory(path);
+    },
+    async readFile(path) {
+      if (read === true || read === path) return fail();
+      return inner.readFile(path);
+    },
+  };
+}
+
+/** The error of a store that answered with HTTP 403, with the request that went out (its headers hold the token) and the answer. */
+function readerAnswered(): AxiosError {
+  const config = {
+    url: 'https://store.example.com/files',
+    method: 'get',
+    headers: { Authorization: `Bearer ${TOKEN}` },
+    data: BODY,
+  };
+  return new AxiosError(
+    'Request failed with status code 403',
+    'ERR_BAD_REQUEST',
+    config as never,
+    {
+      _header: `GET /files HTTP/1.1\r\nAuthorization: Bearer ${TOKEN}\r\n\r\n`,
+    },
+    {
+      status: 403,
+      statusText: 'Forbidden',
+      data: { message: 'store-answered-403' },
+      headers: {},
+      config,
+    } as never
+  );
+}
+
+/** The ways that a reader can fail, and what a caller must still find of the failure in the error of the push. */
+const READER_FAILURES: {
+  name: string;
+  make: () => Error;
+  /** Whether the error as it was thrown holds the request: the control that the check below can fail. */
+  holdsRequest: boolean;
+  /** The text of the failure that a caller finds in the error. */
+  shows: string;
+  /** What the copy of the error of the request keeps; none for an error that is not the error of a request. */
+  code?: string;
+  status?: number;
+}[] = [
+  {
+    name: 'a request that gets no answer',
+    make: readerFailure,
+    holdsRequest: true,
+    shows: 'ENOTFOUND',
+    code: 'ENOTFOUND',
+  },
+  {
+    name: 'a request that is answered with HTTP 403',
+    make: readerAnswered,
+    holdsRequest: true,
+    shows: 'store-answered-403',
+    code: 'ERR_BAD_REQUEST',
+    status: 403,
+  },
+  {
+    // a reader built on this library fails with a `FrodoError` that holds the error of its request
+    name: 'an error of the library that holds the error of a request',
+    make: () => new FrodoError('Error reading from the store', readerFailure()),
+    holdsRequest: true,
+    shows: 'Error reading from the store',
+    code: 'ENOTFOUND',
+  },
+  {
+    name: 'an error that holds no request',
+    make: () => new Error('the store is down'),
+    holdsRequest: false,
+    shows: 'the store is down',
+  },
+];
+
+/** What a reader can be unable to do. */
+const READER_FAULTS = [
+  { name: 'read a file', read: true, list: false },
+  { name: 'list a folder', read: false, list: true },
+  { name: 'read a file or list a folder', read: true, list: true },
+] as const;
+
+/** The failure of a push, as a caller finds it: the rejection, or the error of each outcome. */
+const failuresOfPush = (
+  rejection: unknown,
+  outcomes: PushOutcome[]
+): unknown[] =>
+  rejection === undefined
+    ? outcomes.flatMap(({ error }) => (error === undefined ? [] : [error]))
+    : [rejection];
+
+describe.each(ALL_ROWS)(
+  'the push of the $type from a reader that fails',
+  (row) => {
+    it.each(
+      READER_FAULTS.flatMap((fault) =>
+        READER_FAILURES.map((failure) => ({ fault, failure }))
+      )
+    )(
+      'gives an error that holds no request when the reader cannot $fault.name and fails with $failure.name',
+      async ({ fault, failure }) => {
+        const thrown: unknown[] = [];
+        const tenant = routedTenant({
+          'PUT *': { data: {} },
+          'POST *': { data: {} },
+        });
+        const state = stateFor(new URL(tenant.state.getHost()).origin + '/am');
+
+        let outcomes: PushOutcome[] = [];
+        let rejection: unknown;
+        try {
+          outcomes = await row.push({
+            reader: readerThatFails({
+              files: row.files,
+              read: fault.read,
+              list: fault.list,
+              make: failure.make,
+              thrown,
+            }),
+            state,
+          });
+        } catch (error) {
+          rejection = error;
+        }
+
+        // the reader was asked and failed, as often as a push asks it: a push that reads its files by name never lists a folder
+        const asked = fault.read || TYPES_THAT_LIST.has(row.type);
+        expect(thrown.length > 0).toBe(asked);
+        if (!asked) return;
+        if (failure.holdsRequest) {
+          // the control: the error as the reader threw it holds what must not reach a caller
+          const control = reachableTextOf(thrown[0]);
+          expect(control).toContain(TOKEN);
+          expect(control).toContain('Bearer ');
+          expect(control).toContain(BODY);
+        }
+
+        // what a caller can reach of the failure holds none of it, whether the push rejects or gives outcomes
+        expect(
+          canariesIn(
+            reachableTextOf(rejection === undefined ? outcomes : rejection)
+          )
+        ).toEqual(NO_CANARIES);
+        if (
+          TYPES_THAT_REJECT_WITH_THE_READER_ERROR.has(row.type) &&
+          fault.list
+        ) {
+          // the folder of the realms cannot be listed: the push rejects with the error of the reader and no message of its own, as a
+          // copy without the request, or as the very same error when it holds none
+          expect(rejection).toBeInstanceOf(Error);
+          expect((rejection as Error).message).toBe(
+            (thrown[0] as Error).message
+          );
+          if (!failure.holdsRequest) expect(rejection).toBe(thrown[0]);
+        }
+        // the failure itself is still there: what the reader said, in the message and as data down the chain of the error
+        const failures = failuresOfPush(rejection, outcomes);
+        expect(failures.length).toBeGreaterThan(0);
+        for (const found of failures) {
+          expect(everythingOf(found)).toContain(failure.shows);
+        }
+        const chain = failures.flatMap((found) => chainOf(found));
+        if (failure.holdsRequest) {
+          const request = (
+            chain as {
+              isAxiosError?: boolean;
+              code?: string;
+              response?: { status?: number };
+            }[]
+          ).find(({ isAxiosError }) => isAxiosError);
+          expect(request?.code).toBe(failure.code);
+          expect(request?.response?.status).toBe(failure.status);
+        } else {
+          // an error that is not the error of a request is kept as it is
+          expect(chain).toContain(thrown[0]);
+        }
+      }
+    );
+  }
+);
+
+describe('the push of the terms and conditions from a reader that fails on the file of a text', () => {
+  const REFERRED = 'terms-conditions/0.1/en.html';
+  const files = {
+    'terms-conditions/terms-conditions.json': textOf({
+      _id: 'selfservice.terms',
+      versions: [
+        { version: '0.1', termsTranslations: { en: { file: '0.1/en.html' } } },
+      ],
+    }),
+    [REFERRED]: `<p>${BODY}</p>\n`,
+  };
+
+  it.each(READER_FAILURES)(
+    'gives an outcome that holds no request when the reader fails with $name',
+    async (failure) => {
+      const thrown: unknown[] = [];
+      const tenant = routedTenant({ 'PUT *': { data: {} } });
+
+      const outcomes = await pushTermsAndConditionsConfig({
+        reader: readerThatFails({
+          files,
+          read: REFERRED,
+          list: false,
+          make: failure.make,
+          thrown,
+        }),
+        state: stateFor(new URL(tenant.state.getHost()).origin + '/am'),
+      });
+
+      // the reader failed on the file of the text, and on no other: the JSON was read
+      expect(thrown).toHaveLength(1);
+      if (failure.holdsRequest) {
+        expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+      }
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+      expect(canariesIn(reachableTextOf(outcomes))).toEqual(NO_CANARIES);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'Error reading the file of the text "en" of the version "0.1"'
+      );
+      expect(everythingOf(outcomes[0].error)).toContain(failure.shows);
+      if (!failure.holdsRequest) {
+        expect(chainOf(outcomes[0].error)).toContain(thrown[0]);
+      }
+    }
+  );
+});
