@@ -16,6 +16,7 @@ import {
 import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
+import { connectorDefinitionsConfigType } from './ConnectorOps';
 import { emailTemplatesConfigType } from './EmailTemplateOps';
 import {
   accessConfigType,
@@ -68,6 +69,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   cimdProfilesConfigType,
   trustedJwtIssuersConfigType,
   softwarePublishersConfigType,
+  connectorDefinitionsConfigType,
   agentsConfigType,
   aiAgentsConfigType,
 ];
