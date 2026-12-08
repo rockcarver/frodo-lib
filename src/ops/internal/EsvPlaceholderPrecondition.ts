@@ -5,6 +5,7 @@ import type { State } from '../../shared/State';
 import { debugMessage, printMessage } from '../../utils/Console';
 import {
   findEsvPlaceholders,
+  findEsvPlaceholdersInData,
   type EsvPlaceholder,
 } from '../../utils/EsvPlaceholderUtils';
 import { createStateScopedCache } from '../../utils/StateScopedCache';
@@ -16,8 +17,11 @@ import { itemsOfPage, wrapFailure } from './OperationNotAvailable';
  * Script text that names an ESV placeholder, `&{esv.<name>}`, for an ESV that the tenant does not hold can stop AM from
  * starting, and with AM down no client can log in to repair it (see the decision record about the placeholders of script
  * text). The functions that write the text of an AM script or of a custom node script ask `assertEsvPlaceholdersBeforeWrite`
- * first, so that a refused text writes nothing. It is the only place that decides: a new route for script text calls it, and
- * a test fails if it does not (`EsvPlaceholderGuard.coverage.unit.test.ts`).
+ * first, so that a refused text writes nothing. The values of the objects that the pushes of a file set write are asked with
+ * `assertEsvPlaceholdersInDataBeforeWrite` (every string and every member name of the object, script text in them included),
+ * which makes the same decision with the same codes, the same override and the same lists of ESVs. They are the only places
+ * that decide: a new route for script text, or a new push of a file set, calls one of them, and a test fails if it does not
+ * (`EsvPlaceholderGuard.coverage.unit.test.ts`).
  *
  * The checks run from the cheapest to the dearest, and a text that names no placeholder that needs its ESV costs a scan and
  * touches nothing else (no state, no request):
@@ -198,12 +202,14 @@ function nameIds(ids: string[]): string {
  * @param {EsvPlaceholder[]} missing the placeholders that no ESV matches
  * @param {string[]} restricted the ids of the secrets that exist and are not allowed in placeholders
  * @param {(placeholder: EsvPlaceholder) => string | undefined} similar the id of an ESV with a similar name, if there is one
+ * @param {string} subject what names the placeholders, as the first words of a sentence: `Script text`
  * @returns {FrodoError} the error, with the code `ESV_PLACEHOLDER_UNRESOLVED`
  */
 function unresolved(
   missing: EsvPlaceholder[],
   restricted: string[],
-  similar: (placeholder: EsvPlaceholder) => string | undefined
+  similar: (placeholder: EsvPlaceholder) => string | undefined,
+  subject: string
 ): FrodoError {
   const absent = missing.filter((p) => !typesHyphen(p));
   const hyphenated = missing.filter(typesHyphen);
@@ -211,13 +217,13 @@ function unresolved(
   if (absent.length > 0) {
     sentences.push(
       absent.length === 1
-        ? `Script text names an ESV that does not exist in this tenant: ${nameThem(absent, true, similar)}.`
-        : `Script text names ESVs that do not exist in this tenant: ${nameThem(absent, true, similar)}.`
+        ? `${subject} names an ESV that does not exist in this tenant: ${nameThem(absent, true, similar)}.`
+        : `${subject} names ESVs that do not exist in this tenant: ${nameThem(absent, true, similar)}.`
     );
   }
   if (hyphenated.length > 0) {
     sentences.push(
-      `Script text names ${hyphenated.length === 1 ? 'a placeholder' : 'placeholders'} with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): ${nameThem(hyphenated, false, similar)}.`
+      `${subject} names ${hyphenated.length === 1 ? 'a placeholder' : 'placeholders'} with a '-' in the name, which is not the documented form (each '-' of an ESV id is a '.' in the name, as &{esv.a.b} for esv-a-b): ${nameThem(hyphenated, false, similar)}.`
     );
   }
   if (restricted.length > 0) {
@@ -240,17 +246,19 @@ function unresolved(
  * @param {EsvPlaceholder[]} unknown the placeholders that could not be checked
  * @param {string} reason why the ESVs cannot be read, as in `read failed`
  * @param {Error[]} causes the errors of the reads that failed, kept in `originalErrors`
+ * @param {string} subject what names the placeholders, as the first words of a sentence: `Script text`
  * @returns {FrodoError} the error, with the code `ESV_PLACEHOLDER_UNVERIFIED`
  */
 function unverified(
   unknown: EsvPlaceholder[],
   reason: string,
-  causes: Error[]
+  causes: Error[],
+  subject: string
 ): FrodoError {
   const text =
     unknown.length === 1
-      ? `Script text names an ESV placeholder (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so it is not verified.`
-      : `Script text names ESV placeholders (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so they are not verified.`;
+      ? `${subject} names an ESV placeholder (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so it is not verified.`
+      : `${subject} names ESV placeholders (${nameThem(unknown, false)}), but the ESVs of this tenant cannot be read (${reason}), so they are not verified.`;
   const error = causes.length > 0 ? causes : null;
   return new FrodoError(text, error, 'ESV_PLACEHOLDER_UNVERIFIED');
 }
@@ -366,9 +374,15 @@ function esvReadScopeIsMissing(state: State): boolean {
   );
 }
 
+/** What names script text in a message, as the first words of a sentence (a debug line says it in lower case). */
+const SCRIPT_TEXT = 'Script text';
+
+/** What names the values of an object that a push writes, when the caller says no other words. */
+const CONFIGURATION = 'Configuration';
+
 /**
- * Refuse the write of script text that names an ESV placeholder `&{esv.<name>}` (no default) for an ESV that the tenant does
- * not hold, before anything is written.
+ * Refuse the write of script text that names an ESV placeholder `&{esv.<name>}` (no default) for an ESV that the tenant does not
+ * hold, before anything is written.
  *
  * @remarks
  * Call it with the text that is about to be sent, decoded and joined (a script that is sent as base64 is decoded first), at
@@ -405,8 +419,72 @@ export async function assertEsvPlaceholdersBeforeWrite({
   text: string;
   state: State;
 }): Promise<void> {
-  // 1. a text with no placeholder that needs its ESV: nothing else is looked at
-  const placeholders = findEsvPlaceholders(text).filter(
+  await assertPlaceholdersBeforeWrite({
+    placeholders: () => findEsvPlaceholders(text),
+    subject: SCRIPT_TEXT,
+    state,
+  });
+}
+
+/**
+ * Refuse the write of an object that names an ESV placeholder `&{esv.<name>}` (no default) in one of its strings or member names,
+ * for an ESV that the tenant does not hold, before anything is written.
+ *
+ * @remarks
+ * It is the check of {@link assertEsvPlaceholdersBeforeWrite} for the values that a push of a file set writes, and decides in
+ * the same way: the same two codes, the same state option that allows an unresolved placeholder, the same ids declared by an
+ * import (`declareEsvIds`), the same lists of ESVs kept for `ESV_INDEX_TTL_MS`, the same skips (a deployment that is known not
+ * to be a Cloud tenant gets a notice; the scope that reads the ESVs known to be missing refuses with no request) and the same
+ * notice for an ESV that is not applied yet. Call it with the object that is about to be sent, after what the object holds
+ * from other files was put into it and its own placeholders were filled, and before the write. The object is read as
+ * {@link findEsvPlaceholdersInData} reads it, script text in a member included; a text that is checked as script text by its
+ * own write is left out of the object by the caller, so that it is not checked twice. An object that names no placeholder that
+ * needs its ESV returns at once and reads nothing: no request, no state.
+ *
+ * The message names the placeholders and the ids, never a value of the object and never a value of an ESV.
+ * @param {object} params structured and named parameters
+ * @param {unknown} params.data the object that is about to be written (any data: only its strings and member names are read)
+ * @param {string} params.subject Optional. What names the placeholders, as the first words of a sentence, for example `Configuration`: words only, never a value of the object. Default: `Configuration`
+ * @param {State} params.state the state object
+ * @throws {FrodoError} `ESV_PLACEHOLDER_UNRESOLVED` if a placeholder names an ESV that does not exist (or names it in a form that
+ * is not the documented one, or the ESV is a secret that is not allowed in placeholders), `ESV_PLACEHOLDER_UNVERIFIED` if the
+ * ESVs of a Cloud tenant cannot be read; nothing has been written. The error of a failed read is kept in `originalErrors` and
+ * holds the request that failed: a caller that keeps the error gives it back through `withoutRequest`
+ */
+export async function assertEsvPlaceholdersInDataBeforeWrite({
+  data,
+  subject = CONFIGURATION,
+  state,
+}: {
+  data: unknown;
+  subject?: string;
+  state: State;
+}): Promise<void> {
+  await assertPlaceholdersBeforeWrite({
+    placeholders: () => findEsvPlaceholdersInData(data),
+    subject,
+    state,
+  });
+}
+
+/**
+ * The decision of both checks, once the placeholders of what is to be written are known: the steps from the second, in order,
+ * after the first has found that something has to be checked.
+ * @param {() => EsvPlaceholder[]} placeholders finds the placeholders of what is to be written (the scan of the text or the walk of the object)
+ * @param {string} subject what names the placeholders in a message, as the first words of a sentence
+ * @param {State} state the state object
+ */
+async function assertPlaceholdersBeforeWrite({
+  placeholders: findPlaceholders,
+  subject,
+  state,
+}: {
+  placeholders: () => EsvPlaceholder[];
+  subject: string;
+  state: State;
+}): Promise<void> {
+  // 1. nothing that needs its ESV: nothing else is looked at
+  const placeholders = findPlaceholders().filter(
     (p) => !p.withDefault && !p.insideDefault
   );
   if (placeholders.length === 0) return;
@@ -414,7 +492,7 @@ export async function assertEsvPlaceholdersBeforeWrite({
   // 2. the caller allows it
   if (state.getAllowUnresolvedEsvPlaceholders()) {
     debugMessage({
-      message: `EsvPlaceholderPrecondition: ${placeholders.length} ESV placeholder(s) in script text were not checked: unresolved ESV placeholders are allowed`,
+      message: `EsvPlaceholderPrecondition: ${placeholders.length} ESV placeholder(s) in ${subject.toLowerCase()} were not checked: unresolved ESV placeholders are allowed`,
       state,
     });
     return;
@@ -436,7 +514,7 @@ export async function assertEsvPlaceholdersBeforeWrite({
     noticeOnce(
       state,
       `not-cloud|${open.map((p) => p.esvId).join(',')}`,
-      `Script text names an ESV placeholder (${nameThem(open, false)}), but this deployment has no ESV API, so it is not verified.`
+      `${subject} names an ESV placeholder (${nameThem(open, false)}), but this deployment has no ESV API, so it is not verified.`
     );
     return;
   }
@@ -446,7 +524,8 @@ export async function assertEsvPlaceholdersBeforeWrite({
     throw unverified(
       open,
       `scope ${Constants.AVAILABLE_SCOPES.ESVReadScope} not granted`,
-      []
+      [],
+      subject
     );
   }
 
@@ -482,7 +561,7 @@ export async function assertEsvPlaceholdersBeforeWrite({
   ];
   if (absent.length > 0) {
     if (variables.read && secrets.read) {
-      throw unresolved(absent, restricted, similarId);
+      throw unresolved(absent, restricted, similarId, subject);
     }
     const failed = lists.filter(
       (list): list is { read: false; error: FrodoError } => !list.read
@@ -496,10 +575,13 @@ export async function assertEsvPlaceholdersBeforeWrite({
     throw unverified(
       absent,
       reason,
-      failed.map((list) => list.error)
+      failed.map((list) => list.error),
+      subject
     );
   }
-  if (restricted.length > 0) throw unresolved([], restricted, similarId);
+  if (restricted.length > 0) {
+    throw unresolved([], restricted, similarId, subject);
+  }
   for (const { placeholder, entry } of found) {
     if (entry?.loaded === false) {
       noticeOnce(
