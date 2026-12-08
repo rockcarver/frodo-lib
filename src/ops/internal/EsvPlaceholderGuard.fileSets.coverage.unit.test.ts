@@ -824,7 +824,12 @@ describe('the checker, given a gap', () => {
       `import { assertEsvPlaceholdersInDataBeforeWrite } from`,
       `import { assertEsvPlaceholdersInDataBeforeWrite as ignored } from`
     );
-    for (const text of [elsewhere, aliased]) {
+    // another function that is renamed to the name of the check is not the check
+    const renamed = ENGINE.replace(
+      `import { assertEsvPlaceholdersInDataBeforeWrite } from`,
+      `import { somethingElse as assertEsvPlaceholdersInDataBeforeWrite } from`
+    );
+    for (const text of [elsewhere, aliased, renamed]) {
       expect(check({ 'ops/internal/Engine.ts': text }).problems).toEqual([
         `ops/internal/Engine.ts: calls ${GUARD} and does not import it from EsvPlaceholderPrecondition under its own name`,
       ]);
@@ -880,16 +885,20 @@ describe('the checker, given a gap', () => {
   test('does not take a function that is not exported, or one that is not a push of a type, for a push', () => {
     const report = check({
       'ops/Other.ts': `
+        import { mergeAndWriteList } from './internal/FileSetEngine';
         async function pushHiddenConfig() { return 1; }
         export async function pushSomething() { return 1; }
         export async function pushconfig() { return 1; }
         export const pushArrowConfig = async () => 1;
+        export async function pushRealConfig(o) { return mergeAndWriteList(o); }
       `,
     });
+    // the file is looked at (it has a push), and only the push that is exported and named as one is found in it
     expect(report.problems).toEqual([]);
     expect(Object.keys(report.pushes)).toEqual([
       'ops/Kba.ts#pushKbaConfig',
       'ops/Org.ts#pushOrgConfig',
+      'ops/Other.ts#pushRealConfig',
     ]);
   });
 
