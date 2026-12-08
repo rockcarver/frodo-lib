@@ -41,9 +41,12 @@ import { itemsOfPage, wrapFailure } from './OperationNotAvailable';
  *
  * The files of a push have their placeholders filled before the object is checked, and the value that fills a placeholder is
  * never shown (secrets are never written in the clear). A reference whose name no file wrote, because the name was built by
- * filling (`&{esv.${PART}}`), is still checked, and the message for it is a fixed sentence that names no text of the object:
- * the files that a push reads tell the check which names they wrote (`noteEsvNamesWrittenInFile`), and the caller says that its
- * object comes from files (`fromFiles`).
+ * filling (`&{esv.${PART}}`), or because a file wrote it in a form that is not plain text (a JSON escape), is still checked, and
+ * the message for it is a fixed sentence that names no text of the object: the files that a push reads tell the check which
+ * names they wrote (`noteEsvNamesWrittenInFile`), and the caller says that its object comes from files (`fromFiles`, which has
+ * no default). The list of the written names is of one push: `resetEsvNamesWrittenInFiles` empties it, and each push calls that
+ * first (the five engines of the file-set pushes, `pushOrgPrivilegesConfig` and `pushCspConfig`). It is also capped:
+ * beyond `MAX_NAMES_WRITTEN_IN_FILES` names every name counts as built, which is the side that shows nothing.
  */
 
 /** How long the list of the ESVs of a tenant is kept, in milliseconds. A write of an ESV by the library clears it earlier (`forgetEsvIndex`). */
@@ -85,8 +88,26 @@ const INDEX_KEY = 'esv-index';
 /** The ids that the payload of an import defines, by state, with how many calls declared each. */
 const declaredIds = new WeakMap<State, Map<string, number>>();
 
-/** The names of the ESV placeholders that the files read with a state wrote down (before any placeholder was filled), by state. */
-const namesWrittenInFiles = new WeakMap<State, Set<string>>();
+/**
+ * How many distinct names of ESV placeholders the list of the names that files wrote keeps for one push. Past it the list is
+ * dropped and every name counts as built, so that the memory of a push with an enormous file set stays bounded and the
+ * message shows nothing (the fail-safe side).
+ */
+export const MAX_NAMES_WRITTEN_IN_FILES = 200000;
+
+/** What files wrote down: the names of the ESV placeholders (before any placeholder was filled), and whether there were too many to keep. */
+type WrittenNames = { names: Set<string>; overflowed: boolean };
+
+/** What the files read with a state wrote down, by state. It is of one push: `resetEsvNamesWrittenInFiles` empties it. */
+const namesWrittenInFiles = new WeakMap<State, WrittenNames>();
+
+/** Whether a file wrote the name of an ESV placeholder in plain text, in the push that is running with the state. */
+const wasWrittenInFile = (state: State, name: string): boolean => {
+  const written = namesWrittenInFiles.get(state);
+  return (
+    written !== undefined && !written.overflowed && written.names.has(name)
+  );
+};
 
 /** When a notice was last printed, by state and notice, so that a long import does not print the same notice for every script. */
 const noticesPrinted = new WeakMap<State, Map<string, number>>();
@@ -209,15 +230,16 @@ function nameIds(ids: string[]): string {
 const several = (count: number) => count !== 1;
 
 /**
- * The words for references that exist only because a placeholder of the files was filled: they name no text of the object,
- * because the name is, or holds, the value that filled the placeholder, which is never shown.
+ * The words for references whose name no file wrote in plain text: the name was built by filling a placeholder, or a file wrote
+ * it in a form that is not plain text (a JSON escape). They name no text of the object, because the name is, or holds, a value
+ * that was filled in, which is never shown.
  * @param {number} count how many references
- * @returns {string} `through a value that is filled in`, or `through values that are filled in`
+ * @returns {string} `through a value that is filled in or written in a form that is not plain text`, or the same in the plural
  */
 function throughFilling(count: number): string {
   return several(count)
-    ? 'through values that are filled in'
-    : 'through a value that is filled in';
+    ? 'through values that are filled in or written in forms that are not plain text'
+    : 'through a value that is filled in or written in a form that is not plain text';
 }
 
 /**
@@ -436,6 +458,7 @@ function esvReadScopeIsMissing(state: State): boolean {
  * checked later has its placeholders filled, and a reference whose name no file wrote (`&{esv.${PART}}` filled with a value)
  * exists only because of the value, which is never shown: the message for it names nothing of the object (see
  * `assertEsvPlaceholdersInDataBeforeWrite`, `fromFiles`). A text that holds no `&{esv.` costs one search and keeps nothing.
+ * The list is of one push and capped: see `resetEsvNamesWrittenInFiles` and `MAX_NAMES_WRITTEN_IN_FILES`.
  * @param {object} params structured and named parameters
  * @param {string} params.text the text of the file as it was read, with its placeholders not filled
  * @param {State} params.state the state the push runs with
@@ -448,14 +471,35 @@ export function noteEsvNamesWrittenInFile({
   state: State;
 }): void {
   if (!text.includes('&{esv.')) return;
-  let names = namesWrittenInFiles.get(state);
-  if (!names) {
-    names = new Set<string>();
-    namesWrittenInFiles.set(state, names);
+  let written = namesWrittenInFiles.get(state);
+  if (!written) {
+    written = { names: new Set<string>(), overflowed: false };
+    namesWrittenInFiles.set(state, written);
   }
+  if (written.overflowed) return;
   for (const placeholder of findEsvPlaceholders(text)) {
-    names.add(placeholder.name);
+    written.names.add(placeholder.name);
+    if (written.names.size > MAX_NAMES_WRITTEN_IN_FILES) {
+      // too many to keep: drop them, and every name counts as built until the push ends
+      written.names.clear();
+      written.overflowed = true;
+      return;
+    }
   }
+}
+
+/**
+ * Empty the list of the names that files wrote, at the entry of a push, so that a name that an earlier push of the same state
+ * wrote does not make a name of this push look written. This is the one function that does it, and each push calls it first,
+ * before it reads a file: the five engines of the file-set pushes (`mergeAndWriteSingleton`, `mergeAndWriteList`,
+ * `mergeAndWriteRealmList`, `mergeAndWriteObjectFolders`, `mergeAndWriteRealmSingletons`) and the two pushes that write without
+ * an engine (`pushOrgPrivilegesConfig`, `pushCspConfig`). Two pushes that run at the same time with one state share the list:
+ * the one that starts later empties what the other has noted, so that more names count as built, which is the side that shows
+ * nothing.
+ * @param {State} state the state the push runs with
+ */
+export function resetEsvNamesWrittenInFiles(state: State): void {
+  namesWrittenInFiles.delete(state);
 }
 
 /** What names script text in a message, as the first words of a sentence (a debug line says it in lower case). */
@@ -528,12 +572,13 @@ export async function assertEsvPlaceholdersBeforeWrite({
  * The message names the placeholders and the ids, never a value of the object and never a value of an ESV. An object that comes
  * from files (`fromFiles`) had its placeholders filled, and a name that a placeholder built (`&{esv.${PART}}`) holds the value
  * that filled it: such a reference is checked like any other, and the message for it is a fixed sentence that names no text of
- * the object, with the same code. A name is a built one when no file that was read with the state wrote it (see
- * `noteEsvNamesWrittenInFile`); an object that does not come from files is told as it is.
+ * the object, with the same code. A name is a built one when no file that the running push read with the state wrote it in
+ * plain text (see `noteEsvNamesWrittenInFile`); an object that does not come from files is told as it is. The data of a file set
+ * must pass `fromFiles: true`.
  * @param {object} params structured and named parameters
  * @param {unknown} params.data the object that is about to be written (any data: only its strings and member names are read)
  * @param {string} params.subject Optional. What names the placeholders, as the first words of a sentence, for example `Configuration`: words only, never a value of the object. Default: `Configuration`
- * @param {boolean} params.fromFiles Optional. True if the object was read from files whose placeholders were filled: a name that no file wrote is never shown. Default: false
+ * @param {boolean} params.fromFiles Required, with no default, so that a caller that forgets it does not compile. True if the object was read from files whose placeholders were filled (the data of a file set must pass `fromFiles: true`): a name that no file wrote in plain text is never shown. False only for data that no file made: its names are told as they are. At run time anything but `false` counts as true, the side that shows nothing
  * @param {State} params.state the state object
  * @throws {FrodoError} `ESV_PLACEHOLDER_UNRESOLVED` if a placeholder names an ESV that does not exist (or names it in a form that
  * is not the documented one, or the ESV is a secret that is not allowed in placeholders), `ESV_PLACEHOLDER_UNVERIFIED` if the
@@ -543,20 +588,21 @@ export async function assertEsvPlaceholdersBeforeWrite({
 export async function assertEsvPlaceholdersInDataBeforeWrite({
   data,
   subject = CONFIGURATION,
-  fromFiles = false,
+  fromFiles,
   state,
 }: {
   data: unknown;
   subject?: string;
-  fromFiles?: boolean;
+  fromFiles: boolean;
   state: State;
 }): Promise<void> {
   await assertPlaceholdersBeforeWrite({
     placeholders: () => findEsvPlaceholdersInData(data),
-    isBuilt: fromFiles
-      ? (placeholder) =>
-          !(namesWrittenInFiles.get(state)?.has(placeholder.name) ?? false)
-      : () => false,
+    // only an explicit `false` names every name: a caller that gives nothing (a JavaScript caller) gets the side that shows nothing
+    isBuilt:
+      fromFiles === false
+        ? () => false
+        : (placeholder) => !wasWrittenInFile(state, placeholder.name),
     subject,
     state,
   });
@@ -709,7 +755,7 @@ async function assertPlaceholdersBeforeWrite({
         state,
         built ? 'built|not-applied' : `${placeholder.esvId}|not-applied`,
         built
-          ? 'An ESV that is named through a value that is filled in exists but is not applied yet; the placeholder resolves after the next apply.'
+          ? `An ESV that is named ${throughFilling(1)} exists but is not applied yet; the placeholder resolves after the next apply.`
           : `ESV ${cut(placeholder.esvId)} exists but is not applied yet; the placeholder resolves after the next apply.`
       );
     }

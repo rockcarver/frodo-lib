@@ -28,6 +28,7 @@ import {
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
   noteEsvNamesWrittenInFile,
+  resetEsvNamesWrittenInFiles,
 } from './EsvPlaceholderPrecondition';
 import {
   assertBounded,
@@ -716,6 +717,8 @@ export async function mergeAndWriteObjectFolders({
     id: string
   ) => Promise<ObjectFolderWritten>;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   const reads = await mergeObjectFolders({ spec, reader, state });
   const skipped = new Map<string, string>();
   const outcomes = await runPerObject({

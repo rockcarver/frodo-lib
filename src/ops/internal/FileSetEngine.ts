@@ -40,6 +40,7 @@ import {
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
   noteEsvNamesWrittenInFile,
+  resetEsvNamesWrittenInFiles,
 } from './EsvPlaceholderPrecondition';
 
 /**
@@ -676,6 +677,8 @@ export async function mergeAndWriteSingleton<M, R>({
   resultCallback?: ResultCallback<R>;
   state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   let read: { id: string; merged?: M; error?: Error };
   try {
     read = { id, merged: await merge() };
@@ -1206,6 +1209,8 @@ export async function mergeAndWriteList<R>({
   resultCallback?: ResultCallback<R>;
   leftOutCallback?: LeftOutAttributesCallback;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   // `mergeList` refuses an unbounded type before it lists or reads anything
   const reads = await mergeList({
     folder,
@@ -1994,6 +1999,8 @@ export async function mergeAndWriteRealmList<R>({
     object: Record<string, unknown>;
   }) => Promise<R>;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(folders.state);
   const outcomes: PushOutcome[] = [];
   for (const files of await mergeRealmList(folders)) {
     const { realm, realmFolder } = files;

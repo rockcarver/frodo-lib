@@ -46,7 +46,9 @@ const {
   declareEsvIds,
   ESV_INDEX_TTL_MS,
   forgetEsvIndex,
+  MAX_NAMES_WRITTEN_IN_FILES,
   noteEsvNamesWrittenInFile,
+  resetEsvNamesWrittenInFiles,
 } = await import('./EsvPlaceholderPrecondition');
 const { FrodoError } = await import('../FrodoError');
 type State = ReturnType<typeof StateImpl>;
@@ -142,7 +144,12 @@ async function refusal(promise: Promise<unknown>): Promise<any> {
 }
 
 const check = (data: unknown, state: State, subject?: string) =>
-  assertEsvPlaceholdersInDataBeforeWrite({ data, state, subject });
+  assertEsvPlaceholdersInDataBeforeWrite({
+    data,
+    state,
+    subject,
+    fromFiles: false,
+  });
 /** the check of an object that was read from files, whose placeholders were filled */
 const checkFromFiles = (data: unknown, state: State) =>
   assertEsvPlaceholdersInDataBeforeWrite({ data, state, fromFiles: true });
@@ -755,7 +762,7 @@ describe('an object from files: a reference that no file wrote is never named, w
   /** what the object holds after filling: `&{esv.${PART}}` with the value of PART */
   const built = (member: string = VALUE) => ({ note: `&{esv.${member}}` });
   const BUILT_MISSING =
-    "Configuration names an ESV through a value that is filled in, and that ESV is not found in this tenant (the documented name has a '.' for each '-' of the id).";
+    "Configuration names an ESV through a value that is filled in or written in a form that is not plain text, and that ESV is not found in this tenant (the documented name has a '.' for each '-' of the id).";
 
   test('43: without the option an object is told as it is, whichever names it holds', async () => {
     const { state } = cloudState();
@@ -827,7 +834,7 @@ describe('an object from files: a reference that no file wrote is never named, w
       )
     );
     expect(error.message).toBe(
-      "Configuration names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name). Configuration names ESVs through values that are filled in, and those ESVs are not found in this tenant (the documented name has a '.' for each '-' of the id)."
+      "Configuration names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name). Configuration names ESVs through values that are filled in or written in forms that are not plain text, and those ESVs are not found in this tenant (the documented name has a '.' for each '-' of the id)."
     );
     expect(error.message).not.toContain('x.one');
     expect(error.message).not.toContain('esv-x');
@@ -864,7 +871,7 @@ describe('an object from files: a reference that no file wrote is never named, w
     const onlyBuilt = await refusal(checkFromFiles(built(), noScope.state));
     expect(onlyBuilt.code).toBe('ESV_PLACEHOLDER_UNVERIFIED');
     expect(onlyBuilt.message).toBe(
-      'Configuration names an ESV placeholder through a value that is filled in, but the ESVs of this tenant cannot be read (scope fr:idc:esv:read not granted), so it is not verified.'
+      'Configuration names an ESV placeholder through a value that is filled in or written in a form that is not plain text, but the ESVs of this tenant cannot be read (scope fr:idc:esv:read not granted), so it is not verified.'
     );
     expect(requests()).toEqual({ variables: 0, secrets: 0 });
 
@@ -880,7 +887,7 @@ describe('an object from files: a reference that no file wrote is never named, w
     );
     expect(mixed.code).toBe('ESV_PLACEHOLDER_UNVERIFIED');
     expect(mixed.message).toBe(
-      'Configuration names ESV placeholders (&{esv.a}) and 2 more through values that are filled in, but the ESVs of this tenant cannot be read (read failed), so they are not verified.'
+      'Configuration names ESV placeholders (&{esv.a}) and 2 more through values that are filled in or written in forms that are not plain text, but the ESVs of this tenant cannot be read (read failed), so they are not verified.'
     );
     expect(mixed.originalErrors).toHaveLength(2);
     expect(String(JSON.stringify(mixed))).not.toMatch(/b\.c|d\.e/);
@@ -891,7 +898,7 @@ describe('an object from files: a reference that no file wrote is never named, w
     await checkFromFiles(built(), state);
     await checkFromFiles(built('another.value'), state);
     expect(warnings).toEqual([
-      'Configuration names an ESV placeholder through a value that is filled in, but this deployment has no ESV API, so it is not verified.',
+      'Configuration names an ESV placeholder through a value that is filled in or written in a form that is not plain text, but this deployment has no ESV API, so it is not verified.',
     ]);
 
     getVariablesMock.mockResolvedValue(
@@ -905,7 +912,7 @@ describe('an object from files: a reference that no file wrote is never named, w
     await checkFromFiles(built('other.secret.token.part'), applying.state);
     await checkFromFiles(built('ghp_Abc123DefSecretValue9.x'), applying.state);
     expect(applying.warnings).toEqual([
-      'An ESV that is named through a value that is filled in exists but is not applied yet; the placeholder resolves after the next apply.',
+      'An ESV that is named through a value that is filled in or written in a form that is not plain text exists but is not applied yet; the placeholder resolves after the next apply.',
     ]);
   });
 
@@ -921,7 +928,109 @@ describe('an object from files: a reference that no file wrote is never named, w
     );
     expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
     expect(error.message).toBe(
-      'Configuration names an ESV through a value that is filled in, and it exists but is a secret that is not allowed in placeholders.'
+      'Configuration names an ESV through a value that is filled in or written in a form that is not plain text, and it exists but is a secret that is not allowed in placeholders.'
     );
+  });
+});
+
+describe('the names that files wrote: told as typed, one list for each push, capped, and the option is required', () => {
+  const BUILT_ONE =
+    "Configuration names an ESV through a value that is filled in or written in a form that is not plain text, and that ESV is not found in this tenant (the documented name has a '.' for each '-' of the id).";
+
+  test('54: a file that holds a pipe and a name with upper case letters is told by that name', async () => {
+    const { state } = cloudState();
+    const text = '{"a":"x|y","note":"&{esv.Example.Name}"}';
+    noteEsvNamesWrittenInFile({ text, state });
+    const error = await refusal(checkFromFiles(JSON.parse(text), state));
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      'Configuration names an ESV that does not exist in this tenant: &{esv.Example.Name} (id esv-Example-Name).'
+    );
+  });
+
+  test('55: a built reference to a secret that placeholders may not use and a built reference to a missing ESV: each has its sentence', async () => {
+    getSecretsMock.mockResolvedValue(
+      page([secret('esv-first-built', { useInPlaceholders: false })])
+    );
+    const { state } = cloudState();
+    const error = await refusal(
+      checkFromFiles(
+        { a: '&{esv.first.built}', b: '&{esv.second.built}' },
+        state
+      )
+    );
+    expect(error.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(error.message).toBe(
+      `${BUILT_ONE} Configuration names an ESV through a value that is filled in or written in a form that is not plain text, and it exists but is a secret that is not allowed in placeholders.`
+    );
+    expect(error.message).not.toMatch(/first|second/);
+  });
+
+  test('56: on a deployment without an ESV API the notice of the plain names and the one of the plain and the built names are both printed', async () => {
+    const { state, warnings } = cloudState({ deploymentType: 'forgeops' });
+    noteEsvNamesWrittenInFile({ text: '"&{esv.example.name}"', state });
+    await checkFromFiles(connector(), state);
+    await checkFromFiles({ ...connector(), more: '&{esv.x.one}' }, state);
+    await checkFromFiles(connector(), state);
+    expect(warnings).toEqual([
+      'Configuration names an ESV placeholder (&{esv.example.name}), but this deployment has no ESV API, so it is not verified.',
+      'Configuration names ESV placeholders (&{esv.example.name}) and one more through a value that is filled in or written in a form that is not plain text, but this deployment has no ESV API, so they are not verified.',
+    ]);
+  });
+
+  test('57: a missing option counts as from files at run time (the side that shows nothing); that the option is required by the type is pinned by the coverage test on the sources', async () => {
+    const { state } = cloudState();
+    const error = await refusal(
+      assertEsvPlaceholdersInDataBeforeWrite({
+        data: connector(),
+        state,
+        fromFiles: undefined as unknown as boolean,
+      })
+    );
+    expect(error.message).toBe(BUILT_ONE);
+  });
+
+  test('58: the list is of one push: after the reset a name that an earlier push wrote is no written name', async () => {
+    const { state } = cloudState();
+    noteEsvNamesWrittenInFile({ text: '"&{esv.example.name}"', state });
+    expect(
+      (await refusal(checkFromFiles(connector(), state))).message
+    ).toContain('&{esv.example.name}');
+    resetEsvNamesWrittenInFiles(state);
+    expect((await refusal(checkFromFiles(connector(), state))).message).toBe(
+      BUILT_ONE
+    );
+    noteEsvNamesWrittenInFile({ text: '"&{esv.example.name}"', state });
+    expect(
+      (await refusal(checkFromFiles(connector(), state))).message
+    ).toContain('&{esv.example.name}');
+  });
+
+  test('59: the list is capped: with one name more than the cap no name counts as written until the reset', async () => {
+    const { state } = cloudState();
+    const others = Array.from(
+      { length: MAX_NAMES_WRITTEN_IN_FILES - 1 },
+      (_, n) => `&{esv.n${n}}`
+    ).join(' ');
+    // exactly as many names as the cap allows: the list holds them
+    noteEsvNamesWrittenInFile({ text: `&{esv.example.name} ${others}`, state });
+    expect(
+      (await refusal(checkFromFiles(connector(), state))).message
+    ).toContain('&{esv.example.name}');
+    // one more: the list is dropped, and the name that it held is built from now on, also for what is noted after
+    noteEsvNamesWrittenInFile({ text: '&{esv.one.more}', state });
+    expect((await refusal(checkFromFiles(connector(), state))).message).toBe(
+      BUILT_ONE
+    );
+    noteEsvNamesWrittenInFile({ text: '"&{esv.example.name}"', state });
+    expect((await refusal(checkFromFiles(connector(), state))).message).toBe(
+      BUILT_ONE
+    );
+    // the next push starts with an empty list again
+    resetEsvNamesWrittenInFiles(state);
+    noteEsvNamesWrittenInFile({ text: '"&{esv.example.name}"', state });
+    expect(
+      (await refusal(checkFromFiles(connector(), state))).message
+    ).toContain('&{esv.example.name}');
   });
 });

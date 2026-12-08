@@ -15,7 +15,10 @@ import {
   type PullResult,
   type PushOutcome,
 } from '../OpsTypes';
-import { assertEsvPlaceholdersInDataBeforeWrite } from './EsvPlaceholderPrecondition';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from './EsvPlaceholderPrecondition';
 import {
   fileOfObject,
   inRealm,
@@ -489,6 +492,8 @@ export async function mergeAndWriteRealmSingletons<R>({
   }) => Promise<R>;
   state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   const named = !!realm && realm !== Constants.DEFAULT_REALM_KEY;
   const outcomes: PushOutcome[] = [];
   for (const file of await mergeRealmSingletons({

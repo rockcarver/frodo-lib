@@ -25,6 +25,12 @@
  *    ("an ESV placeholder is written only when the tenant holds that ESV") says that these paths are not covered), or a write that
  *    belongs to no file set.
  *
+ * 5. a push (an engine, `pushOrgPrivilegesConfig`, `pushCspConfig`) whose first statement is not `resetEsvNamesWrittenInFiles`, which
+ *    empties the list of the names that files wrote, so that the list is of one push; and a `readFile` of a reader in `src/ops` that
+ *    is not followed by `noteEsvNamesWrittenInFile` in the same function and is not listed with the reason (the content goes on to
+ *    `parseFileSetText`, which tells the names), so that no text that an object holds is read without its placeholders being told
+ *    to the check, which would hide a name that the file typed.
+ *
  * It checks that the call is in the function and before the write, not that every path to the write passes it: the tests of the
  * pushes (`FileSetPushes.esvGuard.unit.test.ts`) prove the behaviour of every type. The checker is a pure function of a map of file
  * paths to text and of the lists, so the tests below prove that it reports a gap by giving it files that have one.
@@ -46,6 +52,11 @@ const ENGINES = [
 ];
 /** the function that every push writes through, and the writers of an IDM config entity */
 const PER_OBJECT = 'runPerObject';
+/** the call that empties the list of the names that files wrote, which each push makes first, and the one that adds the names of a file to it */
+const RESET = 'resetEsvNamesWrittenInFiles';
+const NOTE = 'noteEsvNamesWrittenInFile';
+/** the call of a reader that gives the text of a file */
+const FILE_READ = 'readFile';
 const IDM_WRITERS = ['putConfigEntity', 'patchConfigEntity'];
 const IDM_WRITER_MODULES = /(^|\/)IdmConfigApi$/;
 const PUSH_NAME = /^push[A-Z]\w*Config$/;
@@ -63,6 +74,26 @@ type Lists = {
   /** the sites of the writers of an IDM config entity (`file#function name`) and what each one is */
   configWriters: Record<string, string>;
 };
+
+type ReadLists = {
+  /** the sites that read a file and give the content on to a function that tells the names, with the reason */
+  handedOn: Record<string, string>;
+  /** the sites that tell the names of the text that they are given, which the sites above rely on */
+  tellers: string[];
+};
+
+/** the reads of a file in `src/ops` that do not tell the names themselves: each hands the content to a function that does */
+const HANDED_ON: ReadLists['handedOn'] = {
+  'ops/internal/FileSetEngine.ts#function readFileSetContent':
+    'the content is parsed by parseFileSetText, which tells the names: readFileSetJson and the merge of a list parse what it gives',
+  'ops/internal/ObjectFolderEngine.ts#method readFile':
+    'a reader that watches the JSON that readFileSetJson reads, which parses it with parseFileSetText',
+  'ops/IdmConfigOps.ts#method readFile':
+    'a reader that keeps the text of the JSON that mergeSingleton reads, which parses it with parseFileSetText',
+};
+const TELLERS: ReadLists['tellers'] = [
+  'ops/internal/FileSetEngine.ts#function parseFileSetText',
+];
 
 /** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the two pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
@@ -231,6 +262,30 @@ function propertyFunction(
     }
   }
   return undefined;
+}
+
+/** the named function or method that holds a node */
+function holderOf(
+  node: ts.Node
+): ts.FunctionDeclaration | ts.MethodDeclaration | undefined {
+  for (let up = node.parent; up; up = up.parent) {
+    if (ts.isFunctionDeclaration(up) && up.name) return up;
+    if (ts.isMethodDeclaration(up) && ts.isIdentifier(up.name)) return up;
+  }
+  return undefined;
+}
+
+/** whether the first statement of a function is the call that empties the list of the names that files wrote */
+function startsWithReset(
+  holder: ts.FunctionDeclaration | ts.MethodDeclaration | undefined
+): boolean {
+  const first = holder?.body?.statements[0];
+  return (
+    first !== undefined &&
+    ts.isExpressionStatement(first) &&
+    ts.isCallExpression(first.expression) &&
+    calleeName(first.expression) === RESET
+  );
 }
 
 /** whether a call is in the `try` block of a `try` inside `within` whose `catch` calls `withoutRequest` */
@@ -422,6 +477,10 @@ function findUnguardedPushes(
           `${site}: the call of ${GUARD} is not in a try whose catch calls withoutRequest`
         );
       }
+      // the list of the names that files wrote is of one push: the push empties it before it reads anything
+      if (!startsWithReset(holderOf(call))) {
+        problems.push(`${site}: does not call ${RESET} as its first statement`);
+      }
     }
 
     // 3. the import of the check
@@ -530,6 +589,106 @@ function findUnguardedPushes(
   };
 }
 
+/**
+ * Check the files of `src/ops` for a read of a file through a reader whose text reaches the check of the ESVs without the names
+ * that it wrote being told: a `readFile` call that is not followed by `noteEsvNamesWrittenInFile` in the same function and is
+ * not listed with the reason.
+ * @param {Record<string, string>} files the text of each source file, by its path relative to `src`
+ * @param {ReadLists} lists the reads that hand the content on, and the sites that tell the names
+ * @returns {{ problems: string[]; reads: string[] }} the problems, and the sites of the reads that were found
+ */
+function findUntoldReads(
+  files: Record<string, string>,
+  lists: ReadLists
+): { problems: string[]; reads: string[] } {
+  const problems: string[] = [];
+  const reads: string[] = [];
+  const tellingSites: string[] = [];
+  for (const [file, text] of Object.entries(files)) {
+    if (!file.startsWith('ops/')) continue;
+    if (!text.includes(`.${FILE_READ}(`) && !text.includes(NOTE)) continue;
+    const sf = parse(file, text);
+    for (const { call } of callsIn(sf, [NOTE])) {
+      tellingSites.push(`${file}#${siteOf(call)}`);
+    }
+    for (const { call, start } of callsIn(sf, [FILE_READ])) {
+      // a read through a reader is `reader.readFile(path)`: the declaration of a method of that name is not a call
+      if (!ts.isPropertyAccessExpression(call.expression)) continue;
+      const site = `${file}#${siteOf(call)}`;
+      reads.push(site);
+      const holder = holderOf(call);
+      const told =
+        holder !== undefined &&
+        callsIn(holder, [NOTE]).some((note) => note.start > start);
+      if (!told && !lists.handedOn[site]) {
+        problems.push(
+          `${site}: reads a file with ${FILE_READ} and is not followed by ${NOTE} in the same function, and is not listed as handing the content on`
+        );
+      }
+      if (told && lists.handedOn[site]) {
+        problems.push(
+          `${site}: is listed as handing the content on and tells the names itself: take it off the list`
+        );
+      }
+    }
+  }
+  for (const site of Object.keys(lists.handedOn)) {
+    if (!reads.includes(site)) {
+      problems.push(
+        `${site}: is in the list of the reads and has no ${FILE_READ} call`
+      );
+    }
+  }
+  for (const site of lists.tellers) {
+    if (!tellingSites.includes(site)) {
+      problems.push(
+        `${site}: is listed as telling the names and does not call ${NOTE}`
+      );
+    }
+  }
+  return {
+    problems: [...new Set(problems)].sort(),
+    reads: [...new Set(reads)].sort(),
+  };
+}
+
+/**
+ * Whether the option `fromFiles` of the check is required by its type: a property of the type of the parameter with no question
+ * mark, and no default in the pattern that takes it apart. A caller that forgets a required option does not compile, which is how
+ * a call that gives the data of a file set the names of its placeholders (the default of a forgotten option) cannot be written.
+ * Jest does not type check the sources it runs, so this reads them.
+ * @param {string} text the text of the module of the check
+ * @returns {boolean} true if the option is required
+ */
+function fromFilesIsRequired(text: string): boolean {
+  const sf = parse('ops/internal/EsvPlaceholderPrecondition.ts', text);
+  const check = topLevelFunctions(sf).get(GUARD);
+  if (!check || !ts.isFunctionDeclaration(check)) return false;
+  const parameter = check.parameters[0];
+  if (!parameter || !ts.isObjectBindingPattern(parameter.name)) return false;
+  const element = parameter.name.elements.find(
+    (candidate) =>
+      ts.isIdentifier(candidate.name) && candidate.name.text === 'fromFiles'
+  );
+  const member =
+    parameter.type && ts.isTypeLiteralNode(parameter.type)
+      ? parameter.type.members.find(
+          (candidate) =>
+            ts.isPropertySignature(candidate) &&
+            ts.isIdentifier(candidate.name) &&
+            candidate.name.text === 'fromFiles'
+        )
+      : undefined;
+  return (
+    element !== undefined &&
+    element.initializer === undefined &&
+    member !== undefined &&
+    ts.isPropertySignature(member) &&
+    member.questionToken === undefined &&
+    member.type?.kind === ts.SyntaxKind.BooleanKeyword
+  );
+}
+
 // --- the sources of the library --------------------------------------------------------------------------------------------
 
 describe('the pushes of a file set, in the sources of the library', () => {
@@ -586,6 +745,28 @@ describe('the pushes of a file set, in the sources of the library', () => {
       true
     );
   });
+
+  test('7: the option fromFiles of the check is required by its type, with no default, so that a caller that forgets it does not compile', () => {
+    expect(
+      fromFilesIsRequired(files['ops/internal/EsvPlaceholderPrecondition.ts'])
+    ).toBe(true);
+  });
+
+  const untold = findUntoldReads(files, {
+    handedOn: HANDED_ON,
+    tellers: TELLERS,
+  });
+
+  test('8: every read of a file through a reader in src/ops tells the check which names the file wrote, or hands the content on to a function that does, and the list of those that hand it on is the one that the sources have', () => {
+    expect(untold.problems).toEqual([]);
+    expect(untold.reads).toEqual(
+      [
+        ...Object.keys(HANDED_ON),
+        'ops/internal/ObjectFolderEngine.ts#function readCompanionText',
+        'ops/IdmConfigOps.ts#function textOfTranslation',
+      ].sort()
+    );
+  });
 });
 
 // --- the checker, given files that have a gap ------------------------------------------------------------------------------
@@ -595,6 +776,7 @@ const ENGINE = `
 import { assertEsvPlaceholdersInDataBeforeWrite } from './EsvPlaceholderPrecondition';
 import { runPerObject, withoutRequest } from './FileSetEngine';
 export async function mergeAndWriteThing({ reads, write, state }) {
+  resetEsvNamesWrittenInFiles(state);
   return runPerObject({
     objects: reads,
     work: async ({ object }) => {
@@ -623,6 +805,7 @@ const OWN_PUSH = `
 import { assertEsvPlaceholdersInDataBeforeWrite } from './internal/EsvPlaceholderPrecondition';
 import { runPerObject, withoutRequest } from './internal/FileSetEngine';
 export async function pushOrgConfig({ reads, state }) {
+  resetEsvNamesWrittenInFiles(state);
   return runPerObject({
     objects: reads,
     work: async ({ object }) => {
@@ -671,6 +854,41 @@ describe('the checker, given a gap', () => {
     expect(report.engines).toEqual(['mergeAndWriteThing']);
     expect(report.configWriterSites).toEqual([
       'ops/Legacy.ts#function importThings',
+    ]);
+  });
+
+  test('finds a push that does not empty the list of the names that files wrote, or that does it after something else', () => {
+    const none = check({
+      'ops/internal/Engine.ts': ENGINE.replace(
+        '  resetEsvNamesWrittenInFiles(state);\n',
+        ''
+      ),
+      'ops/Org.ts': OWN_PUSH.replace(
+        '  resetEsvNamesWrittenInFiles(state);\n',
+        ''
+      ),
+    });
+    expect(none.problems).toEqual([
+      `${OWN_PUSH_SITE}: does not call ${RESET} as its first statement`,
+      `${ENGINE_SITE}: does not call ${RESET} as its first statement`,
+    ]);
+    const late = check({
+      'ops/internal/Engine.ts': ENGINE.replace(
+        '  resetEsvNamesWrittenInFiles(state);\n',
+        '  const first = reads.length;\n  resetEsvNamesWrittenInFiles(state);\n'
+      ),
+    });
+    expect(late.problems).toEqual([
+      `${ENGINE_SITE}: does not call ${RESET} as its first statement`,
+    ]);
+    const another = check({
+      'ops/internal/Engine.ts': ENGINE.replace(
+        'resetEsvNamesWrittenInFiles(state);',
+        'somethingElse(state);'
+      ),
+    });
+    expect(another.problems).toEqual([
+      `${ENGINE_SITE}: does not call ${RESET} as its first statement`,
     ]);
   });
 
@@ -963,5 +1181,128 @@ describe('the checker, given a gap', () => {
     expect(report.configWriterSites).toEqual([
       'ops/Legacy.ts#function importThings',
     ]);
+  });
+});
+
+describe('the checker of the reads, given a gap', () => {
+  const READ = `
+import { noteEsvNamesWrittenInFile } from './internal/EsvPlaceholderPrecondition';
+export async function readText(reader, path, state) {
+  const content = await reader.readFile(path);
+  noteEsvNamesWrittenInFile({ text: content, state });
+  return content;
+}
+`;
+  const SITE = 'ops/Read.ts#function readText';
+  const none: ReadLists = { handedOn: {}, tellers: [] };
+  const run = (text: string, lists: ReadLists = none) =>
+    findUntoldReads({ 'ops/Read.ts': text }, lists);
+
+  test('finds no problem in a read that is followed by the call, and finds the read', () => {
+    const report = run(READ);
+    expect(report.problems).toEqual([]);
+    expect(report.reads).toEqual([SITE]);
+  });
+
+  test('finds a read that is not followed by the call, one whose call is before the read, and one whose call is in another function', () => {
+    const missing = run(READ.replace(/  noteEsvNames[^\n]*\n/, ''));
+    const before = run(`
+import { noteEsvNamesWrittenInFile } from './internal/EsvPlaceholderPrecondition';
+export async function readText(reader, path, state) {
+  noteEsvNamesWrittenInFile({ text: '', state });
+  return await reader.readFile(path);
+}
+`);
+    const elsewhere = run(`
+import { noteEsvNamesWrittenInFile } from './internal/EsvPlaceholderPrecondition';
+export async function readText(reader, path) { return reader.readFile(path); }
+export async function other(content, state) { noteEsvNamesWrittenInFile({ text: content, state }); }
+`);
+    for (const report of [missing, before, elsewhere]) {
+      expect(report.problems).toEqual([
+        `${SITE}: reads a file with readFile and is not followed by ${NOTE} in the same function, and is not listed as handing the content on`,
+      ]);
+    }
+  });
+
+  test('accepts a read that is listed as handing the content on, also in a method, and finds a listed read that is gone or that tells the names', () => {
+    const handsOn = `
+export async function readText(reader, path) { return reader.readFile(path); }
+export const watching = { async readFile(path) { return reader.readFile(path); } };
+`;
+    expect(
+      run(handsOn, {
+        handedOn: {
+          [SITE]: 'reason',
+          'ops/Read.ts#method readFile': 'reason',
+        },
+        tellers: [],
+      }).problems
+    ).toEqual([]);
+    expect(
+      run('export const nothing = 1;', {
+        handedOn: { [SITE]: 'x' },
+        tellers: [],
+      }).problems
+    ).toEqual([
+      `${SITE}: is in the list of the reads and has no readFile call`,
+    ]);
+    expect(
+      run(READ, { handedOn: { [SITE]: 'x' }, tellers: [] }).problems
+    ).toEqual([
+      `${SITE}: is listed as handing the content on and tells the names itself: take it off the list`,
+    ]);
+  });
+
+  test('finds a teller that no longer calls the function, and does not take the declaration of a method named readFile for a read', () => {
+    expect(
+      run('export function parseIt() {}', {
+        handedOn: {},
+        tellers: ['ops/Read.ts#function parseIt'],
+      }).problems
+    ).toEqual([
+      `ops/Read.ts#function parseIt: is listed as telling the names and does not call ${NOTE}`,
+    ]);
+    const declaration = run(
+      'export const reader = { async readFile(path) { return path; } };'
+    );
+    expect(declaration.problems).toEqual([]);
+    expect(declaration.reads).toEqual([]);
+  });
+});
+
+describe('the check of the option fromFiles, given a gap', () => {
+  const CHECK = `
+export async function assertEsvPlaceholdersInDataBeforeWrite({ data, subject = 'x', fromFiles, state }: {
+  data: unknown;
+  subject?: string;
+  fromFiles: boolean;
+  state: object;
+}): Promise<void> {}
+`;
+  test('accepts a required option, and finds an optional one, one with a default, one of another type and one that is gone', () => {
+    expect(fromFilesIsRequired(CHECK)).toBe(true);
+    expect(
+      fromFilesIsRequired(
+        CHECK.replace('fromFiles: boolean', 'fromFiles?: boolean')
+      )
+    ).toBe(false);
+    expect(
+      fromFilesIsRequired(
+        CHECK.replace(
+          "subject = 'x', fromFiles,",
+          "subject = 'x', fromFiles = false,"
+        )
+      )
+    ).toBe(false);
+    expect(
+      fromFilesIsRequired(
+        CHECK.replace('fromFiles: boolean', 'fromFiles: string')
+      )
+    ).toBe(false);
+    expect(fromFilesIsRequired(CHECK.replaceAll('fromFiles', 'fromFile'))).toBe(
+      false
+    );
+    expect(fromFilesIsRequired('export const nothing = 1;')).toBe(false);
   });
 });

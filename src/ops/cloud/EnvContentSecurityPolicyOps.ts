@@ -12,7 +12,10 @@ import {
   type VirtualFileSet,
 } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
-import { assertEsvPlaceholdersInDataBeforeWrite } from '../internal/EsvPlaceholderPrecondition';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from '../internal/EsvPlaceholderPrecondition';
 import {
   fileOfObject,
   mergeSingleton,
@@ -427,6 +430,8 @@ export async function pushCspConfig({
   policy?: 'enforced' | 'report-only';
   state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   if (policy !== undefined && !CSP_POLICIES.includes(policy)) {
     throw new FrodoError(
       `The policy to push is '${CSP_POLICIES.join("' or '")}', not another name.`
