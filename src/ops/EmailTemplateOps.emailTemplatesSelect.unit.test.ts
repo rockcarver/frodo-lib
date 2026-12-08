@@ -762,4 +762,14 @@ describe('the method of the facade', () => {
     expect(doc?.params[0].description).toMatch(/^Optional\./);
     expect(JSON.stringify(doc)).not.toMatch(COMMAND_LINE_WORDS);
   });
+
+  it('names in the generated help the read that sends the requests, and every rule that refuses a name, the one of the semicolon included', () => {
+    const description = helpOf('pullEmailTemplatesConfig')?.description ?? '';
+
+    expect(description).toContain('`readEmailTemplate`');
+    expect(description).toContain('`;x`, `.;x`, `..;x`');
+    for (const refused of ['`.` or `..`', 'a slash', 'a backslash', '`${`']) {
+      expect(description).toContain(refused);
+    }
+  });
 });

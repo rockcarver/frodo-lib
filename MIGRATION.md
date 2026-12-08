@@ -1576,7 +1576,8 @@ releases missed):
   `pushSchedulesConfig`. They carry the logic that the config-manager commands of
   frodo-cli had for these four types, with the same requests in the same order (a
   pull is the one list request of `readCustomNodes`, `readEmailTemplates` or
-  `readConfigEntitiesByType`; a push is, for each custom node, the create request of
+  `readConfigEntitiesByType`, but for the pull of the email templates that is
+  given `select`, see below; a push is, for each custom node, the create request of
   `importCustomNodes` and, when the tenant answers that the node exists, its update
   request, and one update request for each email template, endpoint and schedule)
   and the same files: a folder for each object, `custom-nodes/nodes/<name>/`,
@@ -1606,9 +1607,13 @@ releases missed):
     the file set that a pull gives, and a push pushes every folder that the file set
     holds. Of the commands only the one for email templates made another request
     when it was given a name: it read that one template by its id, where the
-    function always reads the list, and the list leaves out the templates that the
-    tenant gives as default templates, so the named read could also reach a template
-    that the list does not return.
+    function of 5.0.0-70 always reads the list, and the list leaves out the
+    templates that the tenant gives as default templates, so the named read could
+    also reach a template that the list does not return. From 5.0.0-71 the pull of
+    the email templates takes `select`, the names of the templates to read: it
+    reads each named template by its id, one request for each name, and no list (so
+    it can also reach a template that the list leaves out); every other pull of this
+    bullet still cannot be narrowed.
   - What the commands left out without a word is a `not-of-type` finding with its
     reason, and the pull still owns its folder: an endpoint whose script is a file
     on the server, whose context is a text that starts with `util`, or that is
