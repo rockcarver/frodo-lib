@@ -323,7 +323,8 @@ export async function updateAdminFederationProvider({
   } catch (importError) {
     if (
       importError.response?.status === 400 &&
-      importError.response?.data?.message === 'Invalid attribute specified.'
+      importError.response?.data?.message === 'Invalid attribute specified.' &&
+      Array.isArray(importError.response?.data?.detail?.validAttributes)
     ) {
       const { validAttributes } = importError.response.data.detail;
       validAttributes.push('_id', '_type');
