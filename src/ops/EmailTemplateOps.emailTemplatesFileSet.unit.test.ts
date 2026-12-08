@@ -1016,7 +1016,7 @@ describe('the methods of the facade', () => {
     );
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
+  it('takes the reader and nothing else for the push, which has no result callback, and the names of the templates for the pull: in the code and in the generated help', () => {
     expect(
       instance().library.email.template.pushEmailTemplatesConfig.length
     ).toBe(1);
@@ -1026,9 +1026,12 @@ describe('the methods of the facade', () => {
     expect(helpOf('pushEmailTemplatesConfig')?.signature).toBe(
       'pushEmailTemplatesConfig(reader: FileSetReader): Promise<PushOutcome[]>'
     );
-    expect(helpOf('pullEmailTemplatesConfig')?.params).toEqual([]);
+    // the pull takes the names of the templates to read and nothing else (see `EmailTemplateOps.emailTemplatesSelect`)
+    expect(
+      helpOf('pullEmailTemplatesConfig')?.params.map((p) => p.name)
+    ).toEqual(['select']);
     expect(helpOf('pullEmailTemplatesConfig')?.signature).toBe(
-      'pullEmailTemplatesConfig(): Promise<PullResult>'
+      'pullEmailTemplatesConfig(select?: string[]): Promise<PullResult>'
     );
   });
 
