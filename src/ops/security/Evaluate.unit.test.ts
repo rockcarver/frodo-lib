@@ -624,6 +624,55 @@ describe('the values a mitigation plan would write are bounded', () => {
     }
   );
 
+  it.each([
+    ['set', 0],
+    ['add-element', 1],
+    ['set-in-element', 2],
+  ])(
+    'keeps at most 1000 items and 8 levels of a literal that the %s step writes',
+    async (_name, index) => {
+      const long = Array.from({ length: 1200 }, (_, item) => item);
+      let deep: unknown = 'bottom';
+      for (let level = 0; level < 20; level++) deep = [deep];
+      const build = [
+        (value: unknown) =>
+          clientProbe([
+            {
+              op: 'set',
+              path: 'coreOAuth2ClientConfig.redirectionUris',
+              to: value,
+            },
+          ]),
+        (value: unknown) =>
+          clientProbe([
+            {
+              op: 'add-element',
+              to: 'coreOAuth2ClientConfig.redirectionUris',
+              value,
+            },
+          ]),
+        (value: unknown) =>
+          passwordProbe([
+            {
+              op: 'set-in-element',
+              from: 'validator',
+              where: { path: 'type', op: 'eq', value: 'length-based' },
+              path: 'minPasswordLength',
+              to: value,
+            },
+          ]),
+      ][index];
+      const data = steps[index][2];
+      const listed = await plan(build(long), data);
+      expect(listed.to).toHaveLength(1000);
+      const nested = await plan(build(deep), data);
+      let levels = 0;
+      for (let item = nested.to; Array.isArray(item); item = item[0]) levels++;
+      expect(levels).toBeLessThanOrEqual(8);
+      expect(JSON.stringify(nested.to)).not.toContain('bottom');
+    }
+  );
+
   const placements: [string, string, string][] = [
     ['a leading space', ` ${withSecret}`, ' http://***@a/cb'],
     ['a leading tab', `\t${withSecret}`, '\thttp://***@a/cb'],
