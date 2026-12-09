@@ -60,6 +60,21 @@ describe('security facade operations', () => {
     expect(result.coverage.sourcesUnreadable).toHaveLength(1);
   });
 
+  it('uses the package semver rather than the decorated display version', async () => {
+    const result = await scanSecurity({
+      ...findingOptions,
+      checks: ['authn.demo-key-alias'],
+      versions: undefined,
+      readSource: () => ({ security: { keyAlias: 'production' } }),
+    });
+    expect(result.tool.lib).toBe('5.0.0-70');
+    expect(result.tool.lib).not.toContain(process.version);
+    expect(result.catalogue.notLoaded).toHaveLength(13);
+    expect(result.catalogue.notLoaded[0].reason).toBe(
+      'needs frodo-lib >= 5.0.0-71'
+    );
+  });
+
   it('honors strict catalogue coverage', async () => {
     const result = await scanSecurity({
       ...findingOptions,

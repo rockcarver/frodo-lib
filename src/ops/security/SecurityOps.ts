@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import Constants from '../../shared/Constants';
 import type { State } from '../../shared/State';
+import { getVersionFromPackage } from '../../shared/Version';
 import { FrodoError } from '../FrodoError';
 import {
   acceptSecurityBaseline,
@@ -111,7 +112,7 @@ export async function scanSecurity({
     'cloud') as SecurityDeployment;
   const targetRealm =
     realm || Constants.DEPLOYMENT_TYPE_REALM_MAP[deployment] || '/';
-  const runtimeVersions = versions ?? { lib: state.getFrodoVersion() };
+  const runtimeVersions = versions ?? { lib: getVersionFromPackage() };
   const policy = deepMergeSecurityPolicy(
     policyDefaultsJson as Record<string, unknown>,
     policyOverride ?? {}
@@ -278,7 +279,7 @@ export async function validateChecks({
 }: LoadSecurityCatalogueOptions & {
   state: State;
 }): Promise<SecurityChecksValidationResult> {
-  const versions = options.versions ?? { lib: state.getFrodoVersion() };
+  const versions = options.versions ?? { lib: getVersionFromPackage() };
   const policy = deepMergeSecurityPolicy(
     policyDefaultsJson as Record<string, unknown>,
     options.policy ?? {}
@@ -361,7 +362,7 @@ export function statusChecks({
   state,
   ...options
 }: LoadSecurityCatalogueOptions & { state: State }): SecurityCatalogueStatus {
-  const versions = options.versions ?? { lib: state.getFrodoVersion() };
+  const versions = options.versions ?? { lib: getVersionFromPackage() };
   const loaded = loadSecurityCatalogue({ ...options, versions });
   return {
     version: BUILTIN_SECURITY_CATALOGUE.catalogue,
