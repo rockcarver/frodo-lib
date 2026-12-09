@@ -990,6 +990,28 @@ describe('a layer whose properties cannot be read', () => {
     }
   );
 
+  it('loads the copy of a layer, not what a second read of the layer returns', () => {
+    const document = layer([clientCheck()]);
+    let reads = 0;
+    Object.defineProperty(document, 'checks', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return reads === 1
+          ? [clientCheck()]
+          : [clientCheck({ id: 'xx.second-read' })];
+      },
+    });
+    const result = loadSecurityCatalogue({
+      layers: [document],
+      policy,
+      versions,
+    });
+    expect(loadedIds(result)).toContain('xx.probe');
+    expect(loadedIds(result)).not.toContain('xx.second-read');
+    expect(reads).toBe(1);
+  });
+
   it('names the layer by its position when its name cannot be read', () => {
     const result = loadSecurityCatalogue({
       layers: [throwing('catalogue')],
