@@ -65,6 +65,15 @@ function isObject(value: unknown): value is DataObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as AsyncIterable<unknown>)[Symbol.asyncIterator] ===
+      'function'
+  );
+}
+
 function unwrap(value: unknown): unknown {
   return isObject(value) && 'value' in value ? value.value : value;
 }
@@ -497,17 +506,7 @@ export async function runSecurityChecks({
     });
   };
 
-  for (const check of checks) {
-    if (only && !only.includes(check.id)) continue;
-    if (!check.applies.deployments.includes(deployment)) {
-      skipped++;
-      continue;
-    }
-    const result = await source(check.read);
-    if (!result.ok) continue;
-    checksRun++;
-    evaluatedChecks.push(check.id);
-    const data = result.data;
+  const evaluateCheck = (check: SecurityCheck, data: unknown): void => {
     const evaluation = check.evaluate;
     const subjectOf = (context: { element?: DataObject }) => ({
       type: check.subject.type,
@@ -549,6 +548,57 @@ export async function runSecurityChecks({
       )
         add(check, subjectOf({}), element, {}, data);
     }
+  };
+
+  const processed = new Set<SecurityCheck>();
+  for (const [index, check] of checks.entries()) {
+    if (processed.has(check) || (only && !only.includes(check.id))) continue;
+    if (!check.applies.deployments.includes(deployment)) {
+      skipped++;
+      continue;
+    }
+    const result = await source(check.read);
+    if (!result.ok) continue;
+    if (isAsyncIterable(result.data)) {
+      // Every check of this source sees each page before the next page is
+      // requested. No complete client list is accumulated or reread.
+      const pagedChecks = checks
+        .slice(index)
+        .filter(
+          (candidate) =>
+            !processed.has(candidate) &&
+            candidate.read === check.read &&
+            (!only || only.includes(candidate.id)) &&
+            candidate.applies.deployments.includes(deployment)
+        );
+      for (const candidate of pagedChecks) processed.add(candidate);
+      let complete = false;
+      try {
+        for await (const page of result.data)
+          for (const candidate of pagedChecks) evaluateCheck(candidate, page);
+        complete = true;
+      } catch (error) {
+        const lastGoodCookie = (error as { lastGoodCookie?: unknown })
+          ?.lastGoodCookie;
+        unreadable.push({
+          source: check.read,
+          error: error instanceof Error ? error.message : String(error),
+          ...(typeof lastGoodCookie === 'string' && lastGoodCookie
+            ? { lastGoodCookie }
+            : {}),
+        });
+      }
+      // A failed stream is not an evaluated check: its baseline entries must
+      // not become resolved merely because later pages were not evaluated.
+      if (complete) {
+        checksRun += pagedChecks.length;
+        evaluatedChecks.push(...pagedChecks.map((candidate) => candidate.id));
+      }
+      continue;
+    }
+    checksRun++;
+    evaluatedChecks.push(check.id);
+    evaluateCheck(check, result.data);
   }
   const collisions = new Map<string, number>();
   for (const finding of findings)

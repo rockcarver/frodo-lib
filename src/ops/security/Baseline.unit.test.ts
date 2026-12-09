@@ -1,3 +1,4 @@
+import { FrodoError } from '../FrodoError';
 import {
   acceptSecurityBaseline,
   compareSecurityBaseline,
@@ -235,5 +236,26 @@ describe('security baseline acceptance', () => {
         now: NOW,
       })
     ).toThrow('Invalid acknowledgement expiry');
+  });
+});
+
+it('reports an unknown finding as a FrodoError with the same message', () => {
+  const error = (() => {
+    try {
+      acceptSecurityBaseline(initialBaseline(), {
+        id: 'SEC-ATH-00000099',
+        reason: 'Reviewed acknowledgement',
+        owner: 'security-owner',
+        now: NOW,
+      });
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  })();
+  expect(error).toBeInstanceOf(FrodoError);
+  expect(error).toMatchObject({
+    name: 'FrodoError',
+    message: 'Unknown finding id: SEC-ATH-00000099',
   });
 });

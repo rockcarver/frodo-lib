@@ -391,4 +391,93 @@ describe('source handling and evidence', () => {
       { source: 'authn-settings', error: 'not allowed' },
     ]);
   });
+
+  it('evaluates every client check page by page with finding ids identical to raw data', async () => {
+    const checks = loaded.checks.filter((check) =>
+      ['oauth2.client.implicit-grant', 'oauth2.client.password-grant'].includes(
+        check.id
+      )
+    );
+    const client = (id: string, grantTypes: string[]) => ({
+      _id: id,
+      advancedOAuth2ClientConfig: { grantTypes },
+    });
+    const firstPage = [client('client-1', ['implicit'])];
+    const secondPage = [
+      client('client-2', ['password']),
+      client('client-3', ['authorization_code', 'implicit']),
+    ];
+    const readPaged = jest.fn(async function* () {
+      yield firstPage;
+      yield secondPage;
+    });
+    const paged = await runSecurityChecks({
+      checks,
+      policy,
+      readSource: readPaged,
+    });
+    const raw = await runSecurityChecks({
+      checks,
+      policy,
+      readSource: () => [...firstPage, ...secondPage],
+    });
+    expect(readPaged).toHaveBeenCalledTimes(1);
+    expect(paged.findings).toHaveLength(3);
+    expect(
+      paged.findings.map((finding) => [finding.check, finding.id])
+    ).toEqual(raw.findings.map((finding) => [finding.check, finding.id]));
+    expect(paged.checksRun).toBe(2);
+    expect(paged.evaluatedChecks).toEqual(checks.map((check) => check.id));
+    expect(paged.unreadable).toEqual([]);
+  });
+
+  it('reports a later-page failure with its resume cookie and no evaluated checks', async () => {
+    const checks = loaded.checks.filter(
+      (check) => check.read === 'oauth2-clients'
+    );
+    const readSource = async function* () {
+      yield [
+        {
+          _id: 'client-1',
+          advancedOAuth2ClientConfig: { grantTypes: ['implicit'] },
+        },
+      ];
+      throw Object.assign(new Error('synthetic later-page failure'), {
+        lastGoodCookie: 'resume-cookie',
+      });
+    };
+    const result = await runSecurityChecks({ checks, policy, readSource });
+    expect(result.findings).toHaveLength(1);
+    expect(result.checksRun).toBe(0);
+    expect(result.evaluatedChecks).toEqual([]);
+    expect(result.unreadable).toEqual([
+      {
+        source: 'oauth2-clients',
+        error: 'synthetic later-page failure',
+        lastGoodCookie: 'resume-cookie',
+      },
+    ]);
+  });
+
+  it('preserves ordinary raw-array source behavior for OAuth2 clients', async () => {
+    const check = loaded.checks.find(
+      (item) => item.id === 'oauth2.client.implicit-grant'
+    )!;
+    const clients = [
+      {
+        _id: 'legacy-client',
+        advancedOAuth2ClientConfig: { grantTypes: ['implicit'] },
+      },
+    ];
+    const result = await runSecurityChecks({
+      checks: [check],
+      policy,
+      readSource: () => Promise.resolve(clients),
+    });
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0].subject.id).toBe('legacy-client');
+    expect(result.checksRun).toBe(1);
+    expect(result.evaluatedChecks).toEqual([check.id]);
+    expect(result.unreadable).toEqual([]);
+  });
 });

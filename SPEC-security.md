@@ -95,6 +95,8 @@ Finding {
 
 JSON has `schema: 1` and contains tool versions; environment and deployment; catalogue version, layers, hashes and not-loaded reasons; coverage; risk/status summary; findings; `failOn`; and `exitCode`.
 
+Potentially unbounded client collections use cursor paging and asynchronous iteration; evaluation proceeds per page instead of materializing the complete collection. A failed continuation preserves `lastGoodCookie` for resuming and leaves every check on that source unevaluated, so partial data cannot resolve or prune baseline entries as though coverage were complete. `frodo.security.scan()` evaluates one realm as a library operation; the CLI composes these scans across all discovered realms for the whole-environment default. The original non-paged OAuth2-client API behavior remains unchanged when paging is not requested.
+
 ## 4. Mitigation definitions
 
 Strengths are `automatic`, `guarded`, and `manual`. No bundled check is automatic today. A custom layer may declare automatic mitigations only when it sets `allowAutomatic: true`; runtime use additionally requires the operator’s `--allow-custom-automatic` option or `"allowCustomAutomatic": true` in `.frodo/security-scan/config.json`. Without runtime enablement, the finding remains visible, its mitigation degrades to a manual plan, and a warning explains why. All reports retain `origin: custom`, including when custom automatic mitigation is enabled.

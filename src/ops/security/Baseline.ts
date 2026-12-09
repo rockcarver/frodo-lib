@@ -1,3 +1,4 @@
+import { FrodoError } from '../FrodoError';
 import type {
   SecurityBaseline,
   SecurityBaselineComparison,
@@ -231,7 +232,7 @@ export function acceptSecurityBaseline(
     accepted++;
   }
   if (!accepted)
-    throw new Error(
+    throw new FrodoError(
       id ? `Unknown finding id: ${id}` : `No findings for check: ${check}`
     );
   baseline.findings = sortedFindings(baseline.findings);

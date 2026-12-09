@@ -273,6 +273,12 @@ export interface SecurityLoadedCatalogue {
 export interface SecuritySourceFailure {
   source: SecuritySourceName;
   error: string;
+  /**
+   * Opaque cookie returned by the last successfully read page. It is present
+   * only for resumable paged sources and can be passed to that source's
+   * `pageCookie` argument; it is absent for ordinary Promise/raw sources.
+   */
+  lastGoodCookie?: string;
 }
 
 export interface SecurityCoverage {
