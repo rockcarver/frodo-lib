@@ -208,6 +208,59 @@ describe('regular expressions of a layer', () => {
     );
   }
 
+  const sequences = [
+    '(a|a)'.repeat(10) + 'b',
+    '(a|a)(a|a)(a|a)(a|a)(a|a)a*c',
+    '(?:a|aa)(?:a|aa)(?:a|aa)(?:a|aa)b',
+  ];
+  for (const [where, build] of Object.entries(withRegexIn)) {
+    it.each(sequences)(
+      `refuses the alternation sequence %s in ${where} at load, in a scan and in validate`,
+      async (pattern) => {
+        const document = layer([build(pattern)]);
+        const result = runtime(document);
+        expect(loadedIds(result)).not.toContain('xx.probe');
+        expect(result.notLoaded).toEqual([
+          expect.objectContaining({
+            id: 'xx.probe',
+            reason: expect.stringMatching(
+              /^invalid definition: .*too many (alternations|bounded)/
+            ),
+          }),
+        ]);
+        expect(author(document).problems.join('\n')).toMatch(
+          /xx\.probe: .*too many (alternations|bounded)/
+        );
+        const report = await scanSecurity({
+          state,
+          realm: 'alpha',
+          versions,
+          layers: [document],
+          readSource: () => [
+            {
+              _id: 'c1',
+              coreOAuth2ClientConfig: { scopes: ['a'.repeat(4096)] },
+            },
+          ],
+          checks: ['xx.probe'],
+          strictCatalogue: true,
+        });
+        expect(report.catalogue.notLoaded.map((entry) => entry.id)).toEqual([
+          'xx.probe',
+        ]);
+        expect(report.exitCode).toBe(2);
+      }
+    );
+  }
+
+  it('loads the pattern of a plain scheme check', () => {
+    const result = runtime(
+      layer([withRegexIn['anyMatches value']('^(?:http|https)://[^/]+$')])
+    );
+    expect(loadedIds(result)).toContain('xx.probe');
+    expect(result.notLoaded).toEqual([]);
+  });
+
   it('says so in validate and reports the check as not loaded in a scan', async () => {
     const document = layer([withRegexIn['anyMatches value']('(a+)+$')]);
     const validation = await validateChecks({
@@ -519,6 +572,112 @@ describe('paths and templates of a mitigation script', () => {
   });
 });
 
+describe('the length of the texts of a check', () => {
+  const cpu = <T>(run: () => T): { value: T; ms: number } => {
+    const started = process.cpuUsage();
+    const value = run();
+    const used = process.cpuUsage(started);
+    return { value, ms: (used.user + used.system) / 1000 };
+  };
+  const withValues = (values: unknown[]) =>
+    clientCheck({
+      mitigation: {
+        ...clientCheck().mitigation,
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.scopes',
+            values,
+          },
+        ],
+      },
+    });
+
+  it('refuses a long unclosed template at load without scanning it', () => {
+    const { value: result, ms } = cpu(() =>
+      author(layer([withValues(['${a.'.repeat(20000)])]))
+    );
+    expect(result.problems.join('\n')).toMatch(
+      /xx\.probe: script remove-values\.values: a text may have at most 1000 characters/
+    );
+    expect(result.checks.map((check) => check.id)).not.toContain('xx.probe');
+    expect(ms).toBeLessThan(1000);
+    const runtimeResult = runtime(layer([withValues(['${a.'.repeat(20000)])]));
+    expect(runtimeResult.notLoaded).toEqual([
+      expect.objectContaining({
+        id: 'xx.probe',
+        reason: expect.stringMatching(/at most 1000 characters/),
+      }),
+    ]);
+  });
+
+  it('accepts a text of 1000 characters and refuses one of 1001', () => {
+    expect(author(layer([withValues(['x'.repeat(1000)])])).problems).toEqual(
+      []
+    );
+    expect(
+      author(layer([withValues(['x'.repeat(1001)])])).problems.join('\n')
+    ).toMatch(/at most 1000 characters/);
+    expect(
+      author(layer([withValues([['y'.repeat(1001)]])])).problems.join('\n')
+    ).toMatch(/at most 1000 characters/);
+    expect(
+      author(layer([withValues([{ key: 'y'.repeat(1001) }])])).problems.join(
+        '\n'
+      )
+    ).toMatch(/at most 1000 characters/);
+  });
+
+  it('refuses a long text in a predicate value of the evaluation and of a script', () => {
+    const long = 'z'.repeat(1001);
+    const evaluation = clientCheck({
+      evaluate: {
+        type: 'each',
+        where: {
+          path: 'coreOAuth2ClientConfig.scopes',
+          op: 'containsAny',
+          value: [long],
+        },
+      },
+    });
+    expect(author(layer([evaluation])).problems.join('\n')).toMatch(
+      /evaluate\.where: a text may have at most 1000 characters/
+    );
+    const guard = clientCheck({
+      mitigation: {
+        ...clientCheck().mitigation,
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.scopes',
+            values: ['admin'],
+            when: {
+              path: 'coreOAuth2ClientConfig.scopes',
+              op: 'eq',
+              value: long,
+            },
+          },
+        ],
+      },
+    });
+    expect(author(layer([guard])).problems.join('\n')).toMatch(
+      /at most 1000 characters/
+    );
+  });
+
+  it('refuses a long default of a parameter', () => {
+    const check = clientCheck({
+      mitigation: {
+        ...clientCheck().mitigation,
+        params: { p: { type: 'string', default: 'p'.repeat(1001) } },
+      },
+    });
+    expect(author(layer([check])).problems.join('\n')).toMatch(
+      /parameter p: a text may have at most 1000 characters/
+    );
+  });
+});
+
 describe('customer layers cannot silently weaken the catalogue', () => {
   const disabling = layer([clientCheck()], {
     disable: ['authn.lockout-disabled'],
@@ -762,6 +921,108 @@ describe('a layer must be plain JSON data', () => {
       layers: [withBigInt],
     });
     expect(validation.ok).toBe(false);
+  });
+});
+
+describe('a layer whose properties cannot be read', () => {
+  const throwing = (property: string): SecurityCatalogueDocument => {
+    const document = layer([clientCheck()]);
+    Object.defineProperty(document, property, {
+      enumerable: true,
+      get() {
+        throw new Error('getter boom');
+      },
+    });
+    return document;
+  };
+  const revoked = (): SecurityCatalogueDocument => {
+    const { proxy, revoke } = Proxy.revocable(layer([clientCheck()]), {});
+    revoke();
+    return proxy;
+  };
+  const cases: [string, () => SecurityCatalogueDocument][] = [
+    ['a getter of the name that throws', () => throwing('catalogue')],
+    ['a getter of the checks that throws', () => throwing('checks')],
+    ['a getter of the namespace that throws', () => throwing('namespace')],
+    ['a getter of the disable list that throws', () => throwing('disable')],
+    ['a revoked proxy', revoked],
+  ];
+  const other = layer([clientCheck({ id: 'yy.probe' })], {
+    catalogue: 'other',
+    namespace: 'yy',
+  });
+
+  it.each(cases)(
+    'turns %s into a problem of the layer and keeps the other layers',
+    (_name, build) => {
+      const result = loadSecurityCatalogue({
+        layers: [build(), other],
+        policy,
+        versions,
+      });
+      expect(result.problems.join('\n')).toMatch(/not plain JSON data/);
+      expect(loadedIds(result)).toContain('yy.probe');
+      expect(loadedIds(result)).not.toContain('xx.probe');
+    }
+  );
+
+  it.each(cases)(
+    'does not throw in validate or in a scan with %s',
+    async (_name, build) => {
+      const validation = await validateChecks({
+        state,
+        versions,
+        layers: [build()],
+      });
+      expect(validation.ok).toBe(false);
+      expect(validation.problems.join('\n')).toMatch(/not plain JSON data/);
+      const report = await scanSecurity({
+        state,
+        realm: 'alpha',
+        versions,
+        layers: [build(), other],
+        readSource: () => ({}),
+        checks: ['yy.probe'],
+      });
+      expect(report.catalogue.problems.join('\n')).toMatch(
+        /not plain JSON data/
+      );
+    }
+  );
+
+  it('names the layer by its position when its name cannot be read', () => {
+    const result = loadSecurityCatalogue({
+      layers: [throwing('catalogue')],
+      policy,
+      versions,
+    });
+    expect(result.problems).toEqual([
+      expect.stringMatching(/^layer 1: the layer is not plain JSON data/),
+    ]);
+  });
+
+  it('reads a function or a symbol as a layer that is not an object', () => {
+    const result = loadSecurityCatalogue({
+      layers: [(() => 1) as unknown as SecurityCatalogueDocument],
+      policy,
+      versions,
+    });
+    expect(result.problems).toEqual([
+      'layer 1: catalogue layer is not an object',
+    ]);
+  });
+
+  it('reads the checks a layer declares from a copy, so that a family of a throwing layer is unknown, not a crash', async () => {
+    await expect(
+      scanSecurity({
+        state,
+        realm: 'alpha',
+        versions,
+        layers: [throwing('checks')],
+        readSource: () => ({}),
+        families: ['XPR'],
+      })
+    ).rejects.toThrow(/Unknown security check or family: XPR/);
   });
 });
 

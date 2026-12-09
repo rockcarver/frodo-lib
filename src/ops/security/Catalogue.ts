@@ -52,6 +52,8 @@ const RISKS: SecurityRisk[] = [
 const DEPLOYMENTS = ['cloud', 'forgeops', 'classic'];
 const STRATEGIES = ['automatic', 'guarded', 'manual'];
 const PRECONDITIONS = ['confirm', 'references', 'traffic'];
+/** Longest text of a predicate value, a parameter default or a script step. */
+const SECURITY_SCRIPT_TEXT_MAX_LENGTH = 1000;
 const ID = /^[a-z0-9]+(\.[a-z0-9-]+)+$/;
 
 function maxVersion(versions: (string | undefined)[]): string | null {
@@ -214,7 +216,20 @@ export function validateSecurityCheck(
       for (const item of Object.values(value)) textsOf(item, out);
     return out;
   };
+  // A text is scanned for templates when a check is validated and when it runs,
+  // and the scan is quadratic on a long unclosed template: cap the length.
+  const longTexts = (value: unknown, where: string): boolean => {
+    const long = textsOf(value).some(
+      (text) => text.length > SECURITY_SCRIPT_TEXT_MAX_LENGTH
+    );
+    if (long)
+      at(
+        `${where}: a text may have at most ${SECURITY_SCRIPT_TEXT_MAX_LENGTH} characters`
+      );
+    return long;
+  };
   const templates = (value: unknown, where: string, scope: ScriptScope) => {
+    if (longTexts(value, where)) return;
     for (const text of textsOf(value)) {
       for (const found of text.matchAll(/\$\{([a-zA-Z]+)(?:\.([^}]+))?\}/g)) {
         const [, name, field] = found;
@@ -265,6 +280,7 @@ export function validateSecurityCheck(
       if (problem) at(`${where}: ${problem}`);
     }
     if (script) templates(value.value, where, script);
+    else longTexts(value.value, where);
     if (value.op === 'anyMatches') {
       const policyValue =
         typeof value.value === 'string' && /^\$\{policy\./.test(value.value);
@@ -376,9 +392,13 @@ export function validateSecurityCheck(
     if (mitigation.script !== undefined && !Array.isArray(mitigation.script))
       at('mitigation.script must be a list');
     else for (const value of mitigation.script ?? []) step(value, 0, new Map());
-    for (const [name, specification] of Object.entries(mitigation.params ?? {}))
+    for (const [name, specification] of Object.entries(
+      mitigation.params ?? {}
+    )) {
       if (!['number', 'string', 'boolean'].includes(specification.type))
         at(`parameter ${name}: type must be number, string, or boolean`);
+      longTexts(specification.default, `parameter ${name}`);
+    }
     for (const precondition of mitigation.preconditions ?? [])
       if (!PRECONDITIONS.includes(precondition.kind))
         at(`unknown precondition kind ${precondition.kind}`);
@@ -540,6 +560,61 @@ function failureText(error: unknown): string {
   }
 }
 
+/**
+ * Copy a customer layer through JSON, which is also the proof that it is plain
+ * data: a property that throws when read, a revoked proxy, a circular layer or
+ * a value that JSON cannot hold becomes a problem of the layer, never an
+ * exception of the caller. Everything after this works on the copy, so that what
+ * is validated is what is hashed.
+ */
+function plainSecurityLayer(
+  layer: unknown,
+  index: number
+): { document: SecurityCatalogueDocument } | { failure: string } {
+  try {
+    const text = JSON.stringify(layer);
+    // undefined, a function and a symbol have no JSON form: not an object
+    if (text === undefined)
+      return { document: layer as SecurityCatalogueDocument };
+    return {
+      document: normalizeSecurityCatalogue(JSON.parse(text)),
+    };
+  } catch (error) {
+    let name = `layer ${index}`;
+    try {
+      const declared = (layer as { catalogue?: unknown } | null)?.catalogue;
+      if (typeof declared === 'string' && declared) name = declared;
+    } catch {
+      // the name of a layer that throws on read stays its position
+    }
+    return {
+      failure: `${name}: the layer is not plain JSON data (${failureText(error)})`,
+    };
+  }
+}
+
+/**
+ * List the checks that the bundled catalogue and the customer layers declare,
+ * loaded or not, read from a plain copy of each layer. A layer that cannot be
+ * copied declares none: it is reported as a problem by
+ * {@link loadSecurityCatalogue}.
+ *
+ * @param layers - The customer layers.
+ * @returns The declared checks.
+ */
+export function declaredSecurityChecks(
+  layers: SecurityCatalogueInput[] = []
+): SecurityCheck[] {
+  return [
+    BUILTIN_SECURITY_CATALOGUE,
+    ...layers.map((layer, position) => plainSecurityLayer(layer, position + 1)),
+  ].flatMap((entry) => {
+    const document = 'document' in entry ? entry.document : entry;
+    const checks = (document as SecurityCatalogueDocument | undefined)?.checks;
+    return Array.isArray(checks) ? checks : [];
+  });
+}
+
 /** Load bundled and custom data layers, applying version and safety gates. */
 export function loadSecurityCatalogue({
   layers = [],
@@ -563,10 +638,15 @@ export function loadSecurityCatalogue({
     BUILTIN_SECURITY_CATALOGUE.checks.map((check) => check.id.split('.')[0])
   );
 
-  for (const [index, document] of [
-    BUILTIN_SECURITY_CATALOGUE,
-    ...layers.map(normalizeSecurityCatalogue),
+  for (const [index, entry] of [
+    { document: BUILTIN_SECURITY_CATALOGUE },
+    ...layers.map((layer, position) => plainSecurityLayer(layer, position + 1)),
   ].entries()) {
+    if ('failure' in entry) {
+      problems.push(entry.failure);
+      continue;
+    }
+    const document = entry.document;
     if (!document || typeof document !== 'object') {
       problems.push(`layer ${index}: catalogue layer is not an object`);
       continue;
@@ -597,18 +677,9 @@ export function loadSecurityCatalogue({
       );
       continue;
     }
-    // A layer must be plain JSON data: hashing it is also the proof.
-    let sha256: string;
-    try {
-      sha256 = createHash('sha256')
-        .update(JSON.stringify(document))
-        .digest('hex');
-    } catch (error) {
-      problems.push(
-        `${layerName}: the layer is not plain JSON data (${failureText(error)})`
-      );
-      continue;
-    }
+    const sha256 = createHash('sha256')
+      .update(JSON.stringify(document))
+      .digest('hex');
     const declaredIds = document.checks.map((candidate) =>
       candidate && typeof candidate === 'object' ? candidate.id : undefined
     );

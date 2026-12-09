@@ -12,6 +12,7 @@ import {
 } from './Baseline';
 import {
   BUILTIN_SECURITY_CATALOGUE,
+  declaredSecurityChecks,
   loadSecurityCatalogue,
   resolveSecurityVersions,
   type LoadSecurityCatalogueOptions,
@@ -25,10 +26,8 @@ import {
 } from './Evaluate';
 import type {
   SecurityBaseline,
-  SecurityCatalogueDocument,
   SecurityCatalogueInput,
   SecurityCatalogueStatus,
-  SecurityCheck,
   SecurityChecksValidationResult,
   SecurityCheckTestResult,
   SecurityDeployment,
@@ -184,12 +183,7 @@ export async function scanSecurity({
           (family) => family.toUpperCase() === check.family.toUpperCase()
         ))
   );
-  const declaredChecks = [BUILTIN_SECURITY_CATALOGUE, ...layers].flatMap(
-    (layer) =>
-      Array.isArray((layer as SecurityCatalogueDocument)?.checks)
-        ? (layer as SecurityCatalogueDocument).checks
-        : [layer as SecurityCheck]
-  );
+  const declaredChecks = declaredSecurityChecks(layers);
   const knownIds = new Set(loaded.checks.map((check) => check.id));
   for (const entry of loaded.notLoaded) knownIds.add(entry.id);
   for (const entry of loaded.disabled) knownIds.add(entry.id);
