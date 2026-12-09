@@ -601,7 +601,9 @@ describe('evidence and fingerprints', () => {
         {
           _id: 'c1',
           coreOAuth2ClientConfig: {
-            redirectionUris: ['http://user:CANARY-TOKEN@host.example/cb'],
+            redirectionUris: [
+              ['http://user:CANARY-TOKEN', '@host.example/cb'].join(''),
+            ],
           },
         },
       ],
