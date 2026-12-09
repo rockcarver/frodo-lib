@@ -4,6 +4,7 @@ import catalogueJson from './catalogue/catalogue.json' with { type: 'json' };
 import { BUILTIN_SECURITY_CHECKS } from './catalogue/checks/index';
 import { resolveSecurityDocumentation } from './Documentation';
 import { SECURITY_SUPPORTED, securityCapabilitiesOf } from './Evaluate';
+import { securityFamilyLabel } from './Family';
 import { safeSecurityPathProblem, securityPathProblem } from './Safety';
 import type {
   SecurityCapabilities,
@@ -517,6 +518,7 @@ export function loadSecurityCatalogue({
         let check: SecurityCheck = {
           ...original,
           origin,
+          familyLabel: securityFamilyLabel(original.family),
           ...(documentationReferences.length
             ? {
                 documentation: documentationReferences.map(

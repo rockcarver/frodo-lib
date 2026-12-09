@@ -87,10 +87,10 @@ Finding {
 ```
 
 - Id: `SEC-<family>-<8 uppercase hex>` from SHA-256 of check id, realm, subject type, and subject id joined with NUL. Extend on collision.
-- Families: JRN, ATH, SES, OA2, PWD, SCR, ESV, IDM, LOG, ENV, ADM. Customer families begin with X.
+- Families: JRN, ATH, SES, OA2, PWD, SCR, ESV, IDM, LOG, ENV, ADM. Customer families begin with X. Loaded checks and findings carry `familyLabel`, pairing a human-readable family name with the code, for example `Authentication (ATH)` and `Custom (XAT)`.
 - Fingerprint: first 12 hex of SHA-256 over evidence JSON. Changed evidence reopens an acknowledgement.
 - Risk: `critical high medium low review info`; `review` requires human review and does not fail CI by default.
-- Origin: `frodo` for bundled definitions, `custom` for every customer layer.
+- Origin: `frodo` for bundled definitions, `custom` for every customer layer. This classifies the definition, never the cause of a finding. Human-readable descriptions use `Definition: Bundled with Frodo` or `Definition: Custom (customer-provided)`, while JSON retains the stable `origin` code.
 - Evidence never contains secret values. Script secrets are represented only by location and hash, with output/baseline/journal leak tests.
 
 JSON has `schema: 1` and contains tool versions; environment and deployment; catalogue version, layers, hashes and not-loaded reasons; coverage; risk/status summary; findings; `failOn`; and `exitCode`.

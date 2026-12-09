@@ -147,6 +147,8 @@ export interface SecurityCheck {
   documentation?: SecurityDocumentation[];
   id: string;
   family: string;
+  /** Human-readable family name followed by its stable code. */
+  familyLabel?: string;
   title: string;
   /** Human-readable check name, independent of a finding's subject. */
   name?: string;
@@ -226,6 +228,8 @@ export interface SecurityFinding {
   id: string;
   realm: string;
   check: string;
+  /** Human-readable family name followed by its stable code. */
+  familyLabel?: string;
   subject: SecuritySubject;
   risk: SecurityRisk;
   title: string;

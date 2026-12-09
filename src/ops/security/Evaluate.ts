@@ -481,6 +481,7 @@ export async function runSecurityChecks({
       id,
       realm,
       check: check.id,
+      familyLabel: check.familyLabel,
       subject,
       risk: check.risk,
       title: fill(check.title, context),

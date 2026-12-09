@@ -38,6 +38,7 @@ describe('security facade operations', () => {
       status: 'new',
       fails: true,
       name: 'Account lockout disabled',
+      familyLabel: 'Authentication (ATH)',
       explanation: expect.stringContaining('online password guesses'),
       riskRationale: expect.stringContaining('accounts across the realm'),
     });

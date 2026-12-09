@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import { resolveSecurityDocumentation } from './Documentation';
+import { securityFamilyLabel } from './Family';
 import type { SecurityCheck } from './SecurityTypes';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -56,6 +57,12 @@ describe('bundled per-check catalogue structure', () => {
     expect(resolveSecurityDocumentation('acme:internal-guide')).toEqual({
       reference: 'acme:internal-guide',
     });
+  });
+
+  it('names catalogued families without losing their codes', () => {
+    expect(securityFamilyLabel('ATH')).toBe('Authentication (ATH)');
+    expect(securityFamilyLabel('OA2')).toBe('OAuth 2.0 / OpenID Connect (OA2)');
+    expect(securityFamilyLabel('XAT')).toBe('Custom (XAT)');
   });
 
   it('hashes every indexed check file in the manifest', () => {
