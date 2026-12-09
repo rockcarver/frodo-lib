@@ -1735,12 +1735,13 @@ releases missed):
   - A secret is never written to a file in the clear, and a pull does not refuse
     an object for it. The values that are replaced by a reference to an ESV are: a
     text that is not empty and not a reference, a reference with a default
-    (`&{name|value}`) and a value that the tenant has encrypted (an object whose
-    only member is `$crypto`), in a member called `key`, `secret`, `password`,
+    (`&{name|value}`), in a member called `key`, `secret`, `password`,
     `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) of a
     remote proxy at any depth and of the properties of a connector
-    (`configurationProperties`); and every encrypted value of a connector or a
-    remote proxy, at any depth. A member with one of those names that holds a list
+    (`configurationProperties`); and every value that the tenant has encrypted, an
+    object that has `$crypto` as a member (the closed shape that IDM writes, or
+    anything else with that member, whatever else it holds), of a connector or a
+    remote proxy, at any depth and under any name. A member with one of those names that holds a list
     or an object is a secret as a whole: every text in it, at any depth and
     whatever it is called, is replaced (the name of the member or the number of
     the entry goes on in the place of the reference, for example
@@ -1750,9 +1751,13 @@ releases missed):
     and `&{esv.remote.proxy.<name of the proxy>.<place of the value>}` for a remote
     proxy, in lower case; a name that repeats or is longer than 100 characters ends
     with a checksum. Each reference is a `notice` finding that names the place and
-    the reference, never the value: an ESV with that name has to hold the value
-    before the file is pushed, and a push writes a reference as it is and looks
-    nothing up. A pull of connector definitions wrote the values as the tenant
+    the reference, never the value, and a name of a member in the place is written
+    with a control character, a format character (an override of the direction, a
+    zero width space) and a line or paragraph separator as an escape (`\u202e`):
+    an ESV with that name has to hold the value before the file is pushed, because
+    a push asks the tenant whether the ESV of a reference exists and refuses the
+    object when it does not (see the bullet on the guard below). A pull of connector
+    definitions wrote the values as the tenant
     answered them (an encrypted value, or a text); a pull of the mappings looks for
     no secret and changes none.
   - A remote proxy whose `instanceUrl` or `tokenEndpoint` has the host written out
@@ -1798,6 +1803,28 @@ releases missed):
     `mapping/<name>`) is one write of its own. `updateMapping`, which derives the
     `_id` and `syncAfter` of every entry and keeps no other property of `sync`, is
     not what the push uses and is not changed here.
+  - The file set that a default pull of the mappings gave is not what is stored:
+    it holds in every JSON the `_id` and the `syncAfter` that the library derives
+    from the place of each entry (the names of the entries before it). The default
+    push writes the mapping of a file as the file holds it, so with such a file set
+    every mapping that it holds is written with the derived values, and they
+    replace a `syncAfter` that was stored for it. The file set that is pushed back
+    unchanged, as a command line that reads the `sync` configuration stored does, is
+    the one that a pull with `legacyOnly` gave.
+  - A push of these three types is checked for the ESVs that each object names,
+    before the object is written, as the item on the pushes of a file set above
+    says: a connector definition, a remote proxy or a mapping that names an ESV
+    (`&{esv.<name>}` with no default, which the references of a pull are) that the
+    tenant does not hold is the error of the outcome of its file or folder, with
+    the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the
+    ESVs cannot be read), and no request writes it, and the others are written. So
+    the files that a pull wrote for a connector or a remote proxy that holds a secret
+    can be pushed once an ESV exists for each reference that they hold. A name that
+    the filling of a placeholder builds is checked and never named in the error. With
+    `replaceAll` every mapping is checked before the one request, and when one is
+    refused nothing is sent: it has the error, and each of the others the outcome
+    that nothing was sent. A push whose files name no ESV sends no request for the
+    ESVs.
   - A push of the mappings with `replaceAll` sends one `PUT config/sync` with the
     legacy mappings of the file set and DELETES every legacy mapping that the file
     set lacks, and every other property of the stored `sync` configuration. A file
@@ -1809,7 +1836,8 @@ releases missed):
     the JSON files hold: a file set that a pull gave without `legacyOnly` holds
     the `_id` and the `syncAfter` that the library derives in every JSON, and the
     replacement writes them into every entry of the stored configuration, so the
-    pull that feeds a `replaceAll` push is the one that passes `legacyOnly`.
+    pull that feeds a `replaceAll` push is the one that passes `legacyOnly` (the
+    same holds for the default push, see above).
   - A script of a mapping is read back only when it is a reference to a file of
     the folder at the top level of the mapping (`{ "type": "text/javascript",
     "file": "<name>.<member>.js" }`); a reference to a file of the server passes
