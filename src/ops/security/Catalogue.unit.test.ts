@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import StateImpl from '../../shared/State';
 import { FrodoError } from '../FrodoError';
 import {
@@ -1010,6 +1011,20 @@ describe('a layer whose properties cannot be read', () => {
     expect(loadedIds(result)).toContain('xx.probe');
     expect(loadedIds(result)).not.toContain('xx.second-read');
     expect(reads).toBe(1);
+  });
+
+  it('hashes the content of the copy of a layer', () => {
+    const first = layer([clientCheck()]);
+    const second = layer([
+      clientCheck({ title: 'Another title for the check' }),
+    ]);
+    const hashOf = (document: SecurityCatalogueDocument) =>
+      runtime(document).layers[1].sha256;
+    expect(hashOf(first)).toBe(
+      createHash('sha256').update(JSON.stringify(first)).digest('hex')
+    );
+    expect(hashOf(first)).toBe(hashOf(layer([clientCheck()])));
+    expect(hashOf(second)).not.toBe(hashOf(first));
   });
 
   it('names the layer by its position when its name cannot be read', () => {
