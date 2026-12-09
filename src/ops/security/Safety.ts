@@ -297,8 +297,11 @@ export function compileSecurityRegex(pattern: unknown): RegExp {
  * not looked at. A pattern that looks at the start of a value (`^openid`,
  * `^\s*http://`) is not affected; a pattern that looks for a character
  * anywhere in the value (the `*` of the redirect check) does not see one after
- * the cut. This is the only place where a catalogue pattern runs on tenant
- * data.
+ * the cut; an end anchor (`$`) matches at the end of the cut text, so a pattern
+ * that ends with `$` can match a longer value whose first characters end the
+ * way the pattern says (no bundled pattern can: `^openid(\||$)` needs the
+ * text to be `openid` and nothing more, or `openid|` and more). This is the
+ * only place where a catalogue pattern runs on tenant data.
  *
  * @param expression - A compiled expression from {@link compileSecurityRegex}.
  * @param value - The tenant value to test.

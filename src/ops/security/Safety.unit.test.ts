@@ -140,6 +140,10 @@ describe('security regular expressions', () => {
     expect(securityRegexTest(expression, `${'a'.repeat(last * 100)}b`)).toBe(
       false
     );
+    // the end anchor matches at the end of the cut text: the documented limit
+    expect(securityRegexTest(expression, `${'a'.repeat(last - 1)}bc`)).toBe(
+      true
+    );
     expect(securityRegexTest(compileSecurityRegex('^1$'), 1)).toBe(true);
   });
 
@@ -597,6 +601,10 @@ describe('security evidence values', () => {
     ['mailto:a', '@b.example'].join(''),
     'a/b//c',
     'file:///etc/hosts',
+    // whitespace ends an address: a comment and a mail address after it are not user info
+    ['see // a note, write to a', '@b.example'].join(''),
+    ['https://host.example/cb\tnote: a', '@b.example'].join(''),
+    ['//host.example\nowner: a', '@b.example'].join(''),
     '',
   ])('leaves %p as it is', (text) => {
     expect(safeSecurityEvidenceValue(text)).toBe(text);
