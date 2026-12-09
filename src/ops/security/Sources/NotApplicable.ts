@@ -3,7 +3,12 @@ import { isOperationNotAvailable } from '../../../utils/OperationNotAvailableUti
 import { canonicalSecurityRealm } from '../Baseline';
 import { SecuritySourceNotApplicableError } from '../Evaluate';
 
-/** True when the failure, or every failure it wraps, is HTTP 403 or the code OPERATION_NOT_AVAILABLE. */
+/**
+ * True when the failure, or every failure it wraps, is HTTP 403 or the code
+ * OPERATION_NOT_AVAILABLE. A `FrodoError` copies the status of the first error
+ * it wraps only, so the copy says nothing about the others: a failure that
+ * wraps a refusal and another failure is not a refusal.
+ */
 function isRefusal(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== 'object' || depth > 6) return false;
   if (isOperationNotAvailable(error)) return true;
@@ -12,7 +17,10 @@ function isRefusal(error: unknown, depth = 0): boolean {
     httpStatus?: unknown;
     originalErrors?: unknown;
   };
-  if (response?.status === 403 || httpStatus === 403) return true;
+  const wrapsSeveral =
+    Array.isArray(originalErrors) && originalErrors.length > 1;
+  if (!wrapsSeveral && (response?.status === 403 || httpStatus === 403))
+    return true;
   return (
     Array.isArray(originalErrors) &&
     originalErrors.length > 0 &&

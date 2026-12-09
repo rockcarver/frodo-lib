@@ -160,3 +160,37 @@ describe('security OAuth2 client pages: limits and unavailable realms', () => {
     ).rejects.toBeInstanceOf(SecurityClientPaginationError);
   });
 });
+
+describe('security OAuth2 client pages: answers that are not a page', () => {
+  it.each([
+    ['an empty text', ''],
+    ['a login page', '<html><body>Login</body></html>'],
+    ['null', null],
+    ['undefined', undefined],
+    ['a list', []],
+    ['a number', 7],
+    ['an empty object', {}],
+    ['an object of something else', { name: 'x' }],
+    ['a result that is a text', { result: 'x' }],
+    ['a result that is an object', { result: {} }],
+  ])('refuses %s as a page, with the cause', async (_name, answer) => {
+    getOAuth2Clients.mockResolvedValue(answer);
+    await expect(readOAuth2ClientPages({ state }).next()).rejects.toMatchObject(
+      {
+        message: 'Error reading security OAuth2 client pages',
+        originalErrors: [
+          expect.objectContaining({
+            message: 'The answer is not a page of OAuth2 clients',
+          }),
+        ],
+      }
+    );
+  });
+
+  it('refuses a cookie that is not text', async () => {
+    getOAuth2Clients.mockResolvedValue({ result: [], pagedResultsCookie: 7 });
+    await expect(
+      readOAuth2ClientPages({ state }).next()
+    ).rejects.toBeInstanceOf(SecurityClientPaginationError);
+  });
+});

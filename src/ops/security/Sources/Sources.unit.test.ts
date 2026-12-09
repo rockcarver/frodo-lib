@@ -185,6 +185,97 @@ describe('security sources reject answers that are not their configuration', () 
   });
 });
 
+describe('authentication settings and the OAuth2 provider reject answers that are not their configuration', () => {
+  const authnReader = (answer: unknown) =>
+    jest.fn(async () => answer) as unknown as jest.MockedFunction<
+      typeof readAuthenticationSettings
+    >;
+  const providerReader = (answer: unknown) =>
+    jest.fn(async () => answer) as unknown as jest.MockedFunction<
+      typeof readOAuth2Provider
+    >;
+  const notConfigurations: [string, unknown][] = [
+    ['an empty text', ''],
+    ['a login page', '<html><body>Login</body></html>'],
+    ['undefined', undefined],
+    ['a list', []],
+    ['a list of sections', [{ accountlockout: {} }]],
+    ['a number', 7],
+    ['an empty object', {}],
+    ['an object of something else', { name: 'x', error: 'proxy' }],
+    ['a section that is a text', { accountlockout: 'x', trees: 'y' }],
+    [
+      'a section that is a list',
+      { accountlockout: [], advancedOAuth2Config: [] },
+    ],
+    [
+      'a section that is null',
+      { accountlockout: null, advancedOAuth2Config: null },
+    ],
+  ];
+
+  it.each([...notConfigurations, ['null', null]])(
+    'refuses %s as the authentication settings',
+    async (_name, answer) => {
+      await expect(
+        readAuthenticationSecuritySource({ state }, authnReader(answer))
+      ).rejects.toMatchObject({
+        name: 'FrodoError',
+        message: 'Error reading security authentication settings',
+      });
+    }
+  );
+
+  it.each(notConfigurations)(
+    'refuses %s as the OAuth2 provider',
+    async (_name, answer) => {
+      await expect(
+        readProviderSecuritySource({ state }, providerReader(answer))
+      ).rejects.toMatchObject({
+        name: 'FrodoError',
+        message: 'Error reading security OAuth2 provider',
+      });
+    }
+  );
+
+  it.each([
+    ['the lockout section', { accountlockout: {} }],
+    [
+      'the trees section',
+      { trees: { authenticationTreeCookieHttpOnly: true } },
+    ],
+    ['the security section', { security: { keyAlias: 'k' }, _id: '' }],
+    ['the core section', { core: {} }],
+  ])('reads authentication settings with %s', async (_name, answer) => {
+    await expect(
+      readAuthenticationSecuritySource({ state }, authnReader(answer))
+    ).resolves.toBe(answer);
+  });
+
+  it.each([
+    ['the advanced section', { advancedOAuth2Config: {} }],
+    ['the core section', { coreOAuth2Config: {} }],
+    ['the consent section', { consent: {}, _id: '' }],
+  ])('reads an OAuth2 provider with %s', async (_name, answer) => {
+    await expect(
+      readProviderSecuritySource({ state }, providerReader(answer))
+    ).resolves.toBe(answer);
+  });
+
+  it('reads a realm without an OAuth2 provider as no provider', async () => {
+    await expect(
+      readProviderSecuritySource({ state }, providerReader(null))
+    ).resolves.toBeNull();
+  });
+
+  it('is not fooled by sections that sit in the prototype', async () => {
+    const inherited = Object.create({ accountlockout: {}, core: {} });
+    await expect(
+      readAuthenticationSecuritySource({ state }, authnReader(inherited))
+    ).rejects.toMatchObject({ name: 'FrodoError' });
+  });
+});
+
 describe('sources that a deployment does not offer', () => {
   const cloud = (realm: string, deploymentType = 'cloud') =>
     StateImpl({ deploymentType, realm, host: 'https://example.invalid/am' });
@@ -289,6 +380,41 @@ describe('sources that a deployment does not offer', () => {
       );
     }
   );
+
+  it('keeps a failure that wraps a refusal and another failure an unreadable source', async () => {
+    const wrapped = (...causes: Error[]) => new FrodoError('wrapped', causes);
+    for (const failure of [
+      wrapped(answer(403), answer(500)),
+      wrapped(answer(500), answer(403)),
+      wrapped(answer(403), new Error('socket closed')),
+      wrapped(wrapped(answer(403), answer(500))),
+      Object.assign(wrapped(answer(403), answer(500)), { httpStatus: 403 }),
+    ]) {
+      const authn = readAuthenticationSecuritySource(
+        { state: cloud('/') },
+        authnReader(failure)
+      );
+      await expect(authn).rejects.toMatchObject({
+        message: 'Error reading security authentication settings',
+      });
+      await expect(authn).rejects.not.toBeInstanceOf(
+        SecuritySourceNotApplicableError
+      );
+      await expect(
+        readClientsSecuritySource({ state: cloud('/') }, clientsReader(failure))
+      ).rejects.not.toBeInstanceOf(SecuritySourceNotApplicableError);
+    }
+  });
+
+  it('treats a failure that wraps only refusals as not applicable', async () => {
+    const wrapped = new FrodoError('wrapped', [answer(403), answer(403)]);
+    await expect(
+      readAuthenticationSecuritySource(
+        { state: cloud('/') },
+        authnReader(wrapped)
+      )
+    ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+  });
 
   it('does not let a state that cannot name its realm hide a failure', async () => {
     await expect(
