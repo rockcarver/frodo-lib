@@ -1,7 +1,8 @@
 import StateImpl from '../../shared/State';
 import { getVersionFromPackage } from '../../shared/Version';
+import { FrodoError } from '../FrodoError';
 import { BUILTIN_SECURITY_CATALOGUE, SECURITY_CAPABILITIES } from './Catalogue';
-import {
+import Security, {
   compareBaselines,
   describeSecurityFinding,
   loadChecks,
@@ -216,5 +217,34 @@ describe('security facade operations', () => {
       baseline: scan.nextBaseline,
     });
     expect(compared.findings[0].status).toBe('known');
+  });
+});
+
+describe('the failure threshold of a baseline comparison', () => {
+  it.each(['banana', 'HIGH', 'High ', '', null, 7])(
+    'is refused as %j by the facade even when there is no finding to compare',
+    (failOn) => {
+      expect(() =>
+        Security(state).baseline.compare([], { failOn: failOn as never })
+      ).toThrow(FrodoError);
+      expect(() =>
+        compareBaselines({ state, findings: [], failOn: failOn as never })
+      ).toThrow(FrodoError);
+    }
+  );
+
+  it('accepts every risk and no threshold', () => {
+    for (const failOn of [
+      undefined,
+      'critical',
+      'high',
+      'medium',
+      'low',
+      'review',
+      'info',
+    ] as const)
+      expect(Security(state).baseline.compare([], { failOn }).findings).toEqual(
+        []
+      );
   });
 });

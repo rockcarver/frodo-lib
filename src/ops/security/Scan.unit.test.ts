@@ -22,6 +22,8 @@ import type {
   SecurityCheck,
   SecuritySourceName,
 } from './SecurityTypes';
+import { readAuthenticationSecuritySource } from './Sources/AuthenticationSettings';
+import { readProviderSecuritySource } from './Sources/OAuth2Provider';
 import { securityVersionAtLeast } from './Version';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -188,6 +190,10 @@ describe('exit codes and realm form', () => {
     expect(upper.findings[0].id).not.toBe(lower.findings[0].id);
   });
 });
+
+const source = (report: {
+  coverage: { sourcesUnreadable: { source: string }[] };
+}) => report.coverage.sourcesUnreadable.map((entry) => entry.source);
 
 describe('a source or a check that cannot be evaluated', () => {
   it('reports a source that is not a list as unreadable with the check named, and goes on', async () => {
@@ -409,6 +415,87 @@ describe('a source or a check that cannot be evaluated', () => {
     expect(Object.keys(second.nextBaseline.findings)).toHaveLength(1);
     expect(second.exitCode).toBe(2);
   });
+
+  // The answer of a proxy or an error page: a status 200 with a body that is
+  // not the configuration. It must read as an unreadable source, never as a
+  // configuration without findings, or a pruning scan resolves the baseline.
+  it.each([
+    ['an empty object', {}],
+    ['an object of something else', { error: 'bad gateway' }],
+    ['a list', []],
+    ['a login page', '<html></html>'],
+  ])(
+    'never resolves the baseline entries of authentication settings that answer %s',
+    async (_name, body) => {
+      const first = await scan({
+        checks: ['authn.lockout-disabled', 'authn.demo-key-alias'],
+        readSource: () => ({
+          accountlockout: { loginFailureLockoutMode: false },
+          security: { keyAlias: 'test' },
+        }),
+      });
+      expect(Object.keys(first.nextBaseline.findings)).toHaveLength(2);
+      const second = await scan({
+        checks: ['authn.lockout-disabled', 'authn.demo-key-alias'],
+        baseline: first.nextBaseline,
+        pruneBaseline: true,
+        readSource: () =>
+          readAuthenticationSecuritySource(
+            { state },
+            async () => body as never
+          ),
+      });
+      expect(source(second)).toEqual(['authn-settings']);
+      expect(second.summary.byStatus.resolved).toBe(0);
+      expect(Object.keys(second.nextBaseline.findings)).toHaveLength(2);
+      expect(second.exitCode).toBe(2);
+    }
+  );
+
+  it.each([
+    ['an empty object', {}],
+    ['an object of something else', { error: 'bad gateway' }],
+    ['a login page', '<html></html>'],
+  ])(
+    'never resolves the baseline entry of an OAuth2 provider that answers %s',
+    async (_name, body) => {
+      const first = await scan({
+        checks: ['oauth2.pkce-not-enforced'],
+        readSource: () => ({
+          advancedOAuth2Config: { codeVerifierEnforced: 'false' },
+        }),
+      });
+      expect(Object.keys(first.nextBaseline.findings)).toHaveLength(1);
+      const second = await scan({
+        checks: ['oauth2.pkce-not-enforced'],
+        baseline: first.nextBaseline,
+        pruneBaseline: true,
+        readSource: () =>
+          readProviderSecuritySource({ state }, async () => body as never),
+      });
+      expect(source(second)).toEqual(['oauth2-provider']);
+      expect(second.summary.byStatus.resolved).toBe(0);
+      expect(Object.keys(second.nextBaseline.findings)).toHaveLength(1);
+      expect(second.exitCode).toBe(2);
+    }
+  );
+
+  it('still resolves the entry of a realm that has no OAuth2 provider at all', async () => {
+    const first = await scan({
+      checks: ['oauth2.pkce-not-enforced'],
+      readSource: () => ({
+        advancedOAuth2Config: { codeVerifierEnforced: 'false' },
+      }),
+    });
+    const second = await scan({
+      checks: ['oauth2.pkce-not-enforced'],
+      baseline: first.nextBaseline,
+      pruneBaseline: true,
+      readSource: () => readProviderSecuritySource({ state }, async () => null),
+    });
+    expect(second.coverage.sourcesUnreadable).toEqual([]);
+    expect(second.exitCode).toBe(0);
+  });
 });
 
 describe('sources that the deployment does not offer', () => {
@@ -592,6 +679,18 @@ describe('evidence and fingerprints', () => {
     expect(result.findings.map((finding) => finding.subject.id).sort()).toEqual(
       ['c0', 'c1', 'c2', 'c3']
     );
+    const evidence = Object.fromEntries(
+      result.findings.map((finding) => [
+        finding.subject.id,
+        finding.evidence.redirectionUris,
+      ])
+    );
+    expect(evidence).toEqual({
+      c0: ['HTTP://a.example/cb'],
+      c1: ['Http://b.example/cb'],
+      c2: [' http://c.example/cb'],
+      c3: ['https://*.d.example/cb'],
+    });
   });
 
   it('masks the user info of a redirect URI in the evidence', async () => {
