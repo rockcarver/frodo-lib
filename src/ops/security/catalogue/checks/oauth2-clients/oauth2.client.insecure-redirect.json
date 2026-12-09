@@ -1,0 +1,83 @@
+{
+  "id": "oauth2.client.insecure-redirect",
+  "family": "OA2",
+  "title": "Client \"{element._id}\" has http or wildcard redirect URIs",
+  "risk": "medium",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "am:oauth2-authz-grant"
+  ],
+  "claims": [],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "path": "coreOAuth2ClientConfig.redirectionUris",
+      "op": "anyMatches",
+      "value": "^http://|\\*"
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    {
+      "name": "redirectionUris",
+      "path": "coreOAuth2ClientConfig.redirectionUris",
+      "matching": "^http://|\\*"
+    }
+  ],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Replace http and wildcard redirect URIs with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+      "console": "Applications > client > Sign-in URLs",
+      "docs": [
+        "am:oauth2-authz-grant"
+      ]
+    },
+    "script": []
+  },
+  "tests": [
+    {
+      "name": "http redirect is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "http://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "https redirect is clean",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "https://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

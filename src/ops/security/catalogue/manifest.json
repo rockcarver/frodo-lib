@@ -8,7 +8,20 @@
   },
   "checks": 13,
   "files": {
-    "checks.json": "0f73c6357308f7f7240e9ea21c5aea26f685f23ee0cbb550d012971d08345f86",
+    "catalogue.json": "e367d6cb73593650b47f68a434a41fedba7ff21fd78128462eb7c3b848179f4d",
+    "checks/authn-settings/authn.lockout-disabled.json": "c163708c992cfacf67f45deacbe262f0e60afebcb7210315da61b0920073caaa",
+    "checks/authn-settings/authn.tree-cookie-not-httponly.json": "44b6a1194059aef3f41494c2bc87cae2d2c2b97fc6968ca9737dc64f13944f54",
+    "checks/authn-settings/authn.demo-key-alias.json": "b6e14a874ec6410a58ba165d71fec8a338764ab3f78b452479a820e858149311",
+    "checks/session-service/session.idle-timeout-long.json": "7d2a0f2aee382af48318a3ed02e478151b9e34da1aa0318fc127d8ea61a9b7b5",
+    "checks/session-service/session.max-time-long.json": "5f8ba35ff7159e93871dcfb7c8a5ca8ea622cd3c6a739e065cebdea2c5e56c4d",
+    "checks/oauth2-provider/oauth2.pkce-not-enforced.json": "fef61a108b19a0dcfd0b32cfef157f481ef9cd9ce464426a54553bfa7db736ac",
+    "checks/oauth2-clients/oauth2.client.idtoken-not-encrypted.json": "e0595833f40aa053ce33ace6ef52339d2e6f7393702ce1118f9d53181ae53db0",
+    "checks/oauth2-clients/oauth2.client.insecure-redirect.json": "6ae13431d2a27d63f959eee5f33d27a061d7c15cdfbaae2965ce930b039b9d6a",
+    "checks/oauth2-clients/oauth2.client.implicit-grant.json": "569c9edf144b497fab99849b6db1b43ffdc78438bc7f8221c2ea78b5a680902c",
+    "checks/oauth2-clients/oauth2.client.password-grant.json": "7ef31680a939f03646914ac46f91cc969144695686c4d774ce2a4bf54a2dab5c",
+    "checks/password-policy/password.min-length.json": "3c1c95a3e6fb0c7aa5f8bdc7b7096fc5c8afcab99c56155d9fff69846e7e7aa2",
+    "checks/password-policy/password.no-repeated-characters.json": "ec8180f460756eb03ffca587d35e3e1d6dc7956641cacd9e5cd9022eddce61a2",
+    "checks/password-policy/password.no-dictionary.json": "9b9fe2ccd0ff61ee795f3320630fff1552ab16f79ab8f52e048b233311fcbec7",
     "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515"
   },
   "history": [

@@ -22,7 +22,9 @@ import {
 import type {
   SecurityBaseline,
   SecurityCatalogueDocument,
+  SecurityCatalogueInput,
   SecurityCatalogueStatus,
+  SecurityCheck,
   SecurityChecksValidationResult,
   SecurityCheckTestResult,
   SecurityDeployment,
@@ -76,7 +78,7 @@ export interface ScanSecurityOptions {
   families?: string[];
   findingIds?: string[];
   policy?: Record<string, unknown>;
-  layers?: SecurityCatalogueDocument[];
+  layers?: SecurityCatalogueInput[];
   baseline?: SecurityBaseline | null;
   failOn?: SecurityRisk;
   strictCatalogue?: boolean;
@@ -129,7 +131,10 @@ export async function scanSecurity({
         ))
   );
   const declaredChecks = [BUILTIN_SECURITY_CATALOGUE, ...layers].flatMap(
-    (layer) => (Array.isArray(layer?.checks) ? layer.checks : [])
+    (layer) =>
+      Array.isArray((layer as SecurityCatalogueDocument)?.checks)
+        ? (layer as SecurityCatalogueDocument).checks
+        : [layer as SecurityCheck]
   );
   const knownIds = new Set(loaded.checks.map((check) => check.id));
   for (const entry of loaded.notLoaded) knownIds.add(entry.id);

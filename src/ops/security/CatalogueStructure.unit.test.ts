@@ -1,0 +1,55 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
+import type { SecurityCheck } from './SecurityTypes';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const directory = join(__dirname, 'catalogue/checks');
+const checkFiles = (readdirSync(directory, { recursive: true }) as string[])
+  .filter((name) => name.endsWith('.json'))
+  .sort();
+const fileChecks = checkFiles.map((name) =>
+  JSON.parse(readFileSync(join(directory, name), 'utf8'))
+) as SecurityCheck[];
+
+const manifest = JSON.parse(
+  readFileSync(join(__dirname, 'catalogue/manifest.json'), 'utf8')
+) as { checks: number; files: Record<string, string> };
+
+describe('bundled per-check catalogue structure', () => {
+  it('indexes every check file exactly once and preserves its data', () => {
+    expect(BUILTIN_SECURITY_CATALOGUE.checks).toHaveLength(13);
+    expect(checkFiles).toHaveLength(13);
+    const byId = (checks: SecurityCheck[]) =>
+      [...checks].sort((left, right) => left.id.localeCompare(right.id));
+    expect(byId(BUILTIN_SECURITY_CATALOGUE.checks)).toEqual(byId(fileChecks));
+    expect(new Set(fileChecks.map((check) => check.id)).size).toBe(
+      fileChecks.length
+    );
+    expect(manifest.checks).toBe(fileChecks.length);
+  });
+
+  it('hashes every indexed check file in the manifest', () => {
+    for (const name of checkFiles) {
+      const relative = `checks/${name}`;
+      expect(manifest.files[relative]).toBe(
+        createHash('sha256')
+          .update(readFileSync(join(directory, name)))
+          .digest('hex')
+      );
+      const fileCheck = JSON.parse(
+        readFileSync(join(directory, name), 'utf8')
+      ) as SecurityCheck;
+      expect(
+        BUILTIN_SECURITY_CATALOGUE.checks.find(
+          (check) => check.id === fileCheck.id
+        )
+      ).toEqual(fileCheck);
+    }
+    expect(
+      Object.keys(manifest.files).filter((name) => name.startsWith('checks/'))
+    ).toHaveLength(checkFiles.length);
+  });
+});

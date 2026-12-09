@@ -361,6 +361,7 @@ export type {
   SecurityBaseline,
   SecurityBaselineFinding,
   SecurityCatalogueDocument,
+  SecurityCatalogueInput,
   SecurityCatalogueLayer,
   SecurityCatalogueStatus,
   SecurityCheck,

@@ -1,0 +1,87 @@
+{
+  "id": "authn.tree-cookie-not-httponly",
+  "family": "ATH",
+  "title": "The journey cookie is readable by scripts (HttpOnly is off)",
+  "risk": "medium",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "am:security/sec-rest-httponly"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "path": "trees.authenticationTreeCookieHttpOnly",
+    "op": "eq",
+    "value": false
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "trees.authenticationTreeCookieHttpOnly"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Enable the HttpOnly flag on the journey cookie.",
+    "preconditions": [
+      {
+        "kind": "confirm",
+        "message": "Any client script that reads the journey cookie will stop working when HttpOnly is enabled."
+      }
+    ],
+    "script": [
+      {
+        "op": "set",
+        "path": "trees.authenticationTreeCookieHttpOnly",
+        "to": true
+      },
+      {
+        "op": "assert",
+        "that": {
+          "path": "trees.authenticationTreeCookieHttpOnly",
+          "op": "eq",
+          "value": true
+        }
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Realm > Authentication > Settings > Trees",
+      "docs": [
+        "am:security/sec-rest-httponly"
+      ]
+    }
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "journey cookie readable by scripts",
+      "data": {
+        "trees": {
+          "authenticationTreeCookieHttpOnly": false
+        }
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "HttpOnly set is clean",
+      "data": {
+        "trees": {
+          "authenticationTreeCookieHttpOnly": true
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "basis": "By analogy to the session-cookie HttpOnly guidance (am:security/sec-rest-httponly). No reviewed page states it for the journey (authId) cookie. Maintainers approve this as a guarded mitigation based on that judgement; a guide quote is not required."
+}

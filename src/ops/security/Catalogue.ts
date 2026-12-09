@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import capabilitiesJson from './catalogue/capabilities.json' with { type: 'json' };
-import builtinChecksJson from './catalogue/checks.json' with { type: 'json' };
+import catalogueJson from './catalogue/catalogue.json' with { type: 'json' };
+import { BUILTIN_SECURITY_CHECKS } from './catalogue/checks/index';
 import { SECURITY_SUPPORTED, securityCapabilitiesOf } from './Evaluate';
 import { safeSecurityPathProblem, securityPathProblem } from './Safety';
 import type {
   SecurityCapabilities,
   SecurityCapability,
   SecurityCatalogueDocument,
+  SecurityCatalogueInput,
   SecurityCatalogueLayer,
   SecurityCheck,
   SecurityLoadedCatalogue,
@@ -20,8 +22,10 @@ import type {
 import { compareSecurityVersions, securityVersionAtLeast } from './Version';
 
 export const SECURITY_CAPABILITIES = capabilitiesJson as SecurityCapabilities;
-export const BUILTIN_SECURITY_CATALOGUE =
-  builtinChecksJson as unknown as SecurityCatalogueDocument;
+export const BUILTIN_SECURITY_CATALOGUE = {
+  ...catalogueJson,
+  checks: BUILTIN_SECURITY_CHECKS,
+} as SecurityCatalogueDocument;
 
 const RISKS: SecurityRisk[] = [
   'critical',
@@ -333,7 +337,7 @@ export function validateSecurityCheck(
 }
 
 export interface LoadSecurityCatalogueOptions {
-  layers?: SecurityCatalogueDocument[];
+  layers?: SecurityCatalogueInput[];
   policy?: Record<string, unknown>;
   versions?: SecurityVersions;
   mode?: 'runtime' | 'author';
@@ -366,6 +370,28 @@ function unmetRequirement(
   return null;
 }
 
+function normalizeSecurityCatalogue(
+  input: SecurityCatalogueInput
+): SecurityCatalogueDocument {
+  if (
+    input &&
+    typeof input === 'object' &&
+    !Array.isArray((input as SecurityCatalogueDocument).checks) &&
+    'id' in input &&
+    'evaluate' in input &&
+    'mitigation' in input
+  ) {
+    const id = String((input as SecurityCheck).id);
+    return {
+      schema: 1,
+      catalogue: `custom:${id}`,
+      namespace: id.split('.')[0],
+      checks: [input as SecurityCheck],
+    };
+  }
+  return input as SecurityCatalogueDocument;
+}
+
 /** Load bundled and custom data layers, applying version and safety gates. */
 export function loadSecurityCatalogue({
   layers = [],
@@ -382,7 +408,7 @@ export function loadSecurityCatalogue({
 
   for (const [index, document] of [
     BUILTIN_SECURITY_CATALOGUE,
-    ...layers,
+    ...layers.map(normalizeSecurityCatalogue),
   ].entries()) {
     if (!document || typeof document !== 'object') {
       problems.push(`layer ${index}: catalogue layer is not an object`);

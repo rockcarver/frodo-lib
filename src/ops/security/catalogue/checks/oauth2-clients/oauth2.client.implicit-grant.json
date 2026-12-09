@@ -1,0 +1,113 @@
+{
+  "id": "oauth2.client.implicit-grant",
+  "family": "OA2",
+  "title": "Client {element._id} allows the implicit grant",
+  "risk": "medium",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "am:oauth2-implicit-grant"
+  ],
+  "claims": [
+    "am-implicit-grant"
+  ],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "path": "advancedOAuth2ClientConfig.grantTypes",
+      "op": "containsAny",
+      "value": [
+        "implicit"
+      ]
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "advancedOAuth2ClientConfig.grantTypes"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Remove the implicit grant from the client. Applications that still use it must move to the authorization code grant with PKCE first.",
+    "preconditions": [
+      {
+        "kind": "traffic",
+        "message": "Confirm the client does not use the grant; the client stops working if it does."
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Applications > client > Advanced > Grant types",
+      "docs": [
+        "am:oauth2-implicit-grant"
+      ]
+    },
+    "script": [
+      {
+        "op": "remove-values",
+        "path": "advancedOAuth2ClientConfig.grantTypes",
+        "values": [
+          "implicit"
+        ]
+      },
+      {
+        "op": "assert",
+        "that": {
+          "not": {
+            "op": "containsAny",
+            "path": "advancedOAuth2ClientConfig.grantTypes",
+            "value": [
+              "implicit"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "implicit is removed, others kept",
+      "data": [
+        {
+          "_id": "c1",
+          "advancedOAuth2ClientConfig": {
+            "grantTypes": [
+              "authorization_code",
+              "implicit"
+            ]
+          }
+        }
+      ],
+      "expect": "finding",
+      "expectTo": [
+        "authorization_code"
+      ]
+    },
+    {
+      "name": "code flow only is clean",
+      "data": [
+        {
+          "_id": "c1",
+          "advancedOAuth2ClientConfig": {
+            "grantTypes": [
+              "authorization_code",
+              "password"
+            ]
+          }
+        }
+      ],
+      "expect": "none"
+    }
+  ]
+}

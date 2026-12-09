@@ -1,0 +1,60 @@
+{
+  "id": "oauth2.client.idtoken-not-encrypted",
+  "family": "OA2",
+  "title": "OIDC client \"{element._id}\" receives unencrypted ID tokens",
+  "risk": "low",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#encrypt-oidc-id-tokens"
+  ],
+  "claims": [
+    "aic-idtoken-encrypt"
+  ],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {
+          "path": "coreOAuth2ClientConfig.scopes",
+          "op": "anyMatches",
+          "value": "^openid(\\||$)"
+        },
+        {
+          "path": "signEncOAuth2ClientConfig.idTokenEncryptionEnabled",
+          "op": "ne",
+          "value": true
+        }
+      ]
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    "signEncOAuth2ClientConfig.idTokenEncryptionEnabled"
+  ],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Enable ID token encryption and give the client a public key it can decrypt with; enabling it without the client's key breaks sign-in.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+      "console": "Applications > client > Advanced > ID Token Encryption",
+      "docs": [
+        "aic:plan-security#encrypt-oidc-id-tokens"
+      ]
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

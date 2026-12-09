@@ -164,6 +164,8 @@ export interface SecurityCatalogueDocument {
   override?: Record<string, { risk?: SecurityRisk }>;
 }
 
+export type SecurityCatalogueInput = SecurityCatalogueDocument | SecurityCheck;
+
 export interface SecurityCatalogueLayer {
   name: string;
   origin: SecurityOrigin;

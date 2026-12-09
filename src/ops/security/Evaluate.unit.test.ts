@@ -131,6 +131,30 @@ describe('catalogue layers', () => {
     expect(findings[0].mitigation.warning).toContain('Custom mitigation');
   });
 
+  it('assembles a standalone customer check into its own layer', () => {
+    const check = structuredClone(makeCustom().checks[0]);
+    const result = loadSecurityCatalogue({
+      layers: [check],
+      policy,
+      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      mode: 'author',
+    });
+    expect(result.problems).toEqual([]);
+    const loadedCustom = result.checks.find(
+      (entry) => entry.id === 'acme.session-idle'
+    );
+    expect(loadedCustom).toMatchObject({
+      id: 'acme.session-idle',
+      family: 'XSE',
+      origin: 'custom',
+    });
+    expect(result.layers[1]).toMatchObject({
+      name: 'custom:acme.session-idle',
+      checks: 1,
+      origin: 'custom',
+    });
+  });
+
   it('degrades custom automatic mitigations until explicitly enabled', async () => {
     const layer = makeCustom(true, true);
     const disabled = loadSecurityCatalogue({

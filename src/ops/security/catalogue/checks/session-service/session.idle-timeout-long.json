@@ -1,0 +1,77 @@
+{
+  "id": "session.idle-timeout-long",
+  "family": "SES",
+  "title": "Session idle timeout is longer than the recommended {policy.session.maxIdleMinutes} minutes",
+  "risk": "medium",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens",
+    "am:security/session-state-session-termination"
+  ],
+  "claims": [
+    "aic-session-15"
+  ],
+  "read": "session-service",
+  "evaluate": {
+    "type": "property",
+    "path": "maxIdleTime",
+    "op": "gt",
+    "value": "${policy.session.maxIdleMinutes}"
+  },
+  "subject": {
+    "type": "session-service",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "maxIdleTime"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Reduce the idle timeout to the policy value.",
+    "preconditions": [
+      {
+        "kind": "confirm",
+        "message": "Users are signed out after the new idle time."
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Realm > Services > Session",
+      "docs": [
+        "am:security/session-state-session-termination"
+      ]
+    },
+    "script": [
+      {
+        "op": "set",
+        "path": "maxIdleTime",
+        "to": "${policy.session.maxIdleMinutes}"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "30 minutes exceeds the 15 minute default",
+      "data": {
+        "maxIdleTime": 30
+      },
+      "expect": "finding"
+    },
+    {
+      "name": "15 minutes is clean",
+      "data": {
+        "maxIdleTime": 15
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

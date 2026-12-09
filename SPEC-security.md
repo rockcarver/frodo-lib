@@ -144,7 +144,9 @@ Release 2 journal entries contain finding id, timestamp, credential identity, ch
 
 ## 6. Catalogue, layers, and policy
 
-A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?}`. Built-ins live at `catalogue/checks.json`.
+A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?}`. Built-ins live as one JSON file per check under `catalogue/checks/<source>/`. `catalogue/checks/index.ts` explicitly imports every file and assembles the catalogue in memory; the packaged library still ships one bundled module and performs no runtime built-in file discovery. Structure tests require every file to be indexed and hashed in the manifest.
+
+Customers may supply either a standalone check JSON object or a complete layer document wherever `layers` are accepted. A standalone check forms one custom layer named `custom:<check-id>` and infers its namespace from the first id component. Standalone automatic mitigations still require the `allowAutomatic` declaration of a full layer. The CLI reads sorted `*.json` files from `<working-directory>/.frodo/security-scan/layers/`, followed by every explicit `--catalogue` file. The working directory comes from invocation or `-D`; layers are project-local, not installed with frodo or implicitly read from the user's home directory. The CLI owns filesystem I/O; the library normalizes either input form in memory.
 
 Each check has `id`, three-character `family`, title, risk, mandatory `requires.lib`, optional `requires.cli`, deployments, optional guides/claims/basis, one `read` source, evaluator, subject templates, evidence paths, mitigation, and inline tests.
 

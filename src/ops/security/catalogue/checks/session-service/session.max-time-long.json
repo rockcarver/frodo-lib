@@ -1,0 +1,77 @@
+{
+  "id": "session.max-time-long",
+  "family": "SES",
+  "title": "Maximum session time is longer than {policy.session.maxSessionMinutes} minutes",
+  "risk": "low",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens"
+  ],
+  "claims": [
+    "aic-session-15"
+  ],
+  "read": "session-service",
+  "evaluate": {
+    "type": "property",
+    "path": "maxSessionTime",
+    "op": "gt",
+    "value": "${policy.session.maxSessionMinutes}"
+  },
+  "subject": {
+    "type": "session-service",
+    "id": "{realm}:max"
+  },
+  "evidence": [
+    "maxSessionTime"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Reduce the maximum session time to the policy value.",
+    "preconditions": [
+      {
+        "kind": "confirm",
+        "message": "Users must sign in again after the new maximum."
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Realm > Services > Session",
+      "docs": [
+        "am:security/session-state-session-termination"
+      ]
+    },
+    "script": [
+      {
+        "op": "set",
+        "path": "maxSessionTime",
+        "to": "${policy.session.maxSessionMinutes}"
+      }
+    ]
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "8 hours exceeds the default",
+      "data": {
+        "maxSessionTime": 480
+      },
+      "expect": "finding",
+      "expectTo": 120
+    },
+    {
+      "name": "2 hours is clean",
+      "data": {
+        "maxSessionTime": 120
+      },
+      "expect": "none"
+    }
+  ]
+}
