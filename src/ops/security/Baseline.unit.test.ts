@@ -485,6 +485,13 @@ describe('acknowledgement expiry', () => {
 });
 
 describe('baseline documents are checked on entry', () => {
+  const acknowledgement = {
+    reason: 'called by an app',
+    owner: 'owner',
+    created: '2026-12-08',
+    expires: '2027-06-08',
+    fingerprint: '7e901ea4daaa',
+  };
   const bad: [string, unknown, string][] = [
     ['a text', 'x', 'not an object'],
     ['a list', [], 'not an object'],
@@ -527,6 +534,139 @@ describe('baseline documents are checked on entry', () => {
       },
       'invalid expiry',
     ],
+    [
+      'a status that is none of the five',
+      { schema: 1, findings: { a: { check: 'c', status: 'bogus' } } },
+      'has the status "bogus"',
+    ],
+    [
+      'a record without a status',
+      { schema: 1, findings: { a: { check: 'c' } } },
+      'has the status missing',
+    ],
+    [
+      'a status that is not a text',
+      { schema: 1, findings: { a: { check: 'c', status: 1 } } },
+      'has the status 1',
+    ],
+    [
+      'a status in another case',
+      { schema: 1, findings: { a: { check: 'c', status: 'Acknowledged' } } },
+      'has the status "Acknowledged"',
+    ],
+    [
+      'an acknowledged record without an acknowledgement',
+      { schema: 1, findings: { a: { check: 'c', status: 'acknowledged' } } },
+      'lacks a valid reason, owner, created, expires, fingerprint',
+    ],
+    [
+      'an accepted-risk record without an acknowledgement',
+      { schema: 1, findings: { a: { check: 'c', status: 'accepted-risk' } } },
+      'lacks a valid reason, owner, created, expires, fingerprint',
+    ],
+    [
+      'a false-positive record without an acknowledgement',
+      { schema: 1, findings: { a: { check: 'c', status: 'false-positive' } } },
+      'lacks a valid reason, owner, created, expires, fingerprint',
+    ],
+    [
+      'an acknowledged record with an empty acknowledgement',
+      {
+        schema: 1,
+        findings: {
+          a: { check: 'c', status: 'acknowledged', acknowledgement: {} },
+        },
+      },
+      'lacks a valid reason, owner, created, expires, fingerprint',
+    ],
+    [
+      'an acknowledgement without a reason',
+      {
+        schema: 1,
+        findings: {
+          a: {
+            check: 'c',
+            status: 'acknowledged',
+            acknowledgement: { ...acknowledgement, reason: '  ' },
+          },
+        },
+      },
+      'lacks a valid reason',
+    ],
+    [
+      'an acknowledgement without an owner',
+      {
+        schema: 1,
+        findings: {
+          a: {
+            check: 'c',
+            status: 'acknowledged',
+            acknowledgement: { ...acknowledgement, owner: undefined },
+          },
+        },
+      },
+      'lacks a valid owner',
+    ],
+    [
+      'an acknowledgement without the day it was created',
+      {
+        schema: 1,
+        findings: {
+          a: {
+            check: 'c',
+            status: 'acknowledged',
+            acknowledgement: { ...acknowledgement, created: '2026-13-40' },
+          },
+        },
+      },
+      'lacks a valid created',
+    ],
+    [
+      'an acknowledgement without an expiry',
+      {
+        schema: 1,
+        findings: {
+          a: {
+            check: 'c',
+            status: 'acknowledged',
+            acknowledgement: { ...acknowledgement, expires: undefined },
+          },
+        },
+      },
+      'lacks a valid expires',
+    ],
+    [
+      'an acknowledgement without a fingerprint',
+      {
+        schema: 1,
+        findings: {
+          a: {
+            check: 'c',
+            status: 'acknowledged',
+            acknowledgement: { ...acknowledgement, fingerprint: '' },
+          },
+        },
+      },
+      'lacks a valid fingerprint',
+    ],
+    [
+      'an acknowledgement that is a text',
+      {
+        schema: 1,
+        findings: {
+          a: { check: 'c', status: 'open', acknowledgement: 'yes' },
+        },
+      },
+      'is not an object',
+    ],
+    [
+      'an acknowledgement that is null',
+      {
+        schema: 1,
+        findings: { a: { check: 'c', status: 'open', acknowledgement: null } },
+      },
+      'is not an object',
+    ],
   ];
 
   it.each(bad)('refuses %s with a FrodoError', (_name, baseline, message) => {
@@ -553,6 +693,79 @@ describe('baseline documents are checked on entry', () => {
           .findings[0].status
       ).toBe('new');
     expect(() => validateSecurityBaseline(null)).toThrow(FrodoError);
+  });
+
+  it.each([
+    'open',
+    'mitigated',
+    'acknowledged',
+    'accepted-risk',
+    'false-positive',
+  ])(
+    'reads a record with the status %s and the acknowledgement it needs',
+    (status) => {
+      const baseline = {
+        schema: 1,
+        findings: {
+          a: {
+            check: 'c',
+            status,
+            ...(['open', 'mitigated'].includes(status)
+              ? {}
+              : { acknowledgement }),
+          },
+        },
+      };
+      expect(() => validateSecurityBaseline(baseline)).not.toThrow();
+      expect(() =>
+        compareSecurityBaseline([finding()], { baseline: baseline as never })
+      ).not.toThrow();
+    }
+  );
+
+  it('reads a baseline that an earlier version wrote, and one that accept wrote', () => {
+    const first = compareSecurityBaseline([finding()], { now: NOW });
+    const id = finding().id;
+    expect(first.nextBaseline.findings[id].status).toBe('open');
+    expect(() => validateSecurityBaseline(first.nextBaseline)).not.toThrow();
+    const accepted = acceptSecurityBaseline(first.nextBaseline, {
+      id,
+      reason: 'called by an app',
+      owner: 'owner',
+      now: NOW,
+    });
+    expect(accepted.findings[id].status).toBe('acknowledged');
+    expect(() => validateSecurityBaseline(accepted)).not.toThrow();
+    const again = compareSecurityBaseline([finding()], {
+      baseline: accepted,
+      now: NOW,
+    });
+    expect(again.findings[0].status).toBe('acknowledged');
+    expect(() => validateSecurityBaseline(again.nextBaseline)).not.toThrow();
+    // a record that an acknowledgement expired for is reopened and written open
+    const later = compareSecurityBaseline([finding()], {
+      baseline: accepted,
+      now: new Date('2030-01-01T00:00:00Z'),
+    });
+    expect(later.findings[0].status).toBe('reopened');
+    expect(later.nextBaseline.findings[id].status).toBe('open');
+    expect(() => validateSecurityBaseline(later.nextBaseline)).not.toThrow();
+  });
+
+  it('does not let a damaged record hide a finding', () => {
+    const damaged = {
+      schema: 1,
+      findings: {
+        [finding().id]: {
+          check: finding().check,
+          fingerprint: finding().fingerprint,
+          status: 'acknowledged',
+        },
+      },
+    };
+    expect(() =>
+      compareSecurityBaseline([finding()], { baseline: damaged as never })
+    ).toThrow(FrodoError);
   });
 
   it('accepts a baseline without findings and one that comes from a comparison', () => {

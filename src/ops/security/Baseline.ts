@@ -84,10 +84,37 @@ function isDay(value: unknown): value is string {
   return !Number.isNaN(date.getTime()) && isoDay(date) === value;
 }
 
+/** The statuses a baseline record may have. */
+const BASELINE_STATUSES = [
+  'open',
+  'acknowledged',
+  'accepted-risk',
+  'mitigated',
+  'false-positive',
+] as const;
+
+/** The statuses under which a record hides its finding, and so needs an acknowledgement. */
+const ACKNOWLEDGING_STATUSES = [
+  'acknowledged',
+  'accepted-risk',
+  'false-positive',
+];
+
+function isNonEmptyText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
 /**
  * Check a baseline document before it is used: the schema must be the number
  * 1, `findings` must be an object keyed by finding id, every record must name
- * its check, and every acknowledgement expiry must be a real `YYYY-MM-DD` day.
+ * its check and have one of the statuses `open`, `acknowledged`,
+ * `accepted-risk`, `mitigated` and `false-positive`, and every acknowledgement
+ * expiry must be a real `YYYY-MM-DD` day. A record that is acknowledged,
+ * accepted as a risk or marked a false positive hides its finding, so it must
+ * carry the whole acknowledgement `accept` writes: a reason, an owner, the
+ * days it was created and expires, and the fingerprint it was given for.
+ * A baseline that was damaged or edited by hand is refused here, not read as
+ * if the finding were known.
  *
  * @param baseline - The document read by the caller.
  * @throws FrodoError if the document is not a usable baseline.
@@ -109,13 +136,41 @@ export function validateSecurityBaseline(
   for (const [id, entry] of Object.entries(baseline.findings)) {
     if (!isPlainObject(entry) || typeof entry.check !== 'string')
       throw new FrodoError(`The baseline record ${id} is not a finding record`);
-    const expires = isPlainObject(entry.acknowledgement)
-      ? entry.acknowledgement.expires
+    const acknowledgement = entry.acknowledgement;
+    const expires = isPlainObject(acknowledgement)
+      ? acknowledgement.expires
       : undefined;
     if (expires !== undefined && !isDay(expires))
       throw new FrodoError(
         `The acknowledgement of baseline record ${id} has an invalid expiry ${JSON.stringify(expires)}; use YYYY-MM-DD`
       );
+    if (
+      typeof entry.status !== 'string' ||
+      !(BASELINE_STATUSES as readonly string[]).includes(entry.status)
+    )
+      throw new FrodoError(
+        `The baseline record ${id} has the status ${JSON.stringify(entry.status) ?? 'missing'}; use one of ${BASELINE_STATUSES.join(', ')}`
+      );
+    if (acknowledgement !== undefined && !isPlainObject(acknowledgement))
+      throw new FrodoError(
+        `The acknowledgement of baseline record ${id} is not an object`
+      );
+    if (ACKNOWLEDGING_STATUSES.includes(entry.status)) {
+      const given = isPlainObject(acknowledgement) ? acknowledgement : {};
+      const missing = [
+        ['reason', isNonEmptyText(given.reason)],
+        ['owner', isNonEmptyText(given.owner)],
+        ['created', isDay(given.created)],
+        ['expires', isDay(given.expires)],
+        ['fingerprint', isNonEmptyText(given.fingerprint)],
+      ]
+        .filter(([, valid]) => !valid)
+        .map(([name]) => name);
+      if (missing.length)
+        throw new FrodoError(
+          `The baseline record ${id} has the status ${entry.status} but its acknowledgement lacks a valid ${missing.join(', ')}`
+        );
+    }
   }
 }
 
