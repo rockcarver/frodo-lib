@@ -42,7 +42,7 @@ For a per-major summary of breaking changes and how to migrate, see the
 - Updated the handling of full-import role results to preserve successful imports even when built-in roles are refused. When a result callback is provided, successful imports are retained, and refusals are reported separately. Without a callback, all roles are attempted, and errors are collected and thrown after processing (#1231, #1235).
 
 ### Fixed
-- Resolved an issue where managed object types, IDs, property names, and relationship names that were not a single name were incorrectly processed. These are now refused before any request, ensuring accurate request handling (#1238).
+- A managed object type that is not one name is refused before any request and before it is compared with the managed system object types (`svcacct`, `teammember`), so that no spelling of a system type reaches one through a regular type (`x/../svcacct`, `svcacct `, `svcacc%74` and `svcacct/` are refused). The id of an object, the name of a schema property and the name of a relationship have no check of their own: the request path guard refuses a dot segment, a backslash, an escaped slash and a control character in them, and does not refuse a `/` or a `?` (#1238, #1246).
 - Corrected the handling of malformed terms and conditions files during push operations. Files missing a versions list or containing malformed translations are now refused before sending, preventing potential configuration overwrites (#1229).
 
 ## [v5.0.0-65] - 2026-12-01
@@ -84,7 +84,7 @@ For a per-major summary of breaking changes and how to migrate, see the
 - Enabled pulling and pushing of cookie domains as a file set, providing a streamlined approach to managing these configurations (#1216).
 
 ### Fixed
-- Resolved an issue where delete functions would accept invalid IDs in request paths. Now, IDs that are empty, contain special characters, or have leading/trailing spaces are refused, preventing erroneous requests (#1217).
+- The `delete*` functions of services, of IDM configuration entities, of connectors, of mappings and of email templates refuse an id that is not one name (empty, `.` or `..`, a slash, a backslash, `?`, `#`, `%`, a control character, a lone surrogate, a blank at either end, a leading `;`) before they send any request and throw a `FrodoError`; the other delete functions follow in 5.0.0-62 (#1217).
 - Fixed the `deleteFullServices` function to ensure services are deleted sequentially, improving reliability in service removal operations (#1217).
 - `deleteConnectors` with `deep` now deletes the mappings of each connector: it looked them up by the id of the connector (`provisioner.openicf/<name>`), but a mapping names a connector without the prefix, so it found none (#1217).
 
