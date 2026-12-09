@@ -238,20 +238,20 @@ function stepsOf(
  * Replace every secret of an object by a reference, in place, and say what was replaced. The whole object is walked, to any
  * depth (with a list of what is left to look at and not with calls, so that no depth makes it fail, and each object once, so that
  * a value that holds itself ends it), and nothing else is touched. A value is a secret when
- * - it is an encrypted value in the closed shape (see {@link isEncryptedValue}), wherever it stands and whatever its member is
- *   called: IDM makes ciphertext of a secret property when it writes it, so a property that came back as ciphertext is a secret,
- *   and the ciphertext belongs to the tenant that made it, so it is replaced and nothing keeps it, or
+ * - it is an object that has a `$crypto` member, wherever it stands and whatever its member is called, whatever other members it
+ *   has: it is the envelope of IDM (the closed shape of an encrypted value, see {@link isEncryptedValue}, is the one that IDM
+ *   writes). IDM makes ciphertext of a secret property when it writes it, so a property that came back as ciphertext is a
+ *   secret, the ciphertext belongs to the tenant that made it, and what else such an object holds cannot be told from a secret,
+ *   so the object is replaced as a whole by one reference and nothing keeps it, or
  * - it is a text that is not empty and is not a reference, at a member whose name holds a secret (see `SECRET_MEMBER_NAMES`) or
  *   anywhere below such a member: a text in the clear, and a reference with a default (`&{name|value}`), whose default is a value
  *   in the clear. A member called like a secret that holds a list or an object is a secret as a whole, so every text in it is
  *   replaced, whatever it is called and wherever it stands in a list, and the place of the reference goes on with the name of
- *   the member or the number of the entry, or
- * - it is an object that has a `$crypto` member, at a member whose name holds a secret or below one, whatever other members it
- *   has: it is the envelope of IDM and not the closed shape, and what else it holds cannot be told from a secret, so the object
- *   is replaced as a whole by one reference.
+ *   the member or the number of the entry.
  * Everything else stays as it is: a reference without a default, `null`, an empty text, an absent member, a number, a boolean,
- * and, when no member that is called like a secret holds it, a list and an object that is not an encrypted value (it is walked
- * into, and the secrets in it are replaced).
+ * and, when no member that is called like a secret holds it, a list and an object that has no `$crypto` member (it is walked into,
+ * and the secrets in it are replaced). An object that is reached twice, once below a member that is called like a secret and once
+ * not, is walked into again when it is reached below such a member, so that the way it was first reached does not decide.
  * @param {Record<string, unknown>} data the object, which is changed
  * @param {string} typeWord the words of the type in the name of a reference, as they stand between dots (`connector`, `remote.proxy`)
  * @param {string} objectName the name of the object, as the tenant has it
@@ -274,7 +274,10 @@ export function replaceSecrets({
 }): ReplacedSecret[] {
   const replaced: ReplacedSecret[] = [];
   if (!isObject(data)) return replaced;
-  const seen = new Set<object>([data]);
+  // each object that was walked, and whether it was walked as a secret: it is walked again, once, when it is reached as a secret
+  // after it was reached as one that is not (the way it is reached decides what is replaced in it), and a value that holds itself
+  // ends the walk, because each object is walked at most once as a secret and once as one that is not
+  const seen = new Map<object, boolean>([[data, false]]);
   // the first step is taken first: the steps are put on the stack in reverse
   const stack: Step[] = stepsOf(data, [], false).reverse();
   for (let step = stack.pop(); step; step = stack.pop()) {
@@ -286,11 +289,12 @@ export function replaceSecrets({
     const secret = step.secret || (below && isSecretMemberName(key));
     const isClearSecret =
       secret &&
-      ((typeof value === 'string' &&
-        value !== '' &&
-        !SECRET_REFERENCE.test(value)) ||
-        (isObject(value) && Object.hasOwn(value, '$crypto')));
-    if (isEncryptedValue(value) || isClearSecret) {
+      typeof value === 'string' &&
+      value !== '' &&
+      !SECRET_REFERENCE.test(value);
+    // the envelope of IDM, wherever it stands: no ciphertext of the tenant is kept
+    const isEnvelope = isObject(value) && Object.hasOwn(value, '$crypto');
+    if (isEnvelope || isClearSecret) {
       // the place of the secret below the member that holds the properties of the object, or its whole place
       const named =
         namedMembersBelow !== undefined && path[0] === namedMembersBelow
@@ -307,8 +311,12 @@ export function replaceSecrets({
       replaced.push({ path, reference });
       continue;
     }
-    if (value !== null && typeof value === 'object' && !seen.has(value)) {
-      seen.add(value);
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      (!seen.has(value) || (secret && seen.get(value) === false))
+    ) {
+      seen.set(value, secret);
       stack.push(
         ...stepsOf(
           value as Record<string, unknown> | unknown[],
@@ -353,9 +361,36 @@ function referenceOf({
 }
 
 /**
+ * The characters that a notice writes as an escape, besides the ones that every message escapes (a control character and a lone
+ * surrogate): the format characters (a bidirectional override, embedding, isolate or mark, which changes the order in which a
+ * line reads; a zero width space, joiner or non-joiner, the word joiner and the byte order mark, which hide text; the soft
+ * hyphen) and the line and paragraph separators (which a message that is shown on a line would break). The name of a member comes
+ * from the tenant, so it can hold any of them.
+ */
+const HIDDEN_IN_NOTICE = /[\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+/**
+ * A text from a tenant as a notice shows it: as a message shows a name (a control character and a lone surrogate as `\u0001`, a
+ * long text cut), and a format character and a line or paragraph separator as an escape too (`\u202e`, `\u200b`, `\u2028`; a
+ * character above `\uffff` as `\u{e0001}`).
+ * @param {string} text the text
+ * @returns {string} the text for a notice
+ */
+function shownInNotice(text: string): string {
+  return shownInMessage(
+    text.replace(HIDDEN_IN_NOTICE, (character) => {
+      const code = character.codePointAt(0) as number;
+      return code > 0xffff
+        ? `\\u{${code.toString(16)}}`
+        : `\\u${code.toString(16).padStart(4, '0')}`;
+    })
+  );
+}
+
+/**
  * The place of a secret in the words of a message: the members with a dot between them, the place of an entry of a list in
- * square brackets, written as a message shows a name that came from a tenant (a control character and a lone surrogate as
- * `\u0001`, a long place cut).
+ * square brackets, written as a notice shows a name that came from a tenant (a control character, a lone surrogate, a format
+ * character and a line or paragraph separator as an escape such as `\u0001`, a long place cut).
  * @param {(string | number)[]} path the place
  * @returns {string} the words
  */
@@ -365,7 +400,7 @@ export function describePlace(path: (string | number)[]): string {
     if (typeof member === 'number') place += `[${member}]`;
     else place += place === '' ? member : `.${member}`;
   }
-  return shownInMessage(place);
+  return shownInNotice(place);
 }
 
 /**

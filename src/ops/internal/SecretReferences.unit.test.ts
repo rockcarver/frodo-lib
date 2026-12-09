@@ -145,28 +145,57 @@ describe('which values are secrets', () => {
     });
   });
 
-  it('replaces an encrypted value in the closed shape at a member that is not called like a secret, and only one in that shape', () => {
-    const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
+  it('replaces an object that has $crypto as a member at a member that is not called like a secret, in the closed shape or not, and leaves what has no such member', () => {
     const { data, replaced } = walk({
       token: crypto(),
       // not the closed shape: a member too many, no data, a data that is not a text, a type with a space
-      loose: open,
-      noData: { $crypto: { type: 'x', value: { iv: 'i' } } },
-      numberData: { $crypto: { type: 'x', value: { data: 5 } } },
-      emptyData: { $crypto: { type: 'x', value: { data: '' } } },
-      badType: { $crypto: { type: 'a b', value: { data: 'd' } } },
+      loose: { $crypto: { type: 'x', value: { data: CLEAR }, extra: 1 } },
+      noData: { $crypto: { type: 'x', value: { iv: CLEAR } } },
+      numberData: { $crypto: { type: 'x', value: { data: 5, iv: CLEAR } } },
+      emptyData: { $crypto: { type: 'x', value: { data: '', iv: CLEAR } } },
+      badType: { $crypto: { type: 'a b', value: { data: CLEAR } } },
       nestedValue: {
-        $crypto: { type: 'x', value: { data: 'd', n: { a: 1 } } },
+        $crypto: { type: 'x', value: { data: CLEAR, n: { a: 1 } } },
       },
       twoMembers: { ...crypto(), other: 1 },
+      // the envelope is not the only member, and it is not an object
+      text: { $crypto: CLEAR, other: 1 },
+      empty: { $crypto: null },
+      // what has no $crypto member of its own stays: a member that is called nearly so, and one that holds the envelope below it
+      nearly: { crypto: CLEAR, $cryptos: CLEAR },
     });
 
-    expect(replaced.map(({ path }) => path)).toEqual([['token']]);
+    expect(replaced.map(({ path }) => path.join('.'))).toEqual([
+      'badType',
+      'empty',
+      'emptyData',
+      'loose',
+      'nestedValue',
+      'noData',
+      'numberData',
+      'text',
+      'token',
+      'twoMembers',
+    ]);
+    expect(replaced.map(({ path }) => path.join('.'))).not.toContain('nearly');
+    expect(data.nearly).toEqual({ crypto: CLEAR, $cryptos: CLEAR });
     expect(data.token).toBe('&{esv.connector.zion.token}');
-    expect(data.loose).toBe(open);
-    expect(data.numberData).toEqual({
-      $crypto: { type: 'x', value: { data: 5 } },
-    });
+    expect(JSON.stringify([data.token, data.loose, data.noData])).not.toContain(
+      CLEAR
+    );
+    for (const name of [
+      'loose',
+      'noData',
+      'numberData',
+      'emptyData',
+      'badType',
+      'nestedValue',
+      'twoMembers',
+      'text',
+      'empty',
+    ]) {
+      expect(data[name]).toBe(`&{esv.connector.zion.${name.toLowerCase()}}`);
+    }
   });
 
   it('walks into an object that is not an encrypted value, and replaces the secrets in it', () => {
@@ -383,12 +412,84 @@ describe('a member that is called like a secret and holds more than a text', () 
     ]);
   });
 
-  it('leaves an object with $crypto in it that stands below no such member as it is, and walks into it', () => {
-    const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
-    const { data, replaced } = walk({ token: open });
+  it.each([
+    ['one member beside the envelope', { $crypto: crypto().$crypto, other: 1 }],
+    [
+      'a member beside the data of the envelope',
+      { $crypto: { type: 'x', value: { data: CLEAR }, extra: 1 } },
+    ],
+    [
+      'a boolean beside the data of the envelope',
+      { $crypto: { type: 'x', value: { data: CLEAR, ok: true } } },
+    ],
+    ['an envelope that is a text', { $crypto: CLEAR }],
+  ])(
+    'replaces an object with $crypto in it that stands below no member that is called like a secret, whatever it holds: %s',
+    (_title, envelope) => {
+      const { data, replaced } = walk({
+        token: envelope,
+        list: [envelope],
+        deeper: { inner: { x: envelope } },
+      });
 
-    expect(data.token).toBe(open);
-    expect(replaced).toEqual([]);
+      expect(JSON.stringify(data)).not.toContain(CLEAR);
+      expect(data).toEqual({
+        token: '&{esv.connector.zion.token}',
+        list: ['&{esv.connector.zion.list.0}'],
+        deeper: { inner: { x: '&{esv.connector.zion.deeper.inner.x}' } },
+      });
+      expect(replaced).toHaveLength(3);
+    }
+  );
+
+  it.each([
+    [
+      'an object met outside a secret first',
+      (v: unknown) => ({ other: v, password: v }),
+    ],
+    [
+      'an object met below the secret first',
+      (v: unknown) => ({ password: v, zother: v }),
+    ],
+    [
+      'an object met outside a secret, and below one that stands in a list',
+      (v: unknown) => ({ other: v, list: [{ key: v }] }),
+    ],
+    [
+      'an object met outside a secret, and in a list below one',
+      (v: unknown) => ({ other: v, password: [v] }),
+    ],
+    [
+      'an object met twice outside a secret and once below one',
+      (v: unknown) => ({ a: v, b: v, c: { secret: v } }),
+    ],
+  ])(
+    'replaces the secrets of a value that is reached twice, once below a member that is called like a secret and once not, whichever is first: %s',
+    (_title, build) => {
+      // the same object and the same list, put in twice, as a program that builds an object can
+      const object = { x: CLEAR, deeper: { y: CLEAR } };
+      const list = [CLEAR, { z: CLEAR }];
+
+      for (const shared of [object, list]) {
+        const data = build(shared);
+        const { replaced } = walk(data);
+
+        expect(JSON.stringify(data)).not.toContain(CLEAR);
+        expect(replaced.length).toBeGreaterThan(0);
+      }
+    }
+  );
+
+  it('walks a value that is reached twice again only when the second way makes it a secret, and so ends for a value that holds itself in both ways', () => {
+    const loop: Record<string, unknown> = { text: CLEAR };
+    loop.self = loop;
+    const { data, replaced } = walk({ other: loop, password: loop });
+
+    expect(JSON.stringify({ ...(loop as object), self: 0 })).not.toContain(
+      CLEAR
+    );
+    expect((data as Record<string, unknown>).other).toBe(loop);
+    expect(replaced).toHaveLength(1);
   });
 
   it('does it for a list or an object that holds itself, and ends', () => {
@@ -778,6 +879,65 @@ describe('the sentence that says what was replaced', () => {
     const long = describePlace(['x'.repeat(300)]);
     expect(long).toHaveLength(103);
     expect(long.endsWith('...')).toBe(true);
+  });
+
+  it.each([
+    ['a left to right embedding', '\u202a'],
+    ['a right to left embedding', '\u202b'],
+    ['a pop directional formatting', '\u202c'],
+    ['a left to right override', '\u202d'],
+    ['a right to left override', '\u202e'],
+    ['a left to right isolate', '\u2066'],
+    ['a right to left isolate', '\u2067'],
+    ['a first strong isolate', '\u2068'],
+    ['a pop directional isolate', '\u2069'],
+    ['a left to right mark', '\u200e'],
+    ['a right to left mark', '\u200f'],
+    ['an arabic letter mark', '\u061c'],
+    ['a zero width space', '\u200b'],
+    ['a zero width non-joiner', '\u200c'],
+    ['a zero width joiner', '\u200d'],
+    ['a word joiner', '\u2060'],
+    ['a byte order mark', '\ufeff'],
+    ['a soft hyphen', '\u00ad'],
+    ['a line separator', '\u2028'],
+    ['a paragraph separator', '\u2029'],
+    ['a next line', '\u0085'],
+    ['a line feed', '\n'],
+    ['a carriage return', '\r'],
+  ])(
+    'writes %s in the name of a member as an escape, so that it cannot change how the line reads or hide text',
+    (_title, character) => {
+      const code = character.codePointAt(0) as number;
+      const escape = `\\u${code.toString(16).padStart(4, '0')}`;
+
+      const place = describePlace(['a', `x${character}y`, 2, `${character}z`]);
+
+      expect(place).toBe(`a.x${escape}y[2].${escape}z`);
+      expect(place).not.toContain(character);
+      expect(
+        replacedSecretNotice({
+          path: ['a', `x${character}y`],
+          reference: '&{esv.connector.zion.a}',
+        })
+      ).not.toContain(character);
+    }
+  );
+
+  it('writes a format character above the basic plane as an escape with braces, and leaves printable text as it is', () => {
+    // a tag character, which is invisible
+    const tag = String.fromCodePoint(0xe0041);
+    expect(describePlace([`x${tag}y`])).toBe('x\\u{e0041}y');
+    expect(describePlace(['ünï', 'cödé', '日本語', 'a b-c_d', '\u00a0'])).toBe(
+      'ünï.cödé.日本語.a b-c_d.\u00a0'
+    );
+  });
+
+  it('writes the escapes of a hidden character before it cuts a long place, so that a character that was cut cannot stay', () => {
+    const place = describePlace([`${'x'.repeat(98)}\u202e${'y'.repeat(50)}`]);
+
+    expect(place).not.toContain('\u202e');
+    expect(place.endsWith('...')).toBe(true);
   });
 
   it('is made for each replaced secret by the step of a pull, in the order of the walk, and holds no secret, no cipher and no id', () => {
