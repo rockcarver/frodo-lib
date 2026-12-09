@@ -88,6 +88,12 @@ import {
   type RealmSingletonSpec,
 } from './internal/RealmSingletonEngine';
 import {
+  isEncryptedValue,
+  isObject,
+  isSecretMemberName,
+  SECRET_REFERENCE,
+} from './internal/SecretReferences';
+import {
   ConfigTypeDescriptor,
   ExportMetaData,
   PullFinding,
@@ -2408,13 +2414,6 @@ const CONNECTOR_SERVERS_PATH =
   'sync/rcs/provisioner.openicf.connectorinfoprovider.json';
 
 /**
- * What a secret may be when it is a text: a reference to a secret, `&{`, a name of one or more letters, digits, dots, hyphens
- * and underscores, and `}`, and nothing else (no space, no newline, no bar, no brace, nothing before or after). A default
- * (`&{name|default}`) is not allowed, because the default is a value that is in the clear.
- */
-const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
-
-/**
  * The reference with a default that a stock deployment of ForgeOps has for the secret of the resource server of the IDM
  * (`rsFilter.clientSecret` of the IDM authentication configuration). The default is the word `password`, which every
  * installation of the product has and which is not a secret of anyone, so the configuration that holds it is not a secret in
@@ -2422,23 +2421,6 @@ const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
  * text around it are not.
  */
 const STOCK_REFERENCES: readonly string[] = ['&{rs.client.secret|password}'];
-
-/**
- * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
- * `key`, `Key`, `KEY` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. Other names that look
- * like a secret (`privateKey`, `token`, `apiKey`, a name that only holds one of these) are not in the list: a member is looked
- * at by its whole name.
- */
-const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
-  'key',
-  'secret',
-  'password',
-  'sharedkey',
-  'clientsecret',
-]);
-
-/** The characters of the type of an encrypted value. */
-const ENCRYPTION_TYPE = /^[A-Za-z0-9._-]+$/;
 
 /**
  * The members of the config entity of the connector servers that hold a list of objects: the remote connector servers, the
@@ -2461,54 +2443,6 @@ const NAME_IN_MESSAGE = 64;
 const PLACE_IN_MESSAGE = 128;
 
 /**
- * Whether a value is an object that is neither `null` nor a list.
- * @param {unknown} value the value
- * @returns {boolean} true for an object
- */
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/**
- * Whether a value is an encrypted value in the closed shape that IDM writes: an object with `$crypto` as its only member,
- * which holds exactly a `type` and a `value`; the type is a text of letters, digits, dots, hyphens and underscores, and the
- * value is an object that holds a text `data` that is not empty and nothing but texts and numbers. This is the shape of
- * every encrypted value that was recorded (the type `x-simple-encryption` and a `value` of eight members) and of a hash. It is
- * a shape and not a proof: what is in `data` and in the other members is not looked at, and a clear text there cannot be
- * told from a cipher.
- * @param {unknown} value the value of a member
- * @returns {boolean} true for an encrypted value of that shape
- */
-function isEncryptedValue(value: unknown): boolean {
-  if (!isObject(value)) return false;
-  const names = Object.keys(value);
-  const envelope = value.$crypto;
-  if (names.length !== 1 || names[0] !== '$crypto' || !isObject(envelope)) {
-    return false;
-  }
-  const parts = Object.keys(envelope);
-  if (
-    parts.length !== 2 ||
-    !parts.includes('type') ||
-    !parts.includes('value')
-  ) {
-    return false;
-  }
-  const { type, value: inner } = envelope;
-  if (typeof type !== 'string' || !ENCRYPTION_TYPE.test(type)) return false;
-  if (!isObject(inner)) return false;
-  const { data } = inner;
-  return (
-    typeof data === 'string' &&
-    data !== '' &&
-    Object.keys(inner).includes('data') &&
-    Object.values(inner).every(
-      (member) => typeof member === 'string' || typeof member === 'number'
-    )
-  );
-}
-
-/**
  * Whether the value of a member that holds a secret may be written to a file: it is not there, or it is a reference to a
  * secret (`&{name}`, see `SECRET_REFERENCE`), or the stock reference of ForgeOps when the entity may have it, or it is an
  * encrypted value in the shape that IDM writes (see `isEncryptedValue`). Anything else is a secret that is in the clear, or
@@ -2526,15 +2460,6 @@ function isKeyThatMayBeWritten(value: unknown, allowStock: boolean): boolean {
     );
   }
   return isEncryptedValue(value);
-}
-
-/**
- * Whether the name of a member is one that holds a secret: one of the five names, in any case and with or without `_` and `-`.
- * @param {string} name the name of the member
- * @returns {boolean} true for a name that holds a secret
- */
-function isSecretMemberName(name: string): boolean {
-  return SECRET_MEMBER_NAMES.has(name.toLowerCase().replace(/[_-]/g, ''));
 }
 
 /**
@@ -2643,7 +2568,7 @@ function describePlace(place: Place): string {
 
 /**
  * Walk the whole entity, the lists and the objects in it, and find what may not be written to a file because a secret may be
- * in it in the clear: a member that holds a secret by its name (see `SECRET_MEMBER_NAMES`) whose value is not one that may
+ * in it in the clear: a member that holds a secret by its name (see `isSecretMemberName`) whose value is not one that may
  * be written (see `isKeyThatMayBeWritten`), and, for the connector servers, a list of the four that is not a list and an
  * entry of one that is not an object. The walk goes by the own members of an object, in the order that they have, and is
  * done with a list of what is left to look at and not with calls, so that no depth makes it fail; it looks at an object once,

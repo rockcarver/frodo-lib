@@ -7,10 +7,11 @@
  * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies. The error of a failed request holds the request, with its headers (the bearer token of the
- * state) and its body (the file, with the values that its placeholders were filled with), and a caller that keeps the outcome,
- * logs it or serializes it must never find either. A write can fail with an answer of the server (HTTP 4xx and 5xx) and without
- * one (the connection is refused, the name does not resolve, the connection is reset, the answer does not come in time); the error
+ * two content security policies, the connector definitions, the remote proxies and the connector mappings. The error of a failed
+ * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
+ * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
+ * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
+ * the connection is reset, the answer does not come in time); the error
  * of a connection that is refused, reset or not resolved has the name of the error of the system that axios wrapped and not
  * `AxiosError` (the one of a timeout is named `AxiosError`), and it holds the request all the same. Every case is checked for
  * every type, through everything that a caller can reach (see `reachableTextOf`), and with a control that shows that the error as
@@ -59,6 +60,7 @@ import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
+import { pushConnectorDefinitionsConfig } from './ConnectorOps';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
 import { FrodoError } from './FrodoError';
 import {
@@ -77,10 +79,12 @@ import {
   pushUiConfig,
 } from './IdmConfigOps';
 import { pushInternalRolesConfig } from './InternalRoleOps';
+import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
+import { pushRemoteProxiesConfig } from './RemoteProxyOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 
 afterEach(restoreAdapter);
@@ -226,6 +230,47 @@ const ROWS: Row[] = [
       'schedules/zion/zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
     },
     push: pushSchedulesConfig,
+  },
+  {
+    type: 'connector definitions',
+    id: 'provisioner.openicf/zion',
+    files: {
+      'sync/connectors/zion.json': textOf({
+        _id: 'provisioner.openicf/zion',
+        configurationProperties: {},
+      }),
+    },
+    push: pushConnectorDefinitionsConfig,
+  },
+  {
+    type: 'remote proxies',
+    id: 'external.idm/zion',
+    files: {
+      'remote-proxies/zion.json': textOf({
+        _id: 'external.idm/zion',
+        authType: 'bearer',
+        clientId: 'zion-proxy',
+        // a reference with a default is not checked for its ESV: the push is about the failed write
+        clientSecret: '&{esv.zion.proxy.secret|unset}',
+        instanceUrl: 'https://zion.example.com/openidm/',
+        tokenEndpoint: 'https://zion.example.com/am/oauth2/access_token',
+      }),
+    },
+    push: pushRemoteProxiesConfig,
+  },
+  {
+    // a mapping that is a configuration of its own is one write; a legacy mapping is read first, which fails before its body is sent
+    type: 'connector mappings',
+    id: 'zion',
+    files: {
+      'sync/mappings/zion/zion.json': textOf({
+        _id: 'mapping/zion',
+        name: 'zion',
+        source: 'managed/alpha_user',
+        target: 'system/zion/account',
+      }),
+    },
+    push: pushConnectorMappingsConfig,
   },
   ...[
     {
@@ -896,6 +941,9 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'IDM authentication configuration': 'idm-authentication',
   locales: 'locales',
   'internal roles': 'internal-roles',
+  'connector definitions': 'connector-definitions',
+  'remote proxies': 'remote-proxies',
+  'connector mappings': 'connector-mappings',
   'cookie domains': 'cookie-domains',
   'enforced content security policy': 'csp',
   'report-only content security policy': 'csp',
@@ -939,6 +987,9 @@ const TYPES_THAT_LIST = new Set([
   'schedules',
   'locales',
   'internal roles',
+  'connector definitions',
+  'remote proxies',
+  'connector mappings',
   'trusted JWT issuers',
   'agents',
   'CIMD profiles',

@@ -1,0 +1,45 @@
+{
+  "_id": "sync/systemZionAccounts_managedUser",
+  "correlationQuery": {
+    "file": "systemZionAccounts_managedUser.correlationQuery.js",
+    "type": "text/javascript"
+  },
+  "description": "cost \\${price} stays text",
+  "name": "systemZionAccounts_managedUser",
+  "onCreate": {
+    "file": "systemZionAccounts_managedUser.onCreate.js",
+    "type": "text/javascript"
+  },
+  "policies": [
+    {
+      "action": "UPDATE",
+      "situation": "CONFIRMED"
+    },
+    {
+      "action": "CREATE",
+      "situation": "ABSENT"
+    }
+  ],
+  "properties": [
+    {
+      "source": "uid",
+      "target": "userName"
+    },
+    {
+      "source": "",
+      "target": "description",
+      "transform": {
+        "globals": {},
+        "source": "'Zion ' + source.uid",
+        "type": "text/javascript"
+      }
+    }
+  ],
+  "source": "system/zion/account",
+  "syncAfter": [],
+  "target": "managed/alpha_user",
+  "validSource": {
+    "file": "systemZionAccounts_managedUser.validSource.js",
+    "type": "text/javascript"
+  }
+}

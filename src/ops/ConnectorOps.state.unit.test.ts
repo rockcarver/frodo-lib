@@ -57,8 +57,12 @@ jest.unstable_mockModule('../utils/Console', () => ({
   stopProgressIndicator: jest.fn(),
   updateProgressIndicator: jest.fn(),
 }));
+// the names that the engine for the file sets, which ConnectorOps imports, takes from this module; the tests below call none of them
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
+  getErrorCallback: jest.fn(),
+  notJson: jest.fn(),
+  replaceEnvSpecificValues: jest.fn(),
 }));
 
 const {

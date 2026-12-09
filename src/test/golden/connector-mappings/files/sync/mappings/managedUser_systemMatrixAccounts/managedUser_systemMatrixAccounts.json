@@ -1,0 +1,27 @@
+{
+  "_id": "mapping/managedUser_systemMatrixAccounts",
+  "_rev": "1-sample-rev",
+  "linkQualifiers": [
+    "default"
+  ],
+  "name": "managedUser_systemMatrixAccounts",
+  "onUpdate": {
+    "file": "managedUser_systemMatrixAccounts.onUpdate.js",
+    "type": "text/javascript"
+  },
+  "properties": [
+    {
+      "source": "userName",
+      "target": "uid"
+    }
+  ],
+  "result": {
+    "file": "script/matrix.js",
+    "type": "text/javascript"
+  },
+  "source": "managed/alpha_user",
+  "syncAfter": [
+    "systemZionAccounts_managedUser"
+  ],
+  "target": "system/matrix/account"
+}

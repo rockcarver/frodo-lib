@@ -39,8 +39,12 @@ jest.unstable_mockModule('../utils/Console', () => ({
   updateProgressIndicator: jest.fn(),
 }));
 
+// the names that the engine for the file sets, which MappingOps imports, takes from this module; the tests below call none of them
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
+  getErrorCallback: jest.fn(),
+  notJson: jest.fn(),
+  replaceEnvSpecificValues: jest.fn(),
 }));
 
 const { default: MappingOps, importMappings } = await import('./MappingOps');

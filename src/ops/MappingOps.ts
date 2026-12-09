@@ -9,6 +9,9 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { nameInFolder, shownInMessage } from '../utils/FileSetPathUtils';
+import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
+import { isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   deleteConfigEntity,
@@ -20,6 +23,22 @@ import {
   type ApplicationRecords,
 } from './internal/ApplicationRecords';
 import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from './internal/EsvPlaceholderPrecondition';
+import { runPerObject, withoutRequest } from './internal/FileSetEngine';
+import {
+  isJsonObject,
+  mergeAndWriteObjectFolders,
+  mergeObjectFolders,
+  ObjectFolderRefusal,
+  splitObjectFolders,
+  type ObjectReference as FileReference,
+  type ObjectCompanion,
+  type ObjectFolderRead,
+  type ObjectFolderSpec,
+} from './internal/ObjectFolderEngine';
+import {
   defineReferenceSource,
   findReferencesForIds,
   type ReferenceLookupResult,
@@ -28,7 +47,11 @@ import {
 import {
   ExportMetaData,
   ResultCallback,
+  type ConfigTypeDescriptor,
   type ObjectReference,
+  type PullFinding,
+  type PullResult,
+  type PushOutcome,
 } from './OpsTypes';
 
 export type Mapping = {
@@ -180,6 +203,28 @@ export type Mapping = {
   ): Promise<
     ReferenceLookupResult<MappingReference['source'], MappingReference>
   >;
+  // File sets
+  /**
+   * Pull the connector mappings as a file set. A mapping is known by its `name`, and the file set has one folder for each mapping, `sync/mappings/<name>/`, which holds `<name>.json` and one file for each script that the mapping holds as a member of its top level (`<name>.<member>.js`, the script source as it is, and the JSON refers to it with `file` in the place of `source`). The keys of each JSON are in order, `_rev` is kept, the modified properties are left out and every `${` is escaped, so that a push reads it as text; a name that does not fit in a file name is cut and ends with a checksum, and every file of the mapping has the same cut name. The file set owns the folder `sync/mappings`, unless a mapping of the tenant could not be written (see below), because a caller that cleans an owned folder would remove its folder. Nothing is written: the caller writes the file set where it wants it, and narrows it to the mappings it wants. A mapping with no secret in it is not changed; the pull makes no reference to an ESV for a mapping.
+   * By default the pull reads the mappings as `readMappings` does, two requests: the entries of the `sync` configuration (legacy mappings) and the configurations whose id starts with `mapping/` (new mappings), each with the `_id` (`sync/<name>` or `mapping/<name>`) and, derived from its place, the `syncAfter` that the library gives it (the names of the entries before it): the files are not what is stored, and a push writes the `_id` and the `syncAfter` of a file as it holds them, so the file set that a push gives back what the tenant stores is the one that a pull with `legacyOnly` gave. With `legacyOnly` it reads the `sync` configuration only, one request, and writes each entry as it is stored: with no `_id` and no `syncAfter` that was not stored. A tenant that has no `sync` configuration has no legacy mapping and that is no error; a `sync` configuration that holds no list of mappings, and an answer of the list read that holds no list, are errors and give no file set (an empty file set that owns the folder would let a caller that cleans remove every mapping). The order of the mappings is not kept: the folders have no order, and a push writes them in the order of their names.
+   * What cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that has a `name` that is a text (`unreadable`), a name that a folder cannot have, a name that is not one name of a mapping configuration for a new mapping, a property of the top level that holds a script and has a name that a file cannot have, a source that is not a text (`refused`), and two entries with one folder name (`collision`: of a new and a legacy mapping with one name the legacy one is written, and of two entries with one name the first is). The pull then owns no folder.
+   * @param {boolean} legacyOnly Optional. Read the entries of the `sync` configuration only, as they are stored (one request). Default: false, which reads the legacy and the new mappings
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
+   * @throws {FrodoError} if the mappings cannot be read, or an answer holds no list
+   */
+  pullConnectorMappingsConfig(legacyOnly?: boolean): Promise<PullResult>;
+  /**
+   * Push the connector mappings from a file set: read the folders of `sync/mappings` through the reader, in the order of their names, put the text of each script file in the place of its reference (the member of the top level that holds `{ type: 'text/javascript', file }` with a plain file name, no slash and no backslash in it, and no `source`; a script that is any other reference to a file passes as it is, because it names a file of the server), fill the placeholders (`${NAME}`) of each JSON with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each mapping. The name of a mapping is the `name` that its JSON holds and never the name of its folder, and two folders that hold one name make the later fail. A JSON with no `_id` is a legacy mapping; one with `_id` `sync/<name>` is too, and one with `_id` `mapping/<name>` is a new mapping, and the `_id` of a JSON has to be one of the three. A script that is a reference to a file of the folder and lies below the top level of the mapping is refused, because a pull never writes one.
+   * By default each mapping is written one after the other, in the order of the folder names: a legacy mapping is one `GET config/sync` and one `PUT config/sync` of the configuration as it is stored, with this mapping put in the place of the entry that has its name, or added at the end, and every other entry and every other property of the configuration written back exactly as it was read (nothing is derived for them: no `_id` and no `syncAfter` is added to another entry), a new mapping is one `PUT config/mapping/<name>`. The mapping that the file holds is written as it is: a file set that the DEFAULT pull gave holds in every JSON the `_id` and the `syncAfter` that the library derives from the place of each entry, so the default push of it writes each mapping of the file set with those values, and they replace a `syncAfter` that was stored for it; the file set that is pushed back unchanged is the one that a pull with `legacyOnly` gave. Nothing is deleted: a mapping that the tenant has and the file set lacks stays. Before a mapping is written, every string and every member name of it, with the text of its script files put in and its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a mapping that names an ESV that the tenant does not hold is the error of the outcome of its folder, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it; a name that the filling of a placeholder builds is checked and never named in the error. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal. A folder that cannot be read, a name or an `_id` that cannot be used, or a write that the tenant refuses is the error of the outcome of that folder, and the other mappings are written. With `replaceAll` the `sync` configuration is replaced with the legacy mappings of the file set, in the order of the folder names, in one `PUT config/sync` of `{ _id: 'sync', mappings }`: every legacy mapping that the file set lacks is DELETED from the tenant, and every other property of the stored `sync` configuration is dropped. The body is what the JSON files hold: a file set that a pull gave without `legacyOnly` holds the `_id` and the `syncAfter` that the library derives in every JSON, and a replacement writes them into every entry of the stored configuration, so the pull that feeds a replacement is the one with `legacyOnly`. It is a replacement and not an addition, so it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when a mapping names an ESV that the tenant does not hold (the check is of every mapping, before the one request: the mapping that is refused has the error, and each of the others the outcome that nothing was sent), when a folder is a new mapping (the replacement writes the `sync` configuration only), and when the file set holds no mapping at all (the call is rejected). A caller must not use it for a file set that lacks mappings that something else owns (the mappings that an application owns are in the `sync` configuration too). The push takes no result callback: the outcomes say how it ended.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {boolean} replaceAll Optional. Replace the `sync` configuration with the legacy mappings of the file set, which deletes the ones that it lacks (one request). Default: false, which writes each mapping and deletes none
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the name of the mapping (the path of the JSON when the folder could not be used) and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `sync/mappings`, or `replaceAll` is set and the file set holds no mapping
+   */
+  pushConnectorMappingsConfig(
+    reader: FileSetReader,
+    replaceAll?: boolean
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Mapping => {
@@ -269,6 +314,17 @@ export default (state: State): Mapping => {
       return importMappings({ importData, options, resultCallback, state });
     },
     isLegacyMapping,
+    async pullConnectorMappingsConfig(
+      legacyOnly?: boolean
+    ): Promise<PullResult> {
+      return pullConnectorMappingsConfig({ legacyOnly, state });
+    },
+    async pushConnectorMappingsConfig(
+      reader: FileSetReader,
+      replaceAll?: boolean
+    ): Promise<PushOutcome[]> {
+      return pushConnectorMappingsConfig({ reader, replaceAll, state });
+    },
     // one name answers a list, a list of names answers an object: the
     // overloads of the type say which, this delegates both to the one function
     findMappingReferences: (async (mappingNames: string | string[]) =>
@@ -1660,5 +1716,561 @@ export async function findMappingReferences({
     state,
     ids: mappingNames,
     subject: 'mapping',
+  });
+}
+
+// ── The connector mappings as a file set ────────────────────────────────────────────────────────────────────────────
+//
+// A mapping is known by its name. It is stored in one of two places: as an entry of the list `mappings` of the `sync`
+// configuration (a legacy mapping, whose place in the list is its order), or as a configuration of its own, `mapping/<name>` (a
+// new mapping, which says what it runs after in `syncAfter`). The file set has one folder for each mapping,
+// `sync/mappings/<name>/`, which holds `<name>.json` and a file for each script of the mapping, `<name>.<member>.js`; the engine
+// for such types is `internal/ObjectFolderEngine.ts`. The folder does not say where the mapping is stored: the `_id` of its JSON
+// does (`sync/<name>` or `mapping/<name>`), and a JSON with no `_id` is an entry of the `sync` configuration as it is stored.
+
+/** The folder of the connector mappings in a file set: a folder for each mapping is below it. */
+const CONNECTOR_MAPPINGS_FOLDER = 'sync/mappings';
+
+/** What the id of a legacy mapping starts with: the entry of the `sync` configuration that has its name. */
+const SYNC_MAPPING_PREFIX = 'sync/';
+
+/** The type of the value that is a script. */
+const SCRIPT_TYPE = 'text/javascript';
+
+/**
+ * The connector mappings in the registry of the configuration types. The type is a global type of the deployments that have an
+ * IDM, and is static. The order numbers are the place of the type in the full pull (after the agents, before the AI agents) and in
+ * the list of static types that the full static pull and push share (after the connector definitions: a mapping names a connector,
+ * so the connectors are pushed before the mappings), in tens. The type is bounded: a tenant has a few dozen mappings.
+ *
+ * It is declared before the spec below, which holds it as its `type`, so that the flag that makes the engine refuse an unbounded
+ * type has one source; the pull and the push are functions of the module, which are known before any line runs.
+ */
+export const connectorMappingsConfigType: ConfigTypeDescriptor = {
+  key: 'connector-mappings',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops'],
+  exportOrder: 370,
+  importOrder: 50,
+  volume: 'bounded',
+  pull: pullConnectorMappingsConfig,
+  push: pushConnectorMappingsConfig,
+};
+
+/**
+ * Whether an entry is a mapping that is a configuration of its own (`mapping/<name>`), and not an entry of the `sync`
+ * configuration.
+ * @param {Record<string, unknown>} entry the entry
+ * @returns {boolean} true if the `_id` of the entry starts with `mapping/`
+ */
+function isNewMappingEntry(entry: Record<string, unknown>): boolean {
+  return typeof entry._id === 'string' && entry._id.startsWith(MAPPING_PREFIX);
+}
+
+/**
+ * Whether a value is a script that a pull takes out into a file: a `text/javascript` with a source. A script with no source (an
+ * empty one, or a reference to a file) stays where it is.
+ * @param {unknown} value the value of a member of a mapping
+ * @returns {boolean} true for a script with a source
+ */
+function isScriptWithSource(value: unknown): value is Record<string, unknown> {
+  return isJsonObject(value) && value.type === SCRIPT_TYPE && !!value.source;
+}
+
+/**
+ * Whether a value is a reference to a file of the folder of the mapping, as a pull writes it in the place of a script source: a
+ * `text/javascript` that has no source and a `file` that is a plain file name. A `file` with a path (`script/x.js`) is how IDM
+ * names a file of its own, on the server, and is not read.
+ * @param {unknown} value the value of a member of a mapping
+ * @returns {boolean} true for a reference to a file of the folder
+ */
+function isFileOfFolder(value: unknown): value is Record<string, unknown> {
+  return (
+    isJsonObject(value) &&
+    value.type === SCRIPT_TYPE &&
+    value.source === undefined &&
+    typeof value.file === 'string' &&
+    value.file !== '' &&
+    !/[\\/]/.test(value.file)
+  );
+}
+
+/**
+ * The longest ending that a file of one mapping has after its name: `.json` for the JSON, and `.<member>.js` for each script. The
+ * name of the folder is made once with it, so that a name that has to be cut is cut once and every file of the mapping has the
+ * same cut name.
+ * @param {string[]} members the names of the members that hold a script
+ * @returns {string} the longest ending, the first of the longest by bytes
+ * @throws {Error} if a member has a name that leaves no file name
+ */
+function longestMappingEnding(members: string[]): string {
+  return [
+    '.json',
+    ...members.map((member) => `.${nameInFolder(member)}.js`),
+  ].reduce((longest, ending) =>
+    Buffer.byteLength(ending) > Buffer.byteLength(longest) ? ending : longest
+  );
+}
+
+/**
+ * The text of the source of a script: a text as it is, a list of texts joined with a newline each.
+ * @param {unknown} source the source of the script
+ * @returns {string} the text
+ * @throws {ObjectFolderRefusal} if the source is neither a text nor a list of texts
+ */
+function scriptText(source: unknown): string {
+  if (typeof source === 'string') return source;
+  if (
+    Array.isArray(source) &&
+    source.every((line) => typeof line === 'string')
+  ) {
+    return source.join('\n');
+  }
+  throw new ObjectFolderRefusal(
+    'a script of the mapping has a source that is not a text or a list of texts'
+  );
+}
+
+/**
+ * Whether a mapping holds, below the top level, a reference to a file of its folder. A pull never writes one (it takes out the
+ * scripts of the top level only) and a push does not read one, so the push refuses the mapping instead of sending the reference
+ * to the tenant, where it names no file. The walk keeps its own list of what is left to see, so that no depth can overflow it.
+ * @param {Record<string, unknown>} mapping the mapping
+ * @returns {boolean} true if there is one
+ */
+function holdsDeeperFileReference(mapping: Record<string, unknown>): boolean {
+  const left: unknown[] = [];
+  for (const value of Object.values(mapping)) {
+    // a member of the top level that is a reference is read by the push, and has nothing below it
+    if (!isFileOfFolder(value)) left.push(value);
+  }
+  while (left.length > 0) {
+    const value = left.pop();
+    if (Array.isArray(value)) {
+      left.push(...value);
+    } else if (isJsonObject(value)) {
+      if (isFileOfFolder(value)) return true;
+      left.push(...Object.values(value));
+    }
+  }
+  return false;
+}
+
+/**
+ * What the engine for a folder for each object is told about the connector mappings. The id of a mapping is its `name`: a
+ * mapping that is a configuration of its own has an `_id` that is made from its name, and an entry of the `sync` configuration
+ * has none.
+ */
+const CONNECTOR_MAPPINGS_SPEC: ObjectFolderSpec = {
+  folder: CONNECTOR_MAPPINGS_FOLDER,
+  // a name is any name that a folder can have; the name of a mapping configuration is a request path as well, and is checked
+  // where the mapping is, below
+  idPrefix: null,
+  idProperty: 'name',
+  type: connectorMappingsConfigType,
+  // a pull keeps `_rev`
+  keepRev: true,
+  missingFileFails: true,
+  planOf: (entry, name) => {
+    if (isNewMappingEntry(entry) && !isRequestSegment(name)) {
+      throw new ObjectFolderRefusal(
+        'its name is not a name that a mapping configuration can have'
+      );
+    }
+    const members = Object.keys(entry)
+      .filter((member) => isScriptWithSource(entry[member]))
+      .sort(compareOrdinal);
+    let suffix: string;
+    try {
+      suffix = longestMappingEnding(members);
+    } catch {
+      throw new ObjectFolderRefusal(
+        'a member that holds a script has a name that a file cannot have'
+      );
+    }
+    return {
+      name,
+      suffix,
+      extract: (stem) => {
+        const object: Record<string, unknown> = { ...entry };
+        const companions: ObjectCompanion[] = [];
+        for (const member of members) {
+          const { source, ...script } = entry[member] as Record<
+            string,
+            unknown
+          >;
+          const ending = `.${nameInFolder(member)}.js`;
+          object[member] = { ...script, file: `${stem}${ending}` };
+          companions.push({
+            name: `${stem}${ending}`,
+            text: scriptText(source),
+          });
+        }
+        return { object, companions };
+      },
+    };
+  },
+  referencesOf: (object): FileReference[] => {
+    if (holdsDeeperFileReference(object)) {
+      throw new ObjectFolderRefusal(
+        'a script below the top level of the mapping refers to a file of the folder, which a pull never writes and a push does not read'
+      );
+    }
+    return Object.keys(object)
+      .filter((member) => isFileOfFolder(object[member]))
+      .map((member) => ({
+        file: (object[member] as Record<string, unknown>).file as string,
+        at: [member],
+        label: `the script in "${shownInMessage(member)}"`,
+        put: (text: string) => {
+          const script = object[member] as Record<string, unknown>;
+          script.source = text;
+          delete script.file;
+        },
+      }));
+  },
+};
+
+/**
+ * Split the mappings that a tenant answered into a file set: a folder for each mapping with its JSON and its scripts. Pure: it
+ * reads no tenant and no file. See `pullConnectorMappingsConfig` for what the folders hold and what a finding is.
+ *
+ * Of a new mapping and a legacy mapping with one name the legacy one is written and the new one is a `collision` (its message says
+ * which is which, because the id of both findings is the name); the file set then owns no folder.
+ * @param {unknown[]} mappings the mappings, as `readMappings` gives them or as the `sync` configuration stores them; they are not changed
+ * @returns {PullResult} the file set and the findings
+ * @throws {FrodoError} if the mappings are not a list
+ */
+export function splitConnectorMappingsConfig(mappings: unknown[]): PullResult {
+  const shadowed: PullFinding[] = [];
+  let entries = mappings;
+  if (Array.isArray(mappings)) {
+    const legacyNames = new Set<unknown>(
+      mappings
+        .filter(
+          (entry): entry is Record<string, unknown> =>
+            isJsonObject(entry) && !isNewMappingEntry(entry)
+        )
+        .map((entry) => entry.name)
+    );
+    entries = mappings.filter((entry) => {
+      if (
+        isJsonObject(entry) &&
+        isNewMappingEntry(entry) &&
+        typeof entry.name === 'string' &&
+        legacyNames.has(entry.name)
+      ) {
+        shadowed.push({
+          kind: 'collision',
+          id: entry.name,
+          firstId: entry.name,
+          message:
+            'a mapping of the sync configuration has the same name: it is written, and the mapping configuration is not',
+        });
+        return false;
+      }
+      return true;
+    });
+  }
+  const { fileSet, findings } = splitObjectFolders({
+    spec: CONNECTOR_MAPPINGS_SPEC,
+    entries,
+  });
+  const unreadable = findings.filter(({ kind }) => kind === 'unreadable');
+  const others = [
+    ...findings.filter(({ kind }) => kind !== 'unreadable'),
+    ...shadowed,
+  ].sort((a, b) => compareOrdinal(a.id ?? '', b.id ?? ''));
+  return {
+    fileSet: shadowed.length > 0 ? { ...fileSet, ownedFolders: [] } : fileSet,
+    findings: [...unreadable, ...others],
+  };
+}
+
+/**
+ * Read the folders of the connector mappings of a file set for a push: the JSON of each mapping with its scripts in the place of
+ * the references. Pure but for what the reader reads. See `pushConnectorMappingsConfig` for what is refused.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ObjectFolderRead[]>} one result for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the mappings
+ */
+export async function mergeConnectorMappingsConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ObjectFolderRead[]> {
+  return mergeObjectFolders({ spec: CONNECTOR_MAPPINGS_SPEC, reader, state });
+}
+
+/**
+ * The `sync` configuration as it is stored, and its list of mappings: no `_id` and no `syncAfter` that were not stored, null
+ * entries included (they are findings of the split). A tenant with no `sync` configuration has none, and no mapping.
+ * @param {State} state the state
+ * @returns {Promise<{ sync: Record<string, unknown> | undefined; mappings: unknown[] }>} the configuration (undefined when the tenant has none) and its entries
+ * @throws {FrodoError} if the configuration cannot be read, or holds no list of mappings
+ */
+async function readStoredSync({ state }: { state: State }): Promise<{
+  sync: Record<string, unknown> | undefined;
+  mappings: unknown[];
+}> {
+  let sync: unknown;
+  try {
+    sync = await readConfigEntity({ entityId: 'sync', state });
+  } catch (error) {
+    // a deployment without the legacy sync configuration holds no legacy mapping
+    if (noLegacySyncMappings(error)) return { sync: undefined, mappings: [] };
+    throw new FrodoError('Error reading sync mappings', error);
+  }
+  const mappings = isJsonObject(sync) ? sync.mappings : undefined;
+  if (!isJsonObject(sync) || !Array.isArray(mappings)) {
+    throw new FrodoError(
+      'Error reading sync mappings: the sync configuration does not hold a list of mappings'
+    );
+  }
+  return { sync, mappings };
+}
+
+/**
+ * The entries of the `sync` configuration as it stores them (see {@link readStoredSync}).
+ * @param {State} state the state
+ * @returns {Promise<unknown[]>} the entries
+ * @throws {FrodoError} if the configuration cannot be read, or holds no list of mappings
+ */
+async function readStoredSyncMappings({
+  state,
+}: {
+  state: State;
+}): Promise<unknown[]> {
+  return (await readStoredSync({ state })).mappings;
+}
+
+/**
+ * Write one legacy mapping into the `sync` configuration without touching anything else of it: read the configuration as it is
+ * stored (`GET config/sync`), put the mapping in the place of the entry that has its name, or add it at the end, and write the
+ * configuration back (`PUT config/sync`) with every other entry and every other property as they were read. The derived `_id` and
+ * `syncAfter` that the library gives a mapping it reads are not added to the other entries, as `updateMapping` does.
+ * @param {string} name the name of the mapping
+ * @param {Record<string, unknown>} mapping the mapping, with its placeholders filled, as the file holds it
+ * @param {State} state the state
+ * @returns {Promise<void>} a promise that resolves when the configuration is written
+ * @throws {FrodoError} if the configuration cannot be read or written, or holds no list of mappings
+ */
+async function writeLegacyMapping({
+  name,
+  mapping,
+  state,
+}: {
+  name: string;
+  mapping: Record<string, unknown>;
+  state: State;
+}): Promise<void> {
+  const { sync, mappings } = await readStoredSync({ state });
+  const place = mappings.findIndex(
+    (entry) => isJsonObject(entry) && entry.name === name
+  );
+  const written = [...mappings];
+  if (place === -1) written.push(mapping);
+  else written[place] = mapping;
+  try {
+    await putConfigEntity({
+      entityId: 'sync',
+      entityData: { ...sync, mappings: written } as IdObjectSkeletonInterface,
+      state,
+    });
+  } catch (error) {
+    throw new FrodoError(
+      `Error updating sync mapping ${SYNC_MAPPING_PREFIX}${name}`,
+      error
+    );
+  }
+}
+
+/**
+ * Pull the connector mappings (see the facade method). Without `legacyOnly` they are read with `readMappings` (two requests); with
+ * it, the entries of the `sync` configuration are read as they are stored (one request).
+ * @param {boolean} legacyOnly Optional. Read the entries of the `sync` configuration only, as they are stored. Default: false
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and the findings
+ * @throws {FrodoError} if the mappings cannot be read, or an answer holds no list
+ */
+export async function pullConnectorMappingsConfig({
+  legacyOnly = false,
+  state,
+}: {
+  legacyOnly?: boolean;
+  state: State;
+}): Promise<PullResult> {
+  return splitConnectorMappingsConfig(
+    legacyOnly
+      ? await readStoredSyncMappings({ state })
+      : await readMappings({ state })
+  );
+}
+
+/**
+ * The id under which a mapping is written: `sync/<name>` for a JSON that has no `_id` or that has this one, and `mapping/<name>`
+ * for a JSON that has this one. Any other `_id` is not an id of the mapping, and the JSON is not written.
+ * @param {Record<string, unknown>} mapping the mapping, with its placeholders filled
+ * @param {string} name the name of the mapping, which is the `name` that its JSON holds
+ * @returns {string} the id
+ * @throws {FrodoError} if the `_id` is not one of the two ids of the name, or the name cannot be the name of a mapping configuration
+ */
+function mappingIdOf(mapping: Record<string, unknown>, name: string): string {
+  const id = mapping._id;
+  if (id === undefined || id === `${SYNC_MAPPING_PREFIX}${name}`) {
+    return `${SYNC_MAPPING_PREFIX}${name}`;
+  }
+  if (id === `${MAPPING_PREFIX}${name}`) {
+    if (!isRequestSegment(name)) {
+      throw new FrodoError(
+        'its name is not a name that a mapping configuration can have'
+      );
+    }
+    return id;
+  }
+  throw new FrodoError(
+    'its _id is not "sync/" or "mapping/" followed by its name'
+  );
+}
+
+/**
+ * What keeps a folder out of a replacement of the `sync` configuration: it cannot be read, it is a mapping configuration (the
+ * replacement writes the `sync` configuration only), or its `_id` is not one of the two ids of a legacy mapping.
+ * @param {ObjectFolderRead} read what the merge read of the folder
+ * @returns {Error | undefined} why the folder cannot be written into the replacement, or undefined when it can
+ */
+function whyNotInReplacement(read: ObjectFolderRead): Error | undefined {
+  if (read.error) return read.error;
+  const mapping = read.object as Record<string, unknown>;
+  if (isNewMappingEntry(mapping)) {
+    return new FrodoError(
+      'it is a mapping configuration, and the replacement of the sync configuration does not write one'
+    );
+  }
+  try {
+    mappingIdOf(mapping, read.id);
+  } catch (error) {
+    return error as Error;
+  }
+  return undefined;
+}
+
+/**
+ * Push the connector mappings (see the facade method). Without `replaceAll` each legacy mapping is written into the stored `sync`
+ * configuration with `writeLegacyMapping` and each new mapping with `updateMapping`, through the engine of the folders (which
+ * checks each mapping for the ESVs that it names, before it is written); with it the `sync` configuration is replaced with the
+ * legacy mappings of the file set, in one request that this function checks itself: it reads all the folders first, refuses the
+ * replacement when one of them cannot be used, asks for the ESVs that each mapping names (`assertEsvPlaceholdersInDataBeforeWrite`),
+ * and only when every folder can be used and none is refused sends one `PUT config/sync` of `{ _id: 'sync', mappings }`, in the
+ * order of the folder names. Each folder has an outcome: its own error, or that nothing was sent, or the failure of the one
+ * request.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {boolean} replaceAll Optional. Replace the `sync` configuration, which deletes the legacy mappings that the file set lacks. Default: false
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder, or `replaceAll` is set and the file set holds no mapping
+ */
+export async function pushConnectorMappingsConfig({
+  reader,
+  replaceAll = false,
+  state,
+}: {
+  reader: FileSetReader;
+  replaceAll?: boolean;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
+  if (!replaceAll) {
+    return mergeAndWriteObjectFolders({
+      spec: CONNECTOR_MAPPINGS_SPEC,
+      reader,
+      state,
+      write: async (mapping, name) => {
+        const mappingId = mappingIdOf(mapping, name);
+        // a legacy mapping is one entry of the stored `sync` configuration, which is read and written back as it is
+        if (isLegacyMapping(mappingId)) {
+          await writeLegacyMapping({ name, mapping, state });
+        } else {
+          await updateMapping({
+            mappingId,
+            mappingData: mapping as MappingSkeleton,
+            state,
+          });
+        }
+      },
+    });
+  }
+  const reads = await mergeConnectorMappingsConfig({ reader, state });
+  // an empty list would delete every mapping of the tenant
+  if (reads.length === 0) {
+    throw new FrodoError(
+      'Nothing was sent: the file set holds no mapping, and replacing the sync configuration with an empty list would delete every mapping.'
+    );
+  }
+  // what keeps each folder out of the replacement, and one outcome for each folder with the id that a message may show
+  const refusals = reads.map(whyNotInReplacement);
+  const objects = reads.map((read, place) => ({
+    id: read.shown ?? read.id,
+    place,
+  }));
+  // the replacement is one request for the whole file set: it is decided once, when the outcome of the first folder is made, and
+  // the outcome of every folder tells what was decided
+  let decision: Promise<void> | undefined;
+  let failure: Error | undefined;
+  return runPerObject({
+    objects,
+    work: async ({ object }) => {
+      decision ??= (async () => {
+        // a mapping that names an ESV that the tenant does not hold is refused like a folder that cannot be used, and nothing is sent
+        if (refusals.every((refusal) => refusal === undefined)) {
+          for (const [place, read] of reads.entries()) {
+            try {
+              await assertEsvPlaceholdersInDataBeforeWrite({
+                data: read.object,
+                fromFiles: true,
+                state,
+              });
+            } catch (error) {
+              // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+              refusals[place] = withoutRequest(error);
+            }
+          }
+        }
+        if (refusals.every((refusal) => refusal === undefined)) {
+          try {
+            await putConfigEntity({
+              entityId: 'sync',
+              entityData: {
+                _id: 'sync',
+                mappings: reads.map((read) => read.object),
+              } as IdObjectSkeletonInterface,
+              state,
+            });
+          } catch (error) {
+            // the request that failed holds its headers, which hold the bearer token, and its body, which holds every mapping
+            failure = withoutRequest(
+              new FrodoError(
+                'Error replacing the mappings of the sync configuration',
+                error
+              )
+            );
+          }
+        }
+      })();
+      await decision;
+      const own = refusals[object.place];
+      if (own) throw own;
+      if (refusals.some((refusal) => refusal !== undefined)) {
+        throw new FrodoError(
+          'Nothing was sent: the sync configuration is replaced only when every folder of the file set can be used, and another one cannot.'
+        );
+      }
+      if (failure) throw failure;
+    },
   });
 }

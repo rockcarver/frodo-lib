@@ -1,0 +1,41 @@
+{
+  "_id": "provisioner.openicf/zion",
+  "_rev": "-1",
+  "configurationProperties": {
+    "clientSecret": "&{esv.connector.zion.clientsecret}",
+    "headerPassword": "password",
+    "password": "&{esv.connector.zion.password}",
+    "proxyPassword": null,
+    "retries": 3,
+    "serverUrl": "https://zion.example.com/api",
+    "sharedKey": "&{esv.zion.shared.key}",
+    "tokenKey": ""
+  },
+  "connectorRef": {
+    "bundleName": "org.forgerock.openicf.connectors.scriptedrest-connector",
+    "bundleVersion": "[1.5.0.0,1.6.0.0)",
+    "connectorHostRef": "rcs",
+    "connectorName": "org.forgerock.openicf.connectors.scriptedrest.ScriptedRESTConnector",
+    "displayName": "Scripted REST Connector",
+    "systemType": "provisioner.openicf"
+  },
+  "enabled": true,
+  "objectTypes": {
+    "__ACCOUNT__": {
+      "id": "__ACCOUNT__",
+      "properties": {
+        "__NAME__": {
+          "nativeName": "__NAME__",
+          "nativeType": "string",
+          "type": "string"
+        },
+        "password": {
+          "nativeName": "password",
+          "nativeType": "string",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  }
+}
