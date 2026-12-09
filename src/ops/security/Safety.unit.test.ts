@@ -610,6 +610,21 @@ describe('security evidence values', () => {
     expect(safeSecurityEvidenceValue(text)).toBe(text);
   });
 
+  it('masks the user info of a URL that stands early in a text that is cut', () => {
+    const url = ['http://user:', secret, '@host.example/cb'].join('');
+    const text = `${url} ${'x'.repeat(SECURITY_VALUE_MAX_LENGTH + 900)}`;
+    for (const value of [
+      safeSecurityEvidenceValue(text) as string,
+      safeSecurityPlanValue(text) as string,
+      (safeSecurityEvidenceValue([text]) as string[])[0],
+      Object.keys(safeSecurityPlanValue({ [text]: 1 }) as object)[0],
+    ]) {
+      expect(value).not.toContain(secret);
+      expect(value.startsWith('http://***@host.example/cb x')).toBe(true);
+      expect(value.length).toBeLessThanOrEqual(SECURITY_VALUE_MAX_LENGTH + 8);
+    }
+  });
+
   it('hides the unfinished address at the end of a text that was cut', () => {
     const start = 'x'.repeat(SECURITY_VALUE_MAX_LENGTH - 12);
     // the cut falls inside the user info: the closing at sign is already gone

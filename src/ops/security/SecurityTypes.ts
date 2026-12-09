@@ -221,6 +221,11 @@ export interface SecurityResolvedWrite {
  * as long as the list it comes from, while an evidence list stops at 1000
  * items. A plan is never cut, because a cut plan would describe a change that
  * is not the one to make.
+ *
+ * The plan is a report, not an instruction to a writer: its values are cut,
+ * masked, and an object that a template would copy is replaced. A writer of a
+ * later release must resolve every value from the live data again and must not
+ * read the printed `to`.
  */
 export interface SecurityMitigationPlan {
   strategy: SecurityMitigationStrategy;
@@ -241,9 +246,10 @@ export interface SecurityFinding {
   /** Human-readable family name followed by its stable code. */
   familyLabel?: string;
   /**
-   * What the finding is about. The `id` is cut to 4096 characters and the user
-   * info of any URL in it is masked, like an evidence value, so that an id of
-   * any size gives a report of a bounded size. The `id` of the finding itself
+   * What the finding is about. The `id` is cut to about 4096 characters
+   * (masking can add a few characters per address) and the user info of any
+   * URL in it is masked, like an evidence value, so that an id of any size
+   * gives a report of a bounded size. The `id` of the finding itself
    * is derived from the whole subject id, so it is the same for an id that is
    * cut, and tells apart two ids that differ only beyond the cut.
    */

@@ -857,6 +857,55 @@ describe('the values a mitigation plan would write are bounded', () => {
       });
     });
 
+    const templateInStep = (op: 'set' | 'set-in-element') =>
+      passwordProbe([
+        {
+          op: 'foreach',
+          in: 'validator',
+          as: 'v',
+          do: [
+            op === 'set'
+              ? { op: 'set', path: 'validator', to: '${v.type}' }
+              : {
+                  op: 'set-in-element',
+                  from: 'validator',
+                  where: { path: 'enabled', op: 'eq', value: true },
+                  path: 'minPasswordLength',
+                  to: '${v.type}',
+                },
+          ],
+        },
+      ]);
+
+    it.each(['set', 'set-in-element'] as const)(
+      'does not copy an object, and masks a URL, in a %s step',
+      async (op) => {
+        const object = await plan(
+          templateInStep(op),
+          validators({ type: { nested: { token: secret } } })
+        );
+        expect(JSON.stringify(object)).not.toContain(secret);
+        expect(object.to).toBe('[object omitted]');
+        const list = await plan(
+          templateInStep(op),
+          validators({ type: [{ token: secret }] })
+        );
+        expect(JSON.stringify(list)).not.toContain(secret);
+        expect(list.to).toBe('[object omitted]');
+        const url = await plan(
+          templateInStep(op),
+          validators({ type: withSecret })
+        );
+        expect(JSON.stringify(url)).not.toContain(secret);
+        expect(url.to).toBe('http://***@a/cb');
+        const text = await plan(
+          templateInStep(op),
+          validators({ type: 'length-based' })
+        );
+        expect(text.to).toBe('length-based');
+      }
+    );
+
     it('copies a text, a number and a boolean as they are', async () => {
       const step = await plan(
         addTypeOf({
@@ -1000,6 +1049,27 @@ describe('the values a mitigation plan would write are bounded', () => {
           .toUpperCase()}`
       );
       expect(byId.xxxxxxxx.subject.id).toHaveLength(4096);
+    });
+
+    it('derives the extended id of two findings whose ids collide from the whole subject ids', async () => {
+      // two ids that differ only beyond the cut and give the same 8 hex digits
+      // (found by a search over the suffixes of one long id)
+      const long = 'y'.repeat(4200);
+      const wholeIds = [`${long}52120`, `${long}135191`];
+      const digest = (id: string) =>
+        createHash('sha256')
+          .update(['xx.probe', 'alpha', 'oauth2-client', id].join('\u0000'))
+          .digest('hex')
+          .toUpperCase();
+      expect(digest(wholeIds[0]).slice(0, 8)).toBe(
+        digest(wholeIds[1]).slice(0, 8)
+      );
+      const { findings } = await scanIds(...wholeIds);
+      expect(findings).toHaveLength(2);
+      expect(findings[0].subject.id).toBe(findings[1].subject.id);
+      expect(findings.map((item) => item.id).sort()).toEqual(
+        wholeIds.map((id) => `SEC-XPR-${digest(id).slice(0, 12)}`).sort()
+      );
     });
 
     it('masks the user info of a URL in an id and in a title', async () => {

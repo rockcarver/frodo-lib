@@ -15,7 +15,10 @@ export const SECURITY_REGEX_MAX_LENGTH = 200;
  * characters, and at 4096 characters they take 400 to 900 ms.
  */
 export const SECURITY_REGEX_INPUT_MAX_LENGTH = 256;
-/** Longest text kept in evidence or in a plan value; longer text is cut. */
+/**
+ * Longest text kept in evidence or in a plan value; longer text is cut. The cut
+ * is exact on the input; masking can add a few characters per address.
+ */
 export const SECURITY_VALUE_MAX_LENGTH = 4096;
 /** Deepest nesting of a list inside evidence; deeper lists are omitted. */
 export const SECURITY_EVIDENCE_MAX_DEPTH = 8;
@@ -294,8 +297,10 @@ export function compileSecurityRegex(pattern: unknown): RegExp {
  * Test a value against a catalogue regular expression. The value is converted
  * to text and cut to {@link SECURITY_REGEX_INPUT_MAX_LENGTH} characters first:
  * a longer value is matched on its first characters only, and what follows is
- * not looked at. A pattern that looks at the start of a value (`^openid`,
- * `^\s*http://`) is not affected; a pattern that looks for a character
+ * not looked at. A pattern that looks at the start of a value (`^openid`) is
+ * not affected as long as what it looks at stands inside the window: the
+ * redirect check `^\s*http://` needs the `http://` inside it, so 250 or more
+ * leading blanks hide it (249 do not). A pattern that looks for a character
  * anywhere in the value (the `*` of the redirect check) does not see one after
  * the cut; an end anchor (`$`) matches at the end of the cut text, so a pattern
  * that ends with `$` can match a longer value whose first characters end the
@@ -319,6 +324,13 @@ export function securityRegexTest(expression: RegExp, value: unknown): boolean {
  * The user info ends at the last `@` before the first `/`, `?`, `#` or
  * whitespace after the two slashes, so a password that holds `@` or `:` is
  * masked whole. One linear pass: the pattern has no nested repetition.
+ *
+ * Two forms are not masked, on purpose or by the same rule: user info that
+ * itself holds a blank (`http://u:pa ss@h`), because whitespace ends an address
+ * (a sentence with a bare `//` and a mail address after it must stay as it is),
+ * and the backslash form (`http:\\u:secret@h`), which has no `//`. AM validates
+ * a redirect URI as a URI, which refuses both. Masking across blanks and the
+ * backslash form are a follow-up.
  */
 function maskUserInfo(text: string): string {
   return text.replace(/(\/\/)[^/?#\s]*@/g, '$1***@');
@@ -330,6 +342,9 @@ function maskUserInfo(text: string): string {
  * the closing `@` is already gone, so the unfinished address at the end of a
  * cut text is hidden too. Every text of tenant data that enters a report (the
  * subject id and the title of a finding as well) goes through this function.
+ * The cut is exact on the input; masking can add a few characters per address
+ * (`//@` becomes `//***@`), so the result holds about
+ * {@link SECURITY_VALUE_MAX_LENGTH} characters, not exactly that many.
  *
  * @param text - The text read from a source.
  * @returns The text, cut and masked.
