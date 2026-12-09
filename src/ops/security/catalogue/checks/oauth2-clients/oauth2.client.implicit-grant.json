@@ -2,7 +2,10 @@
   "id": "oauth2.client.implicit-grant",
   "family": "OA2",
   "title": "Client {element._id} allows the implicit grant",
+  "name": "Implicit grant enabled",
   "risk": "medium",
+  "explanation": "The implicit grant returns tokens through the browser’s redirect response rather than through a code exchange with client authentication and PKCE. This expands token exposure in browser-controlled contexts and lacks the protections of the recommended authorization-code flow.",
+  "riskRationale": "The grant creates a weaker delivery path for bearer tokens, but the practical exposure depends on the client and its token lifetimes and browser environment.",
   "applies": {
     "deployments": [
       "cloud",

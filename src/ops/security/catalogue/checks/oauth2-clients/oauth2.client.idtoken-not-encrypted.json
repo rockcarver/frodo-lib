@@ -2,7 +2,10 @@
   "id": "oauth2.client.idtoken-not-encrypted",
   "family": "OA2",
   "title": "OIDC client \"{element._id}\" receives unencrypted ID tokens",
+  "name": "Unencrypted OIDC ID tokens",
   "risk": "low",
+  "explanation": "An OpenID Connect ID token can contain identity claims and other personal or authorization-related information. Without token encryption, any party that obtains the token can read those claims, rather than only the intended recipient.",
+  "riskRationale": "This is an information-exposure risk, not proof of an authentication bypass. TLS protects transport, but it does not protect claims after a token reaches a client, log, or other storage.",
   "applies": {
     "deployments": [
       "cloud",

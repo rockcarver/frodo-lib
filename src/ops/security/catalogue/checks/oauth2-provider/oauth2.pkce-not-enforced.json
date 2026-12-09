@@ -2,7 +2,10 @@
   "id": "oauth2.pkce-not-enforced",
   "family": "OA2",
   "title": "The OAuth 2.0 provider does not enforce PKCE",
+  "name": "PKCE not enforced",
   "risk": "medium",
+  "explanation": "The provider accepts authorization-code exchanges without Proof Key for Code Exchange. PKCE binds an authorization code to the client that started the flow, helping prevent an intercepted code from being redeemed by another party.",
+  "riskRationale": "Exploitation requires access to an authorization code and depends on the client and its other protections; confidential-client authentication can provide additional protection.",
   "applies": {
     "deployments": [
       "cloud",

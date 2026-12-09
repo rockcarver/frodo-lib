@@ -100,6 +100,9 @@ export function validateSecurityCheck(
   else if (custom && !check.family.startsWith('X'))
     at('custom families must start with X');
   if (!check.title) at('title is required');
+  if (!custom && !check.name?.trim()) at('name is required');
+  if (!custom && !check.explanation?.trim()) at('explanation is required');
+  if (!custom && !check.riskRationale?.trim()) at('riskRationale is required');
   if (!RISKS.includes(check.risk))
     at(`risk must be one of ${RISKS.join(', ')}`);
   if (

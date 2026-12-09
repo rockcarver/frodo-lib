@@ -2,7 +2,10 @@
   "id": "oauth2.client.insecure-redirect",
   "family": "OA2",
   "title": "Client \"{element._id}\" has http or wildcard redirect URIs",
+  "name": "HTTP or wildcard redirect URIs",
   "risk": "medium",
+  "explanation": "OAuth and OpenID Connect send authorization responses back to a registered redirect URI. Plain HTTP can expose those responses in transit, while wildcard matching can permit delivery to an unintended destination, potentially disclosing codes or tokens.",
+  "riskRationale": "Impact depends on the client’s flows and exact URI values. Local HTTP loopback redirects for native applications are a recognized exception that should be reviewed and acknowledged.",
   "applies": {
     "deployments": [
       "cloud",

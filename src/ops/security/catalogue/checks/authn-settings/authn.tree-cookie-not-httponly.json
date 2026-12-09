@@ -2,7 +2,10 @@
   "id": "authn.tree-cookie-not-httponly",
   "family": "ATH",
   "title": "The journey cookie is readable by scripts (HttpOnly is off)",
+  "name": "Journey cookie exposed to scripts",
   "risk": "medium",
+  "explanation": "Without HttpOnly, browser JavaScript can read the journey authentication cookie. If a script injection or other browser-side compromise exists, this can expose the authentication flow state and may allow that flow to be interfered with or taken over.",
+  "riskRationale": "The cookie becomes accessible to script, but exploitation also requires a way to obtain or use it from the browser. This check uses the maintainers’ guarded judgement documented in basis.",
   "applies": {
     "deployments": [
       "cloud",

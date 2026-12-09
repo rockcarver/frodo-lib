@@ -28,6 +28,11 @@ describe('bundled per-check catalogue structure', () => {
     expect(new Set(fileChecks.map((check) => check.id)).size).toBe(
       fileChecks.length
     );
+    for (const check of fileChecks) {
+      expect(check.name).toMatch(/\S/);
+      expect(check.explanation).toMatch(/\S/);
+      expect(check.riskRationale).toMatch(/\S/);
+    }
     expect(manifest.checks).toBe(fileChecks.length);
   });
 

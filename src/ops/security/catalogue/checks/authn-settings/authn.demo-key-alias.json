@@ -2,7 +2,10 @@
   "id": "authn.demo-key-alias",
   "family": "ATH",
   "title": "The realm uses the demo key alias \"test\"",
+  "name": "Demo signing key alias",
   "risk": "info",
+  "explanation": "A demo key can be known to anyone who has access to the product examples. If trust decisions rely on it, an attacker may be able to forge signed artifacts accepted by the realm. Confirm the key alias, its use, and rollover requirements before changing it.",
+  "riskRationale": "The impact can include forged security artifacts across the realm, but applicability and remediation depend on how the deployment uses that alias.",
   "applies": {
     "deployments": [
       "cloud",

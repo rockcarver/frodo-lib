@@ -2,7 +2,10 @@
   "id": "session.max-time-long",
   "family": "SES",
   "title": "Maximum session time is longer than {policy.session.maxSessionMinutes} minutes",
+  "name": "Maximum session lifetime too long",
   "risk": "low",
+  "explanation": "Sessions can remain authenticated for longer than the configured security policy, even when activity continues. A long maximum lifetime gives an attacker more time to benefit from a stolen session before the deployment requires a new login.",
+  "riskRationale": "This widens the usable lifetime of a compromised session, while exploitability still requires access to a valid session and depends on the deployment’s other controls.",
   "applies": {
     "deployments": [
       "cloud",

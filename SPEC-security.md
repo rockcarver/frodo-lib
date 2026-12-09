@@ -42,7 +42,7 @@ Options:
 
 With no explicit realm argument or `FRODO_REALM`, discover and scan every accessible realm, including root; this is a complete environment assessment, not an implicit alpha/root-only scan. An explicitly supplied realm, including `alpha` or `/`, restricts the scan to that one realm. Each realm has its own sources, findings, report, and realm-tagged baseline records. Select applicable checks using `applies.deployments`. JSON emits an array of per-realm reports for a whole-environment scan and one report object for an explicitly narrowed scan. Text names the realm before each report. A realm-listing failure is exit 1; an empty realm list is incomplete coverage, exit 2.
 
-Output always reports coverage: checks run and skipped, unreadable sources, definitions not loaded and why, and advisory-only checks. A clean result must never imply security when coverage is incomplete. Text groups findings by check, prints stable finding ids, and points new/reopened findings to `frodo security describe -i <id>`.
+Output always reports coverage: checks run and skipped, unreadable sources, definitions not loaded and why, and advisory-only checks. A clean result must never imply security when coverage is incomplete. Text groups findings under each check's human-readable name, reports its rationale and risk rationale once, and prints stable finding ids. It also points to the local `frodo security checks describe <check-id>` and realm-qualified `frodo security describe -i <finding-id>` commands. `--references` prints check-level guide references without repeating them for each affected object.
 
 Exit codes:
 
@@ -56,7 +56,7 @@ Exit codes:
 
 `baseline create` records an initial open baseline. Every baseline finding records its realm; comparison, resolution and pruning only affect the scanned realm, never another realm sharing the file. A legacy single-realm baseline uses its environment realm when necessary; an untagged multi-realm/unknown realm record is never pruned by a narrowed scan. `baseline update` refreshes it and `--prune` removes resolved findings. `baseline diff` reports configuration and catalogue changes. `baseline accept -i <id> --reason <text> --owner <who> [--expires <date>]` accepts a finding; `--check <id>` accepts a group. `--owner` is mandatory. The default expiry is **90 days** from acceptance unless an explicit date is supplied.
 
-`checks list` summarizes id, family, risk, applicability, strategy, and minimum version; `--skipped` includes load failures. `checks describe <id>` includes the full definition and tests. `checks validate <file...>` validates customer layers and runs inline tests, including mitigation simulation. `checks status` reports versions, layer hashes, runtime versions, and definitions not loaded. These commands are local and require no tenant. Catalogue update is not in release 1.
+`checks list` summarizes display name, id, family, risk, applicability, strategy, and minimum version; `--skipped` includes load failures. `checks describe <id>` gives a readable explanation, severity rationale, mitigation, guides, and review provenance; `--json` includes the full definition and tests. `checks validate <file...>` validates customer layers and runs inline tests, including mitigation simulation. `checks status` reports versions, layer hashes, runtime versions, and definitions not loaded. These commands are local and require no tenant. Catalogue update is not in release 1.
 
 ### 2.3 Mitigate and revert — release 2
 
@@ -81,6 +81,7 @@ Guardrails: never delete an artifact, write a credential, or touch a secret. Wri
 ```text
 Finding {
   id, check, subject {type,id}, risk, confidence?, title,
+  name?, explanation?, riskRationale?,
   evidence, fingerprint, guide[], applies[], origin, mitigation
 }
 ```
@@ -148,7 +149,7 @@ A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?
 
 Customers may supply either a standalone check JSON object or a complete layer document wherever `layers` are accepted. A standalone check forms one custom layer named `custom:<check-id>` and infers its namespace from the first id component. Standalone automatic mitigations still require the `allowAutomatic` declaration of a full layer. The CLI reads sorted `*.json` files from `<working-directory>/.frodo/security-scan/layers/`, followed by every explicit `--catalogue` file. The working directory comes from invocation or `-D`; layers are project-local, not installed with frodo or implicitly read from the user's home directory. The CLI owns filesystem I/O; the library normalizes either input form in memory.
 
-Each check has `id`, three-character `family`, title, risk, mandatory `requires.lib`, optional `requires.cli`, deployments, optional guides/claims/basis, one `read` source, evaluator, subject templates, evidence paths, mitigation, and inline tests.
+Each check has `id`, three-character `family`, title, risk, mandatory `requires.lib`, optional `requires.cli`, deployments, optional guides/claims/basis, one `read` source, evaluator, subject templates, evidence paths, mitigation, and inline tests. Every bundled check also has a human-readable `name`, an `explanation` describing what the configuration means and its possible impact, and a `riskRationale` explaining its default severity; structure tests require all three. Custom checks should supply those same fields. The report identifies missing custom explanations instead of inventing security reasoning, and formatting never changes ids or evidence fingerprints.
 
 Release 1 sources: `authn-settings`, `session-service`, `oauth2-provider`, `oauth2-clients`, `password-policy`, and the named `journeys` built-in evaluator. Future sources include scripts, CORS, ESV, `service-accounts`, IDM config, and AM global settings.
 

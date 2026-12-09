@@ -34,7 +34,13 @@ describe('security facade operations', () => {
     expect(first.schema).toBe(1);
     expect(first.exitCode).toBe(1);
     expect(first.summary).toMatchObject({ total: 1, byRisk: { high: 1 } });
-    expect(first.findings[0]).toMatchObject({ status: 'new', fails: true });
+    expect(first.findings[0]).toMatchObject({
+      status: 'new',
+      fails: true,
+      name: 'Account lockout disabled',
+      explanation: expect.stringContaining('online password guesses'),
+      riskRationale: expect.stringContaining('accounts across the realm'),
+    });
     expect(first.coverage).toMatchObject({
       checksRun: 1,
       checksNotLoaded: 0,

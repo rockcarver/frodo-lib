@@ -139,7 +139,13 @@ export interface SecurityCheck {
   id: string;
   family: string;
   title: string;
+  /** Human-readable check name, independent of a finding's subject. */
+  name?: string;
   risk: SecurityRisk;
+  /** Why the observed configuration matters and what its impact can be. */
+  explanation?: string;
+  /** Considerations supporting the catalogue's default risk classification. */
+  riskRationale?: string;
   requires: SecurityRequirement;
   applies: { deployments: SecurityDeployment[] };
   guide?: string[];
@@ -214,6 +220,10 @@ export interface SecurityFinding {
   subject: SecuritySubject;
   risk: SecurityRisk;
   title: string;
+  /** Human-readable check name and catalogued security rationale, when supplied. */
+  name?: string;
+  explanation?: string;
+  riskRationale?: string;
   evidence: Record<string, unknown>;
   fingerprint: string;
   origin: SecurityOrigin;
