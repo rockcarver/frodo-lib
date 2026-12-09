@@ -4,11 +4,45 @@ import {
   safeSecurityEvidenceValue,
   safeSecurityPathProblem,
   safeSecurityPlanValue,
+  SECURITY_REGEX_INPUT_MAX_LENGTH,
   SECURITY_VALUE_MAX_LENGTH,
   securityPathProblem,
   securityRegexProblem,
   securityRegexTest,
 } from './Safety';
+
+/** What an accepted pattern may cost on one capped value, in milliseconds of CPU time. */
+const CPU_BUDGET_MS = 200;
+
+/**
+ * CPU time of the first run of a pattern on a value, best of three fresh
+ * expressions. The first run is the slow one (V8 interprets an expression the
+ * first time it runs on a text shorter than 1000 characters), so a fresh
+ * expression is used each time; the best of three keeps a busy machine that
+ * shares its cores from failing the test.
+ */
+const firstRunCpu = (pattern: string, value: string): number => {
+  let best = Infinity;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const expression = new RegExp(pattern);
+    const started = process.cpuUsage();
+    securityRegexTest(expression, value);
+    const used = process.cpuUsage(started);
+    best = Math.min(best, (used.user + used.system) / 1000);
+  }
+  return best;
+};
+
+/** Values that make a backtracking engine work hard, at lengths around every limit. */
+const adversarialValues = (size: number): string[] => [
+  'a'.repeat(size),
+  `${'a'.repeat(size - 1)}!`,
+  'ab'.repeat(size / 2),
+  ' '.repeat(size),
+  '/a'.repeat(size / 2),
+  `http://${'x.'.repeat(size / 2 - 4)}`,
+  'a'.repeat(size / 2) + 'x'.repeat(size / 2),
+];
 
 describe('security regular expressions', () => {
   it.each([
@@ -81,43 +115,129 @@ describe('security regular expressions', () => {
     expect(securityRegexProblem('a?a?a?a?a?a?a?a?b')).toBeNull();
   });
 
-  it('runs every accepted pattern within 1000 ms of CPU time on adversarial 4096-character values', () => {
-    const size = SECURITY_VALUE_MAX_LENGTH;
-    const values = [
-      'a'.repeat(size),
-      `${'a'.repeat(size - 1)}!`,
-      'ab'.repeat(size / 2),
-      ' '.repeat(size),
-      '/a'.repeat(size / 2),
-      `http://${'x.'.repeat(size / 2 - 4)}`,
-      'a'.repeat(size / 2) + 'x'.repeat(size / 2),
-    ];
-    for (const pattern of accepted) {
-      const expression = compileSecurityRegex(pattern);
-      for (const value of values) {
-        // CPU time of the best of three runs, so that a busy test machine
-        // that shares its cores cannot fail the test. The worst accepted
-        // pattern takes about 50 ms on a development machine and about a
-        // third of a second when the regular expression engine only
-        // interprets; a catastrophic pattern takes minutes.
-        let best = Infinity;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const started = process.cpuUsage();
-          securityRegexTest(expression, value);
-          const used = process.cpuUsage(started);
-          best = Math.min(best, (used.user + used.system) / 1000);
+  it('runs every accepted pattern within 200 ms of CPU time on adversarial values of every length', () => {
+    for (const size of [
+      SECURITY_VALUE_MAX_LENGTH,
+      998,
+      SECURITY_REGEX_INPUT_MAX_LENGTH,
+    ]) {
+      for (const pattern of accepted) {
+        for (const value of adversarialValues(size)) {
+          expect(firstRunCpu(pattern, value)).toBeLessThan(CPU_BUDGET_MS);
         }
-        expect(best).toBeLessThan(1000);
       }
     }
   });
 
-  it('cuts a tested value to 4096 characters before matching', () => {
+  it('cuts a tested value to the first 256 characters before matching', () => {
+    expect(SECURITY_REGEX_INPUT_MAX_LENGTH).toBe(256);
     const expression = compileSecurityRegex('b$');
-    expect(securityRegexTest(expression, `${'a'.repeat(4096)}b`)).toBe(false);
-    expect(securityRegexTest(expression, `${'a'.repeat(4095)}b`)).toBe(true);
+    const last = SECURITY_REGEX_INPUT_MAX_LENGTH;
+    expect(securityRegexTest(expression, `${'a'.repeat(last)}b`)).toBe(false);
+    expect(securityRegexTest(expression, `${'a'.repeat(last - 1)}b`)).toBe(
+      true
+    );
+    expect(securityRegexTest(expression, `${'a'.repeat(last * 100)}b`)).toBe(
+      false
+    );
     expect(securityRegexTest(compileSecurityRegex('^1$'), 1)).toBe(true);
   });
+
+  it('keeps what the bundled patterns look at inside the cut, and says what lies beyond it', () => {
+    const start = compileSecurityRegex('^\\s*[hH][tT][tT][pP]://|\\*');
+    const scope = compileSecurityRegex('^openid(\\||$)');
+    const long = 'x'.repeat(SECURITY_REGEX_INPUT_MAX_LENGTH * 4);
+    // the start of a long value is seen
+    expect(securityRegexTest(start, `http://host.example/${long}`)).toBe(true);
+    expect(securityRegexTest(start, `HTTP://host.example/${long}`)).toBe(true);
+    expect(securityRegexTest(start, `https://*.host.example/${long}`)).toBe(
+      true
+    );
+    expect(securityRegexTest(scope, `openid|${long}`)).toBe(true);
+    expect(securityRegexTest(scope, `openid${long}`)).toBe(false);
+    expect(securityRegexTest(scope, 'openid')).toBe(true);
+    // a character that lies beyond the cut is not seen: this is the documented limit
+    expect(securityRegexTest(start, `https://host.example/${long}*`)).toBe(
+      false
+    );
+    expect(
+      securityRegexTest(start, `${' '.repeat(300)}http://host.example/`)
+    ).toBe(false);
+  });
+});
+
+describe('the work of an accepted regular expression is bounded', () => {
+  const dots = (count: number) => '.'.repeat(count);
+  // One unbounded quantifier and a long continuation: at 4096 characters these
+  // took 395 to 820 ms of CPU time before the text was cut.
+  const polynomial = [
+    `.*[^a]${dots(190)}`,
+    `.*.?[^a]${dots(170)}`,
+    `a*a?\\W${dots(184)}`,
+    `.*(?:.|.)[^a]${dots(170)}`,
+    `\\w*a?[^ab]${dots(180)}`,
+    `[^x]*(?:a|b)[^a]${dots(170)}`,
+    `^.+.?[^a]${dots(170)}`,
+    `.*?[^a]${dots(185)}`,
+  ];
+
+  it.each(polynomial)('accepts the polynomial pattern %#', (pattern) => {
+    expect(securityRegexProblem(pattern)).toBeNull();
+  });
+
+  it.each(polynomial)(
+    'runs the polynomial pattern %# within 200 ms of CPU time on every adversarial value',
+    (pattern) => {
+      for (const size of [4 * SECURITY_VALUE_MAX_LENGTH, 999, 256]) {
+        for (const value of adversarialValues(size)) {
+          expect(firstRunCpu(pattern, value)).toBeLessThan(CPU_BUDGET_MS);
+        }
+      }
+    }
+  );
+
+  it('keeps the cut under the length at which V8 stops interpreting a first run', () => {
+    // V8 compiles an expression at once for a text of 1000 characters or more
+    // and interprets its first run on a shorter one, about 15 times slower. The
+    // cut is far under that length, so the slow first run is a short one.
+    expect(SECURITY_REGEX_INPUT_MAX_LENGTH).toBeLessThan(500);
+  });
+
+  it('runs every accepted pattern of a generated polynomial family within 200 ms of CPU time', () => {
+    let seed = 20261209;
+    const next = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const pick = <T>(items: T[]): T => items[Math.floor(next() * items.length)];
+    const heads = ['.*', 'a*', '.+', '[^x]*', '\\w*', '[ab]*', '\\S*', '.*?'];
+    const optional = ['', '', '.?', 'a?', '(?:.|.)', '(?:a|b)'];
+    const middles = ['[^a]', 'b', '[^b]', '\\d', '\\W', '[b-z]', '/'];
+    const units = ['.', 'a', '\\w', '[ab]', '[^x]', '\\S'];
+    const generated = new Set<string>();
+    while (generated.size < 80) {
+      const unit = pick(units);
+      const head = pick(heads) + pick(optional) + pick(middles);
+      const pattern = `${pick(['', '^', 'x?'])}${head}${unit.repeat(
+        Math.floor((190 - head.length) / unit.length) - Math.floor(next() * 40)
+      )}`;
+      if (pattern.length <= 200) generated.add(pattern);
+    }
+    const acceptedPatterns = [...generated].filter(
+      (pattern) => securityRegexProblem(pattern) === null
+    );
+    expect(acceptedPatterns.length).toBeGreaterThan(40);
+    for (const pattern of acceptedPatterns) {
+      for (const value of [
+        'a'.repeat(SECURITY_VALUE_MAX_LENGTH),
+        'a'.repeat(SECURITY_REGEX_INPUT_MAX_LENGTH - 1),
+        'b'.repeat(999),
+        'ab'.repeat(500),
+      ]) {
+        expect(firstRunCpu(pattern, value)).toBeLessThan(CPU_BUDGET_MS);
+      }
+    }
+  }, 120000);
 });
 
 describe('alternation in a regular expression', () => {
@@ -197,16 +317,8 @@ describe('alternation in a regular expression', () => {
       sequence('(a|b)', 39),
       '(a|a)a*c',
     ]) {
-      const expression = compileSecurityRegex(pattern);
       for (const value of ['a'.repeat(size), `${'ab'.repeat(size / 2)}`]) {
-        let best = Infinity;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const started = process.cpuUsage();
-          securityRegexTest(expression, value);
-          const used = process.cpuUsage(started);
-          best = Math.min(best, (used.user + used.system) / 1000);
-        }
-        expect(best).toBeLessThan(1000);
+        expect(firstRunCpu(pattern, value)).toBeLessThan(CPU_BUDGET_MS);
       }
     }
   });
@@ -359,6 +471,167 @@ describe('security evidence values', () => {
     );
     const mail = ['mail: a', '@b.example'].join('');
     expect(safeSecurityEvidenceValue(mail)).toBe(mail);
+  });
+
+  // Built from parts so that no line of this file reads like an address.
+  const withInfo = (before: string, info: string, after: string) =>
+    [before, info, '@', after].join('');
+  const secret = 'S3CRET-CANARY';
+  const masked: [string, string, string][] = [
+    [
+      'a leading space',
+      withInfo(' http://u:' + secret, '', 'a/cb'),
+      ' http://***@a/cb',
+    ],
+    [
+      'a leading tab',
+      withInfo('\thttp://u:' + secret, '', 'a/cb'),
+      '\thttp://***@a/cb',
+    ],
+    [
+      'a leading new line',
+      withInfo('\nhttp://u:' + secret, '', 'a/cb'),
+      '\nhttp://***@a/cb',
+    ],
+    [
+      'an upper-case scheme',
+      withInfo('HTTP://u:' + secret, '', 'a/cb'),
+      'HTTP://***@a/cb',
+    ],
+    [
+      'a mixed-case scheme',
+      withInfo('hTtPs://u:' + secret, '', 'a/cb'),
+      'hTtPs://***@a/cb',
+    ],
+    [
+      'another scheme',
+      withInfo('ldaps://cn=admin:' + secret, '', 'dir.example/x'),
+      'ldaps://***@dir.example/x',
+    ],
+    [
+      'a scheme with a dot and a plus',
+      withInfo('git+ssh.v2://u:' + secret, '', 'h/x'),
+      'git+ssh.v2://***@h/x',
+    ],
+    [
+      'no user name',
+      withInfo('redis://:' + secret, '', 'h:6379'),
+      'redis://***@h:6379',
+    ],
+    [
+      'a scheme in front of the slashes',
+      withInfo('jdbc:mysql://u:' + secret, '', 'h/db'),
+      'jdbc:mysql://***@h/db',
+    ],
+    ['no scheme', withInfo('//u:' + secret, '', 'h/x'), '//***@h/x'],
+    [
+      'a sentence',
+      withInfo('see http://u:' + secret, '', 'h/x for details'),
+      'see http://***@h/x for details',
+    ],
+    [
+      'a URL in brackets',
+      withInfo('(http://u:' + secret, '', 'h/x)'),
+      '(http://***@h/x)',
+    ],
+    [
+      'an at sign and colons in the user info',
+      withInfo('http://us:er:p', '', 'ss@' + secret + ':w@host/x'),
+      'http://***@host/x',
+    ],
+    [
+      'a percent-encoded password',
+      withInfo('http://u:' + secret + '%40x', '', 'h/x'),
+      'http://***@h/x',
+    ],
+    [
+      'two URLs',
+      withInfo('http://a:' + secret, '', 'h1/x ') +
+        withInfo('https://b:' + secret, '', 'h2/y'),
+      'http://***@h1/x https://***@h2/y',
+    ],
+    [
+      'two URLs without a space between',
+      withInfo('http://a:' + secret, '', 'h1/x,') +
+        withInfo('http://b:' + secret, '', 'h2'),
+      'http://***@h1/x,http://***@h2',
+    ],
+    [
+      'a user info that ends at the question mark of the next URL',
+      withInfo('http://a:' + secret, '', 'h?x=1'),
+      'http://***@h?x=1',
+    ],
+  ];
+
+  it.each(masked)(
+    'masks the user info of a URL with %s',
+    (_name, text, expected) => {
+      const result = safeSecurityEvidenceValue(text) as string;
+      expect(result).toBe(expected);
+      expect(result).not.toContain(secret);
+      expect(result).not.toContain('S3');
+    }
+  );
+
+  it.each(masked)(
+    'masks the same text in a list, in a plan value and as a key (%s)',
+    (_name, text) => {
+      const nested = {
+        list: [text, [text]],
+        [text]: text,
+        deep: { a: [{ b: text }] },
+      };
+      expect(
+        JSON.stringify(safeSecurityEvidenceValue([text, [text]]))
+      ).not.toContain('S3');
+      expect(JSON.stringify(safeSecurityPlanValue(nested))).not.toContain('S3');
+    }
+  );
+
+  it.each([
+    'https://host.example/cb',
+    'https://host.example/a?b=c' + '@d',
+    'https://host.example?b=c' + '@d',
+    'https://host.example/#a' + '@b',
+    ['mail: a', '@b.example'].join(''),
+    ['mailto:a', '@b.example'].join(''),
+    'a/b//c',
+    'file:///etc/hosts',
+    '',
+  ])('leaves %p as it is', (text) => {
+    expect(safeSecurityEvidenceValue(text)).toBe(text);
+  });
+
+  it('hides the unfinished address at the end of a text that was cut', () => {
+    const start = 'x'.repeat(SECURITY_VALUE_MAX_LENGTH - 12);
+    // the cut falls inside the user info: the closing at sign is already gone
+    const cut = safeSecurityEvidenceValue(
+      withInfo(`${start}//user:S3CRET-CAN`, 'ARY', 'host.example/x')
+    ) as string;
+    expect(cut.length).toBeLessThanOrEqual(SECURITY_VALUE_MAX_LENGTH);
+    expect(cut).not.toContain('S3');
+    expect(cut.endsWith('//***')).toBe(true);
+    // a cut that is not inside an address leaves the text alone
+    expect(
+      safeSecurityEvidenceValue(`${'x'.repeat(SECURITY_VALUE_MAX_LENGTH)}tail`)
+    ).toBe('x'.repeat(SECURITY_VALUE_MAX_LENGTH));
+  });
+
+  it('masks in linear time, also in the largest texts and lists', () => {
+    const texts = [
+      `//${'a'.repeat(SECURITY_VALUE_MAX_LENGTH)}`,
+      '//a'.repeat(1400),
+      '/'.repeat(SECURITY_VALUE_MAX_LENGTH),
+      '//?'.repeat(1400),
+      '// '.repeat(1400),
+      `${'a:'.repeat(2000)}//`,
+    ];
+    const started = process.cpuUsage();
+    for (const text of texts) safeSecurityEvidenceValue(text);
+    safeSecurityEvidenceValue(new Array(1000).fill(texts[0]));
+    safeSecurityPlanValue({ list: new Array(1000).fill(texts[1]) });
+    const used = process.cpuUsage(started);
+    expect((used.user + used.system) / 1000).toBeLessThan(CPU_BUDGET_MS);
   });
 });
 

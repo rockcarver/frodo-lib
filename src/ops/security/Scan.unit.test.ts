@@ -11,7 +11,11 @@ import {
   securityGet,
   SecuritySourceNotApplicableError,
 } from './Evaluate';
+import { SECURITY_REGEX_INPUT_MAX_LENGTH } from './Safety';
 import {
+  acceptBaseline,
+  compareBaselines,
+  describeSecurityFinding,
   scanSecurity,
   statusChecks,
   validateChecks,
@@ -1165,5 +1169,329 @@ describe('failOn and a failing check on a source with several elements', () => {
     ]);
     expect(bad.coverage.checksRun).toBe(1);
     expect(bad.exitCode).toBe(2);
+  });
+});
+
+describe('the user info of a URL never reaches a scan result', () => {
+  // Built from parts so that no line of this file reads like an address.
+  const secret = 'S3CRET-CANARY';
+  const url = (scheme: string, user: string, rest: string) =>
+    [scheme, '://', user, ':', secret, '@', rest].join('');
+  const uris = [
+    ` ${url('http', 'u1', 'a.example/cb')}`,
+    `\t${url('http', 'u2', 'b.example/cb')}`,
+    `\n${url('HTTP', 'u3', 'c.example/cb')}`,
+    `see ${url('http', 'u4', 'd.example/cb')} *`,
+    `${url('https', 'u5', '*.e.example/cb')}`,
+    `${url('Http', 'u6', 'f.example/cb')}`,
+    [
+      '(',
+      url('ftp', 'u7', 'g.example/cb'),
+      ') and ',
+      url('http', 'u8', 'h.example/cb'),
+    ].join(''),
+  ];
+  const clients = [
+    {
+      _id: 'c1',
+      coreOAuth2ClientConfig: { redirectionUris: uris, scopes: ['openid'] },
+      advancedOAuth2ClientConfig: { grantTypes: ['authorization_code'] },
+    },
+  ];
+
+  it('masks the user info of every redirect URI of the bundled check, wherever the URL stands in the text', async () => {
+    const result = await scan({
+      checks: ['oauth2.client.insecure-redirect'],
+      readSource: () => clients,
+    });
+    expect(result.findings).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(JSON.stringify(result)).not.toContain('S3CRET');
+    const evidence = result.findings[0].evidence.redirectionUris as string[];
+    expect(evidence).toHaveLength(6);
+    for (const uri of evidence) expect(uri).toContain('***@');
+    expect(evidence[0]).toBe(' http://***@a.example/cb');
+    expect(evidence[1]).toBe('\thttp://***@b.example/cb');
+    expect(evidence[3]).toBe('see http://***@d.example/cb *');
+  });
+
+  it('keeps the user info out of the description, the baseline and a comparison', async () => {
+    const result = await scan({
+      checks: ['oauth2.client.insecure-redirect'],
+      readSource: () => clients,
+    });
+    const finding = result.findings[0];
+    expect(
+      JSON.stringify(describeSecurityFinding({ finding, state }))
+    ).not.toContain('S3CRET');
+    const accepted = acceptBaseline({
+      baseline: result.nextBaseline,
+      state,
+      id: finding.id,
+      reason: 'known',
+      owner: 'team',
+    });
+    expect(JSON.stringify(accepted)).not.toContain('S3CRET');
+    const compared = compareBaselines({
+      findings: result.findings,
+      baseline: accepted,
+      state,
+    });
+    expect(JSON.stringify(compared)).not.toContain('S3CRET');
+    const again = await scan({
+      checks: ['oauth2.client.insecure-redirect'],
+      baseline: accepted,
+      readSource: () => clients,
+    });
+    expect(JSON.stringify(again)).not.toContain('S3CRET');
+    expect(again.findings[0].status).toBe('acknowledged');
+  });
+
+  const removeCheck = (matching: string) =>
+    ({
+      id: 'xx.remove',
+      family: 'XRM',
+      title: 'remove',
+      risk: 'medium',
+      applies: { deployments: ['cloud'] },
+      subject: { type: 'oauth2-client', id: '{element._id}' },
+      evidence: ['coreOAuth2ClientConfig.redirectionUris'],
+      read: 'oauth2-clients',
+      evaluate: {
+        type: 'each',
+        where: {
+          path: 'coreOAuth2ClientConfig.redirectionUris',
+          op: 'present',
+        },
+      },
+      mitigation: {
+        strategy: 'guarded',
+        summary: 'remove the unsafe addresses',
+        manual: { console: 'Applications' },
+        reversible: true,
+        preconditions: [],
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.redirectionUris',
+            matching,
+          },
+          {
+            op: 'add-element',
+            to: 'coreOAuth2ClientConfig.redirectionUris',
+            value: {
+              [url('http', 'k', 'h.example/')]: [
+                url('http', 'v', 'h.example/'),
+              ],
+            },
+          },
+        ],
+      },
+      requires: { lib: BASELINE },
+      tests: [
+        {
+          name: 'finding',
+          data: [
+            {
+              _id: 'c',
+              coreOAuth2ClientConfig: { redirectionUris: ['http://x'] },
+            },
+          ],
+          expect: 'finding',
+        },
+      ],
+    }) as unknown as SecurityCheck;
+
+  it('masks the user info in what a remove-values plan keeps and what a plan adds, in any place of the text', async () => {
+    const result = await scan({
+      layers: [
+        {
+          schema: 1,
+          catalogue: 'cust',
+          namespace: 'xx',
+          checks: [removeCheck('^https')],
+        },
+      ],
+      checks: ['xx.remove'],
+      readSource: () => clients,
+    });
+    expect(result.findings).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain('S3CRET');
+    const steps = result.findings[0].mitigation.steps;
+    expect((steps[0].to as string[]).length).toBeGreaterThan(0);
+    for (const uri of steps[0].to as string[]) expect(uri).toContain('***@');
+    expect(JSON.stringify(steps[1].to)).toContain('***@');
+  });
+});
+
+describe('a regular expression is run on the first characters of a value wherever a pattern is used', () => {
+  const last = SECURITY_REGEX_INPUT_MAX_LENGTH;
+  const inside = `${'a'.repeat(last - 1)}b`;
+  const beyond = `${'a'.repeat(last)}b`;
+  const check = (over: Record<string, unknown>, script: unknown[] = []) =>
+    ({
+      id: 'xx.cut',
+      family: 'XCT',
+      title: 'cut',
+      risk: 'medium',
+      applies: { deployments: ['cloud'] },
+      subject: { type: 'oauth2-client', id: '{element._id}' },
+      evidence: ['coreOAuth2ClientConfig.scopes'],
+      read: 'oauth2-clients',
+      evaluate: {
+        type: 'each',
+        where: { path: 'coreOAuth2ClientConfig.scopes', op: 'present' },
+      },
+      mitigation: {
+        strategy: script.length ? 'guarded' : 'manual',
+        summary: 'cut',
+        manual: { console: 'Applications' },
+        reversible: script.length > 0,
+        preconditions: [],
+        script,
+      },
+      requires: { lib: BASELINE },
+      tests: [
+        {
+          name: 'finding',
+          data: [{ _id: 'c', coreOAuth2ClientConfig: { scopes: ['x', 'b'] } }],
+          expect: 'finding',
+        },
+      ],
+      ...over,
+    }) as unknown as SecurityCheck;
+  const run = (custom: SecurityCheck, scopes: string[]) =>
+    scan({
+      layers: [
+        { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [custom] },
+      ],
+      checks: ['xx.cut'],
+      strictCatalogue: true,
+      readSource: () => [{ _id: 'c1', coreOAuth2ClientConfig: { scopes } }],
+    });
+
+  it('applies the cut in a predicate of the evaluation (anyMatches)', async () => {
+    const custom = check({
+      evaluate: {
+        type: 'each',
+        where: {
+          path: 'coreOAuth2ClientConfig.scopes',
+          op: 'anyMatches',
+          value: 'b$',
+        },
+      },
+    });
+    expect((await run(custom, [inside])).findings).toHaveLength(1);
+    expect((await run(custom, [beyond])).findings).toHaveLength(0);
+    expect(
+      (await run(custom, ['a'.repeat(last * 100) + 'b'])).findings
+    ).toHaveLength(0);
+  });
+
+  it('applies the cut in an evidence list that filters with a pattern', async () => {
+    const custom = check({
+      evidence: [
+        { name: 'hits', path: 'coreOAuth2ClientConfig.scopes', matching: 'b$' },
+      ],
+    });
+    const result = await run(custom, [inside, beyond, 'ab']);
+    expect(result.findings[0].evidence.hits).toEqual([inside, 'ab']);
+  });
+
+  it('applies the cut in a remove-values step that filters with a pattern', async () => {
+    const custom = check({}, [
+      {
+        op: 'remove-values',
+        path: 'coreOAuth2ClientConfig.scopes',
+        matching: 'b$',
+      },
+    ]);
+    const result = await run(custom, [inside, beyond, 'ab', 'keep']);
+    expect(result.findings[0].mitigation.steps[0].to).toEqual([beyond, 'keep']);
+  });
+});
+
+describe('a scan limited to families', () => {
+  const sources = (name: SecuritySourceName): unknown => {
+    if (name === 'authn-settings') return { accountlockout: {} };
+    if (name === 'session-service')
+      return { maxIdleTime: 10, maxSessionTime: 100 };
+    if (name === 'oauth2-provider') return { advancedOAuth2Config: {} };
+    if (name === 'password-policy') return { validator: [] };
+    return [];
+  };
+  const probe = {
+    id: 'xx.probe',
+    family: 'XPR',
+    title: 'probe',
+    risk: 'low',
+    applies: { deployments: ['cloud'] },
+    subject: { type: 'oauth2-client', id: '{element._id}' },
+    evidence: ['coreOAuth2ClientConfig.scopes'],
+    read: 'oauth2-clients',
+    evaluate: { type: 'each', where: { path: '_id', op: 'present' } },
+    mitigation: {
+      strategy: 'manual',
+      summary: 'probe',
+      manual: { console: 'Applications' },
+      reversible: false,
+      preconditions: [],
+      script: [],
+    },
+    requires: { lib: BASELINE },
+    tests: [{ name: 'finding', data: [{ _id: 'c' }], expect: 'finding' }],
+  } as unknown as SecurityCheck;
+  const layers: SecurityCatalogueDocument[] = [
+    { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [probe] },
+  ];
+  const bundledAth = BUILTIN_SECURITY_CATALOGUE.checks
+    .filter((check) => check.family === 'ATH')
+    .map((check) => check.id)
+    .sort();
+
+  it('runs the checks of a bundled family and no others', async () => {
+    expect(bundledAth.length).toBeGreaterThan(0);
+    for (const families of [['ATH'], ['ath']]) {
+      const result = await scan({ families, readSource: sources });
+      expect(result.coverage.checksRun).toBe(bundledAth.length);
+      expect(result.coverage.checksNotLoaded).toBe(0);
+    }
+  });
+
+  it('runs the checks of a family a custom layer declares, with the bundled ones left out', async () => {
+    const result = await scan({
+      families: ['XPR'],
+      layers,
+      readSource: (name) =>
+        name === 'oauth2-clients' ? [{ _id: 'c1' }, { _id: 'c2' }] : {},
+    });
+    expect(result.catalogue.notLoaded).toEqual([]);
+    expect(result.coverage.checksRun).toBe(1);
+    expect(result.findings.map((finding) => finding.check)).toEqual([
+      'xx.probe',
+      'xx.probe',
+    ]);
+  });
+
+  it('runs two families together', async () => {
+    const result = await scan({
+      families: ['ATH', 'XPR'],
+      layers,
+      readSource: sources,
+    });
+    expect(result.coverage.checksRun).toBe(bundledAth.length + 1);
+  });
+
+  it('still refuses a family nobody declares, and names it', async () => {
+    await expect(
+      scan({ families: ['ZZZ'], readSource: sources })
+    ).rejects.toThrow('Unknown security check or family: ZZZ');
+    await expect(
+      scan({ families: ['ATH', 'ZZZ'], readSource: sources })
+    ).rejects.toThrow('Unknown security check or family: ZZZ');
+    // a family of a custom layer is unknown when the layer is not given
+    await expect(
+      scan({ families: ['XPR'], readSource: sources })
+    ).rejects.toThrow('Unknown security check or family: XPR');
   });
 });

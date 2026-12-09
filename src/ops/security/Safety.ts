@@ -4,7 +4,18 @@ const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
 
 /** Longest regular expression a catalogue check may carry. */
 export const SECURITY_REGEX_MAX_LENGTH = 200;
-/** Longest piece of tenant data a regular expression is run against; longer text is cut. */
+/**
+ * Longest text a catalogue regular expression is run against: a longer value
+ * is matched on its first characters only (see {@link securityRegexTest}).
+ * With one unbounded quantifier and a long continuation an accepted pattern
+ * still costs time quadratic in the length of the text. At this length the
+ * slowest accepted patterns take about 20 ms even on the first run; at 999
+ * characters the same patterns take 500 ms and more, because V8 interprets a
+ * regular expression the first time it runs on a text shorter than 1000
+ * characters, and at 4096 characters they take 400 to 900 ms.
+ */
+export const SECURITY_REGEX_INPUT_MAX_LENGTH = 256;
+/** Longest text kept in evidence or in a plan value; longer text is cut. */
 export const SECURITY_VALUE_MAX_LENGTH = 4096;
 /** Deepest nesting of a list inside evidence; deeper lists are omitted. */
 export const SECURITY_EVIDENCE_MAX_DEPTH = 8;
@@ -83,8 +94,13 @@ function branchKey(char: string): string | null {
 
 /**
  * Validate a regular expression from a catalogue against a deliberately small,
- * conservative subset, because it is run on tenant data. A catastrophic
- * backtracking pattern could otherwise hang a scan. The subset is: at most
+ * conservative subset, because it is run on tenant data. A pattern that
+ * backtracks without bound could otherwise hang a scan. Two limits work
+ * together: this subset bounds the number of paths the engine can try, and
+ * {@link securityRegexTest} bounds the length of the text, so that the work of
+ * an accepted pattern is bounded too (at most quadratic in
+ * {@link SECURITY_REGEX_INPUT_MAX_LENGTH}, which costs tens of milliseconds at most). The
+ * subset is: at most
  * {@link SECURITY_REGEX_MAX_LENGTH} characters; it compiles; no backreference,
  * no lookaround and no modifier group; a repeated group holds no quantifier
  * and no alternation (so `(a+)+`, `(a|aa)+` and `(a*)*` are refused); at most
@@ -276,29 +292,59 @@ export function compileSecurityRegex(pattern: unknown): RegExp {
 
 /**
  * Test a value against a catalogue regular expression. The value is converted
- * to text and cut to {@link SECURITY_VALUE_MAX_LENGTH} characters first.
+ * to text and cut to {@link SECURITY_REGEX_INPUT_MAX_LENGTH} characters first:
+ * a longer value is matched on its first characters only, and what follows is
+ * not looked at. A pattern that looks at the start of a value (`^openid`,
+ * `^\s*http://`) is not affected; a pattern that looks for a character
+ * anywhere in the value (the `*` of the redirect check) does not see one after
+ * the cut. This is the only place where a catalogue pattern runs on tenant
+ * data.
  *
  * @param expression - A compiled expression from {@link compileSecurityRegex}.
  * @param value - The tenant value to test.
  * @returns True when the (cut) text matches.
  */
 export function securityRegexTest(expression: RegExp, value: unknown): boolean {
-  return expression.test(String(value).slice(0, SECURITY_VALUE_MAX_LENGTH));
+  return expression.test(
+    String(value).slice(0, SECURITY_REGEX_INPUT_MAX_LENGTH)
+  );
 }
 
-/** Mask the user info (`user:password@`) of every URL in a text. */
+/**
+ * Mask the user info (`user:password@`) of every URL anywhere in a text, with
+ * any scheme in any case and also in a URL without a scheme (`//user:secret@host`).
+ * The user info ends at the last `@` before the first `/`, `?`, `#` or
+ * whitespace after the two slashes, so a password that holds `@` or `:` is
+ * masked whole. One linear pass: the pattern has no nested repetition.
+ */
 function maskUserInfo(text: string): string {
-  return text.replace(
-    /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^/?#@]*@/,
-    (_, prefix: string) => `${prefix}***@`
+  return text.replace(/(\/\/)[^/?#\s]*@/g, '$1***@');
+}
+
+/**
+ * Cut a text to {@link SECURITY_VALUE_MAX_LENGTH} characters and mask the user
+ * info of every URL in it. A cut can end inside the user info of a URL, where
+ * the closing `@` is already gone, so the unfinished address at the end of a
+ * cut text is hidden too. Every text of tenant data that enters a report (the
+ * subject id and the title of a finding as well) goes through this function.
+ *
+ * @param text - The text read from a source.
+ * @returns The text, cut and masked.
+ */
+export function boundedSecurityText(text: string): string {
+  if (text.length <= SECURITY_VALUE_MAX_LENGTH) return maskUserInfo(text);
+  return maskUserInfo(text.slice(0, SECURITY_VALUE_MAX_LENGTH)).replace(
+    /(\/\/)[^/?#\s]*$/,
+    '$1***'
   );
 }
 
 /**
  * Keep finding evidence to scalar values and arrays of scalar values. Text is
- * cut to {@link SECURITY_VALUE_MAX_LENGTH} characters and the user info of a
- * URL is masked; a list nests at most {@link SECURITY_EVIDENCE_MAX_DEPTH}
- * levels and holds at most 1000 items, the rest is omitted.
+ * cut to {@link SECURITY_VALUE_MAX_LENGTH} characters and the user info of
+ * every URL in it is masked, wherever the URL is in the text; a list nests at
+ * most {@link SECURITY_EVIDENCE_MAX_DEPTH} levels and holds at most 1000 items,
+ * the rest is omitted.
  *
  * @param value - The value read from a source.
  * @param depth - The nesting level; callers leave it out.
@@ -311,8 +357,7 @@ export function safeSecurityEvidenceValue(value: unknown, depth = 0): unknown {
       .slice(0, SECURITY_EVIDENCE_MAX_ITEMS)
       .map((item) => safeSecurityEvidenceValue(item, depth + 1));
   }
-  if (typeof value === 'string')
-    return maskUserInfo(value.slice(0, SECURITY_VALUE_MAX_LENGTH));
+  if (typeof value === 'string') return boundedSecurityText(value);
   if (
     value === null ||
     value === undefined ||
@@ -324,8 +369,9 @@ export function safeSecurityEvidenceValue(value: unknown, depth = 0): unknown {
 
 /**
  * Bound a value that a mitigation plan would write, with the same limits as
- * evidence: text is cut to {@link SECURITY_VALUE_MAX_LENGTH} characters and
- * the user info of a URL is masked; a list or an object nests at most
+ * evidence: text (and the key of an object) is cut to
+ * {@link SECURITY_VALUE_MAX_LENGTH} characters and the user info of every URL
+ * in it is masked; a list or an object nests at most
  * {@link SECURITY_EVIDENCE_MAX_DEPTH} levels and holds at most 1000 items, the
  * rest is omitted. Unlike evidence, a plain object is kept, because a plan may
  * add a whole element.
@@ -341,7 +387,7 @@ export function safeSecurityPlanValue(value: unknown, depth = 0): unknown {
       Object.entries(value)
         .slice(0, SECURITY_EVIDENCE_MAX_ITEMS)
         .map(([key, item]) => [
-          key.slice(0, SECURITY_VALUE_MAX_LENGTH),
+          boundedSecurityText(key),
           safeSecurityPlanValue(item, depth + 1),
         ])
     );
