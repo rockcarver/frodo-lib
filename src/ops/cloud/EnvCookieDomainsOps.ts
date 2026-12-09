@@ -199,6 +199,7 @@ export async function pushCookieDomainsConfig({
         throw withoutRequest(error);
       }
     },
+    state,
   });
 }
 

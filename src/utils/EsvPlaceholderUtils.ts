@@ -137,3 +137,60 @@ export function findEsvPlaceholders(text: string): EsvPlaceholder[] {
   if (depth > 0) leaveOpenDefault();
   return [...found.values()];
 }
+
+/**
+ * Find the ESV placeholders `&{esv.<name>}` that the strings and the member names of an object name, at any depth and in lists.
+ *
+ * @remarks
+ * Pure: data in, list out; it reads no state and makes no request, and it does not change what it is given. It reads every
+ * string with {@link findEsvPlaceholders}, so what is a placeholder, what is a default and what is inside a default are the
+ * rules of that scanner, and it reads every member name as a string as well: a name can hold a placeholder as a value can.
+ * A member is read before its value, and the members in the order of the object. A number, a boolean, `null`, a function and
+ * what is not an own, enumerable member of an object are not read. It never calls a function and never stringifies the data
+ * (a line break would then be written as `\n`, which changes where the scanner ends a default that is not closed). The walk
+ * uses a list of work to do and not the stack of calls, so that data of any depth is read, and an object that is reached again,
+ * which a cycle does, is read once.
+ *
+ * The list holds each name once, in the order of its first place. As in {@link findEsvPlaceholders}, `withDefault` and
+ * `insideDefault` are true only if every place of the name has the property, so a plain place is not hidden by an earlier
+ * place with a default. A caller that needs the ESV to exist is a caller of the entries for which both are false.
+ * @param {unknown} data the data, for example the object of a file that is about to be written
+ * @returns {EsvPlaceholder[]} the placeholders, empty if there is none
+ */
+export function findEsvPlaceholdersInData(data: unknown): EsvPlaceholder[] {
+  const found = new Map<string, EsvPlaceholder>();
+  const seen = new Set<object>();
+  const add = (text: string) => {
+    for (const placeholder of findEsvPlaceholders(text)) {
+      const entry = found.get(placeholder.name);
+      if (entry) {
+        entry.withDefault = entry.withDefault && placeholder.withDefault;
+        entry.insideDefault = entry.insideDefault && placeholder.insideDefault;
+      } else {
+        found.set(placeholder.name, { ...placeholder });
+      }
+    }
+  };
+  // the work to do, the next one last: a member name is put on it after its value, so that it is read before it
+  const work: unknown[] = [data];
+  while (work.length > 0) {
+    const node = work.pop();
+    if (typeof node === 'string') {
+      add(node);
+    } else if (typeof node === 'object' && node !== null && !seen.has(node)) {
+      seen.add(node);
+      if (Array.isArray(node)) {
+        for (let index = node.length - 1; index >= 0; index--) {
+          work.push(node[index]);
+        }
+      } else {
+        const names = Object.keys(node);
+        for (let index = names.length - 1; index >= 0; index--) {
+          work.push((node as Record<string, unknown>)[names[index]]);
+          work.push(names[index]);
+        }
+      }
+    }
+  }
+  return [...found.values()];
+}

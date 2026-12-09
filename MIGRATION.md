@@ -1377,6 +1377,31 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
+- **A push of a file set refuses an object that names an ESV that does not
+  exist.** Every `push…Config` method of the facade (one for each configuration
+  type of the file-set registry, AM and IDM) now reads every string and every
+  member name of an object, at any depth, with the files that the object names put
+  in and its placeholders filled, before it writes the object. When an ESV
+  placeholder (`&{esv.<name>}`) names an ESV that the tenant does not hold, the
+  object is not written and its outcome has the error with the code
+  `ESV_PLACEHOLDER_UNRESOLVED`; when the ESVs of a Cloud tenant cannot be read, or
+  the credential lacks the scope `fr:idc:esv:read` (no request is then sent), it has
+  `ESV_PLACEHOLDER_UNVERIFIED`. The other objects of the push are written, and a
+  push whose objects name no ESV sends no request for the ESVs. They used to write
+  the object. The rules are those of a script that names an ESV (the mapping of the
+  name to an id, a placeholder with a default, a name outside `esv.`, a secret that
+  placeholders may not use, the notices, the two cached reads of the ESVs), and the
+  state option `allowUnresolvedEsvPlaceholders`
+  (`state.setAllowUnresolvedEsvPlaceholders(true)`) lifts the refusal for a push
+  too. The script of a custom node is checked once, as script text. Not covered, and
+  not changed by this release: the imports (`frodo.config.importFullConfiguration`,
+  `frodo.idm.config.importConfigEntities`, `frodo.idm.connector.importConnectors`,
+  `frodo.idm.mapping.importMappings`, `frodo.idm.remoteProxy.importRemoteProxies`
+  and the import capabilities of the MCP server) and raw requests, which still write
+  an object that names an ESV that does not exist. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+  (proposed). A command line that builds against this release needs to offer the
+  option on the commands that push.
 - **A service entry is written with its `enabled` switch.** The functions that
   write the entries of the services of Access Management, `frodo.service.importService`
   and `importServices`, `frodo.config.importFullConfiguration` (its services step)
@@ -1576,7 +1601,8 @@ releases missed):
   `pushSchedulesConfig`. They carry the logic that the config-manager commands of
   frodo-cli had for these four types, with the same requests in the same order (a
   pull is the one list request of `readCustomNodes`, `readEmailTemplates` or
-  `readConfigEntitiesByType`; a push is, for each custom node, the create request of
+  `readConfigEntitiesByType`, but for the pull of the email templates that is
+  given `select`, see below; a push is, for each custom node, the create request of
   `importCustomNodes` and, when the tenant answers that the node exists, its update
   request, and one update request for each email template, endpoint and schedule)
   and the same files: a folder for each object, `custom-nodes/nodes/<name>/`,
@@ -1606,9 +1632,13 @@ releases missed):
     the file set that a pull gives, and a push pushes every folder that the file set
     holds. Of the commands only the one for email templates made another request
     when it was given a name: it read that one template by its id, where the
-    function always reads the list, and the list leaves out the templates that the
-    tenant gives as default templates, so the named read could also reach a template
-    that the list does not return.
+    function of 5.0.0-70 always reads the list, and the list leaves out the
+    templates that the tenant gives as default templates, so the named read could
+    also reach a template that the list does not return. From 5.0.0-71 the pull of
+    the email templates takes `select`, the names of the templates to read: it
+    reads each named template by its id, one request for each name, and no list (so
+    it can also reach a template that the list leaves out); every other pull of this
+    bullet still cannot be narrowed.
   - What the commands left out without a word is a `not-of-type` finding with its
     reason, and the pull still owns its folder: an endpoint whose script is a file
     on the server, whose context is a text that starts with `util`, or that is

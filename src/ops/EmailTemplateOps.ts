@@ -14,12 +14,13 @@ import {
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
-import { type FileSetReader } from '../utils/FileSetUtils';
+import { buildFileSet, type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   AIC_PROTECTED_ENTITIES,
   readConfigEntitiesByType,
 } from './IdmConfigOps';
+import { refusalOfListId, statusWords } from './internal/FileSetEngine';
 import { assertIdHasPrefix } from './internal/IdPrefix';
 import {
   isJsonObject,
@@ -36,6 +37,7 @@ import {
   ExportMetaData,
   ResultCallback,
   type ConfigTypeDescriptor,
+  type PullFinding,
   type PullResult,
   type PushOutcome,
 } from './OpsTypes';
@@ -117,11 +119,12 @@ export type EmailTemplate = {
    */
   deleteEmailTemplate(templateId: string): Promise<EmailTemplateSkeleton>;
   /**
-   * Pull the email templates as a file set. The pull reads them with `readEmailTemplates` (the templates that the tenant lists: the ones that the tenant gives as default templates are not read), one request, and splits what it read; it does not read the templates one by one, and it cannot be narrowed to one template (narrow the file set that it gives). The file set holds a folder for each template, `email-templates/<name>/`, with the JSON of the template, `<name>.json`, and a file for each text that a person edits: the page of each language, `<name>.<language>.html`, the message of each language, `<name>.<language>.md`, and the style sheet, `<name>.css`. It owns the folder `email-templates`. In the JSON each text is replaced by a reference, `{ "file": "<file name>" }`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The texts are written as the tenant has them, with no `${` escaped, and each ends with a newline (one is added when the text has none). The name of a folder is the name of the template, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for every file of the template. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an entry whose id does not start with `emailTemplate/` is a `not-of-type` finding (the list is read with a filter on the start of the id), one whose id is not that prefix and one name or holds `${`, one whose pages or messages are not an object of texts, whose style sheet is not a text, one that has a language that is not a name that a file can have or is named `__proto__`, and one whose folder name another template has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a template could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a template that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the email templates as a file set. The pull reads them with `readEmailTemplates` (the templates that the tenant lists: the ones that the tenant gives as default templates are not read), one request, and splits what it read; it does not read the templates one by one, unless `select` names them (see below). The file set holds a folder for each template, `email-templates/<name>/`, with the JSON of the template, `<name>.json`, and a file for each text that a person edits: the page of each language, `<name>.<language>.html`, the message of each language, `<name>.<language>.md`, and the style sheet, `<name>.css`. It owns the folder `email-templates`. In the JSON each text is replaced by a reference, `{ "file": "<file name>" }`; `_rev` is kept, the keys are in order and every `${` is escaped, so that a push reads it as text. The texts are written as the tenant has them, with no `${` escaped, and each ends with a newline (one is added when the text has none). The name of a folder is the name of the template, made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name with the longest ending of its files is shortened and ends with a checksum of the whole name, the same for every file of the template. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an entry whose id does not start with `emailTemplate/` is a `not-of-type` finding (the list is read with a filter on the start of the id), one whose id is not that prefix and one name or holds `${`, one whose pages or messages are not an object of texts, whose style sheet is not a text, one that has a language that is not a name that a file can have or is named `__proto__`, and one whose folder name another template has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a template could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a template that the pull lacks. Given `select`, the pull reads only the templates that it names, one read for each name with `readEmailTemplate`, in the order that they are given, a request `GET config/emailTemplate/<name>` (a name that is given twice is read once), and no list: a template that the tenant does not list as one of its own, because it gives it as a default template, is read when it is named. The files of a template are the files that the pull of all the templates writes for it, byte for byte (the same folder, the same names, the same cut and checksum of a long name), but for what only the whole list can tell: another template that was not named, whose folder name the named one would also have (they differ only in case or Unicode form), is not looked for, as the list is not read. The set owns the folder of each template that it wrote, `email-templates/<name>`, and no other folder, and in particular not `email-templates`: a caller that cleans owned folders replaces the files of the templates that were named and leaves every other template alone (a template that it could not read or write owns no folder, so what lies there stays). A named template that the tenant does not have (the answer is 404), one that cannot be read (the finding holds the status of the answer, never its text) or that is answered with another id than the one that was asked for, and one that cannot be written are findings that name the template (`emailTemplate/<name>`), and the other templates are still pulled; the findings of the names come first, in the order that the names are given, and then the findings of the templates that could not be written. A name that is not one name of a request (it is empty, `.` or `..`, holds a slash, a backslash, `?`, `#`, `%`, `${`, a control character or a lone surrogate, has no name before a `;` (`;x`, `.;x`, `..;x`), starts or ends with a blank, or is not a text) is a `refused` finding and nothing is sent for it. An empty list of names reads nothing, sends nothing and owns no folder: the answer is one `notice` finding and no error. `select` that is not a list is one `refused` finding, and nothing is read. Nothing is written: the caller writes the file set where it wants it.
+   * @param {string[]} select Optional. The names of the templates to read, without the prefix `emailTemplate/` (`welcome`, not `emailTemplate/welcome`); every template that the tenant lists is read when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
-   * @throws {FrodoError} if the email templates cannot be read, or the answer of the tenant holds no list
+   * @throws {FrodoError} if `select` is left out and the email templates cannot be read, or the answer of the tenant holds no list; a template that is named and cannot be read is a finding and not an error
    */
-  pullEmailTemplatesConfig(): Promise<PullResult>;
+  pullEmailTemplatesConfig(select?: string[]): Promise<PullResult>;
   /**
    * Push the email templates from a file set: list the folders of `email-templates` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). A page, a message and the style sheet are the files that the JSON refers to, `{ "file": "<file name>" }`, below the folder of the template, read as they are, with no placeholder filled and no `${` unescaped. A reference is the one that a pull wrote: one that a placeholder made, one that holds a placeholder, one that leaves the folder and one that is not a text is refused, and so is the reference of a page or a message of a language named `__proto__`. Each template is imported with `importEmailTemplates`, one template at a time (one update request). The id of a template is the `_id` that its JSON holds and never the name of its folder: it has to be `emailTemplate/` and one name and hold no `${`, and the later of two folders that hold one id fails. A template that the tenant protects (PingOne Advanced Identity Cloud refuses an update of some of the templates that it provides) is an outcome with `skipped` and no error. A folder without its JSON or without a file that its JSON refers to, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other templates are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no text. The id of the outcome of a template that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write, which name the object by the id that the request went to (the id with the value of the state). A file whose text is JSON only once its placeholders are filled (a bare `${N}` or `${B}` for a number or a boolean, in the `_id` or anywhere else in the file) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the texts) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
@@ -174,8 +177,8 @@ export default (state: State): EmailTemplate => {
     ): Promise<EmailTemplateSkeleton> {
       return deleteEmailTemplate({ templateId, state });
     },
-    async pullEmailTemplatesConfig(): Promise<PullResult> {
-      return pullEmailTemplatesConfig({ state });
+    async pullEmailTemplatesConfig(select?: string[]): Promise<PullResult> {
+      return pullEmailTemplatesConfig({ select, state });
     },
     async pushEmailTemplatesConfig(
       reader: FileSetReader
@@ -758,17 +761,122 @@ export async function mergeEmailTemplatesConfig({
 }
 
 /**
- * Pull the email templates: read them with `readEmailTemplates`, one request, and split them (see `pullEmailTemplatesConfig`).
+ * What a pull says when it was given a selection that names nothing: nothing was read, and nothing is wrong.
+ */
+const NOTHING_NAMED = 'no email template was named, so none was read';
+
+/**
+ * Pull the email templates that were named: read each with `readEmailTemplate`, one request for each name, and split what was
+ * read (see `pullEmailTemplatesConfig`). The names are checked before any request: a name that is not a text, or not one name of a
+ * request, is a `refused` finding and nothing is sent for it. A template that cannot be read, or that the tenant answers with
+ * another id, is a finding and the others are read. The set owns the folder of each template that was written and no other.
+ * @param {string[]} select the names of the templates, without the prefix
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set and the findings
- * @throws {FrodoError} if the email templates cannot be read, or the answer of the tenant holds no list
  */
-export async function pullEmailTemplatesConfig({
+async function pullSelectedEmailTemplates({
+  select,
   state,
 }: {
+  select: string[];
   state: State;
 }): Promise<PullResult> {
-  return splitEmailTemplatesConfig(await readEmailTemplates({ state }));
+  const noFiles = buildFileSet({ files: [], ownedFolders: [] });
+  if (!Array.isArray(select)) {
+    return {
+      fileSet: noFiles,
+      findings: [
+        {
+          kind: 'refused',
+          message: 'the names of the email templates are not a list',
+        },
+      ],
+    };
+  }
+  if (select.length === 0) {
+    return {
+      fileSet: noFiles,
+      findings: [{ kind: 'notice', message: NOTHING_NAMED }],
+    };
+  }
+  const findings: PullFinding[] = [];
+  const read: unknown[] = [];
+  // a name that is given twice is read once
+  for (const name of new Set(select)) {
+    if (typeof name !== 'string') {
+      findings.push({
+        kind: 'refused',
+        message: 'the name of an email template is not a text',
+      });
+      continue;
+    }
+    const id = `${EMAIL_TEMPLATE_ID_PREFIX}${name}`;
+    // the id that a name makes has to be an id of the type, as the split of the list asks of the id that the tenant gave: a name
+    // that is not one name of a request never reaches one
+    const refusal = refusalOfListId(id, EMAIL_TEMPLATE_ID_PREFIX);
+    if (refusal) {
+      findings.push(refusal);
+      continue;
+    }
+    let answer: unknown;
+    try {
+      answer = await readEmailTemplate({ templateId: name, state });
+    } catch (error) {
+      findings.push({
+        kind: 'unreadable',
+        id,
+        message: isNotFoundError(error)
+          ? `the tenant has no email template of this name${statusWords(error)}`
+          : `it could not be read from the tenant${statusWords(error)}`,
+      });
+      continue;
+    }
+    // the answer is the template that was asked for, or it is not one: the file of another id would be a file that was not named
+    if (!isJsonObject(answer) || answer._id !== id) {
+      findings.push({
+        kind: 'unreadable',
+        id,
+        message:
+          'the tenant did not answer with the email template that was asked for',
+      });
+      continue;
+    }
+    read.push(answer);
+  }
+  const split = splitEmailTemplatesConfig(read);
+  // the folder of each template that was written: its whole content is what the pull described, so a caller that cleans it removes
+  // only what the tenant no longer has for that template, and the folder of the type, which the other templates lie in, is not owned
+  const folders = new Set(
+    split.fileSet.files.map(({ path }) => path.split('/', 2).join('/'))
+  );
+  return {
+    fileSet: buildFileSet({
+      files: split.fileSet.files,
+      ownedFolders: [...folders],
+    }),
+    findings: [...findings, ...split.findings],
+  };
+}
+
+/**
+ * Pull the email templates: read them with `readEmailTemplates`, one request, and split them, or, given `select`, read the
+ * templates that it names, one request for each, and split those (see `pullEmailTemplatesConfig`).
+ * @param {string[]} select Optional. The names of the templates to read, without the prefix; every template that the tenant lists when it is left out
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and the findings
+ * @throws {FrodoError} if `select` is left out and the email templates cannot be read, or the answer of the tenant holds no list
+ */
+export async function pullEmailTemplatesConfig({
+  select,
+  state,
+}: {
+  select?: string[];
+  state: State;
+}): Promise<PullResult> {
+  if (select === undefined) {
+    return splitEmailTemplatesConfig(await readEmailTemplates({ state }));
+  }
+  return pullSelectedEmailTemplates({ select, state });
 }
 
 /**
