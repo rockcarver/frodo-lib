@@ -33,11 +33,13 @@ import { routedTenant } from '../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
   countingReader,
+  esvListRoutes,
   everythingOf,
   facadePaths,
   filesBelow,
   readerOf,
   restoreAdapter,
+  SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
 import { saveJsonToFile } from '../utils/ExportImportUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
@@ -66,6 +68,17 @@ const PUT = 'PUT /openidm/config/provisioner.openicf';
 /** The secrets of the golden connector, which no file and no finding may hold. */
 const CLEAR = 'sample-clear-secret-zion';
 const CIPHER = 'c2FtcGxlLWNpcGhlci1kYXRhLXppb24=';
+
+/**
+ * The ESVs that the golden files and the tests of the push name, which a push asks the tenant for before it writes a connector that
+ * names one (the lists of the ESVs are read once).
+ */
+const ESV_IDS = [
+  'esv-connector-zion-clientsecret',
+  'esv-connector-zion-password',
+  'esv-zion-shared-key',
+];
+const ESV_READS = ['GET /environment/variables', 'GET /environment/secrets'];
 
 /** The connectors as the tenant answers: the entities of the golden folder. */
 const entities = (): Record<string, unknown>[] =>
@@ -274,7 +287,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     }
   );
 
-  it('finds an encrypted value of the closed shape at any depth and under any name, and only one of that shape', () => {
+  it('finds an object that has $crypto as a member at any depth and under any name, in the closed shape or not', () => {
     const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector(
@@ -285,6 +298,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     ]);
 
     expect(findings.map(({ message }) => message)).toEqual([
+      noticeOf('configurationProperties.loose', '&{esv.connector.zion.loose}'),
       noticeOf(
         'configurationProperties.nested.deeper[0].token',
         '&{esv.connector.zion.nested.deeper.0.token}'
@@ -296,8 +310,10 @@ describe('splitConnectorDefinitionsConfig', () => {
       '&{esv.connector.zion.nested.deeper.0.token}'
     );
     expect(data.topLevel).toBe('&{esv.connector.zion.toplevel}');
-    // not the closed shape (a member too many): it is data, and it stays
-    expect(data.configurationProperties.loose).toEqual(open);
+    // not the closed shape (a member too many): it is the envelope of IDM all the same, and nothing of it stays
+    expect(data.configurationProperties.loose).toBe(
+      '&{esv.connector.zion.loose}'
+    );
   });
 
   it('counts the five names only below the properties of the connector: the schema of a property that is called password, and a member of the connector itself, are not secrets', () => {
@@ -544,6 +560,35 @@ describe('pullConnectorDefinitionsConfig', () => {
     expect(JSON.stringify(result)).not.toContain(CIPHER);
   });
 
+  it('writes the name of a member that holds a hidden character as an escape in the notice for its secret: no override of the direction, no zero width space, no line separator reaches a line of a log', async () => {
+    const tenant = routedTenant({
+      [LIST_URL]: {
+        data: {
+          result: [
+            {
+              _id: 'provisioner.openicf/zion',
+              configurationProperties: {
+                'x\u202ey\u200bz\u2028w': { password: CLEAR },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const result = await pullConnectorDefinitionsConfig({
+      state: tenant.state,
+    });
+
+    const [notice] = result.findings;
+    expect(result.findings).toHaveLength(1);
+    expect(notice.message).toContain(
+      'The value of configurationProperties.x\\u202ey\\u200bz\\u2028w.password is not written'
+    );
+    expect(notice.message).not.toMatch(/[\u202e\u200b\u2028]/u);
+    expect(JSON.stringify(result)).not.toContain(CLEAR);
+  });
+
   it('leaves the entity of the connector servers out, as `readConnectors` does, and makes no finding for it', async () => {
     const tenant = routedTenant({
       [LIST_URL]: {
@@ -685,11 +730,17 @@ describe('mergeConnectorDefinitionsConfig', () => {
 });
 
 describe('pushConnectorDefinitionsConfig', () => {
-  const routes = { 'PUT *': { data: {} } };
+  const routes = { ...esvListRoutes(ESV_IDS), 'PUT *': { data: {} } };
+  /** A tenant that holds the ESVs of the files and whose token reads them. */
+  const tenantOf = (answers: Record<string, unknown> = routes) =>
+    routedTenant(answers as typeof routes, { scope: SCOPE_WITH_ESV_READ });
+  /** The requests that write. */
+  const puts = (tenant: ReturnType<typeof routedTenant>) =>
+    tenant.requests().filter(({ method }) => method === 'PUT');
   const bodyOf = (request: { body: unknown }) =>
     request.body as Record<string, unknown>;
 
-  it('sends the update request of each connector of the golden folder, in the order of the ids, with the file as the body: the requests of `updateConnector`, and no read before', async () => {
+  it('sends the update request of each connector of the golden folder, in the order of the ids, with the file as the body: the requests of `updateConnector`, and no read of a configuration before', async () => {
     const reference = routedTenant(routes);
     for (const file of Object.values(goldenFiles())) {
       const data = JSON.parse(file);
@@ -699,7 +750,7 @@ describe('pushConnectorDefinitionsConfig', () => {
         state: reference.state,
       });
     }
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
 
     const outcomes = await pushConnectorDefinitionsConfig({
       reader: readerOf(goldenFiles()),
@@ -710,15 +761,20 @@ describe('pushConnectorDefinitionsConfig', () => {
       { id: 'provisioner.openicf/matrix' },
       { id: 'provisioner.openicf/zion' },
     ]);
-    expect(tenant.seen()).toEqual([`${PUT}/matrix`, `${PUT}/zion`]);
-    expect(tenant.requests()).toEqual(reference.requests());
-    expect(tenant.requests().map(bodyOf)).toEqual(
+    // `matrix` names no ESV and is written with no read of the lists; `zion` names three, so the lists are read once, before it
+    expect(tenant.seen()).toEqual([
+      `${PUT}/matrix`,
+      ...ESV_READS,
+      `${PUT}/zion`,
+    ]);
+    expect(puts(tenant)).toEqual(reference.requests());
+    expect(puts(tenant).map(bodyOf)).toEqual(
       Object.values(goldenFiles()).map((file) => JSON.parse(file))
     );
   });
 
-  it('writes a reference, a text and an encrypted value as the file holds them, with no request more and nothing refused', async () => {
-    const tenant = routedTenant(routes);
+  it('writes a reference, a text and an encrypted value as the file holds them, with no request more than the lists of the ESVs that the reference names, and nothing refused', async () => {
+    const tenant = tenantOf();
     const properties = {
       password: '&{esv.connector.zion.password}',
       key: 'a text',
@@ -734,8 +790,8 @@ describe('pushConnectorDefinitionsConfig', () => {
     });
 
     expect(outcomes).toEqual([{ id: 'provisioner.openicf/zion' }]);
-    expect(tenant.seen()).toEqual([`${PUT}/zion`]);
-    expect(bodyOf(tenant.requests()[0]).configurationProperties).toEqual({
+    expect(tenant.seen()).toEqual([...ESV_READS, `${PUT}/zion`]);
+    expect(bodyOf(puts(tenant)[0]).configurationProperties).toEqual({
       ...properties,
       serverUrl: 'https://zion.example.com',
     });
@@ -853,7 +909,10 @@ describe('pushConnectorDefinitionsConfig', () => {
 describe('a pull then a push', () => {
   it('sends the reference where the secret was, and the secret never: the file that a pull wrote is what a push reads', async () => {
     const pulled = splitConnectorDefinitionsConfig(entities());
-    const tenant = routedTenant({ 'PUT *': { data: {} } });
+    const tenant = routedTenant(
+      { ...esvListRoutes(ESV_IDS), 'PUT *': { data: {} } },
+      { scope: SCOPE_WITH_ESV_READ }
+    );
 
     const outcomes = await pushConnectorDefinitionsConfig({
       reader: readerOf(
@@ -863,7 +922,10 @@ describe('a pull then a push', () => {
     });
 
     expect(outcomes.map(({ error }) => error)).toEqual([undefined, undefined]);
-    const bodies = tenant.requests().map((request) => request.body);
+    const bodies = tenant
+      .requests()
+      .filter(({ method }) => method === 'PUT')
+      .map((request) => request.body);
     expect(JSON.stringify(bodies)).not.toContain(CLEAR);
     expect(JSON.stringify(bodies)).not.toContain(CIPHER);
     expect(
@@ -881,10 +943,14 @@ describe('a pull then a push', () => {
 
 describe('the methods of the facade', () => {
   const instance = () => {
-    const tenant = routedTenant({
-      [LIST_URL]: { data: { result: entities() } },
-      'PUT *': { data: {} },
-    });
+    const tenant = routedTenant(
+      {
+        [LIST_URL]: { data: { result: entities() } },
+        ...esvListRoutes(ESV_IDS),
+        'PUT *': { data: {} },
+      },
+      { scope: SCOPE_WITH_ESV_READ }
+    );
     const library = FrodoLib({
       host: tenant.state.getHost(),
       deploymentType: 'cloud',
@@ -915,7 +981,11 @@ describe('the methods of the facade', () => {
     );
 
     expect(outcomes.map(({ error }) => error)).toEqual([undefined, undefined]);
-    expect(tenant.seen()).toEqual([`${PUT}/matrix`, `${PUT}/zion`]);
+    expect(tenant.seen()).toEqual([
+      `${PUT}/matrix`,
+      ...ESV_READS,
+      `${PUT}/zion`,
+    ]);
   });
 
   it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {

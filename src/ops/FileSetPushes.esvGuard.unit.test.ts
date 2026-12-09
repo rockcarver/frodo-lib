@@ -98,6 +98,8 @@ function tenantWith(
     {
       'GET /environment/variables': { data: page(variables) },
       'GET /environment/secrets': { data: page([]) },
+      // the push of a legacy connector mapping reads the sync configuration as it is stored, and writes it back with the mapping
+      'GET /openidm/config/sync': { data: { _id: 'sync', mappings: [] } },
       // the push of the trusted JWT issuers reads the issuers that the realm has
       'GET /am/json/realms/root/realms/alpha/realm-config/agents/TrustedJwtIssuer?*':
         listAnswer(),
@@ -278,6 +280,49 @@ const ROWS: Row[] = [
     engine: 'list',
     names: ['a', 'b'],
     make: inFolder('locales', (name) => `uilocale/${name}`),
+  },
+  {
+    key: 'connector-definitions',
+    engine: 'list',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`sync/connectors/${name}.json`]: json({
+        _id: `provisioner.openicf/${name}`,
+        configurationProperties: {},
+        ...members,
+      }),
+    }),
+  },
+  {
+    key: 'remote-proxies',
+    engine: 'list',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`remote-proxies/${name}.json`]: json({
+        _id: `external.idm/${name}`,
+        authType: 'bearer',
+        clientId: 'zion-proxy',
+        // a reference with a default is not checked: the proxy names an ESV only where a row says so
+        clientSecret: '&{esv.zion.proxy.secret|unset}',
+        instanceUrl: 'https://zion.example.com/openidm/',
+        tokenEndpoint: 'https://zion.example.com/am/oauth2/access_token',
+        ...members,
+      }),
+    }),
+  },
+  {
+    // a legacy mapping: one entry of the sync configuration, written with a read and a write of the whole configuration
+    key: 'connector-mappings',
+    engine: 'folder for each object',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`sync/mappings/${name}/${name}.json`]: json({
+        name,
+        source: 'managed/alpha_user',
+        target: 'system/zion/account',
+        ...members,
+      }),
+    }),
   },
   {
     key: 'secret-mappings',

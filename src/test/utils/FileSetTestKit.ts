@@ -411,3 +411,32 @@ export function writeFileSet(root: string, fileSet: VirtualFileSet): void {
     writeFileSync(join(root, path), content);
   }
 }
+
+/** The scope of a token that writes configuration and reads the ESVs, which a push asks for before it writes an object that names one. */
+export const SCOPE_WITH_ESV_READ = 'fr:am:* fr:idm:* fr:idc:esv:read';
+
+/**
+ * The routes that answer the two lists of the ESV api: the variables with the ids given, and no secret.
+ * @param {string[]} ids the ids of the variables that the tenant holds
+ * @returns {Record<string, { data: unknown }>} the routes, for a tenant of the tests
+ */
+export function esvListRoutes(
+  ids: string[]
+): Record<string, { data: unknown }> {
+  const page = (result: unknown[]) => ({
+    result,
+    resultCount: result.length,
+    pagedResultsCookie: null,
+    totalPagedResultsPolicy: 'NONE',
+    totalPagedResults: -1,
+    remainingPagedResults: -1,
+  });
+  return {
+    'GET /environment/variables': {
+      data: page(
+        ids.map((id) => ({ _id: id, loaded: true, useInPlaceholders: true }))
+      ),
+    },
+    'GET /environment/secrets': { data: page([]) },
+  };
+}

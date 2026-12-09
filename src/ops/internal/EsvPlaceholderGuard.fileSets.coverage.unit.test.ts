@@ -19,13 +19,15 @@
  * 4. a call of the writers of an IDM config entity (`putConfigEntity`, `patchConfigEntity` of `api/IdmConfigApi`) in a function that
  *    the inventory does not name, a writer that is taken as a value (so that the walk cannot see the call), and a re-export of the
  *    module. The inventory says for every site whether it is a write that a push reaches (which the engines and the explicit sites above
- *    check, and which the import paths reach as well), an import path that is not guarded on purpose (the import of a configuration, the import of a connector, of a mapping
+ *    check, and which the import paths reach as well), a write that only a push reaches (`push`: the write of a mapping into the
+ *    stored `sync` configuration, and the replacement of that configuration, which the push of the connector mappings checks
+ *    itself), an import path that is not guarded on purpose (the import of a configuration, the import of a connector, of a mapping
  *    or of a remote proxy: the record at
  *    https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
  *    ("an ESV placeholder is written only when the tenant holds that ESV") says that these paths are not covered), or a write that
  *    belongs to no file set.
  *
- * 5. a push (an engine, `pushOrgPrivilegesConfig`, `pushCspConfig`) whose first statement is not `resetEsvNamesWrittenInFiles`, which
+ * 5. a push (an engine, `pushOrgPrivilegesConfig`, `pushCspConfig`, `pushConnectorMappingsConfig`) whose first statement is not `resetEsvNamesWrittenInFiles`, which
  *    empties the list of the names that files wrote, so that the list is of one push; and a `readFile` of a reader in `src/ops` that
  *    is not followed by `noteEsvNamesWrittenInFile` in the same function and is not listed with the reason (the content goes on to
  *    `parseFileSetText`, which tells the names), so that no text that an object holds is read without its placeholders being told
@@ -64,6 +66,7 @@ const PUSH_NAME = /^push[A-Z]\w*Config$/;
 /** how the inventory of the writers of an IDM config entity labels a site */
 const LABELS = [
   'push and legacy import',
+  'push',
   'legacy import',
   'no file set',
 ] as const;
@@ -95,7 +98,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the two pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the three pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -104,6 +107,9 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/IdmConfigOps.ts#function pushOrgPrivilegesConfig': [
     'importOneConfigEntity',
   ],
+  // the replacement of the sync configuration is one request for all the mappings of the file set, so the push asks for the ESVs of
+  // each mapping before it sends it, and the other way of the push (a mapping at a time) goes through the engine of the folders
+  'ops/MappingOps.ts#function pushConnectorMappingsConfig': ['putConfigEntity'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteList': ['write'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteRealmList': ['write'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteSingleton': ['write'],
@@ -129,17 +135,19 @@ const CONFIG_WRITERS: Lists['configWriters'] = {
     'no file set',
   'ops/ConnectorOps.ts#function createConnector': 'legacy import',
   'ops/ConnectorOps.ts#function setConnectorEnabled': 'no file set',
-  'ops/ConnectorOps.ts#function updateConnector': 'legacy import',
+  'ops/ConnectorOps.ts#function updateConnector': 'push and legacy import',
   'ops/EmailTemplateOps.ts#function createEmailTemplate':
     'push and legacy import',
   'ops/EmailTemplateOps.ts#function updateEmailTemplate':
     'push and legacy import',
   'ops/IdmConfigOps.ts#function updateConfigEntity': 'push and legacy import',
   'ops/MappingOps.ts#function deleteMapping': 'no file set',
+  'ops/MappingOps.ts#function pushConnectorMappingsConfig': 'push',
   'ops/MappingOps.ts#function updateLegacyMappings': 'legacy import',
-  'ops/MappingOps.ts#function updateMapping': 'legacy import',
+  'ops/MappingOps.ts#function updateMapping': 'push and legacy import',
+  'ops/MappingOps.ts#function writeLegacyMapping': 'push',
   'ops/RemoteProxyOps.ts#function createRemoteProxy': 'legacy import',
-  'ops/RemoteProxyOps.ts#function updateRemoteProxy': 'legacy import',
+  'ops/RemoteProxyOps.ts#function updateRemoteProxy': 'push and legacy import',
   'ops/ThemeOps.ts#function deleteTheme': 'no file set',
   'ops/ThemeOps.ts#function deleteThemeByName': 'no file set',
   'ops/ThemeOps.ts#function deleteThemes': 'no file set',
@@ -160,6 +168,7 @@ const PUSHES: Record<string, string[]> = {
   'ops/cloud/EnvCookieDomainsOps.ts#pushCookieDomainsConfig': [
     'mergeAndWriteSingleton',
   ],
+  'ops/ConnectorOps.ts#pushConnectorDefinitionsConfig': ['mergeAndWriteList'],
   'ops/EmailTemplateOps.ts#pushEmailTemplatesConfig': [
     'mergeAndWriteObjectFolders',
   ],
@@ -181,6 +190,10 @@ const PUSHES: Record<string, string[]> = {
   ],
   'ops/IdmConfigOps.ts#pushUiConfig': ['mergeAndWriteSingleton'],
   'ops/InternalRoleOps.ts#pushInternalRolesConfig': ['mergeAndWriteList'],
+  'ops/MappingOps.ts#pushConnectorMappingsConfig': [
+    'mergeAndWriteObjectFolders',
+    'runPerObject',
+  ],
   'ops/NodeOps.ts#pushCustomNodesConfig': ['mergeAndWriteObjectFolders'],
   'ops/OAuth2CIMDProfileOps.ts#pushCimdProfilesConfig': [
     'mergeAndWriteRealmList',
@@ -188,6 +201,7 @@ const PUSHES: Record<string, string[]> = {
   'ops/OAuth2TrustedJwtIssuerOps.ts#pushTrustedJwtIssuersConfig': [
     'mergeAndWriteRealmList',
   ],
+  'ops/RemoteProxyOps.ts#pushRemoteProxiesConfig': ['mergeAndWriteList'],
   'ops/SecretStoreOps.ts#pushSecretMappingsConfig': ['mergeAndWriteRealmList'],
 };
 
@@ -704,13 +718,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the seven that the list names: the five engines and the two pushes without one', () => {
+  test('2: the sites that write through runPerObject are the eight that the list names: the five engines and the three pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 25 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 28 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(25);
+    expect(Object.keys(report.pushes)).toHaveLength(28);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

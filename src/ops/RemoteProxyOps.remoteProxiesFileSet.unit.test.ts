@@ -34,11 +34,13 @@ import { routedTenant } from '../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
   countingReader,
+  esvListRoutes,
   everythingOf,
   facadePaths,
   filesBelow,
   readerOf,
   restoreAdapter,
+  SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
 import { saveJsonToFile } from '../utils/ExportImportUtils';
 import { getHelpMetadata } from '../utils/HelpUtils';
@@ -73,6 +75,24 @@ const entities = (): Record<string, unknown>[] =>
   JSON.parse(readFileSync(join(GOLDEN, 'entities.json'), 'utf8'));
 const goldenFiles = (): Record<string, string> =>
   filesBelow(join(GOLDEN, 'files'));
+
+/**
+ * The ESVs that the golden files and the tests of the push name, which a push asks the tenant for before it writes a proxy that
+ * names one (the lists of the ESVs are read once).
+ */
+const ESV_IDS = [
+  'esv-remote-proxy-matrix-password',
+  'esv-remote-proxy-zion-clientsecret',
+  'esv-remote-proxy-zion-password',
+  'esv-trinity-proxy-secret',
+  'esv-trinity-proxy-token',
+  'esv-trinity-proxy-url',
+  'esv-zion-proxy-host',
+  'esv-zion-proxy-secret',
+  'esv-zion-proxy-token',
+  'esv-zion-proxy-url',
+];
+const ESV_READS = ['GET /environment/variables', 'GET /environment/secrets'];
 
 /** A bearer proxy as the tenant has it, with the members given. */
 const proxy = (
@@ -256,7 +276,7 @@ describe('splitRemoteProxiesConfig', () => {
     }
   );
 
-  it('finds an encrypted value of the closed shape at any depth and under any name, and only one of that shape', () => {
+  it('finds an object that has $crypto as a member at any depth and under any name, in the closed shape or not', () => {
     const open = { $crypto: { type: 'x', value: { data: 'd' }, extra: 1 } };
     const { fileSet, findings } = splitRemoteProxiesConfig([
       proxy('zion', {
@@ -266,6 +286,7 @@ describe('splitRemoteProxiesConfig', () => {
     ]);
 
     expect(findings.map(({ message }) => message)).toEqual([
+      noticeOf('loose', '&{esv.remote.proxy.zion.loose}'),
       noticeOf(
         'nested.deeper[0].token',
         '&{esv.remote.proxy.zion.nested.deeper.0.token}'
@@ -275,7 +296,8 @@ describe('splitRemoteProxiesConfig', () => {
     expect(data.nested.deeper[0].token).toBe(
       '&{esv.remote.proxy.zion.nested.deeper.0.token}'
     );
-    expect(data.loose).toEqual(open);
+    // not the closed shape (a member too many): it is the envelope of IDM all the same, and nothing of it stays
+    expect(data.loose).toBe('&{esv.remote.proxy.zion.loose}');
   });
 
   it('gives two secrets that would have one name two names: the later one has the checksum of its original text, whatever order the tenant answered in', () => {
@@ -628,11 +650,19 @@ describe('mergeRemoteProxiesConfig', () => {
 });
 
 describe('pushRemoteProxiesConfig', () => {
-  const routes = { 'PUT *': { data: {} } };
+  const routes = { ...esvListRoutes(ESV_IDS), 'PUT *': { data: {} } };
+  /** A tenant that holds the ESVs of the files and whose token reads them. */
+  const tenantOf = (answers: Record<string, unknown> = routes) =>
+    routedTenant(answers as typeof routes, { scope: SCOPE_WITH_ESV_READ });
+  /** The requests that write, and the lines that say so. */
+  const puts = (tenant: ReturnType<typeof routedTenant>) =>
+    tenant.requests().filter(({ method }) => method === 'PUT');
+  const putLines = (tenant: ReturnType<typeof routedTenant>) =>
+    tenant.seen().filter((line) => line.startsWith('PUT '));
   const bodyOf = (request: { body: unknown }) =>
     request.body as Record<string, unknown>;
 
-  it('sends the update request of each proxy of the golden folder, in the order of the ids, with the file as the body: the requests of `updateRemoteProxy`, and no read before', async () => {
+  it('sends the update request of each proxy of the golden folder, in the order of the ids, with the file as the body: the requests of `updateRemoteProxy`, and no read of a configuration before', async () => {
     const reference = routedTenant(routes);
     for (const file of Object.values(goldenFiles())) {
       const data = JSON.parse(file);
@@ -642,7 +672,7 @@ describe('pushRemoteProxiesConfig', () => {
         state: reference.state,
       });
     }
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
 
     const outcomes = await pushRemoteProxiesConfig({
       reader: readerOf(goldenFiles()),
@@ -654,19 +684,21 @@ describe('pushRemoteProxiesConfig', () => {
       { id: 'external.idm/trinity' },
       { id: 'external.idm/zion' },
     ]);
+    // the proxies of the golden folder name ESVs, so the lists of the ESVs are read once, before the first write
     expect(tenant.seen()).toEqual([
+      ...ESV_READS,
       `${PUT}/matrix`,
       `${PUT}/trinity`,
       `${PUT}/zion`,
     ]);
-    expect(tenant.requests()).toEqual(reference.requests());
-    expect(tenant.requests().map(bodyOf)).toEqual(
+    expect(puts(tenant)).toEqual(reference.requests());
+    expect(puts(tenant).map(bodyOf)).toEqual(
       Object.values(goldenFiles()).map((file) => JSON.parse(file))
     );
   });
 
-  it('writes a reference, a text and an encrypted value as the file holds them, with no request more and nothing refused', async () => {
-    const tenant = routedTenant(routes);
+  it('writes a reference, a text and an encrypted value as the file holds them, with no request more than the lists of the ESVs that the reference names, and nothing refused', async () => {
+    const tenant = tenantOf();
     const members = {
       clientSecret: encrypted(),
       password: '&{esv.remote.proxy.zion.password}',
@@ -682,12 +714,12 @@ describe('pushRemoteProxiesConfig', () => {
     });
 
     expect(outcomes).toEqual([{ id: 'external.idm/zion' }]);
-    expect(tenant.seen()).toEqual([`${PUT}/zion`]);
-    expect(bodyOf(tenant.requests()[0])).toMatchObject(members);
+    expect(tenant.seen()).toEqual([...ESV_READS, `${PUT}/zion`]);
+    expect(bodyOf(puts(tenant)[0])).toMatchObject(members);
   });
 
   it('checks each file on its own and sends no request for one that does not pass, while the others are written: the type of authentication, a missing member, an address with no trailing slash', async () => {
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
 
     const outcomes = await pushRemoteProxiesConfig({
       reader: readerOf({
@@ -709,11 +741,11 @@ describe('pushRemoteProxiesConfig', () => {
       ['external.idm/d', true],
       ['external.idm/e', false],
     ]);
-    expect(tenant.seen()).toEqual([`${PUT}/b`, `${PUT}/e`]);
+    expect(putLines(tenant)).toEqual([`${PUT}/b`, `${PUT}/e`]);
   });
 
   it('refuses a name that a remote proxy cannot have before any request: the name is part of the request path, and IDM cannot read such an entity back', async () => {
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
 
     const outcomes = await pushRemoteProxiesConfig({
       reader: readerOf({
@@ -733,11 +765,11 @@ describe('pushRemoteProxiesConfig', () => {
       'Error processing external.idm/bad name'
     );
     expect(everythingOf(outcomes[0].error)).toContain('is not allowed');
-    expect(tenant.seen()).toEqual([`${PUT}/zion`]);
+    expect(putLines(tenant)).toEqual([`${PUT}/zion`]);
   });
 
   it('fills the placeholders of the file with the values of the state', async () => {
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
     tenant.state.setEnv('HOST', 'zion.example.com');
 
     await pushRemoteProxiesConfig({
@@ -749,13 +781,13 @@ describe('pushRemoteProxiesConfig', () => {
       state: tenant.state,
     });
 
-    expect(bodyOf(tenant.requests()[0]).instanceUrl).toBe(
+    expect(bodyOf(puts(tenant)[0]).instanceUrl).toBe(
       'https://zion.example.com/openidm/'
     );
   });
 
   it('gives one outcome for each file; a file that cannot be used sends no request, and the others are pushed', async () => {
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
 
     const outcomes = await pushRemoteProxiesConfig({
       reader: readerOf({
@@ -775,13 +807,13 @@ describe('pushRemoteProxiesConfig', () => {
       [`${FOLDER}/d.json`, true],
       [`${FOLDER}/e.json`, true],
     ]);
-    expect(tenant.seen()).toEqual([`${PUT}/zion`]);
+    expect(putLines(tenant)).toEqual([`${PUT}/zion`]);
   });
 
   it('is the error of the outcome of a proxy that the tenant refuses, with the status in its causes, and goes on with the others', async () => {
-    const tenant = routedTenant({
+    const tenant = tenantOf({
+      ...routes,
       [`${PUT}/abc`]: { status: 500, data: { message: 'broken' } },
-      'PUT *': { data: {} },
     });
 
     const outcomes = await pushRemoteProxiesConfig({
@@ -814,7 +846,7 @@ describe('pushRemoteProxiesConfig', () => {
   });
 
   it('gives nothing for a file set that has no folder of proxies, and rejects when the reader cannot list the folder', async () => {
-    const tenant = routedTenant(routes);
+    const tenant = tenantOf();
 
     expect(
       await pushRemoteProxiesConfig({
@@ -840,7 +872,10 @@ describe('pushRemoteProxiesConfig', () => {
 describe('a pull then a push', () => {
   it('sends the reference where the secret was, and the secret never: the file that a pull wrote is what a push reads', async () => {
     const pulled = splitRemoteProxiesConfig(entities());
-    const tenant = routedTenant({ 'PUT *': { data: {} } });
+    const tenant = routedTenant(
+      { ...esvListRoutes(ESV_IDS), 'PUT *': { data: {} } },
+      { scope: SCOPE_WITH_ESV_READ }
+    );
 
     const outcomes = await pushRemoteProxiesConfig({
       reader: readerOf(
@@ -854,7 +889,10 @@ describe('a pull then a push', () => {
       undefined,
       undefined,
     ]);
-    const bodies = tenant.requests().map((request) => request.body);
+    const bodies = tenant
+      .requests()
+      .filter(({ method }) => method === 'PUT')
+      .map((request) => request.body);
     expect(JSON.stringify(bodies)).not.toContain(CLEAR);
     expect(JSON.stringify(bodies)).not.toContain(CIPHER);
     expect(bodies[0]).toMatchObject({
@@ -868,10 +906,14 @@ describe('a pull then a push', () => {
 
 describe('the methods of the facade', () => {
   const instance = () => {
-    const tenant = routedTenant({
-      [LIST_URL]: { data: { result: entities() } },
-      'PUT *': { data: {} },
-    });
+    const tenant = routedTenant(
+      {
+        [LIST_URL]: { data: { result: entities() } },
+        ...esvListRoutes(ESV_IDS),
+        'PUT *': { data: {} },
+      },
+      { scope: SCOPE_WITH_ESV_READ }
+    );
     const library = FrodoLib({
       host: tenant.state.getHost(),
       deploymentType: 'cloud',
@@ -907,6 +949,7 @@ describe('the methods of the facade', () => {
       undefined,
     ]);
     expect(tenant.seen()).toEqual([
+      ...ESV_READS,
       `${PUT}/matrix`,
       `${PUT}/trinity`,
       `${PUT}/zion`,
