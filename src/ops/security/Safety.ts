@@ -11,6 +11,8 @@ export const SECURITY_EVIDENCE_MAX_DEPTH = 8;
 const SECURITY_EVIDENCE_MAX_ITEMS = 1000;
 const SECURITY_REGEX_BOUNDED_PRODUCT_WITH_UNBOUNDED = 2;
 const SECURITY_REGEX_BOUNDED_PRODUCT = 256;
+/** Most paths the alternations of a pattern may open at one position. */
+export const SECURITY_REGEX_ALTERNATION_PRODUCT = 8;
 
 /** Safe property paths whose values are approved for security findings/plans. */
 export const SAFE_SECURITY_PATHS: Record<
@@ -64,17 +66,40 @@ export function safeSecurityPathProblem(
   return null;
 }
 
+/** Group prefixes a catalogue regular expression may use: plain, non-capturing and named. */
+const GROUP_PREFIX = /^\?(?::|<[A-Za-z_$][\w$]*>)/;
+
+/**
+ * What the first thing a branch of an alternation can match, as one
+ * character, or null when that cannot be said exactly (a class, a wildcard, an
+ * escape such as `\d`, a group, an empty branch or an optional first atom).
+ *
+ * @param char - The character that starts the atom.
+ * @returns The one character it matches, or null.
+ */
+function branchKey(char: string): string | null {
+  return char === '$' ? '$' : /[\\^.{}\]]/.test(char) ? null : char;
+}
+
 /**
  * Validate a regular expression from a catalogue against a deliberately small,
  * conservative subset, because it is run on tenant data. A catastrophic
  * backtracking pattern could otherwise hang a scan. The subset is: at most
- * {@link SECURITY_REGEX_MAX_LENGTH} characters; it compiles; no backreference
- * and no lookaround; a repeated group holds no quantifier and no alternation
- * (so `(a+)+`, `(a|aa)+` and `(a*)*` are refused); at most one unbounded
- * quantifier (`*`, `+`, `{n,}`); and bounded quantifiers (`?`, `{n}`, `{n,m}`)
- * whose combined range, the product of every upper limit plus one, is at most
- * 256 (2 when an unbounded quantifier is present, so one `?` at most). Alternation, character
- * classes, anchors and escapes are free.
+ * {@link SECURITY_REGEX_MAX_LENGTH} characters; it compiles; no backreference,
+ * no lookaround and no modifier group; a repeated group holds no quantifier
+ * and no alternation (so `(a+)+`, `(a|aa)+` and `(a*)*` are refused); at most
+ * one unbounded quantifier (`*`, `+`, `{n,}`); and a combined budget for
+ * everything else that can make the engine try several paths: every bounded
+ * quantifier (`?`, `{n}`, `{n,m}`) multiplies the budget by its upper limit
+ * plus one, and every alternation group whose branches could match the same
+ * text multiplies it by its number of branches. A group is exempt only when
+ * every branch starts with a different plain character (or the end anchor),
+ * as in `(/|$)` or `(a|b)`, because then at most one branch can match at a
+ * position. The budget is at most 256 (2 when an unbounded quantifier is
+ * present, so one `?` or one two-branch group at most), and the alternation
+ * factors alone are at most {@link SECURITY_REGEX_ALTERNATION_PRODUCT}, so
+ * that `(a|a)(a|a)(a|a)(a|a)b` is refused. Character classes, anchors, escapes
+ * and a top-level alternation are free.
  *
  * @param pattern - The regular expression text.
  * @returns The reason the pattern is refused, or null when it is accepted.
@@ -91,11 +116,24 @@ export function securityRegexProblem(pattern: unknown): string | null {
   interface Group {
     quantified: boolean;
     alternation: boolean;
+    /** What each finished branch of the group starts with. */
+    keys: (string | null)[];
+    /** What the current branch starts with; undefined until its first atom. */
+    key: string | null | undefined;
+    /** The latest atom is the first of its branch. */
+    fresh: boolean;
   }
   const stack: Group[] = [];
   let lastGroup: Group | null = null;
   let unbounded = 0;
   let product = 1;
+  let alternations = 1;
+  const startAtom = (key: string | null): void => {
+    const top = stack[stack.length - 1];
+    if (!top) return;
+    top.fresh = top.key === undefined;
+    if (top.fresh) top.key = key;
+  };
   for (let index = 0; index < pattern.length; index++) {
     const char = pattern[index];
     const top = stack[stack.length - 1];
@@ -103,9 +141,11 @@ export function securityRegexProblem(pattern: unknown): string | null {
       const next = pattern[index + 1];
       if ((next >= '1' && next <= '9') || next === 'k')
         return 'backreferences are not allowed in a regular expression';
+      startAtom(/[A-Za-z0-9]/.test(next) ? null : next);
       index++;
       lastGroup = null;
     } else if (char === '[') {
+      startAtom(null);
       index++;
       while (index < pattern.length && pattern[index] !== ']') {
         if (pattern[index] === '\\') index++;
@@ -113,6 +153,7 @@ export function securityRegexProblem(pattern: unknown): string | null {
       }
       lastGroup = null;
     } else if (char === '(') {
+      startAtom(null);
       if (pattern[index + 1] === '?') {
         const kind = pattern.slice(index + 2, index + 4);
         if (
@@ -122,8 +163,18 @@ export function securityRegexProblem(pattern: unknown): string | null {
           kind === '<!'
         )
           return 'lookaround is not allowed in a regular expression';
+        const prefix = GROUP_PREFIX.exec(pattern.slice(index + 1));
+        if (!prefix)
+          return 'only plain, (?:...) and named groups are allowed in a regular expression';
+        index += prefix[0].length;
       }
-      stack.push({ quantified: false, alternation: false });
+      stack.push({
+        quantified: false,
+        alternation: false,
+        keys: [],
+        key: undefined,
+        fresh: false,
+      });
       lastGroup = null;
     } else if (char === ')') {
       const group = stack.pop();
@@ -132,9 +183,24 @@ export function securityRegexProblem(pattern: unknown): string | null {
         parent.quantified ||= group.quantified;
         parent.alternation ||= group.alternation;
       }
+      if (group?.alternation) {
+        const keys = [...group.keys, group.key ?? null];
+        const exclusive =
+          keys.every((key) => key !== null) &&
+          new Set(keys).size === keys.length;
+        if (!exclusive) {
+          product *= keys.length;
+          alternations *= keys.length;
+        }
+      }
       lastGroup = group ?? null;
     } else if (char === '|') {
-      if (top) top.alternation = true;
+      if (top) {
+        top.alternation = true;
+        top.keys.push(top.key ?? null);
+        top.key = undefined;
+        top.fresh = false;
+      }
       lastGroup = null;
     } else {
       let width = 0;
@@ -155,12 +221,17 @@ export function securityRegexProblem(pattern: unknown): string | null {
         }
       }
       if (!width) {
+        startAtom(branchKey(char));
         lastGroup = null;
         continue;
       }
       if (lastGroup && (lastGroup.quantified || lastGroup.alternation))
         return 'a repeated group in a regular expression may not contain a quantifier or an alternation';
-      if (top) top.quantified = true;
+      if (top) {
+        top.quantified = true;
+        // An optional or repeated first atom can be followed by the next one.
+        if (top.fresh) top.key = null;
+      }
       if (isUnbounded) unbounded++;
       else product *= maximum + 1;
       index += width - 1;
@@ -170,6 +241,8 @@ export function securityRegexProblem(pattern: unknown): string | null {
   }
   if (unbounded > 1)
     return 'a regular expression may have at most one unbounded quantifier (*, + or {n,})';
+  if (alternations > SECURITY_REGEX_ALTERNATION_PRODUCT)
+    return 'a regular expression has too many alternations that can match the same text';
   if (
     product >
     (unbounded
@@ -247,4 +320,37 @@ export function safeSecurityEvidenceValue(value: unknown, depth = 0): unknown {
   )
     return value;
   return '[object omitted]';
+}
+
+/**
+ * Bound a value that a mitigation plan would write, with the same limits as
+ * evidence: text is cut to {@link SECURITY_VALUE_MAX_LENGTH} characters and
+ * the user info of a URL is masked; a list or an object nests at most
+ * {@link SECURITY_EVIDENCE_MAX_DEPTH} levels and holds at most 1000 items, the
+ * rest is omitted. Unlike evidence, a plain object is kept, because a plan may
+ * add a whole element.
+ *
+ * @param value - The value a step would write.
+ * @param depth - The nesting level; callers leave it out.
+ * @returns A value that is safe to place in a plan.
+ */
+export function safeSecurityPlanValue(value: unknown, depth = 0): unknown {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    if (depth >= SECURITY_EVIDENCE_MAX_DEPTH) return '[object omitted]';
+    return Object.fromEntries(
+      Object.entries(value)
+        .slice(0, SECURITY_EVIDENCE_MAX_ITEMS)
+        .map(([key, item]) => [
+          key.slice(0, SECURITY_VALUE_MAX_LENGTH),
+          safeSecurityPlanValue(item, depth + 1),
+        ])
+    );
+  }
+  if (Array.isArray(value)) {
+    if (depth >= SECURITY_EVIDENCE_MAX_DEPTH) return '[object omitted]';
+    return value
+      .slice(0, SECURITY_EVIDENCE_MAX_ITEMS)
+      .map((item) => safeSecurityPlanValue(item, depth + 1));
+  }
+  return safeSecurityEvidenceValue(value, depth);
 }
