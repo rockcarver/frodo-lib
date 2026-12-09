@@ -898,6 +898,48 @@ describe('pushConnectorMappingsConfig', () => {
       });
     });
 
+    it('finds the entry by its name exactly, capital letters and all: a name that differs in case only is another mapping, which is added, and the entry with the same name is replaced', async () => {
+      const names = ['Alpha', 'alpha', 'systemZionAccounts_managedUser'];
+      const entries = () =>
+        names.map((name) => ({ name, source: 'old', target: 'old' }));
+      const storedConfiguration = () => ({ _id: 'sync', mappings: entries() });
+      // the name in the stored configuration and the name in the file are the same text, or they differ in case only
+      const pushed = async (name: string) => {
+        const tenant = routedTenant({
+          [SYNC]: { data: storedConfiguration() },
+          [PUT_SYNC]: echo,
+        });
+        const file = mapping(name, { source: 'new' });
+        const outcomes = await pushConnectorMappingsConfig({
+          reader: oneFile(file),
+          state: tenant.state,
+        });
+        expect(outcomes).toEqual([{ id: name }]);
+        return {
+          file,
+          written: (bodyOf(tenant.requests()[1]).mappings as unknown[]) ?? [],
+        };
+      };
+
+      // the same name: the entry is replaced in its place and the entry that differs in case is untouched
+      for (const [place, name] of names.entries()) {
+        const { file, written } = await pushed(name);
+        expect(written).toEqual(
+          entries().map((entry, at) => (at === place ? file : entry))
+        );
+      }
+      // a name that differs in case only: the mapping is added at the end and no entry is touched
+      for (const name of [
+        'ALPHA',
+        'alPha',
+        'SystemZionAccounts_managedUser',
+        'systemzionaccounts_manageduser',
+      ]) {
+        const { file, written } = await pushed(name);
+        expect(written).toEqual([...entries(), file]);
+      }
+    });
+
     it('writes the configuration with a list of the one mapping for a tenant that has none (the answer is 404)', async () => {
       const tenant = routedTenant({
         [SYNC]: { status: 404, data: { message: 'Not Found' } },
