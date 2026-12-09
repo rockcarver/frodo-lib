@@ -9,7 +9,7 @@ export const SECURITY_VALUE_MAX_LENGTH = 4096;
 /** Deepest nesting of a list inside evidence; deeper lists are omitted. */
 export const SECURITY_EVIDENCE_MAX_DEPTH = 8;
 const SECURITY_EVIDENCE_MAX_ITEMS = 1000;
-const SECURITY_REGEX_BOUNDED_PRODUCT_WITH_UNBOUNDED = 8;
+const SECURITY_REGEX_BOUNDED_PRODUCT_WITH_UNBOUNDED = 2;
 const SECURITY_REGEX_BOUNDED_PRODUCT = 256;
 
 /** Safe property paths whose values are approved for security findings/plans. */
@@ -73,7 +73,7 @@ export function safeSecurityPathProblem(
  * (so `(a+)+`, `(a|aa)+` and `(a*)*` are refused); at most one unbounded
  * quantifier (`*`, `+`, `{n,}`); and bounded quantifiers (`?`, `{n}`, `{n,m}`)
  * whose combined range, the product of every upper limit plus one, is at most
- * 256 (8 when an unbounded quantifier is present). Alternation, character
+ * 256 (2 when an unbounded quantifier is present, so one `?` at most). Alternation, character
  * classes, anchors and escapes are free.
  *
  * @param pattern - The regular expression text.

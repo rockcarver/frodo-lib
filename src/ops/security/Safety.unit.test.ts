@@ -55,7 +55,7 @@ describe('security regular expressions', () => {
     '^[a-z]+://',
     '\\.example\\.com$',
     'a+b',
-    'a?a?a+b',
+    'a?a+b',
     'a{1,16}b',
     '(abc)+',
     '(a|b)',
@@ -68,11 +68,12 @@ describe('security regular expressions', () => {
   });
 
   it('accepts the largest allowed combination of bounded quantifiers', () => {
-    expect(securityRegexProblem('a?a?a?a+b')).toBeNull();
+    expect(securityRegexProblem('a?a+b')).toBeNull();
+    expect(securityRegexProblem('a?a?a+b')).toMatch(/too many bounded/);
     expect(securityRegexProblem('a?a?a?a?a?a?a?a?b')).toBeNull();
   });
 
-  it('runs every accepted pattern in under 200 ms on adversarial 4096-character values', () => {
+  it('runs every accepted pattern within 1000 ms of CPU time on adversarial 4096-character values', () => {
     const size = SECURITY_VALUE_MAX_LENGTH;
     const values = [
       'a'.repeat(size),
@@ -87,7 +88,10 @@ describe('security regular expressions', () => {
       const expression = compileSecurityRegex(pattern);
       for (const value of values) {
         // CPU time of the best of three runs, so that a busy test machine
-        // that shares its cores cannot fail the test
+        // that shares its cores cannot fail the test. The worst accepted
+        // pattern takes about 50 ms on a development machine and about a
+        // third of a second when the regular expression engine only
+        // interprets; a catastrophic pattern takes minutes.
         let best = Infinity;
         for (let attempt = 0; attempt < 3; attempt++) {
           const started = process.cpuUsage();
@@ -95,7 +99,7 @@ describe('security regular expressions', () => {
           const used = process.cpuUsage(started);
           best = Math.min(best, (used.user + used.system) / 1000);
         }
-        expect(best).toBeLessThan(200);
+        expect(best).toBeLessThan(1000);
       }
     }
   });
