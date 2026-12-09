@@ -86,12 +86,14 @@ describe('security regular expressions', () => {
     for (const pattern of accepted) {
       const expression = compileSecurityRegex(pattern);
       for (const value of values) {
-        // the best of three runs, so that a busy test machine cannot fail it
+        // CPU time of the best of three runs, so that a busy test machine
+        // that shares its cores cannot fail the test
         let best = Infinity;
         for (let attempt = 0; attempt < 3; attempt++) {
-          const started = performance.now();
+          const started = process.cpuUsage();
           securityRegexTest(expression, value);
-          best = Math.min(best, performance.now() - started);
+          const used = process.cpuUsage(started);
+          best = Math.min(best, (used.user + used.system) / 1000);
         }
         expect(best).toBeLessThan(200);
       }
