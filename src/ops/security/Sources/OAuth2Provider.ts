@@ -7,11 +7,14 @@ import { hasSecuritySection } from './Shape';
 /** The sections of an OAuth2 provider; a real answer has all of them. */
 const PROVIDER_SECTIONS = [
   'advancedOAuth2Config',
-  'coreOAuth2Config',
+  'advancedOIDCConfig',
+  'cibaConfig',
   'clientDynamicRegistrationConfig',
   'consent',
+  'coreOAuth2Config',
+  'coreOIDCConfig',
   'deviceCodeConfig',
-  'oidcClaimsConfig',
+  'pluginsConfig',
 ];
 
 /**

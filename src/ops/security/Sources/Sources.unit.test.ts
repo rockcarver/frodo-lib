@@ -246,6 +246,20 @@ describe('authentication settings and the OAuth2 provider reject answers that ar
     ],
     ['the security section', { security: { keyAlias: 'k' }, _id: '' }],
     ['the core section', { core: {} }],
+    [
+      'all the sections of a real answer',
+      {
+        _id: '',
+        _type: { _id: 'EMPTY' },
+        accountlockout: {},
+        core: {},
+        general: {},
+        postauthprocess: {},
+        security: {},
+        trees: {},
+        userprofile: {},
+      },
+    ],
   ])('reads authentication settings with %s', async (_name, answer) => {
     await expect(
       readAuthenticationSecuritySource({ state }, authnReader(answer))
@@ -256,6 +270,23 @@ describe('authentication settings and the OAuth2 provider reject answers that ar
     ['the advanced section', { advancedOAuth2Config: {} }],
     ['the core section', { coreOAuth2Config: {} }],
     ['the consent section', { consent: {}, _id: '' }],
+    ['the plugins section', { pluginsConfig: {} }],
+    [
+      'all the sections of a real provider',
+      {
+        _id: '',
+        _type: { _id: 'oauth-oidc' },
+        advancedOAuth2Config: {},
+        advancedOIDCConfig: {},
+        cibaConfig: {},
+        clientDynamicRegistrationConfig: {},
+        consent: {},
+        coreOAuth2Config: {},
+        coreOIDCConfig: {},
+        deviceCodeConfig: {},
+        pluginsConfig: {},
+      },
+    ],
   ])('reads an OAuth2 provider with %s', async (_name, answer) => {
     await expect(
       readProviderSecuritySource({ state }, providerReader(answer))
