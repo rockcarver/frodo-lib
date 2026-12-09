@@ -1377,6 +1377,31 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
+- **A push of a file set refuses an object that names an ESV that does not
+  exist.** Every `push…Config` method of the facade (one for each configuration
+  type of the file-set registry, AM and IDM) now reads every string and every
+  member name of an object, at any depth, with the files that the object names put
+  in and its placeholders filled, before it writes the object. When an ESV
+  placeholder (`&{esv.<name>}`) names an ESV that the tenant does not hold, the
+  object is not written and its outcome has the error with the code
+  `ESV_PLACEHOLDER_UNRESOLVED`; when the ESVs of a Cloud tenant cannot be read, or
+  the credential lacks the scope `fr:idc:esv:read` (no request is then sent), it has
+  `ESV_PLACEHOLDER_UNVERIFIED`. The other objects of the push are written, and a
+  push whose objects name no ESV sends no request for the ESVs. They used to write
+  the object. The rules are those of a script that names an ESV (the mapping of the
+  name to an id, a placeholder with a default, a name outside `esv.`, a secret that
+  placeholders may not use, the notices, the two cached reads of the ESVs), and the
+  state option `allowUnresolvedEsvPlaceholders`
+  (`state.setAllowUnresolvedEsvPlaceholders(true)`) lifts the refusal for a push
+  too. The script of a custom node is checked once, as script text. Not covered, and
+  not changed by this release: the imports (`frodo.config.importFullConfiguration`,
+  `frodo.idm.config.importConfigEntities`, `frodo.idm.connector.importConnectors`,
+  `frodo.idm.mapping.importMappings`, `frodo.idm.remoteProxy.importRemoteProxies`
+  and the import capabilities of the MCP server) and raw requests, which still write
+  an object that names an ESV that does not exist. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+  (proposed). A command line that builds against this release needs to offer the
+  option on the commands that push.
 - **A service entry is written with its `enabled` switch.** The functions that
   write the entries of the services of Access Management, `frodo.service.importService`
   and `importServices`, `frodo.config.importFullConfiguration` (its services step)

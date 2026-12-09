@@ -16,6 +16,10 @@ import {
   type PushOutcome,
 } from '../OpsTypes';
 import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from './EsvPlaceholderPrecondition';
+import {
   fileOfObject,
   inRealm,
   isCloudRootRealm,
@@ -460,6 +464,9 @@ export async function mergeRealmSingletons({
  * - A realm folder that has no file of the type is `skipped`, with no error and no request. A realm that was asked for and has no
  *   file fails: what was asked for has to be in the file set.
  * - An error of a write is given back as a copy without the request that failed (`withoutRequest`).
+ * - Before the object of a realm is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}):
+ *   an object that names an ESV that the tenant does not hold, or that cannot be checked, is the error of the outcome of its realm
+ *   (a copy without the request that failed), and no write is sent for it. An object that names none sends no request for the check.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realm Optional. The one realm to push; none, or the default key, means every realm that the file set has a folder for
  * @param {RealmSingletonSpec} spec what the type is
@@ -485,6 +492,8 @@ export async function mergeAndWriteRealmSingletons<R>({
   }) => Promise<R>;
   state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   const named = !!realm && realm !== Constants.DEFAULT_REALM_KEY;
   const outcomes: PushOutcome[] = [];
   for (const file of await mergeRealmSingletons({
@@ -522,6 +531,11 @@ export async function mergeAndWriteRealmSingletons<R>({
               objects: [{ id: file.realmFolder as string }],
               work: async () => {
                 try {
+                  await assertEsvPlaceholdersInDataBeforeWrite({
+                    data: file.object,
+                    fromFiles: true,
+                    state,
+                  });
                   return await write({
                     realm: file.realm,
                     id: spec.idOf?.(file.realm),

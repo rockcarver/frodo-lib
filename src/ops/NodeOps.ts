@@ -1844,6 +1844,8 @@ const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
       },
     },
   ],
+  // `importCustomNodes` checks the script as script text before it writes the node, so the engine leaves it out of its check
+  esvCheckedByWrite: ['script'],
 };
 
 /**

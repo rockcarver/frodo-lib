@@ -48,6 +48,11 @@ import { cloneDeep, stringify } from '../utils/JsonUtils';
 import { areScriptHooksValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  noteEsvNamesWrittenInFile,
+  resetEsvNamesWrittenInFiles,
+} from './internal/EsvPlaceholderPrecondition';
+import {
   fileOfObject,
   isCloudRootRealm,
   mergeAndWriteList,
@@ -1686,6 +1691,7 @@ async function pushConfigEntity({
       }
     },
     resultCallback,
+    state,
   });
 }
 
@@ -3034,6 +3040,7 @@ export async function pushIdmAuthenticationConfig({
         throw withoutRequest(error);
       }
     },
+    state,
   });
 }
 
@@ -3236,6 +3243,7 @@ export function splitTermsAndConditionsConfig(
  * @param {unknown} translation what the JSON holds for the translation, with its placeholders filled
  * @param {unknown} unfilled what the file holds for the same translation, before the placeholders were filled
  * @param {string} where the words that name the text in a message: its language and its version
+ * @param {State} state the state the push runs with: the check of the ESVs is told which placeholders the text of a file wrote
  * @returns {Promise<string>} the text
  * @throws {FrodoError} if the translation is neither a text nor a reference, the reference holds a placeholder or leaves the folder, the file cannot be read or is not there
  */
@@ -3243,7 +3251,8 @@ async function textOfTranslation(
   reader: FileSetReader,
   translation: unknown,
   unfilled: unknown,
-  where: string
+  where: string,
+  state: State
 ): Promise<string> {
   if (typeof translation === 'string') return translation;
   if (!isObject(translation) || typeof translation.file !== 'string') {
@@ -3296,6 +3305,7 @@ async function textOfTranslation(
       `The reader did not return text for the file of ${where}.`
     );
   }
+  noteEsvNamesWrittenInFile({ text: content, state });
   return content;
 }
 
@@ -3393,7 +3403,8 @@ export async function mergeTermsAndConditionsConfig({
           reader,
           translations[language],
           writtenTranslations[written[place]],
-          `the text ${shownName(written[place])} of the version ${versionWords}`
+          `the text ${shownName(written[place])} of the version ${versionWords}`,
+          state
         );
       }
     }
@@ -3767,6 +3778,8 @@ export async function pushOrgPrivilegesConfig({
   reader: FileSetReader;
   state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   const reads = await mergeOrgPrivilegesConfig({ reader, state });
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
   return runPerObject({
@@ -3774,6 +3787,11 @@ export async function pushOrgPrivilegesConfig({
     work: async ({ object }) => {
       if (object.error) throw object.error;
       try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: object.object,
+          fromFiles: true,
+          state,
+        });
         return await importOneConfigEntity({
           importData: {
             idm: {
