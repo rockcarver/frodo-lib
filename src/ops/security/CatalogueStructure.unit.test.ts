@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
+import { resolveSecurityDocumentation } from './Documentation';
 import type { SecurityCheck } from './SecurityTypes';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +35,27 @@ describe('bundled per-check catalogue structure', () => {
       expect(check.riskRationale).toMatch(/\S/);
     }
     expect(manifest.checks).toBe(fileChecks.length);
+  });
+
+  it('resolves every bundled guide to a readable offline URL', () => {
+    const references = new Set(
+      fileChecks.flatMap((check) => [
+        ...(check.guide ?? []),
+        ...(check.mitigation.manual?.docs ?? []),
+      ])
+    );
+    for (const reference of references) {
+      expect(resolveSecurityDocumentation(reference)).toMatchObject({
+        reference,
+        title: expect.stringMatching(/\S/),
+        url: expect.stringMatching(
+          /^https:\/\/docs\.pingidentity\.com\/.+\.html(?:#.+)?$/
+        ),
+      });
+    }
+    expect(resolveSecurityDocumentation('acme:internal-guide')).toEqual({
+      reference: 'acme:internal-guide',
+    });
   });
 
   it('hashes every indexed check file in the manifest', () => {

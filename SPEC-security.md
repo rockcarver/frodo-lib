@@ -42,7 +42,7 @@ Options:
 
 With no explicit realm argument or `FRODO_REALM`, discover and scan every accessible realm, including root; this is a complete environment assessment, not an implicit alpha/root-only scan. An explicitly supplied realm, including `alpha` or `/`, restricts the scan to that one realm. Each realm has its own sources, findings, report, and realm-tagged baseline records. Select applicable checks using `applies.deployments`. JSON emits an array of per-realm reports for a whole-environment scan and one report object for an explicitly narrowed scan. Text names the realm before each report. A realm-listing failure is exit 1; an empty realm list is incomplete coverage, exit 2.
 
-Output always reports coverage: checks run and skipped, unreadable sources, definitions not loaded and why, and advisory-only checks. A clean result must never imply security when coverage is incomplete. Text groups findings under each check's human-readable name and prints concise finding lines with stable ids. Impact, severity rationale, evidence, and mitigation details belong only to `frodo security describe -i <finding-id>` and `frodo security checks describe <check-id>`; the text report points new/reopened findings to the realm-qualified `frodo security describe -i <id>` command. `--references` prints optional check-level guide references without repeating them for each affected object.
+Output always reports coverage: checks run and skipped, unreadable sources, definitions not loaded and why, and advisory-only checks. A clean result must never imply security when coverage is incomplete. Text groups findings under each check's human-readable name and prints concise finding lines with stable ids. Impact, severity rationale, evidence, and mitigation details belong only to `frodo security describe -i <finding-id>` and `frodo security checks describe <check-id>`; the text report points new/reopened findings to the realm-qualified `frodo security describe -i <id>` command. `--references` prints optional titled guide links once per check, without repeating them for each affected object. Describe text wraps at the actual terminal width and aligns continuation lines; documentation links remain complete on their own lines.
 
 Exit codes:
 
@@ -81,7 +81,7 @@ Guardrails: never delete an artifact, write a credential, or touch a secret. Wri
 ```text
 Finding {
   id, check, subject {type,id}, risk, confidence?, title,
-  name?, explanation?, riskRationale?,
+  name?, explanation?, riskRationale?, documentation[],
   evidence, fingerprint, guide[], applies[], origin, mitigation
 }
 ```
@@ -145,7 +145,7 @@ Release 2 journal entries contain finding id, timestamp, credential identity, ch
 
 ## 6. Catalogue, layers, and policy
 
-A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?}`. Built-ins live as one JSON file per check under `catalogue/checks/<source>/`. `catalogue/checks/index.ts` explicitly imports every file and assembles the catalogue in memory; the packaged library still ships one bundled module and performs no runtime built-in file discovery. Structure tests require every file to be indexed and hashed in the manifest.
+A layer is JSON `{schema, catalogue, namespace?, checks[], disable[]?, override?}`. Built-ins live as one JSON file per check under `catalogue/checks/<source>/`. `catalogue/checks/index.ts` explicitly imports every file and assembles the catalogue in memory; the packaged library still ships one bundled module and performs no runtime built-in file discovery. Structure tests require every file to be indexed and hashed in the manifest. `catalogue/guides.json` maps stable `guide` and mitigation `docs` keys to reviewed titles and full HTTPS URLs. Loading adds `documentation: [{reference, title?, url?}]` to checks and findings without changing ids or fingerprints. Resolution is entirely offline: Frodo neither fetches a guide nor opens a browser automatically. Unknown/custom keys stay visible as unresolved references and are never converted into guessed links; structure tests require a mapping for every bundled reference.
 
 Customers may supply either a standalone check JSON object or a complete layer document wherever `layers` are accepted. A standalone check forms one custom layer named `custom:<check-id>` and infers its namespace from the first id component. Standalone automatic mitigations still require the `allowAutomatic` declaration of a full layer. The CLI reads sorted `*.json` files from `<working-directory>/.frodo/security-scan/layers/`, followed by every explicit `--catalogue` file. The working directory comes from invocation or `-D`; layers are project-local, not installed with frodo or implicitly read from the user's home directory. The CLI owns filesystem I/O; the library normalizes either input form in memory.
 

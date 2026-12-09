@@ -135,7 +135,16 @@ export interface SecurityCheckTest {
   params?: Record<string, unknown>;
 }
 
+export interface SecurityDocumentation {
+  /** Original catalogue key, retained even when no URL is registered. */
+  reference: string;
+  title?: string;
+  url?: string;
+}
+
 export interface SecurityCheck {
+  /** Human title and URL for a guide key; unresolved references have only the key. */
+  documentation?: SecurityDocumentation[];
   id: string;
   family: string;
   title: string;
@@ -228,6 +237,7 @@ export interface SecurityFinding {
   fingerprint: string;
   origin: SecurityOrigin;
   guide?: string[];
+  documentation?: SecurityDocumentation[];
   mitigation: SecurityMitigationPlan;
 }
 

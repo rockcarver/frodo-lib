@@ -372,6 +372,7 @@ export type {
   SecurityComparisonStatus,
   SecurityCoverage,
   SecurityDeployment,
+  SecurityDocumentation,
   SecurityFinding,
   SecurityLoadedCatalogue,
   SecurityMitigation,

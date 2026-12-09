@@ -491,6 +491,7 @@ export async function runSecurityChecks({
       fingerprint: sha(JSON.stringify(evidence)).slice(0, 12),
       origin: check.origin ?? 'frodo',
       guide: check.guide,
+      documentation: check.documentation,
       mitigation: plan(check, planData, resolveParams(check)),
     });
   };

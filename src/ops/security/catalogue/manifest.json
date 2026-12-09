@@ -22,7 +22,8 @@
     "checks/password-policy/password.min-length.json": "b6f020b42feed5be000b32c693cfeffd849f4ca8183ec39de1215dec1f3cf08c",
     "checks/password-policy/password.no-repeated-characters.json": "9c593174065c41f6134d8231793625bae8f7d4916fbd6f8f51c25fe2c7d6b7ff",
     "checks/password-policy/password.no-dictionary.json": "1917df3cb1b26f9cfafc0e9792eed8a7953ee6a8fb4408b5e01dc4691d5ef1e0",
-    "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515"
+    "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515",
+    "guides.json": "7e6a281e0e4da4473956cce177101278c50146211577a28d7191ff28f0d6ab12"
   },
   "history": [
     {

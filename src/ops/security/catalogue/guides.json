@@ -1,0 +1,54 @@
+{
+  "aic:plan-security#account-lockout": {
+    "title": "Advanced Identity Cloud — Account lockout",
+    "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#account-lockout"
+  },
+  "aic:plan-security#encrypt-oidc-id-tokens": {
+    "title": "Advanced Identity Cloud — Encrypt OIDC ID tokens",
+    "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#encrypt-oidc-id-tokens"
+  },
+  "aic:plan-security#harden-password-policy": {
+    "title": "Advanced Identity Cloud — Harden password policy",
+    "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#harden-password-policy"
+  },
+  "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens": {
+    "title": "Advanced Identity Cloud — Set expiry times for sessions and JWT tokens",
+    "url": "https://docs.pingidentity.com/pingoneaic/planning/plan-security.html#set-expiry-time-for-sessions-and-jwt-tokens"
+  },
+  "am:security/account-lockout": {
+    "title": "PingAM 8 — Account lockout",
+    "url": "https://docs.pingidentity.com/pingam/8/security/account-lockout.html"
+  },
+  "am:security/change-signing-key": {
+    "title": "PingAM 8 — Change default key aliases",
+    "url": "https://docs.pingidentity.com/pingam/8/security/change-signing-key.html"
+  },
+  "am:security/sec-rest-httponly": {
+    "title": "PingAM 8 — HttpOnly session cookies",
+    "url": "https://docs.pingidentity.com/pingam/8/security/sec-rest-httponly.html"
+  },
+  "am:security/session-state-session-termination": {
+    "title": "PingAM 8 — Session termination",
+    "url": "https://docs.pingidentity.com/pingam/8/security/session-state-session-termination.html"
+  },
+  "am:oauth2-authz-grant": {
+    "title": "PingAM 8 — Authorization grant",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-authz-grant.html"
+  },
+  "am:oauth2-authz-grant-pkce": {
+    "title": "PingAM 8 — Authorization code grant with PKCE",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-authz-grant-pkce.html"
+  },
+  "am:am-oauth2/oauth2-authz-grant-pkce": {
+    "title": "PingAM 8 — Authorization code grant with PKCE",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-authz-grant-pkce.html"
+  },
+  "am:oauth2-implicit-grant": {
+    "title": "PingAM 8 — Implicit grant",
+    "url": "https://docs.pingidentity.com/pingam/8/am-oauth2/oauth2-implicit-grant.html"
+  },
+  "idm:security-guide/passwords": {
+    "title": "PingIDM 8 — Manage password policies",
+    "url": "https://docs.pingidentity.com/pingidm/8/security-guide/passwords.html"
+  }
+}

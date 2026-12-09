@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import capabilitiesJson from './catalogue/capabilities.json' with { type: 'json' };
 import catalogueJson from './catalogue/catalogue.json' with { type: 'json' };
 import { BUILTIN_SECURITY_CHECKS } from './catalogue/checks/index';
+import { resolveSecurityDocumentation } from './Documentation';
 import { SECURITY_SUPPORTED, securityCapabilitiesOf } from './Evaluate';
 import { safeSecurityPathProblem, securityPathProblem } from './Safety';
 import type {
@@ -507,7 +508,23 @@ export function loadSecurityCatalogue({
           continue;
         }
 
-        let check: SecurityCheck = { ...original, origin };
+        const documentationReferences = [
+          ...new Set([
+            ...(original.guide ?? []),
+            ...(original.mitigation?.manual?.docs ?? []),
+          ]),
+        ];
+        let check: SecurityCheck = {
+          ...original,
+          origin,
+          ...(documentationReferences.length
+            ? {
+                documentation: documentationReferences.map(
+                  resolveSecurityDocumentation
+                ),
+              }
+            : {}),
+        };
         const mitigationUnmet = unmetRequirement(
           original.mitigation?.requires,
           versions
