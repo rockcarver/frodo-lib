@@ -399,18 +399,22 @@ export function nameInStem(
 }
 
 /**
- * A value as a message shows it: a control character is written as `\u0001`, so that it cannot change what a terminal
- * shows, and a long value is cut.
+ * A value as a message shows it: a control character and a lone surrogate (a half of a pair, which is not text) are written as
+ * `\u0001` and `\ud800`, so that they cannot change what a terminal shows and the message stays well-formed text, and a long
+ * value is cut (at 100 characters, never inside a pair).
  * @param {string} text the value
  * @returns {string} the value for a message
  */
-function shownInMessage(text: string): string {
+export function shownInMessage(text: string): string {
   const escaped = String(text).replace(
-    /\p{Cc}/gu,
+    /[\p{Cc}\p{Cs}]/gu,
     (character) =>
       `\\u${(character.codePointAt(0) as number).toString(16).padStart(4, '0')}`
   );
-  return escaped.length > 100 ? `${escaped.slice(0, 100)}...` : escaped;
+  if (escaped.length <= 100) return escaped;
+  // every surrogate that is left is half of a pair: a cut between the halves would leave a lone one
+  const cut = /[\ud800-\udbff]/.test(escaped[99]) ? 99 : 100;
+  return `${escaped.slice(0, cut)}...`;
 }
 
 /**
@@ -537,16 +541,42 @@ export function referencedFilePath(folder: string, reference: string): string {
   return candidate;
 }
 
+/** The dotless i (ı). Its capital is the `I` of every other `i`, but it is not the same letter, and a file system that folds case keeps it apart. */
+const DOTLESS_I = '\u0131';
+
+/**
+ * The folded form of one code point: its capital, then the lower case of that, which is what the full case folding of Unicode
+ * (the `C` and `F` entries of CaseFolding.txt, with no Turkic mapping) gives for it: ß (sharp s) is `ss`, ſ (long s) is `s`, the final
+ * sigma ς is σ, a ligature such as ﬁ is its letters. The dotless i is the one letter that is left alone.
+ * @param {string} character one code point
+ * @returns {string} its folded form, which can be more than one code point
+ */
+function foldedCodePoint(character: string): string {
+  return character === DOTLESS_I
+    ? character
+    : character.toUpperCase().toLowerCase();
+}
+
 /**
  * What two names share when a file system takes them for one: case and Unicode form do not count (`A.json` and `a.json`,
  * or a name in two Unicode forms, are one file on a file system that ignores the difference, and a character that is not
- * text, a lone surrogate, is written as U+FFFD, so two of them are one name). A file set that holds two paths with the
- * same value here would lose one of them on such a file system.
+ * text, a lone surrogate, is written as U+FFFD, so two of them are one name). Case is folded as such a file system folds
+ * it, in full: ß and `ss`, ﬁ and `fi`, ŉ and ʼn, ς and σ, ſ and `s` are one name, and the dotless i (ı) and `i` are not. A file
+ * set that holds two paths with the same value here would lose one of them on such a file system. The value is only compared:
+ * it is not a file name, no name is made from it and no checksum is taken of it, so it decides which names collide and never what
+ * a name is. Every pair of names that the lower case form took for one (a capital sharp s and a sharp s, say) is still one name.
  * @param {string} name the name or the path
  * @returns {string} the name in one form
  */
 export function sameOnAnyFileSystem(name: string): string {
-  return name.toWellFormed().normalize('NFC').toLowerCase().normalize('NFC');
+  const lowered = name
+    .toWellFormed()
+    .normalize('NFC')
+    .toLowerCase()
+    .normalize('NFC');
+  // an ASCII name is folded by `toLowerCase` alone
+  if (/^\p{ASCII}*$/u.test(lowered)) return lowered;
+  return Array.from(lowered, foldedCodePoint).join('').normalize('NFC');
 }
 
 /**
@@ -575,7 +605,7 @@ function whyNotOneName(segment: string): string {
  * ordinary. It looks at the text only: it knows no file system, so it cannot see a link, and it cannot see that two paths
  * are one file on a file system that ignores case; {@link sameOnAnyFileSystem} is the key for that.
  * @param {string} path the path of a file or of a folder, relative to the root of the file set
- * @throws {Error} if the path is not a path inside a file set; the message holds the path (a control character is written as an escape) and the reason
+ * @throws {Error} if the path is not a path inside a file set; the message holds the path (a control character and a lone surrogate are written as escapes) and the reason
  */
 export function assertFileSetPath(path: string): void {
   if (typeof path !== 'string' || path === '') {

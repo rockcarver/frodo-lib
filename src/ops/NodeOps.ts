@@ -35,6 +35,7 @@ import {
   verboseMessage,
 } from '../utils/Console';
 import { getMetadata, getResult } from '../utils/ExportImportUtils';
+import { type FileSetReader } from '../utils/FileSetUtils';
 import { applyNameCollisionPolicy } from '../utils/ForgeRockUtils';
 import { sleep } from '../utils/FrodoUtils';
 import { cloneDeep } from '../utils/JsonUtils';
@@ -42,7 +43,21 @@ import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
-import { ExportMetaData, ResultCallback } from './OpsTypes';
+import {
+  mergeAndWriteObjectFolders,
+  mergeObjectFolders,
+  ObjectFolderRefusal,
+  splitObjectFolders,
+  type ObjectFolderRead,
+  type ObjectFolderSpec,
+} from './internal/ObjectFolderEngine';
+import {
+  ExportMetaData,
+  ResultCallback,
+  type ConfigTypeDescriptor,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
 
 /**
  * Semver-style filter used by readNodesByVersion to select node type versions.
@@ -282,6 +297,19 @@ export type Node = {
    * @returns {Promise<CustomNodeUsage>} a promise that resolves to an object containing a custom node usage object
    */
   getCustomNodeUsage(nodeId: string): Promise<CustomNodeUsage>;
+  /**
+   * Pull the custom nodes (the node types of the node designer) as a file set. The pull reads them with `readCustomNodes`, one request (the list of the node types), and splits what it read; it does not read the nodes one by one. The file set holds a folder for each custom node, `custom-nodes/nodes/<display name>/`, with the JSON of the node, `<display name>.json`, and its script, `<display name>.js`, and owns the folder `custom-nodes/nodes`. In the JSON the script is replaced by a reference, `{ "file": "<display name>.js" }`, with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text. The script is written as the tenant has it, with no `${` escaped, and ends with a newline (one is added when the text has none). The name of a folder is the display name made into a name that a file can have: the characters of a path are written as `%XX`, and a name that does not fit in a file name is shortened and ends with a checksum of the whole name. What cannot be written is a finding and not an error, so one bad entry does not stop the others: a custom node whose id is not one name or holds `${`, one that has no display name that is a text or no script that is a text, one whose display name leaves no name of a file (`..` for one), and one whose folder name another custom node has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a custom node could not be written owns no folder, so that a caller that cleans owned folders cannot remove the folder of a custom node that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
+   * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
+   */
+  pullCustomNodesConfig(): Promise<PullResult>;
+  /**
+   * Push the custom nodes from a file set: list the folders of `custom-nodes/nodes` through the reader (only directories are read, in the order of their names; a file that lies there is ignored), read the JSON of each, `<folder>/<folder>.json`, and fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process). The script of a custom node is the file `<folder>/<folder>.js`, read as it is, with no placeholder filled and no `${` unescaped; the reference that the JSON holds is not read, so a hand edit of it changes nothing. Each custom node is imported with `importCustomNodes`, one node at a time (the create request, and the update request when the node exists). A custom node whose script names an ESV placeholder that the tenant does not hold is refused before it is written, as an import refuses it. The id of a custom node is the `_id` that its JSON holds and never the name of its folder: it has to be one name and hold no `${`, and the later of two folders that hold one id fails. A folder without its JSON or without its script, a JSON that is not an object, a text that is not JSON once the placeholders are filled, a placeholder that has no value, and a folder whose name is not one name of a file are the error of the outcome of that folder, and the other custom nodes are pushed. The message of the error of a folder that cannot be used holds the path of its JSON and no id and no script. The id of the outcome of a custom node that was written, or whose write failed, is the `_id` that its JSON holds, and an `_id` with a placeholder in it is the text of the file and never the value that the state holds for the name; the message of a failed write, `Error processing <id>`, holds that id, and the errors under it are the errors of the write: the error of a create names the custom node by its display name, and the URL of a failed update holds the id with the value of the state. A file whose text is JSON only once its placeholders are filled (a bare `${N}` or `${B}` for a number or a boolean, in the `_id` or anywhere else in the file) is named by the path of its JSON, also when it is written. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the script) of the request are not in it. A folder of the type that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the custom node (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its text is JSON only once its placeholders are filled, and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `custom-nodes/nodes`
+   */
+  pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Node => {
@@ -448,6 +476,12 @@ export default (state: State): Node => {
         nodeId,
         state,
       });
+    },
+    async pullCustomNodesConfig(): Promise<PullResult> {
+      return pullCustomNodesConfig({ state });
+    },
+    async pushCustomNodesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushCustomNodesConfig({ reader, state });
     },
   };
 };
@@ -1208,10 +1242,12 @@ export async function updateCustomNode({
   try {
     result = await putCustomNode({ nodeId, nodeData, state });
   } catch (error) {
+    const message = error.response?.data?.message;
     if (
       error.response?.status === 409 &&
-      error.response?.data.message.startsWith('Node Type with display name') &&
-      error.response?.data.message.endsWith('already exists')
+      typeof message === 'string' &&
+      message.startsWith('Node Type with display name') &&
+      message.endsWith('already exists')
     ) {
       verboseMessage({
         message: `updateCustomNode WARNING: custom node with display name ${nodeData.displayName} already exists, using renaming policy... <name> => <name - imported (n)>`,
@@ -1760,3 +1796,141 @@ export async function removeOrphanedNodes({
   });
   return errorNodes;
 }
+
+// ── The custom nodes as a file set ──────────────────────────────────────────────────────────────────────────────────
+//
+// A custom node is a node type of the node designer: its JSON (the display name, the outcomes, the properties) and its script. The
+// type has a folder for each node, `custom-nodes/nodes/<name>/`, which holds `<name>.json` and `<name>.js`; the engine for such
+// types is `internal/ObjectFolderEngine.ts`. This module says what is its own: which entries are custom nodes, what a node is
+// called, and which write puts a node back.
+
+/** The folder of the custom nodes in a file set: a folder for each node is below it. */
+const CUSTOM_NODES_FOLDER = 'custom-nodes/nodes';
+
+/** What the engine for a folder for each object is told about the custom nodes. */
+const CUSTOM_NODES_SPEC: ObjectFolderSpec = {
+  folder: CUSTOM_NODES_FOLDER,
+  // the id of a custom node is made by the tenant (`<uuid>-1`): any one name
+  idPrefix: '',
+  type: { key: 'custom-nodes' },
+  // the command line never kept `_rev` of a custom node
+  keepRev: false,
+  missingFileFails: true,
+  planOf: (entry) => {
+    const { displayName, script } = entry;
+    if (typeof displayName !== 'string' || displayName === '') {
+      throw new ObjectFolderRefusal('it has no display name that is a text');
+    }
+    if (typeof script !== 'string') {
+      throw new ObjectFolderRefusal('its script is not a text');
+    }
+    return {
+      name: displayName,
+      // the longest ending of the two files of a node, `<name>.json` and `<name>.js`
+      suffix: '.json',
+      extract: (_stem, folderName) => ({
+        object: { ...entry, script: { file: `${folderName}.js` } },
+        companions: [{ name: `${folderName}.js`, text: script }],
+      }),
+    };
+  },
+  // the script is always the file of the folder that is named like it; the reference in the JSON is not read
+  referencesOf: (object, folderName) => [
+    {
+      file: `${folderName}.js`,
+      label: 'the script',
+      put: (text) => {
+        object.script = text;
+      },
+    },
+  ],
+  // `importCustomNodes` checks the script as script text before it writes the node, so the engine leaves it out of its check
+  esvCheckedByWrite: ['script'],
+};
+
+/**
+ * Split the custom nodes that a tenant answered into a file set: a folder for each node with its JSON and its script. Pure: it
+ * reads no tenant and no file. See `pullCustomNodesConfig` for what the folders hold and what a finding is.
+ * @param {unknown[]} nodes the custom nodes, as `readCustomNodes` gives them; they are not changed
+ * @returns {PullResult} the file set and the findings
+ */
+export function splitCustomNodesConfig(nodes: unknown[]): PullResult {
+  return splitObjectFolders({ spec: CUSTOM_NODES_SPEC, entries: nodes });
+}
+
+/**
+ * Read the folders of the custom nodes of a file set for a push: the JSON of each node with its script in the place of the
+ * reference. Pure but for what the reader reads. See `pushCustomNodesConfig` for what is refused.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ObjectFolderRead[]>} one result for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the custom nodes
+ */
+export async function mergeCustomNodesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ObjectFolderRead[]> {
+  return mergeObjectFolders({ spec: CUSTOM_NODES_SPEC, reader, state });
+}
+
+/**
+ * Pull the custom nodes: read them with `readCustomNodes`, one request, and split them (see `pullCustomNodesConfig`).
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set and the findings
+ * @throws {FrodoError} if the custom nodes cannot be read, or the answer of the tenant holds no list
+ */
+export async function pullCustomNodesConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  return splitCustomNodesConfig(await readCustomNodes({ state }));
+}
+
+/**
+ * Push the custom nodes: merge the folders, and import each node with `importCustomNodes` (see `pushCustomNodesConfig`).
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the custom nodes
+ */
+export async function pushCustomNodesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteObjectFolders({
+    spec: CUSTOM_NODES_SPEC,
+    reader,
+    state,
+    write: async (node, id) => {
+      // one call for each node, as the command line made it: the requests are the same, and a failure is the node's
+      await importCustomNodes({
+        importData: { nodeTypes: { [id]: node as CustomNodeSkeleton } },
+        options: { reUuid: false, wait: false },
+        state,
+      });
+    },
+  });
+}
+
+/**
+ * The custom nodes in the registry of the configuration types. The type is a global type of every deployment that offers the
+ * node designer, and is static. The order numbers are the place of the type in the Cloud list of the full pull (the 8th) and in
+ * the list of static types that the full static pull and push share (the 9th), in tens.
+ */
+export const customNodesConfigType: ConfigTypeDescriptor = {
+  key: 'custom-nodes',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 80,
+  importOrder: 90,
+  pull: pullCustomNodesConfig,
+  push: pushCustomNodesConfig,
+};

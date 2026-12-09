@@ -8,6 +8,14 @@ import {
   getRealmPathGlobal,
 } from '../utils/ForgeRockUtils';
 import { deleteDeepByKey } from '../utils/JsonUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
+import {
+  deleteAIAgent,
+  findAIAgentById,
+  getAIAgent,
+  getAIAgents,
+  putAIAgent,
+} from './AIAgentApi';
 import {
   EntityType,
   PagedResult,
@@ -33,6 +41,8 @@ const agentGroupsURLTemplate =
 const apiVersion = 'protocol=2.1,resource=%s';
 const globalVersion = '1.0';
 const realmVersion = '1.0';
+// The resource version of the agent type AIAgent, for the requests that this file still builds for it (the global configuration and the agent groups).
+// The realm-level requests of the type are built by AIAgentApi.ts, which owns the version for AI agents: change it there first.
 const aiagentVersion = '2.0';
 
 const getApiConfig = (globalConfig: boolean, aiagent: boolean = false) => {
@@ -129,6 +139,8 @@ export async function getAgentsByType({
   state: State;
 }): Promise<PagedResult<AgentSkeleton>> {
   debugMessage({ message: `AgentApi.getAgentsByType: start`, state });
+  // the agent type AIAgent has an api module of its own
+  if (agentType === 'AIAgent') return getAIAgents({ state });
   const urlString = util.format(
     agentListURLTemplate,
     state.getHost(),
@@ -136,7 +148,7 @@ export async function getAgentsByType({
     agentType
   );
   const { data } = await generateAmApi({
-    resource: getApiConfig(false, agentType === 'AIAgent'),
+    resource: getApiConfig(false),
     requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
     state,
   }).get(urlString, {
@@ -197,7 +209,7 @@ export async function findAgentById({
     queryAgentURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    agentId
+    encodeURIComponent(escapeFilterValue(agentId, "'"))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(false),
@@ -226,15 +238,16 @@ export async function findAgentByTypeAndId({
   state: State;
 }): Promise<AgentSkeleton[]> {
   debugMessage({ message: `AgentApi.findAgentById: start`, state });
+  if (agentType === 'AIAgent') return findAIAgentById({ agentId, state });
   const urlString = util.format(
     queryAgentByTypeURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
     agentType,
-    agentId
+    encodeURIComponent(escapeFilterValue(agentId, "'"))
   );
   const { data } = await generateAmApi({
-    resource: getApiConfig(false, agentType === 'AIAgent'),
+    resource: getApiConfig(false),
     requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
     state,
   }).get(urlString, {
@@ -263,6 +276,9 @@ export async function getAgentByTypeAndId({
   state: State;
 }) {
   debugMessage({ message: `AgentApi.getAgentByTypeAndId: start`, state });
+  if (agentType === 'AIAgent' && !globalConfig) {
+    return getAIAgent({ agentId, state });
+  }
   const urlString = util.format(
     agentURLTemplate,
     state.getHost(),
@@ -304,6 +320,9 @@ export async function putAgentByTypeAndId({
   state: State;
 }): Promise<AgentSkeleton> {
   debugMessage({ message: `AgentApi.putAgentByTypeAndId: start`, state });
+  if (agentType === 'AIAgent' && !globalConfig) {
+    return putAIAgent({ agentId, agentData, state });
+  }
   // until we figure out a way to use transport keys in Frodo,
   // we'll have to drop those encrypted attributes.
   const agent = deleteDeepByKey(agentData, '-encrypted');
@@ -381,6 +400,7 @@ export async function deleteAgentByTypeAndId({
   state: State;
 }): Promise<AgentSkeleton> {
   debugMessage({ message: `AgentApi.deleteAgentByTypeAndId: start`, state });
+  if (agentType === 'AIAgent') return deleteAIAgent({ agentId, state });
   const urlString = util.format(
     agentURLTemplate,
     state.getHost(),
@@ -390,7 +410,7 @@ export async function deleteAgentByTypeAndId({
     agentId
   );
   const { data } = await generateAmApi({
-    resource: getApiConfig(false, agentType === 'AIAgent'),
+    resource: getApiConfig(false),
     requiredScopes: [Constants.AVAILABLE_SCOPES.AmFullScope],
     state,
   }).delete(urlString, {

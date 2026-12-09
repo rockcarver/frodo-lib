@@ -1,0 +1,21 @@
+{
+  "_id": "privilegeAssignments",
+  "privilegeAssignments": [
+    {
+      "name": "ownerPrivileges",
+      "privileges": [
+        "owner-view-update-delete-orgs",
+        "owner-create-orgs"
+      ],
+      "relationshipField": "ownerOfOrg"
+    },
+    {
+      "name": "adminPrivileges",
+      "privileges": [
+        "admin-view-update-delete-orgs",
+        "admin-create-orgs"
+      ],
+      "relationshipField": "adminOfOrg"
+    }
+  ]
+}

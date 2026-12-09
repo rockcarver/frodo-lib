@@ -31,6 +31,7 @@ import {
   createProgressIndicator,
   debugMessage,
   stopProgressIndicator,
+  updateProgressIndicator,
 } from '../utils/Console';
 import {
   exportWithErrorHandling,
@@ -40,6 +41,7 @@ import {
   importWithErrorHandling,
 } from '../utils/ExportImportUtils';
 import {
+  getCurrentRealmName,
   getRealmsForExport,
   getRealmUsingExportFormat,
   skipsDeniedRootRealmRequests,
@@ -50,6 +52,7 @@ import {
   importAgentGroups,
   importAgents,
   importAIAgents,
+  readAIAgents,
 } from './AgentOps';
 import {
   ConfigEntityExportInterface,
@@ -113,7 +116,9 @@ import {
   importSocialIdentityProviders,
 } from './IdpOps';
 import { routeAgentSection } from './internal/AgentSectionRouting';
+import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
 import { declareEsvIds } from './internal/EsvPlaceholderPrecondition';
+import { httpStatusBelow } from './internal/FileSetEngine';
 import {
   exportInternalRoles,
   importInternalRoles,
@@ -406,9 +411,10 @@ export interface FullRealmExportInterface extends AmConfigEntitiesInterface {
   agentGroup: Record<string, AgentGroupSkeleton> | undefined;
   agent: Record<string, AgentSkeleton> | undefined;
   /**
-   * The AI agents of the realm, keyed by id, each as the section `agent` holds an AI agent (the object of Access Management, with
-   * `_aiAgentIdentity` when the export has the identity). A full import reads the key when it is there; a full export does not
-   * write it yet: the AI agents stay in the section `agent` until the agent code that handles every agent type lets go of them.
+   * The AI agents of the realm, keyed by id, each as the list of Access Management answers it (no `_aiAgentIdentity`: the
+   * identity and the privileges are not part of a full export). The key is left out when the realm has none, or does not offer
+   * the type. An export made before the AI agents had a key of their own holds them in the section `agent`; a full import reads
+   * both places and writes each AI agent once, from this key when both have it.
    */
   aiAgent?: Record<string, AgentSkeleton>;
   application: Record<string, OAuth2ClientSkeleton> | undefined;
@@ -437,6 +443,54 @@ export interface FullRealmExportInterface extends AmConfigEntitiesInterface {
   theme: Record<string, ThemeSkeleton> | undefined;
   trees: Record<string, SingleTreeExportInterface> | undefined;
   trustedJwtIssuer: Record<string, OAuth2TrustedJwtIssuerSkeleton> | undefined;
+}
+
+/**
+ * Read the AI agents of the realm that the state is set to, for a full export: the objects as the list of Access Management
+ * answers them, each once, sorted by id, without the identities and their privileges (a full export has never held them and
+ * reading them would add requests). A realm that does not list the agent type has none, and nothing is requested for them. A
+ * realm that lists it and answers HTTP 501 to its list (the AI agent feature of the realm is not enabled) has none either, and
+ * that is not an error: the generic agent code has always read the type that way. Any other failure is thrown.
+ * @param {object} params structured and named parameters
+ * @param {State} params.state the state object, set to the realm
+ * @returns {Promise<{ aiAgent?: Record<string, AgentSkeleton> }>} the AI agents under the key `aiAgent`, or an object without the key when there are none
+ */
+async function exportRealmAIAgents({
+  state,
+}: {
+  state: State;
+}): Promise<{ aiAgent?: Record<string, AgentSkeleton> }> {
+  if (!(await isAgentTypeOffered({ agentType: 'AIAgent', state }))) return {};
+  let agents: AgentSkeleton[];
+  try {
+    agents = await readAIAgents({ includeAgentIdentity: false, state });
+  } catch (error) {
+    if (httpStatusBelow(error) === 501) return {};
+    throw error;
+  }
+  // a realm without AI agents prints nothing, so that a full export stays quiet
+  if (agents.length === 0) return {};
+  const realm = getCurrentRealmName(state) + ' realm';
+  const indicatorId = createProgressIndicator({
+    total: agents.length,
+    message: `Exporting ${realm} AI agents...`,
+    state,
+  });
+  const aiAgent: Record<string, AgentSkeleton> = {};
+  for (const agent of [...agents].sort((a, b) => a._id.localeCompare(b._id))) {
+    updateProgressIndicator({
+      id: indicatorId,
+      message: `Exporting ${realm} AI agent ${agent._id}`,
+      state,
+    });
+    aiAgent[agent._id] = agent;
+  }
+  stopProgressIndicator({
+    id: indicatorId,
+    message: `Exported ${agents.length} ${realm} AI agents.`,
+    state,
+  });
+  return { aiAgent };
 }
 
 /**
@@ -899,6 +953,18 @@ export async function exportFullConfiguration({
             requestable && includeDynamic
           )
         )?.cimdProfile;
+        // AI agents have a module and an export key of their own, so the generic
+        // agent export below does not carry them. The key is left out when the
+        // realm has none, or does not offer the type, as for the CIMD profiles.
+        const aiAgent = (
+          await exportWithErrorHandling(
+            exportRealmAIAgents,
+            stateObj,
+            'AI Agents',
+            resultCallback,
+            requestable && includeDynamic
+          )
+        )?.aiAgent;
         realmConfig[realm] = {
           agentGroup: (
             await exportWithErrorHandling(
@@ -1072,6 +1138,7 @@ export async function exportFullConfiguration({
           ...(cimdProfile && Object.keys(cimdProfile).length > 0
             ? { cimdProfile }
             : {}),
+          ...(aiAgent && Object.keys(aiAgent).length > 0 ? { aiAgent } : {}),
           ...config?.realm[realm],
         };
         //Clean up realm duplicates
@@ -1568,14 +1635,15 @@ async function importEverything({
   try {
     for (const realm of Object.keys(importData.realm)) {
       state.setRealm(getRealmUsingExportFormat(realm));
-      // An object that a module owns (a trusted JWT issuer, a CIMD profile) is
-      // written once, by its module, whichever section of the file holds it.
-      // An export of 4.0.0 and later holds each issuer under `agent` and under
-      // `trustedJwtIssuer`; an `agent` export of the 4.x line only under
-      // `agent`. A CIMD profile that an export made before the module existed
-      // holds under `agent` is written by the module as well, so a deployment
-      // that does not offer the type is told once, in the same words as for
-      // the `cimdProfile` section.
+      // An object that a module owns (a trusted JWT issuer, a CIMD profile, an
+      // AI agent) is written once, by its module, whichever section of the file
+      // holds it. An export of 4.0.0 and later holds each issuer under `agent`
+      // and under `trustedJwtIssuer`; an `agent` export of the 4.x line only
+      // under `agent`. A CIMD profile that an export made before the module
+      // existed holds under `agent` is written by the module as well, so a
+      // deployment that does not offer the type is told once, in the same words
+      // as for the `cimdProfile` section. An AI agent that such an export holds
+      // under `agent` is written by the AI agent import.
       const routing = routeAgentSection(importData.realm[realm]);
       for (const { id, key } of routing.skipped) {
         debugMessage({
@@ -1866,25 +1934,13 @@ async function importEverything({
           includeDynamic && !!routing.routed.cimdProfile
         )
       );
-      // AI agents that an export holds under the key `aiAgent` are written through the module of the AI agents, after the journeys
-      // and the scripts that they name. An export that holds an AI agent only under `agent` is written by the agent
-      // import above, once, as it always was; an id that both sections hold is written by that import and skipped here. The step
-      // makes no entry in the progress bar of the realm: the bar is the one of the steps that every export has.
-      const aiAgents = Object.fromEntries(
-        Object.entries(importData.realm[realm].aiAgent ?? {}).filter(([id]) => {
-          const alsoUnderAgent =
-            importData.realm[realm].agent?.[id]?._type?._id === 'AIAgent';
-          if (alsoUnderAgent) {
-            debugMessage({
-              message: `ConfigOps.importFullConfiguration: skipped the aiAgent copy of ${id}: the agent section has it`,
-              state,
-            });
-          }
-          return !alsoUnderAgent;
-        })
-      );
+      // AI agents are written through the module of the AI agents, after the journeys and the scripts that they name, once, whichever
+      // section of the file holds them: the key `aiAgent` of an export of this version, or the section `agent` of an export made
+      // before the AI agents had a key of their own. An id that both sections hold is written from `aiAgent`. The step makes no entry
+      // in the progress bar of the realm: the bar is the one of the steps that every export has.
+      const aiAgents = routing.routed.aiAgent;
       response.push(
-        includeDynamic && Object.keys(aiAgents).length > 0
+        includeDynamic && aiAgents && Object.keys(aiAgents).length > 0
           ? await getResult(
               resultCallback,
               'Error Importing AI Agents',

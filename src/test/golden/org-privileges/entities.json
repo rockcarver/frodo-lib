@@ -1,0 +1,107 @@
+[
+  {
+    "_id": "privilegeAssignments",
+    "privilegeAssignments": [
+      {
+        "name": "ownerPrivileges",
+        "privileges": [
+          "owner-view-update-delete-orgs",
+          "owner-create-orgs"
+        ],
+        "relationshipField": "ownerOfOrg"
+      },
+      {
+        "name": "adminPrivileges",
+        "privileges": [
+          "admin-view-update-delete-orgs",
+          "admin-create-orgs"
+        ],
+        "relationshipField": "adminOfOrg"
+      }
+    ]
+  },
+  {
+    "_id": "alphaOrgPrivileges",
+    "privileges": [
+      {
+        "accessFlags": [
+          {
+            "attribute": "name",
+            "readOnly": false
+          },
+          {
+            "attribute": "description",
+            "readOnly": false
+          },
+          {
+            "attribute": "owners",
+            "readOnly": false
+          }
+        ],
+        "actions": [],
+        "filter": "/ownerIDs eq \"{{_id}}\" or /parentOwnerIDs eq \"{{_id}}\"",
+        "name": "owner-view-update-delete-orgs",
+        "path": "managed/alpha_organization",
+        "permissions": [
+          "VIEW",
+          "UPDATE",
+          "DELETE"
+        ]
+      },
+      {
+        "accessFlags": [
+          {
+            "attribute": "name",
+            "readOnly": false
+          },
+          {
+            "attribute": "description",
+            "readOnly": false
+          },
+          {
+            "attribute": "owners",
+            "readOnly": false
+          }
+        ],
+        "actions": [],
+        "filter": "/parent pr",
+        "name": "owner-create-orgs",
+        "path": "managed/alpha_organization",
+        "permissions": [
+          "CREATE"
+        ]
+      }
+    ]
+  },
+  {
+    "_id": "bravoOrgPrivileges",
+    "privileges": [
+      {
+        "accessFlags": [
+          {
+            "attribute": "name",
+            "readOnly": false
+          },
+          {
+            "attribute": "description",
+            "readOnly": false
+          },
+          {
+            "attribute": "owners",
+            "readOnly": false
+          }
+        ],
+        "actions": [],
+        "filter": "/adminIDs eq \"{{_id}}\"",
+        "name": "admin-view-update-delete-orgs",
+        "path": "managed/bravo_organization",
+        "permissions": [
+          "VIEW",
+          "UPDATE",
+          "DELETE"
+        ],
+        "description": "for the group ${GROUP} of the zion site"
+      }
+    ]
+  }
+]

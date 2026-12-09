@@ -7,14 +7,17 @@ import {
 } from '../../utils/ExportFileFormatUtils';
 import {
   getErrorCallback,
+  notJson,
   replaceEnvSpecificValues,
 } from '../../utils/ExportImportUtils';
 import {
   assertFileSetPath,
   fileNameOf,
+  isOneSafeSegment,
   nameInFolder,
   realmFolderOf,
   sameOnAnyFileSystem,
+  shownInMessage,
 } from '../../utils/FileSetPathUtils';
 import {
   buildFileSet,
@@ -34,6 +37,11 @@ import {
   type PushOutcome,
   type ResultCallback,
 } from '../OpsTypes';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  noteEsvNamesWrittenInFile,
+  resetEsvNamesWrittenInFiles,
+} from './EsvPlaceholderPrecondition';
 
 /**
  * The parts of a pull to a file set and a push from one that do not depend on the configuration type: which realms to
@@ -42,7 +50,9 @@ import {
  * the type are named) and the rules of the family are written once.
  *
  * The engine does not print, reads no file (a file set is read through a {@link FileSetReader} that the caller gives it) and
- * knows nothing about a command line. It reaches the tenant only through what the caller passes in.
+ * knows nothing about a command line. It reaches the tenant only through what the caller passes in, with one exception: before
+ * a push writes an object, it asks the tenant for the ESVs that the object names (`assertEsvPlaceholdersInDataBeforeWrite`),
+ * and refuses the object, and only it, when one of them does not exist. An object that names no ESV causes no request.
  */
 
 /**
@@ -264,7 +274,7 @@ export function realmOfDir(dir: string): string {
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @returns {Promise<unknown>} what the reader gave: the text of the file, or undefined when the file does not exist
- * @throws {FrodoError} if the reader fails ("Error reading file")
+ * @throws {FrodoError} if the reader fails ("Error reading file"); the error of the reader is kept as a copy without the request that failed (`withoutRequest`)
  */
 async function readFileSetContent(
   reader: FileSetReader,
@@ -273,7 +283,8 @@ async function readFileSetContent(
   try {
     return await reader.readFile(path);
   } catch (error) {
-    throw new FrodoError(`Error reading file ${path}`, error);
+    // a reader on a remote store fails with the error of its own request, which holds its headers (a bearer token) and its body
+    throw new FrodoError(`Error reading file ${path}`, withoutRequest(error));
   }
 }
 
@@ -290,35 +301,6 @@ function textOfContent(content: unknown, path: string): string {
     throw new FrodoError(`The reader did not return text for ${path}.`);
   }
   return content;
-}
-
-/**
- * Where the parser of JSON says that a text is not JSON: the number after `at position` in its message (`... in JSON at position
- * 8`), and nothing else of the message. The messages of the parser that give a position hold no part of the text, and the
- * messages that show a window of the text (`Unexpected token 'x', "..." is not valid JSON`) hold quotes and give no position.
- * A message with a quote in it, or with anything after the position but the line and the column, is therefore not read, so a
- * text that itself says `at position 7` is not taken for a position.
- */
-const POSITION_OF_THE_PARSER =
-  /^[^"]* at position (\d+)(?: \(line \d+ column \d+\))?$/;
-
-/**
- * The error that says a text is not JSON, in place of the one of the parser. The text is the one after the placeholders are
- * filled, and the parser puts a window of the text into its message, the whole text when it is short, so a value that a
- * placeholder was filled with (a secret of the state or a variable of the process) would reach the message, the chain of causes
- * and the stack. The error here holds the position that the parser gives, if it gives one, and nothing else of what it said.
- * @param {unknown} error what the parser threw
- * @returns {FrodoError} the error to keep as the cause
- */
-function notJson(error: unknown): FrodoError {
-  const position = POSITION_OF_THE_PARSER.exec(
-    error instanceof Error ? error.message : ''
-  )?.[1];
-  return new FrodoError(
-    position === undefined
-      ? 'The text is not valid JSON.'
-      : `The text is not valid JSON at position ${position}, counted in the text after its placeholders are filled.`
-  );
 }
 
 /**
@@ -365,6 +347,8 @@ function parseFileSetText(
   state: State,
   fillValues?: Record<string, string>
 ): object {
+  // the check of the ESVs that the object names is told which placeholders the file wrote before they are filled
+  noteEsvNamesWrittenInFile({ text: content, state });
   const resolved = replaceWithValues(content, state, fillValues);
   try {
     return parseExportJson(resolved);
@@ -543,8 +527,10 @@ export async function runPerObject<T extends { id: string }, R>({
     try {
       result = await work({ object, errorCallback, leftOutCallback });
     } catch (error) {
+      // the id of a file that could not be used is its path, which can hold a control character or a lone surrogate: the message
+      // shows it escaped and cut (the id of the outcome stays what it is), and the message of every other id is the id as it is
       failure = new FrodoError(
-        `Error processing ${object.id}`,
+        `Error processing ${/[\p{Cc}\p{Cs}]/u.test(object.id) ? shownInMessage(object.id) : object.id}`,
         error instanceof Error ? error : new Error(String(error))
       );
     }
@@ -673,6 +659,7 @@ export async function mergeSingleton({
  * @param {() => Promise<M>} merge merges the file into what the write needs; it throws for a file that cannot be used (see {@link mergeSingleton})
  * @param {(merged: M) => Promise<R>} write writes what the merge gave to the tenant, and gives what the tenant answered
  * @param {ResultCallback<R>} resultCallback Optional. Told once how the push of the object ended
+ * @param {State} state the state, which the check of the ESVs that the merged object names is made with: the object is refused, with no request to write it, when it names an ESV that the tenant does not hold (see {@link assertEsvPlaceholdersInDataBeforeWrite})
  * @returns {Promise<PushOutcome[]>} one outcome
  */
 export async function mergeAndWriteSingleton<M, R>({
@@ -681,13 +668,17 @@ export async function mergeAndWriteSingleton<M, R>({
   merge,
   write,
   resultCallback,
+  state,
 }: {
   id: string;
   path: string;
   merge: () => Promise<M>;
   write: (merged: M) => Promise<R>;
   resultCallback?: ResultCallback<R>;
+  state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   let read: { id: string; merged?: M; error?: Error };
   try {
     read = { id, merged: await merge() };
@@ -701,6 +692,16 @@ export async function mergeAndWriteSingleton<M, R>({
     objects: [read],
     work: async ({ object }) => {
       if (object.error) throw object.error;
+      try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: object.merged,
+          fromFiles: true,
+          state,
+        });
+      } catch (error) {
+        // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+        throw withoutRequest(error);
+      }
       return write(object.merged as M);
     },
     resultCallback,
@@ -862,7 +863,7 @@ function findingOfVerdict(
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before the objects are looked at
  * @param {(name: string) => string} nameOf Optional. Gives the file name of an object from its id without the prefix. Default: `nameInFolder`
  * @param {unknown[]} objects what the tenant answered, one entry for each object, each of which should be an object that holds an `_id`
- * @param {boolean} keepRev true if the files keep the `_rev` keys; there is no default, because the defaults of the files of the types differ
+ * @param {boolean | ((id: string) => boolean)} keepRev true if the files keep the `_rev` keys, or a function of the whole id (the prefix included) that says it for each file that is written, for a list whose files differ in this (the organization privileges: the global assignments have no revision to keep, the files of the realms have); there is no default, because the defaults of the files of the types differ
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties; there is no default, as for `keepRev`
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
@@ -882,7 +883,7 @@ export function splitList({
   afterOverrides,
 }: ListSpec & {
   objects: unknown[];
-  keepRev: boolean;
+  keepRev: boolean | ((id: string) => boolean);
   keepModifiedProperties: boolean;
   overridesFor?: (id: string) => Record<string, unknown> | undefined;
   afterOverrides?: AfterOverrides;
@@ -954,7 +955,7 @@ export function splitList({
       object: entry.object,
       overrides: overridesFor?.(entry.id),
       afterOverrides,
-      keepRev,
+      keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
       keepModifiedProperties,
     });
     for (const message of notices) {
@@ -1048,13 +1049,46 @@ function objectOfListFile(
 }
 
 /**
+ * Check that a name that a reader listed is one name of a file of the folder, before a path is made of it and the reader is asked
+ * for that path. A listing of a real folder holds only such names, so this refuses a reader that is hostile or faulty: a name with
+ * a `/` (`a/b.json` is a file of a folder below, `../x.json` and `sub/../esc.json` leave the folder), an empty one, `.` or `..`,
+ * a backslash, a control character or `C:` (the library rewrites a path after it is built, so what it reads is not what was
+ * checked), and a path that is not a path of a file set (a lone surrogate, a part of more than 255 bytes). The rule is the one of
+ * the paths of a file set, not the one of an id (`isRequestSegment`): a file can be named `100%.json` or `a%2Fb.json`.
+ * @param {string} folder the folder that was listed
+ * @param {string} name the name of the entry, as the reader gave it
+ * @param {string} path the path that is made of the folder and the name
+ * @throws {FrodoError} if the name is not one name of a file; the message says what is wrong and shows the name with its control characters and lone surrogates escaped
+ */
+function assertListedName(folder: string, name: string, path: string): void {
+  if (isOneSafeSegment(name)) {
+    try {
+      assertFileSetPath(path);
+      return;
+    } catch (error) {
+      throw new FrodoError(
+        `The reader listed a file of the folder ${folder} whose path is not a path inside a file set.`,
+        error
+      );
+    }
+  }
+  // the message shows the name with its control characters and lone surrogates escaped and a long name cut, as the other messages about paths do
+  throw new FrodoError(
+    `The reader listed a file of the folder ${folder} whose name is not one name of a file: "${shownInMessage(name)}".`
+  );
+}
+
+/**
  * Read the files of a type with a list of objects, and check every id, for a push. Only the `.json` files that lie in the folder
  * are read, in the order of their paths; a folder that does not exist has no file, and nothing else is listed or read. The id
  * of an object is the `_id` that its file holds and never the name of the file: files can be renamed, or shortened because their
  * id is long, and the object is the same object. A file that cannot be used is a result of its own with its path for an id and
  * the error, and the other files are read: the reader cannot read the file, the text is not JSON, a placeholder has no value, the
  * file holds no `_id` that is a text that is not empty, the id is not an id of the type (see {@link ListSpec}), or it holds `${`, or another file that is
- * earlier in the order of the paths holds the same id (the later file is refused and the message names the earlier PATH). No
+ * earlier in the order of the paths holds the same id (the later file is refused and the message names the earlier PATH). A name
+ * that the reader lists and that is not one name of a file (`../x.json`, `a/b.json`, `a\b.json`, a name with a control character,
+ * a path of more than 255 bytes in a part) is a file that cannot be used as well: the reader is never asked for its path, and the
+ * result has the path for an id. No
  * message holds an id. The comparison of ids is exact, with no case folding and no Unicode normalisation, as for the single
  * object of a type.
  * @param {string} folder the folder of the type in the file set
@@ -1064,7 +1098,7 @@ function objectOfListFile(
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
- * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject
+ * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject. The error of a reader is kept as a copy without the request that failed (`withoutRequest`)
  */
 export async function mergeList({
   folder,
@@ -1083,17 +1117,24 @@ export async function mergeList({
   try {
     entries = await reader.listDirectory(folder);
   } catch (error) {
-    throw new FrodoError(`Error listing the folder ${folder}`, error);
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw new FrodoError(
+      `Error listing the folder ${folder}`,
+      withoutRequest(error)
+    );
   }
-  const paths = (entries ?? [])
+  const listed = (entries ?? [])
     .filter((entry) => !entry.isDirectory && entry.name.endsWith('.json'))
-    .map((entry) => `${folder}/${entry.name}`)
-    .sort(compareOrdinal);
+    .map((entry) => ({ name: entry.name, path: `${folder}/${entry.name}` }))
+    .sort((a, b) => compareOrdinal(a.path, b.path));
   const reads: ListRead[] = [];
   // the id of each object that was read, and the file it was read from
   const holders = new Map<string, string>();
-  for (const path of paths) {
+  for (const { name, path } of listed) {
     try {
+      // a name that is not one name of a file would lead the reader out of the folder (`../x.json`) or into another one
+      // (`a/b.json`): it is a file that cannot be used, and the reader is never asked for it
+      assertListedName(folder, name, path);
       // a reader that cannot read this file is one failed object, as a file that cannot be used: the others are read
       const content = await readFileSetContent(reader, path);
       if (content === undefined) {
@@ -1131,6 +1172,9 @@ export async function mergeList({
  * one after the other, in the order of their ids (a file that cannot be used has its path for an id and sorts with the others,
  * and nothing is written for it). Whatever fails for an object is the error of its outcome and is not thrown, and the other
  * objects are written; see {@link runPerObject} for what the outcomes and the callbacks are, which is what this function hands on.
+ * Before an object is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}): an
+ * object that names an ESV that the tenant does not hold, or that cannot be checked, is the error of its outcome, and no write
+ * is sent for it. An object that names none sends no request for the check.
  * @param {string} folder the folder of the type in the file set
  * @param {string | null} idPrefix what the id of the type looks like (see {@link ListSpec})
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before anything is listed, read or written
@@ -1165,6 +1209,8 @@ export async function mergeAndWriteList<R>({
   resultCallback?: ResultCallback<R>;
   leftOutCallback?: LeftOutAttributesCallback;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   // `mergeList` refuses an unbounded type before it lists or reads anything
   const reads = await mergeList({
     folder,
@@ -1179,6 +1225,16 @@ export async function mergeAndWriteList<R>({
     objects: reads,
     work: async ({ object, leftOutCallback: leftOut }) => {
       if (object.error) throw object.error;
+      try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: object.object,
+          fromFiles: true,
+          state,
+        });
+      } catch (error) {
+        // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+        throw withoutRequest(error);
+      }
       return write(
         object.object as Record<string, unknown>,
         object.id,
@@ -1273,7 +1329,7 @@ export type RealmSpecOf = (parameters: {
  * @param {string} realm the realm, as the state names it
  * @returns {string | undefined} the folder below `realms`, or undefined when the realm is not a name that can be used
  */
-function realmFolderIfName(realm: string): string | undefined {
+export function realmFolderIfName(realm: string): string | undefined {
   try {
     const folder = realmFolderOf(realm);
     if (
@@ -1391,6 +1447,7 @@ export type RealmAnswer =
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named: the file set owns no folder then, for a realm that was read or one that was not. Default: false
+ * @param {boolean} findRealmCollisions Optional. True when a realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`, or `alpha` and `/alpha`) is a finding of the kind `collision` for the later realm, which leaves nothing in the set, as the engine for a type with one object in every realm does it. Default: false, and the set is built with both realms, which the builder of file sets refuses by throwing
  * @returns {PullResult} the file set of every realm that was read, and the findings
  */
 export function splitRealmList({
@@ -1401,6 +1458,7 @@ export function splitRealmList({
   overrides,
   afterOverrides,
   partial = false,
+  findRealmCollisions = false,
 }: {
   answers: RealmAnswer[];
   specOf: RealmSpecOf;
@@ -1409,6 +1467,7 @@ export function splitRealmList({
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
   partial?: boolean;
+  findRealmCollisions?: boolean;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -1416,6 +1475,7 @@ export function splitRealmList({
   const matched = new Set<string>();
   const visited = new Set<string>();
   const folderOfVisited = new Map<string, string>();
+  const firstOfFolder = new Map<string, string>();
   for (const answer of answers) {
     const realmFolder = realmFolderIfName(answer.realm);
     if (realmFolder === undefined) {
@@ -1452,6 +1512,21 @@ export function splitRealmList({
         findings.push(failureFinding(failed, realmFolder));
       }
       continue;
+    }
+    if (findRealmCollisions) {
+      // only a realm that leaves files or an owned folder can collide: one that failed or does not offer the type leaves none
+      const key = sameOnAnyFileSystem(`realms/${realmFolder}`);
+      const first = firstOfFolder.get(key);
+      if (first !== undefined) {
+        findings.push({
+          kind: 'collision',
+          id: realmFolder,
+          firstId: first,
+          message: 'another realm has the same file name',
+        });
+        continue;
+      }
+      firstOfFolder.set(key, realmFolder);
     }
     for (const list of answer.read.lists) {
       for (const failed of list.failed ?? []) {
@@ -1525,6 +1600,7 @@ export function splitRealmList({
  * @param {RealmOverrides} overrides Optional. The overrides, for each realm
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named (a selection): the file set owns no folder then (see {@link splitRealmList}). Default: false
+ * @param {boolean} findRealmCollisions Optional. True when two realms whose folders are one folder on a file system that ignores case or Unicode form are a finding of the kind `collision` and not a failure of the pull (see {@link splitRealmList}). Default: false
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
  */
@@ -1539,6 +1615,7 @@ export async function readAndSplitRealmList({
   overrides,
   afterOverrides,
   partial = false,
+  findRealmCollisions = false,
   state,
 }: {
   realm?: string;
@@ -1551,6 +1628,7 @@ export async function readAndSplitRealmList({
   overrides?: RealmOverrides;
   afterOverrides?: AfterOverrides;
   partial?: boolean;
+  findRealmCollisions?: boolean;
   state: State;
 }): Promise<PullResult> {
   if (isCloudRootRealm({ realm, state })) {
@@ -1614,16 +1692,22 @@ export async function readAndSplitRealmList({
     overrides,
     afterOverrides,
     partial,
+    findRealmCollisions,
   });
 }
 
 /**
  * An error as a caller of a push may keep it, without the request that failed. The error of a failed request holds the request:
- * its body and its headers, and the body of a write of an object that can hold a key set holds the key set, which the error view
- * redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError` keeps its message,
- * its code and its transaction id and holds the copies of its errors; the error of a request keeps its message, its code, the
- * method and the url of the request and the answer of the server (its status, its text and its body, which is the server's and
- * not ours) and nothing else; any other error is kept as it is. The object that was passed in is not changed.
+ * its body and its headers (the bearer token), and the body of a write of an object that can hold a key set holds the key set,
+ * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError`
+ * keeps its message, its code and its transaction id and holds the copies of its errors; the error of a request keeps its name,
+ * message and code, its status, the method and the url of the request, the answer of the server (its status, its text and its
+ * body, which is the server's and not ours) and the two facts that the library attaches to a failure of the network (the proxy
+ * that failed, why a name did not resolve), and nothing else. The error of a request is every error that axios made, which is
+ * told by `isAxiosError` and not by the name: a failure with no answer (the connection was refused, the name did not resolve,
+ * the connection was reset) has the name of the error of the system that axios wrapped, and holds the request and the headers
+ * all the same. Its `cause`, the error of the system, is not kept. Any other error is kept as it is. The object that was passed
+ * in is not changed.
  * @param {unknown} error what the write threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
@@ -1648,6 +1732,7 @@ export function withoutRequest(error: unknown, depth = 0): Error {
     return copy;
   }
   const request = error as Error & {
+    isAxiosError?: boolean;
     config?: { url?: string; method?: string };
     response?: {
       status?: number;
@@ -1655,18 +1740,24 @@ export function withoutRequest(error: unknown, depth = 0): Error {
       data?: unknown;
       headers?: unknown;
     };
+    status?: number;
     code?: string;
+    proxyFailure?: unknown;
+    nameResolutionDiagnosis?: unknown;
   };
-  if (error.name !== 'AxiosError') return error;
+  if (error.name !== 'AxiosError' && request.isAxiosError !== true) {
+    return error;
+  }
   const config = {
     url: request.config?.url,
     method: request.config?.method,
     headers: {},
   };
   const copy = Object.assign(new Error(error.message), {
-    name: 'AxiosError',
+    name: error.name,
     isAxiosError: true,
     code: request.code,
+    status: request.status ?? request.response?.status,
     config,
     response: request.response && {
       status: request.response.status,
@@ -1676,6 +1767,13 @@ export function withoutRequest(error: unknown, depth = 0): Error {
       config,
     },
   });
+  // the two facts that the library attaches to a failure of the network: they hold no credential (the proxy without its user info,
+  // a sentence), and the message of a failed request prints them
+  for (const fact of ['proxyFailure', 'nameResolutionDiagnosis'] as const) {
+    if (request[fact] !== undefined) {
+      Object.assign(copy, { [fact]: request[fact] });
+    }
+  }
   copy.stack = error.stack;
   return copy;
 }
@@ -1719,9 +1817,17 @@ export type RealmFolders = {
  * The realms that a file set has folders for: the folders below `realms`, as realms, in ordinal order.
  * @param {FileSetReader} reader the reader of the file set
  * @returns {Promise<string[]>} the realms
+ * @throws {Error} if the reader cannot list the folder `realms`: the error of the reader, as a copy without the request that failed (`withoutRequest`)
  */
-async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
-  return ((await reader.listDirectory('realms')) ?? [])
+export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
+  let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
+  try {
+    entries = await reader.listDirectory('realms');
+  } catch (error) {
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw withoutRequest(error);
+  }
+  return (entries ?? [])
     .filter((entry) => entry.isDirectory)
     .map((entry) => realmOfDir(entry.name))
     .sort(compareOrdinal);
@@ -1855,6 +1961,10 @@ export async function mergeRealmList({
  * - Two files of one folder whose ids differ only in case are not both pushed: the later one fails with an error that names the
  *   earlier file.
  * - An error of a write is given back as a copy without the request that failed (`withoutRequest`).
+ * - Before an object is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}), with
+ *   the state set to the realm: an object that names an ESV that the tenant does not hold, or that cannot be checked, is the error
+ *   of its outcome (a copy without the request that failed), and no write is sent for it. An object that names none sends no
+ *   request for the check.
  * - `beforeWrites` is asked once for each realm that offers the type and has a file that can be used, with the state set to the
  *   realm, after the question about the type and before the first write, with the objects of those files (in the order of the
  *   writes). A type that needs something of all the files of a realm at once (the ids of the names that all its files use) finds it
@@ -1889,6 +1999,8 @@ export async function mergeAndWriteRealmList<R>({
     object: Record<string, unknown>;
   }) => Promise<R>;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(folders.state);
   const outcomes: PushOutcome[] = [];
   for (const files of await mergeRealmList(folders)) {
     const { realm, realmFolder } = files;
@@ -1916,9 +2028,10 @@ export async function mergeAndWriteRealmList<R>({
         offered = false;
         failures.push({
           id: realmFolder as string,
+          // the request that failed holds its headers, which hold the bearer token: the outcome keeps a copy of the error without it
           error: new FrodoError(
             `Error finding out whether the realm ${realmFolder} offers this type`,
-            error
+            withoutRequest(error)
           ),
         });
       }
@@ -1953,6 +2066,11 @@ export async function mergeAndWriteRealmList<R>({
             work: async ({ object }) => {
               if (object.read.error) throw object.read.error;
               try {
+                await assertEsvPlaceholdersInDataBeforeWrite({
+                  data: object.read.object,
+                  fromFiles: true,
+                  state: folders.state,
+                });
                 return await write({
                   realm,
                   group: object.group,

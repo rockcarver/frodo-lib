@@ -777,6 +777,18 @@ describe('pullConnectorServersConfig', () => {
   });
 });
 
+/**
+ * A state for the push of the golden file, which names an ESV placeholder (`&{esv.rcs.two.key}`) that the made-up tenant of these
+ * tests does not hold: the push refuses such a file unless the state allows it, and the rows here are about the requests that the
+ * push sends, not about the check of the ESVs (which `FileSetPushes.esvGuard.unit.test.ts` covers for this type and every other).
+ * @returns {State} a state that allows unresolved ESV placeholders
+ */
+function allowingState(): State {
+  const state = newState();
+  state.setAllowUnresolvedEsvPlaceholders(true);
+  return state;
+}
+
 describe('pushConnectorServersConfig', () => {
   it('sends the same requests as `importConfigEntities` after the command line has read the file', async () => {
     const state = newState();
@@ -796,7 +808,7 @@ describe('pushConnectorServersConfig', () => {
     const requests = answer({ data: { _id: ID } });
     await pushConnectorServersConfig({
       reader: readerOf({ [PATH]: goldenText() }),
-      state: newState(),
+      state: allowingState(),
     });
 
     expect(seen(requests)).toEqual(expected);
@@ -810,7 +822,7 @@ describe('pushConnectorServersConfig', () => {
 
     const outcomes = await pushConnectorServersConfig({
       reader: readerOf({ [PATH]: goldenText() }),
-      state: newState(),
+      state: allowingState(),
     });
 
     expect(outcomes).toEqual([{ id: ID }]);
@@ -831,7 +843,7 @@ describe('pushConnectorServersConfig', () => {
 
     const outcomes = await pushConnectorServersConfig({
       reader: readerOf({ [PATH]: text }),
-      state: newState(),
+      state: allowingState(),
     });
 
     expect(outcomes).toEqual([{ id: ID }]);
@@ -842,12 +854,14 @@ describe('pushConnectorServersConfig', () => {
 
   it('pushes what a pull gave: the entity without the revision and the modified properties', async () => {
     answer({ data: entity() });
-    const { fileSet } = await pullConnectorServersConfig({ state: newState() });
+    const { fileSet } = await pullConnectorServersConfig({
+      state: allowingState(),
+    });
     const requests = answer({ data: {} });
 
     await pushConnectorServersConfig({
       reader: createMemoryFileSetReader(fileSet),
-      state: newState(),
+      state: allowingState(),
     });
 
     const sent = JSON.parse(String(seen(requests)[0].data));
@@ -866,7 +880,7 @@ describe('pushConnectorServersConfig', () => {
     });
     const requests = answer({ data: {} });
 
-    await pushConnectorServersConfig({ reader, state: newState() });
+    await pushConnectorServersConfig({ reader, state: allowingState() });
 
     expect(asked).toEqual({ read: [PATH], listed: [] });
     expect(requests).toHaveLength(1);
@@ -903,8 +917,11 @@ describe('the methods of the facade', () => {
 
   it('pushes with the state of the instance: one PUT, one outcome', async () => {
     const requests = answer({ data: { _id: ID } });
+    const library = instance();
+    // the golden file names an ESV that the made-up tenant does not hold (see `allowingState`)
+    library.state.setAllowUnresolvedEsvPlaceholders(true);
 
-    const outcomes = await instance().idm.config.pushConnectorServersConfig(
+    const outcomes = await library.idm.config.pushConnectorServersConfig(
       readerOf({ [PATH]: goldenText() })
     );
 

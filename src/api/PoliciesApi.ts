@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import {
   type IdObjectSkeletonInterface,
   type NoIdObjectSkeletonInterface,
@@ -93,7 +94,7 @@ export async function getPoliciesByPolicySet({
     queryPoliciesByPolicySetURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    policySetId
+    encodeURIComponent(escapeFilterValue(policySetId, '"'))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

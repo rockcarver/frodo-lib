@@ -28,14 +28,19 @@ jest.unstable_mockModule('./IdmConfigOps', () => ({
   readConfigEntitiesByType: jest.fn(async (_args?: any): Promise<any[]> => []),
 }));
 
+// the modules hold what the file-set engine, which the module under test imports, takes from them
+const actualConsole = await import('../utils/Console');
 jest.unstable_mockModule('../utils/Console', () => ({
+  ...actualConsole,
   createProgressIndicator: jest.fn(() => 'progress-id'),
   debugMessage: jest.fn(),
   stopProgressIndicator: jest.fn(),
   updateProgressIndicator: jest.fn(),
 }));
 
+const actualExportImportUtils = await import('../utils/ExportImportUtils');
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
+  ...actualExportImportUtils,
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
 }));
 

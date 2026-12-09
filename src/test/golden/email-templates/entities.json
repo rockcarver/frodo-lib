@@ -1,0 +1,96 @@
+[
+  {
+    "_id": "emailTemplate/forgottenUsername",
+    "defaultLocale": "en",
+    "enabled": true,
+    "from": "",
+    "html": {
+      "en": "<html><body>{{#if object.userName}}<p>Your username is '{{object.userName}}'.</p>{{else}}If you received this email in error, please disregard.{{/if}}<p><a href=\"{{object.resumeURI}}\">Click here to login</a></p></body></html>\n",
+      "fr": "<html><body>{{#if object.userName}}<p>Votre nom d'utilisateur est '{{object.userName}}'.</p>{{else}}Si vous avez reçu cet e-mail par erreur, veuillez ne pas en tenir compte.{{/if}}<p><a href=\"{{object.resumeURI}}\">Cliquez ici pour vous connecter</a></p></body></html>\n"
+    },
+    "message": {
+      "en": "<html><head></head><body style=\"background-color: #324054; color: #455469; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><p>{{#if object.userName}}Your username is '{{object.userName}}'.</p><p>{{else}}If you received this email in error, please disregard.{{/if}}</p><p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Click here to login</a></p></div></body></html>\n",
+      "fr": "<html><head></head><body style=\"background-color: #324054; color: #455469; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\">{{#if object.userName}}<p>Votre nom d'utilisateur est '{{object.userName}}'.</p>{{else}}Si vous avez reçu cet e-mail par erreur, veuillez ne pas en tenir compte.{{/if}}<p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Cliquez ici pour vous connecter</a></p></div></body></html>\n"
+    },
+    "mimeType": "text/html",
+    "styles": "body{background-color:#324054;color:#5e6d82;padding:60px;text-align:center}a{text-decoration:none;color:#109cf1}.content{background-color:#fff;border-radius:4px;margin:0 auto;padding:48px;width:235px}\n",
+    "subject": {
+      "en": "Account Information - username",
+      "fr": "Informations sur le compte - nom d'utilisateur"
+    }
+  },
+  {
+    "_id": "emailTemplate/registration",
+    "defaultLocale": "en",
+    "enabled": true,
+    "from": "",
+    "html": {
+      "en": "<html><body><h3>This is your registration email.</h3><p><a href=\"{{object.resumeURI}}\">Email verification link</a></p></body></html>\n",
+      "fr": "<html><body><h3>Ceci est votre mail d'inscription.</h3><p><a href=\"{{object.resumeURI}}\">Lien de vérification email</a></p></body></html>\n"
+    },
+    "message": {
+      "en": "<html><head></head><body style=\"background-color: #324054; color: #5e6d82; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><h3>Click to reset your password</h3><p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Password reset link</a></p></div></body></html>\n",
+      "fr": "<html><head></head><body style=\"background-color: #324054; color: #5e6d82; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><h3>Cliquez pour réinitialiser votre mot de passe</h3><p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Mot de passe lien de réinitialisation</a></p></div></body></html>\n"
+    },
+    "mimeType": "text/html",
+    "styles": "body{background-color:#324054;color:#5e6d82;padding:60px;text-align:center}a{text-decoration:none;color:#109cf1}.content{background-color:#fff;border-radius:4px;margin:0 auto;padding:48px;width:235px}\n",
+    "subject": {
+      "en": "Register new account",
+      "fr": "Créer un nouveau compte"
+    }
+  },
+  {
+    "_id": "emailTemplate/resetPassword",
+    "defaultLocale": "en",
+    "enabled": true,
+    "from": "",
+    "html": {
+      "en": "<html><body><h3>Click to reset your password</h3><p><a href=\"{{object.resumeURI}}\">Password reset link</a></p></body></html>\n",
+      "fr": "<html><body><h3>Cliquez pour réinitialiser votre mot de passe</h3><p><a href=\"{{object.resumeURI}}\">Mot de passe lien de réinitialisation</a></p></body></html>\n"
+    },
+    "message": {
+      "en": "<html><head></head><body style=\"background-color: #324054; color: #5e6d82; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><h3>Click to reset your password</h3><p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Password reset link</a></p></div></body></html>\n",
+      "fr": "<html><head></head><body style=\"background-color: #324054; color: #5e6d82; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><h3>Cliquez pour réinitialiser votre mot de passe</h3><p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Mot de passe lien de réinitialisation</a></p></div></body></html>\n"
+    },
+    "mimeType": "text/html",
+    "styles": "body{background-color:#324054;color:#5e6d82;padding:60px;text-align:center}a{text-decoration:none;color:#109cf1}.content{background-color:#fff;border-radius:4px;margin:0 auto;padding:48px;width:235px}\n",
+    "subject": {
+      "en": "Reset your password",
+      "fr": "Réinitialisez votre mot de passe"
+    }
+  },
+  {
+    "_id": "emailTemplate/updatePassword",
+    "defaultLocale": "en",
+    "enabled": true,
+    "from": "",
+    "html": {
+      "en": "<h3>Verify email to update password</h3><p><a href=\"{{object.resumeURI}}\">Update password link</a></p>\n"
+    },
+    "message": {
+      "en": "<html><head></head><body style=\"background-color: #324054; color: #5e6d82; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><h3 id=\"verifyemailtoupdatepassword\">Verify email to update password</h3><p><a href=\"{{object.resumeURI}}\" style=\"text-decoration: none; color: #109cf1;\">Update password link</a></p></div></body></html>\n"
+    },
+    "mimeType": "text/html",
+    "styles": "body{background-color:#324054;color:#5e6d82;padding:60px;text-align:center}a{text-decoration:none;color:#109cf1}.content{background-color:#fff;border-radius:4px;margin:0 auto;padding:48px;width:235px}\n",
+    "subject": {
+      "en": "Update your password"
+    }
+  },
+  {
+    "_id": "emailTemplate/welcome",
+    "defaultLocale": "en",
+    "enabled": true,
+    "from": "",
+    "html": {
+      "en": "<html><body><p>Welcome to OpenIDM. Your username is '{{object.userName}}'.</p></body></html>\n"
+    },
+    "message": {
+      "en": "<html><head></head><body style=\"background-color: #324054; color: #5e6d82; padding: 60px; text-align: center;\"><div class=\"content\" style=\"background-color: #fff; border-radius: 4px; margin: 0 auto; padding: 48px; width: 235px;\"><p>Welcome to OpenIDM. Your username is '{{object.userName}}'.</p></div></body></html>\n"
+    },
+    "mimeType": "text/html",
+    "styles": "body{background-color:#324054;color:#5e6d82;padding:60px;text-align:center}a{text-decoration:none;color:#109cf1}.content{background-color:#fff;border-radius:4px;margin:0 auto;padding:48px;width:235px}\n",
+    "subject": {
+      "en": "Your account has been created"
+    }
+  }
+]

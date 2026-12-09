@@ -625,7 +625,7 @@ describe('agent types that have their own module', () => {
   // the types the generic agent code leaves to their modules, and the key
   // that each has in a full export (the guard test of ConfigOps checks that
   // this list and the constant of AgentOps agree)
-  const OWN = ['OAuth2Client', 'TrustedJwtIssuer', 'CIMDProfile'];
+  const OWN = ['OAuth2Client', 'TrustedJwtIssuer', 'CIMDProfile', 'AIAgent'];
   const typeItem = (_id: string) => ({ _id, name: `${_id} Agents` });
   const object = (type: string, id = `matrix-${type}`) => ({
     _id: id,

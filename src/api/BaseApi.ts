@@ -815,19 +815,19 @@ function curlirizeCallback(state: State, revealed: { secrets: boolean }) {
         // Access to config, request, and response
         printMessage({
           message: `${err.response?.status}${
-            err.response?.data['reason']
+            err.response?.data?.['reason']
               ? ' ' + err.response?.data['reason']
               : ''
           }${
-            err.response?.data['message']
+            err.response?.data?.['message']
               ? ' - ' + err.response?.data['message']
               : ''
           }${
-            err.response?.data['error']
+            err.response?.data?.['error']
               ? ' - ' + err.response?.data['error']
               : ''
           }${
-            err.response?.data['error_description']
+            err.response?.data?.['error_description']
               ? ' - ' + err.response?.data['error_description']
               : ''
           }`,
