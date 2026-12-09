@@ -23,7 +23,7 @@
     "where": {
       "path": "coreOAuth2ClientConfig.redirectionUris",
       "op": "anyMatches",
-      "value": "^http://|\\*"
+      "value": "^\\s*[hH][tT][tT][pP]://|\\*"
     }
   },
   "subject": {
@@ -34,7 +34,7 @@
     {
       "name": "redirectionUris",
       "path": "coreOAuth2ClientConfig.redirectionUris",
-      "matching": "^http://|\\*"
+      "matching": "^\\s*[hH][tT][tT][pP]://|\\*"
     }
   ],
   "mitigation": {
@@ -78,6 +78,62 @@
         }
       ],
       "expect": "none"
+    },
+    {
+      "name": "an upper-case scheme is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "HTTP://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a mixed-case scheme is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "Http://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a scheme after white space is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              " http://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a wildcard host is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "https://*.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
     }
   ],
   "requires": {

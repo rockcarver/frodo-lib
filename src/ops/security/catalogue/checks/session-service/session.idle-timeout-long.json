@@ -4,7 +4,7 @@
   "title": "Session idle timeout is longer than the recommended {policy.session.maxIdleMinutes} minutes",
   "name": "Session idle timeout too long",
   "risk": "medium",
-  "explanation": "An abandoned but authenticated session remains usable for longer than the configured security policy. Leaving a browser or device unattended increases the time another person can reuse that session without signing in again.",
+  "explanation": "An abandoned but authenticated session remains usable for longer than the configured security policy. Leaving a browser or device unattended increases the time another person can reuse that session without signing in again. The check reads the session service configured for the realm; a value that a user, node or tree sets at a lower level, or that the realm inherits from the global service, is not read.",
   "riskRationale": "The longer window increases exposure after a device or session is left unattended; it does not by itself demonstrate that a token was stolen or that another protection is absent.",
   "applies": {
     "deployments": [

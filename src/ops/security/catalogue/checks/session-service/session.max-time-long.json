@@ -4,7 +4,7 @@
   "title": "Maximum session time is longer than {policy.session.maxSessionMinutes} minutes",
   "name": "Maximum session lifetime too long",
   "risk": "low",
-  "explanation": "Sessions can remain authenticated for longer than the configured security policy, even when activity continues. A long maximum lifetime gives an attacker more time to benefit from a stolen session before the deployment requires a new login.",
+  "explanation": "Sessions can remain authenticated for longer than the configured security policy, even when activity continues. A long maximum lifetime gives an attacker more time to benefit from a stolen session before the deployment requires a new login. The check reads the session service configured for the realm; a value that a user, node or tree sets at a lower level, or that the realm inherits from the global service, is not read.",
   "riskRationale": "This widens the usable lifetime of a compromised session, while exploitability still requires access to a valid session and depends on the deployment’s other controls.",
   "applies": {
     "deployments": [
