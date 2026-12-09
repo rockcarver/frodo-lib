@@ -481,3 +481,216 @@ describe('source handling and evidence', () => {
     expect(result.unreadable).toEqual([]);
   });
 });
+
+describe('the values a mitigation plan would write are bounded', () => {
+  // The user info of a URL is a secret: it must not reach a report.
+  const secret = 'S3CRET-CANARY';
+  const withSecret = ['http://user:', secret, '@a/cb'].join('');
+  const versions = { lib: SECURITY_CAPABILITIES.baseline };
+  const clientFixture = {
+    _id: 'c1',
+    coreOAuth2ClientConfig: { redirectionUris: ['http://a/cb', 'https://k'] },
+  };
+  const probe = (
+    read: SecuritySourceName,
+    script: SecurityScriptStep[],
+    over: Partial<SecurityCheck>,
+    data: unknown
+  ): SecurityCheck =>
+    ({
+      id: 'xx.probe',
+      family: 'XPR',
+      title: 'probe',
+      name: 'probe',
+      risk: 'medium',
+      applies: { deployments: ['cloud'] },
+      read,
+      evidence: ['coreOAuth2ClientConfig.redirectionUris'],
+      subject: { type: 'oauth2-client', id: '{element._id}' },
+      evaluate: {
+        type: 'each',
+        where: {
+          path: 'coreOAuth2ClientConfig.redirectionUris',
+          op: 'present',
+        },
+      },
+      mitigation: {
+        strategy: 'guarded',
+        summary: 'probe',
+        manual: { console: 'Probe' },
+        reversible: true,
+        preconditions: [],
+        script,
+        params: { p: { type: 'string', default: 'default' } },
+      },
+      requires: { lib: SECURITY_CAPABILITIES.baseline },
+      tests: [{ name: 'finds', data, expect: 'finding' }],
+      ...over,
+    }) as SecurityCheck;
+  const clientProbe = (script: SecurityScriptStep[]) =>
+    probe('oauth2-clients', script, {}, [clientFixture]);
+  const passwordProbe = (script: SecurityScriptStep[]) =>
+    probe(
+      'password-policy',
+      script,
+      {
+        subject: { type: 'password-policy', id: '{realm}_user' },
+        evidence: [{ name: 'validators', list: 'validator', path: 'type' }],
+        evaluate: {
+          type: 'lacks',
+          from: 'validator',
+          where: { path: 'type', op: 'eq', value: 'never' },
+        },
+      },
+      { validator: [{ type: 'length-based', minPasswordLength: 8 }] }
+    );
+  const plan = async (
+    check: SecurityCheck,
+    data: unknown,
+    params: Record<string, unknown> = {}
+  ) => {
+    const result = loadSecurityCatalogue({
+      layers: [
+        { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [check] },
+      ],
+      policy,
+      versions,
+      mode: 'author',
+    });
+    expect(result.problems).toEqual([]);
+    const { findings, unreadable } = await runSecurityChecks({
+      checks: result.checks.filter((item) => item.id === check.id),
+      policy,
+      realm: 'alpha',
+      readSource: () => structuredClone(data),
+      params: { [check.id]: params },
+    });
+    expect(unreadable).toEqual([]);
+    expect(findings).toHaveLength(1);
+    return findings[0].mitigation.steps.find((step) => step.writes)!;
+  };
+  const big = 'x'.repeat(5 * 1024 * 1024);
+
+  const steps: [string, () => SecurityCheck, unknown][] = [
+    [
+      'set',
+      () =>
+        clientProbe([
+          {
+            op: 'set',
+            path: 'coreOAuth2ClientConfig.redirectionUris',
+            to: ['${param.p}'],
+          },
+        ]),
+      [clientFixture],
+    ],
+    [
+      'add-element',
+      () =>
+        clientProbe([
+          {
+            op: 'add-element',
+            to: 'coreOAuth2ClientConfig.redirectionUris',
+            value: { uri: '${param.p}' },
+          },
+        ]),
+      [clientFixture],
+    ],
+    [
+      'set-in-element',
+      () =>
+        passwordProbe([
+          {
+            op: 'set-in-element',
+            from: 'validator',
+            where: { path: 'type', op: 'eq', value: 'length-based' },
+            path: 'minPasswordLength',
+            to: '${param.p}',
+          },
+        ]),
+      { validator: [{ type: 'length-based', minPasswordLength: 8 }] },
+    ],
+  ];
+
+  it.each(steps)(
+    'masks the user info of a URL and cuts a huge value in the %s step',
+    async (_name, build, data) => {
+      const masked = await plan(build(), data, { p: withSecret });
+      expect(JSON.stringify(masked)).not.toContain(secret);
+      expect(JSON.stringify(masked.to)).toContain('http://***@a/cb');
+      const cut = await plan(build(), data, { p: `${withSecret}${big}` });
+      expect(JSON.stringify(cut)).not.toContain(secret);
+      expect(JSON.stringify(cut.to).length).toBeLessThan(5000);
+    }
+  );
+
+  it('masks and cuts what a remove-values step keeps', async () => {
+    const check = clientProbe([
+      {
+        op: 'remove-values',
+        path: 'coreOAuth2ClientConfig.redirectionUris',
+        matching: '^https',
+      },
+    ]);
+    const uris = [withSecret, 'https://k', `http://a/${big}`];
+    const step = await plan(check, [
+      { _id: 'c1', coreOAuth2ClientConfig: { redirectionUris: uris } },
+    ]);
+    expect(JSON.stringify(step)).not.toContain(secret);
+    expect(step.from).toEqual([
+      'http://***@a/cb',
+      'https://k',
+      expect.any(String),
+    ]);
+    expect(step.to).toEqual(['http://***@a/cb', expect.any(String)]);
+    expect(JSON.stringify(step).length).toBeLessThan(20000);
+  });
+
+  it('masks and cuts what a remove-values step with a list of values keeps', async () => {
+    const check = clientProbe([
+      {
+        op: 'remove-values',
+        path: 'coreOAuth2ClientConfig.redirectionUris',
+        values: ['https://k'],
+      },
+    ]);
+    const step = await plan(check, [
+      {
+        _id: 'c1',
+        coreOAuth2ClientConfig: { redirectionUris: [withSecret, 'https://k'] },
+      },
+    ]);
+    expect(JSON.stringify(step)).not.toContain(secret);
+    expect(step.to).toEqual(['http://***@a/cb']);
+  });
+
+  it('keeps an element that a step adds, as the bundled length check does', async () => {
+    const check = loaded.checks.find(
+      (item) => item.id === 'password.min-length'
+    )!;
+    const { findings } = await runSecurityChecks({
+      checks: [check],
+      policy,
+      realm: 'alpha',
+      readSource: () => ({ validator: [] }),
+    });
+    const step = findings[0].mitigation.steps.find((item) => item.writes)!;
+    expect(step.to).toMatchObject({ type: 'length-based', enabled: true });
+  });
+
+  it('cuts the name of the element a set-in-element step changes', async () => {
+    const check = passwordProbe([
+      {
+        op: 'set-in-element',
+        from: 'validator',
+        where: { path: 'enabled', op: 'eq', value: true },
+        path: 'minPasswordLength',
+        to: 8,
+      },
+    ]);
+    const step = await plan(check, {
+      validator: [{ type: big, enabled: true, minPasswordLength: 8 }],
+    });
+    expect(String(step.element).length).toBeLessThanOrEqual(4096);
+  });
+});

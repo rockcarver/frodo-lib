@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   compileSecurityRegex,
   safeSecurityEvidenceValue,
+  safeSecurityPlanValue,
   securityPathProblem,
   securityRegexTest,
 } from './Safety';
@@ -489,7 +490,7 @@ export async function runSecurityChecks({
           op: step.op,
           path: step.path,
           from: safeSecurityEvidenceValue(securityGet(data, step.path)),
-          to: resolve(step.to, scope),
+          to: safeSecurityPlanValue(resolve(step.to, scope)),
           writes: true,
         });
       } else if (step.op === 'remove-values') {
@@ -509,7 +510,9 @@ export async function runSecurityChecks({
           op: step.op,
           path: step.path,
           from: safeSecurityEvidenceValue(current),
-          to: current.filter((item) => !gone.includes(item)),
+          to: safeSecurityEvidenceValue(
+            current.filter((item) => !gone.includes(item))
+          ),
           writes: true,
         });
       } else if (step.op === 'add-element') {
@@ -519,7 +522,7 @@ export async function runSecurityChecks({
           op: step.op,
           path: step.to,
           from: null,
-          to: resolve(step.value, scope),
+          to: safeSecurityPlanValue(resolve(step.value, scope)),
           writes: true,
         });
       } else if (step.op === 'set-in-element') {
@@ -535,9 +538,11 @@ export async function runSecurityChecks({
           list: step.from,
           path: step.path,
           index,
-          element: String(element?.type ?? element?._id ?? null),
+          element: safeSecurityEvidenceValue(
+            String(element?.type ?? element?._id ?? null)
+          ) as string,
           from: safeSecurityEvidenceValue(securityGet(element, step.path)),
-          to: resolve(step.to, scope),
+          to: safeSecurityPlanValue(resolve(step.to, scope)),
           writes: true,
         });
       } else if (step.op === 'foreach') {
