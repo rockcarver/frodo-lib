@@ -3,13 +3,14 @@ import StateImpl from '../../shared/State';
 import { FrodoError } from '../FrodoError';
 import {
   BUILTIN_SECURITY_CATALOGUE,
+  declaredSecurityChecks,
   loadSecurityCatalogue,
   resolveSecurityVersions,
   SECURITY_CAPABILITIES,
   validateSecurityCheck,
 } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
-import { scanSecurity, validateChecks } from './SecurityOps';
+import { scanSecurity, statusChecks, validateChecks } from './SecurityOps';
 import type {
   SecurityCatalogueDocument,
   SecurityCheck,
@@ -1047,6 +1048,76 @@ describe('a layer whose properties cannot be read', () => {
     expect(result.problems).toEqual([
       'layer 1: catalogue layer is not an object',
     ]);
+  });
+
+  describe('a layer that has no JSON form and a property that throws', () => {
+    const throwingFunction = (): SecurityCatalogueDocument => {
+      const layerFunction = function () {
+        return 1;
+      };
+      Object.defineProperty(layerFunction, 'checks', {
+        get() {
+          throw new Error('checks boom');
+        },
+      });
+      return layerFunction as unknown as SecurityCatalogueDocument;
+    };
+    const throwingProxy = (): SecurityCatalogueDocument =>
+      new Proxy(function () {}, {
+        get(_target, key) {
+          if (key === 'toJSON') return undefined;
+          throw new Error(`proxy boom ${String(key)}`);
+        },
+      }) as unknown as SecurityCatalogueDocument;
+    const kinds: [string, () => SecurityCatalogueDocument][] = [
+      ['a function with a getter that throws', throwingFunction],
+      ['a function-valued proxy that throws on every read', throwingProxy],
+    ];
+
+    it.each(kinds)(
+      'reads %s as a layer that is not an object, in load, validate, scan and the list of declared checks',
+      async (_name, build) => {
+        const expected = ['layer 1: catalogue layer is not an object'];
+        expect(
+          loadSecurityCatalogue({ layers: [build()], policy, versions })
+            .problems
+        ).toEqual(expected);
+        // the bundled checks only: nothing of the layer is read again
+        expect(declaredSecurityChecks([build()])).toEqual(
+          declaredSecurityChecks([])
+        );
+        const validation = await validateChecks({
+          state,
+          versions,
+          layers: [build()],
+        });
+        expect(validation.ok).toBe(false);
+        expect(validation.problems).toEqual(expected);
+        // status lists no layer for it, and does not throw
+        expect(
+          statusChecks({ state, versions, layers: [build()] }).layers
+        ).toEqual(statusChecks({ state, versions, layers: [] }).layers);
+        const report = await scanSecurity({
+          state,
+          realm: 'alpha',
+          versions,
+          layers: [build(), other],
+          readSource: () => ({}),
+          checks: ['yy.probe'],
+        });
+        expect(report.catalogue.problems).toEqual(expected);
+        await expect(
+          scanSecurity({
+            state,
+            realm: 'alpha',
+            versions,
+            layers: [build()],
+            readSource: () => ({}),
+            families: ['XPR'],
+          })
+        ).rejects.toThrow(/Unknown security check or family: XPR/);
+      }
+    );
   });
 
   it('reads the checks a layer declares from a copy, so that a family of a throwing layer is unknown, not a crash', async () => {

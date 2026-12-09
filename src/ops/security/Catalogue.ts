@@ -570,12 +570,12 @@ function failureText(error: unknown): string {
 function plainSecurityLayer(
   layer: unknown,
   index: number
-): { document: SecurityCatalogueDocument } | { failure: string } {
+): { document: SecurityCatalogueDocument | undefined } | { failure: string } {
   try {
     const text = JSON.stringify(layer);
-    // undefined, a function and a symbol have no JSON form: not an object
-    if (text === undefined)
-      return { document: layer as SecurityCatalogueDocument };
+    // undefined, a function and a symbol have no JSON form: not an object, and
+    // nothing of it is read again (a function may have a throwing property)
+    if (text === undefined) return { document: undefined };
     return {
       document: normalizeSecurityCatalogue(JSON.parse(text)),
     };

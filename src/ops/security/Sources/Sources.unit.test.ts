@@ -451,6 +451,57 @@ describe('sources that a deployment does not offer', () => {
     ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
   });
 
+  describe('a refusal wrapped in layers of FrodoError', () => {
+    // The innermost wrapper copies the 403 of the answer it wraps, so the
+    // search (at most 7 levels below the top) still sees it under 7 layers.
+    const wrappedIn = (levels: number): Error => {
+      let failure: Error = answer(403);
+      for (let level = 0; level < levels; level++)
+        failure = new FrodoError(`level ${level}`, [failure]);
+      return failure;
+    };
+
+    it.each([0, 1, 3, 7])(
+      'reads a refusal under %i layers as not applicable',
+      async (levels) => {
+        await expect(
+          readAuthenticationSecuritySource(
+            { state: cloud('/') },
+            authnReader(wrappedIn(levels))
+          )
+        ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+        await expect(
+          readClientsSecuritySource(
+            { state: cloud('/') },
+            clientsReader(wrappedIn(levels))
+          )
+        ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+      }
+    );
+
+    it.each([8, 9, 40])(
+      'keeps a refusal under %i layers an unreadable source, because the search for a refusal stops at the 7th layer',
+      async (levels) => {
+        const authn = readAuthenticationSecuritySource(
+          { state: cloud('/') },
+          authnReader(wrappedIn(levels))
+        );
+        await expect(authn).rejects.toMatchObject({
+          message: 'Error reading security authentication settings',
+        });
+        await expect(authn).rejects.not.toBeInstanceOf(
+          SecuritySourceNotApplicableError
+        );
+        await expect(
+          readClientsSecuritySource(
+            { state: cloud('/') },
+            clientsReader(wrappedIn(levels))
+          )
+        ).rejects.not.toBeInstanceOf(SecuritySourceNotApplicableError);
+      }
+    );
+  });
+
   it('does not let a state that cannot name its realm hide a failure', async () => {
     await expect(
       readAuthenticationSecuritySource(
