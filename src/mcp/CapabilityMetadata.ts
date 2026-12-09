@@ -4033,6 +4033,88 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       "Reads the current AM session — username/universalId of the authenticated subject, realm, and session expiration. Works for both admin and service-account-authenticated MCP sessions, but the sessions differ in kind: an admin session is a real login session (session-length maxSessionExpirationTime, hours out); a service account has no real AM session at all — this reads a short-lived session synthesized as a workaround so bearer-token-only credentials can still call AM's session-cookie-based endpoints, and its maxSessionExpirationTime is only minutes past latestAccessTime, not a reliable long-lived value. info.getInfo's authenticatedSubject field is the more architecturally reliable identity check for both credential types (no session dependency at all, verified live against both), but currently sits at critical risk itself because its raw response also carries live session/bearer tokens — pending redaction or a dedicated minimal skill, not a drop-in lower-risk substitute today.",
   },
 
+  // W1-W4 introduce the library and CLI only. W7 will enable the read-only
+  // security capabilities after its dedicated MCP policy tests. Keep them out
+  // of discovery until then; these reviewed entries preserve their intended
+  // classification and prevent accidental early exposure.
+  'security.scan': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: true,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Reads realm security configuration and returns allow-listed findings with explicit coverage; never applies mitigations. Deferred to W7 for MCP policy review.',
+  },
+  'security.describe': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Describes an already obtained finding without additional tenant reads. Deferred to W7 for MCP policy review.',
+  },
+  'security.checks.load': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityCheck',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Loads data definitions without filesystem or tenant access. Deferred to W7; MCP will never accept caller-supplied catalogue paths.',
+  },
+  'security.checks.validate': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityCheck',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Validates data definitions and simulates mitigations on inline fixtures only. Deferred to W7 for MCP policy review.',
+  },
+  'security.checks.status': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityCatalogue',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Reports local catalogue versions, hashes, and not-loaded definitions. Deferred to W7 for MCP policy review.',
+  },
+  'security.baseline.compare': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityBaseline',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Pure baseline comparison with no file or tenant I/O. Deferred to W7 for MCP policy review.',
+  },
+  'security.baseline.accept': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityBaseline',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Returns modified baseline data only; writes no file and changes no tenant. Deferred to W7 for MCP policy review.',
+  },
+
   // ---------------------------------------------------------------------
   // utils.* — reviewed against "would an autonomous agentic MCP client
   // plausibly call this directly", not "does the library use it

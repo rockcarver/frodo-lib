@@ -9708,6 +9708,78 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<WorkflowSkeleton[]>} promise that resolves to an array of workflow objects",
   },
   {
+    typeName: "SecurityChecks",
+    methodName: "load",
+    signature: "load(options?: LoadSecurityCatalogueOptions): SecurityLoadedCatalogue",
+    description: "Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`.",
+    params: [
+      { name: "options", type: "LoadSecurityCatalogueOptions", description: "Layers, policy, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting", required: false },
+    ],
+    returns: "{SecurityLoadedCatalogue} the loaded checks, layer provenance, definitions not loaded, disabled and overridden checks, and problems",
+  },
+  {
+    typeName: "SecurityChecks",
+    methodName: "validate",
+    signature: "validate( options?: LoadSecurityCatalogueOptions ): Promise<SecurityChecksValidationResult>",
+    description: "Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here.",
+    params: [
+      { name: "options", type: "LoadSecurityCatalogueOptions", description: "Layers, policy and version settings", required: false },
+    ],
+    returns: "{Promise<SecurityChecksValidationResult>} a promise resolving to the problems, definitions not loaded, inline-test results, layer provenance, and disabled and overridden checks",
+  },
+  {
+    typeName: "SecurityChecks",
+    methodName: "status",
+    signature: "status(options?: LoadSecurityCatalogueOptions): SecurityCatalogueStatus",
+    description: "Describe the catalogue version, its layers and the definitions not loaded, without reading a tenant.",
+    params: [
+      { name: "options", type: "LoadSecurityCatalogueOptions", description: "Layers, policy and version settings", required: false },
+    ],
+    returns: "{SecurityCatalogueStatus} the catalogue version, layers, runtime versions, definitions not loaded, and disabled and overridden checks",
+  },
+  {
+    typeName: "SecurityBaselines",
+    methodName: "compare",
+    signature: "compare( findings: SecurityFinding[], options?: CompareSecurityBaselineOptions ): ReturnType<typeof compareSecurityBaseline>",
+    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm, and a record without a realm tag is never resolved or pruned by a comparison of one realm unless the baseline file names exactly one realm.",
+    params: [
+      { name: "findings", type: "SecurityFinding[]", description: "Current security findings", required: true },
+      { name: "options", type: "CompareSecurityBaselineOptions", description: "Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings", required: false },
+    ],
+    returns: "{SecurityBaselineComparison} the status of each finding, the resolved records, the summary and the next baseline",
+  },
+  {
+    typeName: "SecurityBaselines",
+    methodName: "accept",
+    signature: "accept( baseline: SecurityBaseline, options: AcceptSecurityBaselineOptions ): SecurityBaseline",
+    description: "Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed.",
+    params: [
+      { name: "baseline", type: "SecurityBaseline", description: "Baseline to update", required: true },
+      { name: "options", type: "AcceptSecurityBaselineOptions", description: "Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry", required: true },
+    ],
+    returns: "{SecurityBaseline} a new baseline with the acknowledgement",
+  },
+  {
+    typeName: "Security",
+    methodName: "scan",
+    signature: "scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>",
+    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete.",
+    params: [
+      { name: "options", type: "ScanSecurityOptions", description: "Realm, filters, policy, layers, baseline, strictness, runtime versions and failure threshold", required: false },
+    ],
+    returns: "{Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)",
+  },
+  {
+    typeName: "Security",
+    methodName: "describe",
+    signature: "describe(finding: SecurityFinding): SecurityFinding",
+    description: "Resolve the complete description of a finding.",
+    params: [
+      { name: "finding", type: "SecurityFinding", description: "A finding returned by a scan", required: true },
+    ],
+    returns: "{SecurityFinding} an independent copy of the finding, including its mitigation plan",
+  },
+  {
     typeName: "Base64",
     methodName: "isBase64Encoded",
     signature: "isBase64Encoded(input: any): boolean",

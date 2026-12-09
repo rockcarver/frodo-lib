@@ -67,10 +67,23 @@ export type OAuth2ClientSkeleton = AmConfigEntityInterface & {
  * @returns {Promise<PagedResult>} a promise that resolves to a PagedResults object containing an array of oauth2client objects
  */
 export async function getOAuth2Clients({
+  pageSize,
+  pageCookie,
   state,
 }: {
+  /** Maximum number of entries to request, from 1 to 1000. */
+  pageSize?: number;
+  /** Opaque continuation returned by the preceding page. */
+  pageCookie?: string;
   state: State;
 }): Promise<PagedResult<OAuth2ClientSkeleton>> {
+  if (
+    pageSize !== undefined &&
+    (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000)
+  )
+    throw new Error(
+      'OAuth2 client page size must be an integer from 1 to 1000'
+    );
   const urlString = util.format(
     oauth2ClientListURLTemplate,
     state.getHost(),
@@ -82,6 +95,14 @@ export async function getOAuth2Clients({
     state,
   }).get(urlString, {
     withCredentials: true,
+    ...(pageSize !== undefined || pageCookie
+      ? {
+          params: {
+            ...(pageSize !== undefined ? { _pageSize: pageSize } : {}),
+            ...(pageCookie ? { _pagedResultsCookie: pageCookie } : {}),
+          },
+        }
+      : {}),
   });
   return data;
 }

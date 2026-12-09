@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "source": "defaults taken from the AIC and AM security guides; a customer policy file overrides any value",
+  "session": { "maxIdleMinutes": 15, "maxSessionMinutes": 120 },
+  "password": { "minLength": 12 }
+}

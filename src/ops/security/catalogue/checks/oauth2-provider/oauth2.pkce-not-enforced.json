@@ -1,0 +1,94 @@
+{
+  "id": "oauth2.pkce-not-enforced",
+  "family": "OA2",
+  "title": "The OAuth 2.0 provider does not enforce PKCE",
+  "name": "PKCE not enforced",
+  "risk": "medium",
+  "explanation": "The provider accepts authorization-code exchanges without Proof Key for Code Exchange. PKCE binds an authorization code to the client that started the flow, helping prevent an intercepted code from being redeemed by another party.",
+  "riskRationale": "Exploitation requires access to an authorization code and depends on the client and its other protections; confidential-client authentication can provide additional protection.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "am:oauth2-authz-grant-pkce"
+  ],
+  "claims": [],
+  "read": "oauth2-provider",
+  "evaluate": {
+    "type": "property",
+    "path": "advancedOAuth2Config.codeVerifierEnforced",
+    "op": "in",
+    "value": [
+      "false",
+      false
+    ]
+  },
+  "subject": {
+    "type": "oauth2-provider",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "advancedOAuth2Config.codeVerifierEnforced"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Enforce PKCE for authorization code grant clients.",
+    "preconditions": [
+      {
+        "kind": "references",
+        "message": "Clients using the authorization code grant without PKCE will fail until they send a code challenge and verifier."
+      }
+    ],
+    "script": [
+      {
+        "op": "set",
+        "path": "advancedOAuth2Config.codeVerifierEnforced",
+        "to": "true"
+      },
+      {
+        "op": "assert",
+        "that": {
+          "path": "advancedOAuth2Config.codeVerifierEnforced",
+          "op": "eq",
+          "value": "true"
+        }
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Realm > Services > OAuth2 Provider > Advanced",
+      "docs": [
+        "am:am-oauth2/oauth2-authz-grant-pkce"
+      ]
+    }
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "PKCE off (string value as exported)",
+      "data": {
+        "advancedOAuth2Config": {
+          "codeVerifierEnforced": "false"
+        }
+      },
+      "expect": "finding",
+      "expectTo": "true"
+    },
+    {
+      "name": "PKCE enforced",
+      "data": {
+        "advancedOAuth2Config": {
+          "codeVerifierEnforced": "true"
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "basis": "am:am-oauth2/oauth2-authz-grant-pkce says AM honours a code exchange when the client sends code_challenge regardless of the Code Verifier Parameter Required setting, and does not recommend enforcing it. Enforcing breaks clients that send no verifier. Maintainers approve this as a medium, guarded check. The script uses the exported string form; Q14 must verify the live writer's accepted payload type before release 2."
+}

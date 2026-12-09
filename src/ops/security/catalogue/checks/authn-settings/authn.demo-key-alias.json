@@ -1,0 +1,51 @@
+{
+  "id": "authn.demo-key-alias",
+  "family": "ATH",
+  "title": "The realm uses the demo key alias \"test\"",
+  "name": "Demo signing key alias",
+  "risk": "info",
+  "explanation": "A demo key can be known to anyone who has access to the product examples. If trust decisions rely on it, an attacker may be able to forge signed artifacts accepted by the realm. Confirm the key alias, its use, and rollover requirements before changing it.",
+  "riskRationale": "The impact can include forged security artifacts across the realm, but applicability and remediation depend on how the deployment uses that alias.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ],
+    "note": "informational on cloud: the platform manages keys"
+  },
+  "guide": [
+    "am:security/change-signing-key"
+  ],
+  "claims": [],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "path": "security.keyAlias",
+    "op": "eq",
+    "value": "test"
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "security.keyAlias"
+  ],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Self-managed AM: create a production key alias and point the realm at it. On Advanced Identity Cloud the platform manages the keys; confirm with Ping before changing it.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+      "console": "Realm > Authentication > Settings > Security > Key alias",
+      "docs": [
+        "am:security/change-signing-key"
+      ]
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "note": "What each evaluator capability needs, as the minimum frodo-lib version that has it. The validator derives the minimum version of a check from the capabilities it uses and refuses a declared requires.lib that is lower. The loader refuses any capability it does not know, which is the safety net when a definition forgets to declare a version. Bump a capability's version only when it is first shipped; add a capability here in the same change that adds it to the code.",
+  "baseline": "5.0.0-71",
+  "baselineNote": "PLACEHOLDER: the first frodo-lib release that ships `frodo.security`. v5.0.0-70 is the version these drafts were written against. Set this when the release is cut.",
+  "sources": { "authn-settings": "5.0.0-71", "session-service": "5.0.0-71", "oauth2-provider": "5.0.0-71", "oauth2-clients": "5.0.0-71", "password-policy": "5.0.0-71" },
+  "evaluate": { "property": "5.0.0-71", "each": "5.0.0-71", "lacks": "5.0.0-71", "select": "5.0.0-71" },
+  "predicates": { "eq": "5.0.0-71", "ne": "5.0.0-71", "gt": "5.0.0-71", "lt": "5.0.0-71", "in": "5.0.0-71", "absent": "5.0.0-71", "present": "5.0.0-71", "containsAny": "5.0.0-71", "anyMatches": "5.0.0-71" },
+  "script": { "set": "5.0.0-71", "remove-values": "5.0.0-71", "add-element": "5.0.0-71", "set-in-element": "5.0.0-71", "foreach": "5.0.0-71", "assert": "5.0.0-71" }
+}
