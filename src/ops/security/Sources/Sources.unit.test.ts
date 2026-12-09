@@ -200,6 +200,10 @@ describe('authentication settings and the OAuth2 provider reject answers that ar
     ['undefined', undefined],
     ['a list', []],
     ['a list of sections', [{ accountlockout: {} }]],
+    [
+      'a list that carries a section as a property',
+      Object.assign([], { accountlockout: {}, advancedOAuth2Config: {} }),
+    ],
     ['a number', 7],
     ['an empty object', {}],
     ['an object of something else', { name: 'x', error: 'proxy' }],
