@@ -214,6 +214,14 @@ export interface SecurityResolvedWrite {
   writes: boolean;
 }
 
+/**
+ * What a mitigation would do, as a flat list of writes. The values inside a
+ * step are bounded like evidence (text, items, depth, user info of URLs). The
+ * number of steps is not: a plan has one step per item of a `foreach`, so it is
+ * as long as the list it comes from, while an evidence list stops at 1000
+ * items. A plan is never cut, because a cut plan would describe a change that
+ * is not the one to make.
+ */
 export interface SecurityMitigationPlan {
   strategy: SecurityMitigationStrategy;
   summary: string;
@@ -232,8 +240,16 @@ export interface SecurityFinding {
   check: string;
   /** Human-readable family name followed by its stable code. */
   familyLabel?: string;
+  /**
+   * What the finding is about. The `id` is cut to 4096 characters and the user
+   * info of any URL in it is masked, like an evidence value, so that an id of
+   * any size gives a report of a bounded size. The `id` of the finding itself
+   * is derived from the whole subject id, so it is the same for an id that is
+   * cut, and tells apart two ids that differ only beyond the cut.
+   */
   subject: SecuritySubject;
   risk: SecurityRisk;
+  /** The title, with `{element._id}` cut and masked in the same way. */
   title: string;
   /** Name of the customer layer that changed this check's risk; absent when the risk is the catalogue's own. */
   riskOverriddenBy?: string;

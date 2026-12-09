@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  boundedSecurityText,
   compileSecurityRegex,
   safeSecurityEvidenceValue,
   safeSecurityPlanValue,
@@ -273,22 +274,41 @@ export function securitySetPath(
   else current[last] = value;
 }
 
-function resolve(value: unknown, scope: Scope): unknown {
-  if (Array.isArray(value)) return value.map((item) => resolve(item, scope));
+/**
+ * Replace the `${name.field}` templates of a script value. With `output` the
+ * value is going into a plan, and what a template takes from the data (an item
+ * of a `foreach`, but also the policy and the parameters, whose values are
+ * scalars) is bounded and masked like evidence: text is cut and the user info
+ * of its URLs is masked. A template copies one text, number or boolean: an
+ * object or a list is not copied (`[object omitted]`), because a field of the
+ * allow-list holds a scalar and what a tenant stores under it beyond that is
+ * not for a report. Without `output` the value is only compared, and stays as
+ * it is.
+ */
+function resolve(value: unknown, scope: Scope, output = false): unknown {
+  if (Array.isArray(value))
+    return value.map((item) => resolve(item, scope, output));
   if (isObject(value))
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, resolve(item, scope)])
+      Object.entries(value).map(([key, item]) => [
+        key,
+        resolve(item, scope, output),
+      ])
     );
   if (typeof value !== 'string') return value;
+  const take = (name: string, path: string | undefined): unknown => {
+    const found = path ? securityGet(scope[name], path) : scope[name];
+    if (!output) return found;
+    return found !== null && typeof found === 'object'
+      ? '[object omitted]'
+      : safeSecurityEvidenceValue(found);
+  };
   const whole = value.match(/^\$\{([a-zA-Z]+)(?:\.([^}]+))?\}$/);
-  if (whole && Object.hasOwn(scope, whole[1]))
-    return whole[2] ? securityGet(scope[whole[1]], whole[2]) : scope[whole[1]];
+  if (whole && Object.hasOwn(scope, whole[1])) return take(whole[1], whole[2]);
   return value.replace(
     /\$\{([a-zA-Z]+)(?:\.([^}]+))?\}/g,
     (match, name: string, path: string | undefined) =>
-      Object.hasOwn(scope, name)
-        ? String(path ? securityGet(scope[name], path) : scope[name])
-        : match
+      Object.hasOwn(scope, name) ? String(take(name, path)) : match
   );
 }
 
@@ -438,12 +458,19 @@ export async function runSecurityChecks({
     return cache.get(name);
   };
 
-  const fill = (template: string, context: { element?: DataObject }): string =>
+  const fill = (
+    template: string,
+    context: { element?: DataObject },
+    bounded = false
+  ): string =>
     template.replace(
       /\{(realm|element\._id|policy\.[a-zA-Z.]+)\}/g,
       (_, key: string) => {
         if (key === 'realm') return realm;
-        if (key === 'element._id') return String(context.element?._id);
+        if (key === 'element._id') {
+          const id = String(context.element?._id);
+          return bounded ? boundedSecurityText(id) : id;
+        }
         return String(securityGet(policy, key.slice(7)));
       }
     );
@@ -490,7 +517,7 @@ export async function runSecurityChecks({
           op: step.op,
           path: step.path,
           from: safeSecurityEvidenceValue(securityGet(data, step.path)),
-          to: safeSecurityPlanValue(resolve(step.to, scope)),
+          to: safeSecurityPlanValue(resolve(step.to, scope, true)),
           writes: true,
         });
       } else if (step.op === 'remove-values') {
@@ -522,7 +549,7 @@ export async function runSecurityChecks({
           op: step.op,
           path: step.to,
           from: null,
-          to: safeSecurityPlanValue(resolve(step.value, scope)),
+          to: safeSecurityPlanValue(resolve(step.value, scope, true)),
           writes: true,
         });
       } else if (step.op === 'set-in-element') {
@@ -542,10 +569,13 @@ export async function runSecurityChecks({
             String(element?.type ?? element?._id ?? null)
           ) as string,
           from: safeSecurityEvidenceValue(securityGet(element, step.path)),
-          to: safeSecurityPlanValue(resolve(step.to, scope)),
+          to: safeSecurityPlanValue(resolve(step.to, scope, true)),
           writes: true,
         });
       } else if (step.op === 'foreach') {
+        // One step per item, however long the list: a plan is never cut, because
+        // a cut plan would describe a change that is not the one to make (the
+        // values inside a step are bounded, the number of steps is not).
         if (!step.in || !step.as)
           throw new Error('A foreach step needs in and as');
         for (const item of listAt(data, step.in)) {
@@ -589,6 +619,8 @@ export async function runSecurityChecks({
   };
 
   const findings: SecurityFinding[] = [];
+  /** The whole subject id of each finding: the report shows it cut, the identity of the finding does not. */
+  const wholeSubjectIds = new Map<SecurityFinding, string>();
   let skipped = 0;
   let checksRun = 0;
   const evaluatedChecks: string[] = [];
@@ -636,17 +668,19 @@ export async function runSecurityChecks({
         ];
       })
     );
-    findings.push({
+    const finding: SecurityFinding = {
       id,
       realm,
       check: check.id,
       familyLabel: check.familyLabel,
-      subject,
+      // The id above is hashed from the whole subject id, so that it does not
+      // change for an id that is cut here.
+      subject: { ...subject, id: boundedSecurityText(subject.id) },
       risk: check.risk,
       ...(check.riskOverriddenBy
         ? { riskOverriddenBy: check.riskOverriddenBy }
         : {}),
-      title: fill(check.title, context),
+      title: fill(check.title, context, true),
       name: check.name,
       explanation: check.explanation,
       riskRationale: check.riskRationale,
@@ -659,7 +693,9 @@ export async function runSecurityChecks({
       guide: check.guide,
       documentation: check.documentation,
       mitigation: plan(check, planData, resolveParams(check)),
-    });
+    };
+    wholeSubjectIds.set(finding, subject.id);
+    findings.push(finding);
   };
 
   const evaluateCheck = (check: SecurityCheck, data: unknown): void => {
@@ -811,9 +847,12 @@ export async function runSecurityChecks({
   for (const finding of findings) {
     if ((collisions.get(finding.id) ?? 0) < 2) continue;
     const digest = sha(
-      [finding.check, realm, finding.subject.type, finding.subject.id].join(
-        '\u0000'
-      )
+      [
+        finding.check,
+        realm,
+        finding.subject.type,
+        wholeSubjectIds.get(finding) ?? finding.subject.id,
+      ].join('\u0000')
     ).toUpperCase();
     let length = 12;
     let extended = `${finding.id.slice(0, -8)}${digest.slice(0, length)}`;
@@ -871,7 +910,8 @@ export async function simulateSecurityMitigation({
   const root =
     check.evaluate.type === 'each'
       ? (copy as DataObject[]).find(
-          (item) => String(item._id) === String(finding.subject.id)
+          (item) =>
+            boundedSecurityText(String(item._id)) === String(finding.subject.id)
         )
       : copy;
   const target = check.evaluate.type === 'select' ? copy : root;

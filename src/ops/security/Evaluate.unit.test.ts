@@ -624,6 +624,82 @@ describe('the values a mitigation plan would write are bounded', () => {
     }
   );
 
+  const placements: [string, string, string][] = [
+    ['a leading space', ` ${withSecret}`, ' http://***@a/cb'],
+    ['a leading tab', `\t${withSecret}`, '\thttp://***@a/cb'],
+    ['a line break before it', `\n${withSecret}`, '\nhttp://***@a/cb'],
+    [
+      'an upper-case scheme',
+      withSecret.replace('http', 'HTTP'),
+      'HTTP://***@a/cb',
+    ],
+    ['no scheme', `//user:${secret}@a/cb`, '//***@a/cb'],
+    ['a sentence', `see ${withSecret} now`, 'see http://***@a/cb now'],
+    [
+      'two URLs',
+      `${withSecret} ${withSecret.replace('user', 'other')}`,
+      'http://***@a/cb http://***@a/cb',
+    ],
+    [
+      'a URL in the query of another',
+      `http://a/b?x=${withSecret}`,
+      'http://a/b?x=http://***@a/cb',
+    ],
+    [
+      'an @ and a : in the user info',
+      `http://u:pa@ss:${secret}@a/cb`,
+      'http://***@a/cb',
+    ],
+  ];
+
+  it.each(placements)(
+    'masks the user info of a URL with %s in every step that writes a value',
+    async (_name, written, masked) => {
+      for (const [, build, data] of steps) {
+        const step = await plan(build(), data, { p: written });
+        expect(JSON.stringify(step)).not.toContain(secret);
+        expect(JSON.stringify(step.to)).toContain(
+          JSON.stringify(masked).slice(1, -1)
+        );
+      }
+    }
+  );
+
+  it.each(placements)(
+    'masks the user info of a URL with %s in what a remove-values step keeps, and in the key of an object',
+    async (_name, written, masked) => {
+      const check = clientProbe([
+        {
+          op: 'remove-values',
+          path: 'coreOAuth2ClientConfig.redirectionUris',
+          matching: '^https',
+        },
+      ]);
+      const step = await plan(check, [
+        {
+          _id: 'c1',
+          coreOAuth2ClientConfig: { redirectionUris: [written, 'https://k'] },
+        },
+      ]);
+      expect(JSON.stringify(step)).not.toContain(secret);
+      expect(step.to).toEqual([masked]);
+      const keyed = await plan(
+        clientProbe([
+          {
+            op: 'add-element',
+            to: 'coreOAuth2ClientConfig.redirectionUris',
+            value: { [written]: 1 },
+          },
+        ]),
+        [clientFixture]
+      );
+      expect(JSON.stringify(keyed)).not.toContain(secret);
+      expect(JSON.stringify(keyed.to)).toContain(
+        JSON.stringify(masked).slice(1, -1)
+      );
+    }
+  );
+
   it('masks and cuts what a remove-values step keeps', async () => {
     const check = clientProbe([
       {
@@ -692,5 +768,228 @@ describe('the values a mitigation plan would write are bounded', () => {
       validator: [{ type: big, enabled: true, minPasswordLength: 8 }],
     });
     expect(String(step.element).length).toBeLessThanOrEqual(4096);
+  });
+
+  describe('a template copies one bounded scalar from the data into a plan', () => {
+    const addTypeOf = (value: unknown) =>
+      passwordProbe([
+        {
+          op: 'foreach',
+          in: 'validator',
+          as: 'v',
+          do: [{ op: 'add-element', to: 'validator', value }],
+        },
+      ]);
+    const validators = (item: Record<string, unknown>) => ({
+      validator: [{ type: 'length-based', enabled: true, ...item }],
+    });
+
+    it.each([
+      ['an object', { nested: { token: secret } }],
+      ['a list', [secret, [secret]]],
+      ['a deep object', { a: { b: { c: { d: secret } } } }],
+      ['a list of objects', [{ token: secret }]],
+    ])('does not copy %s from the data', async (_name, stored) => {
+      const step = await plan(
+        addTypeOf({
+          type: '${v.type}',
+          enabled: '${v.enabled}',
+          minPasswordLength: '${v.minPasswordLength}',
+          label: 'kind: ${v.type}',
+        }),
+        validators({ type: stored, enabled: stored, minPasswordLength: stored })
+      );
+      expect(JSON.stringify(step)).not.toContain(secret);
+      expect(step.to).toEqual({
+        type: '[object omitted]',
+        enabled: '[object omitted]',
+        minPasswordLength: '[object omitted]',
+        label: 'kind: [object omitted]',
+      });
+    });
+
+    it('copies a text, a number and a boolean as they are', async () => {
+      const step = await plan(
+        addTypeOf({
+          type: '${v.type}',
+          enabled: '${v.enabled}',
+          minPasswordLength: '${v.minPasswordLength}',
+        }),
+        validators({ type: 'length-based', minPasswordLength: 8 })
+      );
+      expect(step.to).toEqual({
+        type: 'length-based',
+        enabled: true,
+        minPasswordLength: 8,
+      });
+    });
+
+    it.each([
+      ['alone', '${v.type}'],
+      ['in a sentence', 'see ${v.type} here'],
+      ['after a space', ' ${v.type}'],
+    ])(
+      'masks the user info of a URL it copies, %s',
+      async (_name, template) => {
+        const step = await plan(
+          addTypeOf({ type: template }),
+          validators({ type: withSecret })
+        );
+        expect(JSON.stringify(step)).not.toContain(secret);
+        expect(JSON.stringify(step.to)).toContain('http://***@a/cb');
+      }
+    );
+
+    it('masks a URL that the template text and the data make up together', async () => {
+      const step = await plan(
+        addTypeOf({ type: ['http://user:', '${v.type}', '@a/cb'].join('') }),
+        validators({ type: secret })
+      );
+      expect(JSON.stringify(step)).not.toContain(secret);
+      expect(step.to).toEqual({ type: 'http://***@a/cb' });
+    });
+
+    it('cuts a huge text it copies', async () => {
+      const step = await plan(
+        addTypeOf({ type: '${v.type}', label: 'x-${v.type}-y' }),
+        validators({ type: big })
+      );
+      expect(JSON.stringify(step.to).length).toBeLessThan(10000);
+    });
+
+    it('copies a number of the policy and a text of a parameter as they are', async () => {
+      const step = await plan(
+        addTypeOf({
+          length: '${policy.password.minLength}',
+          type: '${param.p}',
+        }),
+        validators({ type: 'length-based' }),
+        { p: 'from-parameter' }
+      );
+      expect(step.to).toEqual({ length: 12, type: 'from-parameter' });
+    });
+  });
+
+  describe('the id and the title of a finding are bounded', () => {
+    const idCheck = () =>
+      probe(
+        'oauth2-clients',
+        [],
+        {
+          title: 'Client "{element._id}" has a redirect URI',
+          mitigation: {
+            strategy: 'manual',
+            summary: 'probe',
+            manual: { console: 'Probe' },
+            reversible: false,
+            preconditions: [],
+            script: [],
+          },
+        },
+        [clientFixture]
+      );
+    const scanIds = async (...ids: string[]) => {
+      const check = idCheck();
+      const result = loadSecurityCatalogue({
+        layers: [
+          { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [check] },
+        ],
+        policy,
+        versions,
+        mode: 'author',
+      });
+      expect(result.problems).toEqual([]);
+      return runSecurityChecks({
+        checks: result.checks.filter((item) => item.id === check.id),
+        policy,
+        realm: 'alpha',
+        readSource: () =>
+          ids.map((_id) => ({
+            _id,
+            coreOAuth2ClientConfig: { redirectionUris: ['http://a/cb'] },
+          })),
+      });
+    };
+
+    it('cuts a huge id and title, and keeps the report small', async () => {
+      const { findings } = await scanIds(big);
+      expect(findings).toHaveLength(1);
+      expect(findings[0].subject.id.length).toBeLessThanOrEqual(4096);
+      expect(findings[0].title.length).toBeLessThan(4200);
+      expect(JSON.stringify(findings).length).toBeLessThan(60000);
+    });
+
+    it('keeps the id of the finding for an id that is cut, and tells two such ids apart', async () => {
+      const { findings } = await scanIds(`${big}a`, `${big}b`);
+      expect(findings).toHaveLength(2);
+      expect(findings[0].subject.id).toBe(findings[1].subject.id);
+      expect(findings[0].id).not.toBe(findings[1].id);
+      expect(findings[0].id).toMatch(/^SEC-XPR-[0-9A-F]{8}$/);
+      // the same id twice: the id of the finding is derived from the whole id
+      const again = await scanIds(`${big}a`);
+      expect(again.findings[0].id).toBe(
+        findings.find((item) => item.id === again.findings[0].id)?.id
+      );
+    });
+
+    it('does not change the id or the subject of a finding for an id within the cap', async () => {
+      const { findings } = await scanIds('client-1', 'x'.repeat(4096));
+      const byId = Object.fromEntries(
+        findings.map((item) => [item.subject.id.slice(0, 8), item])
+      );
+      expect(byId['client-1'].subject.id).toBe('client-1');
+      expect(byId['client-1'].title).toBe(
+        'Client "client-1" has a redirect URI'
+      );
+      expect(byId['client-1'].id).toBe(
+        `SEC-XPR-${createHash('sha256')
+          .update(
+            ['xx.probe', 'alpha', 'oauth2-client', 'client-1'].join('\u0000')
+          )
+          .digest('hex')
+          .slice(0, 8)
+          .toUpperCase()}`
+      );
+      expect(byId.xxxxxxxx.subject.id).toHaveLength(4096);
+    });
+
+    it('masks the user info of a URL in an id and in a title', async () => {
+      const { findings } = await scanIds(withSecret, ` ${withSecret}`);
+      expect(JSON.stringify(findings)).not.toContain(secret);
+      expect(findings.map((item) => item.subject.id).sort()).toEqual([
+        ' http://***@a/cb',
+        'http://***@a/cb',
+      ]);
+    });
+
+    it('finds the element of a cut id when it simulates a plan', async () => {
+      const check = clientProbe([
+        {
+          op: 'set',
+          path: 'coreOAuth2ClientConfig.redirectionUris',
+          to: ['https://k'],
+        },
+      ]);
+      const data = [{ ...clientFixture, _id: `${big}z` }];
+      const { findings } = await runSecurityChecks({
+        checks: [check],
+        policy,
+        realm: 'alpha',
+        readSource: () => structuredClone(data),
+      });
+      expect(findings[0].subject.id.length).toBeLessThanOrEqual(4096);
+      const simulation = await simulateSecurityMitigation({
+        check,
+        finding: findings[0],
+        data,
+      });
+      expect(simulation.after).toEqual([
+        {
+          ...clientFixture,
+          _id: `${big}z`,
+          coreOAuth2ClientConfig: { redirectionUris: ['https://k'] },
+        },
+      ]);
+    });
   });
 });
