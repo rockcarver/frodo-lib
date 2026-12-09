@@ -1,14 +1,18 @@
 import { jest } from '@jest/globals';
-import type { State } from '../../../shared/State';
+import StateImpl, { type State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
+import { SecuritySourceNotApplicableError } from '../Evaluate';
 
 const getOAuth2Clients = jest.fn<(...args: any[]) => Promise<any>>();
 jest.unstable_mockModule('../../../api/OAuth2ClientApi', () => ({
   getOAuth2Clients,
 }));
 
-const { readOAuth2ClientPages, SecurityClientPaginationError } =
-  await import('./OAuth2Clients');
+const {
+  MAX_SECURITY_CLIENT_PAGES,
+  readOAuth2ClientPages,
+  SecurityClientPaginationError,
+} = await import('./OAuth2Clients');
 const state = {} as State;
 
 beforeEach(() => getOAuth2Clients.mockReset());
@@ -88,5 +92,71 @@ describe('security OAuth2 client pages', () => {
       ],
     });
     expect(getOAuth2Clients).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('security OAuth2 client pages: limits and unavailable realms', () => {
+  it('stops after the page limit with the cookie to resume from', async () => {
+    getOAuth2Clients.mockImplementation(async ({ pageCookie }) => ({
+      result: [],
+      pagedResultsCookie: `cookie-${Number((pageCookie ?? 'cookie-0').split('-')[1]) + 1}`,
+    }));
+    const pages = readOAuth2ClientPages({ state, maxPages: 3 });
+    for (let page = 0; page < 3; page++) await pages.next();
+    await expect(pages.next()).rejects.toMatchObject({
+      lastGoodCookie: 'cookie-3',
+      originalErrors: [
+        expect.objectContaining({
+          message: expect.stringContaining('more than 3 pages'),
+        }),
+      ],
+    });
+    expect(getOAuth2Clients).toHaveBeenCalledTimes(3);
+  });
+
+  it('has a default limit that a server cannot outrun', () => {
+    expect(MAX_SECURITY_CLIENT_PAGES).toBe(1000);
+  });
+
+  it('reports the root realm of Cloud as not applicable when the first page is refused', async () => {
+    const cloudRoot = StateImpl({
+      deploymentType: 'cloud',
+      realm: '/',
+      host: 'https://example.invalid/am',
+    });
+    getOAuth2Clients.mockRejectedValue(
+      Object.assign(new Error('refused'), { response: { status: 403 } })
+    );
+    await expect(
+      readOAuth2ClientPages({ state: cloudRoot }).next()
+    ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+  });
+
+  it('keeps a refusal of a later page, and of the first page in another realm, a pagination failure', async () => {
+    const cloudRoot = StateImpl({
+      deploymentType: 'cloud',
+      realm: '/',
+      host: 'https://example.invalid/am',
+    });
+    const refused = Object.assign(new Error('refused'), {
+      response: { status: 403 },
+    });
+    getOAuth2Clients
+      .mockResolvedValueOnce({ result: [], pagedResultsCookie: 'next' })
+      .mockRejectedValueOnce(refused);
+    const later = readOAuth2ClientPages({ state: cloudRoot });
+    await later.next();
+    await expect(later.next()).rejects.toBeInstanceOf(
+      SecurityClientPaginationError
+    );
+    const alpha = StateImpl({
+      deploymentType: 'cloud',
+      realm: 'alpha',
+      host: 'https://example.invalid/am',
+    });
+    getOAuth2Clients.mockRejectedValueOnce(refused);
+    await expect(
+      readOAuth2ClientPages({ state: alpha }).next()
+    ).rejects.toBeInstanceOf(SecurityClientPaginationError);
   });
 });

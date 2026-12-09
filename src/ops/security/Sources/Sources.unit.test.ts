@@ -1,10 +1,12 @@
 import { jest } from '@jest/globals';
 import type { getService } from '../../../api/ServiceApi';
-import type { State } from '../../../shared/State';
+import StateImpl, { type State } from '../../../shared/State';
 import type { readAuthenticationSettings } from '../../AuthenticationSettingsOps';
+import { FrodoError } from '../../FrodoError';
 import type { readConfigEntity } from '../../IdmConfigOps';
 import type { readOAuth2Clients } from '../../OAuth2ClientOps';
 import type { readOAuth2Provider } from '../../OAuth2ProviderOps';
+import { SecuritySourceNotApplicableError } from '../Evaluate';
 import { readAuthenticationSecuritySource } from './AuthenticationSettings';
 import { readClientsSecuritySource } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
@@ -103,6 +105,199 @@ describe('security source adapters', () => {
     ).rejects.toMatchObject({
       message: 'Error reading security OAuth2 provider',
       originalErrors: [cause],
+    });
+  });
+});
+
+describe('security sources reject answers that are not their configuration', () => {
+  const sessionReader = (answer: unknown) =>
+    jest.fn(async () => answer) as unknown as jest.MockedFunction<
+      typeof getService
+    >;
+  const passwordReader = (answer: unknown) =>
+    jest.fn(async () => answer) as unknown as jest.MockedFunction<
+      typeof readConfigEntity
+    >;
+
+  it.each([
+    ['an empty text', ''],
+    ['a login page', '<html><body>Login</body></html>'],
+    ['null', null],
+    ['undefined', undefined],
+    ['a list', []],
+    ['a number', 7],
+    ['an empty object', {}],
+    ['an object without session times', { _id: 'session' }],
+    ['a dynamic section that is a text', { dynamic: 'x' }],
+    ['a dynamic section that is a list', { dynamic: [] }],
+  ])('refuses %s as the session service', async (_name, answer) => {
+    await expect(
+      readSessionSecuritySource({ state }, sessionReader(answer))
+    ).rejects.toMatchObject({
+      name: 'FrodoError',
+      message: 'Error reading security session service',
+    });
+  });
+
+  it('reads a session service that carries the times at the top or in the dynamic section', async () => {
+    const dynamic = { maxIdleTime: 30 };
+    await expect(
+      readSessionSecuritySource({ state }, sessionReader({ dynamic }))
+    ).resolves.toBe(dynamic);
+    const flat = { maxSessionTime: 120 };
+    await expect(
+      readSessionSecuritySource({ state }, sessionReader(flat))
+    ).resolves.toBe(flat);
+  });
+
+  it.each([
+    ['an empty text', ''],
+    ['a login page', '<html><body>Login</body></html>'],
+    ['null', null],
+    ['undefined', undefined],
+    ['a list', []],
+    ['a number', 7],
+    ['an empty object', {}],
+    ['an object of something else', { name: 'x' }],
+  ])('refuses %s as the password policy', async (_name, answer) => {
+    await expect(
+      readPasswordSecuritySource(
+        { realm: 'alpha', state },
+        passwordReader(answer)
+      )
+    ).rejects.toMatchObject({
+      name: 'FrodoError',
+      message: 'Error reading security password policy fieldPolicy/alpha_user',
+    });
+  });
+
+  it.each([
+    ['with an id', { _id: 'fieldPolicy/alpha_user' }],
+    ['with a type', { type: 'password-policy' }],
+    ['with validators', { validator: [] }],
+  ])('reads a password policy %s', async (_name, answer) => {
+    await expect(
+      readPasswordSecuritySource(
+        { realm: 'alpha', state },
+        passwordReader(answer)
+      )
+    ).resolves.toBe(answer);
+  });
+});
+
+describe('sources that a deployment does not offer', () => {
+  const cloud = (realm: string, deploymentType = 'cloud') =>
+    StateImpl({ deploymentType, realm, host: 'https://example.invalid/am' });
+  const answer = (status: number, message?: string) =>
+    Object.assign(new Error('refused'), {
+      response: { status, data: { message } },
+    });
+  const refusals: [string, unknown][] = [
+    ['an HTTP 403', answer(403)],
+    [
+      'an HTTP 403 with the platform text',
+      answer(
+        403,
+        'This operation is not available in PingOne Advanced Identity Cloud.'
+      ),
+    ],
+    ['a 403 inside a FrodoError', new FrodoError('wrapped', answer(403))],
+    [
+      'a FrodoError with the code',
+      Object.assign(new FrodoError('x'), { code: 'OPERATION_NOT_AVAILABLE' }),
+    ],
+  ];
+  const authnReader = (failure: unknown) =>
+    jest.fn(async () => {
+      throw failure;
+    }) as unknown as jest.MockedFunction<typeof readAuthenticationSettings>;
+  const clientsReader = (failure: unknown) =>
+    jest.fn(async () => {
+      throw failure;
+    }) as unknown as jest.MockedFunction<typeof readOAuth2Clients>;
+
+  it.each(refusals)(
+    'treats %s in the root realm of Cloud as not applicable, for both sources',
+    async (_name, failure) => {
+      await expect(
+        readAuthenticationSecuritySource(
+          { state: cloud('/') },
+          authnReader(failure)
+        )
+      ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+      await expect(
+        readClientsSecuritySource({ state: cloud('') }, clientsReader(failure))
+      ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+    }
+  );
+
+  it.each(refusals)(
+    'keeps %s an unreadable source in another realm, on another deployment, and on another source',
+    async (_name, failure) => {
+      for (const other of [cloud('alpha'), cloud('/alpha/child')]) {
+        const authn = readAuthenticationSecuritySource(
+          { state: other },
+          authnReader(failure)
+        );
+        await expect(authn).rejects.toMatchObject({
+          message: 'Error reading security authentication settings',
+        });
+        await expect(authn).rejects.not.toBeInstanceOf(
+          SecuritySourceNotApplicableError
+        );
+      }
+      await expect(
+        readAuthenticationSecuritySource(
+          { state: cloud('/', 'classic') },
+          authnReader(failure)
+        )
+      ).rejects.not.toBeInstanceOf(SecuritySourceNotApplicableError);
+      await expect(
+        readProviderSecuritySource({ state: cloud('/') }, async () => {
+          throw failure;
+        })
+      ).rejects.toMatchObject({
+        message: 'Error reading security OAuth2 provider',
+      });
+      await expect(
+        readSessionSecuritySource({ state: cloud('/') }, async () => {
+          throw failure;
+        })
+      ).rejects.not.toBeInstanceOf(SecuritySourceNotApplicableError);
+    }
+  );
+
+  it.each([
+    ['an HTTP 500', answer(500)],
+    ['an HTTP 401', answer(401)],
+    ['an HTTP 404', answer(404)],
+    ['a plain error', new Error('socket closed')],
+    ['text', 'forbidden'],
+    ['null', null],
+  ])(
+    'does not treat %s in the root realm as not applicable',
+    async (_name, failure) => {
+      const result = readAuthenticationSecuritySource(
+        { state: cloud('/') },
+        authnReader(failure)
+      );
+      await expect(result).rejects.toMatchObject({
+        message: 'Error reading security authentication settings',
+      });
+      await expect(result).rejects.not.toBeInstanceOf(
+        SecuritySourceNotApplicableError
+      );
+    }
+  );
+
+  it('does not let a state that cannot name its realm hide a failure', async () => {
+    await expect(
+      readAuthenticationSecuritySource(
+        { state: {} as State },
+        authnReader(answer(403))
+      )
+    ).rejects.toMatchObject({
+      message: 'Error reading security authentication settings',
     });
   });
 });

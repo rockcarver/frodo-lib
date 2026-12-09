@@ -1,0 +1,1068 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { jest } from '@jest/globals';
+import StateImpl from '../../shared/State';
+import { getVersionFromPackage } from '../../shared/Version';
+import { FrodoError } from '../FrodoError';
+import { BUILTIN_SECURITY_CATALOGUE, SECURITY_CAPABILITIES } from './Catalogue';
+import {
+  runSecurityChecks,
+  securityGet,
+  SecuritySourceNotApplicableError,
+} from './Evaluate';
+import {
+  scanSecurity,
+  statusChecks,
+  validateChecks,
+  type ScanSecurityOptions,
+} from './SecurityOps';
+import type {
+  SecurityCatalogueDocument,
+  SecurityCheck,
+  SecuritySourceName,
+} from './SecurityTypes';
+import { securityVersionAtLeast } from './Version';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const BASELINE = SECURITY_CAPABILITIES.baseline;
+const versions = { lib: BASELINE };
+const state = StateImpl({
+  deploymentType: 'cloud',
+  host: 'https://example.invalid/am',
+});
+
+const goldenPolicy = JSON.parse(
+  readFileSync(
+    join(
+      __dirname,
+      '../../test/golden/password-policy/files/realms/alpha/password-policy/alpha_user-password-policy.json'
+    ),
+    'utf8'
+  )
+);
+
+const scan = (options: Partial<ScanSecurityOptions> = {}) =>
+  scanSecurity({ state, realm: 'alpha', versions, ...options });
+
+describe('the version gate of the bundled catalogue', () => {
+  it('loads every bundled check when the library is at or after the catalogue baseline, none before', async () => {
+    const running = getVersionFromPackage();
+    const shipped = securityVersionAtLeast(running, BASELINE);
+    const result = await scanSecurity({
+      state,
+      realm: 'alpha',
+      readSource: () => ({}),
+    });
+    expect(result.tool.lib).toBe(running);
+    expect(result.tool.lib).not.toContain(process.version);
+    expect(result.coverage.checksNotLoaded).toBe(shipped ? 0 : 13);
+    expect(result.catalogue.notLoaded).toHaveLength(shipped ? 0 : 13);
+    if (!shipped)
+      for (const entry of result.catalogue.notLoaded)
+        expect(entry.reason).toBe(`needs frodo-lib >= ${BASELINE}`);
+    const status = statusChecks({ state });
+    expect(status.versions).toEqual({ lib: running });
+    expect(status.notLoaded).toHaveLength(shipped ? 0 : 13);
+  });
+
+  it('says that nothing ran, and fails a strict scan, when no check is loaded', async () => {
+    const result = await scan({
+      versions: { lib: '5.0.0-1' },
+      readSource: () => ({}),
+      strictCatalogue: true,
+    });
+    expect(result.coverage.checksRun).toBe(0);
+    expect(result.coverage.checksNotLoaded).toBe(13);
+    expect(result.exitCode).toBe(2);
+  });
+
+  it('refuses versions without lib and an unusable version, once', async () => {
+    for (const bad of [{ cli: '1.0.0' }, { lib: 'x.y' }, {}]) {
+      await expect(
+        scan({ versions: bad as never, readSource: () => ({}) })
+      ).rejects.toThrow(FrodoError);
+      expect(() => statusChecks({ state, versions: bad as never })).toThrow(
+        FrodoError
+      );
+      await expect(
+        validateChecks({ state, versions: bad as never })
+      ).rejects.toThrow(FrodoError);
+    }
+  });
+});
+
+describe('failOn', () => {
+  it.each(['banana', 'HIGH', '', null, 5])(
+    'refuses %j instead of switching the gate off',
+    async (failOn) => {
+      await expect(
+        scan({
+          failOn: failOn as never,
+          readSource: () => ({
+            accountlockout: { loginFailureLockoutMode: false },
+          }),
+        })
+      ).rejects.toMatchObject({
+        name: 'FrodoError',
+        message: expect.stringContaining('failOn'),
+      });
+    }
+  );
+
+  it.each(['critical', 'high', 'medium', 'low', 'review', 'info'] as const)(
+    'accepts %s',
+    async (failOn) => {
+      const result = await scan({
+        failOn,
+        checks: ['authn.lockout-disabled'],
+        readSource: () => ({
+          accountlockout: { loginFailureLockoutMode: false },
+        }),
+      });
+      expect(result.failOn).toBe(failOn);
+      expect(result.exitCode).toBe(failOn === 'critical' ? 0 : 1);
+    }
+  );
+});
+
+describe('exit codes and realm form', () => {
+  const failing = (source: SecuritySourceName) => {
+    if (source === 'authn-settings')
+      return { accountlockout: { loginFailureLockoutMode: false } };
+    throw new Error('this source is down');
+  };
+
+  it('gives incomplete coverage precedence over a failing finding', async () => {
+    const result = await scan({
+      checks: ['authn.lockout-disabled', 'session.idle-timeout-long'],
+      readSource: failing,
+    });
+    expect(result.findings.some((finding) => finding.fails)).toBe(true);
+    expect(result.coverage.sourcesUnreadable).toHaveLength(1);
+    expect(result.exitCode).toBe(2);
+  });
+
+  it('fails with 1 when only a finding fails', async () => {
+    const result = await scan({
+      checks: ['authn.lockout-disabled'],
+      readSource: failing,
+    });
+    expect(result.exitCode).toBe(1);
+  });
+
+  it.each(['alpha', '/alpha', 'alpha/', '/alpha/', '//alpha', ' alpha '])(
+    'scans the realm written as %j as /alpha',
+    async (realm) => {
+      const reference = await scan({
+        realm: '/alpha',
+        checks: ['authn.lockout-disabled'],
+        readSource: failing,
+      });
+      const result = await scan({
+        realm,
+        checks: ['authn.lockout-disabled'],
+        readSource: failing,
+      });
+      expect(result.environment.realms).toEqual(['/alpha']);
+      expect(result.findings[0].realm).toBe('/alpha');
+      expect(result.findings[0].id).toBe(reference.findings[0].id);
+      expect(
+        Object.values(result.nextBaseline.findings).map((entry) => entry.realm)
+      ).toEqual(['/alpha']);
+    }
+  );
+
+  it('does not treat a different case as the same realm', async () => {
+    const lower = await scan({
+      realm: 'alpha',
+      checks: ['authn.lockout-disabled'],
+      readSource: failing,
+    });
+    const upper = await scan({
+      realm: 'Alpha',
+      checks: ['authn.lockout-disabled'],
+      readSource: failing,
+    });
+    expect(upper.environment.realms).toEqual(['/Alpha']);
+    expect(upper.findings[0].id).not.toBe(lower.findings[0].id);
+  });
+});
+
+describe('a source or a check that cannot be evaluated', () => {
+  it('reports a source that is not a list as unreadable with the check named, and goes on', async () => {
+    const result = await scan({
+      checks: [
+        'oauth2.client.implicit-grant',
+        'oauth2.client.password-grant',
+        'authn.lockout-disabled',
+      ],
+      readSource: (source) =>
+        source === 'oauth2-clients'
+          ? { not: 'a list' }
+          : { accountlockout: { loginFailureLockoutMode: false } },
+    });
+    expect(result.coverage.sourcesUnreadable).toEqual([
+      {
+        source: 'oauth2-clients',
+        check: 'oauth2.client.implicit-grant',
+        error:
+          'check oauth2.client.implicit-grant: The source did not answer a list',
+      },
+      {
+        source: 'oauth2-clients',
+        check: 'oauth2.client.password-grant',
+        error:
+          'check oauth2.client.password-grant: The source did not answer a list',
+      },
+    ]);
+    expect(result.coverage.checksRun).toBe(1);
+    expect(result.exitCode).toBe(2);
+    expect(result.findings.map((finding) => finding.check)).toEqual([
+      'authn.lockout-disabled',
+    ]);
+  });
+
+  it.each([
+    ['a text', 'validator'],
+    ['an object', { a: 1 }],
+    ['a number', 7],
+  ])(
+    'reports a validator list that is %s as unreadable, not as a thrown error',
+    async (_name, validator) => {
+      const result = await scan({
+        checks: [
+          'password.min-length',
+          'password.no-dictionary',
+          'password.no-repeated-characters',
+        ],
+        readSource: () => ({ type: 'password-policy', validator }),
+      });
+      expect(
+        result.coverage.sourcesUnreadable.map((entry) => entry.check)
+      ).toEqual([
+        'password.min-length',
+        'password.no-repeated-characters',
+        'password.no-dictionary',
+      ]);
+      expect(result.findings).toEqual([]);
+      expect(result.exitCode).toBe(2);
+      expect(result.coverage.checksRun).toBe(0);
+      for (const entry of result.coverage.sourcesUnreadable)
+        expect(entry.error).toBe(
+          `check ${entry.check}: The value at "validator" is not a list`
+        );
+    }
+  );
+
+  it('drops the findings of a check whose plan fails, and keeps the other checks', async () => {
+    const check = {
+      id: 'xx.pw',
+      family: 'XPW',
+      title: 'pw',
+      risk: 'low',
+      applies: { deployments: ['cloud'] },
+      subject: { type: 'password-policy', id: '{realm}_user' },
+      evidence: [{ name: 'validators', list: 'validator', path: 'type' }],
+      read: 'password-policy',
+      evaluate: { type: 'property', path: 'type', op: 'present' },
+      mitigation: {
+        strategy: 'guarded',
+        summary: 's',
+        manual: { console: 'x' },
+        reversible: true,
+        preconditions: [],
+        script: [
+          {
+            op: 'set-in-element',
+            from: 'validator',
+            where: { path: 'type', op: 'eq', value: 'x' },
+            path: 'enabled',
+            to: true,
+          },
+        ],
+      },
+      requires: { lib: BASELINE },
+      tests: [
+        {
+          name: 't',
+          data: { type: 'p', validator: [{ type: 'x' }] },
+          expect: 'finding',
+        },
+      ],
+    } as unknown as SecurityCheck;
+    const layer: SecurityCatalogueDocument = {
+      schema: 1,
+      catalogue: 'cust',
+      namespace: 'xx',
+      checks: [check],
+    };
+    const result = await scan({
+      layers: [layer],
+      checks: ['xx.pw', 'password.no-dictionary'],
+      readSource: () => ({ type: 'p', validator: 'oops' }),
+    });
+    expect(result.findings).toEqual([]);
+    expect(result.coverage.sourcesUnreadable).toHaveLength(2);
+    expect(result.coverage.sourcesUnreadable).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'password-policy', check: 'xx.pw' }),
+        expect.objectContaining({
+          source: 'password-policy',
+          check: 'password.no-dictionary',
+        }),
+      ])
+    );
+  });
+
+  it('isolates a failing check on a paged source and keeps the others', async () => {
+    const result = await scan({
+      checks: [
+        'oauth2.client.insecure-redirect',
+        'oauth2.client.implicit-grant',
+      ],
+      readSource: async function* () {
+        yield [
+          {
+            _id: 'c1',
+            coreOAuth2ClientConfig: { redirectionUris: 'http://x.example/cb' },
+            advancedOAuth2ClientConfig: { grantTypes: ['implicit'] },
+          },
+        ];
+        yield [
+          {
+            _id: 'c2',
+            advancedOAuth2ClientConfig: { grantTypes: ['implicit'] },
+          },
+        ];
+      },
+    });
+    expect(result.coverage.checksRun).toBe(1);
+    expect(result.coverage.sourcesUnreadable).toEqual([
+      expect.objectContaining({
+        check: 'oauth2.client.insecure-redirect',
+      }),
+    ]);
+    expect(result.findings.map((finding) => finding.subject.id).sort()).toEqual(
+      ['c1', 'c2']
+    );
+    expect(
+      result.findings.every(
+        (finding) => finding.check === 'oauth2.client.implicit-grant'
+      )
+    ).toBe(true);
+  });
+
+  it.each([
+    ['an object without prototype', () => Object.create(null)],
+    [
+      'an object whose toString throws',
+      () => ({
+        toString() {
+          throw new Error('boom');
+        },
+      }),
+    ],
+    [
+      'a proxied error',
+      () =>
+        new Proxy(new Error('hidden'), {
+          get() {
+            throw new Error('trap');
+          },
+        }),
+    ],
+    ['a number', () => 42],
+    ['null', () => null],
+  ])('reports %s thrown by a source as unreadable', async (_name, thrown) => {
+    const result = await scan({
+      checks: ['authn.lockout-disabled', 'session.idle-timeout-long'],
+      readSource: (source) => {
+        if (source === 'authn-settings') throw thrown();
+        return { maxIdleTime: 120 };
+      },
+    });
+    expect(result.coverage.sourcesUnreadable).toEqual([
+      { source: 'authn-settings', error: expect.any(String) },
+    ]);
+    expect(result.coverage.checksRun).toBe(1);
+    expect(result.exitCode).toBe(2);
+  });
+
+  it('never resolves or prunes the findings of a source that was not read', async () => {
+    const first = await scan({
+      checks: ['authn.lockout-disabled'],
+      readSource: () => ({
+        accountlockout: { loginFailureLockoutMode: false },
+      }),
+    });
+    expect(Object.keys(first.nextBaseline.findings)).toHaveLength(1);
+    const second = await scan({
+      checks: ['authn.lockout-disabled'],
+      baseline: first.nextBaseline,
+      pruneBaseline: true,
+      readSource: () => {
+        throw new Error('down');
+      },
+    });
+    expect(second.summary.byStatus.resolved).toBe(0);
+    expect(Object.keys(second.nextBaseline.findings)).toHaveLength(1);
+    expect(second.exitCode).toBe(2);
+  });
+});
+
+describe('sources that the deployment does not offer', () => {
+  const notOffered = (what: string) => (source: SecuritySourceName) => {
+    if (source === 'authn-settings' || source === 'oauth2-clients')
+      throw new SecuritySourceNotApplicableError(what);
+    return source === 'session-service' ? { maxIdleTime: 30 } : {};
+  };
+
+  it('lists them as not applicable and does not make the scan incomplete', async () => {
+    const result = await scan({
+      realm: '/',
+      checks: [
+        'authn.lockout-disabled',
+        'authn.demo-key-alias',
+        'oauth2.client.implicit-grant',
+        'session.idle-timeout-long',
+      ],
+      readSource: notOffered('not offered in the root realm'),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.findings.map((finding) => finding.check)).toEqual([
+      'session.idle-timeout-long',
+    ]);
+    expect(result.coverage.sourcesUnreadable).toEqual([]);
+    expect(result.coverage.checksRun).toBe(1);
+    expect(result.coverage.checksNotApplicable).toBe(3);
+    expect(result.coverage.advisoryOnly).toBe(0);
+    expect(result.coverage.sourcesNotApplicable).toEqual([
+      {
+        source: 'authn-settings',
+        reason: 'not offered in the root realm',
+        checks: ['authn.lockout-disabled', 'authn.demo-key-alias'],
+      },
+      {
+        source: 'oauth2-clients',
+        reason: 'not offered in the root realm',
+        checks: ['oauth2.client.implicit-grant'],
+      },
+    ]);
+    expect(result.notApplicable).toEqual([
+      {
+        check: 'authn.lockout-disabled',
+        source: 'authn-settings',
+        reason: 'not offered in the root realm',
+      },
+      expect.objectContaining({ check: 'authn.demo-key-alias' }),
+      expect.objectContaining({ check: 'oauth2.client.implicit-grant' }),
+    ]);
+    expect(result.catalogue.notLoaded).toEqual([]);
+  });
+
+  it('exits 0 when nothing but not-applicable sources are involved', async () => {
+    const result = await scan({
+      realm: '/',
+      checks: ['authn.lockout-disabled', 'oauth2.client.implicit-grant'],
+      readSource: notOffered('not offered'),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.coverage.checksRun).toBe(0);
+  });
+
+  it('is also not applicable when the paged client list refuses its first page', async () => {
+    const result = await scan({
+      realm: '/',
+      checks: ['oauth2.client.implicit-grant', 'oauth2.client.password-grant'],
+      readSource: async function* () {
+        throw new SecuritySourceNotApplicableError('not offered');
+        yield [];
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.coverage.sourcesNotApplicable).toEqual([
+      {
+        source: 'oauth2-clients',
+        reason: 'not offered',
+        checks: [
+          'oauth2.client.implicit-grant',
+          'oauth2.client.password-grant',
+        ],
+      },
+    ]);
+  });
+
+  it('never resolves or prunes baseline entries of a not-applicable source', async () => {
+    const seen = await scan({
+      realm: '/',
+      checks: ['authn.demo-key-alias'],
+      readSource: () => ({ security: { keyAlias: 'test' } }),
+    });
+    expect(Object.keys(seen.nextBaseline.findings)).toHaveLength(1);
+    const later = await scan({
+      realm: '/',
+      checks: ['authn.demo-key-alias'],
+      baseline: seen.nextBaseline,
+      pruneBaseline: true,
+      readSource: notOffered('not offered'),
+    });
+    expect(later.summary.byStatus.resolved).toBe(0);
+    expect(later.nextBaseline.findings).toEqual(seen.nextBaseline.findings);
+  });
+
+  it('keeps any other failure of the same source an unreadable source', async () => {
+    const result = await scan({
+      realm: '/alpha',
+      checks: ['authn.lockout-disabled'],
+      readSource: () => {
+        throw new Error('forbidden');
+      },
+    });
+    expect(result.coverage.sourcesNotApplicable).toEqual([]);
+    expect(result.coverage.sourcesUnreadable).toHaveLength(1);
+    expect(result.exitCode).toBe(2);
+  });
+});
+
+describe('evidence and fingerprints', () => {
+  const clients = (redirectionUris: string[], grantTypes: string[]) => [
+    {
+      _id: 'c1',
+      coreOAuth2ClientConfig: { redirectionUris },
+      advancedOAuth2ClientConfig: { grantTypes },
+    },
+  ];
+
+  it('keeps the fingerprint when the tenant returns a list in another order', async () => {
+    const run = (grants: string[], uris: string[]) =>
+      scan({
+        checks: [
+          'oauth2.client.implicit-grant',
+          'oauth2.client.insecure-redirect',
+        ],
+        readSource: () => clients(uris, grants),
+      });
+    const a = await run(
+      ['implicit', 'password', 'authorization_code'],
+      ['http://a.example/cb', 'http://b.example/cb']
+    );
+    const b = await run(
+      ['authorization_code', 'implicit', 'password'],
+      ['http://b.example/cb', 'http://a.example/cb']
+    );
+    expect(a.findings).toHaveLength(2);
+    const byCheck = (report: typeof a) =>
+      Object.fromEntries(
+        report.findings.map((finding) => [finding.check, finding.fingerprint])
+      );
+    expect(byCheck(b)).toEqual(byCheck(a));
+    const known = await scan({
+      checks: ['oauth2.client.implicit-grant'],
+      baseline: a.nextBaseline,
+      readSource: () =>
+        clients([], ['password', 'authorization_code', 'implicit']),
+    });
+    expect(known.findings[0].status).toBe('known');
+    const changed = await run(
+      ['implicit', 'password'],
+      ['http://a.example/cb']
+    );
+    expect(byCheck(changed)['oauth2.client.implicit-grant']).not.toBe(
+      byCheck(a)['oauth2.client.implicit-grant']
+    );
+  });
+
+  it('matches an http scheme in any case and after white space', async () => {
+    const result = await scan({
+      checks: ['oauth2.client.insecure-redirect'],
+      readSource: () => [
+        ...[
+          'HTTP://a.example/cb',
+          'Http://b.example/cb',
+          ' http://c.example/cb',
+          'https://*.d.example/cb',
+          'https://ok.example/cb',
+        ].map((uri, index) => ({
+          _id: `c${index}`,
+          coreOAuth2ClientConfig: { redirectionUris: [uri] },
+        })),
+      ],
+    });
+    expect(result.findings.map((finding) => finding.subject.id).sort()).toEqual(
+      ['c0', 'c1', 'c2', 'c3']
+    );
+  });
+
+  it('masks the user info of a redirect URI in the evidence', async () => {
+    const result = await scan({
+      checks: ['oauth2.client.insecure-redirect'],
+      readSource: () => [
+        {
+          _id: 'c1',
+          coreOAuth2ClientConfig: {
+            redirectionUris: ['http://user:CANARY-TOKEN@host.example/cb'],
+          },
+        },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain('CANARY-TOKEN');
+    expect(result.findings[0].evidence.redirectionUris).toEqual([
+      'http://***@host.example/cb',
+    ]);
+  });
+
+  it('orders findings by risk, most severe first', async () => {
+    const result = await scan({
+      checks: [
+        'authn.demo-key-alias',
+        'session.max-time-long',
+        'session.idle-timeout-long',
+        'authn.lockout-disabled',
+      ],
+      readSource: (source) =>
+        source === 'authn-settings'
+          ? {
+              accountlockout: { loginFailureLockoutMode: false },
+              security: { keyAlias: 'test' },
+            }
+          : { maxIdleTime: 120, maxSessionTime: 999 },
+    });
+    expect(result.findings.map((finding) => finding.risk)).toEqual([
+      'high',
+      'medium',
+      'low',
+      'info',
+    ]);
+  });
+
+  it('reads a value inside a { value } wrapper at the last step too', () => {
+    expect(
+      securityGet({ a: { b: { inherited: false, value: ['x'] } } }, 'a.b')
+    ).toEqual(['x']);
+    expect(securityGet({ a: { value: { b: 1 } } }, 'a.b')).toBe(1);
+    expect(securityGet({ a: { value: 0 } }, 'a')).toBe(0);
+    expect(securityGet({ a: [1] }, 'a')).toEqual([1]);
+  });
+
+  it('reads own properties only', () => {
+    expect(securityGet({}, 'constructor')).toBeUndefined();
+    expect(securityGet({ a: {} }, 'a.constructor.name')).toBeUndefined();
+    expect(securityGet({ a: [] }, 'a.length')).toBe(0);
+    expect(securityGet({ a: 'text' }, 'a.length')).toBeUndefined();
+  });
+
+  it('flags a wrapped list at the last step for a custom check', async () => {
+    const result = await runSecurityChecks({
+      checks: [
+        {
+          id: 'xx.wrapped',
+          family: 'XWR',
+          title: 't',
+          risk: 'low',
+          applies: { deployments: ['cloud'] },
+          subject: { type: 'x', id: 'y' },
+          evidence: [],
+          read: 'oauth2-clients',
+          evaluate: {
+            type: 'property',
+            path: 'grants',
+            op: 'containsAny',
+            value: ['implicit'],
+          },
+          mitigation: { strategy: 'manual', summary: 's', reversible: false },
+          requires: { lib: BASELINE },
+        } as unknown as SecurityCheck,
+      ],
+      readSource: () => ({ grants: { inherited: false, value: ['implicit'] } }),
+    });
+    expect(result.findings).toHaveLength(1);
+  });
+});
+
+describe('the password checks read the validator they look at', () => {
+  const run = (policy: unknown) =>
+    runSecurityChecks({
+      checks: BUILTIN().filter((check) => check.read === 'password-policy'),
+      policy: { password: { minLength: 12 } },
+      readSource: () => policy,
+    });
+  function BUILTIN(): SecurityCheck[] {
+    // loaded through the scan so that origin and labels are the real ones
+    return loaded;
+  }
+  let loaded: SecurityCheck[] = [];
+  beforeAll(async () => {
+    const { loadSecurityCatalogue } = await import('./Catalogue');
+    loaded = loadSecurityCatalogue({ versions }).checks;
+  });
+  const idsOf = (result: { findings: { check: string }[] }) =>
+    result.findings.map((finding) => finding.check).sort();
+  const withValidators = (validator: unknown[]) => ({
+    ...structuredClone(goldenPolicy),
+    validator,
+  });
+  const enabledLength = (minPasswordLength: number, enabled = true) => ({
+    type: 'length-based',
+    enabled,
+    minPasswordLength,
+  });
+  const dictionary = (enabled: boolean) => ({ type: 'dictionary', enabled });
+  const repeated = (enabled: boolean) => ({
+    type: 'repeated-characters',
+    enabled,
+  });
+
+  it('reads the recorded shape: a length of 10 is too short, the other two validators are missing', async () => {
+    expect(idsOf(await run(goldenPolicy))).toEqual([
+      'password.min-length',
+      'password.no-dictionary',
+      'password.no-repeated-characters',
+    ]);
+  });
+
+  it('is clean when all three validators are enabled and strong', async () => {
+    expect(
+      idsOf(
+        await run(
+          withValidators([enabledLength(14), dictionary(true), repeated(true)])
+        )
+      )
+    ).toEqual([]);
+  });
+
+  it('flags validators that are switched off', async () => {
+    expect(
+      idsOf(
+        await run(
+          withValidators([
+            enabledLength(20, false),
+            dictionary(false),
+            repeated(false),
+          ])
+        )
+      )
+    ).toEqual([
+      'password.min-length',
+      'password.no-dictionary',
+      'password.no-repeated-characters',
+    ]);
+  });
+
+  it.each([
+    ['an empty list', []],
+    ['only unrelated validators', [{ type: 'attribute-value', enabled: true }]],
+  ])(
+    'flags all three when the validator list is %s',
+    async (_name, validator) => {
+      expect(idsOf(await run(withValidators(validator)))).toEqual([
+        'password.min-length',
+        'password.no-dictionary',
+        'password.no-repeated-characters',
+      ]);
+    }
+  );
+
+  it('flags all three when the policy has no validator list at all', async () => {
+    expect(idsOf(await run({ type: 'password-policy' }))).toEqual([
+      'password.min-length',
+      'password.no-dictionary',
+      'password.no-repeated-characters',
+    ]);
+  });
+
+  it('lets the strongest enabled length validator decide', async () => {
+    const dictionaryAndRepeated = [dictionary(true), repeated(true)];
+    expect(
+      idsOf(
+        await run(
+          withValidators([
+            enabledLength(8),
+            enabledLength(20),
+            ...dictionaryAndRepeated,
+          ])
+        )
+      )
+    ).toEqual([]);
+    expect(
+      idsOf(
+        await run(
+          withValidators([
+            enabledLength(20),
+            enabledLength(8),
+            ...dictionaryAndRepeated,
+          ])
+        )
+      )
+    ).toEqual([]);
+    expect(
+      idsOf(
+        await run(
+          withValidators([
+            enabledLength(8),
+            enabledLength(11, false),
+            ...dictionaryAndRepeated,
+          ])
+        )
+      )
+    ).toEqual(['password.min-length']);
+  });
+});
+
+describe('policy values', () => {
+  it.each([
+    [
+      { session: { maxIdleMinutes: 'abc' } },
+      'policy session.maxIdleMinutes must be a number',
+    ],
+    [
+      { session: { maxIdleMinutes: null } },
+      'policy session.maxIdleMinutes must be a number',
+    ],
+    [{ session: { maxIdleMinutes: NaN } }, 'must be a number'],
+    [{ session: 'x' }, 'policy session must be an object'],
+    [
+      { password: { minLength: '12' } },
+      'policy password.minLength must be a number',
+    ],
+  ])(
+    'refuses %j in a scan and lists it in validate',
+    async (override, text) => {
+      await expect(
+        scan({ policy: override, readSource: () => ({}) })
+      ).rejects.toThrow(text);
+      const validation = await validateChecks({
+        state,
+        versions,
+        policy: override,
+      });
+      expect(validation.ok).toBe(false);
+      expect(validation.problems.join('\n')).toContain(text);
+    }
+  );
+
+  it('refuses an unsafe key as a FrodoError and accepts a number override', async () => {
+    await expect(
+      scan({
+        policy: JSON.parse('{"__proto__": {"x": 1}}'),
+        readSource: () => ({}),
+      })
+    ).rejects.toThrow(FrodoError);
+    const result = await scan({
+      policy: { session: { maxIdleMinutes: 5 } },
+      checks: ['session.idle-timeout-long'],
+      readSource: () => ({ maxIdleTime: 10 }),
+    });
+    expect(result.findings).toHaveLength(1);
+  });
+});
+
+describe('the baseline timestamp', () => {
+  it('keeps generatedAt when nothing changed and moves it when something did', async () => {
+    const options = {
+      checks: ['authn.lockout-disabled'],
+      readSource: () => ({
+        accountlockout: { loginFailureLockoutMode: false },
+      }),
+    };
+    const first = await scan({
+      ...options,
+      now: new Date('2026-12-08T10:00:00Z'),
+    });
+    const second = await scan({
+      ...options,
+      baseline: first.nextBaseline,
+      now: new Date('2026-12-08T18:30:00Z'),
+    });
+    expect(second.nextBaseline.generatedAt).toBe(
+      first.nextBaseline.generatedAt
+    );
+    expect(second.nextBaseline).toEqual(first.nextBaseline);
+    const nextDay = await scan({
+      ...options,
+      baseline: first.nextBaseline,
+      now: new Date('2026-12-09T08:00:00Z'),
+    });
+    expect(nextDay.nextBaseline.generatedAt).toBe('2026-12-09T08:00:00.000Z');
+    const fixed = await scan({
+      ...options,
+      baseline: first.nextBaseline,
+      now: new Date('2026-12-08T19:00:00Z'),
+      readSource: () => ({ accountlockout: { loginFailureLockoutMode: true } }),
+      pruneBaseline: true,
+    });
+    expect(fixed.nextBaseline.generatedAt).toBe('2026-12-08T19:00:00.000Z');
+  });
+});
+
+describe('evidence lists and deployment gates', () => {
+  const policyWith = (validator: unknown[]) => ({
+    type: 'password-policy',
+    validator,
+  });
+
+  it('keeps a finding fingerprint and its evidence when the tenant lists the validators in another order', async () => {
+    const lengthBased = {
+      type: 'length-based',
+      enabled: true,
+      minPasswordLength: 14,
+    };
+    const repeated = { type: 'repeated-characters', enabled: true };
+    const attribute = { type: 'attribute-value', enabled: true };
+    const run = (validator: unknown[]) =>
+      scan({
+        checks: ['password.no-dictionary'],
+        readSource: () => policyWith(validator),
+      });
+    const first = await run([lengthBased, repeated, attribute]);
+    const second = await run([attribute, repeated, lengthBased]);
+    expect(first.findings).toHaveLength(1);
+    expect(second.findings[0].fingerprint).toBe(first.findings[0].fingerprint);
+    expect(first.findings[0].evidence.validators).toEqual([
+      'attribute-value',
+      'length-based',
+      'repeated-characters',
+    ]);
+    expect(second.findings[0].evidence).toEqual(first.findings[0].evidence);
+  });
+
+  it('skips a check whose deployments do not include the scanned one, and counts it', async () => {
+    const demo = BUILTIN_SECURITY_CATALOGUE.checks.find(
+      (check) => check.id === 'authn.demo-key-alias'
+    );
+    const classicOnly = {
+      ...structuredClone(demo),
+      id: 'xx.classic-only',
+      family: 'XDK',
+      applies: { deployments: ['classic'] },
+    } as SecurityCheck;
+    const layer: SecurityCatalogueDocument = {
+      schema: 1,
+      catalogue: 'cust',
+      namespace: 'xx',
+      checks: [classicOnly],
+    };
+    const read = jest.fn(() => ({ security: { keyAlias: 'test' } }));
+    const result = await scan({
+      layers: [layer],
+      checks: ['xx.classic-only'],
+      readSource: read,
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(result.findings).toEqual([]);
+    expect(result.coverage.checksRun).toBe(0);
+    expect(result.coverage.checksSkipped).toBe(1);
+    expect(result.exitCode).toBe(0);
+  });
+
+  it('gives every finding of a custom check a warning on its mitigation plan', async () => {
+    const demo = BUILTIN_SECURITY_CATALOGUE.checks.find(
+      (check) => check.id === 'authn.demo-key-alias'
+    );
+    const copy = {
+      ...structuredClone(demo),
+      id: 'xx.demo',
+      family: 'XDK',
+    } as SecurityCheck;
+    const result = await scan({
+      layers: [
+        { schema: 1, catalogue: 'cust', namespace: 'xx', checks: [copy] },
+      ],
+      checks: ['xx.demo'],
+      readSource: () => ({ security: { keyAlias: 'test' } }),
+    });
+    expect(result.findings[0]).toMatchObject({ origin: 'custom' });
+    expect(result.findings[0].mitigation.warning).toBe(
+      'Custom mitigation: review the definition before applying it.'
+    );
+    expect(result.findings[0].mitigation.warning).not.toMatch(
+      /frodo security|mitigate/
+    );
+  });
+});
+
+describe('failOn and a failing check on a source with several elements', () => {
+  it('refuses an unknown failOn before any source is read', async () => {
+    const read = jest.fn(() => ({}));
+    await expect(
+      scan({ failOn: 'banana' as never, readSource: read })
+    ).rejects.toThrow('Unknown risk "banana" for failOn');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('drops every finding of a check that fails on a later element, and names the check', async () => {
+    const check = {
+      id: 'xx.scopes',
+      family: 'XSC',
+      title: 'scopes',
+      risk: 'medium',
+      applies: { deployments: ['cloud'] },
+      subject: { type: 'oauth2-client', id: '{element._id}' },
+      evidence: ['coreOAuth2ClientConfig.scopes'],
+      read: 'oauth2-clients',
+      evaluate: {
+        type: 'each',
+        where: { path: 'coreOAuth2ClientConfig.scopes', op: 'present' },
+      },
+      mitigation: {
+        strategy: 'guarded',
+        summary: 'remove the admin scope',
+        manual: { console: 'Applications' },
+        reversible: true,
+        preconditions: [],
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.scopes',
+            values: ['admin'],
+          },
+        ],
+      },
+      requires: { lib: BASELINE },
+      tests: [
+        {
+          name: 'finding',
+          data: [{ _id: 'c', coreOAuth2ClientConfig: { scopes: ['admin'] } }],
+          expect: 'finding',
+        },
+      ],
+    } as unknown as SecurityCheck;
+    const layer: SecurityCatalogueDocument = {
+      schema: 1,
+      catalogue: 'cust',
+      namespace: 'xx',
+      checks: [check],
+    };
+    const clients = (second: unknown) => [
+      { _id: 'c1', coreOAuth2ClientConfig: { scopes: ['admin', 'openid'] } },
+      { _id: 'c2', coreOAuth2ClientConfig: { scopes: second } },
+    ];
+    const good = await scan({
+      layers: [layer],
+      checks: ['xx.scopes'],
+      readSource: () => clients(['admin']),
+    });
+    expect(good.findings.map((finding) => finding.subject.id).sort()).toEqual([
+      'c1',
+      'c2',
+    ]);
+    const bad = await scan({
+      layers: [layer],
+      checks: ['xx.scopes', 'oauth2.client.implicit-grant'],
+      readSource: () => clients('admin'),
+    });
+    expect(bad.findings.map((finding) => finding.check)).not.toContain(
+      'xx.scopes'
+    );
+    expect(bad.coverage.sourcesUnreadable).toEqual([
+      {
+        source: 'oauth2-clients',
+        check: 'xx.scopes',
+        error:
+          'check xx.scopes: The value at "coreOAuth2ClientConfig.scopes" is not a list',
+      },
+    ]);
+    expect(bad.coverage.checksRun).toBe(1);
+    expect(bad.exitCode).toBe(2);
+  });
+});

@@ -1,4 +1,6 @@
 import StateImpl from '../../shared/State';
+import { getVersionFromPackage } from '../../shared/Version';
+import { BUILTIN_SECURITY_CATALOGUE, SECURITY_CAPABILITIES } from './Catalogue';
 import {
   compareBaselines,
   describeSecurityFinding,
@@ -7,18 +9,19 @@ import {
   statusChecks,
   validateChecks,
 } from './SecurityOps';
+import { securityVersionAtLeast } from './Version';
 
 const state = StateImpl({
   deploymentType: 'cloud',
   host: 'https://example.invalid/am',
   realm: 'alpha',
-  frodoVersion: '5.0.0-71',
+  frodoVersion: `${SECURITY_CAPABILITIES.baseline} (display)`,
 });
 
 const findingOptions = {
   state,
   realm: 'alpha',
-  versions: { lib: '5.0.0-71' },
+  versions: { lib: SECURITY_CAPABILITIES.baseline },
   checks: ['authn.lockout-disabled'],
   readSource: () => ({
     accountlockout: {
@@ -68,18 +71,46 @@ describe('security facade operations', () => {
   });
 
   it('uses the package semver rather than the decorated display version', async () => {
+    const running = getVersionFromPackage();
+    const shipped = securityVersionAtLeast(
+      running,
+      SECURITY_CAPABILITIES.baseline
+    );
     const result = await scanSecurity({
       ...findingOptions,
       checks: ['authn.demo-key-alias'],
       versions: undefined,
       readSource: () => ({ security: { keyAlias: 'production' } }),
     });
-    expect(result.tool.lib).toBe('5.0.0-70');
+    expect(result.tool.lib).toBe(running);
     expect(result.tool.lib).not.toContain(process.version);
-    expect(result.catalogue.notLoaded).toHaveLength(13);
-    expect(result.catalogue.notLoaded[0].reason).toBe(
-      'needs frodo-lib >= 5.0.0-71'
+    expect(result.tool.lib).not.toContain('display');
+    // before the release that carries the catalogue nothing loads, and the
+    // result says why; from that release on every bundled check loads
+    expect(result.catalogue.notLoaded).toHaveLength(shipped ? 0 : 13);
+    if (!shipped)
+      expect(result.catalogue.notLoaded[0].reason).toBe(
+        `needs frodo-lib >= ${SECURITY_CAPABILITIES.baseline}`
+      );
+    expect(result.coverage.checksNotLoaded).toBe(shipped ? 0 : 13);
+  });
+
+  it('loads 0 checks at the version before the catalogue and says so, 13 at the baseline', async () => {
+    const before = await scanSecurity({
+      ...findingOptions,
+      versions: { lib: '5.0.0-70' },
+    });
+    expect(before.catalogue.notLoaded).toHaveLength(13);
+    expect(before.catalogue.notLoaded[0].reason).toBe(
+      `needs frodo-lib >= ${SECURITY_CAPABILITIES.baseline}`
     );
+    const at = await scanSecurity(findingOptions);
+    expect(at.catalogue.notLoaded).toHaveLength(0);
+    const later = await scanSecurity({
+      ...findingOptions,
+      versions: { lib: '5.0.1' },
+    });
+    expect(later.catalogue.notLoaded).toHaveLength(0);
   });
 
   it('honors strict catalogue coverage', async () => {
@@ -150,16 +181,23 @@ describe('security facade operations', () => {
   it('validates all bundled inline tests locally', async () => {
     const result = await validateChecks({
       state,
-      versions: { lib: '5.0.0-71' },
+      versions: { lib: SECURITY_CAPABILITIES.baseline },
     });
     expect(result.problems).toEqual([]);
-    expect(result.testResults).toHaveLength(23);
+    expect(result.testResults).toHaveLength(
+      BUILTIN_SECURITY_CATALOGUE.checks.reduce(
+        (total, check) => total + (check.tests?.length ?? 0),
+        0
+      )
+    );
+    expect(result.testResults.length).toBeGreaterThanOrEqual(39);
     expect(result.ok).toBe(true);
   });
 
   it('loads and reports catalogue status locally', () => {
     expect(
-      loadChecks({ state, versions: { lib: '5.0.0-71' } }).checks
+      loadChecks({ state, versions: { lib: SECURITY_CAPABILITIES.baseline } })
+        .checks
     ).toHaveLength(13);
     expect(statusChecks({ state }).version).toBe('2026-12-08');
   });
