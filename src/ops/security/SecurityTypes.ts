@@ -169,6 +169,8 @@ export interface SecurityCheck {
   mitigation: SecurityMitigation;
   tests?: SecurityCheckTest[];
   origin?: SecurityOrigin;
+  /** Set by the loader: the name of the customer layer that changed this check's risk. */
+  riskOverriddenBy?: string;
 }
 
 export interface SecurityCatalogueDocument {
@@ -233,6 +235,8 @@ export interface SecurityFinding {
   subject: SecuritySubject;
   risk: SecurityRisk;
   title: string;
+  /** Name of the customer layer that changed this check's risk; absent when the risk is the catalogue's own. */
+  riskOverriddenBy?: string;
   /** Human-readable check name and catalogued security rationale, when supplied. */
   name?: string;
   explanation?: string;
@@ -263,15 +267,51 @@ export interface SecurityCapability {
   name: string;
 }
 
+/** A check that a customer layer switched off. */
+export interface SecurityDisabledCheck {
+  id: string;
+  /** Name of the customer layer that disabled it. */
+  layer: string;
+}
+
+/** A check whose risk a customer layer changed. */
+export interface SecurityOverriddenCheck {
+  id: string;
+  /** Name of the customer layer that changed the risk. */
+  layer: string;
+  oldRisk: SecurityRisk;
+  newRisk: SecurityRisk;
+}
+
+/** A check that could not run because its source is not offered by this deployment. */
+export interface SecurityNotApplicableCheck {
+  check: string;
+  source: SecuritySourceName;
+  reason: string;
+}
+
+/** A source that is not offered by this deployment, with the checks that need it. */
+export interface SecuritySourceNotApplicable {
+  source: SecuritySourceName;
+  reason: string;
+  checks: string[];
+}
+
 export interface SecurityLoadedCatalogue {
   checks: SecurityCheck[];
   layers: SecurityCatalogueLayer[];
   notLoaded: SecurityNotLoaded[];
   problems: string[];
+  /** Checks switched off by a customer layer. */
+  disabled: SecurityDisabledCheck[];
+  /** Checks whose risk a customer layer changed. */
+  overridden: SecurityOverriddenCheck[];
 }
 
 export interface SecuritySourceFailure {
   source: SecuritySourceName;
+  /** The check that could not be evaluated on what the source answered; absent when the whole source could not be read. */
+  check?: string;
   error: string;
   /**
    * Opaque cookie returned by the last successfully read page. It is present
@@ -287,6 +327,14 @@ export interface SecurityCoverage {
   checksSkipped: number;
   sourcesUnreadable: SecuritySourceFailure[];
   advisoryOnly: number;
+  /** Number of checks a customer layer switched off. */
+  checksDisabled: number;
+  /** Number of checks whose risk a customer layer changed. */
+  checksOverridden: number;
+  /** Number of checks that could not run because their source is not offered by this deployment. */
+  checksNotApplicable: number;
+  /** Sources this deployment does not offer, with their checks; these do not make the scan incomplete. */
+  sourcesNotApplicable: SecuritySourceNotApplicable[];
 }
 
 export interface SecurityScanResult {
@@ -359,8 +407,12 @@ export interface SecurityScanReport {
     layers: SecurityCatalogueLayer[];
     notLoaded: SecurityNotLoaded[];
     problems: string[];
+    disabled: SecurityDisabledCheck[];
+    overridden: SecurityOverriddenCheck[];
   };
   coverage: SecurityCoverage;
+  /** Checks that could not run because their source is not offered by this deployment. */
+  notApplicable: SecurityNotApplicableCheck[];
   summary: {
     total: number;
     byRisk: Partial<Record<SecurityRisk, number>>;
@@ -385,6 +437,8 @@ export interface SecurityChecksValidationResult {
   notLoaded: SecurityNotLoaded[];
   testResults: SecurityCheckTestResult[];
   layers: SecurityCatalogueLayer[];
+  disabled: SecurityDisabledCheck[];
+  overridden: SecurityOverriddenCheck[];
   ok: boolean;
 }
 
@@ -393,4 +447,6 @@ export interface SecurityCatalogueStatus {
   layers: SecurityCatalogueLayer[];
   versions?: SecurityVersions;
   notLoaded: SecurityNotLoaded[];
+  disabled: SecurityDisabledCheck[];
+  overridden: SecurityOverriddenCheck[];
 }

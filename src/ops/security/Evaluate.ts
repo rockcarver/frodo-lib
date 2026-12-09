@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { safeSecurityEvidenceValue, securityPathProblem } from './Safety';
+import {
+  compileSecurityRegex,
+  safeSecurityEvidenceValue,
+  securityPathProblem,
+  securityRegexTest,
+} from './Safety';
 import type {
   SecurityCapability,
   SecurityCheck,
@@ -8,6 +13,7 @@ import type {
   SecurityEvidenceMatching,
   SecurityFinding,
   SecurityMitigationPlan,
+  SecurityNotApplicableCheck,
   SecurityPredicate,
   SecurityResolvedWrite,
   SecurityRisk,
@@ -59,7 +65,9 @@ export const SECURITY_SUPPORTED = {
 type DataObject = Record<string, unknown>;
 type Scope = Record<string, unknown>;
 type SourceResult =
-  { ok: true; data: unknown } | { ok: false; failure: SecuritySourceFailure };
+  | { ok: true; data: unknown }
+  | { ok: false; failure: SecuritySourceFailure }
+  | { ok: false; notApplicable: string };
 
 function isObject(value: unknown): value is DataObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -75,23 +83,115 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
 }
 
 function unwrap(value: unknown): unknown {
-  return isObject(value) && 'value' in value ? value.value : value;
+  return isObject(value) && Object.hasOwn(value, 'value') ? value.value : value;
+}
+
+/**
+ * A source answered with data that does not have the shape a check needs, for
+ * example a text where a list was expected. The scan reports the check as not
+ * evaluated, with the check named, instead of aborting.
+ */
+export class SecurityShapeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SecurityShapeError';
+  }
+}
+
+/**
+ * A source is not offered by this deployment (for example the OAuth2 clients
+ * of the root realm of a Cloud tenant). It is neither a failed read nor an
+ * empty list: the scan lists the source and its checks as not applicable.
+ */
+export class SecuritySourceNotApplicableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SecuritySourceNotApplicableError';
+  }
+}
+
+function failureText(error: unknown): string {
+  try {
+    const text = String(error instanceof Error ? error.message : error);
+    return text.length > 300 ? `${text.slice(0, 300)}...` : text;
+  } catch {
+    return 'The source failed with an error that cannot be printed';
+  }
+}
+
+function lastGoodCookieOf(error: unknown): string | undefined {
+  try {
+    const cookie = (error as { lastGoodCookie?: unknown })?.lastGoodCookie;
+    return typeof cookie === 'string' && cookie ? cookie : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isNotApplicable(error: unknown): error is Error {
+  try {
+    return error instanceof SecuritySourceNotApplicableError;
+  } catch {
+    return false;
+  }
+}
+
+/** The list at a path: absent or null is an empty list, anything else must be a list. */
+function listAt(data: unknown, path: string): unknown[] {
+  const value = securityGet(data, path);
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value))
+    throw new SecurityShapeError(`The value at "${path}" is not a list`);
+  return value;
 }
 
 function sha(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+/**
+ * Evidence as it enters a fingerprint: a list of scalar values is sorted, so
+ * that a tenant that returns the same values in another order does not turn a
+ * known finding into a reopened one.
+ */
+function sortedForFingerprint(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map(sortedForFingerprint);
+    return items.every((item) => item === null || typeof item !== 'object')
+      ? items.sort((left, right) => {
+          const a = JSON.stringify(left) ?? '';
+          const b = JSON.stringify(right) ?? '';
+          return a < b ? -1 : a > b ? 1 : 0;
+        })
+      : items;
+  }
+  if (isObject(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        sortedForFingerprint(item),
+      ])
+    );
+  return value;
+}
+
 /** Read a dot-separated property path from exported configuration data. */
 export function securityGet(data: unknown, path: string): unknown {
   if (path === '.') return data;
-  return path
-    .split('.')
-    .reduce(
-      (value: unknown, key) =>
-        value == null ? undefined : (unwrap(value) as DataObject)?.[key],
-      data
-    );
+  // Only own properties are read, so a path cannot reach `constructor` or other
+  // inherited members. A `{ value }` wrapper is removed at every step, the
+  // last one included.
+  return unwrap(
+    path.split('.').reduce((value: unknown, key) => {
+      if (value == null) return undefined;
+      const holder = unwrap(value);
+      return holder !== null &&
+        typeof holder === 'object' &&
+        Object.hasOwn(holder, key)
+        ? (holder as DataObject)[key]
+        : undefined;
+    }, data)
+  );
 }
 
 /** Deep merge policy overrides without merging arrays. */
@@ -111,6 +211,40 @@ export function deepMergeSecurityPolicy(
       : value;
   }
   return output;
+}
+
+/**
+ * Compare a policy with the defaults it overrides: a value whose default is a
+ * number, text or boolean must have the same type (a number must be finite),
+ * and a section must stay a section.
+ *
+ * @param policy - The merged policy.
+ * @param defaults - The shipped defaults.
+ * @param prefix - The dotted path of the section; callers leave it out.
+ * @returns One problem for each value of the wrong type.
+ */
+export function securityPolicyProblems(
+  policy: DataObject,
+  defaults: DataObject,
+  prefix = ''
+): string[] {
+  const problems: string[] = [];
+  for (const [key, expected] of Object.entries(defaults)) {
+    const actual = policy[key];
+    const name = `${prefix}${key}`;
+    if (isObject(expected)) {
+      if (isObject(actual))
+        problems.push(...securityPolicyProblems(actual, expected, `${name}.`));
+      else if (actual !== undefined)
+        problems.push(`policy ${name} must be an object`);
+    } else if (typeof expected === 'number') {
+      if (typeof actual !== 'number' || !Number.isFinite(actual))
+        problems.push(`policy ${name} must be a number`);
+    } else if (typeof actual !== typeof expected) {
+      problems.push(`policy ${name} must be of type ${typeof expected}`);
+    }
+  }
+  return problems;
 }
 
 /** Set a dot-separated property path on a copy of configuration data. */
@@ -139,17 +273,19 @@ export function securitySetPath(
 }
 
 function resolve(value: unknown, scope: Scope): unknown {
-  if (typeof value !== 'string')
-    return Array.isArray(value)
-      ? value.map((item) => resolve(item, scope))
-      : value;
+  if (Array.isArray(value)) return value.map((item) => resolve(item, scope));
+  if (isObject(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, resolve(item, scope)])
+    );
+  if (typeof value !== 'string') return value;
   const whole = value.match(/^\$\{([a-zA-Z]+)(?:\.([^}]+))?\}$/);
-  if (whole && whole[1] in scope)
+  if (whole && Object.hasOwn(scope, whole[1]))
     return whole[2] ? securityGet(scope[whole[1]], whole[2]) : scope[whole[1]];
   return value.replace(
     /\$\{([a-zA-Z]+)(?:\.([^}]+))?\}/g,
     (match, name: string, path: string | undefined) =>
-      name in scope
+      Object.hasOwn(scope, name)
         ? String(path ? securityGet(scope[name], path) : scope[name])
         : match
   );
@@ -189,13 +325,13 @@ function testPredicate(
         expected.some((item) => actual.includes(item))
       );
     case 'anyMatches': {
-      const expression = new RegExp(String(expected));
+      const expression = compileSecurityRegex(expected);
       const values = Array.isArray(actual)
         ? actual
         : actual == null
           ? []
           : [actual];
-      return values.some((item) => expression.test(String(item)));
+      return values.some((item) => securityRegexTest(expression, item));
     }
     default:
       throw new Error(`Unknown predicate operator: ${String(predicate.op)}`);
@@ -263,6 +399,8 @@ export interface RunSecurityChecksResult {
   checksRun: number;
   evaluatedChecks: string[];
   unreadable: SecuritySourceFailure[];
+  /** Checks that could not run because their source is not offered here. */
+  notApplicable: SecurityNotApplicableCheck[];
 }
 
 /** Evaluate checks against caller-supplied source data, reading each source once. */
@@ -277,6 +415,7 @@ export async function runSecurityChecks({
 }: RunSecurityChecksOptions): Promise<RunSecurityChecksResult> {
   const cache = new Map<SecuritySourceName, Promise<SourceResult>>();
   const unreadable: SecuritySourceFailure[] = [];
+  const notApplicable: SecurityNotApplicableCheck[] = [];
   const source = (name: SecuritySourceName): Promise<SourceResult> => {
     if (!cache.has(name)) {
       cache.set(
@@ -286,10 +425,9 @@ export async function runSecurityChecks({
           .then(
             (data): SourceResult => ({ ok: true, data }),
             (error): SourceResult => {
-              const failure = {
-                source: name,
-                error: error instanceof Error ? error.message : String(error),
-              };
+              if (isNotApplicable(error))
+                return { ok: false, notApplicable: failureText(error) };
+              const failure = { source: name, error: failureText(error) };
               unreadable.push(failure);
               return { ok: false, failure };
             }
@@ -356,12 +494,17 @@ export async function runSecurityChecks({
         });
       } else if (step.op === 'remove-values') {
         if (!step.path) throw new Error('A remove-values step needs a path');
-        const current = (securityGet(data, step.path) as unknown[]) ?? [];
-        const gone = step.matching
-          ? current.filter((item) =>
-              new RegExp(step.matching ?? '').test(String(item))
-            )
+        const current = listAt(data, step.path);
+        const expression = step.matching
+          ? compileSecurityRegex(step.matching)
+          : null;
+        const gone = expression
+          ? current.filter((item) => securityRegexTest(expression, item))
           : (resolve(step.values, scope) as unknown[]);
+        if (!Array.isArray(gone))
+          throw new SecurityShapeError(
+            'The values of a remove-values step are not a list'
+          );
         output.push({
           op: step.op,
           path: step.path,
@@ -382,7 +525,7 @@ export async function runSecurityChecks({
       } else if (step.op === 'set-in-element') {
         if (!step.from || !step.path)
           throw new Error('A set-in-element step needs from and path');
-        const list = (securityGet(data, step.from) as DataObject[]) ?? [];
+        const list = listAt(data, step.from) as DataObject[];
         const index = list.findIndex((item) =>
           step.where ? testPredicate(step.where, item, scope) : false
         );
@@ -400,7 +543,7 @@ export async function runSecurityChecks({
       } else if (step.op === 'foreach') {
         if (!step.in || !step.as)
           throw new Error('A foreach step needs in and as');
-        for (const item of (securityGet(data, step.in) as unknown[]) ?? []) {
+        for (const item of listAt(data, step.in)) {
           const nestedScope = { ...scope, [step.as]: item };
           if (step.where && !testPredicate(step.where, item, nestedScope))
             continue;
@@ -435,7 +578,7 @@ export async function runSecurityChecks({
       degraded: mitigation.degraded,
       warning:
         check.origin === 'custom'
-          ? 'Custom mitigation: review the definition before applying it; mitigate repeats this warning and requires confirmation.'
+          ? 'Custom mitigation: review the definition before applying it.'
           : undefined,
     };
   };
@@ -444,6 +587,7 @@ export async function runSecurityChecks({
   let skipped = 0;
   let checksRun = 0;
   const evaluatedChecks: string[] = [];
+  const failedChecks = new Set<SecurityCheck>();
   const add = (
     check: SecurityCheck,
     subject: { type: string; id: string },
@@ -462,11 +606,12 @@ export async function runSecurityChecks({
           return [entry, safeSecurityEvidenceValue(securityGet(data, entry))];
         if ('matching' in entry) {
           const matching = entry as SecurityEvidenceMatching;
+          const expression = compileSecurityRegex(matching.matching);
           return [
             matching.name,
             safeSecurityEvidenceValue(
-              ((securityGet(data, matching.path) as unknown[]) ?? []).filter(
-                (item) => new RegExp(matching.matching).test(String(item))
+              listAt(data, matching.path).filter((item) =>
+                securityRegexTest(expression, item)
               )
             ),
           ];
@@ -477,8 +622,8 @@ export async function runSecurityChecks({
           safeSecurityEvidenceValue(
             [
               ...new Set(
-                ((securityGet(data, list.list) as DataObject[]) ?? []).map(
-                  (item) => item[list.path]
+                (listAt(data, list.list) as DataObject[]).map((item) =>
+                  isObject(item) ? item[list.path] : undefined
                 )
               ),
             ].sort()
@@ -493,12 +638,18 @@ export async function runSecurityChecks({
       familyLabel: check.familyLabel,
       subject,
       risk: check.risk,
+      ...(check.riskOverriddenBy
+        ? { riskOverriddenBy: check.riskOverriddenBy }
+        : {}),
       title: fill(check.title, context),
       name: check.name,
       explanation: check.explanation,
       riskRationale: check.riskRationale,
       evidence,
-      fingerprint: sha(JSON.stringify(evidence)).slice(0, 12),
+      fingerprint: sha(JSON.stringify(sortedForFingerprint(evidence))).slice(
+        0,
+        12
+      ),
       origin: check.origin ?? 'frodo',
       guide: check.guide,
       documentation: check.documentation,
@@ -516,6 +667,8 @@ export async function runSecurityChecks({
       if (testPredicate(evaluation, data, { policy }))
         add(check, subjectOf({}), data, {});
     } else if (evaluation.type === 'each') {
+      if (data !== undefined && data !== null && !Array.isArray(data))
+        throw new SecurityShapeError('The source did not answer a list');
       for (const element of (data as DataObject[]) ?? []) {
         if (
           evaluation.where &&
@@ -525,9 +678,7 @@ export async function runSecurityChecks({
       }
     } else if (evaluation.type === 'lacks') {
       if (
-        !(
-          (securityGet(data, evaluation.from ?? '.') as DataObject[]) ?? []
-        ).some(
+        !listAt(data, evaluation.from ?? '.').some(
           (item) =>
             evaluation.where &&
             testPredicate(evaluation.where, item, { policy })
@@ -536,7 +687,7 @@ export async function runSecurityChecks({
         add(check, subjectOf({}), data, {});
     } else if (evaluation.type === 'select') {
       const element = (
-        (securityGet(data, evaluation.from ?? '.') as DataObject[]) ?? []
+        listAt(data, evaluation.from ?? '.') as DataObject[]
       ).find(
         (item) =>
           evaluation.where && testPredicate(evaluation.where, item, { policy })
@@ -550,6 +701,25 @@ export async function runSecurityChecks({
     }
   };
 
+  // One check that cannot be evaluated on what the source answered is that
+  // check's problem: it is reported with its name, its findings so far are
+  // dropped, and the other checks of the source keep going.
+  const guarded = (check: SecurityCheck, data: unknown): void => {
+    if (failedChecks.has(check)) return;
+    try {
+      evaluateCheck(check, data);
+    } catch (error) {
+      failedChecks.add(check);
+      for (let index = findings.length - 1; index >= 0; index--)
+        if (findings[index].check === check.id) findings.splice(index, 1);
+      unreadable.push({
+        source: check.read,
+        check: check.id,
+        error: `check ${check.id}: ${failureText(error)}`,
+      });
+    }
+  };
+
   const processed = new Set<SecurityCheck>();
   for (const [index, check] of checks.entries()) {
     if (processed.has(check) || (only && !only.includes(check.id))) continue;
@@ -558,8 +728,27 @@ export async function runSecurityChecks({
       continue;
     }
     const result = await source(check.read);
-    if (!result.ok) continue;
-    if (isAsyncIterable(result.data)) {
+    if (!result.ok) {
+      if ('notApplicable' in result)
+        notApplicable.push({
+          check: check.id,
+          source: check.read,
+          reason: result.notApplicable,
+        });
+      continue;
+    }
+    let paged: boolean;
+    try {
+      paged = isAsyncIterable(result.data);
+    } catch (error) {
+      unreadable.push({
+        source: check.read,
+        check: check.id,
+        error: `check ${check.id}: ${failureText(error)}`,
+      });
+      continue;
+    }
+    if (paged) {
       // Every check of this source sees each page before the next page is
       // requested. No complete client list is accumulated or reread.
       const pagedChecks = checks
@@ -574,31 +763,42 @@ export async function runSecurityChecks({
       for (const candidate of pagedChecks) processed.add(candidate);
       let complete = false;
       try {
-        for await (const page of result.data)
-          for (const candidate of pagedChecks) evaluateCheck(candidate, page);
+        for await (const page of result.data as AsyncIterable<unknown>)
+          for (const candidate of pagedChecks) guarded(candidate, page);
         complete = true;
       } catch (error) {
-        const lastGoodCookie = (error as { lastGoodCookie?: unknown })
-          ?.lastGoodCookie;
-        unreadable.push({
-          source: check.read,
-          error: error instanceof Error ? error.message : String(error),
-          ...(typeof lastGoodCookie === 'string' && lastGoodCookie
-            ? { lastGoodCookie }
-            : {}),
-        });
+        if (isNotApplicable(error)) {
+          for (const candidate of pagedChecks)
+            notApplicable.push({
+              check: candidate.id,
+              source: check.read,
+              reason: failureText(error),
+            });
+        } else {
+          const lastGoodCookie = lastGoodCookieOf(error);
+          unreadable.push({
+            source: check.read,
+            error: failureText(error),
+            ...(lastGoodCookie ? { lastGoodCookie } : {}),
+          });
+        }
       }
       // A failed stream is not an evaluated check: its baseline entries must
       // not become resolved merely because later pages were not evaluated.
       if (complete) {
-        checksRun += pagedChecks.length;
-        evaluatedChecks.push(...pagedChecks.map((candidate) => candidate.id));
+        const done = pagedChecks.filter(
+          (candidate) => !failedChecks.has(candidate)
+        );
+        checksRun += done.length;
+        evaluatedChecks.push(...done.map((candidate) => candidate.id));
       }
       continue;
     }
-    checksRun++;
-    evaluatedChecks.push(check.id);
-    evaluateCheck(check, result.data);
+    guarded(check, result.data);
+    if (!failedChecks.has(check)) {
+      checksRun++;
+      evaluatedChecks.push(check.id);
+    }
   }
   const collisions = new Map<string, number>();
   for (const finding of findings)
@@ -625,7 +825,14 @@ export async function runSecurityChecks({
       RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk) ||
       a.id.localeCompare(b.id)
   );
-  return { findings, skipped, checksRun, evaluatedChecks, unreadable };
+  return {
+    findings,
+    skipped,
+    checksRun,
+    evaluatedChecks,
+    unreadable,
+    notApplicable,
+  };
 }
 
 export interface SimulateSecurityMitigationOptions {

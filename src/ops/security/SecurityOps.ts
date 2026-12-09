@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import Constants from '../../shared/Constants';
 import type { State } from '../../shared/State';
-import { getVersionFromPackage } from '../../shared/Version';
 import { FrodoError } from '../FrodoError';
 import {
   acceptSecurityBaseline,
+  assertSecurityRisk,
+  canonicalSecurityRealm,
   compareSecurityBaseline,
   type AcceptSecurityBaselineOptions,
   type CompareSecurityBaselineOptions,
@@ -12,12 +13,14 @@ import {
 import {
   BUILTIN_SECURITY_CATALOGUE,
   loadSecurityCatalogue,
+  resolveSecurityVersions,
   type LoadSecurityCatalogueOptions,
 } from './Catalogue';
 import policyDefaultsJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
   deepMergeSecurityPolicy,
   runSecurityChecks,
+  securityPolicyProblems,
   simulateSecurityMitigation,
 } from './Evaluate';
 import type {
@@ -33,47 +36,88 @@ import type {
   SecurityLoadedCatalogue,
   SecurityRisk,
   SecurityScanReport,
+  SecuritySourceNotApplicable,
   SecuritySourceReader,
   SecurityVersions,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
 
 export type SecurityChecks = {
-  /** Load bundled and optional custom data layers. @param options Layer, policy, version, and custom-automatic settings. @returns The loaded checks, layer provenance, warnings, and problems. */
+  /**
+   * Load the bundled catalogue and optional customer data layers, applying the version, safety and capability gates. Nothing is read from a tenant or from the file system. A check that cannot be loaded is listed with its reason, never skipped silently, and a customer layer that disables a check or changes its risk is listed in `disabled` and `overridden`.
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy, runtime versions (the running library version when left out; `lib` is required when versions are given) and the custom-automatic setting
+   * @returns {SecurityLoadedCatalogue} the loaded checks, layer provenance, definitions not loaded, disabled and overridden checks, and problems
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions
+   */
   load(options?: LoadSecurityCatalogueOptions): SecurityLoadedCatalogue;
-  /** Validate definitions and run their inline mitigation tests. @param options Layers and version settings. @returns A promise resolving to validation and inline-test results. */
+  /**
+   * Validate catalogue definitions as an author would and run their inline test fixtures, including the simulation of each scripted mitigation. Every problem of every layer is reported; the same layer that makes a scan refuse a check is a problem here.
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy and version settings
+   * @returns {Promise<SecurityChecksValidationResult>} a promise resolving to the problems, definitions not loaded, inline-test results, layer provenance, and disabled and overridden checks
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions
+   */
   validate(
     options?: LoadSecurityCatalogueOptions
   ): Promise<SecurityChecksValidationResult>;
-  /** Describe catalogue versions and definitions not loaded. @param options Version and custom-layer settings. @returns Catalogue status without reading a tenant. */
+  /**
+   * Describe the catalogue version, its layers and the definitions not loaded, without reading a tenant.
+   * @param {LoadSecurityCatalogueOptions} options Layers, policy and version settings
+   * @returns {SecurityCatalogueStatus} the catalogue version, layers, runtime versions, definitions not loaded, and disabled and overridden checks
+   * @throws {FrodoError} if the supplied versions are not usable semantic versions
+   */
   status(options?: LoadSecurityCatalogueOptions): SecurityCatalogueStatus;
 };
 
 export type SecurityBaselines = {
-  /** Compare current findings with a baseline. @param findings Current security findings. @param options Baseline, failure threshold, clock, pruning, and metadata settings. @returns Comparison statuses, failures, resolved records, and the next baseline. */
+  /**
+   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm, and a record without a realm tag is never resolved or pruned by a comparison of one realm unless the baseline file names exactly one realm.
+   * @param {SecurityFinding[]} findings Current security findings
+   * @param {CompareSecurityBaselineOptions} options Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings
+   * @returns {SecurityBaselineComparison} the status of each finding, the resolved records, the summary and the next baseline
+   * @throws {FrodoError} if failOn is not one of the six risks, or the baseline is not a usable schema 1 document
+   */
   compare(
     findings: SecurityFinding[],
     options?: CompareSecurityBaselineOptions
   ): ReturnType<typeof compareSecurityBaseline>;
-  /** Acknowledge baseline findings. @param baseline Baseline to update. @param options Finding/check selector, mandatory owner and reason, and expiry settings. @returns A new baseline; the input is unchanged. */
+  /**
+   * Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed.
+   * @param {SecurityBaseline} baseline Baseline to update
+   * @param {AcceptSecurityBaselineOptions} options Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry
+   * @returns {SecurityBaseline} a new baseline with the acknowledgement
+   * @throws {FrodoError} if the selector, owner, reason, expiry or realm is not usable, or nothing matches
+   */
   accept(
     baseline: SecurityBaseline,
     options: AcceptSecurityBaselineOptions
   ): SecurityBaseline;
 };
 
+/**
+ * Read-only security scanning of a realm. EXPERIMENTAL: the formats of finding ids, fingerprints, baselines and catalogue layers may change before 5.0.0, and a baseline written by one prerelease may not be valid for the next.
+ */
 export type Security = {
-  /** Scan one realm with the bundled and optional custom checks. @param options Realm, filters, policy, layers, baseline, strictness, and failure-threshold settings. @returns A promise resolving to findings, explicit coverage, comparison, next baseline, and scan exit code. */
+  /**
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete.
+   * @param {ScanSecurityOptions} options Realm, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
+   * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
+   * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, unusable versions, an invalid policy value, an unknown check or family)
+   */
   scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>;
-  /** Resolve the complete description of a finding. @param finding A finding returned by a scan. @returns An independent copy of the finding, including its mitigation plan. */
+  /**
+   * Resolve the complete description of a finding.
+   * @param {SecurityFinding} finding A finding returned by a scan
+   * @returns {SecurityFinding} an independent copy of the finding, including its mitigation plan
+   */
   describe(finding: SecurityFinding): SecurityFinding;
-  /** Catalogue loading, validation, and status operations. */
+  /** Catalogue loading, validation and status operations. */
   checks: SecurityChecks;
   /** Pure baseline comparison and acknowledgement operations. */
   baseline: SecurityBaselines;
 };
 
 export interface ScanSecurityOptions {
+  /** The realm to scan; `alpha`, `/alpha` and `/alpha/` are the same realm. Defaults to the deployment's default realm. */
   realm?: string;
   checks?: string[];
   families?: string[];
@@ -81,10 +125,12 @@ export interface ScanSecurityOptions {
   policy?: Record<string, unknown>;
   layers?: SecurityCatalogueInput[];
   baseline?: SecurityBaseline | null;
+  /** The lowest risk that fails a scan; one of the six risks, default `high`. */
   failOn?: SecurityRisk;
   strictCatalogue?: boolean;
   allowCustomAutomatic?: boolean;
   pruneBaseline?: boolean;
+  /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
   now?: Date;
   readSource?: SecuritySourceReader;
@@ -108,18 +154,22 @@ export async function scanSecurity({
   readSource,
   state,
 }: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
+  assertSecurityRisk(failOn, 'failOn');
   const deployment = (state.getDeploymentType() ||
     'cloud') as SecurityDeployment;
   const requestedRealm =
     realm || Constants.DEPLOYMENT_TYPE_REALM_MAP[deployment] || '/';
-  const targetRealm = requestedRealm.startsWith('/')
-    ? requestedRealm
-    : `/${requestedRealm}`;
-  const runtimeVersions = versions ?? { lib: getVersionFromPackage() };
-  const policy = deepMergeSecurityPolicy(
-    policyDefaultsJson as Record<string, unknown>,
-    policyOverride ?? {}
+  const targetRealm = canonicalSecurityRealm(requestedRealm);
+  const runtimeVersions = resolveSecurityVersions(versions);
+  const policy = mergePolicy(policyOverride);
+  const policyProblems = securityPolicyProblems(
+    policy,
+    policyDefaultsJson as Record<string, unknown>
   );
+  if (policyProblems.length)
+    throw new FrodoError(
+      `Invalid security policy: ${policyProblems.join('; ')}`
+    );
   const loaded = loadSecurityCatalogue({
     layers,
     policy,
@@ -142,6 +192,7 @@ export async function scanSecurity({
   );
   const knownIds = new Set(loaded.checks.map((check) => check.id));
   for (const entry of loaded.notLoaded) knownIds.add(entry.id);
+  for (const entry of loaded.disabled) knownIds.add(entry.id);
   const knownFamilies = new Set(
     declaredChecks
       .filter((check) => typeof check?.family === 'string')
@@ -206,6 +257,19 @@ export async function scanSecurity({
     const byRisk: SecurityScanReport['summary']['byRisk'] = {};
     for (const finding of comparedFindings)
       byRisk[finding.risk] = (byRisk[finding.risk] ?? 0) + 1;
+    const sourcesNotApplicable: SecuritySourceNotApplicable[] = [];
+    for (const entry of evaluated.notApplicable) {
+      const existing = sourcesNotApplicable.find(
+        (source) => source.source === entry.source
+      );
+      if (existing) existing.checks.push(entry.check);
+      else
+        sourcesNotApplicable.push({
+          source: entry.source,
+          reason: entry.reason,
+          checks: [entry.check],
+        });
+    }
     const incomplete =
       evaluated.unreadable.length > 0 ||
       (strictCatalogue &&
@@ -229,7 +293,10 @@ export async function scanSecurity({
         layers: loaded.layers,
         notLoaded: loaded.notLoaded,
         problems: loaded.problems,
+        disabled: loaded.disabled,
+        overridden: loaded.overridden,
       },
+      notApplicable: evaluated.notApplicable,
       coverage: {
         checksRun: evaluated.checksRun,
         checksNotLoaded: loaded.notLoaded.filter(
@@ -237,7 +304,14 @@ export async function scanSecurity({
         ).length,
         checksSkipped: evaluated.skipped,
         sourcesUnreadable: evaluated.unreadable,
-        advisoryOnly: selectedChecks.length - evaluated.checksRun,
+        advisoryOnly:
+          selectedChecks.length -
+          evaluated.checksRun -
+          evaluated.notApplicable.length,
+        checksDisabled: loaded.disabled.length,
+        checksOverridden: loaded.overridden.length,
+        checksNotApplicable: evaluated.notApplicable.length,
+        sourcesNotApplicable,
       },
       summary: {
         total: comparedFindings.length,
@@ -256,6 +330,19 @@ export async function scanSecurity({
       `Error scanning security configuration in ${targetRealm}`,
       error
     );
+  }
+}
+
+function mergePolicy(
+  override: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  try {
+    return deepMergeSecurityPolicy(
+      policyDefaultsJson as Record<string, unknown>,
+      override ?? {}
+    );
+  } catch (error) {
+    throw new FrodoError('Invalid security policy', error);
   }
 }
 
@@ -284,18 +371,21 @@ export async function validateChecks({
   state: State;
 }): Promise<SecurityChecksValidationResult> {
   void state;
-  const versions = options.versions ?? { lib: getVersionFromPackage() };
-  const policy = deepMergeSecurityPolicy(
-    policyDefaultsJson as Record<string, unknown>,
-    options.policy ?? {}
-  );
+  const versions = resolveSecurityVersions(options.versions);
+  const policy = mergePolicy(options.policy);
   const loaded = loadSecurityCatalogue({
     ...options,
     policy,
     versions,
     mode: 'author',
   });
-  const problems = [...loaded.problems];
+  const problems = [
+    ...loaded.problems,
+    ...securityPolicyProblems(
+      policy,
+      policyDefaultsJson as Record<string, unknown>
+    ),
+  ];
   const testResults: SecurityCheckTestResult[] = [];
   for (const check of loaded.checks) {
     for (const fixture of check.tests ?? []) {
@@ -305,14 +395,16 @@ export async function validateChecks({
         ok: false,
       };
       try {
-        const { findings } = await runSecurityChecks({
+        const { findings, unreadable } = await runSecurityChecks({
           checks: [check],
           policy,
           deployment: check.applies.deployments[0],
           readSource: () => structuredClone(fixture.data),
           params: { [check.id]: fixture.params ?? {} },
         });
-        if (fixture.expect === 'none' && findings.length) {
+        if (unreadable.length) {
+          result.detail = unreadable[0].error;
+        } else if (fixture.expect === 'none' && findings.length) {
           result.detail = `Expected no finding, got ${findings.length}`;
         } else if (fixture.expect === 'finding' && !findings.length) {
           result.detail = 'Expected a finding, got none';
@@ -358,6 +450,8 @@ export async function validateChecks({
     notLoaded: loaded.notLoaded,
     testResults,
     layers: loaded.layers,
+    disabled: loaded.disabled,
+    overridden: loaded.overridden,
     ok: problems.length === 0 && testResults.every((result) => result.ok),
   };
 }
@@ -368,13 +462,15 @@ export function statusChecks({
   ...options
 }: LoadSecurityCatalogueOptions & { state: State }): SecurityCatalogueStatus {
   void state;
-  const versions = options.versions ?? { lib: getVersionFromPackage() };
+  const versions = resolveSecurityVersions(options.versions);
   const loaded = loadSecurityCatalogue({ ...options, versions });
   return {
     version: BUILTIN_SECURITY_CATALOGUE.catalogue,
     layers: loaded.layers,
     versions,
     notLoaded: loaded.notLoaded,
+    disabled: loaded.disabled,
+    overridden: loaded.overridden,
   };
 }
 

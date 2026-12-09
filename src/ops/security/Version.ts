@@ -7,12 +7,29 @@ function parseVersion(version: string): ParsedSecurityVersion {
   const match = String(version)
     .trim()
     .replace(/^v/, '')
-    .match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/);
+    .match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
   if (!match) throw new Error(`Not a semantic version: ${version}`);
   return {
     numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
     prerelease: match[4] ? match[4].split('.') : null,
   };
+}
+
+/**
+ * Check whether a value is a usable semantic version. Build metadata after a
+ * plus sign (`5.0.0+build`) is accepted and ignored in comparisons.
+ *
+ * @param version - The value to inspect.
+ * @returns True when the value is text that parses as a semantic version.
+ */
+export function isSecurityVersion(version: unknown): boolean {
+  if (typeof version !== 'string') return false;
+  try {
+    parseVersion(version);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

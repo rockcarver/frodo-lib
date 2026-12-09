@@ -6,8 +6,11 @@ import {
 import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import type { readOAuth2Clients } from '../../OAuth2ClientOps';
+import { securityNotApplicable } from './NotApplicable';
 
 const DEFAULT_SECURITY_PAGE_SIZE = 100;
+/** The most pages one scan follows; a server that keeps answering a new cookie fails the read visibly. */
+export const MAX_SECURITY_CLIENT_PAGES = 1000;
 
 /**
  * A failed page read with the opaque cookie returned by the last successful
@@ -23,22 +26,35 @@ export class SecurityClientPaginationError extends FrodoError {
   }
 }
 
-/** Read bounded OAuth2-client pages without collecting the whole collection. */
+/**
+ * Read bounded OAuth2-client pages without collecting the whole collection. At
+ * most `maxPages` pages are followed; a longer list fails the read with the
+ * cookie to resume from. The root realm of a Cloud deployment does not offer
+ * OAuth2 clients: when it refuses the first page the source is not applicable
+ * there, which is not a failed read.
+ */
 export async function* readOAuth2ClientPages({
   pageSize = DEFAULT_SECURITY_PAGE_SIZE,
   pageCookie,
+  maxPages = MAX_SECURITY_CLIENT_PAGES,
   state,
 }: {
   pageSize?: number;
   pageCookie?: string;
+  maxPages?: number;
   state: State;
 }): AsyncGenerator<OAuth2ClientSkeleton[], void, void> {
   let sent = pageCookie;
   let lastGoodCookie = pageCookie;
+  let pages = 0;
   const seen = new Set<string>();
   if (pageCookie) seen.add(pageCookie);
   try {
     do {
+      if (pages >= maxPages)
+        throw new FrodoError(
+          `The OAuth2 client list has more than ${maxPages} pages, so the read stopped`
+        );
       const page = (await getOAuth2Clients({
         pageSize,
         pageCookie: sent,
@@ -58,11 +74,16 @@ export async function* readOAuth2ClientPages({
           );
         seen.add(received);
       }
+      pages++;
       yield page.result;
       lastGoodCookie = received || undefined;
       sent = received || undefined;
     } while (sent);
   } catch (error) {
+    if (pages === 0) {
+      const notApplicable = securityNotApplicable(error, state);
+      if (notApplicable) throw notApplicable;
+    }
     throw new SecurityClientPaginationError(error, lastGoodCookie);
   }
 }
@@ -80,7 +101,10 @@ export async function readClientsSecuritySource(
     try {
       return await reader({ state });
     } catch (error) {
-      throw new FrodoError('Error reading security OAuth2 clients', error);
+      throw (
+        securityNotApplicable(error, state) ??
+        new FrodoError('Error reading security OAuth2 clients', error)
+      );
     }
   }
   return readOAuth2ClientPages({ pageSize, pageCookie, state });
