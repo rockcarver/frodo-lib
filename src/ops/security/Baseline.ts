@@ -50,6 +50,7 @@ function entryFromFinding(
   date: string
 ): SecurityBaselineFinding {
   return {
+    realm: finding.realm,
     check: finding.check,
     subject: structuredClone(finding.subject),
     risk: finding.risk,
@@ -67,6 +68,8 @@ export interface CompareSecurityBaselineOptions {
   prune?: boolean;
   /** Restrict resolution/pruning to checks actually evaluated this scan. */
   evaluatedChecks?: string[];
+  /** Restrict comparison, resolution, and pruning to this realm. */
+  realm?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -82,6 +85,7 @@ export function compareSecurityBaseline(
     failOn = 'high',
     prune = false,
     evaluatedChecks,
+    realm,
     metadata = {},
   }: CompareSecurityBaselineOptions = {}
 ): SecurityBaselineComparison & { nextBaseline: SecurityBaseline } {
@@ -97,8 +101,24 @@ export function compareSecurityBaseline(
   next.generatedAt = now.toISOString();
   next.findings = baseline ? structuredClone(baseline.findings ?? {}) : {};
 
+  const realmOf = (finding: SecurityBaselineFinding): string | undefined => {
+    if (finding.realm) return finding.realm;
+    const environment = baseline?.environment as
+      { realms?: unknown } | undefined;
+    const realms = environment?.realms;
+    return Array.isArray(realms) &&
+      realms.length === 1 &&
+      typeof realms[0] === 'string'
+      ? realms[0]
+      : undefined;
+  };
+
   const findings = current.map((finding) => {
-    const previous = baseline?.findings?.[finding.id];
+    const candidate = baseline?.findings?.[finding.id];
+    const previous =
+      candidate && (!realm || realmOf(candidate) === realm)
+        ? candidate
+        : undefined;
     let status: SecurityComparisonStatus;
     if (!previous) status = 'new';
     else if (previous.fingerprint !== finding.fingerprint) status = 'reopened';
@@ -124,6 +144,7 @@ export function compareSecurityBaseline(
     else {
       const updated: SecurityBaselineFinding = {
         ...structuredClone(previous),
+        realm: finding.realm,
         check: finding.check,
         subject: structuredClone(finding.subject),
         risk: finding.risk,
@@ -143,7 +164,9 @@ export function compareSecurityBaseline(
   const resolved = Object.entries(baseline?.findings ?? {})
     .filter(
       ([id, finding]) =>
-        !currentIds.has(id) && (!evaluated || evaluated.has(finding.check))
+        !currentIds.has(id) &&
+        (!evaluated || evaluated.has(finding.check)) &&
+        (!realm || realmOf(finding) === realm)
     )
     .map(([id, finding]) => ({ id, ...structuredClone(finding) }));
   summary.resolved = resolved.length;

@@ -110,8 +110,11 @@ export async function scanSecurity({
 }: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
   const deployment = (state.getDeploymentType() ||
     'cloud') as SecurityDeployment;
-  const targetRealm =
+  const requestedRealm =
     realm || Constants.DEPLOYMENT_TYPE_REALM_MAP[deployment] || '/';
+  const targetRealm = requestedRealm.startsWith('/')
+    ? requestedRealm
+    : `/${requestedRealm}`;
   const runtimeVersions = versions ?? { lib: getVersionFromPackage() };
   const policy = deepMergeSecurityPolicy(
     policyDefaultsJson as Record<string, unknown>,
@@ -167,6 +170,7 @@ export async function scanSecurity({
     });
     const compared = compareSecurityBaseline(evaluated.findings, {
       evaluatedChecks: evaluated.evaluatedChecks,
+      realm: targetRealm,
       baseline,
       now,
       failOn,
@@ -279,6 +283,7 @@ export async function validateChecks({
 }: LoadSecurityCatalogueOptions & {
   state: State;
 }): Promise<SecurityChecksValidationResult> {
+  void state;
   const versions = options.versions ?? { lib: getVersionFromPackage() };
   const policy = deepMergeSecurityPolicy(
     policyDefaultsJson as Record<string, unknown>,
@@ -362,6 +367,7 @@ export function statusChecks({
   state,
   ...options
 }: LoadSecurityCatalogueOptions & { state: State }): SecurityCatalogueStatus {
+  void state;
   const versions = options.versions ?? { lib: getVersionFromPackage() };
   const loaded = loadSecurityCatalogue({ ...options, versions });
   return {

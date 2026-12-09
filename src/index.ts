@@ -369,6 +369,7 @@ export type {
   SecurityCheckTestResult,
   SecurityChecksValidationResult,
   SecurityComparedFinding,
+  SecurityComparisonStatus,
   SecurityCoverage,
   SecurityDeployment,
   SecurityFinding,

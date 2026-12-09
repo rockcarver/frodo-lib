@@ -209,6 +209,7 @@ export interface SecurityMitigationPlan {
 
 export interface SecurityFinding {
   id: string;
+  realm: string;
   check: string;
   subject: SecuritySubject;
   risk: SecurityRisk;
@@ -278,6 +279,8 @@ export interface SecurityAcknowledgement {
 }
 
 export interface SecurityBaselineFinding {
+  /** Realm owning the finding; absent only in pre-realm baseline data. */
+  realm?: string;
   check: string;
   subject: SecuritySubject;
   risk: SecurityRisk;

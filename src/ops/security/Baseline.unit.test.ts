@@ -14,6 +14,7 @@ const finding = (
   overrides: Partial<SecurityFinding> = {}
 ): SecurityFinding => ({
   id: 'SEC-ATH-00000001',
+  realm: 'alpha',
   check: 'authn.lockout-disabled',
   subject: { type: 'authn-settings', id: 'alpha' },
   risk: 'high',
@@ -83,6 +84,7 @@ describe('security baseline comparison', () => {
   it('reopens an acknowledged finding when evidence changes or expiry passes', () => {
     const accepted = acceptSecurityBaseline(initialBaseline(), {
       id: 'SEC-ATH-00000001',
+      realm: 'alpha',
       reason: 'Reviewed exception',
       owner: 'security-owner',
       now: NOW,
@@ -102,6 +104,47 @@ describe('security baseline comparison', () => {
       { baseline: accepted, now: NOW }
     );
     expect(changed.findings[0].status).toBe('reopened');
+  });
+
+  it('keeps other realms out of resolution and pruning', () => {
+    const baseline = compareSecurityBaseline(
+      [
+        finding(),
+        finding({
+          id: 'SEC-ATH-BRAVO001',
+          realm: 'bravo',
+          subject: { type: 'authn-settings', id: 'bravo' },
+        }),
+      ],
+      { now: NOW }
+    ).nextBaseline;
+    expect(baseline.findings['SEC-ATH-00000001'].realm).toBe('alpha');
+    const result = compareSecurityBaseline(
+      [finding({ fingerprint: 'fingerprint-2' })],
+      {
+        baseline,
+        now: NOW,
+        evaluatedChecks: ['authn.lockout-disabled'],
+        realm: 'alpha',
+        prune: true,
+      }
+    );
+    expect(result.summary.resolved).toBe(0);
+    expect(result.nextBaseline.findings['SEC-ATH-BRAVO001']).toMatchObject({
+      realm: 'bravo',
+    });
+    const resolved = compareSecurityBaseline([], {
+      baseline,
+      now: NOW,
+      evaluatedChecks: ['authn.lockout-disabled'],
+      realm: 'alpha',
+      prune: true,
+    });
+    expect(resolved.summary.resolved).toBe(1);
+    expect(resolved.nextBaseline.findings['SEC-ATH-00000001']).toBeUndefined();
+    expect(resolved.nextBaseline.findings['SEC-ATH-BRAVO001']).toMatchObject({
+      realm: 'bravo',
+    });
   });
 
   it('reports and optionally prunes resolved findings', () => {
@@ -142,6 +185,7 @@ describe('security baseline acceptance', () => {
     expect(() =>
       acceptSecurityBaseline(initialBaseline(), {
         id: 'SEC-ATH-00000001',
+        realm: 'alpha',
         reason: 'Reviewed exception',
         owner: '',
         now: NOW,
@@ -149,6 +193,7 @@ describe('security baseline acceptance', () => {
     ).toThrow('owner is required');
     const accepted = acceptSecurityBaseline(initialBaseline(), {
       id: 'SEC-ATH-00000001',
+      realm: 'alpha',
       reason: 'Reviewed exception',
       owner: 'security-owner',
       now: NOW,
@@ -183,6 +228,7 @@ describe('security baseline acceptance', () => {
     expect(() =>
       acceptSecurityBaseline(baseline, {
         id: 'SEC-ATH-00000001',
+        realm: 'alpha',
         reason: 'Reviewed exception',
         owner: 'security-owner',
         expires: '2027-02-30',

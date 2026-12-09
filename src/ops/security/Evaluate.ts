@@ -479,6 +479,7 @@ export async function runSecurityChecks({
     );
     findings.push({
       id,
+      realm,
       check: check.id,
       subject,
       risk: check.risk,

@@ -36,11 +36,11 @@ Options:
 - `-b, --baseline <file>`; default `.frodo/security-scan/<alias>.baseline.json`.
 - `--fail-on <risk>`, default `high`; only new or reopened findings fail the scan.
 - `--risk <risk>` hides lower-risk findings without removing them from counts.
-- `--checks <id...>`, `--families <name...>`, `--all-realms`, `--references`.
+- `--checks <id...>`, `--families <name...>`, `--references`.
 - `--policy <file>`, `--catalogue <file...>`, `--strict-catalogue`.
 - `--no-custom-layer-warning` silences only the run-level warning for custom layers. The enduring `origin: custom` marks and per-plan warnings cannot be silenced. `.frodo/security-scan/config.json` can instead contain `"customLayerWarnings": false`.
 
-Without `--all-realms`, scan the realm argument, defaulting to `alpha` on Cloud and `/` otherwise. Select applicable checks using `applies.deployments`.
+With no explicit realm argument or `FRODO_REALM`, discover and scan every accessible realm, including root; this is a complete environment assessment, not an implicit alpha/root-only scan. An explicitly supplied realm, including `alpha` or `/`, restricts the scan to that one realm. Each realm has its own sources, findings, report, and realm-tagged baseline records. Select applicable checks using `applies.deployments`. JSON emits an array of per-realm reports for a whole-environment scan and one report object for an explicitly narrowed scan. Text names the realm before each report. A realm-listing failure is exit 1; an empty realm list is incomplete coverage, exit 2.
 
 Output always reports coverage: checks run and skipped, unreadable sources, definitions not loaded and why, and advisory-only checks. A clean result must never imply security when coverage is incomplete. Text groups findings by check, prints stable finding ids, and points new/reopened findings to `frodo security describe -i <id>`.
 
@@ -54,7 +54,7 @@ Exit codes:
 
 `describe -i <id>` prints the finding, evidence, rationale, mitigation plan with resolved `from`/`to`, parameters and bounds, preconditions, blast radius, reversibility, manual console/REST/docs routes, and minimum versions.
 
-`baseline create` records an initial open baseline. `baseline update` refreshes it and `--prune` removes resolved findings. `baseline diff` reports configuration and catalogue changes. `baseline accept -i <id> --reason <text> --owner <who> [--expires <date>]` accepts a finding; `--check <id>` accepts a group. `--owner` is mandatory. The default expiry is **90 days** from acceptance unless an explicit date is supplied.
+`baseline create` records an initial open baseline. Every baseline finding records its realm; comparison, resolution and pruning only affect the scanned realm, never another realm sharing the file. A legacy single-realm baseline uses its environment realm when necessary; an untagged multi-realm/unknown realm record is never pruned by a narrowed scan. `baseline update` refreshes it and `--prune` removes resolved findings. `baseline diff` reports configuration and catalogue changes. `baseline accept -i <id> --reason <text> --owner <who> [--expires <date>]` accepts a finding; `--check <id>` accepts a group. `--owner` is mandatory. The default expiry is **90 days** from acceptance unless an explicit date is supplied.
 
 `checks list` summarizes id, family, risk, applicability, strategy, and minimum version; `--skipped` includes load failures. `checks describe <id>` includes the full definition and tests. `checks validate <file...>` validates customer layers and runs inline tests, including mitigation simulation. `checks status` reports versions, layer hashes, runtime versions, and definitions not loaded. These commands are local and require no tenant. Catalogue update is not in release 1.
 
