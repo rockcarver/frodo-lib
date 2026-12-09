@@ -10,6 +10,24 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-71] - 2026-12-09
+
+### Added
+- Enabled pulling and pushing of connector definitions, remote proxies, and connector mappings as file sets. This enhancement adds three configuration types to the file-set registry, allowing users to manage them more flexibly (#1277).
+- Implemented a feature to check Environment Specific Variables (ESVs) that an object names before a file-set push writes it, ensuring that the tenant holds the ESV before proceeding (#1282).
+- Added functionality to pull only the named email templates using a `select` option, optimizing the retrieval process by fetching only specified templates (#1279).
+
+### Fixed
+- Resolved an issue where a baseline record with an unknown status or missing acknowledgement was incorrectly processed, ensuring proper validation (#1283).
+- Addressed a bug where a template, subject ID, and title were improperly handled in reports, now bounding and masking these inputs correctly (#1283).
+- Corrected the handling of layers without a JSON form, now reading them as non-object layers (#1283).
+- Fixed an issue where the request was included in the error of a failing reader during file-set pushes, preventing sensitive information from being exposed (#1280).
+
+### Security
+- Introduced read-only security scanning foundations, including a declarative security catalogue, evaluator, mitigation-plan interpreter, source adapters, and realm-scoped scanning under `frodo.security`. This feature is experimental and includes catalogue author validation, inline mitigation simulation, coverage reporting, fingerprinted findings, collision handling, and scoped baseline comparison and acknowledgement (#1283).
+- Improved security pattern processing by capping the text it runs on and masking user info in URLs (#1283).
+- Ensured that the request is not included in the error of a failed write in twelve file-set pushes, enhancing security by not exposing request details in error logs (#1276).
+
 ## [v5.0.0-70] - 2026-12-08
 
 ### Added
@@ -3272,6 +3290,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-71]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-70...v5.0.0-71
 [v5.0.0-70]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-69...v5.0.0-70
 [v5.0.0-69]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-68...v5.0.0-69
 [v5.0.0-68]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-67...v5.0.0-68

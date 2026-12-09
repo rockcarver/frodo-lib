@@ -1377,6 +1377,31 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
   (proposed). A command line that builds against this release needs a hint for each
   new code in its table (`ERROR_CODE_HINTS`).
+- **A push of a file set refuses an object that names an ESV that does not
+  exist.** Every `push…Config` method of the facade (one for each configuration
+  type of the file-set registry, AM and IDM) now reads every string and every
+  member name of an object, at any depth, with the files that the object names put
+  in and its placeholders filled, before it writes the object. When an ESV
+  placeholder (`&{esv.<name>}`) names an ESV that the tenant does not hold, the
+  object is not written and its outcome has the error with the code
+  `ESV_PLACEHOLDER_UNRESOLVED`; when the ESVs of a Cloud tenant cannot be read, or
+  the credential lacks the scope `fr:idc:esv:read` (no request is then sent), it has
+  `ESV_PLACEHOLDER_UNVERIFIED`. The other objects of the push are written, and a
+  push whose objects name no ESV sends no request for the ESVs. They used to write
+  the object. The rules are those of a script that names an ESV (the mapping of the
+  name to an id, a placeholder with a default, a name outside `esv.`, a secret that
+  placeholders may not use, the notices, the two cached reads of the ESVs), and the
+  state option `allowUnresolvedEsvPlaceholders`
+  (`state.setAllowUnresolvedEsvPlaceholders(true)`) lifts the refusal for a push
+  too. The script of a custom node is checked once, as script text. Not covered, and
+  not changed by this release: the imports (`frodo.config.importFullConfiguration`,
+  `frodo.idm.config.importConfigEntities`, `frodo.idm.connector.importConnectors`,
+  `frodo.idm.mapping.importMappings`, `frodo.idm.remoteProxy.importRemoteProxies`
+  and the import capabilities of the MCP server) and raw requests, which still write
+  an object that names an ESV that does not exist. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+  (proposed). A command line that builds against this release needs to offer the
+  option on the commands that push.
 - **A service entry is written with its `enabled` switch.** The functions that
   write the entries of the services of Access Management, `frodo.service.importService`
   and `importServices`, `frodo.config.importFullConfiguration` (its services step)
@@ -1576,7 +1601,8 @@ releases missed):
   `pushSchedulesConfig`. They carry the logic that the config-manager commands of
   frodo-cli had for these four types, with the same requests in the same order (a
   pull is the one list request of `readCustomNodes`, `readEmailTemplates` or
-  `readConfigEntitiesByType`; a push is, for each custom node, the create request of
+  `readConfigEntitiesByType`, but for the pull of the email templates that is
+  given `select`, see below; a push is, for each custom node, the create request of
   `importCustomNodes` and, when the tenant answers that the node exists, its update
   request, and one update request for each email template, endpoint and schedule)
   and the same files: a folder for each object, `custom-nodes/nodes/<name>/`,
@@ -1606,9 +1632,13 @@ releases missed):
     the file set that a pull gives, and a push pushes every folder that the file set
     holds. Of the commands only the one for email templates made another request
     when it was given a name: it read that one template by its id, where the
-    function always reads the list, and the list leaves out the templates that the
-    tenant gives as default templates, so the named read could also reach a template
-    that the list does not return.
+    function of 5.0.0-70 always reads the list, and the list leaves out the
+    templates that the tenant gives as default templates, so the named read could
+    also reach a template that the list does not return. From 5.0.0-71 the pull of
+    the email templates takes `select`, the names of the templates to read: it
+    reads each named template by its id, one request for each name, and no list (so
+    it can also reach a template that the list leaves out); every other pull of this
+    bullet still cannot be narrowed.
   - What the commands left out without a word is a `not-of-type` finding with its
     reason, and the pull still owns its folder: an endpoint whose script is a file
     on the server, whose context is a text that starts with `util`, or that is
@@ -1689,6 +1719,135 @@ releases missed):
     for the template, where its page would have been written to a file that nothing
     refers to) and by a push (an error for its folder and no request, where the page
     would not have been sent).
+
+- New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
+  `pushConnectorDefinitionsConfig` (the connector definitions),
+  `frodo.idm.remoteProxy.pullRemoteProxiesConfig` and `pushRemoteProxiesConfig`
+  (the remote proxies, Cloud only), and
+  `frodo.idm.mapping.pullConnectorMappingsConfig` and
+  `pushConnectorMappingsConfig` (the connector mappings). They carry the logic that
+  the config-manager commands of frodo-cli had for these three types, with the
+  files that the commands wrote: `sync/connectors/<name>.json`,
+  `remote-proxies/<name>.json`, and for each mapping a folder
+  `sync/mappings/<name>/` with `<name>.json` and one `<name>.<member>.js` for each
+  script of the top level of the mapping. The functions differ in these ways, so a
+  command line that moves to them changes with them:
+  - A secret is never written to a file in the clear, and a pull does not refuse
+    an object for it. The values that are replaced by a reference to an ESV are: a
+    text that is not empty and not a reference, a reference with a default
+    (`&{name|value}`), in a member called `key`, `secret`, `password`,
+    `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) of a
+    remote proxy at any depth and of the properties of a connector
+    (`configurationProperties`); and every value that the tenant has encrypted, an
+    object that has `$crypto` as a member (the closed shape that IDM writes, or
+    anything else with that member, whatever else it holds), of a connector or a
+    remote proxy, at any depth and under any name. A member with one of those names that holds a list
+    or an object is a secret as a whole: every text in it, at any depth and
+    whatever it is called, is replaced (the name of the member or the number of
+    the entry goes on in the place of the reference, for example
+    `&{esv.connector.zion.password.0}`), and an object in it that has `$crypto` as
+    a member is replaced as a whole, whatever else it holds. The reference is
+    `&{esv.connector.<name of the connector>.<place of the value>}` for a connector
+    and `&{esv.remote.proxy.<name of the proxy>.<place of the value>}` for a remote
+    proxy, in lower case; a name that repeats or is longer than 100 characters ends
+    with a checksum. Each reference is a `notice` finding that names the place and
+    the reference, never the value, and a name of a member in the place is written
+    with a control character, a format character (an override of the direction, a
+    zero width space) and a line or paragraph separator as an escape (`\u202e`):
+    an ESV with that name has to hold the value before the file is pushed, because
+    a push asks the tenant whether the ESV of a reference exists and refuses the
+    object when it does not (see the bullet on the guard below). A pull of connector
+    definitions wrote the values as the tenant
+    answered them (an encrypted value, or a text); a pull of the mappings looks for
+    no secret and changes none.
+  - A remote proxy whose `instanceUrl` or `tokenEndpoint` has the host written out
+    is pulled as it is and gets a `notice` finding: the same file goes to that host
+    on every tenant that it is pushed to. A remote proxy with a name that IDM
+    cannot read back (not 1 to 100 characters of letters, digits, `.`, `_` and
+    `-`, starting with a letter or a digit) is a `refused` finding and is not
+    written, where the commands left it out with a warning, and the pull then owns
+    no folder.
+  - A pull in which a connector definition, a remote proxy or a mapping could not
+    be written (a `refused`, `collision` or `unreadable` finding) owns no folder,
+    so that a caller that cleans an owned folder cannot remove the file of the
+    object that the pull lacks. An entity that is not of the type (the connector
+    servers among the connector definitions) leaves the folder owned.
+  - A push of remote proxies checks and writes each file on its own: a file that
+    fails is the error of its outcome and the others are written, where
+    `importRemoteProxies` checks every file first and sends nothing when one is
+    bad. A push of connector definitions does the same. A failed write keeps its
+    error without the request, so that the bearer token and the body, which holds
+    the secrets, are not in it.
+  - A pull cannot be narrowed to one object, and a push has no name to select one:
+    the caller narrows the file set that a pull gives, and a push pushes every
+    folder that the file set holds. A pull of one connector or one remote proxy by
+    its name was a read of that object (`GET config/provisioner.openicf/<name>` or
+    `GET config/external.idm/<name>`); it is now the one list request, and the
+    recordings of a command line that pulls one object by its name have to be
+    made again.
+  - The order of the mappings of the `sync` configuration is not kept: the
+    folders have no order, and a push writes the mappings in the order of the
+    names of their folders. `syncAfter` is what orders the run of mappings.
+  - By default a pull of the mappings reads them as `readMappings` does: the
+    entries of the `sync` configuration and the configurations `mapping/<name>`,
+    with the `_id` and the `syncAfter` that the library derives (two requests).
+    With `legacyOnly` it reads the `sync` configuration only, one request, and
+    writes each entry as it is stored. A new and a legacy mapping with one name
+    are a `collision` and the legacy one is written.
+  - A push of the mappings writes each one and deletes none: a legacy mapping is
+    one read and one write of the `sync` configuration as it is stored, with the
+    mapping put in the place of the entry that has its name or added at the end,
+    and every other entry and every other property written back as it was read
+    (no `_id` and no `syncAfter` is added to another entry), as the per-mapping
+    write of the commands (`importSubConfigEntity`) did. A new one (`_id`
+    `mapping/<name>`) is one write of its own. `updateMapping`, which derives the
+    `_id` and `syncAfter` of every entry and keeps no other property of `sync`, is
+    not what the push uses and is not changed here.
+  - The file set that a default pull of the mappings gave is not what is stored:
+    it holds in every JSON the `_id` and the `syncAfter` that the library derives
+    from the place of each entry (the names of the entries before it). The default
+    push writes the mapping of a file as the file holds it, so with such a file set
+    every mapping that it holds is written with the derived values, and they
+    replace a `syncAfter` that was stored for it. The file set that is pushed back
+    unchanged, as a command line that reads the `sync` configuration stored does, is
+    the one that a pull with `legacyOnly` gave.
+  - A push of these three types is checked for the ESVs that each object names,
+    before the object is written, as the item on the pushes of a file set above
+    says: a connector definition, a remote proxy or a mapping that names an ESV
+    (`&{esv.<name>}` with no default, which the references of a pull are) that the
+    tenant does not hold is the error of the outcome of its file or folder, with
+    the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the
+    ESVs cannot be read), and no request writes it, and the others are written. So
+    the files that a pull wrote for a connector or a remote proxy that holds a secret
+    can be pushed once an ESV exists for each reference that they hold. A name that
+    the filling of a placeholder builds is checked and never named in the error. With
+    `replaceAll` every mapping is checked before the one request, and when one is
+    refused nothing is sent: it has the error, and each of the others the outcome
+    that nothing was sent. A push whose files name no ESV sends no request for the
+    ESVs.
+  - A push of the mappings with `replaceAll` sends one `PUT config/sync` with the
+    legacy mappings of the file set and DELETES every legacy mapping that the file
+    set lacks, and every other property of the stored `sync` configuration. A file
+    set that holds the folders of applications (the mappings that an application
+    owns are in the `sync` configuration too) must be pushed WITHOUT `replaceAll`.
+    The replacement is refused, and nothing is sent, when a folder cannot be read
+    or used, when a folder is a new mapping, and when the file set holds no mapping
+    (the call is rejected). The body is what
+    the JSON files hold: a file set that a pull gave without `legacyOnly` holds
+    the `_id` and the `syncAfter` that the library derives in every JSON, and the
+    replacement writes them into every entry of the stored configuration, so the
+    pull that feeds a `replaceAll` push is the one that passes `legacyOnly` (the
+    same holds for the default push, see above).
+  - A script of a mapping is read back only when it is a reference to a file of
+    the folder at the top level of the mapping (`{ "type": "text/javascript",
+    "file": "<name>.<member>.js" }`); a reference to a file of the server passes
+    as it is, and a reference to a file of the folder below the top level is
+    refused, where the commands read a reference at any depth.
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push
+    reads it as text, as for the types above.
+  - The three types are in the registry (`connector-definitions` 350 for a pull
+    and 40 for a push, `remote-proxies` 200 and 180 on Cloud only,
+    `connector-mappings` 370 and 50) and are left out of MCP for now.
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
