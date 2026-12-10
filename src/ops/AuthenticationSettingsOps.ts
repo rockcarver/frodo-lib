@@ -39,7 +39,7 @@ export type AuthenticationSettings = {
    * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer authentication settings; without a code if the request fails or the answer is not an object
    */
   readAuthenticationSettings(
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<AuthenticationSettingsSkeleton>;
   /**
    * Update authentication settings
@@ -49,7 +49,7 @@ export type AuthenticationSettings = {
    */
   updateAuthenticationSettings(
     settings: AuthenticationSettingsSkeleton,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<AuthenticationSettingsSkeleton>;
   /**
    * Export authentication settings. A realm that the deployment does not offer authentication settings in has none to export: the export holds none (`authentication` is null), and nothing is reported.
@@ -57,7 +57,7 @@ export type AuthenticationSettings = {
    * @returns {Promise<AuthenticationSettingsExportInterface>} a promise that resolves to an AuthenticationSettingsExportInterface object
    */
   exportAuthenticationSettings(
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<AuthenticationSettingsExportInterface>;
   /**
    * Import authentication settings
@@ -66,7 +66,7 @@ export type AuthenticationSettings = {
    */
   importAuthenticationSettings(
     importData: AuthenticationSettingsExportInterface,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<AuthenticationSettingsSkeleton>;
   /**
    * Pull the authentication settings of the realms (the settings of the realm, which the registry of the configuration types calls `authn`: the post-authentication processing, the security settings, the trees, the account lockout and the rest of the core settings of a realm) as a file set. The file set holds one file for each realm, `realms/<realm folder>/realm-config/authentication.json`, the folder of the root realm being `root`. The set owns no folder: the folder `realm-config` of a realm holds the files of other types too. The pull reads the list of realms first (unless one realm was asked for), then the settings of each realm in the order of the list, one request for each, as the tenant has them; it never reads the global settings. The file keeps `_rev`, leaves out the modified properties, keeps the keys in order and has every `${` escaped, so that a push reads it as text. What cannot be read or written is a finding and not an error, so one realm that cannot be read does not stop the others: it is a finding of the kind `unreadable` that names the realm folder and holds the cause (the error, the request that failed and what the tenant said, on one line, with every control character escaped and the text cut), the realm leaves no file, and the other realms are pulled. A realm that does not offer authentication settings (the tenant answers that the operation is not available in PingOne Advanced Identity Cloud) is a finding of the kind `notice`, and not a failure: the realm leaves no file and the pull goes on. A realm that is not a name (`refused`, and no request is sent for it), an answer that is not an object (`unreadable`) and a file name that another realm has on a file system that ignores case (`collision`) are findings too. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), with the status, and nothing else is read. The root realm of a Cloud deployment has no authentication settings of its own to pull: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is the folder of the realm. A secret is never written in the clear, as secrets are never exported in the clear: the shared secret of the realm, `security.sharedSecret`, and the shared secret of the defaults, `defaults.security.sharedSecret`, have to be absent, `null`, a reference to a secret (`&{name}`, a name of letters, digits, dots, hyphens and underscores) or `{ "$string": "&{name}" }` with the reference as the only member. Anything else makes the pull write no file for that realm and give one finding of the kind `refused` that names the place and never shows the value. Nothing is written: the caller writes the file set where it wants it.
@@ -94,7 +94,7 @@ export default (state: State): AuthenticationSettings => {
     },
     async updateAuthenticationSettings(
       settings: AuthenticationSettingsSkeleton,
-      globalConfig: boolean
+      globalConfig = false
     ) {
       return updateAuthenticationSettings({
         settings,
@@ -109,7 +109,7 @@ export default (state: State): AuthenticationSettings => {
     },
     async importAuthenticationSettings(
       importData: AuthenticationSettingsExportInterface,
-      globalConfig: boolean
+      globalConfig = false
     ): Promise<AuthenticationSettingsSkeleton> {
       return importAuthenticationSettings({ importData, globalConfig, state });
     },

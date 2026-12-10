@@ -477,6 +477,11 @@ function inferArgumentMode(
  * typeName-to-domain-path bridge table — is sufficient to resolve the right
  * entry.
  *
+ * One rule is added to what the signature says: a parameter typed
+ * `T | undefined` is optional ({@link typeAllowsUndefined}). The signature of
+ * such a parameter cannot say `?` where a required parameter follows it, but a
+ * caller may leave it out and the method receives `undefined`.
+ *
  * Takes priority over `inferParameters`'s naming-convention default: that
  * default forces an empty parameter list for any method classified as `list`
  * or `count`, which is wrong for a method that was merely mis-classified
@@ -499,10 +504,52 @@ function deriveParametersFromHelp(
   return docs[0].params.map((param, index) => ({
     name: param.name,
     type: param.type,
-    required: param.required,
+    // a parameter typed `T | undefined` is one that the caller may leave out, also
+    // where a required parameter follows it and the signature cannot say `?`
+    required: param.required && !typeAllowsUndefined(param.type),
     position: index,
     ...(param.description ? { description: param.description } : {}),
   }));
+}
+
+/**
+ * Says whether a type text has `undefined` as one member of a union at its top
+ * level (`string | undefined`), so that a call may pass nothing for it.
+ *
+ * @remarks
+ * A union inside brackets, braces, parentheses or generics does not count:
+ * `Record<string, string | undefined>` takes a value, not nothing. Neither does
+ * a union in the return type of a function type: `(value: string) => void | undefined`
+ * is a function, while `((value: string) => void) | undefined` is a function
+ * that may be left out.
+ *
+ * @param type Type text of a parameter, as the TSDoc `@param` tag writes it.
+ * @returns `true` when `undefined` is a member of the union at the top level.
+ */
+export function typeAllowsUndefined(type: string | undefined): boolean {
+  if (!type) {
+    return false;
+  }
+  let level = 0;
+  let member = '';
+  const members: string[] = [];
+  for (let i = 0; i < type.length; i++) {
+    const ch = type[i];
+    const arrow = ch === '>' && type[i - 1] === '=';
+    // an arrow at the top level makes the rest the return type of a function type, `(value: string) => void | undefined`,
+    // and a union there is a union of the return type, not one of the parameter
+    if (arrow && level === 0) break;
+    if ('({[<'.includes(ch)) level++;
+    if (')}]>'.includes(ch) && !arrow) level--;
+    if (ch === '|' && level === 0) {
+      members.push(member);
+      member = '';
+    } else {
+      member += ch;
+    }
+  }
+  members.push(member);
+  return members.some((entry) => entry.trim() === 'undefined');
 }
 
 /**

@@ -25,6 +25,8 @@ const ANSWER = JSON.stringify({
 });
 
 export type Loopback = {
+  /** the base address of the instance that the server answers for, `http://127.0.0.1:<port>/am` */
+  host: string;
   /** `METHOD /path?query` of every request that the server saw */
   seen: string[];
   invoke: (
@@ -50,13 +52,21 @@ export function toolFor(skillId: string): string {
 }
 
 export async function startLoopback(
-  deploymentType: 'cloud' | 'forgeops' = 'cloud'
+  deploymentType: 'cloud' | 'forgeops' = 'cloud',
+  options: {
+    /** what the server answers to every request, when it is not the small page above */
+    answer?: unknown;
+    /** the scopes that the token of the instance carries, `fr:idm:*` when it is not given */
+    scope?: string;
+  } = {}
 ): Promise<Loopback> {
   const seen: string[] = [];
+  const body =
+    options.answer === undefined ? ANSWER : JSON.stringify(options.answer);
   const server = http.createServer((request, response) => {
     seen.push(`${request.method} ${request.url}`);
     response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(ANSWER);
+    response.end(body);
     request.resume();
   });
   await new Promise<void>((resolve) =>
@@ -70,7 +80,7 @@ export async function startLoopback(
     instance.state.setBearerTokenMeta({
       access_token: 'MARKER-A-0001',
       token_type: 'Bearer',
-      scope: 'fr:idm:*',
+      scope: options.scope ?? 'fr:idm:*',
       expires_in: 3600,
       expires: Date.now() + 3600 * 1000,
     } as any);
@@ -79,6 +89,7 @@ export async function startLoopback(
   }
 
   return {
+    host,
     seen,
     invoke: async (skillId, namedArgs, options = {}) => {
       const instance = idmInstance();

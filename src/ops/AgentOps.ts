@@ -112,7 +112,7 @@ export type Agent = {
    * @returns {Promise<AgentSkeleton[]>} a promise that resolves to an array of agent objects
    * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents; without a code if a request fails or an answer is not a list of agents
    */
-  readAgents(globalConfig: boolean): Promise<AgentSkeleton[]>;
+  readAgents(globalConfig?: boolean): Promise<AgentSkeleton[]>;
   /**
    * Read agent. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.
    * @param {string} agentId agent id/name
@@ -120,7 +120,7 @@ export type Agent = {
    * @returns {Promise<AgentSkeleton>} a promise that resolves to an agent object
    * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer agents (it is not an agent that is missing); without a code if the agent is not found, or more than one is
    */
-  readAgent(agentId: string, globalConfig: boolean): Promise<AgentSkeleton>;
+  readAgent(agentId: string, globalConfig?: boolean): Promise<AgentSkeleton>;
   /**
    * Delete all agents. Agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not deleted; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.
    * @param {ResultCallback<AgentSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every delete is passed to it as it happens (a failed delete as an error that names the agent) and a failed delete does not throw. Without it, the failures are collected and thrown as one error after every agent was tried. Failing to read the agents always throws.
@@ -140,7 +140,7 @@ export type Agent = {
    * @param {boolean} globalConfig true if global agent is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AgentExportInterface>} Promise resolving to an AgentExportInterface object.
    */
-  exportAgents(globalConfig: boolean): Promise<AgentExportInterface>;
+  exportAgents(globalConfig?: boolean): Promise<AgentExportInterface>;
   /**
    * Export agent. The response can be saved to file as is. At realm level, agent types that have their own module (OAuth2 clients, trusted JWT issuers, CIMD profiles, AI agents) are not searched: an agent of such a type is not found; see `frodo.oauth2oidc`, and `readAIAgents` and the other AI agent functions for the AI agents.
    * @param agentId agent id/name
@@ -149,7 +149,7 @@ export type Agent = {
    */
   exportAgent(
     agentId: string,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<AgentExportInterface>;
   /**
    * Import agents. The import data is usually read from an agent export file.
@@ -160,7 +160,7 @@ export type Agent = {
    */
   importAgents(
     importData: AgentExportInterface,
-    globalConfig: boolean,
+    globalConfig?: boolean,
     resultCallback?: ResultCallback<AgentSkeleton>
   ): Promise<AgentSkeleton[]>;
   /**
@@ -173,7 +173,7 @@ export type Agent = {
   importAgent(
     agentId: string,
     importData: AgentExportInterface,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<AgentSkeleton>;
   // IdentityGatewayAgent
   /**
