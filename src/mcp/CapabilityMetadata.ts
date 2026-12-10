@@ -752,7 +752,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     supportsIncludeTotal: true,
     notes:
-      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects (type, id, relationship) and subtract them from the full list.',
+      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
   },
   'idm.managed.countManagedObjects': {
     argumentMode: 'named',
@@ -769,7 +769,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects (type, id, relationship) and subtract them from the full list.',
+      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
   },
   'idm.config.createConfigEntity': {
     argumentMode: 'named',

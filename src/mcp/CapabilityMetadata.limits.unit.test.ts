@@ -13,6 +13,8 @@
 import '../index';
 import { getManagedObject } from '../api/ManagedObjectApi';
 import { frodo } from '../lib/FrodoLib';
+import type { FrodoError } from '../ops/FrodoError';
+import { readSubConfigEntity } from '../ops/IdmConfigOps';
 import StateImpl from '../shared/State';
 import { applyCapabilityPolicy, MCP_POLICY_PRESETS } from './CapabilityPolicy';
 import { buildCapabilityInventory } from './CapabilityRegistry';
@@ -150,7 +152,9 @@ describe('a filter that goes into a relationship array', () => {
       expect(found.notes).toMatch(
         /roles\/_ref\)/ // the second path of the warning
       );
-      expect(found.notes).toMatch(/subtract them from the full list/);
+      expect(found.notes).toMatch(
+        /giving the type and the id of the role \(for example type alpha_role, the id of the role, relationship members\), and subtract them from the full list/
+      );
     }
   );
 
@@ -184,27 +188,122 @@ describe('what the schema of a managed object type holds', () => {
   });
 });
 
-describe('the new texts', () => {
-  test('use the word capability, and none of the older words for it', () => {
-    const ids = [
-      'idm.managed.resolveUserName',
-      'idm.managed.readManagedObject',
-      'idm.managed.readManagedObjects',
-      'idm.managed.queryManagedObjects',
-      'idm.managed.countManagedObjects',
-      'idm.config.readConfigEntity',
+/** The descriptors whose notes and parameter descriptions this change wrote or reworded. */
+const CHANGED = [
+  'idm.managed.resolveUserName',
+  'idm.managed.readManagedObject',
+  'idm.managed.readManagedObjects',
+  'idm.managed.queryManagedObjects',
+  'idm.managed.countManagedObjects',
+  'idm.config.readConfigEntity',
+  'idm.config.readSubConfigEntity',
+  'idm.managed.schema.readManagedObjectSchema',
+];
+
+/** The notes and the parameter descriptions of a capability, each with the place it was read from. */
+function textsOf(id: string): { source: string; text: string }[] {
+  const found = descriptor(id);
+  return [
+    { source: `${id} notes`, text: found.notes ?? '' },
+    ...(found.parameters ?? []).map((parameter) => ({
+      source: `${id} parameter ${parameter.name}`,
+      text: parameter.description ?? '',
+    })),
+  ];
+}
+
+/** The module paths in front of a capability id (`idm.managedSystem`): a text may name one without naming a capability. */
+const modulePaths = new Set(
+  inventory.map((found) => found.modulePath.join('.'))
+);
+
+/**
+ * Every capability id that a text names, with or without the `frodo.` in front of it (`idm.<module>.<method>`). A module
+ * path that is no id (`the frodo.idm.managedSystem functions`) is not a capability and is left out.
+ */
+function namedIds(text: string): string[] {
+  return (
+    text.match(/\b(?:idm|cloud)(?:\.[A-Za-z][A-Za-z0-9]*)+/g) ?? []
+  ).filter((token) => byId.has(token) || !modulePaths.has(token));
+}
+
+/** What the guards that refuse a managed system object type say, read from the code and not copied. */
+async function refusalTexts(): Promise<{ source: string; text: string }[]> {
+  const state = StateImpl({});
+  const objectApi = await getManagedObject({
+    type: 'teammember',
+    id: 'sample-id',
+    fields: ['userName'],
+    state,
+  }).catch((error: Error) => error.message);
+  const configEntity = await readSubConfigEntity({
+    entityId: 'managed',
+    name: 'teammember',
+    state,
+  }).catch((error: FrodoError) => error.originalErrors[0].message);
+  return [
+    { source: 'the refusal of the object api', text: objectApi as string },
+    {
+      source: 'the refusal of the config entity',
+      text: configEntity as string,
+    },
+  ];
+}
+
+describe('the capability ids that the texts name', () => {
+  test('the extraction finds the ids that are known to be named, so that the checks below read something', async () => {
+    const named = new Set(
+      [...CHANGED.flatMap(textsOf), ...(await refusalTexts())].flatMap(
+        ({ text }) => namedIds(text)
+      )
+    );
+    for (const known of [
       'idm.config.readSubConfigEntity',
       'idm.managed.schema.readManagedObjectSchema',
-    ];
-    for (const id of ids) {
-      const found = descriptor(id);
-      const texts = [
-        found.notes,
-        ...(found.parameters ?? []).map((parameter) => parameter.description),
-      ];
-      for (const text of texts) {
-        expect(text ?? '').not.toMatch(/\bskills?\b/i);
+      'idm.managed.resolveIdentity',
+      'idm.managed.queryRelatedManagedObjects',
+      'idm.managedSystem.readManagedSystemObject',
+      'idm.managedSystem.readManagedSystemObjects',
+      'idm.managedSystem.schema.readManagedSystemObjectSchema',
+    ]) {
+      expect(named).toContain(known);
+    }
+    expect(named.size).toBeGreaterThanOrEqual(10);
+  });
+
+  test('every id in the notes, the parameter descriptions and the refusals exists; a critical one is offered by the admin policy only, a read one by the read-only policy', async () => {
+    const texts = [...CHANGED.flatMap(textsOf), ...(await refusalTexts())];
+    const readOnly = offeredBy('read-only');
+    const withoutAdmin = WITHOUT_ADMIN.map(offeredBy);
+    const admin = offeredBy('admin');
+    const problems: string[] = [];
+    for (const { source, text } of texts) {
+      for (const id of namedIds(text)) {
+        const named = byId.get(id);
+        if (!named) {
+          problems.push(`${source} names ${id}, which is no capability`);
+        } else if (named.riskClass === 'critical') {
+          if (
+            !admin.has(id) ||
+            withoutAdmin.some((offered) => offered.has(id))
+          ) {
+            problems.push(`${source} names ${id}, which is not admin only`);
+          }
+        } else if (!named.mutating && !readOnly.has(id)) {
+          problems.push(
+            `${source} names ${id}, a read that the read-only policy does not offer`
+          );
+        }
       }
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
+describe('the new texts', () => {
+  test('use the word capability, and none of the older words for it', () => {
+    for (const { text } of CHANGED.flatMap(textsOf)) {
+      expect(text).not.toMatch(/\bskills?\b/i);
     }
   });
 });
