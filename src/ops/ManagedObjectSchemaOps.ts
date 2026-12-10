@@ -85,6 +85,7 @@ export type ManagedObjectSchemaOps = {
   MANAGED_OBJECT_SCHEMA_CREATABLE_PROPERTY_TYPES: typeof MANAGED_OBJECT_SCHEMA_CREATABLE_PROPERTY_TYPES;
   buildManagedObjectSchemaPropertyPayload: typeof buildManagedObjectSchemaPropertyPayload;
   extractManagedObjectSchemaPropertyFields: typeof extractManagedObjectSchemaPropertyFields;
+  mergeManagedObjectSchemaPropertyFields: typeof mergeManagedObjectSchemaPropertyFields;
   buildManagedObjectTypeSchema: typeof buildManagedObjectTypeSchema;
   MANAGED_OBJECT_TYPE_DEFAULT_ICON: typeof MANAGED_OBJECT_TYPE_DEFAULT_ICON;
   buildManagedObjectSchemaRelationshipPropertyPayload: typeof buildManagedObjectSchemaRelationshipPropertyPayload;
@@ -177,7 +178,11 @@ export type ManagedObjectSchemaOps = {
    * Update an existing flat (non-relationship) schema property on a managed
    * object type -- or, with `subProperty`, a nested property reached via
    * that dot-path. Only the fields present in `changedFields` change;
-   * everything else keeps its current value. See
+   * everything else keeps its current value, the keys of the property that
+   * the library does not model included
+   * ({@link ManagedObjectSchemaOps.mergeManagedObjectSchemaPropertyFields}
+   * says how a change is applied and when it is refused). The type's list of
+   * required names changes only when `changedFields` sets `required`. See
    * {@link ManagedObjectSchemaOps.createManagedObjectSchemaFlatProperty} for
    * the deployment/API-path notes. Refuses (throws `FrodoError`) if the
    * property doesn't exist at that path -- use
@@ -360,6 +365,7 @@ export default (state: State): ManagedObjectSchemaOps => {
     MANAGED_OBJECT_SCHEMA_CREATABLE_PROPERTY_TYPES,
     buildManagedObjectSchemaPropertyPayload,
     extractManagedObjectSchemaPropertyFields,
+    mergeManagedObjectSchemaPropertyFields,
     buildManagedObjectTypeSchema,
     MANAGED_OBJECT_TYPE_DEFAULT_ICON,
     buildManagedObjectSchemaRelationshipPropertyPayload,
@@ -1041,6 +1047,11 @@ export type ManagedObjectSchemaPropertyFields = {
   array?: boolean;
   title?: string;
   description?: string;
+  /**
+   * `true` adds the property's name to the list of required names of its type
+   * (and writes `required: true` on the property where it can be one), `false`
+   * removes it. Left unset, the list is not touched.
+   */
   required?: boolean;
   searchable?: boolean;
   userEditable?: boolean;
@@ -1251,6 +1262,187 @@ function pruneUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return result;
 }
 
+/** True when `key` is a key of `obj` itself, not one it inherits (`constructor`, `toString`). */
+function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/** True for a JSON object: not `null`, not an array. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Deep equality of two JSON values. `isEqualJson` of `JsonUtils` throws on a
+ * `null` value, and a property definition can hold one (`default: null`).
+ */
+function jsonValuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, index) => jsonValuesEqual(value, b[index]))
+    );
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => hasOwn(b, key) && jsonValuesEqual(a[key], b[key]))
+    );
+  }
+  return false;
+}
+
+/** The paths (dotted, relative to `current`) of the keys of `current` that `modelled` lacks, looking inside every object the two share. */
+function keysOutsideModel(current: unknown, modelled: unknown): string[] {
+  if (!isPlainObject(current)) return [];
+  return Object.keys(current).flatMap((key) => {
+    if (!isPlainObject(modelled) || !hasOwn(modelled, key)) return [key];
+    return keysOutsideModel(current[key], modelled[key]).map(
+      (path) => `${key}.${path}`
+    );
+  });
+}
+
+/**
+ * Applies the difference between two builds of a definition to the definition
+ * as it is. `base` is the build of `current` as it stands, `proposed` the
+ * build with the changes. Path by path:
+ *
+ * - in both and equal: nothing, `current` keeps its own value (so a default
+ *   the builder fills in never reaches `current`);
+ * - in both and different: set, going down into the objects that all three
+ *   hold, so only the leaf that differs is written (arrays are replaced whole);
+ * - only in `proposed`: add;
+ * - only in `base`: delete from `current`, but refuse (`FrodoError`) when
+ *   what `current` holds there has keys that `base` does not, because the
+ *   delete would drop data the library does not model.
+ *
+ * A new object is built wherever something changes, `current` is not touched,
+ * and the key order of `current` is kept. The result shares objects with
+ * `current` where nothing changed, so a caller that returns it passes a copy
+ * of `current`.
+ */
+function applyPropertyChange(
+  current: Record<string, unknown>,
+  base: Record<string, unknown>,
+  proposed: Record<string, unknown>,
+  label: string,
+  location: string[] = []
+): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...current };
+  for (const key of Object.keys(proposed)) {
+    if (!hasOwn(base, key)) {
+      result[key] = cloneDeep(proposed[key]);
+    } else if (!jsonValuesEqual(base[key], proposed[key])) {
+      const [currentValue, baseValue, proposedValue] = [
+        current[key],
+        base[key],
+        proposed[key],
+      ];
+      result[key] =
+        isPlainObject(currentValue) &&
+        isPlainObject(baseValue) &&
+        isPlainObject(proposedValue)
+          ? applyPropertyChange(currentValue, baseValue, proposedValue, label, [
+              ...location,
+              key,
+            ])
+          : cloneDeep(proposedValue);
+    }
+  }
+  for (const key of Object.keys(base)) {
+    if (hasOwn(proposed, key) || !hasOwn(current, key)) continue;
+    const unmodelled = keysOutsideModel(current[key], base[key]);
+    if (unmodelled.length > 0) {
+      const path = [...location, key].join('.');
+      throw new FrodoError(
+        `Property "${label}": "${path}" holds keys that the change would remove and the library does not model (${unmodelled.join(', ')}).`
+      );
+    }
+    delete result[key];
+  }
+  return result;
+}
+
+/**
+ * Applies changed field values to a property definition as the tenant holds
+ * it and returns the definition to write, without changing `current`. It is
+ * the definition that {@link ManagedObjectSchemaOps.updateManagedObjectSchemaFlatProperty}
+ * writes, so a caller can show what an update does before it does it.
+ *
+ * Every key of `current` that a change does not reach stays as it is: the
+ * keys the library does not model (`usageDescription`, `policies`, `pattern`,
+ * `scope`, the `properties` and `order` of an object property) and the
+ * unmodelled keys inside the keys it does model (`globals` of a script, the
+ * `title` of `items`). A field set to the value the definition already has,
+ * or to the value that its absence means (`userEditable: false`,
+ * `returnByDefault: false`, a viewable property), writes nothing.
+ *
+ * This is not a deep merge of `changedFields` into `current`, because the
+ * fields are not keys of the definition. The builder turns them into keys,
+ * and a few need the schema to be understood: an array property holds the
+ * type, `enum` and `default` on `items` and everything else on the node, so
+ * switching it on or off moves keys between the two; a script is an object
+ * whose `type` and `globals` the builder fills in; the `required` of an
+ * object property is the list of its own sub-properties, not a flag for the
+ * property. So the definition is built twice, once from `current` alone and
+ * once with `changedFields`, and only the difference of the two builds is
+ * written onto `current`. Arrays (`enum`, `enumTitles`) are replaced whole.
+ * A property that cannot be built from its own fields (an enum with the
+ * wrong number of titles) has no first build, and the second build is then
+ * applied over `current` as a whole.
+ *
+ * Throws a `FrodoError`, as {@link buildManagedObjectSchemaPropertyPayload}
+ * does, for a type it does not know and for enum titles that do not match the
+ * values. It also throws, and writes nothing, when the change would remove
+ * keys the library does not model: turning an array property into a single
+ * value removes `items`, and clearing a script removes its object.
+ *
+ * A boolean `required` in `changedFields` writes the key `required` of the
+ * property only where it can be one: `true` on a property whose `required` is
+ * not an array, `false` only where the property already has a boolean
+ * `required`. The list of required names of the type belongs to the type and
+ * is not changed here.
+ * @param propertyName the property name, used for a default title and in messages
+ * @param current the property definition as it is, for example from `readManagedObjectSchemaProperty`
+ * @param changedFields only the field values to change
+ * @returns the property definition with the changes applied
+ */
+export function mergeManagedObjectSchemaPropertyFields(
+  propertyName: string,
+  current: Record<string, unknown>,
+  changedFields: Partial<ManagedObjectSchemaPropertyFields>
+): Record<string, unknown> {
+  const overrides = pruneUndefined(changedFields);
+  const currentFields = extractManagedObjectSchemaPropertyFields(current);
+  const proposed = buildManagedObjectSchemaPropertyPayload(propertyName, {
+    ...currentFields,
+    ...overrides,
+  });
+  let base: Record<string, unknown>;
+  try {
+    base = buildManagedObjectSchemaPropertyPayload(propertyName, currentFields);
+  } catch {
+    base = {};
+  }
+  if (
+    typeof overrides.required === 'boolean' &&
+    (Array.isArray(current.required) ||
+      (overrides.required === false && typeof current.required !== 'boolean'))
+  ) {
+    if (hasOwn(base, 'required')) {
+      proposed.required = base.required;
+    } else {
+      delete proposed.required;
+    }
+  }
+  return applyPropertyChange(cloneDeep(current), base, proposed, propertyName);
+}
+
 /**
  * Throws (`FrodoError`) unless every name in `relationshipNames` is an
  * existing top-level property on `schema` whose type (unwrapping an array
@@ -1398,11 +1590,20 @@ export async function updateManagedObjectSchemaFlatProperty({
         type
       );
     }
-    const propertyData = buildManagedObjectSchemaPropertyPayload(
+    const propertyData = mergeManagedObjectSchemaPropertyFields(
       leafName,
-      mergedFields
+      current,
+      changedFields
     );
-    setSchemaProperty(container, leafName, propertyData);
+    container.properties = {
+      ...container.properties,
+      [leafName]: propertyData,
+    };
+    if (overrides.required === true) {
+      addToRequiredList(container, leafName);
+    } else if (overrides.required === false) {
+      removeFromRequiredList(container, leafName);
+    }
     await importSubConfigEntity({
       entityId: 'managed',
       updatedSubConfigEntity: typeConfig,
