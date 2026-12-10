@@ -348,6 +348,17 @@ describe('the facade functions of the parameters that the text calls "Default: f
   });
 });
 
+/**
+ * The number of swept capabilities that sent at least one request to the loopback server, measured on 2026-12-10: 188 of 259.
+ * The others end before a request (a dummy input that the library refuses, a deployment that does not support the call, a
+ * call that needs a key), and for them the check of the paths has nothing to look at. A sweep that reaches the server with far
+ * fewer capabilities checks far less, and no assertion would say so: this floor does.
+ * To raise it, take the number that the failure message of the test below the sweep prints for a run that you trust, and put a
+ * little less than it here. To lower it, find out first which capabilities stopped reaching the server: the message lists the
+ * ones that did not, and a lower floor that hides them hides the check for them.
+ */
+const FLOOR_OF_CAPABILITIES_THAT_REACH_THE_SERVER = 180;
+
 describe('every capability that has an optional parameter, called with its required arguments only', () => {
   const candidates = inventory.filter(
     (capability) =>
@@ -355,6 +366,9 @@ describe('every capability that has an optional parameter, called with its requi
       (capability.parameters ?? []).some((parameter) => !parameter.required)
   );
   const domains = [...new Set(candidates.map(({ domain }) => domain))].sort();
+  /** the capabilities that were called, and the ones of them that sent a request, by the shards below */
+  const called = new Set<string>();
+  const reachedServer = new Set<string>();
 
   test('the sweep covers a large part of the registry', () => {
     // the registry has 774 capabilities and a third of them have an optional parameter; a sweep that sees far fewer than
@@ -363,25 +377,126 @@ describe('every capability that has an optional parameter, called with its requi
     expect(domains.length).toBeGreaterThan(10);
   });
 
+  test('there is one shard for each domain of the registry that has a capability to sweep', () => {
+    // the domain is the first segment of the id; it is computed here a second way, so that a shard list that skips a domain
+    // is not read as the list of the domains
+    const firstSegments = inventory
+      .filter(
+        (capability) =>
+          isSwept(capability.id) &&
+          (capability.parameters ?? []).some((parameter) => !parameter.required)
+      )
+      .map(({ id }) => id.split('.')[0]);
+    expect(domains).toEqual([...new Set(firstSegments)].sort());
+  });
+
   test.each(domains)(
     'the domain %s: no request has a missing value in its path',
     async (domain) => {
       const problems: string[] = [];
-      for (const capability of candidates.filter((c) => c.domain === domain)) {
+      const inTheDomain = candidates.filter((c) => c.domain === domain);
+      for (const capability of inTheDomain) {
         loopback.seen.length = 0;
         const required = (capability.parameters ?? []).filter(
           ({ required }) => required
         );
         const outcome = await callIt(capability, required);
+        called.add(capability.id);
+        if (loopback.seen.length > 0) reachedServer.add(capability.id);
         problems.push(...problemsOf(capability, outcome, loopback.seen));
       }
       expect(problems).toEqual([]);
+      expect(inTheDomain.every(({ id }) => called.has(id))).toBe(true);
     },
     120000
   );
+
+  test('enough of the swept capabilities reach the server, so that the check of the paths looks at them', () => {
+    // a run that selects single shards cannot say it; the whole run does
+    if (called.size < candidates.length) return;
+    const notReached = candidates
+      .filter(({ id }) => !reachedServer.has(id))
+      .map(({ id }) => id);
+    const enough =
+      reachedServer.size >= FLOOR_OF_CAPABILITIES_THAT_REACH_THE_SERVER;
+    expect(
+      enough
+        ? 'enough'
+        : `only ${reachedServer.size} of ${candidates.length} reached the server, the floor is ${FLOOR_OF_CAPABILITIES_THAT_REACH_THE_SERVER}; not reached: ${notReached.join(', ')}`
+    ).toBe('enough');
+  });
 });
 
 describe('the sweep itself', () => {
+  describe('what counts as a problem of a call', () => {
+    const capability = {
+      id: 'sample.readSomething',
+    } as McpCapabilityDescriptor;
+    const refused = (message: string) =>
+      ({ ok: false, error: new Error(message) }) as any;
+
+    test.each([
+      'MCP runtime error: descriptor x is missing required named argument(s): a',
+      'MCP runtime error: descriptor x requires namedArgs.',
+      'MCP runtime error: descriptor x requires positionalArgs in the documented order.',
+      'MCP runtime error: descriptor x does not accept semanticTarget',
+    ])('a refusal by the runtime is a problem: %s', (message) => {
+      const problems = problemsOf(capability, refused(message), []);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('refused by the runtime');
+    });
+
+    test('a call that did not end is a problem', () => {
+      expect(problemsOf(capability, 'timeout', [])).toEqual([
+        'sample.readSomething: the call did not end',
+      ]);
+    });
+
+    test.each([
+      'GET /openidm/managed/alpha_user/undefined',
+      'DELETE /environment/telemetry/id/null',
+      'GET /openidm/config/null?_fields=*',
+      'GET /am/json/realms/root/[object Object]',
+    ])(
+      'a request that carries a missing value in its path is a problem: %s',
+      (request) => {
+        const problems = problemsOf(capability, { ok: true, value: {} }, [
+          'GET /openidm/managed/alpha_user?_queryFilter=true',
+          request,
+        ]);
+        expect(problems).toEqual([`sample.readSomething: ${request}`]);
+      }
+    );
+
+    test('a failed invocation of the library, and requests without a missing value, are not problems', () => {
+      expect(
+        problemsOf(
+          capability,
+          refused("MCP runtime error: failed invoking 'sample.readSomething'"),
+          ['GET /openidm/managed/alpha_user/id-1', 'GET /nullable/path']
+        )
+      ).toEqual([]);
+    });
+
+    test('a capability of FAKE_ANSWER_HAS_NO_VALUE is not held to the check of the paths, but it is held to the refusal', () => {
+      const exempt = {
+        id: 'cloud.telemetry.deleteTelemetry',
+      } as McpCapabilityDescriptor;
+      expect(
+        problemsOf(exempt, { ok: true, value: {} }, [
+          'DELETE /environment/telemetry/id/undefined',
+        ])
+      ).toEqual([]);
+      expect(
+        problemsOf(
+          exempt,
+          refused('descriptor x is missing required named argument(s): a'),
+          []
+        )
+      ).toHaveLength(1);
+    });
+  });
+
   test.each(Object.entries(FAKE_ANSWER_HAS_NO_VALUE))(
     '%s: the answer of this server still leaves a missing value in a path, so the entry is still needed',
     async (id) => {
