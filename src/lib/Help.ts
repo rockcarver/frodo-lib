@@ -7170,7 +7170,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "providerType", type: "string", description: "social identity provider type", required: true },
       { name: "providerData", type: "SocialIdpSkeleton", description: "social identity provider data", required: true },
-      { name: "providerId", type: "string", description: "social identity provider id/name", required: false },
+      { name: "providerId", type: "string", description: "Optional social identity provider id/name; the `_id` of the provider data when it is left out", required: false },
     ],
     returns: "{Promise<SocialIdpSkeleton>} a promise that resolves a social admin federation object",
   },

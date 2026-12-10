@@ -789,7 +789,8 @@ export async function exportSecretStore({
       globalConfig,
       state,
     })) as SecretStoreExportSkeleton;
-    if (canSecretStoreHaveMappings(secretStoreTypeId)) {
+    // the type that the store has, not the one that the caller gave: it may be left out
+    if (canSecretStoreHaveMappings(secretStore._type._id)) {
       secretStore.mappings = await readSecretStoreMappings({
         secretStoreId,
         secretStoreTypeId: secretStore._type._id,
