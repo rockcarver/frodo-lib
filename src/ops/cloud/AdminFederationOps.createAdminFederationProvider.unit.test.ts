@@ -94,6 +94,8 @@ describe('createAdminFederationProvider(): the id of the provider', () => {
   test.each([
     ['no id and no _id', undefined, provider()],
     ['an empty id and no _id', '', provider()],
+    ['no id and an empty _id', undefined, { _id: '', clientId: 'sample' }],
+    ['an empty id and an empty _id', '', { _id: '', clientId: 'sample' }],
   ])(
     '4: %s fails before any request and says what is missing',
     async (_name, providerId, providerData) => {

@@ -66,7 +66,8 @@ const takingAType = inventory
 
 async function dispatchByFamily(
   id: string,
-  namedArgs?: Record<string, unknown>
+  namedArgs?: Record<string, unknown>,
+  family = 'role'
 ) {
   const calls: Call[] = [];
   const capability = inventory.find((entry) => entry.id === id)!;
@@ -83,7 +84,7 @@ async function dispatchByFamily(
         : 'frodo_dispatch',
       arguments: {
         skillId: id,
-        semanticTarget: { family: 'role' },
+        semanticTarget: { family },
         ...(namedArgs ? { namedArgs } : {}),
       },
       context,
@@ -138,6 +139,20 @@ describe('a dispatch by semanticTarget without the other required arguments', ()
     expect(error).toBeUndefined();
     expect(calls).toHaveLength(1);
     expect(calls[0].args.slice(0, 2)).toEqual(['alpha_role', 'r1']);
+  });
+
+  test('a family that names two types is refused before the method is called, and the message says how many', async () => {
+    // `user` matches alpha_user and bravo_user, and the capability takes exactly one type
+    const { error, calls } = await dispatchByFamily(
+      'idm.managed.readManagedObject',
+      { id: 'r1' },
+      'user'
+    );
+
+    expect(calls).toEqual([]);
+    expect(error?.message).toContain('matched 2 managed-object types');
+    expect(error?.message).toContain('alpha_user');
+    expect(error?.message).toContain('bravo_user');
   });
 
   test('no capability that takes a type is called with a required parameter missing, whatever else the call gives', async () => {
