@@ -11,7 +11,9 @@
  * catalog, no recordings, no tenant.
  */
 import '../index';
+import { getManagedObject } from '../api/ManagedObjectApi';
 import { frodo } from '../lib/FrodoLib';
+import StateImpl from '../shared/State';
 import { applyCapabilityPolicy, MCP_POLICY_PRESETS } from './CapabilityPolicy';
 import { buildCapabilityInventory } from './CapabilityRegistry';
 import type { McpCapabilityPolicyPresetName } from './CapabilityTypes';
@@ -49,12 +51,28 @@ const ALL_POLICIES: McpCapabilityPolicyPresetName[] = [
 describe('resolveUserName', () => {
   const id = 'idm.managed.resolveUserName';
 
-  test('the notes say that the id comes back when the object cannot be read, and why that happens', () => {
+  test('the notes say that the id comes back for a team member and a service account, and when a regular object cannot be read', () => {
     const notes = descriptor(id).notes;
-    expect(notes).toMatch(/returns the id that was given/);
-    expect(notes).toMatch(/not found, no permission, wrong type/);
-    expect(notes).toMatch(/team member/);
+    expect(notes).toMatch(/does not read the managed system object types/);
+    expect(notes).toMatch(
+      /team member \(teammember, a tenant admin\) or a service account \(svcacct\) it always returns the id that was given, whatever the credential/
+    );
+    expect(notes).toMatch(
+      /returns the given id, without an error, when a regular object cannot be read \(not found, no permission, wrong type\)/
+    );
     expect(notes).toMatch(/must not be taken for a name/);
+  });
+
+  test('what the notes say is what the code does: the object api refuses the two types before any request, and the function answers with the id', async () => {
+    const state = StateImpl({});
+    for (const type of ['teammember', 'svcacct']) {
+      await expect(
+        getManagedObject({ type, id: 'sample-id', fields: ['userName'], state })
+      ).rejects.toThrow(/is a managed system object type/);
+      expect(await frodo.idm.managed.resolveUserName(type, 'sample-id')).toBe(
+        'sample-id'
+      );
+    }
   });
 
   test('the notes name the capability that says whether the object was resolved, and it exists', () => {

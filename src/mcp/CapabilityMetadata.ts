@@ -3645,7 +3645,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'low',
     notes:
-      'Resolves a managed object id to its userName. When the object cannot be read, for any reason (not found, no permission, wrong type), it returns the id that was given instead of an error: a service account cannot read a team member, for example, so the value that comes back can be the uuid that went in and must not be taken for a name. Use idm.managed.resolveIdentity when the answer has to say whether the object was resolved.',
+      'Resolves the id of a regular managed object (for example an alpha_user) to its userName. It does not read the managed system object types: for a team member (teammember, a tenant admin) or a service account (svcacct) it always returns the id that was given, whatever the credential, so the value that comes back is the uuid that went in and must not be taken for a name. It also returns the given id, without an error, when a regular object cannot be read (not found, no permission, wrong type). Use idm.managed.resolveIdentity when the answer has to say whether the object was resolved.',
   },
 
   'idm.mapping.createMappingExportTemplate': {
