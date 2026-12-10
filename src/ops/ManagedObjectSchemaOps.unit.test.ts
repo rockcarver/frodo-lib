@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import type { ManagedObjectSchemaPropertyFields } from './ManagedObjectSchemaOps';
 import managedTemplate from './templates/cloud/managed.json' with { type: 'json' };
 
 const getManagedObjectSchemaApi = jest.fn(
@@ -41,6 +42,7 @@ const {
   removeManagedObjectSchemaProperty,
   buildManagedObjectSchemaPropertyPayload,
   extractManagedObjectSchemaPropertyFields,
+  mergeManagedObjectSchemaPropertyFields,
   createManagedObjectSchemaFlatProperty,
   updateManagedObjectSchemaFlatProperty,
   removeManagedObjectSchemaFlatProperty,
@@ -685,6 +687,489 @@ describe("setSchemaProperty and the type's required list", () => {
         state: mockConfigState(),
       });
       expect(written().required).toEqual(['userName', 'sn', 'mail']);
+    });
+  });
+});
+
+/** The JSON-pointer-like paths at which two values differ. Objects, and arrays of objects of the same length, are walked; other arrays and scalars are leaves; a key present on one side only is reported at that key. */
+function changedPaths(before: unknown, after: unknown, path = ''): string[] {
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (isObject(before) && isObject(after)) {
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .sort()
+      .flatMap((key) =>
+        key in before && key in after
+          ? changedPaths(before[key], after[key], `${path}/${key}`)
+          : [`${path}/${key}`]
+      );
+  }
+  if (
+    Array.isArray(before) &&
+    Array.isArray(after) &&
+    before.length === after.length &&
+    before.every(isObject) &&
+    after.every(isObject)
+  ) {
+    return before.flatMap((item, index) =>
+      changedPaths(item, after[index], `${path}/${index}`)
+    );
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [path];
+}
+
+describe('mergeManagedObjectSchemaPropertyFields', () => {
+  const alphaUser = templateSchema('alpha_user').properties as Record<
+    string,
+    Record<string, unknown>
+  >;
+
+  /** A property exactly as the template holds it, a copy per call. */
+  const prop = (name: string): Record<string, unknown> =>
+    structuredClone(alphaUser[name]);
+
+  /** A property with the keys the library models and several it does not (pattern, usageDescription, policies). */
+  const statusProperty = (): Record<string, unknown> => ({
+    type: 'string',
+    title: 'Status',
+    viewable: true,
+    searchable: true,
+    userEditable: false,
+    returnByDefault: false,
+    enum: ['active', 'retired'],
+    enumTitles: ['Active', 'Retired'],
+    default: 'active',
+    pattern: '^[a-z]+$',
+    usageDescription: 'keep me',
+    isPersonal: false,
+    policies: [{ policyId: 'valid', params: { x: 1 } }],
+  });
+
+  const tagsProperty = (
+    items: Record<string, unknown> = { type: 'string', enum: ['a', 'b'] }
+  ): Record<string, unknown> => ({
+    type: 'array',
+    title: 'Tags',
+    viewable: true,
+    userEditable: false,
+    returnByDefault: false,
+    usageDescription: 'keep me',
+    items,
+  });
+
+  type Change = {
+    name: string;
+    property: () => Record<string, unknown>;
+    propertyName: string;
+    fields: Partial<ManagedObjectSchemaPropertyFields>;
+    paths: string[];
+  };
+
+  /** One row per modelled field: only its own path differs afterwards. */
+  const changes: Change[] = [
+    {
+      name: 'title',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { title: 'Login' },
+      paths: ['/title'],
+    },
+    {
+      name: 'description',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { description: 'Login name' },
+      paths: ['/description'],
+    },
+    {
+      name: 'description added where there was none',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { description: 'The status' },
+      paths: ['/description'],
+    },
+    {
+      name: 'an empty description removes the key',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { description: '' },
+      paths: ['/description'],
+    },
+    {
+      name: 'searchable off',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { searchable: false },
+      paths: ['/searchable'],
+    },
+    {
+      name: 'searchable false where the key is absent writes false',
+      property: () => prop('telephoneNumber'),
+      propertyName: 'telephoneNumber',
+      fields: { searchable: false },
+      paths: ['/searchable'],
+    },
+    {
+      name: 'userEditable off',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { userEditable: false },
+      paths: ['/userEditable'],
+    },
+    {
+      name: 'userEditable on',
+      property: () => prop('accountStatus'),
+      propertyName: 'accountStatus',
+      fields: { userEditable: true },
+      paths: ['/userEditable'],
+    },
+    {
+      name: 'userEditable true where it already is writes nothing',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { userEditable: true },
+      paths: [],
+    },
+    {
+      name: 'returnByDefault on (the key was absent)',
+      property: () => prop('givenName'),
+      propertyName: 'givenName',
+      fields: { returnByDefault: true },
+      paths: ['/returnByDefault'],
+    },
+    {
+      name: 'returnByDefault false where the key is absent writes nothing',
+      property: () => prop('givenName'),
+      propertyName: 'givenName',
+      fields: { returnByDefault: false },
+      paths: [],
+    },
+    {
+      name: 'notViewable on',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { notViewable: true },
+      paths: ['/viewable'],
+    },
+    {
+      name: 'notViewable off',
+      property: () => prop('cn'),
+      propertyName: 'cn',
+      fields: { notViewable: false },
+      paths: ['/viewable'],
+    },
+    {
+      name: 'enum values with their titles',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: {
+        enumValues: ['active', 'retired', 'new'],
+        enumTitles: ['Active', 'Retired', 'New'],
+      },
+      paths: ['/enum', '/enumTitles'],
+    },
+    {
+      name: 'enum values and titles emptied remove both keys',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { enumValues: [], enumTitles: [] },
+      paths: ['/enum', '/enumTitles'],
+    },
+    {
+      name: 'default value',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { defaultValue: 'retired' },
+      paths: ['/default'],
+    },
+    {
+      name: 'enum of an array property sits on its items',
+      property: () => tagsProperty(),
+      propertyName: 'tags',
+      fields: { enumValues: ['a', 'b', 'c'] },
+      paths: ['/items/enum'],
+    },
+    {
+      name: 'default of an array property sits on its items',
+      property: () => tagsProperty(),
+      propertyName: 'tags',
+      fields: { defaultValue: 'a' },
+      paths: ['/items/default'],
+    },
+    {
+      name: 'script: the source only (type and the rest of onStore stay)',
+      property: () => prop('cn'),
+      propertyName: 'cn',
+      fields: { onStoreScript: 'object.cn' },
+      paths: ['/onStore/source'],
+    },
+    {
+      name: 'script cleared where onStore holds nothing the library does not model',
+      property: () => prop('cn'),
+      propertyName: 'cn',
+      fields: { onStoreScript: '' },
+      paths: ['/isVirtual', '/onStore'],
+    },
+    {
+      name: 'derived fields change leaf-wise',
+      property: () => prop('memberOfOrgIDs'),
+      propertyName: 'memberOfOrgIDs',
+      fields: { deriveFields: ['_id'] },
+      paths: ['/queryConfig/referencedObjectFields'],
+    },
+    {
+      name: 'flatten changes leaf-wise',
+      property: () => prop('memberOfOrgIDs'),
+      propertyName: 'memberOfOrgIDs',
+      fields: { flatten: false },
+      paths: ['/queryConfig/flattenProperties'],
+    },
+    {
+      name: 'derived fields where queryConfig has no such key add only that key',
+      property: () => prop('effectiveRoles'),
+      propertyName: 'effectiveRoles',
+      fields: { deriveFields: ['name'] },
+      paths: ['/queryConfig/referencedObjectFields'],
+    },
+    {
+      name: 'type changes the type only (the unmodelled pattern stays)',
+      property: () => prop('telephoneNumber'),
+      propertyName: 'telephoneNumber',
+      fields: { type: 'number' },
+      paths: ['/type'],
+    },
+    {
+      name: 'a date type adds format only',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { type: 'date' },
+      paths: ['/format'],
+    },
+    {
+      name: 'array on keeps the unmodelled keys on the node',
+      property: () => prop('telephoneNumber'),
+      propertyName: 'telephoneNumber',
+      fields: { array: true },
+      paths: ['/items', '/type'],
+    },
+    {
+      name: 'array on moves default and enum to the items',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { array: true },
+      paths: ['/default', '/enum', '/enumTitles', '/items', '/type'],
+    },
+    {
+      name: 'array off folds items that hold only modelled keys into the node',
+      property: () => tagsProperty({ type: 'string', enum: ['a'] }),
+      propertyName: 'tags',
+      fields: { array: false },
+      paths: ['/enum', '/items', '/type'],
+    },
+  ];
+
+  describe('the pure merge', () => {
+    test.each(changes)('$name', ({ property, propertyName, fields, paths }) => {
+      const current = property();
+      const merged = mergeManagedObjectSchemaPropertyFields(
+        propertyName,
+        current,
+        fields
+      );
+      expect(changedPaths(current, merged)).toEqual(paths);
+    });
+
+    test('does not change the property it is given and returns another object', () => {
+      const current = prop('cn');
+      const copy = structuredClone(current);
+      const merged = mergeManagedObjectSchemaPropertyFields('cn', current, {
+        onStoreScript: 'object.cn',
+        title: 'X',
+      });
+      expect(current).toEqual(copy);
+      expect(merged).not.toBe(current);
+      expect(merged.onStore).not.toBe(current.onStore);
+    });
+
+    test('keeps the key order of the current property', () => {
+      const current = prop('userName');
+      const merged = mergeManagedObjectSchemaPropertyFields(
+        'userName',
+        current,
+        {
+          title: 'X',
+          returnByDefault: true,
+        }
+      );
+      expect(Object.keys(merged).slice(0, Object.keys(current).length)).toEqual(
+        Object.keys(current)
+      );
+      expect(Object.keys(merged)).toEqual([
+        ...Object.keys(current),
+        'returnByDefault',
+      ]);
+    });
+
+    test('with no changed field returns a copy that equals the property', () => {
+      for (const name of ['userName', 'cn', 'effectiveRoles', 'preferences']) {
+        const current = prop(name);
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          name,
+          current,
+          {}
+        );
+        expect(merged).toEqual(current);
+      }
+    });
+
+    test('keeps unmodelled keys inside modelled keys: onStore, queryConfig, items', () => {
+      const cn = mergeManagedObjectSchemaPropertyFields('cn', prop('cn'), {
+        title: 'X',
+      });
+      expect(cn.onStore).toEqual(alphaUser.cn.onStore);
+      expect(cn.onStore).not.toHaveProperty('globals');
+      const roles = mergeManagedObjectSchemaPropertyFields(
+        'effectiveRoles',
+        prop('effectiveRoles'),
+        { title: 'X' }
+      );
+      expect(roles.queryConfig).toEqual(alphaUser.effectiveRoles.queryConfig);
+      expect(roles.items).toEqual({
+        type: 'object',
+        title: 'Effective Roles Items',
+      });
+    });
+
+    test('keeps properties, order and required of an object property', () => {
+      for (const name of ['preferences', 'lastSync']) {
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          name,
+          prop(name),
+          {
+            title: 'X',
+          }
+        );
+        expect(merged.properties).toEqual(alphaUser[name].properties);
+        expect(merged.order).toEqual(alphaUser[name].order);
+        expect(merged.required).toEqual([]);
+      }
+    });
+
+    test('a new title changes the title path and nothing else on every property of the template that the builder accepts', () => {
+      const outcomes: Record<string, { changed: number; refused: number }> = {};
+      const odd: string[] = [];
+      for (const type of templateTypes) {
+        const count = (outcomes[type.name] = { changed: 0, refused: 0 });
+        for (const [name, current] of Object.entries<Record<string, unknown>>(
+          type.schema.properties ?? {}
+        )) {
+          let merged: Record<string, unknown>;
+          try {
+            merged = mergeManagedObjectSchemaPropertyFields(name, current, {
+              title: 'Changed title',
+            });
+          } catch (error) {
+            count.refused++;
+            if (!/Invalid property type/.test((error as Error).message)) {
+              odd.push(`${type.name}.${name}: ${(error as Error).message}`);
+            }
+            continue;
+          }
+          count.changed++;
+          const paths = changedPaths(current, merged);
+          if (paths.join() !== '/title') {
+            odd.push(`${type.name}.${name}: ${paths}`);
+          }
+        }
+      }
+      expect(odd).toEqual([]);
+      // the 8 that the builder refuses are relationship properties and an array of arrays, refused as before
+      expect(outcomes.alpha_user).toEqual({ changed: 62, refused: 8 });
+    });
+
+    test('refuses to turn an array into a single value when its items hold keys the library does not model', () => {
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields(
+          'tags',
+          tagsProperty({ type: 'string', title: 'Tag' }),
+          { array: false }
+        )
+      ).toThrow(/items.*title/);
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields(
+          'effectiveRoles',
+          prop('effectiveRoles'),
+          { array: false }
+        )
+      ).toThrow(/items.*title/);
+    });
+
+    test('refuses to clear a script when its object holds keys the library does not model', () => {
+      const current = { ...prop('cn') };
+      current.onStore = {
+        type: 'text/javascript',
+        source: 'object.cn',
+        note: 'kept',
+      };
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('cn', current, {
+          onStoreScript: '',
+        })
+      ).toThrow(/onStore.*note/);
+    });
+
+    test('refuses to clear a script when an object inside it holds keys the library does not model', () => {
+      const current = { ...prop('cn') };
+      current.onStore = {
+        type: 'text/javascript',
+        globals: { helper: 'kept' },
+        source: 'object.cn',
+      };
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('cn', current, {
+          onStoreScript: '',
+        })
+      ).toThrow(/onStore.*globals\.helper/);
+    });
+
+    test('a key named like a member of every object counts as a key the library does not model', () => {
+      const current = { ...prop('cn') };
+      current.onStore = JSON.parse(
+        '{"type":"text/javascript","source":"object.cn","constructor":"kept"}'
+      );
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('cn', current, {
+          onStoreScript: '',
+        })
+      ).toThrow(/onStore.*constructor/);
+    });
+
+    test('still refuses a type the builder does not know, and mismatched enum titles', () => {
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields(
+          'roles',
+          { type: 'array', items: { type: 'relationship' } },
+          { title: 'X' }
+        )
+      ).toThrow(/Invalid property type/);
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('status', statusProperty(), {
+          enumTitles: ['only one'],
+        })
+      ).toThrow(/enumTitles must have the same number/);
+    });
+
+    test('a property that cannot be rebuilt as it is can still be repaired by the change', () => {
+      const broken = {
+        ...statusProperty(),
+        enumTitles: ['Active'],
+      };
+      const merged = mergeManagedObjectSchemaPropertyFields('status', broken, {
+        enumTitles: ['Active', 'Retired'],
+      });
+      expect(merged.enumTitles).toEqual(['Active', 'Retired']);
+      expect(merged.pattern).toBe('^[a-z]+$');
+      expect(merged.policies).toEqual(statusProperty().policies);
     });
   });
 });
