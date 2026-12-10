@@ -149,11 +149,15 @@ export interface SessionGateRecord {
 
 type EdgeClass = 'pass' | 'cond' | 'deny' | 'other';
 
+/** What the path knows when it stands at `id`. */
 interface Step {
   id: string;
-  /** What the path knows when it stands at `id`. */
+  /** An opaque node that does not decide like a custom gate is on the path. */
   oo: boolean;
+  /** An opaque node that the table lists as custom, and whose outcomes look like a decision, is on the path. */
   od: boolean;
+  /** A doubt (a node that could not be read or is not known, a gate whose outcomes match none of its pass outcomes) is on the path. */
+  doubt: boolean;
   ident: boolean;
   cond: boolean;
   creates: boolean;
@@ -178,6 +182,8 @@ interface Member {
 
 interface Analysis {
   verdict: SessionGateVerdict | 'UNRESOLVED';
+  /** A path that reaches Success rests on a doubt, so that a journey that evaluates this one cannot call itself probably gated. */
+  doubt: boolean;
   identitySource: boolean;
   createsAccount: boolean;
   sessionBound: boolean;
@@ -213,7 +219,13 @@ const lower = (value: unknown): string => String(value).toLowerCase();
  * not) is probably gated (info). A path that rests on a doubt (`unreadable`,
  * `unknown`, `unmatched`) is possible, which is review: the analysis cannot
  * tell what the node does, so it does not claim a custom gate that may not be
- * there.
+ * there. A doubt anywhere on the path wins over a custom gate, whether it is on
+ * the same node, on another node of the path or inside an inner journey that
+ * the path evaluates: a flag for the doubt is carried along the path next to
+ * the one for a custom gate. A page that holds more children than the limit
+ * allows is a doubt too, and so is an inner journey that is not there, too deep
+ * to follow or not analysed; a journey that evaluates itself is not, because
+ * nothing is hidden in it.
  *
  * When a journey has several paths to Success, the record describes the worst
  * of them (the one that the checks rate highest), so that the order in which a
@@ -273,6 +285,7 @@ export function analyzeSessionGates(
   const analyze = (name: unknown, stack: string[]): Analysis => {
     const none: Analysis = {
       verdict: 'UNRESOLVED',
+      doubt: true,
       identitySource: false,
       createsAccount: false,
       sessionBound: false,
@@ -284,7 +297,9 @@ export function analyzeSessionGates(
     if (memo.has(name)) return memo.get(name);
     const journey = journeys.get(name);
     if (!journey) return none;
-    if (stack.includes(name) || stack.length >= limits.maxNesting) return none;
+    // a journey that comes back to itself is not resolved, but nothing is hidden in it: it is no doubt
+    if (stack.includes(name)) return { ...none, doubt: false };
+    if (stack.length >= limits.maxNesting) return none;
     const result = run(journey, [...stack, name]);
     memo.set(name, result);
     return result;
@@ -419,6 +434,7 @@ export function analyzeSessionGates(
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
       verdict,
+      doubt: true,
       identitySource: false,
       createsAccount: false,
       sessionBound: false,
@@ -496,6 +512,7 @@ export function analyzeSessionGates(
       >
     > = {};
     const seen = new Set<string>();
+    let sawDoubt = false;
     const pending: number[] = [];
     const push = (step: Step): void => {
       trail.push(step);
@@ -505,6 +522,7 @@ export function analyzeSessionGates(
       id: journey.entryNodeId,
       oo: false,
       od: false,
+      doubt: false,
       ident: false,
       cond: false,
       creates: false,
@@ -518,13 +536,17 @@ export function analyzeSessionGates(
       const index = pending.pop();
       const state = trail[index];
       if (state.id === SUCCESS_NODE_ID) {
-        const category = state.od
-          ? 'probable'
-          : state.oo
-            ? 'possible'
-            : state.cond
-              ? 'condition'
-              : 'definite';
+        // a doubt anywhere on the path wins over a custom gate: the path is possible (review), never probably gated (info)
+        const category = state.doubt
+          ? 'possible'
+          : state.od
+            ? 'probable'
+            : state.oo
+              ? 'possible'
+              : state.cond
+                ? 'condition'
+                : 'definite';
+        if (state.doubt) sawDoubt = true;
         const best = found[category];
         if (best === undefined || rank(state) > rank(trail[best]))
           found[category] = index;
@@ -536,6 +558,7 @@ export function analyzeSessionGates(
         state.id,
         state.oo,
         state.od,
+        state.doubt,
         state.ident,
         state.cond,
         state.creates,
@@ -548,15 +571,15 @@ export function analyzeSessionGates(
       const members = membersOf(state.id, reference);
       const opaque = members.some(({ row }) => row.nodeClass === 'opaque');
       // only nodes that the table lists as opaque on purpose decide like a custom gate; any doubt (a node that could not be
-      // read, that the table does not know, whose gate outcomes do not match) keeps the path possible, not probably gated
-      const decides =
-        opaque &&
-        members.every(
-          ({ row, reason }) => row.nodeClass !== 'opaque' || reason === 'custom'
-        ) &&
-        decidesHere(reference);
+      // read, that the table does not know, whose gate outcomes do not match) keeps the path possible, not probably gated,
+      // and so does a doubt on any other node of the path: the flag is carried along the path next to the one for a custom gate
+      const doubtHere = members.some(
+        ({ row, reason }) => row.nodeClass === 'opaque' && reason !== 'custom'
+      );
+      const decides = opaque && !doubtHere && decidesHere(reference);
       const oo = state.oo || (opaque && !decides);
       const od = state.od || decides;
+      const doubt = state.doubt || doubtHere;
       const ident =
         state.ident || members.some(({ row }) => row.surface === true);
       const creates =
@@ -572,12 +595,17 @@ export function analyzeSessionGates(
         let edge = edgeClass(state.id, reference, outcome);
         let nextOo = oo;
         let nextOd = od;
+        let nextDoubt = doubt;
         if (isInner) {
           const child = analyze(configs.get(state.id)?.tree, stack);
           if (lower(outcome) === 'true') {
             if (child.verdict === 'GATED') edge = 'pass';
             else if (child.verdict === 'PROBABLY_GATED') nextOd = true;
-            else if (child.verdict !== 'UNGATED_DEFINITE') nextOo = true;
+            else if (child.verdict !== 'UNGATED_DEFINITE') {
+              nextOo = true;
+              // a journey that cannot be resolved, or that rests on a doubt itself, makes the path a doubt
+              if (child.doubt) nextDoubt = true;
+            }
           } else if (child.verdict === 'GATED') edge = 'deny';
         }
         if (edge === 'pass') continue;
@@ -589,6 +617,7 @@ export function analyzeSessionGates(
           id: target,
           oo: nextOo,
           od: nextOd,
+          doubt: nextDoubt,
           ident,
           cond: state.cond || edge === 'cond',
           creates,
@@ -645,6 +674,7 @@ export function analyzeSessionGates(
     }
     return {
       verdict,
+      doubt: sawDoubt || truncated,
       identitySource: chosen !== undefined && trail[chosen].ident,
       createsAccount: chosen !== undefined && trail[chosen].creates,
       sessionBound: chosen !== undefined && trail[chosen].bound,

@@ -863,40 +863,321 @@ describe('why a node is opaque', () => {
   });
 });
 
+describe('a doubt anywhere on the path', () => {
+  type Node = ReturnType<typeof ref>;
+  /** One step of a path: the node, given the id of the node that follows it. */
+  type Step = (next: string) => Node;
+  /** A script that decides: Success on one outcome, Failure on the other. */
+  const script: Step = (next) =>
+    ref('ScriptedDecisionNode', { true: next, false: FAILURE });
+  /** A script whose two outcomes lead on, so that it decides nothing. */
+  const passive: Step = (next) =>
+    ref('ScriptedDecisionNode', { true: next, false: next });
+  const remote: Step = (next) =>
+    ref('RESTNode', { true: next, false: FAILURE });
+  const neutral: Step = (next) => ref('SetStateNode', { outcome: next });
+  /** The three doubts, one for each reason; the first is a node that was not read, so it is listed as unreadable. */
+  const DOUBTS: Record<'unreadable' | 'unknown' | 'unmatched', Step> = {
+    unreadable: (next) => ref(GATE, gateOutcomes(next, FAILURE)),
+    unknown: (next) =>
+      ref('NodeTypeOfTomorrow', { true: next, false: FAILURE }),
+    unmatched: (next) => ref(GATE, { yes: next, no: FAILURE }),
+  };
+  type Reason = keyof typeof DOUBTS;
+  const REASONS = Object.keys(DOUBTS) as Reason[];
+
+  /** A journey that is one path through the steps to Success; `unreadable` lists the steps whose node could not be read. */
+  const along = (steps: Step[], unreadable: number[] = []) => {
+    const ids = steps.map((_, at) => `n${at}`);
+    const nodes: Record<string, Node> = { u: username(ids[0]) };
+    steps.forEach((build, at) => {
+      nodes[ids[at]] = build(ids[at + 1] ?? SUCCESS);
+    });
+    return only(
+      snapshot(
+        [journey('j', 'u', nodes)],
+        [config('u', ['outcome'])],
+        unreadable.map((at) => ids[at])
+      )
+    );
+  };
+  /** The same, with the doubt of a reason at the steps given. */
+  const withDoubt = (
+    reason: Reason,
+    layout: (doubt: Step) => Step[],
+    at: number[]
+  ) => along(layout(DOUBTS[reason]), reason === 'unreadable' ? at : []);
+
+  it('is probably gated for a script alone, and for scripts and remote calls in series, and possible for each doubt alone', () => {
+    expect(along([script])).toMatchObject({
+      verdict: 'PROBABLY_GATED',
+      opaqueNodes: 1,
+    });
+    expect(along([script, remote])).toMatchObject({
+      verdict: 'PROBABLY_GATED',
+      opaqueNodes: 2,
+    });
+    // a script that decides and one that does not stay probably gated: both are custom
+    expect(along([script, passive])).toMatchObject({
+      verdict: 'PROBABLY_GATED',
+      opaqueNodes: 2,
+    });
+    expect(along([passive, script])).toMatchObject({
+      verdict: 'PROBABLY_GATED',
+    });
+    for (const reason of REASONS)
+      expect([reason, withDoubt(reason, (doubt) => [doubt], [0])]).toEqual([
+        reason,
+        expect.objectContaining({
+          verdict: 'UNGATED_POSSIBLE',
+          opaqueNodes: 1,
+        }),
+      ]);
+    // the gate that could not be read is a gate when it was read, with the script in front of it
+    expect(along([script, DOUBTS.unreadable]).verdict).toBe('GATED');
+  });
+
+  it.each(['unreadable', 'unknown', 'unmatched'] as Reason[])(
+    'is possible, not probably gated, when a node of the path is a doubt (%s) before or after the script, or with a node between',
+    (reason) => {
+      const layouts: [string, (doubt: Step) => Step[], number[]][] = [
+        ['the script, then the doubt', (doubt) => [script, doubt], [1]],
+        ['the doubt, then the script', (doubt) => [doubt, script], [0]],
+        [
+          'the script, a neutral node, then the doubt',
+          (doubt) => [script, neutral, doubt],
+          [2],
+        ],
+        [
+          'the doubt, a neutral node, then the script',
+          (doubt) => [doubt, neutral, script],
+          [0],
+        ],
+        [
+          'the script, the doubt, then another script',
+          (doubt) => [script, doubt, remote],
+          [1],
+        ],
+      ];
+      for (const [layout, build, at] of layouts) {
+        const record = withDoubt(reason, build, at);
+        expect([layout, record.verdict]).toEqual([layout, 'UNGATED_POSSIBLE']);
+        expect(record.opaqueNodes).toBeGreaterThanOrEqual(2);
+      }
+      // the twin of each layout with a second script in place of the doubt keeps the info
+      for (const build of [
+        (custom: Step) => [script, custom],
+        (custom: Step) => [custom, script],
+        (custom: Step) => [script, neutral, custom],
+        (custom: Step) => [custom, neutral, script],
+      ])
+        expect(along(build(remote)).verdict).toBe('PROBABLY_GATED');
+    }
+  );
+
+  it.each(['unreadable', 'unknown', 'unmatched'] as Reason[])(
+    'is possible when the doubt (%s) is on another branch of the journey, and probably gated when that branch is custom',
+    (reason) => {
+      const branches = (other: Step, unreadable: string[] = []) =>
+        only(
+          snapshot(
+            [
+              journey('j', 'u', {
+                u: username('d'),
+                d: ref('LoginCountDecisionNode', { a: 'a', b: 'b' }),
+                a: script(SUCCESS),
+                b: other(SUCCESS),
+              }),
+            ],
+            [config('u', ['outcome'])],
+            unreadable
+          )
+        );
+      expect(
+        branches(DOUBTS[reason], reason === 'unreadable' ? ['b'] : []).verdict
+      ).toBe('UNGATED_POSSIBLE');
+      expect(branches(remote).verdict).toBe('PROBABLY_GATED');
+    }
+  );
+
+  it('is possible for a doubt next to a script inside one page, for each reason', () => {
+    const page = (
+      children: { _id: string; nodeType: string }[],
+      unreadable: string[] = []
+    ) =>
+      only(
+        snapshot(
+          [
+            journey('j', 'pg', {
+              pg: ref('PageNode', { yes: SUCCESS, no: FAILURE }),
+            }),
+          ],
+          [config('pg', ['yes', 'no'], { nodes: children })],
+          unreadable
+        )
+      );
+    const script = { _id: 'a', nodeType: 'ScriptedDecisionNode' };
+    expect(page([script]).verdict).toBe('PROBABLY_GATED');
+    expect(page([script, { _id: 'b', nodeType: GATE }]).verdict).toBe(
+      'UNGATED_POSSIBLE'
+    ); // its gate outcomes are not the ones of the page
+    expect(
+      page([script, { _id: 'b', nodeType: 'NodeTypeOfTomorrow' }]).verdict
+    ).toBe('UNGATED_POSSIBLE');
+    expect(page([script, { _id: 'b', nodeType: GATE }], ['b']).verdict).toBe(
+      'UNGATED_POSSIBLE'
+    );
+  });
+
+  describe('through an inner journey', () => {
+    /** A journey that decides by a script and then evaluates the inner journey `child`, which is given as it is. */
+    const evaluating = (
+      child: SessionGateJourney[],
+      extra: {
+        tree?: string;
+        unreadable?: string[];
+        nodes?: SessionGateNode[];
+        options?: Parameters<typeof analyzeSessionGates>[1];
+      } = {}
+    ) =>
+      byId(
+        analyze(
+          snapshot(
+            [
+              journey('parent', 'u', {
+                u: username('x'),
+                x: script('i'),
+                i: ref('InnerTreeEvaluatorNode', {
+                  true: SUCCESS,
+                  false: FAILURE,
+                }),
+              }),
+              ...child,
+            ],
+            [
+              config('u', ['outcome']),
+              config('i', ['true', 'false'], { tree: extra.tree ?? 'child' }),
+              ...(extra.nodes ?? []),
+            ],
+            extra.unreadable
+          ),
+          extra.options
+        )
+      ).parent;
+    const childWith = (node: Node) => journey('child', 'c', { c: node });
+
+    it('is possible when the inner journey rests on a doubt, and probably gated when it only has a custom node that decides nothing', () => {
+      // the inner journey: a gate that could not be read
+      expect(
+        evaluating([childWith(ref(GATE, gateOutcomes(SUCCESS, FAILURE)))], {
+          unreadable: ['c'],
+        }).verdict
+      ).toBe('UNGATED_POSSIBLE');
+      // a node type that the table does not know
+      expect(evaluating([childWith(DOUBTS.unknown(SUCCESS))]).verdict).toBe(
+        'UNGATED_POSSIBLE'
+      );
+      // the twin: the inner journey is possible only because of a script whose two outcomes lead to Success
+      expect(evaluating([childWith(passive(SUCCESS))]).verdict).toBe(
+        'PROBABLY_GATED'
+      );
+    });
+
+    it('is possible when the inner journey is not there or is too deep to follow, and probably gated when it is the journey itself', () => {
+      const missing = evaluating([], { tree: 'nowhere' });
+      expect(missing).toMatchObject({
+        verdict: 'UNGATED_POSSIBLE',
+        opaqueNodes: 1,
+      });
+      // a journey that evaluates itself hides nothing
+      expect(evaluating([], { tree: 'parent' }).verdict).toBe('PROBABLY_GATED');
+      // the journeys are analysed in the order of their names, so that the child is met from the parent
+      const deep = (options: Parameters<typeof analyzeSessionGates>[1]) =>
+        evaluating([journey('zchild', 'c', { c: neutral(SUCCESS) })], {
+          tree: 'zchild',
+          options,
+        });
+      expect(deep(undefined).verdict).toBe('PROBABLY_GATED');
+      expect(deep({ limits: { maxNesting: 2 } }).verdict).toBe(
+        'PROBABLY_GATED'
+      );
+      expect(deep({ limits: { maxNesting: 1 } }).verdict).toBe(
+        'UNGATED_POSSIBLE'
+      );
+    });
+
+    it('is possible when the inner journey was not analysed, because it has too many nodes or too many paths', () => {
+      const chain = (count: number) =>
+        journey(
+          'child',
+          'c0',
+          Object.fromEntries(
+            Array.from({ length: count }, (_, at) => [
+              `c${at}`,
+              neutral(at + 1 < count ? `c${at + 1}` : SUCCESS),
+            ])
+          )
+        );
+      const nodes = (maxNodes: number) => ({
+        options: { limits: { maxNodes } },
+      });
+      expect(evaluating([chain(5)], nodes(5)).verdict).toBe('PROBABLY_GATED');
+      expect(evaluating([chain(6)], nodes(5)).verdict).toBe('UNGATED_POSSIBLE');
+      // a node with 30 outcomes, all to Failure: the search stops before it has seen them, and says that it did not verify
+      const fan = journey('child', 'f', {
+        f: ref(
+          'LoginCountDecisionNode',
+          Object.fromEntries(
+            Array.from({ length: 30 }, (_, at) => [`o${at}`, FAILURE])
+          )
+        ),
+      });
+      expect(evaluating([fan]).verdict).toBe('PROBABLY_GATED');
+      expect(
+        evaluating([fan], { options: { limits: { maxStates: 20 } } }).verdict
+      ).toBe('UNGATED_POSSIBLE');
+    });
+  });
+});
+
 describe('the worst path of a journey', () => {
+  /** The steps that a way is made of; each leads to the next node, the last one to Success. */
+  const STEP = {
+    ident: (next: string) => ref('ValidatedUsernameNode', { outcome: next }),
+    none: (next: string) => ref('SetSuccessUrlNode', { outcome: next }),
+    creates: (next: string) => ref('CreateObjectNode', { outcome: next }),
+    bound: (next: string) => ref('SessionDataNode', { outcome: next }),
+  };
+  const flagsOf = (
+    identitySource: boolean,
+    createsAccount: boolean,
+    sessionBound: boolean
+  ) => ({
+    identitySource,
+    createsAccount,
+    sessionBound,
+  });
   /** The ways of reaching Success without a gate, and the flags each one gives the record. */
   const WAYS = {
-    ident: {
-      node: () => ref('ValidatedUsernameNode', { outcome: SUCCESS }),
-      flags: {
-        identitySource: true,
-        createsAccount: false,
-        sessionBound: false,
-      },
+    ident: { steps: [STEP.ident], flags: flagsOf(true, false, false) },
+    none: { steps: [STEP.none], flags: flagsOf(false, false, false) },
+    creates: { steps: [STEP.creates], flags: flagsOf(false, true, false) },
+    bound: { steps: [STEP.bound], flags: flagsOf(false, false, true) },
+    identCreates: {
+      steps: [STEP.ident, STEP.creates],
+      flags: flagsOf(true, true, false),
     },
-    none: {
-      node: () => ref('SetSuccessUrlNode', { outcome: SUCCESS }),
-      flags: {
-        identitySource: false,
-        createsAccount: false,
-        sessionBound: false,
-      },
+    identBound: {
+      steps: [STEP.ident, STEP.bound],
+      flags: flagsOf(true, false, true),
     },
-    creates: {
-      node: () => ref('CreateObjectNode', { outcome: SUCCESS }),
-      flags: {
-        identitySource: false,
-        createsAccount: true,
-        sessionBound: false,
-      },
+    createsBound: {
+      steps: [STEP.creates, STEP.bound],
+      flags: flagsOf(false, true, true),
     },
-    bound: {
-      node: () => ref('SessionDataNode', { outcome: SUCCESS }),
-      flags: {
-        identitySource: false,
-        createsAccount: false,
-        sessionBound: true,
-      },
+    all: {
+      steps: [STEP.ident, STEP.creates, STEP.bound],
+      flags: flagsOf(true, true, true),
     },
   } as const;
   type Way = keyof typeof WAYS;
@@ -907,7 +1188,11 @@ describe('the worst path of a journey', () => {
     const nodes: Record<string, ReturnType<typeof ref>> = {};
     for (const way of ways) {
       connections[way] = way;
-      nodes[way] = WAYS[way].node();
+      WAYS[way].steps.forEach((step, at, steps) => {
+        nodes[at ? `${way}.${at}` : way] = step(
+          at + 1 < steps.length ? `${way}.${at + 1}` : SUCCESS
+        );
+      });
     }
     nodes.c = ref('ValidatedPasswordNode', connections);
     const journeys = [journey('j', 'c', nodes)];
@@ -1012,6 +1297,71 @@ describe('the worst path of a journey', () => {
     const b = both(['alone', 'withIdentity']);
     expect(a).toMatchObject({ createsAccount: true, identitySource: true });
     expect(b).toMatchObject({ createsAccount: true, identitySource: true });
+  });
+
+  describe('over every combination of the ways', () => {
+    /** The ways from the worst finding to the mildest, as the checks rate them: critical, high, medium (more flags first), review. */
+    const WORST: Way[] = [
+      'ident',
+      'none',
+      'all',
+      'identCreates',
+      'createsBound',
+      'creates',
+      'identBound',
+      'bound',
+    ];
+    /** The same when another journey evaluates the journey: a path with no subject is low, below the medium ones. */
+    const WORST_WITH_CALLER: Way[] = [
+      'ident',
+      'all',
+      'identCreates',
+      'createsBound',
+      'creates',
+      'none',
+      'identBound',
+      'bound',
+    ];
+    const subsets = <T>(items: T[], size: number): T[][] =>
+      size === 0
+        ? [[]]
+        : items.flatMap((item, at) =>
+            subsets(items.slice(at + 1), size - 1).map((rest) => [
+              item,
+              ...rest,
+            ])
+          );
+
+    it.each([
+      ['alone', false, WORST],
+      ['evaluated by another journey', true, WORST_WITH_CALLER],
+    ] as [string, boolean, Way[]][])(
+      'describes the worst of every two, three or four ways when the journey stands %s, in either order',
+      (_, caller, worst) => {
+        const failures: string[] = [];
+        for (const size of [2, 3, 4])
+          for (const group of subsets(WORST, size)) {
+            const winner = worst.find((way) => group.includes(way));
+            for (const order of [group, [...group].reverse()]) {
+              const record = choice(order, caller);
+              if (
+                JSON.stringify([
+                  record.identitySource,
+                  record.createsAccount,
+                  record.sessionBound,
+                ]) !== JSON.stringify(Object.values(WAYS[winner].flags))
+              )
+                failures.push(`${order.join(',')}: expected ${winner}`);
+            }
+          }
+        expect(failures).toEqual([]);
+      }
+    );
+
+    it('has the ways in the order of the two lists', () => {
+      expect([...WORST].sort()).toEqual(Object.keys(WAYS).sort());
+      expect([...WORST_WITH_CALLER].sort()).toEqual([...WORST].sort());
+    });
   });
 
   it('does not lose a wrong wire that is reached after a path that reaches the same node without it', () => {

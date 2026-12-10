@@ -212,6 +212,52 @@ describe('the journey checks', () => {
     });
   });
 
+  it('report a script and a doubt in series as review, whichever comes first, and two scripts in series as info', async () => {
+    const run = async (
+      first: string,
+      second: string,
+      unreadable: string[] = []
+    ) =>
+      journeyFindings(
+        analyzeSessionGates(
+          snapshot(
+            [
+              journey('j', 'u', {
+                u: ref('ValidatedUsernameNode', { outcome: 'x' }),
+                x: ref(first, { true: 'y', false: FAILURE }),
+                y: ref(second, { true: SUCCESS, false: FAILURE }),
+              }),
+            ],
+            [config('u', ['outcome'])],
+            unreadable
+          )
+        )
+      );
+    const review = { j: ['journey.session-gate-unverifiable'] };
+    // the script, then a node of a type that the table does not know, and the other way round
+    expect(await run('ScriptedDecisionNode', 'NodeTypeOfTomorrow')).toEqual(
+      review
+    );
+    expect(await run('NodeTypeOfTomorrow', 'ScriptedDecisionNode')).toEqual(
+      review
+    );
+    // the script, then a gate that could not be read, and the other way round
+    expect(
+      await run('ScriptedDecisionNode', 'IdentityStoreDecisionNode', ['y'])
+    ).toEqual(review);
+    expect(
+      await run('IdentityStoreDecisionNode', 'ScriptedDecisionNode', ['x'])
+    ).toEqual(review);
+    // the script, then a gate whose stored outcomes match none of its pass outcomes
+    expect(
+      await run('ScriptedDecisionNode', 'SocialProviderHandlerNode')
+    ).toEqual(review);
+    // two nodes that are custom on purpose stay info
+    expect(await run('ScriptedDecisionNode', 'RESTNode')).toEqual({
+      j: ['journey.custom-gate-undeclared'],
+    });
+  });
+
   it('rate a journey that has no gate by how sure the path is and what it names', () => {
     const risk = Object.fromEntries(
       JOURNEY_CHECKS.map((check) => [check.id, check.risk])
