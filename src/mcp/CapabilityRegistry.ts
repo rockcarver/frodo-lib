@@ -423,6 +423,9 @@ function buildDescriptor(path: string[]): McpCapabilityDescriptor {
     ...(meta?.semanticAliases !== undefined && {
       semanticAliases: meta.semanticAliases,
     }),
+    ...(meta?.largeResultHint !== undefined && {
+      largeResultHint: meta.largeResultHint,
+    }),
     requiredScopes: [],
     annotations,
   };

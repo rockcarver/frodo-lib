@@ -21,6 +21,7 @@ import type { BrowserLoginPromptHandler } from '../ops/BrowserAuthenticateOps';
 import { determineCallerTrustTier } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
 import { StateInterface } from '../shared/State';
+import { RELATIONSHIP_PATH_FILTER_WARNING } from './CapabilityMetadata';
 import {
   findExcludedParameters,
   findResultCallbackPosition,
@@ -120,6 +121,15 @@ const SELF_CAPPING_CAPABILITIES: Readonly<
     readsWholePages: true,
   },
 };
+
+/**
+ * The capabilities whose `filter` argument is a managed object filter: a call whose filter goes into a relationship array
+ * gets a `warnings` entry (see {@link McpToolExecutionResult.warnings}).
+ */
+const MANAGED_OBJECT_FILTER_CAPABILITY_IDS: readonly string[] = [
+  'idm.managed.queryManagedObjects',
+  'idm.managed.countManagedObjects',
+];
 
 /** The fields that say whether a list or search result is complete, in the order they are serialized. */
 const LIST_COMPLETENESS_FIELDS = [
@@ -511,7 +521,10 @@ export type McpExecutionResultMetadata = {
   isLarge?: boolean;
   /** Whether the payload was truncated by the transport layer. */
   isTruncated?: boolean;
-  /** Optional advisory warning for large or truncated payloads. */
+  /**
+   * Optional advisory warning for large or truncated payloads. For a large payload it is the `largeResultHint` of the
+   * capability when its descriptor has one, else a generic sentence.
+   */
   warning?: string;
 };
 
@@ -624,6 +637,20 @@ export type McpToolExecutionResult = {
    * as `metadata.pagination.warning`.
    */
   warning?: string;
+  /**
+   * What the runtime can say about the request that the result alone would hide: sentences, in the order they were found.
+   * Placed before `data`, after the fields that say whether the result is complete.
+   *
+   * @remarks
+   * Absent, not empty, when there is nothing to say, so that a result is exactly what it was before this field existed.
+   * A call of `idm.managed.queryManagedObjects` or `idm.managed.countManagedObjects` whose `filter` has a path into a
+   * relationship array (`roles/_refResourceId`) gets the sentence that the notes of both capabilities carry: such a filter can
+   * match nothing without an error on some tenants, and its negation then matches every object.
+   * Not related to `warning`, which belongs to a result that was cut or may have been
+   * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0025-a-result-that-was-cut-says-so-in-the-first-fields-of-the-result.md),
+   * nor to `metadata.result.warning`, which says that the result is large.
+   */
+  warnings?: string[];
   /** Underlying method result payload. */
   data: unknown;
   /** Optional execution metadata for scope and pagination diagnostics. */
@@ -1093,15 +1120,21 @@ export function createToolRuntime(
         contextForExecution,
         resultWarningThresholdBytes,
         truncation,
-        listCompleteness
+        listCompleteness,
+        descriptor.largeResultHint
       );
 
       const itemResults = collection?.collector.results();
+      const warnings = collectExecutionWarnings(
+        descriptor,
+        args as McpGenericExecutionArguments
+      );
 
       return {
         toolName: request.toolName,
         descriptorId: descriptor.id,
         ...listCompleteness,
+        ...(warnings.length > 0 && { warnings }),
         data: responseData,
         ...(metadata ? { metadata } : {}),
         ...(itemResults
@@ -3928,6 +3961,8 @@ function resolveDescriptorMethod(
  *   metadata describes what the caller receives.
  * @param listCompleteness What {@link summarizeListResult} made of the same
  *   data, for list and search calls whose result the runtime can read.
+ * @param largeResultHint The hint of the capability on how to narrow a large
+ *   result, when its descriptor has one.
  */
 function buildGenericExecutionMetadata(
   data: unknown,
@@ -3936,7 +3971,8 @@ function buildGenericExecutionMetadata(
   context: McpRuntimeRequestContext,
   resultWarningThresholdBytes: number,
   truncation?: McpArrayTruncationResult,
-  listCompleteness?: McpListCompleteness
+  listCompleteness?: McpListCompleteness,
+  largeResultHint?: string
 ): McpToolExecutionMetadata | undefined {
   const scope = buildScopeMetadata(data, args, context);
   const pagination = buildPaginationMetadata(
@@ -3949,7 +3985,8 @@ function buildGenericExecutionMetadata(
   const result = buildResultMetadata(
     data,
     operationType,
-    resultWarningThresholdBytes
+    resultWarningThresholdBytes,
+    largeResultHint
   );
   if (!scope && !pagination && !result) {
     return undefined;
@@ -3963,11 +4000,16 @@ function buildGenericExecutionMetadata(
 
 /**
  * Produces result-summary metadata for agent reasoning and large payloads.
+ *
+ * @param largeResultHint The sentence of the descriptor on how to narrow a
+ *   large result of this capability: when the payload is large it is the
+ *   warning, in place of the generic text.
  */
 function buildResultMetadata(
   data: unknown,
   operationType: McpCapabilityOperationType,
-  resultWarningThresholdBytes: number
+  resultWarningThresholdBytes: number,
+  largeResultHint?: string
 ): McpExecutionResultMetadata | undefined {
   const topLevelType = getTopLevelType(data);
   const payloadSizeBytes = estimatePayloadSizeBytes(data);
@@ -3981,9 +4023,10 @@ function buildResultMetadata(
     metadata.isLarge = payloadSizeBytes >= resultWarningThresholdBytes;
     if (metadata.isLarge) {
       metadata.warning =
-        operationType === 'export'
+        largeResultHint ??
+        (operationType === 'export'
           ? 'Result is large for inline agent use; narrow the request using scope, deps=false, or a more specific export.'
-          : 'Result is large for inline agent use; narrow the request using scope, deps=false, or paging controls.';
+          : 'Result is large for inline agent use; narrow the request using scope, deps=false, or paging controls.');
     }
   }
 
@@ -4143,6 +4186,53 @@ type McpSelfCap = {
 };
 
 /**
+ * The value that a call gets for one parameter: what the caller sent (by position or by name, as the call was made), else the
+ * default of the descriptor.
+ *
+ * @param descriptor Descriptor of the capability that is called.
+ * @param args Dispatch arguments of the call.
+ * @param name Name of the parameter.
+ * @returns The value, or `undefined` when the caller sent none and the descriptor has no default.
+ */
+function readCallArgument(
+  descriptor: McpCapabilityDescriptor,
+  args: McpGenericExecutionArguments,
+  name: string
+): unknown {
+  const parameters = descriptor.parameters ?? [];
+  const parameter = parameters.find((candidate) => candidate.name === name);
+  const sent = Array.isArray(args.positionalArgs)
+    ? parameter
+      ? args.positionalArgs[parameter.position ?? parameters.indexOf(parameter)]
+      : undefined
+    : args.namedArgs?.[name];
+  return sent ?? parameter?.defaultValue;
+}
+
+/**
+ * What the runtime says about the request of a generic call, apart from what the data says (see
+ * {@link McpToolExecutionResult.warnings}).
+ *
+ * @param descriptor Descriptor of the capability that was called.
+ * @param args Dispatch arguments of the call.
+ * @returns The sentences, none when there is nothing to say.
+ */
+function collectExecutionWarnings(
+  descriptor: McpCapabilityDescriptor,
+  args: McpGenericExecutionArguments
+): string[] {
+  const warnings: string[] = [];
+  if (
+    MANAGED_OBJECT_FILTER_CAPABILITY_IDS.includes(descriptor.id) &&
+    detectRelationshipPathFilter(readCallArgument(descriptor, args, 'filter'))
+      .path
+  ) {
+    warnings.push(RELATIONSHIP_PATH_FILTER_WARNING);
+  }
+  return warnings;
+}
+
+/**
  * Resolves the limit that a self-capping capability applies to this call: the
  * value the caller sent for the argument that sets it, or its default.
  *
@@ -4178,19 +4268,8 @@ function resolveSelfCap(
           ...(entry.readOn !== undefined && { readOn: entry.readOn }),
         };
   }
-  // the value that the call gets: what the caller sent, else the default of the descriptor
-  const valueOf = (name: string): unknown => {
-    const parameters = descriptor.parameters ?? [];
-    const parameter = parameters.find((candidate) => candidate.name === name);
-    const sent = Array.isArray(args.positionalArgs)
-      ? parameter
-        ? args.positionalArgs[
-            parameter.position ?? parameters.indexOf(parameter)
-          ]
-        : undefined
-      : args.namedArgs?.[name];
-    return sent ?? parameter?.defaultValue;
-  };
+  const valueOf = (name: string): unknown =>
+    readCallArgument(descriptor, args, name);
   const cap = valueOf(entry.argument);
   if (typeof cap !== 'number' || !Number.isFinite(cap)) {
     return undefined;
@@ -4214,6 +4293,102 @@ function resolveSelfCap(
  */
 function isListOperation(operationType: McpCapabilityOperationType): boolean {
   return operationType === 'list' || operationType === 'search';
+}
+
+/**
+ * The properties of a relationship reference. A path that goes into one of them (`roles/_refResourceId`) leaves the
+ * relationship array that holds the references.
+ */
+const RELATIONSHIP_REFERENCE_PROPERTIES: ReadonlySet<string> = new Set([
+  '_ref',
+  '_refResourceId',
+  '_refResourceCollection',
+  '_refProperties',
+]);
+
+/** The longest name in {@link RELATIONSHIP_REFERENCE_PROPERTIES}: a longer name is not looked up. */
+const LONGEST_REFERENCE_PROPERTY_LENGTH = 22;
+
+/**
+ * The characters that end the name of a property in a filter: a blank, the separators of a path (`/`, `[`, `]`), the
+ * parentheses and a single or a double quote. Any other character belongs to the name, so `_ref-foo` is the name of another property than `_ref`.
+ */
+const PROPERTY_NAME_END = /[\s/[\]()"']/;
+
+/**
+ * What {@link detectRelationshipPathFilter} found in a filter.
+ */
+export type McpRelationshipPathFilter = {
+  /**
+   * `true` when the filter, outside its quoted values, has a path that goes into the reference of a relationship: a name
+   * `_ref`, `_refResourceId`, `_refResourceCollection` or `_refProperties` right after a `/`, or after a `[` and the blanks
+   * that may follow it. A negation (`!(...)`) of such a path is a path as well.
+   */
+  path: boolean;
+};
+
+/**
+ * Finds the filters of a managed object query whose behaviour an agent cannot trust: a path into the reference of a
+ * relationship array (`roles/_refResourceId eq "x"`) can match nothing without an error on some tenants, and its negation
+ * then matches every object.
+ *
+ * @remarks
+ * The check is syntactic: it needs no schema, and it cannot tell a relationship array from a single-valued relationship
+ * (`manager/_ref`), which is flagged as well, so a message built from it says that the filter can match nothing, not that it
+ * does. A value in double quotes is not looked at (`userName eq "a/_ref"` is a plain filter, a backslash escapes a quote, and
+ * a quote that is not closed hides the rest of the filter); a value in single quotes is not hidden, because the values of a
+ * filter are JSON, whose strings have double quotes (not checked against a tenant), so `userName eq 'a/_ref'` is flagged.
+ * The name of a property is read up to the next character that cannot be part of it (a blank, `/`, `[`, `]`, a parenthesis
+ * or a quote), so `roles/_ref-foo` is not flagged. One pass over the text, no backtracking: the time is linear in the length
+ * of the filter, whatever it holds.
+ *
+ * @param filter The filter of the query. Anything but a string is a filter without a path.
+ * @returns What the filter has outside its double-quoted values.
+ */
+export function detectRelationshipPathFilter(
+  filter: unknown
+): McpRelationshipPathFilter {
+  if (typeof filter !== 'string') {
+    return { path: false };
+  }
+  let inString = false;
+  for (let index = 0; index < filter.length; index++) {
+    const character = filter[index];
+    if (inString) {
+      if (character === '\\') {
+        index++;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+    } else if (character === '/' || character === '[') {
+      let start = index + 1;
+      if (character === '[') {
+        // `roles[ _ref pr ]`: a bracket opens an expression, whose first token may follow blanks
+        while (start < filter.length && /\s/.test(filter[start])) {
+          start++;
+        }
+      }
+      let end = start;
+      while (end < filter.length && !PROPERTY_NAME_END.test(filter[end])) {
+        end++;
+      }
+      const length = end - start;
+      if (
+        length > 0 &&
+        length <= LONGEST_REFERENCE_PROPERTY_LENGTH &&
+        RELATIONSHIP_REFERENCE_PROPERTIES.has(filter.slice(start, end))
+      ) {
+        return { path: true };
+      }
+      // what was read is not read again, so the scan stays one pass
+      index = end - 1;
+    }
+  }
+  return { path: false };
 }
 
 /**
