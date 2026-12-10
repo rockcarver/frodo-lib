@@ -534,6 +534,37 @@ describe('security evidence values', () => {
       expect(safeSecurityEvidenceValue(text)).toBe(masked);
   });
 
+  it('masks a token from 8 characters on and keeps one of 7, with the digit that makes it a token', () => {
+    for (const [text, expected] of [
+      ['Bearer abcd123', 'Bearer abcd123'],
+      ['Bearer abcd1234', 'Bearer ***'],
+      ['Bearer abcd12345', 'Bearer ***'],
+      ['Basic abc12345', 'Basic ***'],
+      ['Basic abc1234', 'Basic abc1234'],
+      ['Basic a.b.c.d.', 'Basic ***'],
+      ['Basic a.b.c.d', 'Basic a.b.c.d'],
+    ])
+      expect([text, safeSecurityEvidenceValue(text)]).toEqual([text, expected]);
+  });
+
+  it('counts the underscore as a character of a token, so that the credentials of the usual services are masked', () => {
+    // built from parts so that no line reads like a credential
+    const github = ['ghp', '1234567890abcdefABCD'].join('_');
+    const stripe = ['sk', 'live', 'abcdefgh1234'].join('_');
+    for (const token of [github, stripe, 'ab1_cdef', 'a_1_2_3_4'])
+      expect([token, safeSecurityEvidenceValue(`Bearer ${token}`)]).toEqual([
+        token,
+        'Bearer ***',
+      ]);
+    // the underscore alone makes no token of a name
+    expect(safeSecurityEvidenceValue('Basic Login_Page')).toBe(
+      'Basic Login_Page'
+    );
+    expect(safeSecurityEvidenceValue('Basic a_b_c_d_e_f')).toBe(
+      'Basic a_b_c_d_e_f'
+    );
+  });
+
   it('masks a bearer credential that a cut leaves unfinished at the end', () => {
     const cut = safeSecurityEvidenceValue(
       `${'x'.repeat(SECURITY_VALUE_MAX_LENGTH - 12)} Bearer S3CRET-CAN-ARY-TAIL`
