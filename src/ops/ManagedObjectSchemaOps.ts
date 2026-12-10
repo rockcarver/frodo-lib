@@ -1322,7 +1322,9 @@ function keysOutsideModel(current: unknown, modelled: unknown): string[] {
  *   delete would drop data the library does not model.
  *
  * A new object is built wherever something changes, `current` is not touched,
- * and the key order of `current` is kept.
+ * and the key order of `current` is kept. The result shares objects with
+ * `current` where nothing changed, so a caller that returns it passes a copy
+ * of `current`.
  */
 function applyPropertyChange(
   current: Record<string, unknown>,
@@ -1438,7 +1440,7 @@ export function mergeManagedObjectSchemaPropertyFields(
       delete proposed.required;
     }
   }
-  return applyPropertyChange(current, base, proposed, propertyName);
+  return applyPropertyChange(cloneDeep(current), base, proposed, propertyName);
 }
 
 /**

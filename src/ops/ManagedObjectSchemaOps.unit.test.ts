@@ -718,6 +718,17 @@ function changedPaths(before: unknown, after: unknown, path = ''): string[] {
   return JSON.stringify(before) === JSON.stringify(after) ? [] : [path];
 }
 
+/** The paths of the objects and arrays that two values hold in common (the same object in both, not equal ones). */
+function sharedObjects(a: unknown, b: unknown, path = ''): string[] {
+  const isNode = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null;
+  if (!isNode(a) || !isNode(b)) return [];
+  if (a === b) return [path || '/'];
+  return Object.keys(a).flatMap((key) =>
+    key in b ? sharedObjects(a[key], b[key], `${path}/${key}`) : []
+  );
+}
+
 /** The managed config entity as the config API returns it, holding one template type. */
 function managedConfigOf(typeName: string): Record<string, any> {
   return {
@@ -1002,6 +1013,16 @@ describe('mergeManagedObjectSchemaPropertyFields and the update of a flat proper
       expect(current).toEqual(copy);
       expect(merged).not.toBe(current);
       expect(merged.onStore).not.toBe(current.onStore);
+    });
+
+    test('the result shares no object with the property it is given', () => {
+      for (const name of ['cn', 'effectiveRoles', 'preferences', 'userName']) {
+        const current = prop(name);
+        const merged = mergeManagedObjectSchemaPropertyFields(name, current, {
+          description: 'X',
+        });
+        expect(sharedObjects(current, merged)).toEqual([]);
+      }
     });
 
     test('keeps the key order of the current property', () => {
