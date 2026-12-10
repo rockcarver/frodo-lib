@@ -611,7 +611,7 @@ describe('capability argument contracts', () => {
     const MISMATCHED_CONTRACTS: Record<string, string[]> = {
       'agent.importAgents': [
         'importData: AgentExportInterface',
-        'globalConfig: boolean',
+        'globalConfig?: boolean',
       ],
       'authn.journey.getTreeDescendents': [
         'treeExport: SingleTreeExportInterface',
@@ -931,42 +931,6 @@ function requiredParametersThatClaimToBeOptional(capability: {
  */
 const REQUIRED_ON_PURPOSE: Record<string, string> = {
   // entries that the commits of lib#1288 remove one by one, each in the commit that fixes them
-  'agent.exportAgent.globalConfig': 'fixed in this pull request',
-  'agent.exportAgents.globalConfig': 'fixed in this pull request',
-  'agent.importAgent.globalConfig': 'fixed in this pull request',
-  'agent.importAgents.globalConfig': 'fixed in this pull request',
-  'agent.readAgent.globalConfig': 'fixed in this pull request',
-  'agent.readAgents.globalConfig': 'fixed in this pull request',
-  'authn.settings.exportAuthenticationSettings.globalConfig':
-    'fixed in this pull request',
-  'authn.settings.importAuthenticationSettings.globalConfig':
-    'fixed in this pull request',
-  'authn.settings.readAuthenticationSettings.globalConfig':
-    'fixed in this pull request',
-  'authn.settings.updateAuthenticationSettings.globalConfig':
-    'fixed in this pull request',
-  'secretStore.createSecretStoreMapping.globalConfig':
-    'fixed in this pull request',
-  'secretStore.deleteSecretStore.globalConfig': 'fixed in this pull request',
-  'secretStore.deleteSecretStoreMapping.globalConfig':
-    'fixed in this pull request',
-  'secretStore.deleteSecretStoreMappings.globalConfig':
-    'fixed in this pull request',
-  'secretStore.deleteSecretStores.globalConfig': 'fixed in this pull request',
-  'secretStore.exportSecretStore.globalConfig': 'fixed in this pull request',
-  'secretStore.exportSecretStores.globalConfig': 'fixed in this pull request',
-  'secretStore.importSecretStores.globalConfig': 'fixed in this pull request',
-  'secretStore.readSecretStore.globalConfig': 'fixed in this pull request',
-  'secretStore.readSecretStoreMapping.globalConfig':
-    'fixed in this pull request',
-  'secretStore.readSecretStoreMappings.globalConfig':
-    'fixed in this pull request',
-  'secretStore.readSecretStores.globalConfig': 'fixed in this pull request',
-  'secretStore.readSecretStoreSchema.globalConfig':
-    'fixed in this pull request',
-  'secretStore.updateSecretStore.globalConfig': 'fixed in this pull request',
-  'secretStore.updateSecretStoreMapping.globalConfig':
-    'fixed in this pull request',
   'secretStore.createSecretStoreMapping.secretStoreTypeId':
     'fixed in this pull request',
   'secretStore.deleteSecretStore.secretStoreTypeId':
