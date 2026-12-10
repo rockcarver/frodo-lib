@@ -892,22 +892,33 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'password policy',
       'field policy',
     ],
-    notes: 'Read one config entity with namedArgs { entityId }.',
+    notes:
+      'Read one config entity with namedArgs { entityId }. The entity managed is large on a Cloud tenant (200 KiB and more) and can be above the inline result limit of the MCP server, so the result is then replaced and holds no data: read one type with idm.config.readSubConfigEntity (entityId "managed", name the type, for example alpha_user), or the schema of the type with idm.managed.schema.readManagedObjectSchema.',
   },
   'idm.config.readSubConfigEntity': {
     argumentMode: 'named',
     parameterOverrides: {
       entityId: {
-        description: 'Parent IDM config entity id.',
-        examples: ['provisioner.openicf/ldap'],
+        description:
+          'Parent IDM config entity id, for example managed or sync.',
+        examples: ['managed'],
       },
       name: {
-        description: 'Sub-entity name to read from the parent entity.',
-        examples: ['configurationProperties'],
+        description:
+          'Name of one element of the list that the entity holds: for managed a managed object type (for example alpha_user), for sync a mapping name. It is not the key of the list (objects, mappings).',
+        examples: ['alpha_user'],
       },
     },
     supportsRealm: true,
-    notes: 'Read a named sub-entity with namedArgs { entityId, name }.',
+    semanticAliases: [
+      'managed object definition',
+      'managed object type definition',
+      'managed object configuration',
+      'script of a managed object',
+      'notification setting of a managed object',
+    ],
+    notes:
+      'Read the whole definition of one element of a config entity with namedArgs { entityId, name }. For a managed object type use entityId "managed" and name the type, for example alpha_user: the result holds the properties, the onCreate, onUpdate and postCreate scripts and the notification settings of the type, which the schema does not. For a mapping use entityId "sync" and name the mapping. To read only the schema of a managed object type use idm.managed.schema.readManagedObjectSchema. Reading the whole entity with idm.config.readConfigEntity can be too large for the MCP server.',
   },
   'idm.config.removeSubConfigEntity': {
     operationType: 'delete',
@@ -1080,8 +1091,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       "Create a managed object with namedArgs { type, id, moData }. id is optional. A relationship field can be set at creation time too, by including it directly in moData with the same ref-shaped value idm.managed.updateManagedObjectProperties's notes describe — see that skill for the full relationship-write pattern (discovering fields via schema, single- vs many-valued, add/remove/replace).",
   },
   'idm.managed.schema.readManagedObjectSchema': {
+    semanticAliases: [
+      'managed object definition',
+      'managed object type definition',
+      'managed object schema',
+      'schema of a managed object',
+    ],
     notes:
-      "Read a type's schema — the way to discover its relationship fields before writing to them. A property with type 'relationship' is a relationship field; resourceCollection.path (nested under items for a many-valued field, directly on the property for a single-valued one) is the target type to reference. See idm.managed.updateManagedObjectProperties's notes for the actual write pattern.",
+      "Read a type's schema — the way to discover its relationship fields before writing to them. A property with type 'relationship' is a relationship field; resourceCollection.path (nested under items for a many-valued field, directly on the property for a single-valued one) is the target type to reference. See idm.managed.updateManagedObjectProperties's notes for the actual write pattern. The schema holds the properties of the type and no scripts or notification settings: for the whole definition of the type use idm.config.readSubConfigEntity (entityId \"managed\", name the type).",
   },
   'idm.managed.findOrCreateManagedObject': {
     operationType: 'create',
