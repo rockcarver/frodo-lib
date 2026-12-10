@@ -4311,7 +4311,7 @@ const LONGEST_REFERENCE_PROPERTY_LENGTH = 22;
 
 /**
  * The characters that end the name of a property in a filter: a blank, the separators of a path (`/`, `[`, `]`), the
- * parentheses and a quote of either kind. Any other character belongs to the name, so `_ref-foo` is the name of another property than `_ref`.
+ * parentheses and a single or a double quote. Any other character belongs to the name, so `_ref-foo` is the name of another property than `_ref`.
  */
 const PROPERTY_NAME_END = /[\s/[\]()"']/;
 
