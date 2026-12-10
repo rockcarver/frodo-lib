@@ -232,13 +232,13 @@ describe('what a gate protects', () => {
       gateWith([{ id: 'o1' }, { id: 'o1', displayName: 'True' }]).verdict
     ).toBe('UNGATED_POSSIBLE');
     // a node whose outcomes are not a list is read as one without outcomes
-    expect(gateWith('not a list').verdict).toBe('UNGATED_POSSIBLE');
-    expect(gateWith(undefined).verdict).toBe('UNGATED_POSSIBLE');
+    for (const notAList of ['not a list', 42, { id: 'o1' }, undefined])
+      expect(gateWith(notAList).verdict).toBe('UNGATED_POSSIBLE');
   });
 
-  it('answers at once for a node with 20,000 outcomes, stored and wired, none of which is a pass outcome', () => {
+  it('answers at once for a node with 50,000 outcomes, stored and wired, none of which is a pass outcome', () => {
     const connections: Record<string, string> = {};
-    for (let at = 0; at < 20_000; at++) connections[`o${at}`] = FAILURE;
+    for (let at = 0; at < 50_000; at++) connections[`o${at}`] = FAILURE;
     const data = snapshot(
       [journey('j', 'u', { u: username('g'), g: ref(GATE, connections) })],
       [config('u', ['outcome']), config('g', Object.keys(connections))]
@@ -1160,6 +1160,32 @@ describe('a doubt anywhere on the path', () => {
       expect(branches(remote).verdict).toBe('PROBABLY_GATED');
     }
   );
+
+  it('keeps a doubt that reaches a node which a path without the doubt reached first', () => {
+    // a script decides, then a choice: one branch goes through a script that decides nothing, the other through a doubt, and
+    // both branches meet in the same node: whichever branch is searched first, the doubt must not be lost
+    const meeting = (toPassive: string, toDoubt: string) =>
+      only(
+        snapshot(
+          [
+            journey('j', 'u', {
+              u: username('x'),
+              x: script('d'),
+              d: ref('ChoiceCollectorNode', {
+                [toPassive]: 'p',
+                [toDoubt]: 'q',
+              }),
+              p: passive('n'),
+              q: DOUBTS.unknown('n'),
+              n: neutral(SUCCESS),
+            }),
+          ],
+          [config('u', ['outcome']), config('d', ['a', 'b'])]
+        )
+      );
+    expect(meeting('a', 'b').verdict).toBe('UNGATED_POSSIBLE');
+    expect(meeting('b', 'a').verdict).toBe('UNGATED_POSSIBLE');
+  });
 
   it('is possible for a doubt next to a script inside one page, for each reason', () => {
     const page = (

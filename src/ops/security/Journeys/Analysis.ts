@@ -610,13 +610,14 @@ export function analyzeSessionGates(
       seen.add(key);
       const members = membersOf(state.id, reference);
       const opaque = members.some(({ row }) => row.nodeClass === 'opaque');
-      // only nodes that the table lists as opaque on purpose decide like a custom gate; any doubt (a node that could not be
-      // read, that the table does not know, whose gate outcomes do not match) keeps the path possible, not probably gated,
-      // and so does a doubt on any other node of the path: the flag is carried along the path next to the one for a custom gate
+      // An opaque node whose outcomes look like a decision decides. That is probably a gate (info) only when nothing on the
+      // path is a doubt: a node that could not be read, that the table does not know, or whose gate outcomes do not match
+      // keeps the path possible (review), also when it sits on another node than the script. The flag for the doubt is
+      // carried along the path next to the one for a custom gate, and it wins where the path reaches Success.
       const doubtHere = members.some(
         ({ row, reason }) => row.nodeClass === 'opaque' && reason !== 'custom'
       );
-      const decides = opaque && !doubtHere && decidesHere(reference);
+      const decides = opaque && decidesHere(reference);
       const oo = state.oo || (opaque && !decides);
       const od = state.od || decides;
       const doubt = state.doubt || doubtHere;
