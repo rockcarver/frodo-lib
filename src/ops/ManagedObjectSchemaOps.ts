@@ -863,10 +863,51 @@ export type PropertyContainer = {
 };
 
 /**
+ * Adds a name to a container's own `required` list, creating the list when
+ * the container has none. A name that is already in the list stays where it
+ * is, and the list is not touched again.
+ */
+function addToRequiredList(
+  container: PropertyContainer,
+  propertyName: string
+): void {
+  if (!container.required) {
+    container.required = [propertyName];
+  } else if (!container.required.includes(propertyName)) {
+    container.required = [...container.required, propertyName];
+  }
+}
+
+/**
+ * Removes a name from a container's own `required` list. A container that
+ * has no list does not get one.
+ */
+function removeFromRequiredList(
+  container: PropertyContainer,
+  propertyName: string
+): void {
+  if (container.required?.includes(propertyName)) {
+    container.required = container.required.filter(
+      (name) => name !== propertyName
+    );
+  }
+}
+
+/**
  * Sets or replaces a schema property definition within a property container
  * (a managed-object type's own schema, or — via a sub-property path — a
  * nested `type: object` property's own sub-schema), keeping that container's
- * own order/required arrays in sync.
+ * own order array in sync.
+ *
+ * The container's `required` list changes only when the property data says so
+ * with a boolean `required`: `true` adds the property's name (creating the
+ * list if the container has none), `false` removes it (a container without a
+ * list does not get one). Property data without `required`, and property data
+ * whose `required` is anything else, leave the list exactly as it is. That
+ * includes the array a `type: object` property carries in `required` (the
+ * list of its own sub-properties, not a flag for itself) and every property
+ * definition read from a Cloud tenant, which never has a `required` key of
+ * its own because the type's list holds the name.
  */
 export function setSchemaProperty(
   container: PropertyContainer,
@@ -877,13 +918,12 @@ export function setSchemaProperty(
     ...container.properties,
     [propertyName]: propertyData,
   };
-  const required = new Set(container.required || []);
-  if ((propertyData as { required?: boolean }).required) {
-    required.add(propertyName);
-  } else {
-    required.delete(propertyName);
+  const required = (propertyData as { required?: unknown }).required;
+  if (required === true) {
+    addToRequiredList(container, propertyName);
+  } else if (required === false) {
+    removeFromRequiredList(container, propertyName);
   }
-  container.required = Array.from(required);
   if (!(container.order || []).includes(propertyName)) {
     container.order = [...(container.order || []), propertyName];
   }
