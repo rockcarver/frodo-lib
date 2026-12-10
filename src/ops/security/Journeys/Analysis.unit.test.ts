@@ -1,0 +1,1101 @@
+import {
+  config,
+  CONTROLS,
+  FAILURE,
+  journey,
+  realmOf,
+  ref,
+  snapshot,
+  SUCCESS,
+} from '../../../test/utils/SecurityJourneyKit';
+import {
+  analyzeSessionGates,
+  SESSION_GATE_LIMITS,
+  type SessionGateJourney,
+  type SessionGateNode,
+  type SessionGateRecord,
+  type SessionGateSnapshot,
+} from './Analysis';
+import {
+  classifyNodeType,
+  NODE_CLASSIFICATION,
+  type NodeClassificationRow,
+} from './NodeClassification';
+
+const analyze = analyzeSessionGates;
+const byId = (records: SessionGateRecord[]) =>
+  Object.fromEntries(records.map((record) => [record._id, record]));
+/** The one record of a snapshot that holds one journey. */
+const only = (
+  data: SessionGateSnapshot,
+  options?: Parameters<typeof analyzeSessionGates>[1]
+): SessionGateRecord => {
+  const records = analyze(data, options);
+  expect(records).toHaveLength(1);
+  return records[0];
+};
+const username = (to: string) => ref('ValidatedUsernameNode', { outcome: to });
+const GATE = 'IdentityStoreDecisionNode';
+const gateOutcomes = (pass: string, other: string) => ({
+  TRUE: pass,
+  FALSE: other,
+  LOCKED: other,
+  CANCELLED: other,
+  EXPIRED: other,
+});
+const GATE_IDS = ['TRUE', 'FALSE', 'LOCKED', 'CANCELLED', 'EXPIRED'];
+
+describe('the synthetic controls of the research prototype', () => {
+  it.each([
+    [
+      'ctl-incident-username-only',
+      'ctl-incident-username-only',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: false },
+    ],
+    [
+      'ctl-gate-false-to-success',
+      'ctl-gate-false-to-success',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: true },
+    ],
+    [
+      'ctl-correct-login',
+      'ctl-correct-login',
+      { verdict: 'GATED', identitySource: false, deny: false },
+    ],
+    [
+      'ctl-parent-trusts-ungated-inner',
+      'ctl-parent-trusts-ungated-inner',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: false },
+    ],
+    [
+      'ctl-parent-trusts-ungated-inner',
+      'ctl-inner-ungated',
+      {
+        verdict: 'UNGATED_DEFINITE',
+        identitySource: false,
+        deny: false,
+        callers: 1,
+      },
+    ],
+    [
+      'ctl-parent-with-gated-inner',
+      'ctl-parent-with-gated-inner',
+      { verdict: 'GATED', identitySource: false, deny: false },
+    ],
+    [
+      'ctl-parent-with-gated-inner',
+      'ctl-correct-login',
+      { verdict: 'GATED', identitySource: false, deny: false, callers: 1 },
+    ],
+    [
+      'ctl-incident-nosession',
+      'ctl-incident-nosession',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: false },
+    ],
+    [
+      'ctl-incident-disabled',
+      'ctl-incident-disabled',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: false },
+    ],
+    [
+      'ctl-captcha-only',
+      'ctl-captcha-only',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: false },
+    ],
+    [
+      'ctl-identify-only',
+      'ctl-identify-only',
+      { verdict: 'UNGATED_DEFINITE', identitySource: true, deny: false },
+    ],
+  ])(
+    'control %s, journey %s: %j',
+    (control, name, expected: Record<string, unknown>) => {
+      const record = byId(analyze(CONTROLS[control]))[name];
+      expect(record).toMatchObject({
+        verdict: expected.verdict,
+        identitySource: expected.identitySource,
+        denyReachesSuccess: expected.deny,
+        callers: expected.callers ?? 0,
+      });
+    }
+  );
+
+  it('keeps the flags of the journey in the record, so that a later change can set them', () => {
+    const records = byId(analyze(realmOf(Object.keys(CONTROLS))));
+    expect(records['ctl-incident-nosession']).toMatchObject({
+      noSession: true,
+      enabled: true,
+      innerTreeOnly: false,
+    });
+    expect(records['ctl-incident-disabled']).toMatchObject({
+      enabled: false,
+      noSession: false,
+    });
+  });
+
+  it('shows the path of the incident and the wrong outcome of the gate', () => {
+    expect(only(CONTROLS['ctl-incident-username-only']).path).toEqual([
+      'ValidatedUsernameNode[ValidatedUsernameNode]outcome',
+    ]);
+    expect(only(CONTROLS['ctl-gate-false-to-success']).path).toEqual([
+      'ValidatedUsernameNode[ValidatedUsernameNode]outcome',
+      'ValidatedPasswordNode[ValidatedPasswordNode]outcome',
+      'IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE',
+    ]);
+    expect(only(CONTROLS['ctl-correct-login']).path).toEqual([]);
+  });
+
+  it('answers the same for a journey alone as in a realm of many journeys, except for who calls it', () => {
+    const together = byId(analyze(realmOf(Object.keys(CONTROLS))));
+    for (const control of Object.keys(CONTROLS))
+      for (const record of analyze(CONTROLS[control]))
+        expect({ ...together[record._id], callers: 0 }).toEqual({
+          ...record,
+          callers: 0,
+        });
+  });
+});
+
+describe('what a gate protects', () => {
+  const login = (outcomes: Record<string, string>, extra = {}) =>
+    snapshot(
+      [journey('j', 'u', { u: username('g'), g: ref(GATE, outcomes) })],
+      [config('u', ['outcome']), config('g', GATE_IDS, extra)]
+    );
+
+  it('does not follow a pass outcome, whatever the case of its id', () => {
+    expect(only(login({ true: SUCCESS, false: FAILURE })).verdict).toBe(
+      'GATED'
+    );
+    expect(only(login({ True: SUCCESS, False: FAILURE })).verdict).toBe(
+      'GATED'
+    );
+  });
+
+  it('accepts a pass outcome by its display name', () => {
+    const data = snapshot(
+      [
+        journey('j', 'u', {
+          u: username('g'),
+          g: ref(GATE, { o1: SUCCESS, o2: FAILURE }),
+        }),
+      ],
+      [
+        config('u', ['outcome']),
+        {
+          _id: 'g',
+          _outcomes: [
+            { id: 'o1', displayName: 'True' },
+            { id: 'o2', displayName: 'False' },
+          ],
+        },
+      ]
+    );
+    expect(only(data).verdict).toBe('GATED');
+  });
+
+  it.each(['FALSE', 'LOCKED', 'Error', 'unlisted-outcome'])(
+    'follows the outcome %s of a gate, so that a wrong wire is a path to Success',
+    (outcome) => {
+      const record = only(
+        login({ TRUE: FAILURE, FALSE: FAILURE, [outcome]: SUCCESS })
+      );
+      expect(record).toMatchObject({
+        verdict: 'UNGATED_DEFINITE',
+        denyReachesSuccess: true,
+      });
+    }
+  );
+
+  it('does not call it a deny edge when the gate is passed correctly and an unrelated path is ungated', () => {
+    const data = snapshot(
+      [
+        journey('j', 'u', {
+          u: ref('ValidatedUsernameNode', { outcome: 'g', other: SUCCESS }),
+          g: ref(GATE, gateOutcomes(SUCCESS, FAILURE)),
+        }),
+      ],
+      [config('u', ['outcome', 'other']), config('g', GATE_IDS)]
+    );
+    expect(only(data)).toMatchObject({
+      verdict: 'UNGATED_DEFINITE',
+      denyReachesSuccess: false,
+    });
+  });
+
+  it('follows a condition outcome and marks it, below an ungated path and above a gated journey', () => {
+    expect(
+      only(login({ ...gateOutcomes(SUCCESS, FAILURE), EXPIRED: SUCCESS }))
+    ).toMatchObject({
+      verdict: 'GATE_CONDITION',
+      denyReachesSuccess: false,
+    });
+    const both = snapshot(
+      [
+        journey('j', 'u', {
+          u: ref('ValidatedUsernameNode', { outcome: 'g', other: SUCCESS }),
+          g: ref(GATE, { ...gateOutcomes(SUCCESS, FAILURE), EXPIRED: SUCCESS }),
+        }),
+      ],
+      [config('u', ['outcome', 'other']), config('g', GATE_IDS)]
+    );
+    expect(only(both).verdict).toBe('UNGATED_DEFINITE');
+  });
+
+  it('reports a journey that cannot reach Success at all', () => {
+    const data = snapshot(
+      [journey('j', 'u', { u: username(FAILURE) })],
+      [config('u', ['outcome'])]
+    );
+    expect(only(data)).toMatchObject({
+      verdict: 'NO_SUCCESS_PATH',
+      path: [],
+    });
+    expect(only(snapshot([journey('empty', 'missing', {})])).verdict).toBe(
+      'NO_SUCCESS_PATH'
+    );
+  });
+
+  it('counts the identity sources of the table, and not a conditional one', () => {
+    const through = (type: string) =>
+      only(
+        snapshot(
+          [
+            journey('j', 'x', {
+              x: ref(type, { outcome: SUCCESS }),
+            }),
+          ],
+          [config('x', ['outcome'])]
+        )
+      );
+    expect(through('ValidatedUsernameNode').identitySource).toBe(true);
+    expect(through('IdentifyExistingUserNode').identitySource).toBe(true);
+    expect(through('SetStateNode').identitySource).toBe(false);
+    expect(through('ValidatedPasswordNode').identitySource).toBe(false);
+  });
+
+  it('notes that the path creates an account or starts from a session', () => {
+    const through = (type: string) =>
+      only(
+        snapshot(
+          [
+            journey('j', 'u', {
+              u: username('x'),
+              x: ref(type, { outcome: SUCCESS }),
+            }),
+          ],
+          [config('u', ['outcome']), config('x', ['outcome'])]
+        )
+      );
+    expect(through('CreateObjectNode')).toMatchObject({
+      createsAccount: true,
+      sessionBound: false,
+    });
+    expect(through('SessionDataNode')).toMatchObject({
+      createsAccount: false,
+      sessionBound: true,
+    });
+    expect(through('PatchObjectNode')).toMatchObject({
+      createsAccount: false,
+      sessionBound: false,
+    });
+  });
+
+  it('needs the object lookup of an Email Suspend node before it counts as a gate', () => {
+    const suspend = (extra: Partial<SessionGateNode> | null) =>
+      only(
+        snapshot(
+          [
+            journey('j', 'u', {
+              u: username('s'),
+              s: ref('EmailSuspendNode', { outcome: SUCCESS }),
+            }),
+          ],
+          [
+            config('u', ['outcome']),
+            ...(extra ? [config('s', ['outcome'], extra)] : []),
+          ]
+        )
+      ).verdict;
+    expect(suspend({ objectLookup: true })).toBe('GATED');
+    expect(suspend({ objectLookup: false })).toBe('UNGATED_DEFINITE');
+    expect(suspend(null)).toBe('UNGATED_DEFINITE');
+  });
+});
+
+describe('a gate whose outcomes are not spelled as the table spells them', () => {
+  const social = (
+    outcomes: Record<string, string>,
+    configuration: SessionGateNode[] = []
+  ) =>
+    snapshot(
+      [
+        journey('j', 'u', {
+          u: username('s'),
+          s: ref('SocialProviderHandlerNode', outcomes),
+        }),
+      ],
+      [config('u', ['outcome']), ...configuration]
+    );
+
+  it('is opaque when no outcome is a pass outcome of its type, so that a standard journey is not a wrong wire', () => {
+    const record = only(
+      social({ ACCOUNT_EXISTS: SUCCESS, NO_ACCOUNT: FAILURE })
+    );
+    expect(record).toMatchObject({
+      verdict: 'PROBABLY_GATED',
+      denyReachesSuccess: false,
+      opaqueNodes: 1,
+    });
+  });
+
+  it('is a gate when the display names of its outcomes say that they are the pass outcomes', () => {
+    const data = social({ ACCOUNT_EXISTS: SUCCESS, NO_ACCOUNT: FAILURE }, [
+      {
+        _id: 's',
+        _outcomes: [
+          { id: 'ACCOUNT_EXISTS', displayName: 'Account exists' },
+          { id: 'NO_ACCOUNT', displayName: 'No account exists' },
+        ],
+      },
+    ]);
+    expect(only(data).verdict).toBe('GATED');
+  });
+
+  it('is opaque, not clean, when it has no pass outcome wired at all', () => {
+    const data = snapshot(
+      [
+        journey('j', 'u', {
+          u: username('g'),
+          g: ref(GATE, { FALSE: SUCCESS }),
+        }),
+      ],
+      [config('u', ['outcome']), config('g', GATE_IDS)]
+    );
+    expect(only(data)).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      denyReachesSuccess: false,
+      opaqueNodes: 1,
+    });
+  });
+
+  it('does not claim a wrong wire when an opaque node is on the path to Success', () => {
+    const data = snapshot(
+      [
+        journey('j', 'u', {
+          u: username('g'),
+          g: ref(GATE, { TRUE: FAILURE, FALSE: 'script' }),
+          script: ref('ScriptedDecisionNode', {
+            true: SUCCESS,
+            false: FAILURE,
+          }),
+        }),
+      ],
+      [config('u', ['outcome']), config('g', GATE_IDS)]
+    );
+    expect(only(data)).toMatchObject({
+      verdict: 'PROBABLY_GATED',
+      denyReachesSuccess: false,
+    });
+  });
+});
+
+describe('a Page Node and what is inside it', () => {
+  const page = (
+    children: { _id: string; nodeType: string }[],
+    outcomes: Record<string, string>,
+    unreadable: string[] = []
+  ) =>
+    snapshot(
+      [journey('j', 'pg', { pg: ref('PageNode', outcomes) })],
+      [config('pg', Object.keys(outcomes), { nodes: children })],
+      unreadable
+    );
+
+  it('treats the outcome of a gate inside a page as a pass', () => {
+    const data = page([{ _id: 'kid', nodeType: GATE }], {
+      'kid-TRUE': SUCCESS,
+      'kid-FALSE': FAILURE,
+    });
+    expect(only(data).verdict).toBe('GATED');
+  });
+
+  it('treats a plain pass outcome of a gate inside a page as a pass', () => {
+    const data = page([{ _id: 'kid', nodeType: GATE }], {
+      True: SUCCESS,
+      False: FAILURE,
+    });
+    expect(only(data).verdict).toBe('GATED');
+  });
+
+  it('follows the other outcomes of that gate and flags them as wrong wires', () => {
+    const data = page([{ _id: 'kid', nodeType: GATE }], {
+      'kid-TRUE': FAILURE,
+      'kid-FALSE': SUCCESS,
+    });
+    expect(only(data)).toMatchObject({
+      verdict: 'UNGATED_DEFINITE',
+      denyReachesSuccess: true,
+    });
+  });
+
+  it('does not let the outcome of another node of the page pass for the gate', () => {
+    const data = page(
+      [
+        { _id: 'kid', nodeType: GATE },
+        { _id: 'other', nodeType: 'ValidatedPasswordNode' },
+      ],
+      { 'kid-TRUE': FAILURE, 'other-true': SUCCESS }
+    );
+    expect(only(data)).toMatchObject({
+      verdict: 'UNGATED_DEFINITE',
+      denyReachesSuccess: false,
+    });
+  });
+
+  it('reads the identity source and the opaque node among the children', () => {
+    const data = page(
+      [
+        { _id: 'a', nodeType: 'ValidatedUsernameNode' },
+        { _id: 'b', nodeType: 'ScriptedDecisionNode' },
+      ],
+      { outcome: SUCCESS }
+    );
+    expect(only(data)).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      identitySource: true,
+      opaqueNodes: 1,
+    });
+  });
+
+  it('treats a page whose configuration is missing as opaque, and so a page that could not be read', () => {
+    const missing = snapshot(
+      [journey('j', 'pg', { pg: ref('PageNode', { outcome: SUCCESS }) })],
+      []
+    );
+    expect(only(missing)).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
+    const unreadable = page(
+      [{ _id: 'kid', nodeType: GATE }],
+      { 'kid-TRUE': SUCCESS },
+      ['pg']
+    );
+    expect(only(unreadable)).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
+  });
+
+  it('treats a child that could not be read as opaque, not as the gate that its type says', () => {
+    const data = page(
+      [{ _id: 'kid', nodeType: GATE }],
+      { 'kid-TRUE': SUCCESS },
+      ['kid']
+    );
+    expect(only(data).verdict).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('reads a custom page node as a page', () => {
+    const data = snapshot(
+      [
+        journey('j', 'pg', {
+          pg: ref('CustomPageNode', { 'kid-TRUE': SUCCESS }),
+        }),
+      ],
+      [config('pg', ['kid-TRUE'], { nodes: [{ _id: 'kid', nodeType: GATE }] })]
+    );
+    expect(only(data).verdict).toBe('GATED');
+  });
+});
+
+describe('what the analysis does not know', () => {
+  const through = (
+    node: ReturnType<typeof ref>,
+    extra: { unreadable?: string[]; config?: SessionGateNode[] } = {}
+  ) =>
+    only(
+      snapshot(
+        [journey('j', 'u', { u: username('x'), x: node })],
+        [config('u', ['outcome']), ...(extra.config ?? [])],
+        extra.unreadable
+      )
+    );
+
+  it('treats a node type without a row as opaque, so the path is possible, not definite', () => {
+    expect(
+      through(ref('designer-4b76e2122a0541498f380072cd115683', { o: SUCCESS }))
+    ).toMatchObject({ verdict: 'UNGATED_POSSIBLE', opaqueNodes: 1 });
+    expect(through(ref('NodeTypeOfTomorrow', { o: SUCCESS })).verdict).toBe(
+      'UNGATED_POSSIBLE'
+    );
+    expect(through(ref('ValidatedPasswordNode', { o: SUCCESS })).verdict).toBe(
+      'UNGATED_DEFINITE'
+    );
+  });
+
+  it('asks the classification it is given, which is how a table that calls an unknown node neutral is told apart', () => {
+    const neutral = (): Readonly<NodeClassificationRow> => ({
+      nodeClass: 'neutral',
+      basis: 'judge',
+    });
+    expect(through(ref('NodeTypeOfTomorrow', { o: SUCCESS })).verdict).not.toBe(
+      only(
+        snapshot(
+          [
+            journey('j', 'u', {
+              u: username('x'),
+              x: ref('NodeTypeOfTomorrow', { o: SUCCESS }),
+            }),
+          ],
+          [config('u', ['outcome'])]
+        ),
+        { classify: neutral }
+      ).verdict
+    );
+  });
+
+  it('treats a node that could not be read as opaque, whatever its type says', () => {
+    const readable = through(ref('ValidatedPasswordNode', { o: SUCCESS }));
+    const unreadable = through(ref('ValidatedPasswordNode', { o: SUCCESS }), {
+      unreadable: ['x'],
+    });
+    expect(readable).toMatchObject({
+      verdict: 'UNGATED_DEFINITE',
+      opaqueNodes: 0,
+    });
+    expect(unreadable).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
+    const gate = through(ref(GATE, gateOutcomes(SUCCESS, FAILURE)), {
+      unreadable: ['x'],
+    });
+    // opaque, and shaped like a decision (some outcomes reach Success, some do not): probably a gate, never a gate
+    expect(gate).toMatchObject({ verdict: 'PROBABLY_GATED', opaqueNodes: 1 });
+  });
+
+  it('calls an opaque node that splits the paths probably a gate, and one that does not possible', () => {
+    expect(
+      through(ref('ScriptedDecisionNode', { true: SUCCESS, false: FAILURE }))
+    ).toMatchObject({ verdict: 'PROBABLY_GATED' });
+    expect(
+      through(ref('ScriptedDecisionNode', { true: SUCCESS, false: SUCCESS }))
+    ).toMatchObject({ verdict: 'UNGATED_POSSIBLE' });
+    expect(
+      through(ref('ScriptedDecisionNode', { true: SUCCESS }))
+    ).toMatchObject({ verdict: 'UNGATED_POSSIBLE' });
+  });
+
+  it('does not count the error outcome of an opaque node as a decision', () => {
+    expect(
+      through(ref('ScriptedDecisionNode', { true: SUCCESS, Error: FAILURE }))
+    ).toMatchObject({ verdict: 'UNGATED_POSSIBLE' });
+    expect(
+      through(
+        ref('ScriptedDecisionNode', { true: SUCCESS, 'Script Error': FAILURE })
+      )
+    ).toMatchObject({ verdict: 'UNGATED_POSSIBLE' });
+  });
+
+  it('treats a node that imitates another one as opaque', () => {
+    expect(through(ref('ConfigProviderNode', { true: SUCCESS })).verdict).toBe(
+      'UNGATED_POSSIBLE'
+    );
+  });
+
+  it('does not let a weak signal or a proofing node protect the journey', () => {
+    for (const type of ['product-CaptchaNode', 'JumioNode', 'DeviceMatchNode'])
+      expect(
+        through(ref(type, { true: SUCCESS, false: FAILURE })).verdict
+      ).toBe(
+        classifyNodeType(type).nodeClass === 'opaque'
+          ? 'PROBABLY_GATED'
+          : 'UNGATED_DEFINITE'
+      );
+  });
+});
+
+describe('inner journeys', () => {
+  const parent = (inner: SessionGateJourney[], tree = 'child') =>
+    snapshot(
+      [
+        journey('parent', 'u', {
+          u: username('i'),
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+        ...inner,
+      ],
+      [
+        config('u', ['outcome']),
+        config('i', ['true', 'false'], { tree }),
+        config('g', GATE_IDS),
+        config('s', ['outcome']),
+        config('d', ['true', 'false']),
+      ]
+    );
+  const gatedChild = journey('child', 'g', {
+    g: ref(GATE, gateOutcomes(SUCCESS, FAILURE)),
+  });
+
+  it('trusts a child that is gated and nothing else', () => {
+    expect(byId(analyze(parent([gatedChild]))).parent.verdict).toBe('GATED');
+    const ungated = journey('child', 's', {
+      s: ref('SetStateNode', { outcome: SUCCESS }),
+    });
+    expect(byId(analyze(parent([ungated]))).parent.verdict).toBe(
+      'UNGATED_DEFINITE'
+    );
+  });
+
+  it('calls a parent probably gated when its child is only probably gated', () => {
+    const probable = journey('child', 'd', {
+      d: ref('ScriptedDecisionNode', { true: SUCCESS, false: FAILURE }),
+    });
+    expect(byId(analyze(parent([probable]))).parent.verdict).toBe(
+      'PROBABLY_GATED'
+    );
+  });
+
+  it('calls a parent possible when the child cannot be resolved', () => {
+    expect(byId(analyze(parent([], 'nowhere'))).parent.verdict).toBe(
+      'UNGATED_POSSIBLE'
+    );
+    expect(byId(analyze(parent([gatedChild], ''))).parent.verdict).toBe(
+      'UNGATED_POSSIBLE'
+    );
+    const missingConfiguration = snapshot(
+      [
+        journey('parent', 'i', {
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+        gatedChild,
+      ],
+      [config('g', GATE_IDS)]
+    );
+    expect(byId(analyze(missingConfiguration)).parent.verdict).toBe(
+      'UNGATED_POSSIBLE'
+    );
+  });
+
+  it('flags the Failure outcome of a trusted child that leads to Success, as the wrong wire of a gate', () => {
+    const wrong = snapshot(
+      [
+        journey('parent', 'i', {
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: SUCCESS }),
+        }),
+        gatedChild,
+      ],
+      [config('i', ['true', 'false'], { tree: 'child' }), config('g', GATE_IDS)]
+    );
+    expect(byId(analyze(wrong)).parent).toMatchObject({
+      verdict: 'UNGATED_DEFINITE',
+      denyReachesSuccess: true,
+    });
+  });
+
+  it('ends on journeys that call each other and on a journey that calls itself', () => {
+    const loop = snapshot(
+      [
+        journey('a', 'i', {
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+        journey('b', 'j', {
+          j: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+        journey('self', 'k', {
+          k: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+      ],
+      [
+        config('i', ['true', 'false'], { tree: 'b' }),
+        config('j', ['true', 'false'], { tree: 'a' }),
+        config('k', ['true', 'false'], { tree: 'self' }),
+      ]
+    );
+    const records = byId(analyze(loop));
+    for (const name of ['a', 'b', 'self'])
+      expect(records[name].verdict).toBe('UNGATED_POSSIBLE');
+    expect(records.a.callers).toBe(1);
+    expect(records.self.callers).toBe(0);
+    // the cycle ends because a journey is never entered twice, not only because the nesting is limited
+    const unlimited = byId(
+      analyze(loop, { limits: { maxNesting: 1_000_000 } })
+    );
+    for (const name of ['a', 'b', 'self'])
+      expect(unlimited[name].verdict).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('does not follow a chain of inner journeys deeper than its limit, and does not trust the end of it', () => {
+    const depth = 300;
+    const journeys: SessionGateJourney[] = [];
+    const nodes: SessionGateNode[] = [];
+    for (let level = 0; level < depth; level++) {
+      journeys.push(
+        journey(`level-${level}`, `i${level}`, {
+          [`i${level}`]: ref('InnerTreeEvaluatorNode', {
+            true: SUCCESS,
+            false: FAILURE,
+          }),
+        })
+      );
+      nodes.push(
+        config(`i${level}`, ['true', 'false'], { tree: `level-${level + 1}` })
+      );
+    }
+    journeys.push(
+      journey('level-300', 'g', {
+        g: ref(GATE, gateOutcomes(SUCCESS, FAILURE)),
+      })
+    );
+    nodes.push(config('g', GATE_IDS));
+    const records = byId(analyze(snapshot(journeys, nodes)));
+    expect(records['level-0'].verdict).not.toBe('GATED');
+    expect(records['level-300'].verdict).toBe('GATED');
+    expect(records['level-299'].verdict).toBe('GATED');
+  });
+
+  describe('what the flags of an inner journey do for its parent', () => {
+    const fragment = journey(
+      'child',
+      's',
+      { s: ref('SetStateNode', { outcome: SUCCESS }) },
+      { innerTreeOnly: true, noSession: true }
+    );
+
+    it('keeps the inner only flag of a journey that a parent evaluates', () => {
+      const records = byId(analyze(parent([fragment])));
+      expect(records.child).toMatchObject({
+        innerTreeOnly: true,
+        noSession: true,
+        callers: 1,
+      });
+      expect(records.parent).toMatchObject({
+        innerTreeOnly: false,
+        noSession: false,
+      });
+    });
+
+    it('never lets the no session flag of an inner journey protect its parent', () => {
+      const records = byId(analyze(parent([fragment])));
+      expect(records.child.verdict).toBe('UNGATED_DEFINITE');
+      expect(records.parent).toMatchObject({
+        verdict: 'UNGATED_DEFINITE',
+        identitySource: true,
+      });
+    });
+  });
+
+  it('counts the distinct journeys that evaluate a journey, also from inside a page', () => {
+    const data = snapshot(
+      [
+        journey('child', 'g', { g: ref(GATE, gateOutcomes(SUCCESS, FAILURE)) }),
+        journey('p1', 'i', {
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS }),
+          j: ref('InnerTreeEvaluatorNode', { true: SUCCESS }),
+        }),
+        journey('p2', 'pg', { pg: ref('PageNode', { outcome: SUCCESS }) }),
+      ],
+      [
+        config('g', GATE_IDS),
+        config('i', ['true'], { tree: 'child' }),
+        config('j', ['true'], { tree: 'child' }),
+        config('pg', ['outcome'], {
+          nodes: [{ _id: 'inner', nodeType: 'InnerTreeEvaluatorNode' }],
+        }),
+        config('inner', ['true'], { tree: 'child' }),
+      ]
+    );
+    expect(byId(analyze(data)).child.callers).toBe(2);
+    expect(byId(analyze(data)).p1.callers).toBe(0);
+  });
+});
+
+describe('the record of a journey', () => {
+  it('reads a missing enabled flag as enabled, and any flag that is not true as off', () => {
+    const data = snapshot([
+      {
+        _id: 'bare',
+        entryNodeId: 'x',
+        nodes: {},
+        innerTreeOnly: 'true' as never,
+        noSession: 1 as never,
+        mustRun: true,
+      },
+      journey('off', 'x', {}, { enabled: false }),
+    ]);
+    const records = byId(analyze(data));
+    expect(records.bare).toMatchObject({
+      enabled: true,
+      innerTreeOnly: false,
+      transactionalOnly: false,
+      noSession: false,
+      mustRun: true,
+    });
+    expect(records.off.enabled).toBe(false);
+  });
+
+  it('is sorted by name, skips what is not a journey and is not fooled by hostile names', () => {
+    const hostile = ['__proto__', 'constructor', 'toString', 'hasOwnProperty'];
+    const journeys = hostile.map((name) =>
+      journey(name, name, { [name]: username(SUCCESS) })
+    );
+    const records = analyze({
+      journeys: [
+        ...journeys,
+        null as never,
+        { _id: 7 } as never,
+        journey('alpha', 'u', { u: username(SUCCESS) }),
+      ],
+      nodes: [
+        null as never,
+        ...hostile.map((name) => config(name, ['outcome'])),
+      ],
+    });
+    expect(records.map((record) => record._id)).toEqual([
+      '__proto__',
+      'alpha',
+      'constructor',
+      'hasOwnProperty',
+      'toString',
+    ]);
+    for (const record of records)
+      expect(record.verdict).toBe('UNGATED_DEFINITE');
+  });
+});
+
+describe('the limits', () => {
+  const chain = (length: number, last = SUCCESS) => {
+    const nodes: Record<string, ReturnType<typeof ref>> = {};
+    for (let index = 0; index < length; index++)
+      nodes[`n${index}`] = ref('ValidatedPasswordNode', {
+        outcome: index === length - 1 ? last : `n${index + 1}`,
+      });
+    return snapshot([journey('long', 'n0', nodes)]);
+  };
+
+  it('keeps the start and the end of a long path and says how many steps it left out', () => {
+    const record = only(chain(100));
+    expect(record.verdict).toBe('UNGATED_DEFINITE');
+    expect(record.path).toHaveLength(SESSION_GATE_LIMITS.maxPathSteps);
+    expect(record.path[0]).toBe(
+      'ValidatedPasswordNode[ValidatedPasswordNode]outcome'
+    );
+    expect(
+      record.path.filter((step) => step.endsWith('steps not shown]'))
+    ).toEqual(['[61 steps not shown]']);
+    expect(only(chain(SESSION_GATE_LIMITS.maxPathSteps)).path).toHaveLength(
+      SESSION_GATE_LIMITS.maxPathSteps
+    );
+    expect(
+      only(chain(SESSION_GATE_LIMITS.maxPathSteps)).path.some((step) =>
+        step.includes('not shown')
+      )
+    ).toBe(false);
+  });
+
+  it('follows a journey of 10,000 nodes in bounded time and returns a bounded record', () => {
+    const started = Date.now();
+    const record = only(chain(10_000));
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(record.verdict).toBe('UNGATED_DEFINITE');
+    expect(record.path).toHaveLength(SESSION_GATE_LIMITS.maxPathSteps);
+    expect(JSON.stringify(record).length).toBeLessThan(5_000);
+  });
+
+  it('says that a journey with more paths than it follows is not verified, never that it is gated', () => {
+    const record = only(chain(50), { limits: { maxStates: 10 } });
+    expect(record.verdict).toBe('UNGATED_POSSIBLE');
+    expect(record.path).toEqual([
+      '[not verified: the journey has more than 10 paths to follow]',
+    ]);
+    const gated = only(CONTROLS['ctl-correct-login'], {
+      limits: { maxStates: 2 },
+    });
+    expect(gated.verdict).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('says that a journey with more nodes than it follows is not analysed', () => {
+    const record = only(chain(30), { limits: { maxNodes: 20 } });
+    expect(record).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 30,
+    });
+    expect(record.path).toEqual([
+      '[not analysed: the journey has 30 nodes, more than the 20 that are followed]',
+    ]);
+  });
+
+  it('keeps a wide node, one with many outcomes, inside the same bound', () => {
+    const connections: Record<string, string> = {};
+    for (let index = 0; index < 5_000; index++)
+      connections[`outcome-${index}`] = index % 2 ? SUCCESS : FAILURE;
+    const data = snapshot(
+      [journey('wide', 'x', { x: ref('ValidatedPasswordNode', connections) })],
+      []
+    );
+    expect(only(data).verdict).toBe('UNGATED_DEFINITE');
+  });
+
+  it('masks the user info of an address in a name and cuts the text after masking', () => {
+    const name = `${'a'.repeat(60)}https://user:secretpw@host.example.com/x`;
+    const record = only(
+      snapshot([
+        journey('j', 'x', {
+          x: {
+            nodeType: 'ValidatedPasswordNode',
+            displayName: name,
+            connections: { outcome: SUCCESS },
+          },
+        }),
+      ])
+    );
+    const [step] = record.path;
+    expect(step).not.toContain('secretpw');
+    expect(step).not.toContain('user:');
+    expect(step).not.toContain('secr');
+    expect(step.split('[')[0].length).toBeLessThanOrEqual(
+      SESSION_GATE_LIMITS.maxTextLength
+    );
+    const long = only(
+      snapshot([
+        journey('j', 'x', {
+          x: {
+            nodeType: 'T'.repeat(5_000),
+            displayName: 'N'.repeat(5_000),
+            connections: { ['O'.repeat(5_000)]: SUCCESS },
+          },
+        }),
+      ])
+    );
+    expect(long.path[0].length).toBeLessThanOrEqual(
+      3 * SESSION_GATE_LIMITS.maxTextLength + 2
+    );
+  });
+});
+
+describe('the principle that every uncertainty adds findings', () => {
+  const flagged = (record: SessionGateRecord) =>
+    !['GATED', 'NO_SUCCESS_PATH'].includes(record.verdict);
+
+  /** Journeys that put every node type into the positions that the analysis reads. */
+  const corpus = (): SessionGateSnapshot => {
+    const journeys: SessionGateJourney[] = [];
+    const nodes: SessionGateNode[] = [];
+    Object.entries(NODE_CLASSIFICATION).forEach(([type, row], index) => {
+      const [user, step, page, kid] = ['user', 'step', 'page', 'kid'].map(
+        (part) => `${part}-${index}`
+      );
+      const pass = row.passOutcomes ?? ['true'];
+      const condition = row.conditionOutcomes ?? [];
+      const outcomes = [
+        ...pass,
+        ...condition,
+        'outcome',
+        'true',
+        'false',
+        'Error',
+      ];
+      const to = (target: (outcome: string) => string) =>
+        Object.fromEntries(
+          outcomes.map((outcome) => [outcome, target(outcome)])
+        );
+      const through = (name: string, targets: (outcome: string) => string) =>
+        journey(`${type}-${name}`, user, {
+          [user]: username(step),
+          [step]: ref(type, to(targets)),
+        });
+      journeys.push(
+        // every outcome leads to Success
+        through('open', () => SUCCESS),
+        // only the pass outcomes lead to Success
+        through('guarded', (o) => (pass.includes(o) ? SUCCESS : FAILURE)),
+        // only the condition outcomes lead to Success
+        through('condition', (o) =>
+          condition.includes(o) ? SUCCESS : FAILURE
+        ),
+        // the node is the only one on the path, and it decides
+        journey(`${type}-alone`, step, {
+          [step]: ref(
+            type,
+            to((o) => (o === 'true' || o === 'outcome' ? SUCCESS : FAILURE))
+          ),
+        }),
+        // the node is inside a page
+        journey(`${type}-page`, page, {
+          [page]: ref(
+            'PageNode',
+            Object.fromEntries(
+              outcomes.map((o) => [
+                `${kid}-${o}`,
+                pass.includes(o) ? SUCCESS : FAILURE,
+              ])
+            )
+          ),
+        })
+      );
+      nodes.push(
+        config(user, ['outcome']),
+        config(step, outcomes, { objectLookup: true }),
+        config(page, outcomes, { nodes: [{ _id: kid, nodeType: type }] })
+      );
+    });
+    const controls = realmOf(Object.keys(CONTROLS));
+    return {
+      journeys: [
+        ...journeys,
+        journey('dead-end', 'dead', { dead: username(FAILURE) }),
+        ...controls.journeys,
+      ],
+      nodes: [...nodes, config('dead', ['outcome']), ...controls.nodes],
+    };
+  };
+
+  it('gives a corpus in which every verdict occurs', () => {
+    const verdicts = new Set(analyze(corpus()).map((record) => record.verdict));
+    expect([...verdicts].sort()).toEqual(
+      [
+        'GATED',
+        'GATE_CONDITION',
+        'NO_SUCCESS_PATH',
+        'PROBABLY_GATED',
+        'UNGATED_DEFINITE',
+        'UNGATED_POSSIBLE',
+      ].sort()
+    );
+  });
+
+  it('never makes a flagged journey clean when the row of any node type is deleted', () => {
+    const data = corpus();
+    const before = byId(analyze(data));
+    const flaggedBefore = Object.values(before).filter(flagged).length;
+    expect(flaggedBefore).toBeGreaterThan(500);
+    let checked = 0;
+    const violations: string[] = [];
+    for (const id of Object.keys(NODE_CLASSIFICATION)) {
+      const classify = (type: string) =>
+        type === id
+          ? classifyNodeType('a type that has no row')
+          : classifyNodeType(type);
+      for (const record of analyze(data, { classify })) {
+        checked++;
+        if (flagged(before[record._id]) && !flagged(record))
+          violations.push(
+            `${id}: ${record._id} ${before[record._id].verdict} -> ${record.verdict}`
+          );
+      }
+    }
+    expect(violations).toEqual([]);
+    expect(checked).toBe(
+      Object.keys(NODE_CLASSIFICATION).length * data.journeys.length
+    );
+  });
+
+  it('turns a row into an opaque node, never into a neutral one, when it is deleted', () => {
+    const missing = classifyNodeType('a type that has no row');
+    expect(missing.nodeClass).toBe('opaque');
+    expect(missing.passOutcomes).toBeUndefined();
+    expect(missing.surface).toBeUndefined();
+  });
+});
