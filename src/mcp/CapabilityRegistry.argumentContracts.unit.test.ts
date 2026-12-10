@@ -890,3 +890,199 @@ describe('capability argument contracts', () => {
     });
   });
 });
+
+/**
+ * Says what a required parameter claims that a required parameter cannot be:
+ * optional, or given a default. The runtime refuses a named call that leaves
+ * out a required parameter, so an agent that follows such a text is refused
+ * (https://github.com/rockcarver/frodo-lib/issues/1288).
+ *
+ * @param capability id and parameters of the descriptor
+ * @returns one entry for each such parameter, `<capability id>.<parameter name>` with what it claims
+ */
+function requiredParametersThatClaimToBeOptional(capability: {
+  id: string;
+  parameters?: McpCapabilityParameter[];
+}): { key: string; claim: string }[] {
+  const found: { key: string; claim: string }[] = [];
+  for (const parameter of capability.parameters ?? []) {
+    if (!parameter.required) continue;
+    const key = `${capability.id}.${parameter.name}`;
+    const text = parameter.description ?? '';
+    if (/\boptional/i.test(text)) {
+      found.push({ key, claim: 'its text says optional' });
+    } else if (/\bdefault/i.test(text)) {
+      found.push({ key, claim: 'its text says default' });
+    } else if (parameter.defaultValue !== undefined) {
+      found.push({ key, claim: 'it has a default value' });
+    } else if (/\bundefined\b/.test(parameter.type ?? '')) {
+      found.push({ key, claim: 'its type includes undefined' });
+    }
+  }
+  return found;
+}
+
+/**
+ * Required parameters whose text, default value or type says that they are
+ * optional, and that are required on purpose, as `<capability id>.<parameter
+ * name>` with the reason. Every entry has to be flagged by the check below (a
+ * stale entry fails) and has to say why the claim is not a claim of the
+ * argument.
+ */
+const REQUIRED_ON_PURPOSE: Record<string, string> = {
+  // entries that the commits of lib#1288 remove one by one, each in the commit that fixes them
+  'agent.exportAgent.globalConfig': 'fixed in this pull request',
+  'agent.exportAgents.globalConfig': 'fixed in this pull request',
+  'agent.importAgent.globalConfig': 'fixed in this pull request',
+  'agent.importAgents.globalConfig': 'fixed in this pull request',
+  'agent.readAgent.globalConfig': 'fixed in this pull request',
+  'agent.readAgents.globalConfig': 'fixed in this pull request',
+  'authn.settings.exportAuthenticationSettings.globalConfig':
+    'fixed in this pull request',
+  'authn.settings.importAuthenticationSettings.globalConfig':
+    'fixed in this pull request',
+  'authn.settings.readAuthenticationSettings.globalConfig':
+    'fixed in this pull request',
+  'authn.settings.updateAuthenticationSettings.globalConfig':
+    'fixed in this pull request',
+  'secretStore.createSecretStoreMapping.globalConfig':
+    'fixed in this pull request',
+  'secretStore.deleteSecretStore.globalConfig': 'fixed in this pull request',
+  'secretStore.deleteSecretStoreMapping.globalConfig':
+    'fixed in this pull request',
+  'secretStore.deleteSecretStoreMappings.globalConfig':
+    'fixed in this pull request',
+  'secretStore.deleteSecretStores.globalConfig': 'fixed in this pull request',
+  'secretStore.exportSecretStore.globalConfig': 'fixed in this pull request',
+  'secretStore.exportSecretStores.globalConfig': 'fixed in this pull request',
+  'secretStore.importSecretStores.globalConfig': 'fixed in this pull request',
+  'secretStore.readSecretStore.globalConfig': 'fixed in this pull request',
+  'secretStore.readSecretStoreMapping.globalConfig':
+    'fixed in this pull request',
+  'secretStore.readSecretStoreMappings.globalConfig':
+    'fixed in this pull request',
+  'secretStore.readSecretStores.globalConfig': 'fixed in this pull request',
+  'secretStore.readSecretStoreSchema.globalConfig':
+    'fixed in this pull request',
+  'secretStore.updateSecretStore.globalConfig': 'fixed in this pull request',
+  'secretStore.updateSecretStoreMapping.globalConfig':
+    'fixed in this pull request',
+  'secretStore.createSecretStoreMapping.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.deleteSecretStore.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.deleteSecretStoreMapping.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.deleteSecretStoreMappings.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.exportSecretStore.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.readSecretStore.secretStoreTypeId': 'fixed in this pull request',
+  'secretStore.readSecretStoreMapping.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.readSecretStoreMappings.secretStoreTypeId':
+    'fixed in this pull request',
+  'secretStore.updateSecretStoreMapping.secretStoreTypeId':
+    'fixed in this pull request',
+  'idm.managedSystem.readManagedSystemObject.fields':
+    'fixed in this pull request',
+  'script.importScripts.scriptId': 'fixed in this pull request',
+  'script.importScripts.scriptName': 'fixed in this pull request',
+  'cloud.env.csr.createCSR2.algorithm': 'fixed in this pull request',
+  // required on purpose
+  'theme.updateThemes.themeMap':
+    'the text speaks of the default theme of a realm, which is one theme in the map and not a default of the argument: the map is the payload of the call, and a call without it has nothing to update',
+};
+
+describe('a required parameter does not claim to be optional', () => {
+  const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+  const claims = inventory.flatMap(requiredParametersThatClaimToBeOptional);
+
+  const parameter = (
+    overrides: Partial<McpCapabilityParameter>
+  ): McpCapabilityParameter => ({
+    name: 'p',
+    type: 'string',
+    required: true,
+    position: 0,
+    ...overrides,
+  });
+  const claimsOf = (...parameters: McpCapabilityParameter[]) =>
+    requiredParametersThatClaimToBeOptional({ id: 'zz.f', parameters }).map(
+      ({ key, claim }) => `${key}: ${claim}`
+    );
+
+  test('the check finds a required parameter whose text says optional', () => {
+    expect(
+      claimsOf(parameter({ description: 'Optional list of fields to return.' }))
+    ).toEqual(['zz.f.p: its text says optional']);
+    expect(
+      claimsOf(parameter({ description: 'Optionally the name of the script.' }))
+    ).toEqual(['zz.f.p: its text says optional']);
+  });
+
+  test('the check finds a required parameter whose text says default', () => {
+    expect(
+      claimsOf(
+        parameter({
+          type: 'boolean',
+          description: 'true if the target is global. Default: false.',
+        })
+      )
+    ).toEqual(['zz.f.p: its text says default']);
+    expect(
+      claimsOf(parameter({ description: 'The realm defaults to alpha.' }))
+    ).toEqual(['zz.f.p: its text says default']);
+  });
+
+  test('the check finds a required parameter that has a default value or whose type includes undefined', () => {
+    expect(
+      claimsOf(parameter({ description: 'Set true.', defaultValue: false }))
+    ).toEqual(['zz.f.p: it has a default value']);
+    expect(claimsOf(parameter({ type: 'string | undefined' }))).toEqual([
+      'zz.f.p: its type includes undefined',
+    ]);
+  });
+
+  test('the check leaves alone a parameter that is optional, and a required one that claims nothing', () => {
+    expect(
+      claimsOf(
+        parameter({
+          required: false,
+          description: 'Optional list of fields. Default: none.',
+          type: 'string | undefined',
+          defaultValue: [],
+        })
+      )
+    ).toEqual([]);
+    expect(claimsOf(parameter({ description: 'Secret store id' }))).toEqual([]);
+    expect(
+      claimsOf(
+        parameter({
+          description: 'Map of the values',
+          type: 'Record<string, number>',
+        })
+      )
+    ).toEqual([]);
+    expect(requiredParametersThatClaimToBeOptional({ id: 'zz.none' })).toEqual(
+      []
+    );
+  });
+
+  test('no required parameter of a descriptor claims to be optional, apart from the entries of REQUIRED_ON_PURPOSE', () => {
+    expect(
+      claims
+        .filter(({ key }) => !(key in REQUIRED_ON_PURPOSE))
+        .map(({ key, claim }) => `${key}: ${claim}`)
+        .sort()
+    ).toEqual([]);
+  });
+
+  test('every entry of REQUIRED_ON_PURPOSE is still flagged and gives a reason', () => {
+    const flagged = new Set(claims.map(({ key }) => key));
+    for (const [key, reason] of Object.entries(REQUIRED_ON_PURPOSE)) {
+      expect([key, flagged.has(key)]).toEqual([key, true]);
+      expect(reason.length).toBeGreaterThan(20);
+    }
+  });
+});
