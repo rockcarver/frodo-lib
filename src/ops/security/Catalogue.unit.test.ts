@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import StateImpl from '../../shared/State';
+import {
+  BUNDLED_CHECKS,
+  NEWEST_VERSION,
+} from '../../test/utils/SecurityCatalogueKit';
 import { FrodoError } from '../FrodoError';
 import {
   BUILTIN_SECURITY_CATALOGUE,
@@ -19,7 +23,7 @@ import type {
 } from './SecurityTypes';
 
 const BASELINE = SECURITY_CAPABILITIES.baseline;
-const versions = { lib: BASELINE };
+const versions = { lib: NEWEST_VERSION };
 const policy = policyJson as Record<string, unknown>;
 const state = StateImpl({
   deploymentType: 'cloud',
@@ -1148,7 +1152,7 @@ describe('runtime versions', () => {
     });
     const loaded = loadSecurityCatalogue({ versions: { lib: '5.0.0+build' } });
     expect(loaded.notLoaded).toEqual([]);
-    expect(loaded.checks).toHaveLength(13);
+    expect(loaded.checks).toHaveLength(BUNDLED_CHECKS);
   });
 
   it.each([
@@ -1185,7 +1189,7 @@ describe('runtime versions', () => {
     const old = loadSecurityCatalogue({
       layers: [layer([needsCli])],
       policy,
-      versions: { lib: BASELINE, cli: '4.9.9' },
+      versions: { lib: NEWEST_VERSION, cli: '4.9.9' },
     });
     expect(old.notLoaded[0]).toMatchObject({
       have: 'frodo-cli 4.9.9',
@@ -1194,7 +1198,7 @@ describe('runtime versions', () => {
     const enough = loadSecurityCatalogue({
       layers: [layer([needsCli])],
       policy,
-      versions: { lib: BASELINE, cli: '5.0.0' },
+      versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
     });
     expect(loadedIds(enough)).toContain('xx.probe');
   });
@@ -1209,7 +1213,7 @@ describe('runtime versions', () => {
     const result = loadSecurityCatalogue({
       layers: [layer([check])],
       policy,
-      versions: { lib: BASELINE, cli: '5.0.0' },
+      versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
     });
     const loaded = result.checks.find((entry) => entry.id === 'xx.probe');
     expect(loaded?.mitigation.strategy).toBe('manual');

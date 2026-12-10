@@ -1,0 +1,71 @@
+{
+  "id": "journey.open-registration-session",
+  "family": "JRN",
+  "title": "Journey {element._id} creates an account and issues a session without a gate",
+  "name": "Open registration issues a session",
+  "risk": "medium",
+  "explanation": "The journey can be called directly, creates an account on its path to Success and has no gate on that path, so a requester can register and receive a session in one step. That is how open self-registration works, and it may be intended. It becomes a problem when the account gets more access than a new, unverified user should have, or when registration was meant to need a verified email address first.",
+  "riskRationale": "Open registration is often a product decision, so the finding asks for confirmation. The exposure depends on what a new account may do and on whether the journey verifies the requester before the session.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "UNGATED_DEFINITE"},
+        {"path": "createsAccount", "op": "eq", "value": true}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "identitySource"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Confirm that open registration is intended. If it is, add a verification step (for example an email suspend node that looks up the subject) before Success, or issue no session at registration and let the user log in afterwards.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the path to Success",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a path that creates an account and issues a session is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": true, "createsAccount": true, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["CreateObjectNode[CreateObjectNode]outcome"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gated registration is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a registration that waits for a verified mailbox is gated, so it is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": true, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

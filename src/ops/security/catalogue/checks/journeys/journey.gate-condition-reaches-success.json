@@ -1,0 +1,63 @@
+{
+  "id": "journey.gate-condition-reaches-success",
+  "family": "JRN",
+  "title": "Journey {element._id} lets a requester reach a session when a condition applies to the credentials",
+  "name": "Gate condition outcome leads to Success",
+  "risk": "medium",
+  "explanation": "A gate such as Identity Store Decision reports that the credentials were right but a condition applies (the password is expired, or the account was cancelled) on separate outcomes. In this journey such an outcome leads to Success. The credentials were verified, so this is not a bypass, but the session is issued although a policy asked for something else, such as a password change.",
+  "riskRationale": "The requester proved who they are, so the exposure is a policy gap. It is rated medium because it lets accounts that should be stopped (expired, cancelled) in.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "GATE_CONDITION"}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Route the Expired and Cancelled outcomes of the gate to a password change or to Failure instead of Success.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the gate node > its Expired and Cancelled outcomes",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "an expired outcome that leads to Success is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATE_CONDITION", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["IdentityStoreDecisionNode[IdentityStoreDecisionNode]EXPIRED"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gated journey is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

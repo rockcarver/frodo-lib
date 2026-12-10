@@ -1,7 +1,10 @@
+import { BUILTIN_SECURITY_CATALOGUE } from '../../ops/security/Catalogue';
+import { runSecurityChecks } from '../../ops/security/Evaluate';
 import type {
   SessionGateJourney,
   SessionGateNode,
   SessionGateNodeReference,
+  SessionGateRecord,
   SessionGateSnapshot,
 } from '../../ops/security/Journeys/Analysis';
 
@@ -238,4 +241,24 @@ export function realmOf(names: string[]): SessionGateSnapshot {
     unique(names.flatMap((name) => CONTROLS[name].journeys)),
     unique(names.flatMap((name) => CONTROLS[name].nodes))
   );
+}
+
+/** The bundled checks that read the journeys source. */
+export const JOURNEY_CHECKS = BUILTIN_SECURITY_CATALOGUE.checks.filter(
+  (check) => check.read === 'journeys'
+);
+
+/** The check ids that report each journey, by the id of the journey, when the bundled journey checks run over these records. */
+export async function journeyFindings(
+  records: SessionGateRecord[]
+): Promise<Record<string, string[]>> {
+  const result = await runSecurityChecks({
+    checks: JOURNEY_CHECKS,
+    readSource: () => structuredClone(records),
+  });
+  const byJourney: Record<string, string[]> = {};
+  for (const finding of result.findings)
+    (byJourney[finding.subject.id] ??= []).push(finding.check);
+  for (const ids of Object.values(byJourney)) ids.sort();
+  return byJourney;
 }

@@ -10,7 +10,7 @@ Sections that describe planned work say so in their title or their first line. S
 
 `frodo journey validate` remains unchanged: it checks journey integrity during import/export. The security group answers a different question: the security posture of one or more realms, across configuration artifacts, with persistent findings and baselines.
 
-- **Release 1, read-only:** `scan`, `describe`, `baseline`, and `checks list|describe|validate|status`; 13 settings checks; customer data layers and policy overrides. The library has all of this except the command group; journey session gating and the read-only MCP tools are planned and not in the library yet.
+- **Release 1, read-only:** `scan`, `describe`, `baseline`, and `checks list|describe|validate|status`; 13 settings checks and 9 journey gating checks; customer data layers and policy overrides. The library has all of this except the command group; the read-only MCP tools are planned and not in the library yet.
 - **Release 2, guarded writes:** `mitigate` and `revert`, plus their MCP tools behind the existing approval gate. Release 2 waits for sandbox experiments Q12 and Q14.
 - **Later:** `checks update`, catalogue download/signing/cache/pin/rollback.
 - **Deployments:** Cloud first. ForgeOps and classic run best-effort and always print “not validated on this deployment type.”
@@ -180,7 +180,7 @@ Planned (not in the library) low-risk check `serviceaccount.broad-scopes` warns 
 
 `capabilities.json` records the first lib version supporting every capability. Validation derives minimum versions and rejects a lower declaration. Semver comparison includes numeric prerelease ordering. Warnings appear on each affected run, in JSON `catalogue.notLoaded`, and in coverage; strict mode turns them into exit 2.
 
-The bundled checks all require one library version, kept in one constant (`SECURITY_CAPABILITIES.baseline` in `capabilities.json`, currently `5.0.0-71`, the first release that carries the catalogue); a test requires every bundled check to equal it. A library older than that loads no bundled check and says so in `catalogue.notLoaded`. Versions without `lib` and a library version that is not a semantic version are refused with one error; build metadata (`5.0.0+build`) is accepted. A check that requires `frodo-cli` is not loaded when the caller supplies no cli version.
+Each capability states the library version that first ships it, and a bundled check requires the highest version of the capabilities it uses (a test requires both). Every capability but one first shipped with the catalogue, `SECURITY_CAPABILITIES.baseline` in `capabilities.json` (`5.0.0-71`); the `journeys` source and the nine checks that read it need `5.0.0-72`, a placeholder until the release that carries them is cut. A library older than a check loads the checks it is new enough for and says so for each other one in `catalogue.notLoaded`; a library older than the baseline loads none. Versions without `lib` and a library version that is not a semantic version are refused with one error; build metadata (`5.0.0+build`) is accepted. A check that requires `frodo-cli` is not loaded when the caller supplies no cli version.
 
 ## 8. Distribution — later (planned)
 
@@ -202,7 +202,7 @@ frodo-lib: `src/ops/security/` with `SecurityOps.ts` (the facade), `SecurityType
 
 frodo-cli (planned, not part of this library): new `src/cli/security/` commands, group registration in `src/app.ts`, and sample help data. `checks` commands are local. MCP exposes all read-only operations first; mutations wait for release 2 and use the existing approval gate.
 
-## 10. Initial checks and journey family (the journey family is planned)
+## 10. Initial checks and the journey family
 
 The 13 built-in checks are:
 
@@ -222,17 +222,31 @@ The 13 built-in checks are:
 | password.no-repeated-characters | low | guarded |
 | password.no-dictionary | low | guarded |
 
+The 9 journey checks (family `JRN`, source `journeys`, all manual) report a journey at most once, because their conditions exclude each other (the more specific finding wins); the journey must be enabled and callable directly (not inner tree only, not transactional only, and it issues a session):
+
+| Id | Risk | Reports a journey that |
+| --- | --- | --- |
+| journey.gate-outcome-reaches-success | critical | has a path to Success past a gate whose deny outcome (False, Locked) leads to Success |
+| journey.session-not-gated | critical | has a path to Success with no gate, on which the requester names an identity |
+| journey.session-not-gated-no-subject | high | has such a path with no identity and no journey that evaluates it |
+| journey.open-registration-session | medium | has such a path that creates an account |
+| journey.gate-condition-reaches-success | medium | lets the expired or cancelled outcome of a gate reach Success |
+| journey.inner-journey-directly-callable | low | has such a path with no identity and is evaluated by other journeys |
+| journey.session-bound-ungated | review | has such a path that starts from Get Session Data |
+| journey.session-gate-unverifiable | review | reaches Success only past nodes whose effect is not known |
+| journey.custom-gate-undeclared | info | reaches Success only past an unknown node that probably decides |
+
 The PKCE mitigation currently uses the exported string value `"true"`; the sandbox experiment on update semantics must verify the provider’s accepted live payload type and update semantics before release 2. Cookie and PKCE checks rest on maintainer judgement where guides are silent; that judgement is retained in `basis`.
 
-Journey gating (planned; it is not part of the library yet) is a named built-in evaluator over one realm-wide journey snapshot. It classifies direct/inner/transactional/disabled surfaces, session creation, credential/possession/inherence/federation gates, identity sources, callers, opaque nodes, and conditional outcomes. Unknown nodes are opaque and never implicitly gates. Automated analysis may only move toward more findings; declared custom gates remain visible and can be distrusted.
+Journey gating is derived data, not a built-in evaluator: the `journeys` source reads one realm-wide snapshot, the pure function `analyzeSessionGates` (`src/ops/security/Journeys/Analysis.ts`, with the node classification in `NodeClassification.ts`) turns it into one record per journey, and the nine checks are ordinary `each` checks over those records. It classifies direct/inner/transactional/disabled surfaces, session creation, credential/possession/inherence/federation gates, identity sources, callers, opaque nodes, and conditional outcomes. Unknown nodes are opaque and never implicitly gates. Automated analysis may only move toward more findings; declared custom gates remain visible and can be distrusted.
 
 Critical findings combine direct session creation, an ungated path, and an attacker-influenced identity source. Inner/outer reuse is not itself a finding: a fully gated outer journey reused as inner is accepted; an ungated inner-used journey directly callable by name is the offender. Its default risk is **low** when no identity source is on the path. Entry-point references decide whether to gate or mark inner-only.
 
-Scripted Decision nodes are opaque by default. Release 1 supports explicit declarations and opt-in static negative proof, but never infers that a script is a gate or sends every script-containing journey for review when an independent gate protects it. All three declaration mechanisms are supported: Node Designer tags, script annotations, and a registry file, with deterministic precedence and visible provenance. The primary Node Designer syntax is `session-gate` plus `session-gate-pass:<Outcome>`; description text `[frodo-session-gate pass=Authorized]` is the fallback until the sandbox experiments verify tag syntax, length, and promotion behavior. Full node classification, declaration precedence, findings and open experiments are to be written down with the journey work.
+Scripted Decision nodes are opaque by default. Release 1 supports explicit declarations and opt-in static negative proof, but never infers that a script is a gate or sends every script-containing journey for review when an independent gate protects it. All three declaration mechanisms are supported: Node Designer tags, script annotations, and a registry file, with deterministic precedence and visible provenance. The primary Node Designer syntax is `session-gate` plus `session-gate-pass:<Outcome>`; description text `[frodo-session-gate pass=Authorized]` is the fallback until the sandbox experiments verify tag syntax, length, and promotion behavior. Declarations of custom gates (all three mechanisms) are not part of the first slice: until they are, a custom node that probably decides is reported as `journey.custom-gate-undeclared` (info) and never counts as a gate. A journey that evaluates another journey is reported by its own path; a child's `noSession` or `innerTreeOnly` never protects the parent.
 
 ## 11. Work breakdown (planned work)
 
-The first four rows are what the library implements today; the other rows are planned.
+The first four rows and the first slice of W5 are what the library implements today; the other rows are planned.
 
 | Piece | Acceptance | Release |
 | --- | --- | --- |
@@ -240,7 +254,7 @@ The first four rows are what the library implements today; the other rows are pl
 | W2 five readers | fake tenant per reader; explicit unreadable results | 1 |
 | W3 scan/ids/fingerprints/coverage/baseline | stable ids; baseline-state tests | 1 |
 | W4 CLI walking skeleton and all read-only commands | scan on corpus prints findings and coverage | 1 |
-| W5 journeys source and gating | analyzer parity on corpus and synthetic controls | 1 |
+| W5 journeys source and gating | analyzer parity on corpus and synthetic controls | 1 (first slice in the library: source, analysis and nine checks; parity on a real tenant and declarations still open) |
 | W6 layers/policy/origin/warnings/service-account check | examples reproduced; Q13 scoped | 1 |
 | W7 read-only MCP | policy tests; no caller layer paths or updates | 1 |
 | W8 writers/apply/revert/journal | exact-change fake tests, simulation/read-back, credential/fingerprint refusal | 2 after Q12/Q14 |

@@ -1,0 +1,74 @@
+{
+  "id": "journey.inner-journey-directly-callable",
+  "family": "JRN",
+  "title": "Journey {element._id} is evaluated by other journeys but can also be called directly",
+  "name": "Ungated inner journey can be called directly",
+  "risk": "low",
+  "explanation": "Other journeys evaluate this journey as an inner journey, which is how fragments are shared. The journey has no gate and can still be started by name, because it is not set to inner tree only. This is the usual shape of a fragment that was not marked as one. It issues a session only if nothing else decides, and no identity is named on its path.",
+  "riskRationale": "The journey is probably a fragment, and a direct call gives a requester no identity. The exposure is low, but a changed fragment can later turn it into a real entry point.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "UNGATED_DEFINITE"},
+        {"path": "createsAccount", "op": "eq", "value": false},
+        {"path": "sessionBound", "op": "eq", "value": false},
+        {"path": "identitySource", "op": "eq", "value": false},
+        {"path": "callers", "op": "gt", "value": 0}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "callers"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Set the journey to inner tree only so that it cannot be started by name. Check first that no application, client, policy or provider names it as an entry point: the setting makes such a call fail.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > Edit Details > More > Inner tree only",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "an ungated fragment that another journey evaluates is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 2, "path": ["SetStateNode[SetStateNode]outcome"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a fragment that is already inner only is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": true, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 2, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a gated journey that others evaluate is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 3, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

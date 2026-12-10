@@ -1,0 +1,196 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only Journeys/Checks
+ *
+ * The nine bundled journey checks together: what the analysis reports for the synthetic controls, which journeys are never
+ * reported, and that every journey is reported by at most one check (the more specific finding wins). The fixtures inside
+ * each check file show one check at a time; these tests run all nine over the same records.
+ */
+import {
+  CONTROLS,
+  JOURNEY_CHECKS,
+  journeyFindings,
+  realmOf,
+} from '../../../test/utils/SecurityJourneyKit';
+import {
+  analyzeSessionGates,
+  type SessionGateRecord,
+  type SessionGateVerdict,
+} from './Analysis';
+
+const record = (
+  _id: string,
+  fields: Partial<SessionGateRecord> = {}
+): SessionGateRecord => ({
+  _id,
+  enabled: true,
+  innerTreeOnly: false,
+  transactionalOnly: false,
+  noSession: false,
+  mustRun: false,
+  verdict: 'GATED',
+  identitySource: false,
+  createsAccount: false,
+  sessionBound: false,
+  denyReachesSuccess: false,
+  callers: 0,
+  path: [],
+  opaqueNodes: 0,
+  ...fields,
+});
+
+const VERDICTS: SessionGateVerdict[] = [
+  'GATED',
+  'PROBABLY_GATED',
+  'UNGATED_POSSIBLE',
+  'UNGATED_DEFINITE',
+  'GATE_CONDITION',
+  'NO_SUCCESS_PATH',
+];
+
+describe('the journey checks', () => {
+  it('are the nine of the first slice, each with a unique id', () => {
+    expect(JOURNEY_CHECKS.map((check) => check.id).sort()).toEqual([
+      'journey.custom-gate-undeclared',
+      'journey.gate-condition-reaches-success',
+      'journey.gate-outcome-reaches-success',
+      'journey.inner-journey-directly-callable',
+      'journey.open-registration-session',
+      'journey.session-bound-ungated',
+      'journey.session-gate-unverifiable',
+      'journey.session-not-gated',
+      'journey.session-not-gated-no-subject',
+    ]);
+  });
+
+  it('report the controls of the analysis as the research prototype judged them', async () => {
+    const realm = realmOf(Object.keys(CONTROLS));
+    expect(await journeyFindings(analyzeSessionGates(realm))).toEqual({
+      // the incident, a CAPTCHA that proves nothing and a lookup that is not a login
+      'ctl-incident-username-only': ['journey.session-not-gated'],
+      'ctl-captcha-only': ['journey.session-not-gated'],
+      'ctl-identify-only': ['journey.session-not-gated'],
+      // a gate whose False outcome leads to Success
+      'ctl-gate-false-to-success': ['journey.gate-outcome-reaches-success'],
+      // a parent that trusts a fragment without a gate, and the fragment that others evaluate
+      'ctl-parent-trusts-ungated-inner': ['journey.session-not-gated'],
+      'ctl-inner-ungated': ['journey.inner-journey-directly-callable'],
+      // clean: a correct login, a parent of a correct login, no session issued, disabled
+    });
+  });
+
+  it.each([
+    ['disabled', { enabled: false }],
+    ['inner tree only', { innerTreeOnly: true }],
+    ['transactional only', { transactionalOnly: true }],
+    ['no session', { noSession: true }],
+  ] as [string, Partial<SessionGateRecord>][])(
+    'never report a journey that is %s, whatever the verdict says',
+    async (_name, flag) => {
+      const records = VERDICTS.flatMap((verdict, index) =>
+        [false, true].flatMap((flagged) =>
+          [
+            {},
+            { identitySource: true },
+            { identitySource: true, createsAccount: true },
+            { sessionBound: true },
+            { callers: 2 },
+            { denyReachesSuccess: true },
+            { opaqueNodes: 1 },
+          ].map((fields, at) =>
+            record(`v${index}-${flagged}-${at}`, {
+              verdict,
+              ...fields,
+              ...(flagged ? flag : {}),
+            })
+          )
+        )
+      );
+      const reported = await journeyFindings(records);
+      for (const [id] of Object.entries(reported))
+        expect(id.includes('-true-')).toBe(false);
+      // and the same records without the flag are reported, so the test would notice a check that reports nothing
+      expect(Object.keys(reported).length).toBeGreaterThan(20);
+    }
+  );
+
+  it('report every other journey exactly once or not at all, whatever the combination of flags', async () => {
+    const records: SessionGateRecord[] = [];
+    const bool = [false, true];
+    for (const verdict of VERDICTS)
+      for (const identitySource of bool)
+        for (const createsAccount of bool)
+          for (const sessionBound of bool)
+            for (const denyReachesSuccess of bool)
+              for (const callers of [0, 2])
+                for (const opaqueNodes of [0, 1])
+                  records.push(
+                    record(
+                      [
+                        verdict,
+                        identitySource,
+                        createsAccount,
+                        sessionBound,
+                        denyReachesSuccess,
+                        callers,
+                        opaqueNodes,
+                      ].join('/'),
+                      {
+                        verdict,
+                        identitySource,
+                        createsAccount,
+                        sessionBound,
+                        denyReachesSuccess,
+                        callers,
+                        opaqueNodes,
+                      }
+                    )
+                  );
+    const reported = await journeyFindings(records);
+    const wrong: string[] = [];
+    for (const one of records) {
+      const ids = reported[one._id] ?? [];
+      const expected = one.denyReachesSuccess
+        ? ['journey.gate-outcome-reaches-success']
+        : one.verdict === 'GATE_CONDITION'
+          ? ['journey.gate-condition-reaches-success']
+          : one.verdict === 'UNGATED_POSSIBLE'
+            ? ['journey.session-gate-unverifiable']
+            : one.verdict === 'PROBABLY_GATED'
+              ? ['journey.custom-gate-undeclared']
+              : one.verdict !== 'UNGATED_DEFINITE'
+                ? []
+                : one.createsAccount
+                  ? ['journey.open-registration-session']
+                  : one.sessionBound
+                    ? ['journey.session-bound-ungated']
+                    : one.identitySource
+                      ? ['journey.session-not-gated']
+                      : one.callers > 0
+                        ? ['journey.inner-journey-directly-callable']
+                        : ['journey.session-not-gated-no-subject'];
+      if (JSON.stringify(ids) !== JSON.stringify(expected))
+        wrong.push(`${one._id}: ${ids} instead of ${expected}`);
+    }
+    expect(wrong).toEqual([]);
+    expect(records).toHaveLength(6 * 2 ** 4 * 2 * 2);
+  });
+
+  it('rate a journey that has no gate by how sure the path is and what it names', () => {
+    const risk = Object.fromEntries(
+      JOURNEY_CHECKS.map((check) => [check.id, check.risk])
+    );
+    expect(risk).toEqual({
+      'journey.gate-outcome-reaches-success': 'critical',
+      'journey.session-not-gated': 'critical',
+      'journey.session-not-gated-no-subject': 'high',
+      'journey.open-registration-session': 'medium',
+      'journey.gate-condition-reaches-success': 'medium',
+      'journey.inner-journey-directly-callable': 'low',
+      'journey.session-bound-ungated': 'review',
+      'journey.session-gate-unverifiable': 'review',
+      'journey.custom-gate-undeclared': 'info',
+    });
+  });
+});

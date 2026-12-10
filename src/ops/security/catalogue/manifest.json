@@ -3,10 +3,10 @@
   "catalogue": "frodo-security",
   "version": "2026.12.08",
   "minimumVersions": {
-    "lib": "5.0.0-71",
+    "lib": "5.0.0-72",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
-  "checks": 13,
+  "checks": 22,
   "files": {
     "catalogue.json": "e367d6cb73593650b47f68a434a41fedba7ff21fd78128462eb7c3b848179f4d",
     "checks/authn-settings/authn.lockout-disabled.json": "df937167e3b89707446ccd4de81a4e7dc59ab38e55bde0e4d588043390a75bd0",
@@ -22,6 +22,15 @@
     "checks/password-policy/password.min-length.json": "36ccc1e13e87621ba7f1f3ed0f54eb2fb3aa8508b8ae9799acb8d670e3430dab",
     "checks/password-policy/password.no-repeated-characters.json": "ac77d5b861a611d7f049672c4a12deb77ff3aa50fef00804325165b5d1352b56",
     "checks/password-policy/password.no-dictionary.json": "1648993eb79cb7c4f3c59a14b542149e73d8f74c0f46f1c19d7fa7d3d8778f3c",
+    "checks/journeys/journey.gate-outcome-reaches-success.json": "da9f32bddc13a4a401e10c7af3d1509a7006a5e431952a66900a5b92338d3647",
+    "checks/journeys/journey.session-not-gated.json": "3f6e99ad849a4c69ae09cf27adfbc2fa1d86b82da9fa343d5700af30c4c2ca70",
+    "checks/journeys/journey.session-not-gated-no-subject.json": "c015d482c1068a19757fa53a9d29f9e5bcf84d8d1f32d6e83d9ee62a9ffffe8a",
+    "checks/journeys/journey.inner-journey-directly-callable.json": "34141d9472a85f6e8b8a0c29c8e11015034388284b9ad26bd9b2205aa1fe6f86",
+    "checks/journeys/journey.open-registration-session.json": "f15b09d70b806d0ab7d1db124d415e49d47b18d980eb71e132c9c4b5bcb11726",
+    "checks/journeys/journey.session-bound-ungated.json": "9e24cb1fe2eddf063ceb112f061c36ea51fa05910e5e71e2938747e2ed71f9f1",
+    "checks/journeys/journey.gate-condition-reaches-success.json": "03e4271af0b7e172a003f5ac79e93dd7f340195d5b48abd642785487290ada0f",
+    "checks/journeys/journey.session-gate-unverifiable.json": "a0bf26146bc6ab2922939b7881fdd609d83e8070ad1f2a58b24a039dc7021642",
+    "checks/journeys/journey.custom-gate-undeclared.json": "2f947ecc6d9f3de37f983a3a5db527d46906733a0fc65f6568def27862fec0cc",
     "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515",
     "guides.json": "7e6a281e0e4da4473956cce177101278c50146211577a28d7191ff28f0d6ab12"
   },

@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { State } from '../../../shared/State';
+import { journeyFindings } from '../../../test/utils/SecurityJourneyKit';
 import { readJourneysSecuritySource } from '../Sources/Journeys';
 import type { SessionGateRecord } from './Analysis';
 
@@ -153,5 +154,31 @@ describe('the recorded journeys of the library', () => {
     expect(corpus.records.some((record) => record.denyReachesSuccess)).toBe(
       false
     );
+  });
+
+  it('reports nothing for the tree API recording and, for the other one, no critical or high finding, and no journey that is disabled', async () => {
+    const a = await readCorpus(
+      'TreeApi_4127291607/getTrees_2899582139/1-Get-all-trees_561005280/recording.har',
+      'NodeApi_1241226927/getNodes_1417308127/1-Get-all-nodes_3248229460/recording.har'
+    );
+    expect(await journeyFindings(a.records)).toEqual({});
+    const b = await readCorpus(
+      'JourneyOps_2291468013/readJourneys_1183825603/1-Read-all-journeys_1009176082/recording.har',
+      'NodeOps_3921382371/readNodes_1782823085/1-Read-nodes_1141397967/recording.har'
+    );
+    // FrodoTestJourney8 and 9 are probably gated too, but they are disabled
+    expect(await journeyFindings(b.records)).toEqual({
+      Agent: ['journey.custom-gate-undeclared'],
+      FrodoTest: ['journey.session-gate-unverifiable'],
+      FrodoTestJourney1: ['journey.custom-gate-undeclared'],
+      FrodoTestJourney2: ['journey.custom-gate-undeclared'],
+      FrodoTestJourney3: ['journey.session-gate-unverifiable'],
+      FrodoTestJourney6: ['journey.custom-gate-undeclared'],
+      FrodoTestJourney7: ['journey.custom-gate-undeclared'],
+      OrphanedTest: ['journey.gate-condition-reaches-success'],
+      ProgressiveProfile: ['journey.inner-journey-directly-callable'],
+      Registration: ['journey.open-registration-session'],
+      SocialProviderHandler: ['journey.session-gate-unverifiable'],
+    });
   });
 });

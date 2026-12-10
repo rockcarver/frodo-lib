@@ -1,0 +1,80 @@
+{
+  "id": "journey.session-not-gated",
+  "family": "JRN",
+  "title": "Journey {element._id} issues a session after it only asks who the requester claims to be",
+  "name": "Journey issues a session without a gate",
+  "risk": "critical",
+  "explanation": "The journey can be called directly and has a path from its entry node to Success on which nothing proves who the requester is, although the requester names an identity on that path (for example Platform Username or Identify Existing User). A step that only collects or looks up a name is not authentication. A requester who completes the path receives a session for that identity.",
+  "riskRationale": "A session for a named identity without any proof is the shape of a full authentication bypass. It is rated by the shape of the path, not by what the session can reach, which depends on the realm.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "UNGATED_DEFINITE"},
+        {"path": "createsAccount", "op": "eq", "value": false},
+        {"path": "sessionBound", "op": "eq", "value": false},
+        {"path": "identitySource", "op": "eq", "value": true}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "identitySource", "callers"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Add a node that verifies the requester (for example a password with Identity Store Decision) before Success. If the journey is only a part of another journey, set it to inner tree only, after checking that nothing calls it by name; if it should issue no session, set it to no session.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the path to Success; Edit Details > More for the inner tree only and no session options",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "the incident path is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": true, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["ValidatedUsernameNode[ValidatedUsernameNode]outcome"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a journey that is used as an inner journey is still a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": true, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 2, "path": ["ValidatedUsernameNode[ValidatedUsernameNode]outcome"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gated journey is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "a path past an opaque node is not definite",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_POSSIBLE", "identitySource": true, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["ValidatedUsernameNode[ValidatedUsernameNode]outcome"], "opaqueNodes": 1}
+      ],
+      "expect": "none"
+    }
+  ]
+}

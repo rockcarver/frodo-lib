@@ -1,0 +1,63 @@
+{
+  "id": "journey.session-gate-unverifiable",
+  "family": "JRN",
+  "title": "Journey {element._id} reaches Success only past nodes whose effect is not known",
+  "name": "Gate cannot be verified",
+  "risk": "review",
+  "explanation": "The journey can be called directly and reaches Success on a path that passes nodes that the analysis cannot judge (a script, a custom node, a node that could not be read). They may well be the gate. The analysis does not treat an unknown node as a gate, because a journey that looks protected and is not is the worse mistake.",
+  "riskRationale": "The finding says that protection could not be shown, not that it is missing. Declaring or reviewing the node that decides resolves it, and many journeys will turn out to be fine.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "UNGATED_POSSIBLE"}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "opaqueNodes", "identitySource"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Review the nodes on the path that the analysis cannot judge. If one of them verifies the requester, no change is needed; if the journey is only a fragment of another journey, set it to inner tree only.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the nodes on the path to Success",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a path past an unknown node is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_POSSIBLE", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["ScriptedDecisionNode[ScriptedDecisionNode]true"], "opaqueNodes": 1}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gated journey is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

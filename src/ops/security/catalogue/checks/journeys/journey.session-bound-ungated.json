@@ -1,0 +1,65 @@
+{
+  "id": "journey.session-bound-ungated",
+  "family": "JRN",
+  "title": "Journey {element._id} has an ungated path that starts from an existing session",
+  "name": "Ungated path starts from Get Session Data",
+  "risk": "review",
+  "explanation": "The journey can be called directly and has an ungated path to Success that starts with Get Session Data. Such a journey is meant for a user who already has a session (step-up). If the platform refuses to run it without a session, the path is not a bypass. Whether it does is not known from the configuration.",
+  "riskRationale": "The path may be harmless, because a request without a session may fail at the first node. It is flagged for review, not as a bypass, until that behaviour is confirmed.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "UNGATED_DEFINITE"},
+        {"path": "createsAccount", "op": "eq", "value": false},
+        {"path": "sessionBound", "op": "eq", "value": true}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "identitySource"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Confirm that the journey fails without an existing session. If it does not, add a gate or set the journey to inner tree only.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the path to Success",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "an ungated path from Get Session Data is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": false, "createsAccount": false, "sessionBound": true, "denyReachesSuccess": false, "callers": 0, "path": ["SessionDataNode[SessionDataNode]outcome"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gated journey is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": true, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

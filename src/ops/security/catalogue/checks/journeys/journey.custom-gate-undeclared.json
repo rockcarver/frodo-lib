@@ -1,0 +1,63 @@
+{
+  "id": "journey.custom-gate-undeclared",
+  "family": "JRN",
+  "title": "Journey {element._id} relies on a custom node that probably decides who may continue",
+  "name": "Custom gate is not declared",
+  "risk": "info",
+  "explanation": "The journey can be called directly, and the only thing between the entry node and Success is a node that the analysis cannot judge but whose outcomes look like a decision (some lead to Success, others do not). It is probably the gate, and the analysis cannot confirm it. A declared gate would be counted as one.",
+  "riskRationale": "The journey is probably protected. The finding is informational: it asks for the custom node to be declared as a gate, which is not yet possible, so it only records that the protection rests on an unreviewed node.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": false},
+        {"path": "verdict", "op": "eq", "value": "PROBABLY_GATED"}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "verdict", "opaqueNodes"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Review the custom node. If it verifies the requester, no change is needed; the finding goes away when the node can be declared as a gate.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the custom node on the path to Success",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a decision-shaped unknown node is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "PROBABLY_GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": ["ScriptedDecisionNode[ScriptedDecisionNode]true"], "opaqueNodes": 1}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gated journey is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

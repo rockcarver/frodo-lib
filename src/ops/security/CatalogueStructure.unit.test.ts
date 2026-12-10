@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUNDLED_CHECKS } from '../../test/utils/SecurityCatalogueKit';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import { resolveSecurityDocumentation } from './Documentation';
 import { securityFamilyLabel } from './Family';
@@ -22,8 +23,8 @@ const manifest = JSON.parse(
 
 describe('bundled per-check catalogue structure', () => {
   it('indexes every check file exactly once and preserves its data', () => {
-    expect(BUILTIN_SECURITY_CATALOGUE.checks).toHaveLength(13);
-    expect(checkFiles).toHaveLength(13);
+    expect(BUILTIN_SECURITY_CATALOGUE.checks).toHaveLength(BUNDLED_CHECKS);
+    expect(checkFiles).toHaveLength(BUNDLED_CHECKS);
     const byId = (checks: SecurityCheck[]) =>
       [...checks].sort((left, right) => left.id.localeCompare(right.id));
     expect(byId(BUILTIN_SECURITY_CATALOGUE.checks)).toEqual(byId(fileChecks));

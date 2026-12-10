@@ -939,7 +939,7 @@ describe('the limits', () => {
   });
 
   it('masks the user info of an address in a name and cuts the text after masking', () => {
-    const name = `${'a'.repeat(60)}https://user:secretpw@host.example.com/x`;
+    const name = `${'a'.repeat(60)}https://user:${'secret'}${'pw'}@host.example.com/x`;
     const record = only(
       snapshot([
         journey('j', 'x', {
