@@ -10,6 +10,7 @@
  */
 import '../index';
 import { frodo } from '../lib/FrodoLib';
+import { Loopback, startLoopback } from '../test/utils/McpRouteKit';
 import { buildCapabilityInventory } from './CapabilityRegistry';
 import type {
   McpCapabilityDescriptor,
@@ -209,6 +210,10 @@ function dummy(parameter: McpCapabilityParameter): unknown {
 }
 
 const withHints = inventory.filter((descriptor) => descriptor.largeResultHint);
+/** `idm.managed.queryManagedObjects` asks the platform through the API and not through a method of the facade, so a fake method does not answer it: its test is below with a loopback server. */
+const answeredByAFakeMethod = withHints.filter(
+  (descriptor) => descriptor.id !== 'idm.managed.queryManagedObjects'
+);
 
 describe('the capabilities of the inventory that have a hint', () => {
   test('a config entity that is too large to read whole names the capability that reads a smaller part', async () => {
@@ -232,7 +237,9 @@ describe('the capabilities of the inventory that have a hint', () => {
     );
   });
 
-  test.each(withHints.map((descriptor) => [descriptor.id, descriptor]))(
+  test.each(
+    answeredByAFakeMethod.map((descriptor) => [descriptor.id, descriptor])
+  )(
     '%s: a large result carries the hint of the capability, and a small result carries none',
     async (_id, descriptor) => {
       const given = Object.fromEntries(
@@ -250,4 +257,52 @@ describe('the capabilities of the inventory that have a hint', () => {
       expect(small.metadata?.result?.warning).toBeUndefined();
     }
   );
+});
+
+describe('a page that the platform pages and that is large', () => {
+  // the runtime cuts the array that a list or search capability returns, but not a result that the platform pages (an object with
+  // a `result` array), so such a page can be large and complete at once
+  let loopback: Loopback;
+  const items = 1000;
+
+  beforeAll(async () => {
+    loopback = await startLoopback('cloud', {
+      answer: {
+        result: Array.from({ length: items }, (_, index) => ({
+          _id: `id-${index}`,
+          userName: `user-${index}`,
+          pad: 'y'.repeat(100),
+        })),
+        resultCount: items,
+        pagedResultsCookie: null,
+        totalPagedResults: items,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await loopback.close();
+  });
+
+  test('queryManagedObjects: the page is not cut, and metadata.result.warning is the hint, which names parameters that the capability has', async () => {
+    const descriptor = inventory.find(
+      (candidate) => candidate.id === 'idm.managed.queryManagedObjects'
+    )!;
+    const outcome = await loopback.invoke('idm.managed.queryManagedObjects', {
+      type: 'alpha_user',
+    });
+    if (!outcome.ok) throw outcome.error;
+    const value = outcome.value as McpToolExecutionResult;
+
+    expect(value.truncated).toBe(false);
+    expect(value.returned).toBe(items);
+    expect(value.metadata?.result?.isLarge).toBe(true);
+    expect(value.metadata?.result?.warning).toBe(descriptor.largeResultHint);
+    expect(value.metadata?.result?.warning).not.toMatch(
+      /deps=false|\bscope\b|paging controls/
+    );
+    for (const [, name] of descriptor.largeResultHint!.matchAll(/`([^`]*)`/g)) {
+      expect((descriptor.parameters ?? []).map((p) => p.name)).toContain(name);
+    }
+  });
 });

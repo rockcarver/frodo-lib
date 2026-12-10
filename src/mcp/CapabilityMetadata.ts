@@ -765,6 +765,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. ' +
       RELATIONSHIP_PATH_FILTER_WARNING,
+    largeResultHint:
+      'Pass a smaller `pageSize`, or `fields` that name only the properties that you need.',
   },
   'idm.managed.countManagedObjects': {
     argumentMode: 'named',
@@ -2225,6 +2227,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     notes:
       'Search connector objects with explicit systemName/systemObjectType/filter. Generic pageSize and pageToken are forwarded to the underlying IDM query.',
+    largeResultHint:
+      'Pass a smaller `pageSize`, or `fields` that name only the properties that you need.',
   },
   'script.readScript': {
     argumentMode: 'named',
