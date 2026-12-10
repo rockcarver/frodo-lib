@@ -68,12 +68,12 @@ describe('the node classification table', () => {
     for (const row of Object.values(NODE_CLASSIFICATION))
       counts[row.nodeClass] = (counts[row.nodeClass] ?? 0) + 1;
     expect(counts).toEqual({
-      gate: 38,
+      gate: 36,
       neutral: 115,
       'weak-signal': 40,
       proofing: 11,
       aggravator: 4,
-      opaque: 23,
+      opaque: 25,
       delegating: 3,
       'gate-suspend': 1,
       anonymous: 1,
@@ -81,6 +81,125 @@ describe('the node classification table', () => {
     expect(
       Object.values(NODE_CLASSIFICATION).filter((row) => row.basis === 'judge')
     ).toHaveLength(172);
+  });
+
+  it('keeps the outcomes and the surface of every gate and every identity source as they were reviewed', () => {
+    // [type, class, pass outcomes, condition outcomes, surface]: a change of one row is a visible change of this list
+    const reviewed = [
+      [
+        'ADDecisionNode',
+        'gate',
+        ['True'],
+        ['Password Expired', 'Cancelled'],
+        false,
+      ],
+      ['AgentDataStoreDecisionNode', 'gate', ['True'], [], false],
+      ['AttributeCollectorNode', 'neutral', [], [], 'conditional'],
+      ['DataStoreDecisionNode', 'gate', ['True'], [], false],
+      ['DeviceSigningVerifierNode', 'gate', ['Success'], [], false],
+      ['DuoNode', 'gate', ['True'], [], false],
+      ['DuoUniversalPromptNode', 'gate', ['True'], [], false],
+      ['EmailSuspendNode', 'gate-suspend', [], [], false],
+      ['IdentifyExistingUserNode', 'neutral', [], [], true],
+      ['IdentityAssertionDecisionNode', 'gate', ['Success'], [], false],
+      [
+        'IdentityStoreDecisionNode',
+        'gate',
+        ['True'],
+        ['Expired', 'Cancelled'],
+        false,
+      ],
+      ['IdxAuthStatusNode', 'gate', ['Success'], [], false],
+      ['IdxMobileValidateAuthRequestNode', 'gate', ['Success'], [], false],
+      ['IotAuthenticationNode', 'gate', ['Success'], [], false],
+      ['LdapDecisionNode', 'gate', ['True'], ['Expired', 'Cancelled'], false],
+      ['LnrsIidqaQuizDecisionNode', 'gate', ['Pass'], [], false],
+      ['LnrsOtpDecisionNode', 'gate', ['Pass'], [], false],
+      ['OathTokenVerifierNode', 'gate', ['Success'], [], false],
+      ['OctopusReturnNode', 'gate', ['True'], [], false],
+      ['OidcNode', 'gate', ['True'], [], false],
+      ['OneTimePasswordCollectorDecisionNode', 'gate', ['True'], [], false],
+      ['PassthroughAuthenticationNode', 'gate', ['Authenticated'], [], false],
+      ['PersistentCookieDecisionNode', 'gate', ['True'], [], false],
+      ['PingOneCredentialsVerification', 'gate', ['Success'], [], false],
+      [
+        'PingOneIdentityProviderHandlerNode',
+        'gate',
+        ['Account exists', 'Account exists, no link', 'No account exists'],
+        [],
+        false,
+      ],
+      [
+        'PingOneVerifyAuthentication',
+        'gate',
+        ['Success', 'Success (Patch ID)'],
+        [],
+        false,
+      ],
+      ['PushResultVerifierNode', 'gate', ['Success'], [], false],
+      ['QueryParameterNode', 'neutral', [], [], 'conditional'],
+      ['RadiusDecisionNode', 'gate', ['Accept'], [], false],
+      ['RecoveryCodeCollectorDecisionNode', 'gate', ['True'], [], false],
+      ['RequestHeaderNode', 'neutral', [], [], 'conditional'],
+      ['SecurID', 'gate', ['Success'], [], false],
+      ['SetStateNode', 'neutral', [], [], 'conditional'],
+      [
+        'SocialProviderHandlerNode',
+        'gate',
+        ['Account exists', 'No account exists'],
+        [],
+        false,
+      ],
+      [
+        'SocialProviderHandlerNodeV2',
+        'gate',
+        ['Account exists', 'No account exists'],
+        [],
+        false,
+      ],
+      ['UsernameCollectorNode', 'neutral', [], [], true],
+      ['ValidatedUsernameNode', 'neutral', [], [], true],
+      ['VerifyAuthCollectorDecisionNode', 'gate', ['True'], [], false],
+      ['WebAuthnAuthenticationNode', 'gate', ['Success'], [], false],
+      ['ZeroPageLoginNode', 'neutral', [], [], true],
+      ['iProovNode', 'gate', ['Success'], [], false],
+      ['product-CertificateUserExtractorNode', 'neutral', [], [], true],
+      ['product-CertificateValidationNode', 'gate', ['True'], [], false],
+      ['product-KerberosNode', 'gate', ['True'], [], false],
+      [
+        'product-Saml2Node',
+        'gate',
+        ['Account exists', 'No account exists'],
+        [],
+        false,
+      ],
+      ['product-SecurIdNode', 'gate', ['Success'], [], false],
+    ];
+    const actual = Object.entries(NODE_CLASSIFICATION)
+      .filter(
+        ([, row]) =>
+          row.nodeClass === 'gate' ||
+          row.nodeClass === 'gate-suspend' ||
+          row.surface !== undefined
+      )
+      .map(([id, row]) => [
+        id,
+        row.nodeClass,
+        row.passOutcomes ?? [],
+        row.conditionOutcomes ?? [],
+        row.surface ?? false,
+      ]);
+    expect(actual).toEqual(reviewed);
+  });
+
+  it('classifies as opaque the two gates whose outcomes are not confirmed on a tenant', () => {
+    for (const id of ['AmsterJwtDecisionNode', 'TypingDNADecisionNode'])
+      expect(NODE_CLASSIFICATION[id]).toEqual({
+        nodeClass: 'opaque',
+        basis: 'judge',
+        note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)',
+      });
+    expect(NODE_CLASSIFICATION.EmailSuspendNode.nodeClass).toBe('gate-suspend');
   });
 
   it('gives pass outcomes to gates only, and every gate at least one', () => {

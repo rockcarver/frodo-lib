@@ -101,9 +101,11 @@ describe('the recorded journeys of the library', () => {
       references: 134,
       lacking: 29,
     });
-    expect(corpus.failed).toHaveLength(22);
+    expect(corpus.failed).toHaveLength(21);
     const table = verdicts(corpus.records);
-    // a journey that cannot be shown protected is never reported as protected: the unread nodes are opaque
+    // a journey that cannot be shown protected is never reported as protected: the unread nodes are opaque, and a node that
+    // could not be read never counts as the custom gate that its outcomes look like: seven journeys rest on a gate or an
+    // inner journey that is unread here (the recording lacks the one by one reads), so they are possible, not probably gated
     expect(
       Object.fromEntries(
         Object.entries(table).filter(
@@ -111,16 +113,16 @@ describe('the recorded journeys of the library', () => {
         )
       )
     ).toEqual({
-      Agent: 'PROBABLY_GATED',
+      Agent: 'UNGATED_POSSIBLE',
       ForgottenUsername: 'GATED',
       FrodoTest: 'UNGATED_POSSIBLE',
-      FrodoTestJourney1: 'PROBABLY_GATED',
-      FrodoTestJourney2: 'PROBABLY_GATED',
+      FrodoTestJourney1: 'UNGATED_POSSIBLE',
+      FrodoTestJourney2: 'UNGATED_POSSIBLE',
       FrodoTestJourney3: 'UNGATED_POSSIBLE',
-      FrodoTestJourney6: 'PROBABLY_GATED',
-      FrodoTestJourney7: 'PROBABLY_GATED',
-      FrodoTestJourney8: 'PROBABLY_GATED',
-      FrodoTestJourney9: 'PROBABLY_GATED',
+      FrodoTestJourney6: 'UNGATED_POSSIBLE',
+      FrodoTestJourney7: 'UNGATED_POSSIBLE',
+      FrodoTestJourney8: 'UNGATED_POSSIBLE',
+      FrodoTestJourney9: 'UNGATED_POSSIBLE',
       Login: 'GATED',
       OrphanedTest: 'GATE_CONDITION',
       ProgressiveProfile: 'UNGATED_DEFINITE',
@@ -166,15 +168,15 @@ describe('the recorded journeys of the library', () => {
       'JourneyOps_2291468013/readJourneys_1183825603/1-Read-all-journeys_1009176082/recording.har',
       'NodeOps_3921382371/readNodes_1782823085/1-Read-nodes_1141397967/recording.har'
     );
-    // FrodoTestJourney8 and 9 are probably gated too, but they are disabled
+    // FrodoTestJourney8 and 9 are possible too, but they are disabled
     expect(await journeyFindings(b.records)).toEqual({
-      Agent: ['journey.custom-gate-undeclared'],
+      Agent: ['journey.session-gate-unverifiable'],
       FrodoTest: ['journey.session-gate-unverifiable'],
-      FrodoTestJourney1: ['journey.custom-gate-undeclared'],
-      FrodoTestJourney2: ['journey.custom-gate-undeclared'],
+      FrodoTestJourney1: ['journey.session-gate-unverifiable'],
+      FrodoTestJourney2: ['journey.session-gate-unverifiable'],
       FrodoTestJourney3: ['journey.session-gate-unverifiable'],
-      FrodoTestJourney6: ['journey.custom-gate-undeclared'],
-      FrodoTestJourney7: ['journey.custom-gate-undeclared'],
+      FrodoTestJourney6: ['journey.session-gate-unverifiable'],
+      FrodoTestJourney7: ['journey.session-gate-unverifiable'],
       OrphanedTest: ['journey.gate-condition-reaches-success'],
       ProgressiveProfile: ['journey.inner-journey-directly-callable'],
       Registration: ['journey.open-registration-session'],

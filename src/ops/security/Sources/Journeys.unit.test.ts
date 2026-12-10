@@ -212,6 +212,77 @@ describe('the journeys source', () => {
     expect(MAX_SECURITY_NODE_READS).toBe(2000);
   });
 
+  it('counts the reads of the first round against the limit of the second, so that the limit holds for the whole source', async () => {
+    // a page and two other nodes are read first (three reads); the page names two gates, and only one read is left
+    const ids = ['TRUE', 'FALSE'];
+    const reader = readers(
+      [
+        journey('j', 'pg', {
+          pg: ref('PageNode', { 'one-TRUE': SUCCESS, 'two-TRUE': SUCCESS }),
+          a: ref('EmailSuspendNode', { outcome: SUCCESS }),
+          b: ref('EmailSuspendNode', { outcome: SUCCESS }),
+        }),
+      ],
+      [],
+      {
+        pg: config('pg', ['one-TRUE', 'two-TRUE'], {
+          nodes: [
+            { _id: 'one', nodeType: GATE },
+            { _id: 'two', nodeType: GATE },
+          ] as never,
+        }),
+        a: config('a', ['outcome'], { objectLookup: true }),
+        b: config('b', ['outcome'], { objectLookup: true }),
+        one: config('one', ids),
+        two: config('two', ids),
+      }
+    );
+    const [record] = await readJourneysSecuritySource(
+      { state, maxNodeReads: 4 },
+      reader
+    );
+    expect(
+      reader.readNode.mock.calls.map(
+        ([call]) => (call as { nodeId: string }).nodeId
+      )
+    ).toEqual(['pg', 'a', 'b', 'one']);
+    // the gate that was not read is opaque, so the page is not trusted: with the second read the journey would be gated
+    expect(record).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
+  });
+
+  it('reads 2,000 nodes at most when no limit is given, and treats the other nodes as opaque', async () => {
+    const nodes: Record<string, ReturnType<typeof ref>> = {};
+    const all: Record<string, unknown> = {};
+    for (let index = 0; index < 2_500; index++) {
+      nodes[`s${index}`] = ref('EmailSuspendNode', { outcome: SUCCESS });
+      all[`s${index}`] = config(`s${index}`, ['outcome'], {
+        objectLookup: true,
+      });
+    }
+    const reader = readers([journey('j', 's0', nodes)], [], all);
+    const [record] = await readJourneysSecuritySource({ state }, reader);
+    expect(reader.readNode).toHaveBeenCalledTimes(MAX_SECURITY_NODE_READS);
+    expect(MAX_SECURITY_NODE_READS).toBe(2000);
+    expect(record.opaqueNodes).toBe(500);
+  });
+
+  it('does not take an Email Suspend node for a gate unless its configuration says that it looks the subject up', async () => {
+    const without = readers([suspendJourney()], [config('u', ['outcome'])], {
+      s: config('s', ['outcome']),
+    });
+    const [plain] = await readJourneysSecuritySource({ state }, without);
+    expect(plain).toMatchObject({ verdict: 'UNGATED_DEFINITE' });
+    // a configuration that does not carry the flag at all is not a lookup either
+    const bare = readers([suspendJourney()], [config('u', ['outcome'])], {
+      s: { _id: 's', _outcomes: [{ id: 'outcome', displayName: 'Outcome' }] },
+    });
+    const [absent] = await readJourneysSecuritySource({ state }, bare);
+    expect(absent).toMatchObject({ verdict: 'UNGATED_DEFINITE' });
+  });
+
   it('reads at most eight nodes at the same time', async () => {
     const nodes: Record<string, ReturnType<typeof ref>> = {};
     for (let index = 0; index < 40; index++)

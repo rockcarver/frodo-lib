@@ -61,7 +61,17 @@ const BOT_CHECK_NOTE = 'bot check, proves nothing about the subject';
 const ONESPAN_SAMPLE_NOTE = 'OneSpan sample node';
 const AUTHORIZATION_NOTE = 'authorization decision, not authentication';
 
-/** One row per line, in the order of the source table, so that a review can read it as a table. */
+/**
+ * One row per line, in the order of the source table, so that a review can read it as a table.
+ *
+ * The table is the reviewed classification of the research prototype with two
+ * deliberate differences: `AmsterJwtDecisionNode` and `TypingDNADecisionNode`
+ * are opaque here (their outcomes are not confirmed on a tenant), where the
+ * prototype made them gates. The two `designer-*` rows are custom Node Designer
+ * nodes of the tenant whose node types the table was checked against; they are
+ * opaque, as any type without a row would be, and they stay so that the drift
+ * test, which compares the table with that list, has nothing to explain.
+ */
 // prettier-ignore
 const ROWS: Record<string, NodeClassificationRow> = {
   ADDecisionNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'doc', conditionOutcomes: ['Password Expired', 'Cancelled'], note: 'Disabled/Account Expired/Account Locked are deny' },
@@ -70,7 +80,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   AccountLockoutNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   AgentDataStoreDecisionNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'doc' },
   AkamaiAccountProtectorNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
-  AmsterJwtDecisionNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'judge', note: 'outcomes not documented for Cloud; AM-only node' },
+  AmsterJwtDecisionNode: { nodeClass: 'opaque', basis: 'judge', note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)' },
   AnonymousSessionUpgradeNode: { nodeClass: 'neutral', basis: 'doc', note: 'upgrades an anonymous session; a gate must precede it' },
   AnonymousUserNode: { nodeClass: 'anonymous', basis: 'doc', note: 'maps unauthenticated users to a named anonymous account: an intended ungated session' },
   AppPolicyDecisionNode: { nodeClass: 'neutral', basis: 'doc', note: AUTHORIZATION_NOTE },
@@ -262,7 +272,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   TimeSinceDecisionNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TimerStartNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TimerStopNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
-  TypingDNADecisionNode: { nodeClass: 'gate', passOutcomes: ['Match'], basis: 'judge', note: 'behavioural biometric' },
+  TypingDNADecisionNode: { nodeClass: 'opaque', basis: 'judge', note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)' },
   TypingDNARecorder: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TypingDNAResetProfile: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TypingDNAShortPhraseCollector: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },

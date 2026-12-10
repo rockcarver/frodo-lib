@@ -100,6 +100,8 @@ export interface SessionGateLimits {
   maxNesting: number;
   /** The most characters of a name, type or outcome in a path. */
   maxTextLength: number;
+  /** The most nodes inside one Page Node that are followed; a page with more is opaque. */
+  maxPageChildren: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -108,6 +110,7 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxNodes: 20_000,
   maxNesting: 64,
   maxTextLength: 80,
+  maxPageChildren: 500,
 });
 
 export interface SessionGateOptions {
@@ -163,6 +166,13 @@ interface Member {
   id?: string;
   type: string;
   row: Readonly<NodeClassificationRow>;
+  /**
+   * The node is opaque because it could not be read or followed (it is
+   * unreadable or beyond the read limit, a page is too large), not because the
+   * table says that it is opaque on purpose. Such a node never decides the
+   * verdict as a custom gate does: what it hides is a doubt, not a custom gate.
+   */
+  unknown?: true;
 }
 
 interface Analysis {
@@ -190,10 +200,15 @@ const lower = (value: unknown): string => String(value).toLowerCase();
  * entry node that does not follow the edge by which a gate is passed (an
  * outcome that the table names as a pass outcome). Every other edge is
  * followed, so a gate that is wired wrongly shows up as a path to Success. The
- * rule that every uncertainty moves toward more findings holds throughout: a
- * node type without a row, a node that could not be read, an inner journey that
- * cannot be resolved and a journey that is too large to follow are opaque, and
- * an opaque node never counts as a gate.
+ * rule is: never fewer findings. A node type without a row, a node that could
+ * not be read, an inner journey that cannot be resolved and a journey that is
+ * too large to follow are opaque, and an opaque node never counts as a gate. The
+ * risk of a finding that depends on an opaque or unreadable node is review or
+ * info, never critical: that is the price of not knowing.
+ *
+ * When a journey has several paths to Success, the record describes the worst
+ * of them (the one that the checks rate highest), so that the order in which a
+ * tenant lists the outcomes of a node never lowers a finding.
  *
  * @param snapshot - The journeys and the node configurations that were read.
  * @param options - The classification and limits to use; the defaults for a scan.
@@ -322,23 +337,33 @@ export function analyzeSessionGates(
       )
         ? { ...member, row: OPAQUE_ROW }
         : member;
+    const opaque = (member: Member): Member => ({
+      ...member,
+      row: OPAQUE_ROW,
+      unknown: true,
+    });
     let members: Member[];
-    if (unreadable.has(id)) members = [{ id, type, row: OPAQUE_ROW }];
+    if (unreadable.has(id)) members = [opaque({ id, type, row: OPAQUE_ROW })];
     else if (PAGE_NODE_TYPES.includes(type)) {
       const children = configs.get(id)?.nodes;
-      members = Array.isArray(children)
-        ? children.map((child) =>
-            known({
-              id: child._id,
-              type: child.nodeType,
-              row: unreadable.has(child._id)
-                ? OPAQUE_ROW
-                : classify(child.nodeType),
-            })
-          )
-        : [{ id, type, row: OPAQUE_ROW }];
+      members =
+        Array.isArray(children) && children.length <= limits.maxPageChildren
+          ? children.map((child) =>
+              unreadable.has(child._id)
+                ? opaque({
+                    id: child._id,
+                    type: child.nodeType,
+                    row: OPAQUE_ROW,
+                  })
+                : known({
+                    id: child._id,
+                    type: child.nodeType,
+                    row: classify(child.nodeType),
+                  })
+            )
+          : [opaque({ id, type, row: OPAQUE_ROW })];
     } else if (type === CONFIG_PROVIDER_NODE_TYPE)
-      members = [{ id, type, row: OPAQUE_ROW }];
+      members = [opaque({ id, type, row: OPAQUE_ROW })];
     else members = [known({ id, type, row: classify(type) })];
     if (cacheable) memberCache.set(reference, members);
     return members;
@@ -433,6 +458,23 @@ export function analyzeSessionGates(
       return reach.some(Boolean) && reach.some((reached) => !reached);
     };
 
+    // how bad the finding is that the checks make of a path that reaches Success unchecked: an account that is created is
+    // open registration (medium), a path that starts from a session is the mildest (review), an identity that is named and
+    // nothing proved is the incident (critical), then the paths of an inner journey (low) and the rest (high). Two paths with
+    // the same rating differ in the flags they carry, and the one with more flags wins, so that no flag depends on the order
+    // in which the platform lists the outcomes of a node.
+    const hasCallers = (callers.get(journey._id)?.size ?? 0) > 0;
+    const rating = (step: Step): number => {
+      if (step.creates) return 3;
+      if (step.bound) return 1;
+      if (step.ident) return 5;
+      return hasCallers ? 2 : 4;
+    };
+    const rank = (step: Step): number =>
+      rating(step) * 8 +
+      (step.ident ? 4 : 0) +
+      (step.bound ? 2 : 0) +
+      (step.creates ? 1 : 0);
     const trail: Step[] = [];
     const found: Partial<
       Record<
@@ -470,7 +512,9 @@ export function analyzeSessionGates(
             : state.cond
               ? 'condition'
               : 'definite';
-        found[category] ??= index;
+        const best = found[category];
+        if (best === undefined || rank(state) > rank(trail[best]))
+          found[category] = index;
         // a wrong wire is only claimed on a path that no opaque node is on
         if (state.deny && !state.oo && !state.od) found.deny ??= index;
         continue;
@@ -490,7 +534,11 @@ export function analyzeSessionGates(
       seen.add(key);
       const members = membersOf(state.id, reference);
       const opaque = members.some(({ row }) => row.nodeClass === 'opaque');
-      const decides = opaque && decidesHere(reference);
+      // only a node that the table calls opaque decides like a custom gate; one that was not known is a doubt
+      const decides =
+        opaque &&
+        !members.some(({ unknown }) => unknown) &&
+        decidesHere(reference);
       const oo = state.oo || (opaque && !decides);
       const od = state.od || decides;
       const ident =
@@ -501,9 +549,7 @@ export function analyzeSessionGates(
       const bound =
         state.bound ||
         members.some(({ type }) => type === SESSION_DATA_NODE_TYPE);
-      const isInner =
-        reference.nodeType === INNER_TREE_NODE_TYPE &&
-        !unreadable.has(state.id);
+      const isInner = reference.nodeType === INNER_TREE_NODE_TYPE;
       for (const [outcome, target] of Object.entries(
         reference.connections ?? {}
       )) {
