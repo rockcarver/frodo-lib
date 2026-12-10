@@ -105,6 +105,14 @@ const REGULAR_TYPES = ['alpha_user', 'user'];
 const systemTypeRefusal = (type: string) =>
   `${type} is a managed system object type. Use the frodo.idm.managedSystem functions for this type, for example frodo.idm.managedSystem.readManagedSystemObject; the MCP capability of that name, idm.managedSystem.readManagedSystemObject, is offered by the admin policy only.`;
 
+/**
+ * What a guard of the config entity `managed` says about the same types: a caller of these functions asked for the
+ * definition of the type, not for one object, so the text names the function that reads an object and the one that
+ * reads the schema, and the policy that offers the MCP capabilities of those names.
+ */
+const configEntityRefusal = (type: string) =>
+  `${type} is a managed system object type, which the config entity managed is not used for. Read an object of the type with frodo.idm.managedSystem.readManagedSystemObject and its schema with frodo.idm.managedSystem.schema.readManagedSystemObjectSchema; the MCP capabilities of those names, idm.managedSystem.readManagedSystemObject and idm.managedSystem.schema.readManagedSystemObjectSchema, are offered by the admin policy only.`;
+
 beforeEach(() => {
   calls.length = 0;
   answer = emptyPage;
@@ -548,7 +556,7 @@ describe('IdmConfigOps: the functions of one entry of a config entity refuse a m
         await expect(call('managed', type)).rejects.toMatchObject({
           originalErrors: [
             expect.objectContaining({
-              message: systemTypeRefusal(type),
+              message: configEntityRefusal(type),
             }),
           ],
         });
