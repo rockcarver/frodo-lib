@@ -10,6 +10,20 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-72] - 2026-12-10
+
+### Added
+- Added the `largeResultHint` descriptor field and a top-level `warnings` entry to MCP results. These additions provide optional metadata about the request, helping users understand result limitations and warnings (#1300).
+- Enhanced the MCP capability layer to make managed object definitions findable and clarify MCP limits. This improvement aids in capability searches and error message clarity (#1296).
+
+### Fixed
+- Corrected the MCP capability parameters to align with library signatures, resolving issues where required arguments were incorrectly marked, leading to runtime errors (#1299).
+- Fixed updates to relationship and flat schema properties to ensure changes affect only the specified fields, enhancing precision in property updates (#1294, #1293).
+- Adjusted `setSchemaProperty` to modify the type's required list only when the `required` attribute is a boolean, preventing unintended modifications to required lists (#1292).
+
+### Security
+- Introduced journey gating checks to `frodo security`, including nine checks for the `journeys` source. This enhancement allows for analysis of realm journeys to determine session issuance capabilities (#1298).
+
 ## [v5.0.0-71] - 2026-12-09
 
 ### Added
@@ -3290,6 +3304,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-72]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-71...v5.0.0-72
 [v5.0.0-71]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-70...v5.0.0-71
 [v5.0.0-70]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-69...v5.0.0-70
 [v5.0.0-69]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-68...v5.0.0-69
