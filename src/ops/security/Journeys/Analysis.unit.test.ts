@@ -194,6 +194,61 @@ describe('what a gate protects', () => {
     expect(only(data).verdict).toBe('GATED');
   });
 
+  it('reads the display name of an outcome from the first entry that has its id, and skips what is not an entry', () => {
+    const gateWith = (outcomes: unknown) =>
+      only(
+        snapshot(
+          [
+            journey('j', 'u', {
+              u: username('g'),
+              g: ref(GATE, { o1: SUCCESS, o2: FAILURE }),
+            }),
+          ],
+          [
+            config('u', ['outcome']),
+            { _id: 'g', _outcomes: outcomes } as SessionGateNode,
+          ]
+        )
+      );
+    // the first entry of an id says what the outcome is called, as it did when the entries were searched one by one
+    expect(
+      gateWith([
+        null,
+        { id: 7, displayName: 'True' },
+        { id: 'o1', displayName: 'True' },
+        { id: 'o1', displayName: 'Other' },
+        { id: 'o2', displayName: 'False' },
+      ]).verdict
+    ).toBe('GATED');
+    expect(
+      gateWith([
+        { id: 'o1', displayName: 'Other' },
+        { id: 'o1', displayName: 'True' },
+        { id: 'o2', displayName: 'False' },
+      ]).verdict
+    ).toBe('UNGATED_POSSIBLE');
+    // an entry without a display name gives an empty one, not the one of a later entry
+    expect(
+      gateWith([{ id: 'o1' }, { id: 'o1', displayName: 'True' }]).verdict
+    ).toBe('UNGATED_POSSIBLE');
+    // a node whose outcomes are not a list is read as one without outcomes
+    expect(gateWith('not a list').verdict).toBe('UNGATED_POSSIBLE');
+    expect(gateWith(undefined).verdict).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('answers at once for a node with 20,000 outcomes, stored and wired, none of which is a pass outcome', () => {
+    const connections: Record<string, string> = {};
+    for (let at = 0; at < 20_000; at++) connections[`o${at}`] = FAILURE;
+    const data = snapshot(
+      [journey('j', 'u', { u: username('g'), g: ref(GATE, connections) })],
+      [config('u', ['outcome']), config('g', Object.keys(connections))]
+    );
+    const started = Date.now();
+    const record = only(data);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(record).toMatchObject({ verdict: 'NO_SUCCESS_PATH' });
+  });
+
   it.each(['FALSE', 'LOCKED', 'Error', 'unlisted-outcome'])(
     'follows the outcome %s of a gate, so that a wrong wire is a path to Success',
     (outcome) => {
@@ -579,6 +634,112 @@ describe('a Page Node with many children', () => {
       [config('pg', ['true', 'false'], { nodes: children })]
     );
     expect(only(data).verdict).toBe('UNGATED_POSSIBLE');
+  });
+});
+
+describe('a Page Node with many outcomes', () => {
+  const LIMIT = SESSION_GATE_LIMITS.maxPageOutcomes;
+  /** The outcome ids of a page with one gate: the two of the gate, then as many more as the count says. */
+  const outcomeIds = (count: number) => [
+    'kid-TRUE',
+    'kid-FALSE',
+    ...Array.from({ length: count - 2 }, (_, at) => `extra-${at}`),
+  ];
+  /** A page with one gate, `wired` outcomes in the journey and `stored` in the configuration; the gate is passed by `kid-TRUE`. */
+  const pageWith = (wired: number, stored = wired) =>
+    snapshot(
+      [
+        journey('j', 'pg', {
+          pg: ref(
+            'PageNode',
+            Object.fromEntries(
+              outcomeIds(wired).map((id) => [
+                id,
+                id === 'kid-TRUE' ? SUCCESS : FAILURE,
+              ])
+            )
+          ),
+        }),
+      ],
+      [
+        config('pg', outcomeIds(stored), {
+          nodes: [{ _id: 'kid', nodeType: GATE }],
+        }),
+      ]
+    );
+
+  it('has a limit of 2,000 outcomes', () => {
+    expect(LIMIT).toBe(2_000);
+  });
+
+  it('reads a page of exactly the limit of outcomes, wired and stored', () => {
+    expect(only(pageWith(LIMIT))).toMatchObject({
+      verdict: 'GATED',
+      opaqueNodes: 0,
+    });
+    expect(only(pageWith(LIMIT, 2))).toMatchObject({ verdict: 'GATED' });
+    expect(only(pageWith(2, LIMIT))).toMatchObject({ verdict: 'GATED' });
+  });
+
+  it('treats a page with one outcome more than the limit as opaque, whether the outcomes are wired or only stored', () => {
+    for (const record of [
+      only(pageWith(LIMIT + 1)),
+      only(pageWith(LIMIT + 1, 2)),
+      only(pageWith(2, LIMIT + 1)),
+    ])
+      expect(record).toMatchObject({
+        verdict: 'UNGATED_POSSIBLE',
+        opaqueNodes: 1,
+      });
+  });
+
+  it('follows the limit that it is given', () => {
+    const limits = (maxPageOutcomes: number) => ({
+      limits: { maxPageOutcomes },
+    });
+    expect(only(pageWith(3), limits(3)).verdict).toBe('GATED');
+    expect(only(pageWith(4), limits(3)).verdict).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('never calls a page with too many outcomes a custom gate, whatever it holds', () => {
+    const children = [{ _id: 'a', nodeType: 'ScriptedDecisionNode' }];
+    const wide = (count: number) => {
+      const connections: Record<string, string> = {
+        yes: SUCCESS,
+        no: FAILURE,
+      };
+      for (let at = 2; at < count; at++) connections[`o${at}`] = FAILURE;
+      return snapshot(
+        [journey('j', 'pg', { pg: ref('PageNode', connections) })],
+        [config('pg', Object.keys(connections), { nodes: children })]
+      );
+    };
+    expect(only(wide(LIMIT)).verdict).toBe('PROBABLY_GATED');
+    expect(only(wide(LIMIT + 1)).verdict).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('answers at once for a page of 500 children with 5,000 outcomes', () => {
+    const children = Array.from(
+      { length: SESSION_GATE_LIMITS.maxPageChildren },
+      (_, index) => ({ _id: `n${index}`, nodeType: GATE })
+    );
+    const outcomes: Record<string, string> = {};
+    for (const child of children)
+      for (const name of GATE_IDS)
+        outcomes[`${child._id}-${name}`] = name === 'TRUE' ? SUCCESS : FAILURE;
+    for (let at = 0; at < 2_500; at++) outcomes[`extra-${at}`] = FAILURE;
+    expect(Object.keys(outcomes)).toHaveLength(5_000);
+    const data = snapshot(
+      [journey('j', 'pg', { pg: ref('PageNode', outcomes) })],
+      [config('pg', Object.keys(outcomes), { nodes: children })]
+    );
+    const started = Date.now();
+    const record = only(data);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(record).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
   });
 });
 

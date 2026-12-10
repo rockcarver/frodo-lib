@@ -103,6 +103,8 @@ export interface SessionGateLimits {
   maxTextLength: number;
   /** The most nodes inside one Page Node that are followed; a page with more is opaque. */
   maxPageChildren: number;
+  /** The most outcomes of one Page Node, stored or wired, that are followed; a page with more is opaque. */
+  maxPageOutcomes: number;
 }
 
 export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
@@ -112,6 +114,7 @@ export const SESSION_GATE_LIMITS: Readonly<SessionGateLimits> = Object.freeze({
   maxNesting: 64,
   maxTextLength: 80,
   maxPageChildren: 500,
+  maxPageOutcomes: 2_000,
 });
 
 export interface SessionGateOptions {
@@ -228,10 +231,10 @@ const MEDIUM_RATING = 3;
  * there. A doubt anywhere on the path wins over a custom gate, whether it is on
  * the same node, on another node of the path or inside an inner journey that
  * the path evaluates: a flag for the doubt is carried along the path next to
- * the one for a custom gate. A page that holds more children than the limit
- * allows is a doubt too, and so is an inner journey that is not there, too deep
- * to follow or not analysed; a journey that evaluates itself is not, because
- * nothing is hidden in it.
+ * the one for a custom gate. A page that holds more children or outcomes than
+ * the limits allow is a doubt too, and so is an inner journey that is not
+ * there, too deep to follow or not analysed; a journey that evaluates itself is
+ * not, because nothing is hidden in it.
  *
  * When a journey has several paths to Success, the record describes the worst
  * of them (the one that the checks rate highest), so that the order in which a
@@ -319,12 +322,25 @@ export function analyzeSessionGates(
     return result;
   };
 
+  // the display name of each outcome of a node, built once, so that a node with many outcomes costs no more than its size
+  const outcomeNames = new WeakMap<SessionGateNode, Map<string, string>>();
   const outcomeName = (
     configuration: SessionGateNode | undefined,
     outcome: string
-  ): string =>
-    (configuration?._outcomes ?? []).find((entry) => entry?.id === outcome)
-      ?.displayName ?? '';
+  ): string => {
+    if (!configuration) return '';
+    let names = outcomeNames.get(configuration);
+    if (!names) {
+      names = new Map();
+      for (const entry of Array.isArray(configuration._outcomes)
+        ? configuration._outcomes
+        : [])
+        if (typeof entry?.id === 'string' && !names.has(entry.id))
+          names.set(entry.id, entry.displayName ?? '');
+      outcomeNames.set(configuration, names);
+    }
+    return names.get(outcome) ?? '';
+  };
 
   /** What an outcome of a node is called: its id and its display name, in lower case. */
   const namesOf = (id: string, outcome: string): string[] =>
@@ -388,22 +404,31 @@ export function analyzeSessionGates(
     if (unreadable.has(id))
       members = [doubt({ id, type, row: OPAQUE_ROW }, 'unreadable')];
     else if (PAGE_NODE_TYPES.includes(type)) {
-      const children = configs.get(id)?.nodes;
-      members =
-        Array.isArray(children) && children.length <= limits.maxPageChildren
-          ? children.map((child) =>
-              unreadable.has(child._id)
-                ? doubt(
-                    { id: child._id, type: child.nodeType, row: OPAQUE_ROW },
-                    'unreadable'
-                  )
-                : known({
-                    id: child._id,
-                    type: child.nodeType,
-                    row: classify(child.nodeType),
-                  })
-            )
-          : [doubt({ id, type, row: OPAQUE_ROW }, 'unreadable')];
+      const page = configs.get(id);
+      const children = page?.nodes;
+      const whole = { id, type, row: OPAQUE_ROW };
+      // the outcomes that a page offers and the outcomes that the journey wires: a page that is larger than a real one is not followed
+      const outcomes = Math.max(
+        Array.isArray(page?._outcomes) ? page._outcomes.length : 0,
+        Object.keys(reference?.connections ?? {}).length
+      );
+      if (!Array.isArray(children) || children.length > limits.maxPageChildren)
+        members = [doubt(whole, 'unreadable')];
+      else if (outcomes > limits.maxPageOutcomes)
+        members = [doubt(whole, 'unknown')];
+      else
+        members = children.map((child) =>
+          unreadable.has(child._id)
+            ? doubt(
+                { id: child._id, type: child.nodeType, row: OPAQUE_ROW },
+                'unreadable'
+              )
+            : known({
+                id: child._id,
+                type: child.nodeType,
+                row: classify(child.nodeType),
+              })
+        );
     } else if (type === CONFIG_PROVIDER_NODE_TYPE)
       members = [doubt({ id, type, row: OPAQUE_ROW }, 'unknown')];
     else members = [known({ id, type, row: classify(type) })];
