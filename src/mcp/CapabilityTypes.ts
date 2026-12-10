@@ -187,6 +187,11 @@ export type McpCapabilityDescriptor = {
   /** Curated natural-language phrases used to retrieve this capability. */
   semanticAliases?: string[];
   /**
+   * One sentence that says how to narrow a result of this capability that is large for inline agent use. Set from
+   * {@link OperationCapabilityMeta.largeResultHint} when declared; absent otherwise.
+   */
+  largeResultHint?: string;
+  /**
    * A credential beyond the standard AM/IDM bearer token this capability
    * requires. When set, the runtime verifies it's present on the dispatching
    * Frodo instance's state before invoking the descriptor, and fails fast with
@@ -314,6 +319,31 @@ export type OperationCapabilityMeta = {
 
   /** Curated natural-language phrases used for capability retrieval. */
   semanticAliases?: string[];
+
+  /**
+   * One sentence that says how to narrow a result of this capability that is large for inline agent use. When the result of a
+   * call of the capability is large (`metadata.result.isLarge`), the runtime writes this sentence into
+   * `metadata.result.warning` in place of its generic text; a capability without it keeps the generic text.
+   *
+   * @remarks
+   * The generic text names things that most capabilities do not have, so a hint is written for a capability that returns a
+   * large result of one object (an export, a read of one entity), or a page that the platform pages and the runtime does not
+   * cut, and for which a narrower read or a smaller page exists. Write it as one sentence that stands alone, because it is
+   * shown without the rest of the descriptor:
+   *
+   * - A name in backticks is a capability id, or a parameter of this capability, or a parameter of the capability named
+   *   before it in the sentence. The test of the inventory reads the sentence that way and fails for any other name. Put a
+   *   value or the key of an option in double quotes, never in backticks.
+   * - It never tells the caller to set an option to the value that the call has without it: the call of an export without
+   *   `options` passes the default of its descriptor or of the facade, and a hint that asks for that value repeats the large
+   *   call. The test of the inventory lists every option key and value that a hint puts in double quotes, and compares it with
+   *   those defaults.
+   * - A capability that the sentence names is offered by every policy that offers this one, so that the caller can follow it.
+   * - It names no option or command of a command line, and no tool of the MCP server.
+   *
+   * Set it on the exact id of the capability, never on a module prefix: it would reach every capability under the prefix.
+   */
+  largeResultHint?: string;
 
   /** Explicit MCP-facing argument mode override for the capability. */
   argumentMode?: McpCapabilityArgumentMode;

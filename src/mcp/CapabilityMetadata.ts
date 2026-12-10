@@ -40,6 +40,15 @@ const ESV_PLACEHOLDER_NOTE =
   'Script text must not contain `&{esv.<name>}` for an ESV that does not exist, not even in a comment: it can stop AM from starting, and the write is refused. To read an ESV in a script use `systemEnv.getProperty("esv.my.name")`; the ESV must exist in that form too, and that form is not checked here.';
 
 /**
+ * What an agent must know about a filter of `queryManagedObjects` or `countManagedObjects` that goes into a relationship array.
+ * @remarks
+ * It is the sentence in the notes of both capabilities and the text of the `warnings` entry that the runtime adds to the result
+ * of a call whose filter has such a path (`detectRelationshipPathFilter`), so that the two cannot drift apart.
+ */
+export const RELATIONSHIP_PATH_FILTER_WARNING =
+  'A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.';
+
+/**
  * Static map of capability ID prefixes and exact IDs to explicit metadata overrides.
  *
  * For each entry:
@@ -438,6 +447,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsRealm: true,
     notes:
       'Bulk journey export. In MCP, scope="bulk" defaults to a thin export bundle (deps=false, useStringArrays=true, coords=true). Request deps=true only when a full dependency bundle is required.',
+    largeResultHint:
+      'Export one journey with `authn.journey.exportJourney` and its `treeId`.',
   },
   'app.template.readCatalog': {
     // The whole catalog is about 1.5 MB of form definitions, far over what a
@@ -752,7 +763,10 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     supportsIncludeTotal: true,
     notes:
-      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
+      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. ' +
+      RELATIONSHIP_PATH_FILTER_WARNING,
+    largeResultHint:
+      'Pass a smaller `pageSize`, or `fields` that name only the properties that you need.',
   },
   'idm.managed.countManagedObjects': {
     argumentMode: 'named',
@@ -769,7 +783,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
+      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. ' +
+      RELATIONSHIP_PATH_FILTER_WARNING,
   },
   'idm.config.createConfigEntity': {
     argumentMode: 'named',
@@ -879,6 +894,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'field policies',
     ],
     notes: 'Read config entities of one type with namedArgs { type }.',
+    largeResultHint:
+      'Read the one entity that you need with `idm.config.readConfigEntity` and its `entityId`, and one part of a large entity with `idm.config.readSubConfigEntity` and its `name`.',
   },
   'idm.config.readConfigEntity': {
     argumentMode: 'named',
@@ -896,6 +913,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     ],
     notes:
       'Read one config entity with namedArgs { entityId }. The entity managed is large on a Cloud tenant (200 KiB and more) and can be above the inline result limit of the MCP server, so the result is then replaced and holds no data: read one type with idm.config.readSubConfigEntity (entityId "managed", name the type, for example alpha_user), or the schema of the type with idm.managed.schema.readManagedObjectSchema.',
+    largeResultHint:
+      'Read one part of a large entity with `idm.config.readSubConfigEntity`, giving `entityId` and `name`; for the entity "managed" the name is the managed object type, for example "alpha_user".',
   },
   'idm.config.readSubConfigEntity': {
     argumentMode: 'named',
@@ -2208,6 +2227,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     notes:
       'Search connector objects with explicit systemName/systemObjectType/filter. Generic pageSize and pageToken are forwarded to the underlying IDM query.',
+    largeResultHint:
+      'Pass a smaller `pageSize`, or `fields` that name only the properties that you need.',
   },
   'script.readScript': {
     argumentMode: 'named',
@@ -3863,6 +3884,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     riskClass: 'critical',
     notes:
       'Exports the entire tenant configuration in one call, whose graph includes cloud.secret.exportSecrets (ESV secret values), secretStore.exportSecretStores (global and per-realm), and OAuth2/SAML/social-IdP client configs. Previously medium purely from the export operationType default; the aggregate payload is at least as sensitive as any individual secret-bearing export it pulls in.',
+    largeResultHint:
+      'Export one type with the export capability of that type, for example `script.exportScripts`, or pass `options` with "onlyRealm" or "onlyGlobal" set to true, or with "includeStatic" or "includeDynamic" set to false.',
   },
   'config.importFullConfiguration': {
     mutating: true,
@@ -3958,6 +3981,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'user.importUserGroups': { excludeParameters: ['resultCallback'] },
   'saml2.entityProvider.exportSaml2Providers': {
     excludeParameters: ['resultCallback'],
+    largeResultHint:
+      'Export one provider with `saml2.entityProvider.exportSaml2Provider` and its `entityId`, or pass `options` with "deps" set to false to leave out the scripts.',
   },
   'saml2.entityProvider.importSaml2Providers': {
     excludeParameters: ['resultCallback'],
@@ -3970,6 +3995,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
   'oauth2oidc.client.exportOAuth2Clients': {
     excludeParameters: ['resultCallback'],
+    largeResultHint:
+      'Export one client with `oauth2oidc.client.exportOAuth2Client` and its `clientId`, or pass `options` with "deps" set to false to leave out the scripts.',
   },
   'oauth2oidc.client.importOAuth2Clients': {
     excludeParameters: ['resultCallback'],
@@ -4348,7 +4375,11 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'script.createScriptExportTemplate': { excluded: true },
   'scriptType.createScriptTypeExportTemplate': { excluded: true },
   'scriptType.importScriptTypes': { excludeParameters: ['resultCallback'] },
-  'scriptType.exportScriptTypes': { excludeParameters: ['resultCallback'] },
+  'scriptType.exportScriptTypes': {
+    excludeParameters: ['resultCallback'],
+    largeResultHint:
+      'Read the one script type that you need with `scriptType.readScriptType` and its `scriptTypeId`.',
+  },
   'secretStore.createSecretStoreExportTemplate': { excluded: true },
   'theme.createThemeExportTemplate': { excluded: true },
   'email.template.createEmailTemplateExportTemplate': { excluded: true },
@@ -4378,6 +4409,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'high',
     notes: 'Same payload shape as server.exportServer, for every server.',
+    largeResultHint:
+      'Export one server with `server.exportServer` and its `serverId`, or with `server.exportServerByUrl` and its `serverUrl`.',
   },
   'service.getListOfServices': {
     mutating: false,
@@ -4498,6 +4531,44 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
   'idm.managed.schema.inferManagedObjectSchemaRelationshipReverseIdentity': {
     excluded: true, // Pure schema inspector, not a standalone tenant operation.
+  },
+
+  // ── How to narrow a large result of a capability that has no other entry ──────
+  'cloud.iga.workflow.exportWorkflows': {
+    largeResultHint:
+      'Export one workflow with `cloud.iga.workflow.exportWorkflow` and its `workflowId`, or pass `options` with "deps" set to false to leave out the email templates, request forms, request types and events.',
+  },
+  'idm.config.exportConfigEntities': {
+    largeResultHint:
+      'Export one entity with `idm.config.exportConfigEntity` and its `entityId`, or pass `options` with "entitiesToExport" set to the list of entity ids that you need.',
+  },
+  'script.exportScripts': {
+    largeResultHint:
+      'Export one script with `script.exportScript` and its `scriptId`, or with `script.exportScriptByName` and its `scriptName`.',
+  },
+  'cloud.iga.requestType.exportRequestTypes': {
+    largeResultHint:
+      'Export one request type with `cloud.iga.requestType.exportRequestType` and its `typeId`, or with `cloud.iga.requestType.exportRequestTypeByName` and its `typeName`.',
+  },
+  'am.config.exportAmConfigEntities': {
+    largeResultHint:
+      'Pass `onlyRealm` as true to export only the configuration of the active realm, or `onlyGlobal` as true to export only the global configuration; both as true export both.',
+  },
+  'authn.node.exportNodes': {
+    largeResultHint:
+      'Read one node with `authn.node.readNode`, giving `nodeId` and `nodeType`, or the nodes of one type with `authn.node.readNodesByType` and its `nodeType`.',
+  },
+  'cloud.iga.certificationTemplate.exportCertificationTemplates': {
+    largeResultHint:
+      'Export one certification template with `cloud.iga.certificationTemplate.exportCertificationTemplate` and its `templateId`, or with `cloud.iga.certificationTemplate.exportCertificationTemplateByName` and its `templateName`.',
+  },
+  'cloud.iga.event.exportEvents': {
+    largeResultHint:
+      'Export one event with `cloud.iga.event.exportEvent` and its `eventId`, or with `cloud.iga.event.exportEventByName` and its `eventName`.',
+  },
+  'agent.exportAgents': {
+    largeResultHint:
+      'Export one agent with `agent.exportAgent` and its `agentId`, or one type of agent with `agent.exportWebAgents`, `agent.exportJavaAgents`, `agent.exportIdentityGatewayAgents` or `agent.exportAIAgents`.',
   },
 };
 
