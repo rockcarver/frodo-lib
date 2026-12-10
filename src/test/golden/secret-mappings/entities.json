@@ -1,0 +1,59 @@
+{
+  "alpha": [
+    {
+      "_id": "am.services.zion.worker.credential",
+      "_rev": "518043544",
+      "secretId": "am.services.zion.worker.credential",
+      "aliases": [
+        "esv-zion-worker-credential",
+        "esv-zion-worker-credential-2"
+      ],
+      "_type": {
+        "_id": "mappings",
+        "name": "Mappings",
+        "collection": true
+      }
+    },
+    {
+      "_id": "am.applications.agents.remote.consent.request.signing.ES256",
+      "_rev": "74952968",
+      "secretId": "am.applications.agents.remote.consent.request.signing.ES256",
+      "aliases": [
+        "esv-matrix-signing-${HOST}",
+        "Schlüssel für Signatur"
+      ],
+      "lastChanged": "2026-11-20T09:30:00.000Z",
+      "_type": {
+        "_id": "mappings",
+        "name": "Mappings",
+        "collection": true
+      }
+    },
+    {
+      "_id": "am.services.oauth2.oidc.signing.RSA",
+      "_rev": "-2046502567",
+      "secretId": "am.services.oauth2.oidc.signing.RSA",
+      "aliases": [],
+      "_type": {
+        "_id": "mappings",
+        "name": "Mappings",
+        "collection": true
+      }
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "am.authentication.nodes.persistentcookie.encryption",
+      "_rev": "-161166124",
+      "secretId": "am.authentication.nodes.persistentcookie.encryption",
+      "aliases": [
+        "esv-bravo-cookie-key"
+      ],
+      "_type": {
+        "_id": "mappings",
+        "name": "Mappings",
+        "collection": true
+      }
+    }
+  ]
+}

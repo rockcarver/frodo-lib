@@ -1,0 +1,15 @@
+[
+  {
+    "_id": "endpoint/groovy",
+    "description": "test",
+    "type": "groovy",
+    "source": "  import org.forgerock.json.resource.CreateRequest\n  import org.forgerock.json.resource.ReadRequest\n  import org.forgerock.json.resource.UpdateRequest\n  import org.forgerock.json.resource.PatchRequest\n  import org.forgerock.json.resource.DeleteRequest\n  import org.forgerock.json.resource.NotSupportedException\n\n  if (request instanceof CreateRequest) {\n    // POST\n    return []\n  } else if (request instanceof ReadRequest) {\n    // GET\n    return []\n  } else if (request instanceof UpdateRequest) {\n    // PUT\n    return []\n  } else if (request instanceof PatchRequest) {\n    return []\n  } else if (request instanceof DeleteRequest) {\n    return []\n  } else {\n    throw new NotSupportedException(request.getClass().getName());\n  }\n"
+  },
+  {
+    "_id": "endpoint/javascript",
+    "description": "test",
+    "globalsObject": "\"  {\\n    \\\"request\\\": {\\n      \\\"method\\\": \\\"create\\\"\\n    }\\n  }\"",
+    "type": "text/javascript",
+    "source": "  (function () {\n    if (request.method === 'create') {\n      // POST\n      return {};\n    } else if (request.method === 'read') {\n      // GET\n      return {};\n    } else if (request.method === 'update') {\n      // PUT\n      return {};\n    } else if (request.method === 'patch') {\n      return {};\n    } else if (request.method === 'delete') {\n      return {};\n    }\n    throw { code: 500, message: 'Unknown error' };\n  }());\n"
+  }
+]

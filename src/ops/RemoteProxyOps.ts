@@ -17,10 +17,28 @@ import {
   updateProgressIndicator,
 } from '../utils/Console';
 import { getMetadata } from '../utils/ExportImportUtils';
+import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { getHostOnlyUrl } from '../utils/ForgeRockUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { readConfigEntitiesByType } from './IdmConfigOps';
-import { ExportMetaData, ResultCallback } from './OpsTypes';
+import {
+  mergeAndWriteList,
+  mergeList,
+  splitList,
+  withoutRequest,
+  type AfterOverrides,
+  type ListRead,
+  type ListSpec,
+} from './internal/FileSetEngine';
+import { replaceSecretsAfterOverrides } from './internal/SecretReferences';
+import {
+  ExportMetaData,
+  ResultCallback,
+  type ConfigTypeDescriptor,
+  type PullFinding,
+  type PullResult,
+  type PushOutcome,
+} from './OpsTypes';
 
 export type RemoteProxy = {
   /**
@@ -184,6 +202,19 @@ export type RemoteProxy = {
     resultCallback?: ResultCallback<RemoteProxySkeleton>
   ): Promise<RemoteProxySkeleton[]>;
   /**
+   * Pull the remote proxies as a file set. The pull reads the configuration entities whose id starts with `external.idm/` with `readRemoteProxies`, one request, and splits what it read; it does not read the proxies one by one, and it cannot be narrowed to one proxy (narrow the file set that it gives). The file set holds one file for each remote proxy, `remote-proxies/<name>.json`, with `_rev` kept, the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text, and owns the folder `remote-proxies`. A secret is never written to a file in the clear, and the pull does not refuse the proxy for it: a member that is called `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without an underscore or a hyphen) at any depth and is a text that is not empty and is not a reference, a reference with a default (`&{name|value}`), and a value that the tenant has encrypted (an object that has `$crypto` as a member, in the closed shape that IDM writes or not, whatever else it holds) at any depth and under any name, are replaced by a reference to an ESV, `&{esv.remote.proxy.<name of the proxy>.<place of the value>}`, with the words of the name and of the place in lower case. A member that is called like that and holds a list or an object is a secret as a whole: every text in it, at any depth, is replaced (the member or the number of the entry goes on in the place), and an object in it that has `$crypto` as a member, whatever else it holds, is replaced as a whole. A reference without a default, `null`, an empty text, a number, a boolean and a member that is absent stay as they are. Each reference that the pull made is a `notice` finding of the proxy: it names the place of the value and the reference, never the value (a hidden character in a name of a member, such as an override of the direction, a zero width space or a line separator, is written as an escape), and says that an ESV with that name must hold the value before the proxy is pushed. A proxy whose address of the receiving tenant (`instanceUrl` or `tokenEndpoint`) has the host written out is kept as it is and gets one `notice` finding that names those members: the same file goes to that host on every tenant that it is pushed to. A name that is not a name that a remote proxy can have (1 to 100 characters, starting with a letter or a digit, and only letters, digits, `.`, `_` and `-`) is a `refused` finding and the proxy is not written, because IDM cannot read such an entity back or delete it. What cannot be written is a finding and not an error, so one bad entry does not stop the others: an entry that has no id, an entry whose id does not start with `external.idm/` (a `not-of-type` notice), and a name whose file another proxy has (the id that sorts first keeps it, also on a file system that ignores case; the other is a `collision`). A pull in which a proxy could not be written owns no folder, so that a caller that cleans owned folders cannot remove the file of a proxy that the pull lacks. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
+   * @throws {FrodoError} if the remote proxies cannot be read, or the answer of the tenant holds no list
+   */
+  pullRemoteProxiesConfig(): Promise<PullResult>;
+  /**
+   * Push the remote proxies from a file set: read the `.json` files of the folder `remote-proxies` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each remote proxy with `updateRemoteProxy`, one update request, `PUT config/external.idm/<name>`, one after the other in the order of their ids; no proxy is read first and none is deleted. The id of a proxy is the `_id` that its file holds and never the name of the file: it has to be `external.idm/` and one name and hold no `${`, and the later of two files that hold one id fails. Each file is checked on its own, as `updateRemoteProxy` checks a proxy: the name has to be a name that a remote proxy can have, the type of authentication `basic` or `bearer` with the members that it needs, and an `instanceUrl` that ends with a slash or with a reference to an ESV. A file that does not pass, cannot be read, is not JSON once its placeholders are filled, or has a placeholder without a value is the error of the outcome of that file and sends no request, and the other proxies are pushed. A text is written as it is, and so is an encrypted value. Before a remote proxy is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default, which the references of a pull are): a proxy that names an ESV that the tenant does not hold is the error of the outcome of its file, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it, so the file that a pull wrote is refused until the ESV for each of its references exists; a name that the filling of a placeholder builds is checked and never named in the error. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the headers (the bearer token) and the body (the proxy, with its secrets) of the request are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, in the order of the ids: the id of the proxy (the path of the file when the file could not be used) and the error, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `remote-proxies`
+   */
+  pushRemoteProxiesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  /**
    * Delete all remote proxies
    * @returns {Promise<RemoteProxySkeleton[]>} a promise that resolves to an array of the deleted remote proxy objects
    */
@@ -257,6 +288,14 @@ export default (state: State): RemoteProxy => {
       resultCallback: ResultCallback<RemoteProxySkeleton> = undefined
     ): Promise<RemoteProxySkeleton[]> {
       return importRemoteProxies({ importData, resultCallback, state });
+    },
+    async pullRemoteProxiesConfig(): Promise<PullResult> {
+      return pullRemoteProxiesConfig({ state });
+    },
+    async pushRemoteProxiesConfig(
+      reader: FileSetReader
+    ): Promise<PushOutcome[]> {
+      return pushRemoteProxiesConfig({ reader, state });
     },
     async deleteRemoteProxies(): Promise<RemoteProxySkeleton[]> {
       return deleteRemoteProxies({ state });
@@ -1178,4 +1217,219 @@ export async function deleteRemoteProxy({
   } catch (error) {
     throw new FrodoError(`Error deleting remote proxy ${proxyId}`, error);
   }
+}
+
+// ── The remote proxies as a file set ────────────────────────────────────────────────────────────────────────────────
+//
+// One file for each remote proxy, `remote-proxies/<name>.json`. A remote proxy is a config entity whose id is
+// `external.idm/<name>`. The secrets of a proxy are replaced by references to ESVs on a pull (see `SecretReferences.ts`); a push
+// writes what the file holds, after `updateRemoteProxy` has checked it.
+
+/** The folder of the remote proxies in a file set. */
+const REMOTE_PROXIES_FOLDER = 'remote-proxies';
+
+/** What the id of a remote proxy starts with, and one name follows it: `external.idm/zion`. */
+const REMOTE_PROXY_ID_PREFIX = `${REMOTE_PROXY_TYPE}/`;
+
+/**
+ * The remote proxies in the registry of the configuration types. The type is a list of config entities, one file for each. The
+ * order numbers are the place of the type in the full pull (after the password policy, before the connector servers) and in the
+ * list of static types that the full static pull and push share, in tens. A remote proxy is a feature of Cloud, so the type is
+ * offered there only. The type is bounded: a tenant has a few proxies.
+ *
+ * It is declared before the spec below, which holds it as its `type`, so that the flag that makes the engine refuse an unbounded
+ * type has one source; the pull and the push are functions of the module, which are known before any line runs.
+ */
+export const remoteProxiesConfigType: ConfigTypeDescriptor = {
+  key: 'remote-proxies',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud'],
+  exportOrder: 200,
+  importOrder: 180,
+  volume: 'bounded',
+  pull: pullRemoteProxiesConfig,
+  push: pushRemoteProxiesConfig,
+};
+
+/**
+ * What the list functions of the engine need to know about the remote proxies, in one constant for the split, the merge and the
+ * push: the folder, what an id looks like, and the type. The names of the files are the engine's default.
+ */
+const REMOTE_PROXIES_SPEC: ListSpec = {
+  folder: REMOTE_PROXIES_FOLDER,
+  idPrefix: REMOTE_PROXY_ID_PREFIX,
+  type: remoteProxiesConfigType,
+};
+
+/**
+ * The sentence for a proxy whose receiving tenant is addressed with a host that is written out. It names the members and never
+ * their value.
+ * @param {string[]} members the members that hold such a URL
+ * @returns {string} the sentence
+ */
+function fixedHostNotice(members: string[]): string {
+  return `The host of ${members.join(' and ')} is written out in the file, so the file goes to that host on every tenant that it is pushed to. A reference to an ESV in the place of the host, as in https://&{esv.<name>}/openidm/, lets each tenant supply its own.`;
+}
+
+/**
+ * The step of a pull that changes the data of each remote proxy after the overrides are merged in: the secrets become references
+ * to ESVs (a notice for each), and a proxy that addresses its receiving tenant with a written-out host gets one notice. The step
+ * keeps the namer of the pull, so make one for each split.
+ * @returns {AfterOverrides} the step
+ */
+function remoteProxyAfterOverrides(): AfterOverrides {
+  const replaceSecrets = replaceSecretsAfterOverrides({
+    typeWord: 'remote.proxy',
+    nameOf: (id) => id.slice(REMOTE_PROXY_ID_PREFIX.length),
+  });
+  return (parameters) => {
+    const notices = replaceSecrets(parameters);
+    const fixed = getFixedHostUrls(parameters.data as RemoteProxySkeleton);
+    if (fixed.length > 0) notices.push(fixedHostNotice(fixed));
+    return notices;
+  };
+}
+
+/** The findings that mean that a proxy that the tenant has is not in the file set. */
+const MISSING_PROXY_FINDINGS: PullFinding['kind'][] = [
+  'refused',
+  'collision',
+  'unreadable',
+];
+
+/**
+ * Split the remote proxies into a file set: one file for each proxy, `remote-proxies/<name>.json`. A file keeps `_rev` and leaves
+ * out the modified properties. The secrets of each proxy are replaced by references to ESVs, and each reference is a `notice`
+ * finding of the proxy; a proxy with a written-out host has one more (see `pullRemoteProxiesConfig`). Pure: it reads no tenant
+ * and no file. What could not be written is a finding and not thrown: an entry that is not an object that holds an id that is a
+ * text, an entry whose id does not start with `external.idm/` (a notice), a name that a remote proxy cannot have, an id that is
+ * not the prefix and one name or holds `${`, and a proxy whose file name another one has (the id that sorts first keeps it). The
+ * set owns the folder `remote-proxies` unless one of those could not be written: a consumer that cleans an owned folder would
+ * remove the file of that proxy.
+ * @param {unknown[]} proxies what the tenant answered, one entry for each remote proxy; they are not changed
+ * @returns {PullResult} the file set, and the findings
+ */
+export function splitRemoteProxiesConfig(proxies: unknown[]): PullResult {
+  const unaddressable: PullFinding[] = [];
+  const objects = proxies.filter((entry) => {
+    const id =
+      entry !== null && typeof entry === 'object'
+        ? (entry as Record<string, unknown>)._id
+        : undefined;
+    if (
+      typeof id === 'string' &&
+      id.startsWith(REMOTE_PROXY_ID_PREFIX) &&
+      !isValidRemoteProxyName(id.slice(REMOTE_PROXY_ID_PREFIX.length))
+    ) {
+      // IDM keeps an entity with such a name and cannot read it back or delete it again: it is not pulled
+      unaddressable.push({
+        kind: 'refused',
+        id,
+        message: 'its name is not a name that a remote proxy can have',
+      });
+      return false;
+    }
+    return true;
+  });
+  const { fileSet, findings } = splitList({
+    ...REMOTE_PROXIES_SPEC,
+    objects,
+    keepRev: true,
+    keepModifiedProperties: false,
+    afterOverrides: remoteProxyAfterOverrides(),
+  });
+  const unreadable = findings.filter(({ kind }) => kind === 'unreadable');
+  const others = [
+    ...findings.filter(({ kind }) => kind !== 'unreadable'),
+    ...unaddressable,
+  ].sort((a, b) => compareOrdinal(a.id as string, b.id as string));
+  const all = [...unreadable, ...others];
+  const complete = !all.some(({ kind }) =>
+    MISSING_PROXY_FINDINGS.includes(kind)
+  );
+  return {
+    fileSet: complete ? fileSet : { ...fileSet, ownedFolders: [] },
+    findings: all,
+  };
+}
+
+/**
+ * Merge a file set back into the remote proxies. Pure but for what the reader reads: the `.json` files of the folder
+ * `remote-proxies` are read, in the order of their paths, and nothing else is listed or read. The id of a proxy is the `_id` that
+ * its file holds, never the name of the file, and it has to be `external.idm/` and one name. A file that cannot be used is a
+ * result of its own with its path for an id and the error, which never holds the id that the file holds.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function mergeRemoteProxiesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ListRead[]> {
+  return mergeList({ ...REMOTE_PROXIES_SPEC, reader, state });
+}
+
+/**
+ * Pull the remote proxies: read them with `readRemoteProxies`, one request, as the tenant has them (no value of the state is put
+ * back as a placeholder), and split them. An answer that holds no list is an error and gives no file set: an empty file set would
+ * own the folder `remote-proxies`, and a consumer that cleans an owned folder would remove every proxy that it holds.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it, and a notice for each reference that was made for a secret and for each proxy with a written-out host
+ * @throws {FrodoError} if the remote proxies cannot be read, or the answer of the tenant holds no list
+ */
+export async function pullRemoteProxiesConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  const proxies = await readRemoteProxies({ state });
+  if (!Array.isArray(proxies)) {
+    throw new FrodoError(
+      'Error reading the remote proxies: the answer of the tenant holds no list'
+    );
+  }
+  return splitRemoteProxiesConfig(proxies);
+}
+
+/**
+ * Push the remote proxies: merge the files of the folder `remote-proxies` and write each proxy with `updateRemoteProxy`, which
+ * checks the name and the configuration of the one proxy and sends one update request, in the order of the ids; nothing is read
+ * first and nothing is deleted. A file that cannot be used, a proxy that does not pass the check, and a proxy that the tenant
+ * refuses, are the error of their outcome, and the other proxies are pushed. The push takes no result callback: the outcomes
+ * say how it ended.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the proxy, or the path of the file when it could not be used, and the error
+ * @throws {FrodoError} if the reader cannot list the folder
+ */
+export async function pushRemoteProxiesConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  return mergeAndWriteList({
+    ...REMOTE_PROXIES_SPEC,
+    reader,
+    state,
+    write: async (proxy, id) => {
+      try {
+        return await updateRemoteProxy({
+          proxyId: id.slice(REMOTE_PROXY_ID_PREFIX.length),
+          proxyData: proxy as RemoteProxySkeleton,
+          state,
+        });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the proxy with its
+        // secrets: the outcome keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
+    },
+  });
 }

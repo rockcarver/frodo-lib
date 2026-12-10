@@ -62,6 +62,7 @@ import {
   getMetadata,
   getResult,
   getTypedFilename,
+  notJson,
 } from '../utils/ExportImportUtils';
 import {
   getCurrentRealmManagedUser,
@@ -77,6 +78,7 @@ import {
   type JourneyValidationFinding,
 } from '../utils/JourneyValidationUtils';
 import { findInArray } from '../utils/JsonUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { readAgentGroups, readAIAgents } from './AgentOps';
 import { readAuthenticationSettings } from './AuthenticationSettingsOps';
 import { readCirclesOfTrust } from './CirclesOfTrustOps';
@@ -1071,7 +1073,10 @@ export async function updateCoordinates({
     try {
       serverTree = await getTree({ id: tree._id, state: state });
     } catch (e) {
-      if (!axios.isAxiosError(e) || (e as AxiosError).response.status !== 404) {
+      if (
+        !axios.isAxiosError(e) ||
+        (e as AxiosError).response?.status !== 404
+      ) {
         throw e;
       }
     }
@@ -3388,7 +3393,16 @@ export async function importJourney({
           );
         } else if (!isBase64Encoded(scriptObject['script'])) {
           // JSON.parse is necessary to import scripts, otherwise it imports them as a single string
-          scriptObject['script'] = encode(JSON.parse(scriptObject['script']));
+          try {
+            scriptObject['script'] = encode(JSON.parse(scriptObject['script']));
+          } catch (error) {
+            // the text of the script is part of data whose placeholders were filled, so it can hold a value that a placeholder stands
+            // for, and the error of the parser quotes a window of the text: only the position is kept
+            throw new FrodoError(
+              `Error importing ${getCurrentRealmName(state) + ' realm'} script ${scriptObject['name']} (${scriptId}) in journey ${treeId}`,
+              notJson(error)
+            );
+          }
         }
         try {
           await updateScript({ scriptId, scriptData: scriptObject, state });
@@ -3419,7 +3433,8 @@ export async function importJourney({
           wait: true,
         },
         resultCallback: (err, node) => {
-          if (verbose)
+          // a node that failed is not passed on: the error names it
+          if (verbose && node)
             printMessage({
               message: `\n    - ${node['serviceName']} (${node['displayName']})`,
               type: 'info',
@@ -3571,7 +3586,7 @@ export async function importJourney({
         if (
           (
             await queryProviderStubs({
-              filter: `entityId eq '${entityId}'`,
+              filter: `entityId eq '${escapeFilterValue(entityId, "'")}'`,
               fields: ['location'],
               state,
             })
@@ -3768,7 +3783,9 @@ export async function importJourney({
             );
           } else if (
             nodeImportResponse?.status === 400 &&
-            nodeImportResponse?.data?.message === 'Invalid attribute specified.'
+            nodeImportResponse?.data?.message ===
+              'Invalid attribute specified.' &&
+            Array.isArray(nodeImportResponse?.data?.detail?.validAttributes)
           ) {
             const { validAttributes } = nodeImportResponse.data.detail;
             validAttributes.push('_id');
@@ -3841,9 +3858,21 @@ export async function importJourney({
         if (nodeType === 'PageNode' && reUuid) {
           for (const [, inPageNodeData] of Object.entries(nodeData['nodes'])) {
             const currentId = inPageNodeData['_id'];
-            nodeData = JSON.parse(
-              JSON.stringify(nodeData).replaceAll(currentId, uuidMap[currentId])
-            );
+            try {
+              nodeData = JSON.parse(
+                JSON.stringify(nodeData).replaceAll(
+                  currentId,
+                  uuidMap[currentId]
+                )
+              );
+            } catch (error) {
+              // an id that is JSON text makes the text invalid once it is replaced, and the node holds values that placeholders were
+              // filled with: the error of the parser quotes a window of that text, so only the position is kept
+              throw new FrodoError(
+                `Error replacing the ids of the inner nodes of ${getCurrentRealmName(state) + ' realm'} node ${nodeId} in journey ${treeId}`,
+                notJson(error)
+              );
+            }
           }
         }
 
@@ -3917,7 +3946,9 @@ export async function importJourney({
             );
           } else if (
             nodeImportResponse?.status === 400 &&
-            nodeImportResponse?.data?.message === 'Invalid attribute specified.'
+            nodeImportResponse?.data?.message ===
+              'Invalid attribute specified.' &&
+            Array.isArray(nodeImportResponse?.data?.detail?.validAttributes)
           ) {
             const { validAttributes } = nodeImportResponse.data.detail;
             validAttributes.push('_id');
@@ -3977,7 +4008,15 @@ export async function importJourney({
       for (const [oldId, newId] of Object.entries(uuidMap)) {
         journeyText = journeyText.replaceAll(oldId, newId);
       }
-      importData.tree = JSON.parse(journeyText);
+      try {
+        importData.tree = JSON.parse(journeyText);
+      } catch (error) {
+        // as for the inner nodes of a page node: only the position of the parser is kept, never a window of the text
+        throw new FrodoError(
+          `Error replacing the ids of ${getCurrentRealmName(state) + ' realm'} journey ${treeId}`,
+          notJson(error)
+        );
+      }
     }
 
     // If the tree has an identityResource config setting
@@ -4033,7 +4072,9 @@ export async function importJourney({
     } catch (importError) {
       if (
         importError.response?.status === 400 &&
-        importError.response?.data?.message === 'Invalid attribute specified.'
+        importError.response?.data?.message ===
+          'Invalid attribute specified.' &&
+        Array.isArray(importError.response?.data?.detail?.validAttributes)
       ) {
         const { validAttributes } = importError.response.data.detail;
         validAttributes.push('_id');

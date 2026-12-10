@@ -1,0 +1,80 @@
+{
+  "id": "session.max-time-long",
+  "family": "SES",
+  "title": "Maximum session time is longer than {policy.session.maxSessionMinutes} minutes",
+  "name": "Maximum session lifetime too long",
+  "risk": "low",
+  "explanation": "Sessions can remain authenticated for longer than the configured security policy, even when activity continues. A long maximum lifetime gives an attacker more time to benefit from a stolen session before the deployment requires a new login. The check reads the session service configured for the realm; a value that a user, node or tree sets at a lower level, or that the realm inherits from the global service, is not read.",
+  "riskRationale": "This widens the usable lifetime of a compromised session, while exploitability still requires access to a valid session and depends on the deployment’s other controls.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#set-expiry-time-for-sessions-and-jwt-tokens"
+  ],
+  "claims": [
+    "aic-session-15"
+  ],
+  "read": "session-service",
+  "evaluate": {
+    "type": "property",
+    "path": "maxSessionTime",
+    "op": "gt",
+    "value": "${policy.session.maxSessionMinutes}"
+  },
+  "subject": {
+    "type": "session-service",
+    "id": "{realm}:max"
+  },
+  "evidence": [
+    "maxSessionTime"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Reduce the maximum session time to the policy value.",
+    "preconditions": [
+      {
+        "kind": "confirm",
+        "message": "Users must sign in again after the new maximum."
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Realm > Services > Session",
+      "docs": [
+        "am:security/session-state-session-termination"
+      ]
+    },
+    "script": [
+      {
+        "op": "set",
+        "path": "maxSessionTime",
+        "to": "${policy.session.maxSessionMinutes}"
+      }
+    ]
+  },
+  "requires": {
+    "lib": "5.0.0-71"
+  },
+  "tests": [
+    {
+      "name": "8 hours exceeds the default",
+      "data": {
+        "maxSessionTime": 480
+      },
+      "expect": "finding",
+      "expectTo": 120
+    },
+    {
+      "name": "2 hours is clean",
+      "data": {
+        "maxSessionTime": 120
+      },
+      "expect": "none"
+    }
+  ]
+}

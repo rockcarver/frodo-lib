@@ -91,6 +91,24 @@ export const FRODO_ERROR_CODES = [
    * error through.
    */
   'OPERATION_NOT_AVAILABLE',
+  /**
+   * The text of an AM script or of a custom node script, or a string or a member name of an object that a push of a
+   * file set writes, names an ESV placeholder, `&{esv.<name>}` with no default, and the tenant does not hold an ESV
+   * with that id (a variable or a secret): the placeholder cannot resolve. In script text a placeholder that does not
+   * resolve can stop AM from starting. Raised before the write; nothing was written. The message names the
+   * placeholder and the id that was looked for, never a value. The write is allowed when the state allows unresolved
+   * ESV placeholders (`state.setAllowUnresolvedEsvPlaceholders(true)`).
+   */
+  'ESV_PLACEHOLDER_UNRESOLVED',
+  /**
+   * The text of an AM script or of a custom node script, or a string or a member name of an object that a push of a
+   * file set writes, names an ESV placeholder, `&{esv.<name>}` with no default,
+   * and the ESVs of a Cloud tenant could not be read to check it (the credential lacks the scope `fr:idc:esv:read`,
+   * the tenant refused the list, or the read failed), so the placeholder is neither found nor missing. A failed read
+   * is not an empty list. Raised before the write; nothing was written; the cause, if the read failed, is in
+   * `originalErrors`. The write is allowed when the state allows unresolved ESV placeholders.
+   */
+  'ESV_PLACEHOLDER_UNVERIFIED',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */

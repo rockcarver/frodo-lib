@@ -1,0 +1,101 @@
+{
+  "id": "authn.lockout-disabled",
+  "family": "ATH",
+  "title": "Account lockout is not enabled for the realm",
+  "name": "Account lockout disabled",
+  "risk": "high",
+  "explanation": "This realm does not lock accounts after repeated failed logins. An attacker can therefore keep making online password guesses without triggering this realm-level protection, increasing the chance of account takeover when passwords are weak or reused.",
+  "riskRationale": "Loss of this protection applies to accounts across the realm. Other controls such as MFA, password policy, and upstream rate limiting affect the remaining exposure.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "aic:plan-security#account-lockout",
+    "am:security/account-lockout"
+  ],
+  "claims": [
+    "aic-lockout-persistent",
+    "am-lockout-persistent-zero"
+  ],
+  "read": "authn-settings",
+  "evaluate": {
+    "type": "property",
+    "path": "accountlockout.loginFailureLockoutMode",
+    "op": "eq",
+    "value": false
+  },
+  "subject": {
+    "type": "authn-settings",
+    "id": "{realm}"
+  },
+  "evidence": [
+    "accountlockout.loginFailureLockoutMode",
+    "accountlockout.loginFailureCount"
+  ],
+  "mitigation": {
+    "strategy": "guarded",
+    "summary": "Enable lockout. With the duration left at 0 this is persistent lockout, which the guide recommends (a positive duration of at least 15 minutes is the alternative).",
+    "preconditions": [
+      {
+        "kind": "confirm",
+        "message": "Persistent lockout sets the account to inactive until an administrator unlocks it. Is the helpdesk process ready?"
+      },
+      {
+        "kind": "confirm",
+        "message": "Persistent lockout lets an attacker lock a known user out with failed attempts. Decide whether a duration lockout fits better."
+      }
+    ],
+    "reversible": true,
+    "manual": {
+      "console": "Realm > Authentication > Settings > Account Lockout",
+      "docs": [
+        "am:security/account-lockout"
+      ]
+    },
+    "script": [
+      {
+        "op": "set",
+        "path": "accountlockout.loginFailureLockoutMode",
+        "to": true
+      },
+      {
+        "op": "assert",
+        "that": {
+          "path": "accountlockout.loginFailureLockoutMode",
+          "op": "eq",
+          "value": true
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "lockout off is a finding",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": false,
+          "loginFailureCount": 5
+        }
+      },
+      "expect": "finding",
+      "expectTo": true
+    },
+    {
+      "name": "lockout on is clean",
+      "data": {
+        "accountlockout": {
+          "loginFailureLockoutMode": true,
+          "loginFailureCount": 5
+        }
+      },
+      "expect": "none"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

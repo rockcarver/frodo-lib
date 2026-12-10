@@ -1,0 +1,142 @@
+{
+  "id": "oauth2.client.insecure-redirect",
+  "family": "OA2",
+  "title": "Client \"{element._id}\" has http or wildcard redirect URIs",
+  "name": "HTTP or wildcard redirect URIs",
+  "risk": "medium",
+  "explanation": "OAuth and OpenID Connect send authorization responses back to a registered redirect URI. Plain HTTP can expose those responses in transit, while wildcard matching can permit delivery to an unintended destination, potentially disclosing codes or tokens.",
+  "riskRationale": "Impact depends on the client’s flows and exact URI values. Local HTTP loopback redirects for native applications are a recognized exception that should be reviewed and acknowledged.",
+  "applies": {
+    "deployments": [
+      "cloud",
+      "forgeops",
+      "classic"
+    ]
+  },
+  "guide": [
+    "am:oauth2-authz-grant"
+  ],
+  "claims": [],
+  "read": "oauth2-clients",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "path": "coreOAuth2ClientConfig.redirectionUris",
+      "op": "anyMatches",
+      "value": "^\\s*[hH][tT][tT][pP]://|\\*"
+    }
+  },
+  "subject": {
+    "type": "oauth2-client",
+    "id": "{element._id}"
+  },
+  "evidence": [
+    {
+      "name": "redirectionUris",
+      "path": "coreOAuth2ClientConfig.redirectionUris",
+      "matching": "^\\s*[hH][tT][tT][pP]://|\\*"
+    }
+  ],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Replace http and wildcard redirect URIs with exact https URIs. Loopback http for native apps is a legitimate exception to acknowledge.",
+    "preconditions": [],
+    "reversible": false,
+    "manual": {
+      "console": "Applications > client > Sign-in URLs",
+      "docs": [
+        "am:oauth2-authz-grant"
+      ]
+    },
+    "script": []
+  },
+  "tests": [
+    {
+      "name": "http redirect is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "http://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "https redirect is clean",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "https://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "none"
+    },
+    {
+      "name": "an upper-case scheme is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "HTTP://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a mixed-case scheme is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "Http://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a scheme after white space is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              " http://app.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a wildcard host is a finding",
+      "data": [
+        {
+          "_id": "c1",
+          "coreOAuth2ClientConfig": {
+            "redirectionUris": [
+              "https://*.example.com/cb"
+            ]
+          }
+        }
+      ],
+      "expect": "finding"
+    }
+  ],
+  "requires": {
+    "lib": "5.0.0-71"
+  }
+}

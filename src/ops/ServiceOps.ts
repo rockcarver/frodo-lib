@@ -114,7 +114,7 @@ export type Service = {
     resultCallback?: ResultCallback<FullService>
   ): Promise<ServiceExportInterface>;
   /**
-   * Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first
+   * Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). Each next descendent is written with its own PUT, and its own `enabled` is sent as it is.
    * @param {string} serviceId The service id/name to add
    * @param {ServiceExportInterface} importData The service configuration export data to import
    * @param {ServiceImportOptions} options Import options
@@ -126,7 +126,7 @@ export type Service = {
     options: ServiceImportOptions
   ): Promise<AmServiceSkeleton>;
   /**
-   * Imports multiple services from the same file. Optionally clean (remove) existing services first
+   * Imports multiple services from the same file. Optionally clean (remove) existing services first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). Each next descendent is written with its own PUT, and its own `enabled` is sent as it is.
    * @param {ServiceExportInterface} importData The service configuration export data to import
    * @param {ServiceImportOptions} options Import options
    * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results. When given, the outcome of every service is passed to it as it happens (a failed service as an error that names it) and a failed service does not throw: the services that could be imported are returned. A service of the file that does not belong to the target (another realm, or global when importing into the realm) is not imported and not reported. Without it, the failures are collected and thrown as one error after every service was tried.
@@ -257,7 +257,7 @@ export default (state: State): Service => {
     },
 
     /**
-     * Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first
+     * Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). Each next descendent is written with its own PUT, and its own `enabled` is sent as it is.
      * @param {string} serviceId The service id/name to add
      * @param {ServiceExportInterface} importData The service configuration export data to import
      * @param {ServiceImportOptions} options Import options
@@ -281,7 +281,7 @@ export default (state: State): Service => {
     },
 
     /**
-     * Imports multiple services from the same file. Optionally clean (remove) existing services first
+     * Imports multiple services from the same file. Optionally clean (remove) existing services first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). Each next descendent is written with its own PUT, and its own `enabled` is sent as it is.
      * @param {ServiceExportInterface} importData The service configuration export data to import
      * @param {ServiceImportOptions} options Import options
      * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
@@ -523,7 +523,7 @@ export async function getFullServices({
 }
 
 /**
- * Saves a service including descendents
+ * Saves a service including descendents. The service entry is written with its own `enabled` switch as it holds it (an entry that has none is written without it, none is added). `_rev`, `location` and `nextDescendents` are not part of the entry's own write; each next descendent is written on its own, with its own `enabled`.
  * @param {string} serviceId the service id / name
  * @param {FullService} fullServiceData service object including descendants
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
@@ -551,9 +551,10 @@ export async function putFullService({
     const nextDescendents = fullServiceDataCopy.nextDescendents;
     const transportType = fullServiceDataCopy.transportType;
 
+    // the entry keeps its own `enabled` switch when it has one (frodo-lib#1152);
+    // each next descendent is written with its own PUT below, the revision is the server's
     delete fullServiceDataCopy.nextDescendents;
     delete fullServiceDataCopy._rev;
-    delete fullServiceDataCopy.enabled;
 
     if (clean) {
       try {
@@ -668,7 +669,7 @@ export async function putFullService({
 }
 
 /**
- * Saves multiple services using the serviceEntries which contain both id and data with descendants
+ * Saves multiple services using the serviceEntries which contain both id and data with descendants. Each service entry is written with its own `enabled` switch when it has one (see putFullService).
  * Every service is tried: a service that cannot be saved does not stop the others.
  * @param {[string, FullService][]} serviceEntries The services to add
  * @param {boolean} clean Indicates whether to remove possible existing services first
@@ -1095,7 +1096,7 @@ export async function exportServices({
 }
 
 /**
- * Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first
+ * Imports a single service using a reference to the service and a file to read the data from. Optionally clean (remove) an existing service first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). Each next descendent is written with its own PUT, and its own `enabled` is sent as it is.
  * @param {string} serviceId The service id/name to add
  * @param {ServiceExportInterface} importData The service configuration export data to import
  * @param {ServiceImportOptions} options Import options
@@ -1160,7 +1161,7 @@ export async function importService({
 }
 
 /**
- * Imports multiple services from the same file. Optionally clean (remove) existing services first
+ * Imports multiple services from the same file. Optionally clean (remove) existing services first. The top-level `enabled` switch of an entry is written as the entry holds it: an entry exported as disabled is sent as disabled, and an entry without `enabled` is sent without it (none is added). Each next descendent is written with its own PUT, and its own `enabled` is sent as it is.
  * Every service is tried: a service that cannot be imported does not stop the others.
  * @param {ServiceExportInterface} importData The service configuration export data to import
  * @param {ServiceImportOptions} options Import options

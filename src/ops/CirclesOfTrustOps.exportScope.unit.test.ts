@@ -16,12 +16,8 @@ const getCirclesOfTrust = jest.fn(async (_args?: any): Promise<any> => ({
   result: [],
 }));
 
-const actualApi = await import('../api/CirclesOfTrustApi');
-jest.unstable_mockModule('../api/CirclesOfTrustApi', () => ({
-  ...actualApi,
-  getCirclesOfTrust,
-}));
-
+// The console is replaced before the first module of the library is loaded: a module that is loaded earlier keeps the real
+// one, and `OperationNotAvailable.ts`, which writes the debug line of a skip, is reached from the api module below.
 const debugMessage = jest.fn();
 const actualConsole = await import('../utils/Console');
 jest.unstable_mockModule('../utils/Console', () => ({
@@ -30,6 +26,12 @@ jest.unstable_mockModule('../utils/Console', () => ({
   debugMessage,
   stopProgressIndicator: jest.fn(),
   updateProgressIndicator: jest.fn(),
+}));
+
+const actualApi = await import('../api/CirclesOfTrustApi');
+jest.unstable_mockModule('../api/CirclesOfTrustApi', () => ({
+  ...actualApi,
+  getCirclesOfTrust,
 }));
 
 const actualExportImportUtils = await import('../utils/ExportImportUtils');

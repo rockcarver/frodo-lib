@@ -1,0 +1,9 @@
+{
+  "_id": "external.idm/matrix",
+  "_rev": "-1",
+  "authType": "basic",
+  "enabled": false,
+  "instanceUrl": "https://matrix.example.com/openidm/",
+  "password": "&{esv.remote.proxy.matrix.password}",
+  "userName": "matrix-proxy"
+}

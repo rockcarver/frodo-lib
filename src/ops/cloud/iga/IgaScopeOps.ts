@@ -18,6 +18,7 @@ import {
   getResult,
   updateRemote,
 } from '../../../utils/ExportImportUtils';
+import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
@@ -277,7 +278,7 @@ export async function readScopeByName({
 }): Promise<ScopeSkeleton> {
   try {
     const answered = await queryScopes({
-      queryFilter: `name eq "${name}"`,
+      queryFilter: `name eq "${escapeFilterValue(name, '"')}"`,
       state,
     });
     const scopes = keepExactMatches(answered, name, (scope) => scope.name);
@@ -508,7 +509,7 @@ export async function importScopes({
           createFn: async () => await createScope({ scopeData: scope, state }),
           notFoundCheck: (error) =>
             error.response?.status === 404 &&
-            error.response?.data?.message &&
+            typeof error.response?.data?.message === 'string' &&
             error.response.data.message.startsWith('Cannot find scope with id'),
           ignoreAttributes: ['metadata'],
           state,

@@ -1,0 +1,50 @@
+[
+  {
+    "_id": "external.idm/zion",
+    "_rev": "-1",
+    "authType": "bearer",
+    "clientId": "zion-proxy",
+    "clientSecret": {
+      "$crypto": {
+        "type": "x-simple-encryption",
+        "value": {
+          "cipher": "AES/CBC/PKCS5Padding",
+          "data": "c2FtcGxlLWNpcGhlci1kYXRhLXByb3h5",
+          "iv": "c2FtcGxlLWl2",
+          "keySize": 16,
+          "mac": "c2FtcGxlLW1hYw==",
+          "purpose": "idm.config.encryption",
+          "salt": "c2FtcGxlLXNhbHQ=",
+          "stableId": "openidm-sym-default"
+        }
+      }
+    },
+    "enabled": true,
+    "instanceUrl": "https://&{esv.zion.proxy.host}/openidm/",
+    "scope": [
+      "fr:idm:*"
+    ],
+    "scopeDelimiter": " ",
+    "tokenEndpoint": "https://&{esv.zion.proxy.host}/am/oauth2/realms/root/realms/alpha/access_token",
+    "tokenEndpointAuthMethod": "client_secret_post"
+  },
+  {
+    "_id": "external.idm/matrix",
+    "_rev": "-1",
+    "authType": "basic",
+    "enabled": false,
+    "instanceUrl": "https://matrix.example.com/openidm/",
+    "password": "sample-clear-secret-matrix",
+    "userName": "matrix-proxy"
+  },
+  {
+    "_id": "external.idm/trinity",
+    "_rev": "-1",
+    "authType": "bearer",
+    "clientId": "trinity-proxy",
+    "clientSecret": "&{esv.trinity.proxy.secret}",
+    "enabled": true,
+    "instanceUrl": "&{esv.trinity.proxy.url}",
+    "tokenEndpoint": "&{esv.trinity.proxy.token}"
+  }
+]

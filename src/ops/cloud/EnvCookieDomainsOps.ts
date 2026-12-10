@@ -13,6 +13,7 @@ import {
   mergeAndWriteSingleton,
   mergeSingleton,
   splitSingleton,
+  withoutRequest,
 } from '../internal/FileSetEngine';
 import {
   type ConfigTypeDescriptor,
@@ -189,7 +190,16 @@ export async function pushCookieDomainsConfig({
     id: COOKIE_DOMAINS_ID,
     path: COOKIE_DOMAINS_PATH,
     merge: () => mergeCookieDomainsConfig({ reader, state }),
-    write: (domains) => updateCookieDomains({ domains, state }),
+    write: async (domains) => {
+      try {
+        return await updateCookieDomains({ domains, state });
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which holds the domains: the
+        // outcome keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
+    },
+    state,
   });
 }
 

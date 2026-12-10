@@ -1,0 +1,31 @@
+{
+  "_id": "bravoOrgPrivileges",
+  "privileges": [
+    {
+      "accessFlags": [
+        {
+          "attribute": "name",
+          "readOnly": false
+        },
+        {
+          "attribute": "description",
+          "readOnly": false
+        },
+        {
+          "attribute": "owners",
+          "readOnly": false
+        }
+      ],
+      "actions": [],
+      "description": "for the group \\${GROUP} of the zion site",
+      "filter": "/adminIDs eq \"{{_id}}\"",
+      "name": "admin-view-update-delete-orgs",
+      "path": "managed/bravo_organization",
+      "permissions": [
+        "VIEW",
+        "UPDATE",
+        "DELETE"
+      ]
+    }
+  ]
+}

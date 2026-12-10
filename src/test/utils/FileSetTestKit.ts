@@ -1,9 +1,19 @@
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import { inspect } from 'node:util';
 import axios, { type AxiosRequestConfig } from 'axios';
 import StateImpl, { type State } from '../../shared/State';
 import {
   createMemoryFileSetReader,
   type FileSetReader,
+  type VirtualFileSet,
 } from '../../utils/FileSetUtils';
 import { stubAdapter, type StubAnswer } from './StubAdapter';
 
@@ -136,6 +146,54 @@ export function everythingOf(error: unknown): string {
     inspect(error, { depth: null, showHidden: true }),
     JSON.stringify(error, Object.getOwnPropertyNames(error as object)),
   ].join('\n');
+}
+
+/**
+ * Everything that a caller can reach from a value: the text of every string that sits in a property of it or of anything it
+ * holds, through the properties that are not enumerable as well (`cause`, `originalErrors`, `config`, `request`, `response` of an
+ * error), and the way the value prints (`util.inspect` with every field) and serializes (`JSON.stringify` with every own
+ * property of the value). A test that must show that a secret (a bearer token, say) is in none of what a push gives back
+ * looks for it here. A cycle is walked once, and a walk stops at a depth of 40.
+ * @param {unknown} value what a caller gets: an error, an outcome, a list of outcomes
+ * @returns {string} the text of all of it
+ */
+export function reachableTextOf(value: unknown): string {
+  const texts: string[] = [];
+  const seen = new Set<object>();
+  const walk = (node: unknown, depth: number): void => {
+    if (typeof node === 'string') {
+      texts.push(node);
+      return;
+    }
+    if (typeof node !== 'object' || node === null || depth > 40) return;
+    if (seen.has(node)) return;
+    seen.add(node);
+    for (const name of Object.getOwnPropertyNames(node)) {
+      texts.push(name);
+      let child: unknown;
+      try {
+        child = Reflect.get(node, name);
+      } catch {
+        continue;
+      }
+      walk(child, depth + 1);
+    }
+  };
+  walk(value, 0);
+  texts.push(inspect(value, { depth: null, showHidden: true }));
+  texts.push(
+    JSON.stringify(value, (_key, item) =>
+      item instanceof Error
+        ? Object.fromEntries(
+            Object.getOwnPropertyNames(item).map((name) => [
+              name,
+              Reflect.get(item, name),
+            ])
+          )
+        : item
+    ) ?? ''
+  );
+  return texts.join('\n');
 }
 
 /**
@@ -315,3 +373,70 @@ export const ROUND_TRIP_TEXTS: {
     afterImport: 'a filled-by-the-state here',
   },
 ];
+
+/**
+ * Every file below a folder of the machine, by its path below the folder, with its text.
+ * @param {string} folder the folder
+ * @param {string} prefix Optional. The path below the folder that is read (for the recursion)
+ * @returns {Record<string, string>} the texts by path
+ */
+export function filesBelow(
+  folder: string,
+  prefix = ''
+): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(join(folder, prefix))) {
+    const path = prefix === '' ? name : `${prefix}/${name}`;
+    if (statSync(join(folder, path)).isDirectory()) {
+      Object.assign(found, filesBelow(folder, path));
+    } else {
+      found[path] = readFileSync(join(folder, path), 'utf8');
+    }
+  }
+  return found;
+}
+
+/**
+ * A consumer of a file set that does what a command line does with one: it removes the folders that the set owns, then writes
+ * the files. For the tests that prove what a pull that owns no folder protects.
+ * @param {string} root the folder that the file set is written below
+ * @param {VirtualFileSet} fileSet the file set
+ */
+export function writeFileSet(root: string, fileSet: VirtualFileSet): void {
+  for (const folder of fileSet.ownedFolders) {
+    rmSync(join(root, folder), { recursive: true, force: true });
+  }
+  for (const { path, content } of fileSet.files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+}
+
+/** The scope of a token that writes configuration and reads the ESVs, which a push asks for before it writes an object that names one. */
+export const SCOPE_WITH_ESV_READ = 'fr:am:* fr:idm:* fr:idc:esv:read';
+
+/**
+ * The routes that answer the two lists of the ESV api: the variables with the ids given, and no secret.
+ * @param {string[]} ids the ids of the variables that the tenant holds
+ * @returns {Record<string, { data: unknown }>} the routes, for a tenant of the tests
+ */
+export function esvListRoutes(
+  ids: string[]
+): Record<string, { data: unknown }> {
+  const page = (result: unknown[]) => ({
+    result,
+    resultCount: result.length,
+    pagedResultsCookie: null,
+    totalPagedResultsPolicy: 'NONE',
+    totalPagedResults: -1,
+    remainingPagedResults: -1,
+  });
+  return {
+    'GET /environment/variables': {
+      data: page(
+        ids.map((id) => ({ _id: id, loaded: true, useInPlaceholders: true }))
+      ),
+    },
+    'GET /environment/secrets': { data: page([]) },
+  };
+}

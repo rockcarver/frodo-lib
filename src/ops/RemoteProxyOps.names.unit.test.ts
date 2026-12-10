@@ -38,8 +38,19 @@ jest.unstable_mockModule('../api/ServerInfoApi', () => ({
   getIdmLoginInfo,
 }));
 
+// the names that the engine for the file sets, which RemoteProxyOps imports, takes from this module; the tests below call none of them
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   getMetadata: () => ({ origin: 'unit-test' }),
+  getErrorCallback: () => undefined,
+  notJson: () => undefined,
+  replaceEnvSpecificValues: () => undefined,
+}));
+
+// the engines of the file-set pushes ask the tenant for the ESVs that an object names; the tests of this file push no file set
+jest.unstable_mockModule('./internal/EsvPlaceholderPrecondition', () => ({
+  assertEsvPlaceholdersInDataBeforeWrite: jest.fn(async () => undefined),
+  noteEsvNamesWrittenInFile: jest.fn(),
+  resetEsvNamesWrittenInFiles: jest.fn(),
 }));
 
 jest.unstable_mockModule('../utils/Console', () => ({

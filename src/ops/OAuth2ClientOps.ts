@@ -383,7 +383,8 @@ export async function updateOAuth2Client({
   } catch (error) {
     if (
       error.response?.status === 400 &&
-      error.response?.data?.message === 'Invalid attribute specified.'
+      error.response?.data?.message === 'Invalid attribute specified.' &&
+      Array.isArray(error.response?.data?.detail?.validAttributes)
     ) {
       try {
         const { validAttributes } = error.response.data.detail;

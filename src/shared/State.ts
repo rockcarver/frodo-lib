@@ -152,6 +152,23 @@ export type State = {
    */
   getAirGapped(): boolean;
   /**
+   * Allow script text, and the values that a push of a file set writes, to be written although they name an ESV
+   * placeholder (`&{esv.<name>}`, no default) of an ESV that the tenant does not hold, or that cannot be checked.
+   * While it is off, the functions that write the text of an AM script or of a custom node script refuse such a write
+   * with the error code `ESV_PLACEHOLDER_UNRESOLVED` or `ESV_PLACEHOLDER_UNVERIFIED`, because a placeholder that does
+   * not resolve in script text can stop AM from starting, and the push of a file set refuses the object that names
+   * one, with the same codes, and goes on with the other objects. Off by default and not persisted: the state does not
+   * read it from the environment, a connection profile or a file, so the caller (frodo-cli, the MCP server) decides
+   * every time. A state derived from another one answers with the option of its parent, and `reset` turns it off.
+   * @param {boolean} allow true to write script text and objects that name an ESV placeholder that does not resolve
+   */
+  setAllowUnresolvedEsvPlaceholders(allow: boolean): void;
+  /**
+   * Whether script text or an object that names an unresolved ESV placeholder may be written (see `setAllowUnresolvedEsvPlaceholders`).
+   * @returns {boolean} true if `setAllowUnresolvedEsvPlaceholders(true)` was called
+   */
+  getAllowUnresolvedEsvPlaceholders(): boolean;
+  /**
    * Let the placeholders `${NAME}` of the files that the library reads (`readJsonFile`, and the readers built on it, with
    * placeholders resolved) fall back to the environment variables of the process: a placeholder is filled from the
    * value that this state holds for the name (`setEnv`, `setEnvs`) and, only when the state holds none, from the
@@ -351,6 +368,11 @@ export type State = {
   setDirectory(directory: string): void;
   setEnv(key: string, value: string): void;
   setEnvs(env: Record<string, string>, clear?: boolean): void;
+  /**
+   * Get the value that was set for a name (`setEnv`, `setEnvs`), which fills the placeholder `${NAME}`. Only a value that was set under that exact name counts: a name that is also a member of every object (`toString`, `constructor`) has no value until one is set.
+   * @param {string} key the name
+   * @returns {string | undefined} the value, or undefined if none was set under that name (an empty string is a value)
+   */
   getEnv(key: string): string | undefined;
   getEnvs(): Record<string, string>;
   getDirectory(): string;
@@ -612,6 +634,12 @@ export default (initialState: StateInterface): State => {
     },
     getAirGapped() {
       return state.airGapped === true;
+    },
+    setAllowUnresolvedEsvPlaceholders(allow: boolean) {
+      state.allowUnresolvedEsvPlaceholders = allow;
+    },
+    getAllowUnresolvedEsvPlaceholders() {
+      return state.allowUnresolvedEsvPlaceholders === true;
     },
     setUseProcessEnvironmentForPlaceholders(use: boolean) {
       state.useProcessEnvironmentForPlaceholders = use;
@@ -950,7 +978,8 @@ export default (initialState: StateInterface): State => {
       state.env = mergeDeep(clear ? {} : state.env, env);
     },
     getEnv(key: string): string | undefined {
-      return state.env[key];
+      // an own value only: `constructor`, `toString` and `__proto__` are names of values like any other, not members that every object has
+      return Object.hasOwn(state.env, key) ? state.env[key] : undefined;
     },
     getEnvs() {
       return { ...state.env };
@@ -1144,6 +1173,8 @@ export interface StateInterface {
   adminClientRedirectUri?: string;
   allowInsecureConnection?: boolean;
   airGapped?: boolean;
+  // write script text or objects that name an ESV placeholder that does not resolve (off by default, never read from the environment)
+  allowUnresolvedEsvPlaceholders?: boolean;
   // fill placeholders from the environment of the process (off by default)
   useProcessEnvironmentForPlaceholders?: boolean;
   // customize authentication

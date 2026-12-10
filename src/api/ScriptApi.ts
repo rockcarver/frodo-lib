@@ -2,6 +2,7 @@ import util from 'util';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
+import { escapeFilterValue } from '../utils/QueryFilterUtils';
 import { type IdObjectSkeletonInterface, type PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -105,7 +106,7 @@ export async function getScriptByName({
     scriptQueryURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    encodeURIComponent(scriptName)
+    encodeURIComponent(escapeFilterValue(scriptName, '"'))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),
@@ -161,7 +162,7 @@ export async function getLibraryScriptConfigByName({
     libraryConfigQueryURLTemplate,
     state.getHost(),
     getCurrentRealmPath(state),
-    encodeURIComponent(scriptName)
+    encodeURIComponent(escapeFilterValue(scriptName, '"'))
   );
   const { data } = await generateAmApi({
     resource: getApiConfig(),

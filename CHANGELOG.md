@@ -10,10 +10,61 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
-## [v5.0.0-67] - 2026-12-05
+## [v5.0.0-71] - 2026-12-09
 
 ### Added
-- Implemented a feature where operations that are not available in PingOne Advanced Identity Cloud now throw a `FrodoError` with the code `OPERATION_NOT_AVAILABLE`. This ensures that exports and other operations explicitly handle unavailable operations by skipping them (#1247).
+- Enabled pulling and pushing of connector definitions, remote proxies, and connector mappings as file sets. This enhancement adds three configuration types to the file-set registry, allowing users to manage them more flexibly (#1277).
+- Implemented a feature to check Environment Specific Variables (ESVs) that an object names before a file-set push writes it, ensuring that the tenant holds the ESV before proceeding (#1282).
+- Added functionality to pull only the named email templates using a `select` option, optimizing the retrieval process by fetching only specified templates (#1279).
+
+### Fixed
+- Resolved an issue where a baseline record with an unknown status or missing acknowledgement was incorrectly processed, ensuring proper validation (#1283).
+- Addressed a bug where a template, subject ID, and title were improperly handled in reports, now bounding and masking these inputs correctly (#1283).
+- Corrected the handling of layers without a JSON form, now reading them as non-object layers (#1283).
+- Fixed an issue where the request was included in the error of a failing reader during file-set pushes, preventing sensitive information from being exposed (#1280).
+
+### Security
+- Introduced read-only security scanning foundations, including a declarative security catalogue, evaluator, mitigation-plan interpreter, source adapters, and realm-scoped scanning under `frodo.security`. This feature is experimental and includes catalogue author validation, inline mitigation simulation, coverage reporting, fingerprinted findings, collision handling, and scoped baseline comparison and acknowledgement (#1283).
+- Improved security pattern processing by capping the text it runs on and masking user info in URLs (#1283).
+- Ensured that the request is not included in the error of a failed write in twelve file-set pushes, enhancing security by not exposing request details in error logs (#1276).
+
+## [v5.0.0-70] - 2026-12-08
+
+### Added
+- Added support for pulling and pushing custom nodes, email templates, endpoints, and schedules as file sets. This enhancement allows for more flexible and comprehensive configuration management (#1271).
+
+### Fixed
+- Fixed an issue where handlers would throw a `TypeError` when reading a missing field from a server response, causing the real error to be obscured. The server's response is now preserved, ensuring accurate error reporting (#1272).
+
+## [v5.0.0-69] - 2026-12-07
+
+### Added
+- Introduced a dedicated module for handling AI agents, including functions such as `readAIAgents`, `createAIAgent`, `importAIAgents`, and `pullAiAgentsConfig`. This change isolates AI agent handling from generic agent operations, improving modularity and maintainability (#1268).
+- Implemented file-set functions for managing secret mappings, organization privileges, password policies, and authentication settings. These configurations can now be pulled and pushed as file sets, enhancing configuration management flexibility (#1267).
+
+### Fixed
+- Resolved an issue where the `enabled` switch of a service entry was not correctly written during import. The `enabled` state is now preserved and accurately reflected in service entries (#1264).
+- Enhanced file-set engine and placeholder code by fixing parse-error leaks, improving placeholder lookups, ensuring correct name listings, and applying case folding for comparison keys (#1265).
+- Corrected the `_queryFilter` construction to escape names and IDs properly, preventing errors caused by unescaped special characters such as quotes and backslashes (#1263).
+- Fixed an issue in journey imports where network errors were not retained if the tree lookup received no response. Network errors are now correctly preserved for accurate error reporting (#1262).
+
+## [v5.0.0-68] - 2026-12-06
+
+### Added
+- New error codes `ESV_PLACEHOLDER_UNRESOLVED` and `ESV_PLACEHOLDER_UNVERIFIED` (a command line that builds against this release needs a hint for each in its `ERROR_CODE_HINTS` table; look through `originalErrors` for the code of a script writer), and the state option `allowUnresolvedEsvPlaceholders` (`state.setAllowUnresolvedEsvPlaceholders(true)`; off by default, never read from the environment), which writes the text anyway. The MCP server gives the instances that it makes for a request the setting of its own process; no tool can set it (#1254).
+
+### Changed
+- Behavior change: `createScript`, `updateScript`, `updateScriptSource` and `importScripts` (scripts), and `updateCustomNode` and `importCustomNodes` (custom nodes), now refuse a text that names an ESV placeholder (`&{esv.<name>}`, comments included) for an ESV that the tenant does not hold, with `ESV_PLACEHOLDER_UNRESOLVED`, or that cannot be checked because the ESVs of a Cloud tenant cannot be read, with `ESV_PLACEHOLDER_UNVERIFIED`. Nothing is written. Before, the text was written; the platform documentation says that a script that names an ESV that does not exist can lead to system errors (#1254).
+- The ESV of a placeholder is found by the documented mapping only: each `.` of the name is a `-` of the id (`esv.a.b` is `esv-a-b`); another case, `_` or a typed `-` does not match. A secret that exists but is not allowed in placeholders is refused with `ESV_PLACEHOLDER_UNRESOLVED`. Only the `script` field is read. The list of ESVs is kept for ten seconds and forgotten by every write of a variable or a secret. A deployment without an ESV API gets a notice and the write goes on (#1254).
+- `importFullConfiguration` imports custom nodes before variables and secrets, so the ids of the import data count as present until their own steps are done: a custom node is written on the promise that its ESV follows (and stays written if that import fails), while a script of a realm that names an ESV whose import failed is refused (#1254).
+
+### Fixed
+- A verbose journey import of a custom node that failed ended in a `TypeError` that hid the error of the node; the error is kept now (#1254).
+
+## [v5.0.0-67] - 2026-12-05
+
+### Changed
+- Twelve reads that answered an empty list (or `null`) when PingOne Advanced Identity Cloud says "This operation is not available" (HTTP 403: the deployment does not offer the thing, for example the SAML2 providers, the agents or the OAuth 2.0 clients of the root realm) now throw a `FrodoError` with the new code `OPERATION_NOT_AVAILABLE`: `readSaml2ProviderStubs`, `getListOfServices`, `getFullServices`, `readAuthenticationSettings`, `readAgents`, `readAgentGroups`, `readAgentTypes`, `readOAuth2Clients`, `readOAuth2TrustedJwtIssuers`, `readOAuth2Provider`, `readSecretStores` and `readSocialIdentityProviders` (which still answers an empty list for the 403 of a service account in the root realm of a Cloud tenant). The exports skip the error as before; the functions that delete everything of such a realm (`deleteSaml2Providers`, `deleteAgents`, `deleteOAuth2Clients`, `deleteOAuth2TrustedJwtIssuers`, `deleteSocialIdentityProviders`, `deleteFullServices` and `deleteCirclesOfTrust`) now throw and delete nothing; `deleteSecretStores` still refuses first on a Cloud tenant, with its own error (#1247).
 
 ### Fixed
 - Resolved an issue in `frodo.cloud.startup.checkForUpdates()` where the function incorrectly attempted to read `error.response.data.code` from a `FrodoError`, resulting in a `Cannot read properties of undefined (reading 'data')` error. The function now correctly stops its progress indicator and handles the error appropriately (#1249).
@@ -21,7 +72,7 @@ For a per-major summary of breaking changes and how to migrate, see the
 ## [v5.0.0-66] - 2026-12-04
 
 ### Added
-- Introduced a request path guard that intercepts all requests to ensure they do not deviate from their intended routes. Requests with paths leaving their designated routes are now refused, preventing any unauthorized actions or retries (#1246).
+- A request path guard in the request layer, which every function, `frodo.factory`, the MCP server and `frodo shell` send through, refuses a request whose path leaves the route that the library meant (a segment `.` or `..`, a backslash, an escaped slash (the id of a CIMD profile and the type and id of a next descendent of a service keep one on purpose), a control character, a fragment, a blank at either end of the URL). Nothing is sent, no login or token refresh happens and the request is never retried; the call fails with a `FrodoError` with the new code `REQUEST_PATH_REFUSED`. There is no option to switch the check off. It replaces the per-function checks of ids in the delete, managed object and service functions (#1246).
 - Added support for pulling and pushing agent families as file sets. This includes CIMD profiles, trusted JWT issuers, software publishers, agents, and AI agents, enhancing the file-set management capabilities (#1237).
 - Implemented IGA scopes, providing a new module `IgaScopeApi` and facade `frodo.cloud.iga.scope` with twelve methods. This feature supports full export and import functionalities, integrating IGA scopes into the library (#1243).
 
@@ -29,32 +80,25 @@ For a per-major summary of breaking changes and how to migrate, see the
 - Updated the handling of full-import role results to preserve successful imports even when built-in roles are refused. When a result callback is provided, successful imports are retained, and refusals are reported separately. Without a callback, all roles are attempted, and errors are collected and thrown after processing (#1231, #1235).
 
 ### Fixed
-- Resolved an issue where managed object types, IDs, property names, and relationship names that were not a single name were incorrectly processed. These are now refused before any request, ensuring accurate request handling (#1238).
+- A managed object type that is not one name is refused before any request and before it is compared with the managed system object types (`svcacct`, `teammember`), so that no spelling of a system type reaches one through a regular type (`x/../svcacct`, `svcacct `, `svcacc%74` and `svcacct/` are refused). The id of an object, the name of a schema property and the name of a relationship have no check of their own: the request path guard refuses a dot segment, a backslash, an escaped slash and a control character in them, and does not refuse a `/` or a `?` (#1238, #1246).
 - Corrected the handling of malformed terms and conditions files during push operations. Files missing a versions list or containing malformed translations are now refused before sending, preventing potential configuration overwrites (#1229).
 
 ## [v5.0.0-65] - 2026-12-01
 
 ### Added
-- Introduced internal system roles, which are defined by IDM at startup. These roles include `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager`, and `platform-provisioning`. They are identified by their ID, not by granted privileges, and are now accessible via `frodo.roleSystem` (#1226).
-- Added the `InternalRoleApi` and `InternalSystemRoleApi` modules, which provide APIs for interacting with internal system roles (#1226).
+- `frodo.roleSystem` with `readInternalSystemRole`, `readInternalSystemRoles` and `deleteInternalSystemRole`, for the seven internal system roles that IDM defines when it first starts: `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by its id, not by the privileges it grants (#1226).
 
-### Fixed
-- Resolved an issue where role IDs were incorrectly accepted if they contained a blank space before a semicolon or folded onto a system role. These IDs are now correctly refused (commit 74e7f3c4c).
-- Corrected the folding mechanism to include the Mongolian sign, Hangul fillers, and unassigned code points, ensuring accurate role ID processing (commit d26ca4c1c).
-
-### Security
-- Updated `cross-spawn` to version 7.1.2 to address a critical security advisory, ensuring the build process passes security audits (#1227).
+### Changed
+- No function of `frodo.role` reads, lists, exports, writes, imports or deletes an internal system role any more. The lists and exports leave the seven out, and the other functions refuse their ids before any request, also in spellings that fold onto them (other case, compatibility letters, other dashes, format characters) and an id with a blank before a `;`. A full import of an export made before this change imports the other roles and refuses the seven; without a result callback it throws one error at the end of the internal roles section (#1226).
+- Raised the locked version of the development dependency `cross-spawn` to 7.1.2, which clears a critical advisory that failed the security audit of the build. It is not part of the published package (#1227).
 
 ## [v5.0.0-64] - 2026-12-01
 
+### Added
+- Pull and push of three more configuration types as file sets: the content security policies (`pullCspConfig`, `pushCspConfig` on `frodo.cloud.env`), the terms and conditions (`pullTermsAndConditionsConfig`, `pushTermsAndConditionsConfig` on `frodo.idm.config`) and the internal roles (`pullInternalRolesConfig`, `pushInternalRolesConfig` on `frodo.role`). A reference from the terms to a text file is refused when a placeholder changed it, and no message of a refused or missing text holds a reference or a path (#1223).
+
 ### Fixed
 - Resolved an issue where errors from file sets with non-JSON text included sensitive placeholder values. The error messages now only include the file name and position, avoiding potential exposure of secrets (#1224).
-- Corrected error messaging to specify when a role name is incorrect, improving clarity in role management (commit 96a4ab9a7).
-- Ensured that paths or messages in terms and conditions are not generated from placeholders, preventing incorrect or misleading outputs (commit 20a8df90d).
-- Fixed the refusal of terms references when placeholders are altered, maintaining integrity of the terms content (commit 0c796ae22).
-
-### Security
-- Introduced the ability to pull and push content security policies, terms and conditions, and internal roles as file sets. This feature allows these configuration types to be managed as files, similar to existing types, enhancing modularity and ease of management (#1223).
 
 ## [v5.0.0-63] - 2026-11-30
 
@@ -68,21 +112,19 @@ For a per-major summary of breaking changes and how to migrate, see the
 ## [v5.0.0-62] - 2026-11-30
 
 ### Fixed
-- Enhanced ID validation across all delete functions to ensure IDs are valid single names. IDs that are empty, contain special characters, or are otherwise malformed are now correctly refused, preventing erroneous requests. This update extends the previous fix to cover additional delete functions, ensuring comprehensive validation (#1218).
+- Every other `delete*` function of the `frodo` facade that puts an id into the path of a request now refuses an id that is not one name (empty, `.` or `..`, a slash, a backslash, `?`, `#`, `%`, a control character, a lone surrogate, a blank at either end, a leading `;`) before it sends any request, and throws a `FrodoError` (the delete functions of journeys excepted, see below); a refused id that a tenant lists counts as one failed item of a bulk delete. This finishes what #1217 began for the IDM configuration and services: agents, journeys, nodes, scripts, secrets, variables, certificates, IGA objects, secret stores, OAuth 2.0 clients, policies, realms, managed objects, internal roles and the other families. Not changed: the delete functions that put no id into a path (themes, static user mappings, the OAuth 2.0 provider) and those of remote proxies and CIMD profiles, which have a check of their own; the entity id that `deleteSaml2Provider` is given (a URL) and the empty id of a secret store of the type that has one store are not checked; `deleteJourney` and `deleteJourneys` do not throw, they return the status `error` for a refused journey (#1218).
 
 ## [v5.0.0-61] - 2026-11-29
 
 ### Added
 - Added support for pulling and pushing the IDM authentication configuration as a file set. This feature includes the `pull`, `push`, `split`, and `merge` functions, enhancing configuration management capabilities (#1216).
-- Introduced the ability to pull and push connector servers as a file set, following the established pattern for configuration management (#1216).
+- Pull and push of the connector servers as a file set (`pullConnectorServersConfig`, `pushConnectorServersConfig` on `frodo.idm.config`). A pull writes no file for the entity and reports one finding when the `key` of a remote connector server holds a secret in the clear (a reference `&{name}` or an encrypted value is accepted), because secrets are never exported in the clear (#1216).
 - Enabled pulling and pushing of cookie domains as a file set, providing a streamlined approach to managing these configurations (#1216).
 
 ### Fixed
-- Resolved an issue where delete functions would accept invalid IDs in request paths. Now, IDs that are empty, contain special characters, or have leading/trailing spaces are refused, preventing erroneous requests (#1217).
+- The `delete*` functions of services, of IDM configuration entities, of connectors, of mappings and of email templates refuse an id that is not one name (empty, `.` or `..`, a slash, a backslash, `?`, `#`, `%`, a control character, a lone surrogate, a blank at either end, a leading `;`) before they send any request and throw a `FrodoError`; the other delete functions follow in 5.0.0-62 (#1217).
 - Fixed the `deleteFullServices` function to ensure services are deleted sequentially, improving reliability in service removal operations (#1217).
-- Corrected the `deleteDeepConnectors` function to ensure all mappings of connectors are deleted, enhancing the completeness of connector removal (#1217).
-- Addressed an issue where federation services in the global configuration were incorrectly blocked by ID checks, allowing them to pass through as intended (#1217).
-- Improved handling of connector server keys that resemble references or encrypted values, ensuring they are correctly refused if invalid (#1217).
+- `deleteConnectors` with `deep` now deletes the mappings of each connector: it looked them up by the id of the connector (`provisioner.openicf/<name>`), but a mapping names a connector without the prefix, so it found none (#1217).
 
 ## [v5.0.0-60] - 2026-11-29
 
@@ -3248,6 +3290,10 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-71]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-70...v5.0.0-71
+[v5.0.0-70]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-69...v5.0.0-70
+[v5.0.0-69]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-68...v5.0.0-69
+[v5.0.0-68]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-67...v5.0.0-68
 [v5.0.0-67]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-66...v5.0.0-67
 [v5.0.0-66]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-65...v5.0.0-66
 [v5.0.0-65]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-64...v5.0.0-65

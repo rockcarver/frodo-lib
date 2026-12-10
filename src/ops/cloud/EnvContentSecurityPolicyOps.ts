@@ -13,10 +13,15 @@ import {
 } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
 import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from '../internal/EsvPlaceholderPrecondition';
+import {
   fileOfObject,
   mergeSingleton,
   ownedFoldersOf,
   runPerObject,
+  withoutRequest,
 } from '../internal/FileSetEngine';
 import {
   type ConfigTypeDescriptor,
@@ -425,6 +430,8 @@ export async function pushCspConfig({
   policy?: 'enforced' | 'report-only';
   state: State;
 }): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
   if (policy !== undefined && !CSP_POLICIES.includes(policy)) {
     throw new FrodoError(
       `The policy to push is '${CSP_POLICIES.join("' or '")}', not another name.`
@@ -455,15 +462,26 @@ export async function pushCspConfig({
           `The file ${CSP_PATH} holds no policy named ${object.name} that is a JSON object.`
         );
       }
-      return object.name === 'enforced'
-        ? updateEnforcedContentSecurityPolicy({
-            policy: value as ContentSecurityPolicy,
-            state,
-          })
-        : updateReportOnlyContentSecurityPolicy({
-            policy: value as ContentSecurityPolicy,
-            state,
-          });
+      try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: value,
+          fromFiles: true,
+          state,
+        });
+        return await (object.name === 'enforced'
+          ? updateEnforcedContentSecurityPolicy({
+              policy: value as ContentSecurityPolicy,
+              state,
+            })
+          : updateReportOnlyContentSecurityPolicy({
+              policy: value as ContentSecurityPolicy,
+              state,
+            }));
+      } catch (error) {
+        // the request that failed holds its headers, which hold the bearer token, and its body, which is the policy: the outcome
+        // keeps a copy of the error without them
+        throw withoutRequest(error);
+      }
     },
   });
 }

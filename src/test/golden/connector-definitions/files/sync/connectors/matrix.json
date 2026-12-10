@@ -1,0 +1,21 @@
+{
+  "_id": "provisioner.openicf/matrix",
+  "_rev": "-1",
+  "configurationProperties": {
+    "retries": 1,
+    "serverUrl": "https://matrix.example.com/api"
+  },
+  "connectorRef": {
+    "bundleName": "org.forgerock.openicf.connectors.scriptedrest-connector",
+    "bundleVersion": "[1.5.0.0,1.6.0.0)",
+    "connectorHostRef": "rcs",
+    "connectorName": "org.forgerock.openicf.connectors.scriptedrest.ScriptedRESTConnector",
+    "displayName": "Scripted REST Connector",
+    "systemType": "provisioner.openicf"
+  },
+  "enabled": false,
+  "operationTimeout": {
+    "CREATE": -1,
+    "DELETE": -1
+  }
+}

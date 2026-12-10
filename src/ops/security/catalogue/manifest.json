@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "catalogue": "frodo-security",
+  "version": "2026.12.08",
+  "minimumVersions": {
+    "lib": "5.0.0-71",
+    "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
+  },
+  "checks": 13,
+  "files": {
+    "catalogue.json": "e367d6cb73593650b47f68a434a41fedba7ff21fd78128462eb7c3b848179f4d",
+    "checks/authn-settings/authn.lockout-disabled.json": "df937167e3b89707446ccd4de81a4e7dc59ab38e55bde0e4d588043390a75bd0",
+    "checks/authn-settings/authn.tree-cookie-not-httponly.json": "ee4466fa3f56a856d9f7cf17c17b91a8d3ba2d2c0b418d7e4b76071fbbe0e3ac",
+    "checks/authn-settings/authn.demo-key-alias.json": "946e319f9b237e3dcedb459e51421a0668ab8b46acea2286ef3b2dc3d6c1aff1",
+    "checks/session-service/session.idle-timeout-long.json": "bdf8f6abdbcf1406e572c8f2e86a818552fc21629a2c3f7e5e392491e55c719f",
+    "checks/session-service/session.max-time-long.json": "ba080e826e0113783b01c5dae4eb1b93a1ea9c88b5b8249e5cc3fd10d30d967d",
+    "checks/oauth2-provider/oauth2.pkce-not-enforced.json": "1f6c20e6bc4c4d2610dfff12eb94448e13b4835c937fdf11227623acafb11ee5",
+    "checks/oauth2-clients/oauth2.client.idtoken-not-encrypted.json": "a584f9131e501971780f229af7a56ebd192adbb2f8ef4a1acba266a2f9fc43ee",
+    "checks/oauth2-clients/oauth2.client.insecure-redirect.json": "c25b0ccf8bde715f055d0c4d4d9045c7d4f958026e01b4d1930a554225773e72",
+    "checks/oauth2-clients/oauth2.client.implicit-grant.json": "a0fbfac734081031bc73db388d44e8ae65328a740045aa748166a52830e592d1",
+    "checks/oauth2-clients/oauth2.client.password-grant.json": "e84569f2e6500a0849639b3ec5f0681c7e2f8738dece1854517c35dba850394d",
+    "checks/password-policy/password.min-length.json": "36ccc1e13e87621ba7f1f3ed0f54eb2fb3aa8508b8ae9799acb8d670e3430dab",
+    "checks/password-policy/password.no-repeated-characters.json": "ac77d5b861a611d7f049672c4a12deb77ff3aa50fef00804325165b5d1352b56",
+    "checks/password-policy/password.no-dictionary.json": "1648993eb79cb7c4f3c59a14b542149e73d8f74c0f46f1c19d7fa7d3d8778f3c",
+    "policy.defaults.json": "7f67e08c48b5817b707327467f9568f79b1e5467d4890c88f7a2c57301d11515",
+    "guides.json": "7e6a281e0e4da4473956cce177101278c50146211577a28d7191ff28f0d6ab12"
+  },
+  "history": [
+    {
+      "version": "2026.12.08",
+      "note": "Apply reviewed security naming, provenance, origins, and guarded mitigation decisions",
+      "checks": 13
+    }
+  ]
+}

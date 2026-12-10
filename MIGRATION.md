@@ -574,6 +574,48 @@ releases missed):
   for its CIMD profiles: that version does not know the key and skips them
   without a message.
 - `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
+  `exportAgent`, `deleteAgents` and `deleteAgent` (`src/ops/AgentOps.ts`, realm
+  level) no longer list, return, export, delete or find agents of the type
+  `AIAgent`, as they do not for the other types that have a module of their own
+  (the two entries above). AI agents are handled by the AI agent functions of
+  `frodo.agent` alone: `readAIAgents`, `exportAIAgents`, `deleteAIAgents`,
+  `importAIAgents`, the single-agent functions (`readAIAgent`, `createAIAgent`,
+  `updateAIAgent`, `deleteAIAgent`, `exportAIAgent`, `importAIAgent`) and the
+  file-set functions `pullAiAgentsConfig` and `pushAiAgentsConfig`. Two
+  consequences: `readAgent(id)`, `exportAgent(id)` and `deleteAgent(id)` of an AI
+  agent now fail with "not found", and `deleteAgents` no longer deletes AI
+  agents; use `deleteAIAgents`. `readAgentTypes` no longer lists `AIAgent`.
+  `readAgentByTypeAndId`, `importAgent` and `importAgents` still accept the
+  type, so an agent export file of the earlier layout keeps importing. The type
+  is on the constant `AGENT_TYPES_WITH_OWN_MODULE` in `src/ops/AgentOps.ts`, and
+  its requests are in the new `src/api/AIAgentApi.ts` (the requests themselves
+  are unchanged). One more change in the AI agent functions: `readAIAgents`, and
+  with it `exportAIAgents` and `deleteAIAgents`, read the list in one page and
+  throw an error for an answer that is not a page of AI agents or says it is
+  cut (a paged results cookie, or more results remaining), where they returned
+  the first page before; `deleteAIAgents` then deletes nothing.
+- `frodo.config.exportFullConfiguration` writes AI agents to
+  `realm.<realm>.aiAgent` and no longer to `realm.<realm>.agent` (the section
+  held them with every other agent type before). They are the objects of Access
+  Management as before, without identity and privileges. The key is left out for
+  a realm that has no AI agent, does not offer the type, or answers HTTP 501 to
+  its list (the feature is not enabled there), so an export of such a realm is
+  unchanged. Any other failure of the list, an answer that is not a page of AI
+  agents and a page that says it is cut are an error of the AI agent step of the
+  export, which leaves the key out and exports the rest of the realm.
+  `frodo.config.importFullConfiguration` reads both places and writes
+  each AI agent once, through the AI agent import: an export made by an earlier
+  version, with the AI agents in the `agent` section, imports completely (the
+  AI agent import looks for the agent before it writes it, so an old export
+  sends at least one read more for each AI agent; on Cloud and ForgeOps, an
+  agent that already exists in the target and has an identity there has that
+  identity and its privileges read as well, and a read that fails for another
+  reason than "not found" fails that agent); if both sections hold an AI agent
+  with the same id, the copy of `aiAgent` is the one written. An export made by
+  this version is read by an earlier version that does not know the key
+  `aiAgent` except for its AI agents, which that version skips without a
+  message.
+- `frodo.agent.readAgentTypes`, `readAgents`, `readAgent`, `exportAgents`,
   `exportAgent`, `deleteAgents` and `deleteAgent` decide whether to leave out
   the Soap STS agent (`SoapSTSAgent`, a classic-only type) from the deployment
   type of the state they are called with, at the time of the call. The facade
@@ -1284,6 +1326,601 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md
   (proposed). A command line that builds against this release needs a hint for the
   new code in its table (`ERROR_CODE_HINTS`).
+- **A script that names an ESV that does not exist is not written.** The
+  functions that write the text of a script (`frodo.script.createScript`,
+  `updateScript`, `updateScriptSource` and `importScripts`) and of a custom node
+  (`frodo.authn.node.updateCustomNode` and `importCustomNodes`), also when another
+  import function calls them, now refuse a text that names an ESV placeholder
+  (`&{esv.<name>}`, comments included) for an ESV that the tenant does not hold,
+  with the new code `ESV_PLACEHOLDER_UNRESOLVED`, or that they cannot verify
+  because the ESVs of a Cloud tenant cannot be read, with the new code
+  `ESV_PLACEHOLDER_UNVERIFIED`; nothing is written. They used to write the text,
+  which can stop AM from starting. The code is on the error that the function
+  throws, or on the error that it wraps, as for the other codes. The ESV of a
+  placeholder is found by the one documented mapping, each `.` of the name is a
+  `-` of the id (`esv.a.b` is `esv-a-b`), and by nothing else: a different case,
+  `_` or a `-` typed in the name (`&{esv.a-b}`) does not match, and the refusal
+  names an ESV with a similar spelling as a hint. A secret that exists but is not
+  allowed in placeholders is refused with `ESV_PLACEHOLDER_UNRESOLVED` as well.
+  When a variable and a secret have the same id, the variable is found first and
+  can hide a restricted secret; a `useInPlaceholders` that is absent or not a
+  boolean counts as allowed. When the ESVs cannot be read, a name with a typed `-`
+  is reported as `ESV_PLACEHOLDER_UNVERIFIED` like the others, not with the
+  sentence that names the form (that sentence appears once the lists were read).
+  Only the `script` field of a script and of a custom node is read, not their
+  other fields (the properties, the display name, the description). A placeholder with a default, a name outside
+  `esv.`, a bare `esv.x`, a form that is not the documented one (blanks inside the
+  braces, upper case `ESV`, a name split by a line break, a placeholder that is not
+  closed, a name that is empty or holds a character outside `A-Za-z0-9_.-`: a
+  blank, `%`, a non-ASCII letter) and a text without a placeholder are not checked.
+  A default that is not closed ends with its line or the text and the placeholders
+  written in it are checked, but only while no later `}` of the surrounding code
+  closes it: `function f(){var s="&{esv.a|";return "&{esv.b}"}` leaves `esv.b`
+  unchecked (the text is malformed, and what the platform reads from it is not
+  measured; a known limit). A deployment that has no ESV API gets a notice and the
+  write goes on, and a deployment type that is not known is asked like a Cloud
+  tenant and refused when the ESVs cannot be read. A notice is printed once for
+  each distinct ESV in ten seconds (on a deployment without an ESV API, for each
+  distinct set of placeholders), so 50 scripts that name 50 ESVs that are not
+  applied yet print 50 notices (accepted). `frodo.config.importFullConfiguration`
+  imports the custom nodes before the variables and secrets, so the ids of the
+  variables and secrets of the import data count as present until their own steps
+  are done, by what the data holds and not by what the import achieves or by the
+  flag: a custom node of that import is written on the promise that its ESV
+  follows and stays written if that import fails, a secret of the data that is not
+  allowed in placeholders counts as declared for it (the same secret already in the
+  tenant is refused), and the scripts of the realms, which come after, are checked
+  against the tenant. The new state option `allowUnresolvedEsvPlaceholders`
+  (`state.setAllowUnresolvedEsvPlaceholders(true)`, off by default, never read from
+  the environment) writes the text anyway, and the MCP server carries it to the
+  instances that it makes for a request. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+  (proposed). A command line that builds against this release needs a hint for each
+  new code in its table (`ERROR_CODE_HINTS`).
+- **A push of a file set refuses an object that names an ESV that does not
+  exist.** Every `push…Config` method of the facade (one for each configuration
+  type of the file-set registry, AM and IDM) now reads every string and every
+  member name of an object, at any depth, with the files that the object names put
+  in and its placeholders filled, before it writes the object. When an ESV
+  placeholder (`&{esv.<name>}`) names an ESV that the tenant does not hold, the
+  object is not written and its outcome has the error with the code
+  `ESV_PLACEHOLDER_UNRESOLVED`; when the ESVs of a Cloud tenant cannot be read, or
+  the credential lacks the scope `fr:idc:esv:read` (no request is then sent), it has
+  `ESV_PLACEHOLDER_UNVERIFIED`. The other objects of the push are written, and a
+  push whose objects name no ESV sends no request for the ESVs. They used to write
+  the object. The rules are those of a script that names an ESV (the mapping of the
+  name to an id, a placeholder with a default, a name outside `esv.`, a secret that
+  placeholders may not use, the notices, the two cached reads of the ESVs), and the
+  state option `allowUnresolvedEsvPlaceholders`
+  (`state.setAllowUnresolvedEsvPlaceholders(true)`) lifts the refusal for a push
+  too. The script of a custom node is checked once, as script text. Not covered, and
+  not changed by this release: the imports (`frodo.config.importFullConfiguration`,
+  `frodo.idm.config.importConfigEntities`, `frodo.idm.connector.importConnectors`,
+  `frodo.idm.mapping.importMappings`, `frodo.idm.remoteProxy.importRemoteProxies`
+  and the import capabilities of the MCP server) and raw requests, which still write
+  an object that names an ESV that does not exist. The rule is recorded in
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+  (proposed). A command line that builds against this release needs to offer the
+  option on the commands that push.
+- **A service entry is written with its `enabled` switch.** The functions that
+  write the entries of the services of Access Management, `frodo.service.importService`
+  and `importServices`, `frodo.config.importFullConfiguration` (its services step)
+  and everything that imports service entries through them (the command line and the
+  MCP server), used to remove the top-level `enabled` of every entry before the PUT.
+  The line dates from 2022 and its reason is not recorded. They now send the entry
+  as the export holds it: an entry that was exported as disabled (for example the
+  global `CorsService`, or the global `idm-integration` entry of a classic
+  deployment) is sent as disabled, and an entry that was exported as enabled is sent
+  as enabled; before, the import never sent the switch. An entry that has no
+  `enabled` is sent without it; none is added. `_rev`, `location` and
+  `nextDescendents` are still removed from the PUT of the entry (the first PUT of the
+  email service also leaves out `transportType`, which its second PUT carries; that
+  second PUT is made only when the entry has next descendents). Each next descendent
+  is written with its own PUT, and its own `enabled` is sent as it is. If you relied
+  on the old behaviour (an import that never sends the switch of an entry), remove
+  `enabled` from the entries of your export data before you import them, or set it
+  to the value that the tenant should have. In the library's recordings seven
+  service entries carry the switch: six have `true` (the global `CorsService`,
+  `GoogleCloudServiceAccountService` and `monitoring`, and the realm
+  `SocialIdentityProviders`, `pingOneWorkerService` and `selfServiceTrees`) and the
+  global `idm-integration` entry of a classic deployment has `false` (4 recordings), so
+  an import of that export now sends `false` for it, where it sent nothing before.
+  In short, an import now sends a disabled entry as disabled, and a deployment that
+  refuses it answers with an error for that entry. What each function does with
+  that error: `importService` throws `Error importing service <id>`, whose cause is
+  `Error putting global full service config <id>` (for an entry of a realm: `Error
+  putting <realm> realm full service config <id>`), which holds the error of the
+  request. `importServices` still tries every other entry. Without a result callback
+  it throws, after the last entry, ONE `FrodoError`, `Error putting global full
+  service configs` (or `Error putting <realm> realm full service configs`), whose
+  causes are one `Error putting ... full service config <id>` for each failed entry
+  (each of them names its entry and holds the error of its request), and
+  `importServices` wraps it as `Error importing services`. With a result callback
+  each failed entry is reported to the callback as `Error importing service <id>`
+  (with the same cause below it), the entries that could be written are reported as
+  results, and nothing is thrown. In `importFullConfiguration` a failure of the
+  services step is wrapped once more, as `Error Importing Services`; with a result
+  callback it is passed to the callback and the import goes on with the next step,
+  without a callback the import stops at that step with the error.
+  What was checked against a tenant: on a Cloud development tenant the global
+  `CorsService` entry (the keys `_id`, `_rev`, `_type` and `enabled`, with
+  `enabled: true`) was written three ways, and each answer was 200 and left the
+  stored entry unchanged (its revision did not change): a raw PUT of the entry as it
+  was read, `importService` of release 5.0.0-68 (which leaves the key out) and
+  `importService` of this change (which sends `enabled: true`). The same
+  `importService` with `enabled: false` was refused by the tenant with HTTP 400 (the
+  error was "Error importing service CorsService"), and the entry stayed
+  `enabled: true` (five fresh reads afterwards; the number of entries and the two
+  next descendents of the entry were unchanged); the body of the answer was not kept,
+  so the reason is not known. Not answered: whether a tenant stores `enabled: false`
+  through any PUT (in the check the one PUT with `false` was refused, so no `false`
+  was stored), and whether leaving the key out re-enables an entry. Only that one
+  global entry was written. The check looked for another entry that could take a
+  write of its own value (a global entry with exactly the keys `_id`, `_rev`, `_type`
+  and `enabled`, a boolean `enabled` and no next descendents) and found none (the
+  tenant had 2 global entries, 12 in the realm alpha and 5 in bravo, and none of
+  them is stored as `false`). Classic and ForgeOps deployments were not asked. The
+  recordings of the library hold no PUT of a service entry. frodo-lib#1152 has the
+  details.
+- New in 5.x: `frodo.secretStore.pullSecretMappingsConfig` and
+  `pushSecretMappingsConfig` (the mappings of the secret store `ESV` of every
+  realm), and `frodo.idm.config.pullOrgPrivilegesConfig` and
+  `pushOrgPrivilegesConfig` (the organization privileges: `privilegeAssignments`
+  and one entity for each realm). They carry the logic that the config-manager
+  commands of frodo-cli had for these types, and differ from what the commands
+  did in these ways, so a command line that moves to them changes with them:
+  - A push does not read the list of realms, it pushes the realm folders that the
+    file set holds (so the organization privileges of a realm that the tenant does
+    not have are pushed too, where the command pushed only the realms that the
+    tenant lists), and it writes in the order of the ids (the command wrote the
+    privilege assignments first, then the realms in the order of the list of
+    realms).
+  - A push of the secret mappings refuses with no request a file whose `_id` is
+    not one name, or whose `secretId` is not the `_id`, where the command sent
+    what the file held (the request is made for the `secretId`). Of two secret
+    mapping files whose ids differ only in case the later fails.
+  - A push of the organization privileges takes the id of an entity from the
+    `_id` that a `.json` file holds, whatever the file is called, and never from
+    its name. The command read only the file `<id>.json` of each id that it knew
+    and refused one whose `_id` differed from its name: it ignored a file
+    `x.json` that holds `alphaOrgPrivileges`, which is pushed now, and a file
+    `alphaOrgPrivileges.json` that holds `bravoOrgPrivileges` ended the command
+    with 1 after its one read of the list of realms and with no write, where it
+    is pushed now as `bravoOrgPrivileges`. The function, which reads nothing,
+    refuses with no request an `_id` that is not `privilegeAssignments`,
+    `privileges` or a name that ends in `OrgPrivileges`, and `privileges` when the
+    deployment is Cloud (the root realm of Cloud has no organization privileges, a
+    pull never reads it there, and the full push of the command never wrote it
+    there).
+  - The narrowing by name that the commands had (`-n`: one secret mapping on a
+    pull and on a push, one entity on a pull of the organization privileges, the
+    one file of a push of the organization privileges, each with an error for a
+    name that matches nothing) is not in these functions, which take a realm and
+    no name. It stays with the command line: it can choose among the files of the
+    file set that a pull gave, or give a push a reader that holds only the file.
+  - A push that has nothing to push gives no outcome and says nothing: a file set
+    without the folder `org-privileges`, a named realm of the secret mappings
+    without its folder, and the named root realm of a Cloud deployment (the
+    command printed an error and ended with 1 for the first two; it skipped the
+    root realm of Cloud without a word, as the push does, where a pull of it gives
+    a `notice` finding). The command line has to say what is missing.
+  - A pull writes every `${` as `\${`, so that a push reads it as text and fills
+    only the names of the state that a person wrote there; the command wrote the
+    text as it was. The recordings of the command hold no `${`, so the files of
+    their answers are the same, byte for byte.
+  - A pull writes no file for an id that is not one name (a path separator, a
+    leading or trailing space, a `%XX`, a control character, `.`, `..` or `${`),
+    and gives a `refused` finding that names it, where the command wrote a file
+    for it, with the separators and control characters percent-encoded and the
+    rest as it was; for `.` and `..` it wrote no file either, it refused them as
+    failed items. The file name of a long id is cut and ends with a checksum of
+    the whole id, and a push never reads a name.
+  - A pull gives a `collision` finding for two secret mappings of one realm whose
+    ids differ only in case or in Unicode form, and keeps the id that sorts first
+    (in ordinal order), where the command kept the one that the tenant listed
+    first. It gives one for two realms whose names give one folder (`alpha` and
+    `Alpha`) too, and for the secret mappings, the password policy and the
+    authentication settings it keeps the realm that the tenant listed first, as
+    the command did. For the organization privileges the two realms give two
+    entities whose ids differ only in case, `alphaOrgPrivileges` and
+    `AlphaOrgPrivileges`, and the function keeps the one whose id sorts first,
+    `AlphaOrgPrivileges`, whichever realm the tenant listed first, where the
+    command kept the entity of the realm that the tenant listed first: the file
+    differs when `alpha` is listed before `Alpha`. The command counted the one
+    that it did not keep as a failed item of its export and ended with 1; the
+    function gives the finding and the caller decides. A realm that cannot be
+    read, and an entity that cannot be read, are findings of the pull too, where
+    the command counted them as failed items and ended with 1; it went on with
+    the other realms and entities, and so does the function. It gives the files
+    of the others and a finding for each failure, and the caller decides the exit
+    code from the findings. A pull of the organization privileges in which an
+    entity did not become its file (it could not be read, the tenant answered
+    with another entity than the one that was asked for or with something that is
+    not an entity, or the tenant lists a realm whose name cannot be a name in a
+    request) owns no folder: the set lacks that file, and a caller that cleans an
+    owned folder would remove it.
+- New in 5.x: `frodo.idm.config.pullPasswordPolicyConfig` and
+  `pushPasswordPolicyConfig` (the password policy: the config entity
+  `fieldPolicy/<realm>_user` of each realm, `fieldPolicy/user` for the root realm
+  of a deployment that is not Cloud). They carry the logic that the config-manager
+  commands had for this type, with the same requests (the list of realms, then
+  one entity for each realm, and on a push one `PUT` for each file) and the same
+  file names, and differ in these ways: a push refuses with no request a file whose
+  `_id` is not the id of the entity of its realm, where the command sent the whole
+  `idm` map that the file held, whatever it named (a file may still hold the entity
+  itself or the entity as the only member of `idm`, and a file that holds both an
+  `_id` and an `idm` is read as the entity itself, where the command took the `idm`
+  map first); a push writes the realms in the order of the realm folders, and a
+  file set without a `realms` folder gives no outcome and says nothing, where the
+  command printed an error and ended with 1 (a named realm without its file still
+  fails, as it did); a realm whose entity cannot be read is a finding
+  that names the realm and holds the cause (the error, the request that failed and
+  what the tenant said, on one line), and the other realms are still pulled; every
+  `${` in a file that a pull writes is escaped, so that a push reads it as text and
+  fills only the names of the state that a person wrote there. The files are the
+  ones that the command wrote, byte for byte, for the answers of its recordings.
+- New in 5.x: `frodo.authn.settings.pullAuthenticationSettingsConfig` and
+  `pushAuthenticationSettingsConfig` (the authentication settings of every realm:
+  `realm-config/authentication`, which the config-manager commands call `authn`).
+  They carry the logic that the commands had for this type, with the same requests
+  (the list of realms, then the settings of each realm, and on a push one `PUT`
+  for each file, with `_rev` left out) and the same file,
+  `realms/<realm folder>/realm-config/authentication.json`, and differ in these
+  ways. A realm that answers that the operation is not available in PingOne
+  Advanced Identity Cloud (a realm that does not offer authentication settings) is
+  now a `notice` finding, where the command counted the realm as a failure and
+  ended with an error unless failures were allowed: a command line that moves to
+  the function skips such a realm with a message and exits with 0. A secret is
+  never written to a file or taken from one in the clear
+  (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md,
+  secrets are never exported in the clear): the shared secret of the realm
+  (`security.sharedSecret`) and of the defaults (`defaults.security.sharedSecret`)
+  have to be absent, `null`, `&{name}` or `{ "$string": "&{name}" }`; a pull of a
+  realm whose settings hold anything else writes no file for that realm and gives
+  a `refused` finding that names the place and never the value, and a push of a
+  file that holds anything else (after its placeholders are filled) sends no
+  request for it and fails with an error that names the place, where the command
+  wrote and sent whatever the tenant or the file held (the answers of the
+  recordings of the command hold `null` or the reference, so their files are
+  unchanged). A push does not read the list of realms, it pushes the realm folders
+  that the file set holds, in the order of the folders, and a file set without a
+  `realms` folder gives no outcome and says nothing, where the command printed an
+  error and ended with 1 (a named realm without its file still fails, as it did); a
+  realm whose settings cannot be read is a finding that names the realm and holds
+  the cause (the error, the request that failed and what the tenant said, on one
+  line), and the other realms are still pulled; every `${` in a file that a pull
+  writes is escaped, so that a push reads it as text and fills only the names of
+  the state that a person wrote there. The set owns no folder, because the folder
+  `realm-config` of a realm holds the files of other types. The files are the ones
+  that the command wrote, byte for byte, for the answers of its recordings.
+- New in 5.x: `frodo.authn.node.pullCustomNodesConfig` and
+  `pushCustomNodesConfig` (the custom nodes, the node types of the node designer),
+  `frodo.email.template.pullEmailTemplatesConfig` and `pushEmailTemplatesConfig`,
+  `frodo.idm.config.pullEndpointsConfig` and `pushEndpointsConfig` (the custom
+  endpoints), and `frodo.idm.config.pullSchedulesConfig` and
+  `pushSchedulesConfig`. They carry the logic that the config-manager commands of
+  frodo-cli had for these four types, with the same requests in the same order (a
+  pull is the one list request of `readCustomNodes`, `readEmailTemplates` or
+  `readConfigEntitiesByType`, but for the pull of the email templates that is
+  given `select`, see below; a push is, for each custom node, the create request of
+  `importCustomNodes` and, when the tenant answers that the node exists, its update
+  request, and one update request for each email template, endpoint and schedule)
+  and the same files: a folder for each object, `custom-nodes/nodes/<name>/`,
+  `email-templates/<name>/`, `endpoints/<name>/` or `schedules/<name>/`, with the
+  JSON `<name>.json` and the files of the texts that were taken out of it (the
+  script `<name>.js`, and `<name>.groovy` for an endpoint of Groovy; the pages
+  `<name>.<language>.html`, the messages `<name>.<language>.md` and the style sheet
+  `<name>.css` of an email template). The text files are the ones that the commands
+  wrote, byte for byte, and the JSON files are theirs too except for the escape of
+  `${` that the first item below describes (the exports of fr-config-manager that
+  these functions are tested against already hold the escaped form). The
+  functions differ in these ways, so a command line that moves to them changes
+  with them:
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), so that a push
+    reads it as text and fills only the names of the state that a person wrote
+    there, where the commands wrote it as it was: a JSON file that a command wrote
+    and that holds `${NAME}` is filled on a push, and fails when the state has no
+    value for `NAME`. A pull of the same tenant therefore differs from what the
+    commands wrote in every JSON value that holds `${` (the `_queryFilter` of the
+    schedules `taskscan_activate` and `taskscan_expire` holds
+    `${Time.nowWithOffset}` in the answer of the tenant and in the IDM export, and
+    `\${Time.nowWithOffset}` in the export of fr-config-manager). The text files
+    (the scripts, the pages, the messages and the style sheets) are written as
+    they are, with no `${` escaped, and a push reads them as they are.
+  - A pull cannot be narrowed to one object, and a push has no name or id to select
+    one object and no filter for the names of the script files: the caller narrows
+    the file set that a pull gives, and a push pushes every folder that the file set
+    holds. Of the commands only the one for email templates made another request
+    when it was given a name: it read that one template by its id, where the
+    function of 5.0.0-70 always reads the list, and the list leaves out the
+    templates that the tenant gives as default templates, so the named read could
+    also reach a template that the list does not return. From 5.0.0-71 the pull of
+    the email templates takes `select`, the names of the templates to read: it
+    reads each named template by its id, one request for each name, and no list (so
+    it can also reach a template that the list leaves out); every other pull of this
+    bullet still cannot be narrowed.
+  - What the commands left out without a word is a `not-of-type` finding with its
+    reason, and the pull still owns its folder: an endpoint whose script is a file
+    on the server, whose context is a text that starts with `util`, or that is
+    `endpoint/linkedView`, and the settings of the scheduler (`scheduler`). An id
+    that does not start with `endpoint/`, `schedule/` or `emailTemplate/` is a
+    `not-of-type` finding too (the lists are read with a filter on the start of the
+    id, which `endpointX` also matches); the commands took what follows the first
+    slash of such an id for its name.
+  - What cannot be written is a `refused` finding, with no file for that object, and
+    the pull then owns no folder: an id that is not one name after the slash (a name
+    that is empty, `.` or `..`, starts with `;` or `.;`, holds `/`, `\`, `?`, `#`,
+    `%`, `${` or a control character, or starts or ends with a blank:
+    `endpoint/a/b`, `endpoint/a?b`, `schedule/a#b`, `emailTemplate/a%b` and
+    `emailTemplate/;semi` are refused; so is a custom node whose `_id` is not one
+    name, `a?b-1` for the service `a?b`, while the display name that names the
+    folder of a custom node is written as a file name, and `a?b` stays `a?b`), an
+    endpoint whose script is not a text, a custom node whose script is not a text, a
+    schedule whose script is not a text, an email template whose pages or messages
+    are not an object of texts or whose style sheet is not a text, and an email
+    template with a language that is not a name that a file can have or that is
+    named `__proto__`. Of these the commands wrote an endpoint script that is not a
+    text as the text `undefined` or as JSON, the script of a custom node that is a
+    list as its elements joined by commas, the script of a schedule that is an
+    object as a JSON file named for a script, the pages or messages of an email
+    template that are a list as one file for each element, and the pages or messages
+    that are a text as the file of the first letter, after which the command failed
+    the template; and they took the part of an id between its first and its second
+    slash for the name. For an id with `?`, `#`, `%`, a blank at an end or a leading
+    `;` they wrote a folder and its files as well, with the name as it was
+    (`endpoints/a?b/a?b.json`), and they wrote a custom node with such an `_id` to
+    the folder of its display name.
+  - A push refuses with no request a file whose `_id` is not the id of the type
+    (`endpoint/<name>`, `schedule/<name>` and `emailTemplate/<name>` with one name
+    after the slash, one name for a custom node, and none holds `${`), where the
+    commands sent what the file held under the id that it named (a PUT for
+    `endpoint/a?b`, `schedule/a%b` and `emailTemplate/ lead` as well, and a POST
+    for a custom node whose `_id` was `a?b-1`). The later of two folders that hold
+    one `_id` fails, where the commands let the later replace the
+    earlier (a custom node was written twice).
+  - A push writes in the order of the folder names (by code unit), where the
+    commands wrote in the order in which the file system lists the folders. Only a
+    folder is an object: a file that lies in the folder of a type is ignored, where
+    the commands took it for a folder and failed it (the command for schedules
+    skipped it); a folder of the schedules that holds no JSON of its own is skipped
+    as it was, and every other type fails it.
+  - The script of a custom node is the file `<folder>.js` of its folder, whatever
+    the `script.file` of its JSON says, as the command read it. Every other
+    reference to a text file is read only when it is the one that a pull wrote: a
+    `file` that a placeholder made or that holds a placeholder is refused with no
+    request, where the commands filled the placeholders and read the file that the
+    result names (a `file` that leaves the folder of the object, `../x` or an
+    absolute path, was refused by the commands as well). The text of a file is
+    read as it is, and the JSON has its placeholders filled; the import of the
+    config entities of IDM (endpoints and schedules) fills a `${NAME}` again for a
+    name that the state holds, as it always did.
+  - A schedule whose script is a file on the server (its JSON holds a `file` and no
+    `source`) is pulled as its JSON alone, with that reference, and a push of the
+    folder looks for the file below the folder of the schedule and fails the folder
+    when it is not there, as the command did; it is not a `not-of-type` finding, as
+    an endpoint with a `file` is.
+  - A push gives an outcome for each folder, and one that cannot be used (it holds
+    no `_id` that is a text, a file is missing, a text is not JSON once the
+    placeholders are filled) is the error of its outcome, and the other folders are
+    pushed. An email template that Cloud protects is an outcome with `skipped` and
+    no error. A file set without the folder of the type gives no outcome and says
+    nothing, where the commands printed an error and ended with 1.
+  - Two names that one file system takes for one (they differ only in case or in
+    the form of Unicode) are reported as a collision for the later id, in the
+    order of the ids and not of the answer of the tenant, and no file is written
+    for it. A pull in which an object could not be written owns no folder: the set
+    lacks the folder of that object, and a caller that cleans an owned folder would
+    remove it.
+  - A key named `__proto__` in an entity is not written to its JSON file: the
+    writer of the JSON files, which every pull shares, sorts the keys by assigning
+    them, and an assignment to `__proto__` sets the prototype of the copy and not a
+    key. An email template with a language named `__proto__` in its pages or
+    messages is refused for that reason, by a pull (a `refused` finding and no file
+    for the template, where its page would have been written to a file that nothing
+    refers to) and by a push (an error for its folder and no request, where the page
+    would not have been sent).
+
+- New in 5.x: `frodo.idm.connector.pullConnectorDefinitionsConfig` and
+  `pushConnectorDefinitionsConfig` (the connector definitions),
+  `frodo.idm.remoteProxy.pullRemoteProxiesConfig` and `pushRemoteProxiesConfig`
+  (the remote proxies, Cloud only), and
+  `frodo.idm.mapping.pullConnectorMappingsConfig` and
+  `pushConnectorMappingsConfig` (the connector mappings). They carry the logic that
+  the config-manager commands of frodo-cli had for these three types, with the
+  files that the commands wrote: `sync/connectors/<name>.json`,
+  `remote-proxies/<name>.json`, and for each mapping a folder
+  `sync/mappings/<name>/` with `<name>.json` and one `<name>.<member>.js` for each
+  script of the top level of the mapping. The functions differ in these ways, so a
+  command line that moves to them changes with them:
+  - A secret is never written to a file in the clear, and a pull does not refuse
+    an object for it. The values that are replaced by a reference to an ESV are: a
+    text that is not empty and not a reference, a reference with a default
+    (`&{name|value}`), in a member called `key`, `secret`, `password`,
+    `sharedKey` or `clientSecret` (in any case, with or without `_` and `-`) of a
+    remote proxy at any depth and of the properties of a connector
+    (`configurationProperties`); and every value that the tenant has encrypted, an
+    object that has `$crypto` as a member (the closed shape that IDM writes, or
+    anything else with that member, whatever else it holds), of a connector or a
+    remote proxy, at any depth and under any name. A member with one of those names that holds a list
+    or an object is a secret as a whole: every text in it, at any depth and
+    whatever it is called, is replaced (the name of the member or the number of
+    the entry goes on in the place of the reference, for example
+    `&{esv.connector.zion.password.0}`), and an object in it that has `$crypto` as
+    a member is replaced as a whole, whatever else it holds. The reference is
+    `&{esv.connector.<name of the connector>.<place of the value>}` for a connector
+    and `&{esv.remote.proxy.<name of the proxy>.<place of the value>}` for a remote
+    proxy, in lower case; a name that repeats or is longer than 100 characters ends
+    with a checksum. Each reference is a `notice` finding that names the place and
+    the reference, never the value, and a name of a member in the place is written
+    with a control character, a format character (an override of the direction, a
+    zero width space) and a line or paragraph separator as an escape (`\u202e`):
+    an ESV with that name has to hold the value before the file is pushed, because
+    a push asks the tenant whether the ESV of a reference exists and refuses the
+    object when it does not (see the bullet on the guard below). A pull of connector
+    definitions wrote the values as the tenant
+    answered them (an encrypted value, or a text); a pull of the mappings looks for
+    no secret and changes none.
+  - A remote proxy whose `instanceUrl` or `tokenEndpoint` has the host written out
+    is pulled as it is and gets a `notice` finding: the same file goes to that host
+    on every tenant that it is pushed to. A remote proxy with a name that IDM
+    cannot read back (not 1 to 100 characters of letters, digits, `.`, `_` and
+    `-`, starting with a letter or a digit) is a `refused` finding and is not
+    written, where the commands left it out with a warning, and the pull then owns
+    no folder.
+  - A pull in which a connector definition, a remote proxy or a mapping could not
+    be written (a `refused`, `collision` or `unreadable` finding) owns no folder,
+    so that a caller that cleans an owned folder cannot remove the file of the
+    object that the pull lacks. An entity that is not of the type (the connector
+    servers among the connector definitions) leaves the folder owned.
+  - A push of remote proxies checks and writes each file on its own: a file that
+    fails is the error of its outcome and the others are written, where
+    `importRemoteProxies` checks every file first and sends nothing when one is
+    bad. A push of connector definitions does the same. A failed write keeps its
+    error without the request, so that the bearer token and the body, which holds
+    the secrets, are not in it.
+  - A pull cannot be narrowed to one object, and a push has no name to select one:
+    the caller narrows the file set that a pull gives, and a push pushes every
+    folder that the file set holds. A pull of one connector or one remote proxy by
+    its name was a read of that object (`GET config/provisioner.openicf/<name>` or
+    `GET config/external.idm/<name>`); it is now the one list request, and the
+    recordings of a command line that pulls one object by its name have to be
+    made again.
+  - The order of the mappings of the `sync` configuration is not kept: the
+    folders have no order, and a push writes the mappings in the order of the
+    names of their folders. `syncAfter` is what orders the run of mappings.
+  - By default a pull of the mappings reads them as `readMappings` does: the
+    entries of the `sync` configuration and the configurations `mapping/<name>`,
+    with the `_id` and the `syncAfter` that the library derives (two requests).
+    With `legacyOnly` it reads the `sync` configuration only, one request, and
+    writes each entry as it is stored. A new and a legacy mapping with one name
+    are a `collision` and the legacy one is written.
+  - A push of the mappings writes each one and deletes none: a legacy mapping is
+    one read and one write of the `sync` configuration as it is stored, with the
+    mapping put in the place of the entry that has its name or added at the end,
+    and every other entry and every other property written back as it was read
+    (no `_id` and no `syncAfter` is added to another entry), as the per-mapping
+    write of the commands (`importSubConfigEntity`) did. A new one (`_id`
+    `mapping/<name>`) is one write of its own. `updateMapping`, which derives the
+    `_id` and `syncAfter` of every entry and keeps no other property of `sync`, is
+    not what the push uses and is not changed here.
+  - The file set that a default pull of the mappings gave is not what is stored:
+    it holds in every JSON the `_id` and the `syncAfter` that the library derives
+    from the place of each entry (the names of the entries before it). The default
+    push writes the mapping of a file as the file holds it, so with such a file set
+    every mapping that it holds is written with the derived values, and they
+    replace a `syncAfter` that was stored for it. The file set that is pushed back
+    unchanged, as a command line that reads the `sync` configuration stored does, is
+    the one that a pull with `legacyOnly` gave.
+  - A push of these three types is checked for the ESVs that each object names,
+    before the object is written, as the item on the pushes of a file set above
+    says: a connector definition, a remote proxy or a mapping that names an ESV
+    (`&{esv.<name>}` with no default, which the references of a pull are) that the
+    tenant does not hold is the error of the outcome of its file or folder, with
+    the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the
+    ESVs cannot be read), and no request writes it, and the others are written. So
+    the files that a pull wrote for a connector or a remote proxy that holds a secret
+    can be pushed once an ESV exists for each reference that they hold. A name that
+    the filling of a placeholder builds is checked and never named in the error. With
+    `replaceAll` every mapping is checked before the one request, and when one is
+    refused nothing is sent: it has the error, and each of the others the outcome
+    that nothing was sent. A push whose files name no ESV sends no request for the
+    ESVs.
+  - A push of the mappings with `replaceAll` sends one `PUT config/sync` with the
+    legacy mappings of the file set and DELETES every legacy mapping that the file
+    set lacks, and every other property of the stored `sync` configuration. A file
+    set that holds the folders of applications (the mappings that an application
+    owns are in the `sync` configuration too) must be pushed WITHOUT `replaceAll`.
+    The replacement is refused, and nothing is sent, when a folder cannot be read
+    or used, when a folder is a new mapping, and when the file set holds no mapping
+    (the call is rejected). The body is what
+    the JSON files hold: a file set that a pull gave without `legacyOnly` holds
+    the `_id` and the `syncAfter` that the library derives in every JSON, and the
+    replacement writes them into every entry of the stored configuration, so the
+    pull that feeds a `replaceAll` push is the one that passes `legacyOnly` (the
+    same holds for the default push, see above).
+  - A script of a mapping is read back only when it is a reference to a file of
+    the folder at the top level of the mapping (`{ "type": "text/javascript",
+    "file": "<name>.<member>.js" }`); a reference to a file of the server passes
+    as it is, and a reference to a file of the folder below the top level is
+    refused, where the commands read a reference at any depth.
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push
+    reads it as text, as for the types above.
+  - The three types are in the registry (`connector-definitions` 350 for a pull
+    and 40 for a push, `remote-proxies` 200 and 180 on Cloud only,
+    `connector-mappings` 370 and 50) and are left out of MCP for now.
+
+- **A value that fills a placeholder is put in as it is, and a placeholder that is
+  also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
+  the types that read files, `frodo.utils.unSubstituteEnvParams` and the import of
+  IDM config objects (`frodo.idm.config.importConfigEntities`) took the value for
+  a replacement pattern of `String.prototype.replaceAll`, so the characters `$$`,
+  `$&`, `` $` ``, `$'` and `$1` in a value changed it: a password `pa$$word` was
+  read, and imported, as `pa$word`, and `$&` gave back the placeholder. They now put
+  the value in as it is. In the functions that read files (`readJsonFile` and the
+  pushes), a value that holds `${B}` is no longer read again as the placeholder `B`,
+  and a value that holds `\\${` is no longer unescaped. A value that ends in two
+  backslashes was also joined with what follows it: when the text went on with a `${`
+  that is no placeholder (one that is never closed on its line), the two backslashes
+  and that `${` were read as the escaped `${`, and the backslashes were dropped; the
+  value now keeps its backslashes. A file that holds `${A}` and the escaped `\\${A}`
+  filled both with the value (the escaped one with its two backslashes in front of
+  it) and now reads the first as the value and the second as the text `${A}`. Not
+  changed: `unSubstituteEnvParams` and the import of IDM config
+  objects replace the names one after the other, so a value that holds `${B}` is
+  still read again when the name `B` comes later.
+- **The error of a text that is not JSON after its placeholders are filled holds no
+  part of the text.** The parser of JSON puts a window of the text into its message,
+  and the text holds the values that the placeholders were filled with, so a secret
+  of the state could reach the message, the causes and the stack of the error.
+  `frodo.utils.readJsonFile` still throws `Error parsing JSON from <file>`, but its
+  cause is no longer the `SyntaxError` of the parser: it is a `FrodoError` that says
+  `The text is not valid JSON`, followed by `at position N, counted in the text after
+  its placeholders are filled` when the parser gives a position. As measured on
+  Node.js 26.5, the parser gives a position for a `:` that is missing after a
+  property name, a `,` or `}` that is missing after a value (also when the text ends
+  there, `{"a":1`), a property name that is not a double-quoted string, a string
+  that is not closed, a bad escape and text after the value. It gives none for
+  `Unexpected token` (a word or a character where a value must start, such as
+  `{"a": abc}` or `[1,]`) and for `Unexpected end of JSON input` (a text that ends
+  where a value must start, such as `{"a":`, or an empty text): then the cause says
+  only that the text is not JSON, and the file name is what tells where to look. With `resolvePlaceholders`
+  false nothing is filled, and the cause is still the `SyntaxError` of the parser
+  with its window. The import of an IDM config object that is not JSON after the fill
+  (`frodo.idm.config.importConfigEntities`) now fails with `The config object is not
+  JSON once its placeholders are filled` and the same cause, and the import of a
+  journey (`frodo.authn.journey.importJourney`) whose script is a text that is not
+  JSON fails with `Error importing <realm> realm script <name> (<id>) in journey
+  <id>` and the same cause. A journey import with `reUuid` writes the new ids into
+  the text of a page node and of the tree and parses it again: when an id is itself
+  JSON text and makes the text invalid, the import fails with `Error replacing the
+  ids of the inner nodes of <realm> realm node <id> in journey <id>` or `Error
+  replacing the ids of <realm> realm journey <id>` and the same cause. In all
+  four the cause was the `SyntaxError` of the parser. Code that reads the class or
+  the message of that cause must read the new one.
+- **A placeholder that is named like a member of every object has no value unless
+  one is set.** `${toString}`, `${valueOf}`, `${hasOwnProperty}`, `${constructor}`
+  and the other names that every object has found that member in the values of the
+  state. As measured on the version before this change, with no value set,
+  `${toString}` read `[object Undefined]`, `${constructor}` read the text of the
+  placeholder itself, `${isPrototypeOf}` read `false`, `${__proto__}` read `[object
+  Object]`, and the other eight (`hasOwnProperty`, `valueOf`, `propertyIsEnumerable`,
+  `toLocaleString`, `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`,
+  `__lookupSetter__`) threw a `TypeError`. They now fail like any name that has no
+  value, with `No value found for placeholder "toString"`, and
+  `state.getEnv('toString')` gives `undefined`. A value that is set under such a name
+  (`state.setEnv`, `state.setEnvs`) is read as for any other name; `__proto__`
+  cannot be set and stays without a value.
+- **Two ids or names that a case-insensitive file system takes for one file are
+  reported as a collision in more cases.** The pulls of the types to a file set
+  compare the file names that two objects would get as such a file system does:
+  `A.json` and `a.json` were always one name. The comparison now folds case in full,
+  as the Unicode case folding does, so letters such as `ß` and `ss`, `ﬁ` and `fi`,
+  `ς` and `σ`, `ſ` and `s` count as one name as well, and the dotless `ı` stays apart
+  from `i` and `I`. Of two ids that now collide, the later one is reported as a
+  collision and no file is written for it; before, both were written, and on a
+  case-insensitive disk one file replaced the other. No file name changes, and two
+  names that collided before still collide. This was tried on APFS only; the library
+  does not look at the file system it writes to.
 
 **Deprecation**:
 

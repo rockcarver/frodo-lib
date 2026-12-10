@@ -28,6 +28,10 @@
  *   alone say how the push ended, and a callback that is handed to it is never told anything.
  * - `writeFillsPlaceholders` (default true): whether the write of the type fills a `${NAME}` that the state holds once more
  *   (the import of a config entity does; the update of the cookie domains of Cloud writes the text as it is).
+ * - `namesAnEsv` (default false): whether the golden file names an ESV (`&{esv.<name>}`, no default). A push of it asks the tenant
+ *   for its ESVs first, and the fake tenant of this table holds none, so the tests of such a row allow the unresolved placeholder
+ *   (`setAllowUnresolvedEsvPlaceholders`) to keep to what they are about, the requests and the body of the write. What the guard
+ *   does is tested in `src/ops/FileSetPushes.esvGuard.unit.test.ts`.
  * - `entityOf`: what the merge gives, as the entity.
  * - `pullRequests` and `pushRequests`: the requests that a pull and a push make, one line each (`GET <url>`). The body of
  *   the push is not in the row: it is the golden file with its placeholders filled, for every row.
@@ -160,6 +164,7 @@ type Row = {
   functions: Functions;
   pushTakesCallback: boolean;
   writeFillsPlaceholders?: boolean;
+  namesAnEsv?: boolean;
   entityOf: (merged: unknown) => object;
   pullRequests: string[];
   pushRequests: string[];
@@ -204,6 +209,7 @@ function shapeFunctions({
         merge: () => merge({ reader, state }),
         write: (merged) => write(merged as object, state),
         resultCallback: resultCallback as ResultCallback<unknown>,
+        state,
       }),
   };
 }
@@ -367,6 +373,7 @@ const ROWS: Row[] = [
       push: pushConnectorServersConfig as Functions['push'],
     },
     pushTakesCallback: false,
+    namesAnEsv: true,
     entityOf: (merged) =>
       (merged as ConfigEntityExportInterface).idm[
         'provisioner.openicf.connectorinfoprovider'
@@ -507,10 +514,11 @@ function writtenByTheCommandLine(row: Row, data: object): string {
 
 describe.each(ROWS)('the single-object type $key', (row) => {
   const goldenFolder = join(GOLDEN_ROOT, row.golden);
-  const make = (): { tenant: Tenant; fns: Functions } => ({
-    tenant: axiosTenant({ scope: row.scope }),
-    fns: row.functions,
-  });
+  const make = (): { tenant: Tenant; fns: Functions } => {
+    const tenant = axiosTenant({ scope: row.scope });
+    if (row.namesAnEsv) tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    return { tenant, fns: row.functions };
+  };
   /** The golden file with another id, for the rows whose object holds one: the text is the golden text but for the id. */
   const withId = (id: string): string =>
     goldenText(row).replace(

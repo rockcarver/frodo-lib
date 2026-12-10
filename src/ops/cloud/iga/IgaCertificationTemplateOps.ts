@@ -713,7 +713,7 @@ export async function importCertificationTemplates({
       } catch (error) {
         if (
           error.response?.status === 404 &&
-          error.response?.data?.message &&
+          typeof error.response?.data?.message === 'string' &&
           error.response.data.message.startsWith('Cannot find template with id')
         ) {
           result = await createCertificationTemplate({

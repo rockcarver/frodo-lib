@@ -1,0 +1,19 @@
+{
+  "_id": "sync/systemTrinityGroups_managedRole",
+  "name": "systemTrinityGroups_managedRole",
+  "onDelete": {
+    "source": "",
+    "type": "text/javascript"
+  },
+  "properties": [
+    {
+      "source": "cn",
+      "target": "name"
+    }
+  ],
+  "source": "system/trinity/group",
+  "syncAfter": [
+    "systemZionAccounts_managedUser"
+  ],
+  "target": "managed/alpha_role"
+}

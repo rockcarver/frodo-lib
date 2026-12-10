@@ -160,13 +160,50 @@ export function parseExportJson(content: string): object {
 }
 
 /**
- * Fill the placeholders of a text. A placeholder is `${NAME}`: it is replaced, everywhere it occurs, by the value that
- * the lookup gives for NAME. For `${BASE64:NAME}` the lookup is asked for NAME and the value it gives is decoded from
- * Base64 (UTF-8) before it is used. A placeholder that is escaped with two backslashes in front (`\\${NAME}`) is not
- * filled and is written without them (`${NAME}`). The lookup is asked once for each placeholder, in the order they
- * appear in the text, and not at all if the text has none. A `${` that is never closed with a `}` on its line is not a
- * placeholder and is left as it is; an escaped one (`\\${`) is written without the backslashes whether or not the text
- * holds a placeholder.
+ * What a placeholder looks like in a text: `${`, up to the first `}` on the same line, with the backslashes in front of it
+ * (none, one or more). A `${` that is not closed on its line is not a placeholder.
+ */
+const PLACEHOLDER_IN_TEXT = /\\*?\${.*?}/g;
+
+/**
+ * The value that the lookup gives for a placeholder: the name is what stands between `${` and `}`, and for `${BASE64:NAME}` the
+ * value is decoded from Base64 (UTF-8).
+ * @param {string} placeholder the text of the placeholder, as {@link PLACEHOLDER_IN_TEXT} finds it
+ * @param {(name: string) => string | undefined} lookup gives the value for a name, or undefined if there is none
+ * @returns {string} the value
+ * @throws {Error} if the lookup gives no value; the message names the placeholder, never a value
+ */
+function valueOfPlaceholder(
+  placeholder: string,
+  lookup: (name: string) => string | undefined
+): string {
+  let placeholderName = placeholder.replace(/\${(.*)}/, '$1');
+  let decodeValue = false;
+  if (placeholderName.startsWith(BASE64_PRE_ENCODED_PREFIX)) {
+    decodeValue = true;
+    placeholderName = placeholderName.substring(
+      BASE64_PRE_ENCODED_PREFIX.length
+    );
+  }
+  const value = lookup(placeholderName);
+  if (value === undefined) {
+    throw new Error(`No value found for placeholder "${placeholderName}"`);
+  }
+  return decodeValue ? Buffer.from(value, 'base64').toString('utf-8') : value;
+}
+
+/**
+ * Fill the placeholders of a text. A placeholder is `${NAME}`: it is replaced by the value that the lookup gives for NAME. For
+ * `${BASE64:NAME}` the lookup is asked for NAME and the value it gives is decoded from Base64 (UTF-8) before it is used. A
+ * placeholder that is escaped with two backslashes in front (`\\${NAME}`) is not filled and is written without them (`${NAME}`). The
+ * lookup is asked once for each placeholder, in the order they appear in the text, and not at all if the text has none. A `${`
+ * that is never closed with a `}` on its line is not a placeholder and is left as it is; an escaped one (`\\${`) is written
+ * without the backslashes whether or not the text holds a placeholder.
+ *
+ * The text is read once, from its start to its end, and every placeholder is replaced where it stands, so a file that holds
+ * both `${NAME}` and the escaped `\\${NAME}` gets the value in the first and the text `${NAME}` in the second. A value is put in
+ * as it is: it is not read again (a value that holds `${OTHER}` stays that text), the `$` in it is not a pattern of a text
+ * replacement (`$&` and `$$` stay), and its backslashes are not unescaped.
  * @param {string} content the text
  * @param {(name: string) => string | undefined} lookup gives the value for a name, or undefined if there is none (an empty string is a value)
  * @returns {string} the text with the placeholders filled and the escaped placeholders unescaped
@@ -179,34 +216,20 @@ export function resolvePlaceholders({
   content: string;
   lookup: (name: string) => string | undefined;
 }): string {
-  let newContent = content;
-  const placeholders = content.match(/\\*?\${.*?}/g);
-  if (!placeholders) {
-    // nothing to fill, but an escaped `${` is text all the same: a file that a pull wrote holds `\\${` for every `${`, and
-    // one that is never closed on its line (every line of an indented file is `"key": "value"`) is no placeholder
-    return unescapePlaceholders(newContent);
+  // an escaped `${` is text all the same, whether or not a complete placeholder is anywhere in the text: a file that a pull wrote
+  // holds `\\${` for every `${`, and one that is never closed on its line (every line of an indented file is `"key": "value"`)
+  // is no placeholder, so the text between the placeholders is unescaped too
+  let resolved = '';
+  let from = 0;
+  for (const found of content.matchAll(PLACEHOLDER_IN_TEXT)) {
+    const placeholder = found[0];
+    resolved += unescapePlaceholders(content.slice(from, found.index));
+    resolved += placeholder.startsWith('\\\\')
+      ? unescapePlaceholders(placeholder)
+      : valueOfPlaceholder(placeholder, lookup);
+    from = found.index + placeholder.length;
   }
-  const resolvable = placeholders.filter((p) => !p.startsWith('\\\\'));
-  for (const placeholder of resolvable) {
-    let placeholderName = placeholder.replace(/\${(.*)}/, '$1');
-    let decodeValue = false;
-    if (placeholderName.startsWith(BASE64_PRE_ENCODED_PREFIX)) {
-      decodeValue = true;
-      placeholderName = placeholderName.substring(
-        BASE64_PRE_ENCODED_PREFIX.length
-      );
-    }
-    const value = lookup(placeholderName);
-    if (value === undefined) {
-      throw new Error(`No value found for placeholder "${placeholderName}"`);
-    }
-    const resolvedValue = decodeValue
-      ? Buffer.from(value, 'base64').toString('utf-8')
-      : value;
-
-    newContent = newContent.replaceAll(placeholder, resolvedValue);
-  }
-  return unescapePlaceholders(newContent);
+  return resolved + unescapePlaceholders(content.slice(from));
 }
 
 /**

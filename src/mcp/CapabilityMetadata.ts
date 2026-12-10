@@ -30,6 +30,16 @@ import { McpDeploymentType, OperationCapabilityMeta } from './CapabilityTypes';
 const IDM_DEPLOYMENTS: McpDeploymentType[] = ['cloud', 'forgeops'];
 
 /**
+ * The note of the capabilities that write the text of an AM script or of a custom node script. The library refuses such a text
+ * when it names an ESV that the tenant does not hold, and an agent that knows it writes a text that is not refused.
+ * @remarks
+ * Keep the words `variable` and `secret` out of it: the notes are searched (`frodo_find_skills`, weight 6), and a note that
+ * holds them would move the script capabilities up in the results for a question about ESVs.
+ */
+const ESV_PLACEHOLDER_NOTE =
+  'Script text must not contain `&{esv.<name>}` for an ESV that does not exist, not even in a comment: it can stop AM from starting, and the write is refused. To read an ESV in a script use `systemEnv.getProperty("esv.my.name")`; the ESV must exist in that form too, and that form is not checked here.';
+
+/**
  * Static map of capability ID prefixes and exact IDs to explicit metadata overrides.
  *
  * For each entry:
@@ -280,7 +290,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       },
     },
     supportsRealm: true,
-    notes: 'Update a custom node with namedArgs { nodeId, nodeData }.',
+    notes:
+      'Update a custom node with namedArgs { nodeId, nodeData }.\n' +
+      ESV_PLACEHOLDER_NOTE,
   },
   'authn.node.deleteCustomNode': {
     argumentMode: 'named',
@@ -806,6 +818,10 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.config.pushIdmAuthenticationConfig': { excluded: true },
   'idm.config.pullTermsAndConditionsConfig': { excluded: true },
   'idm.config.pushTermsAndConditionsConfig': { excluded: true },
+  'idm.config.pullEndpointsConfig': { excluded: true },
+  'idm.config.pushEndpointsConfig': { excluded: true },
+  'idm.config.pullSchedulesConfig': { excluded: true },
+  'idm.config.pushSchedulesConfig': { excluded: true },
   'role.pullInternalRolesConfig': { excluded: true },
   'role.pushInternalRolesConfig': { excluded: true },
   'cloud.env.pullCookieDomainsConfig': { excluded: true },
@@ -822,6 +838,24 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'agent.pushAgentsConfig': { excluded: true },
   'agent.pullAiAgentsConfig': { excluded: true },
   'agent.pushAiAgentsConfig': { excluded: true },
+  'idm.config.pullOrgPrivilegesConfig': { excluded: true },
+  'idm.config.pushOrgPrivilegesConfig': { excluded: true },
+  'idm.config.pullPasswordPolicyConfig': { excluded: true },
+  'idm.config.pushPasswordPolicyConfig': { excluded: true },
+  'secretStore.pullSecretMappingsConfig': { excluded: true },
+  'secretStore.pushSecretMappingsConfig': { excluded: true },
+  'authn.settings.pullAuthenticationSettingsConfig': { excluded: true },
+  'authn.settings.pushAuthenticationSettingsConfig': { excluded: true },
+  'authn.node.pullCustomNodesConfig': { excluded: true },
+  'authn.node.pushCustomNodesConfig': { excluded: true },
+  'email.template.pullEmailTemplatesConfig': { excluded: true },
+  'email.template.pushEmailTemplatesConfig': { excluded: true },
+  'idm.connector.pullConnectorDefinitionsConfig': { excluded: true },
+  'idm.connector.pushConnectorDefinitionsConfig': { excluded: true },
+  'idm.remoteProxy.pullRemoteProxiesConfig': { excluded: true },
+  'idm.remoteProxy.pushRemoteProxiesConfig': { excluded: true },
+  'idm.mapping.pullConnectorMappingsConfig': { excluded: true },
+  'idm.mapping.pushConnectorMappingsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',
@@ -2253,7 +2287,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsRealm: true,
     notes:
       'Create a script by id. Prefer namedArgs { scriptId, scriptData } and optionally scriptName.\n' +
-      "Available bindings and the script engine/evaluator depend on scriptData.context (see the ScriptContext union in ScriptApi.ts -- e.g. AUTHENTICATION_TREE_DECISION_NODE, OAUTH2_ACCESS_TOKEN_MODIFICATION, POLICY_CONDITION, CONFIG_PROVIDER_NODE, OIDC_CLAIMS, SAML2_IDP_ADAPTER, LIBRARY, etc.) and on evaluatorVersion (Frodo defaults new scripts to '1.0' -- AM's Legacy evaluator -- when unset; '2.0' is the Next Generation evaluator). Per docs.pingidentity.com/pingoneaic/latest/am-scripting/script-bindings.html, binding availability differs by evaluator generation: `openidm`, `policy`, `utils`, `cookieName`, and `emailService` are Next Generation-only; `httpClient` and `scriptName` are only partially available on Legacy; `logger`, `realm`, and `systemEnv` are on both; `jwtAssertion`/`jwtValidator` are documented specifically for OAuth 2.0, Scripted Decision, and SAML 2.0 contexts; `locales`/`journey` are documented for Config Provider, Scripted Decision, Device Match, and custom nodes. That page explicitly does not enumerate every binding for every context -- it directs readers to each script type's own doc page. Neither that page nor docs.pingidentity.com/pingoneaic/idm-scripting/scripting-func-engine.html (IDM's scripting function reference) names a specific script engine (e.g. Rhino/GraalJS), ECMAScript level, or timeout/sandboxing limit -- do not assume one; verify live against the target tenant if it matters for the task.",
+      "Available bindings and the script engine/evaluator depend on scriptData.context (see the ScriptContext union in ScriptApi.ts -- e.g. AUTHENTICATION_TREE_DECISION_NODE, OAUTH2_ACCESS_TOKEN_MODIFICATION, POLICY_CONDITION, CONFIG_PROVIDER_NODE, OIDC_CLAIMS, SAML2_IDP_ADAPTER, LIBRARY, etc.) and on evaluatorVersion (Frodo defaults new scripts to '1.0' -- AM's Legacy evaluator -- when unset; '2.0' is the Next Generation evaluator). Per docs.pingidentity.com/pingoneaic/latest/am-scripting/script-bindings.html, binding availability differs by evaluator generation: `openidm`, `policy`, `utils`, `cookieName`, and `emailService` are Next Generation-only; `httpClient` and `scriptName` are only partially available on Legacy; `logger`, `realm`, and `systemEnv` are on both; `jwtAssertion`/`jwtValidator` are documented specifically for OAuth 2.0, Scripted Decision, and SAML 2.0 contexts; `locales`/`journey` are documented for Config Provider, Scripted Decision, Device Match, and custom nodes. That page explicitly does not enumerate every binding for every context -- it directs readers to each script type's own doc page. Neither that page nor docs.pingidentity.com/pingoneaic/idm-scripting/scripting-func-engine.html (IDM's scripting function reference) names a specific script engine (e.g. Rhino/GraalJS), ECMAScript level, or timeout/sandboxing limit -- do not assume one; verify live against the target tenant if it matters for the task." +
+      '\n' +
+      ESV_PLACEHOLDER_NOTE,
   },
   'script.updateScript': {
     argumentMode: 'named',
@@ -2287,7 +2323,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      "Update (or upsert) a script by id. Prefer namedArgs { scriptId, scriptData }. See script.createScript's notes for engine/binding constraints per context and evaluator version.",
+      "Update (or upsert) a script by id. Prefer namedArgs { scriptId, scriptData }. See script.createScript's notes for engine/binding constraints per context and evaluator version.\n" +
+      ESV_PLACEHOLDER_NOTE,
   },
   'script.updateScriptSource': {
     argumentMode: 'named',
@@ -2302,7 +2339,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      "Updates only a script's source code, preserving all other metadata (name, context, language, etc.) untouched. Prefer this over script.updateScript when you only need to change the code itself — no need to fetch and re-send the full ScriptSkeleton.",
+      "Updates only a script's source code, preserving all other metadata (name, context, language, etc.) untouched. Prefer this over script.updateScript when you only need to change the code itself — no need to fetch and re-send the full ScriptSkeleton.\n" +
+      ESV_PLACEHOLDER_NOTE,
   },
   'script.deleteScripts': {
     argumentMode: 'named',
@@ -3993,6 +4031,88 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     ],
     notes:
       "Reads the current AM session — username/universalId of the authenticated subject, realm, and session expiration. Works for both admin and service-account-authenticated MCP sessions, but the sessions differ in kind: an admin session is a real login session (session-length maxSessionExpirationTime, hours out); a service account has no real AM session at all — this reads a short-lived session synthesized as a workaround so bearer-token-only credentials can still call AM's session-cookie-based endpoints, and its maxSessionExpirationTime is only minutes past latestAccessTime, not a reliable long-lived value. info.getInfo's authenticatedSubject field is the more architecturally reliable identity check for both credential types (no session dependency at all, verified live against both), but currently sits at critical risk itself because its raw response also carries live session/bearer tokens — pending redaction or a dedicated minimal skill, not a drop-in lower-risk substitute today.",
+  },
+
+  // W1-W4 introduce the library and CLI only. W7 will enable the read-only
+  // security capabilities after its dedicated MCP policy tests. Keep them out
+  // of discovery until then; these reviewed entries preserve their intended
+  // classification and prevent accidental early exposure.
+  'security.scan': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: true,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Reads realm security configuration and returns allow-listed findings with explicit coverage; never applies mitigations. Deferred to W7 for MCP policy review.',
+  },
+  'security.describe': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Describes an already obtained finding without additional tenant reads. Deferred to W7 for MCP policy review.',
+  },
+  'security.checks.load': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityCheck',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Loads data definitions without filesystem or tenant access. Deferred to W7; MCP will never accept caller-supplied catalogue paths.',
+  },
+  'security.checks.validate': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityCheck',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Validates data definitions and simulates mitigations on inline fixtures only. Deferred to W7 for MCP policy review.',
+  },
+  'security.checks.status': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityCatalogue',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Reports local catalogue versions, hashes, and not-loaded definitions. Deferred to W7 for MCP policy review.',
+  },
+  'security.baseline.compare': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityBaseline',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Pure baseline comparison with no file or tenant I/O. Deferred to W7 for MCP policy review.',
+  },
+  'security.baseline.accept': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityBaseline',
+    argumentMode: 'named',
+    supportsRealm: false,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Returns modified baseline data only; writes no file and changes no tenant. Deferred to W7 for MCP policy review.',
   },
 
   // ---------------------------------------------------------------------

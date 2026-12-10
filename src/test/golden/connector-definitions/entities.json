@@ -1,0 +1,78 @@
+[
+  {
+    "_id": "provisioner.openicf/zion",
+    "_rev": "-1",
+    "enabled": true,
+    "connectorRef": {
+      "bundleName": "org.forgerock.openicf.connectors.scriptedrest-connector",
+      "bundleVersion": "[1.5.0.0,1.6.0.0)",
+      "connectorHostRef": "rcs",
+      "connectorName": "org.forgerock.openicf.connectors.scriptedrest.ScriptedRESTConnector",
+      "displayName": "Scripted REST Connector",
+      "systemType": "provisioner.openicf"
+    },
+    "configurationProperties": {
+      "serverUrl": "https://zion.example.com/api",
+      "clientSecret": {
+        "$crypto": {
+          "type": "x-simple-encryption",
+          "value": {
+            "cipher": "AES/CBC/PKCS5Padding",
+            "data": "c2FtcGxlLWNpcGhlci1kYXRhLXppb24=",
+            "iv": "c2FtcGxlLWl2",
+            "keySize": 16,
+            "mac": "c2FtcGxlLW1hYw==",
+            "purpose": "idm.config.encryption",
+            "salt": "c2FtcGxlLXNhbHQ=",
+            "stableId": "openidm-sym-default"
+          }
+        }
+      },
+      "password": "sample-clear-secret-zion",
+      "sharedKey": "&{esv.zion.shared.key}",
+      "proxyPassword": null,
+      "headerPassword": "password",
+      "tokenKey": "",
+      "retries": 3
+    },
+    "objectTypes": {
+      "__ACCOUNT__": {
+        "id": "__ACCOUNT__",
+        "type": "object",
+        "properties": {
+          "password": {
+            "nativeName": "password",
+            "nativeType": "string",
+            "type": "string"
+          },
+          "__NAME__": {
+            "nativeName": "__NAME__",
+            "nativeType": "string",
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  {
+    "_id": "provisioner.openicf/matrix",
+    "_rev": "-1",
+    "enabled": false,
+    "connectorRef": {
+      "bundleName": "org.forgerock.openicf.connectors.scriptedrest-connector",
+      "bundleVersion": "[1.5.0.0,1.6.0.0)",
+      "connectorHostRef": "rcs",
+      "connectorName": "org.forgerock.openicf.connectors.scriptedrest.ScriptedRESTConnector",
+      "displayName": "Scripted REST Connector",
+      "systemType": "provisioner.openicf"
+    },
+    "configurationProperties": {
+      "serverUrl": "https://matrix.example.com/api",
+      "retries": 1
+    },
+    "operationTimeout": {
+      "CREATE": -1,
+      "DELETE": -1
+    }
+  }
+]
