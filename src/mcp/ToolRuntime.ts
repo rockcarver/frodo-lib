@@ -4217,6 +4217,101 @@ function isListOperation(operationType: McpCapabilityOperationType): boolean {
 }
 
 /**
+ * The properties of a relationship reference. A path that goes into one of them (`roles/_refResourceId`) leaves the
+ * relationship array that holds the references.
+ */
+const RELATIONSHIP_REFERENCE_PROPERTIES: ReadonlySet<string> = new Set([
+  '_ref',
+  '_refResourceId',
+  '_refResourceCollection',
+  '_refProperties',
+]);
+
+/** The longest name in {@link RELATIONSHIP_REFERENCE_PROPERTIES}: a longer run of name characters is not looked up. */
+const LONGEST_REFERENCE_PROPERTY_LENGTH = 22;
+
+/**
+ * What {@link detectRelationshipPathFilter} found in a filter.
+ */
+export type McpRelationshipPathFilter = {
+  /**
+   * `true` when the filter, outside its quoted values, has a path that goes into the reference of a relationship: a name
+   * `_ref`, `_refResourceId`, `_refResourceCollection` or `_refProperties` right after a `/` or a `[`.
+   */
+  path: boolean;
+  /** `true` when the filter, outside its quoted values, has a negation: a `!` followed by `(`. */
+  negated: boolean;
+};
+
+/**
+ * Finds the filters of a managed object query whose behaviour an agent cannot trust: a path into the reference of a
+ * relationship array (`roles/_refResourceId eq "x"`) can match nothing without an error on some tenants, and its negation
+ * then matches every object.
+ *
+ * @remarks
+ * The check is syntactic: it needs no schema, and it cannot tell a relationship array from a single-valued relationship
+ * (`manager/_ref`), which is flagged as well, so a message built from it says that the filter can match nothing, not that it
+ * does. A quoted value is not looked at (`userName eq "a/_ref"` is a plain filter); a quote that is not closed hides the rest
+ * of the filter. One pass over the text, no backtracking: the time is linear in the length of the filter, whatever it holds.
+ *
+ * @param filter The filter of the query. Anything but a string is a filter without a path.
+ * @returns What the filter has outside its quoted values.
+ */
+export function detectRelationshipPathFilter(
+  filter: unknown
+): McpRelationshipPathFilter {
+  let path = false;
+  let negated = false;
+  if (typeof filter !== 'string') {
+    return { path, negated };
+  }
+  let inString = false;
+  let afterBang = false;
+  for (let index = 0; index < filter.length; index++) {
+    const character = filter[index];
+    if (inString) {
+      if (character === '\\') {
+        index++;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+      afterBang = false;
+    } else if (character === '!') {
+      afterBang = true;
+    } else if (character === '(' && afterBang) {
+      negated = true;
+      afterBang = false;
+    } else if (character === '/' || character === '[') {
+      afterBang = false;
+      let end = index + 1;
+      while (end < filter.length && /\w/.test(filter[end])) {
+        end++;
+      }
+      const length = end - index - 1;
+      if (
+        length > 0 &&
+        length <= LONGEST_REFERENCE_PROPERTY_LENGTH &&
+        RELATIONSHIP_REFERENCE_PROPERTIES.has(filter.slice(index + 1, end))
+      ) {
+        path = true;
+      }
+      // the name that was read is not read again, so the scan stays one pass
+      index = end - 1;
+    } else if (!/\s/.test(character)) {
+      afterBang = false;
+    }
+    if (path && negated) {
+      break;
+    }
+  }
+  return { path, negated };
+}
+
+/**
  * Reads a result that the platform pages itself (a CREST paged result): an
  * object with a `result` array and at least one of the paging fields.
  *

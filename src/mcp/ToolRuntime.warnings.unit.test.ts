@@ -13,6 +13,7 @@
  */
 import '../index';
 import { Loopback, startLoopback } from '../test/utils/McpRouteKit';
+import { detectRelationshipPathFilter } from './ToolRuntime';
 
 let loopback: Loopback;
 
@@ -62,5 +63,117 @@ describe('a call without a filter', () => {
     });
 
     expect(Object.keys(value)).not.toContain('warnings');
+  });
+});
+
+describe('detectRelationshipPathFilter', () => {
+  test.each([
+    ['roles/_refResourceId eq "x"', { path: true, negated: false }],
+    ['!(roles/_refResourceId eq "x")', { path: true, negated: true }],
+    ['! ( roles/_refResourceId eq "x" )', { path: true, negated: true }],
+    ['!\n(\troles/_refResourceId eq "x")', { path: true, negated: true }],
+    [
+      'userName eq "a" and !(roles/_refResourceId eq "x")',
+      { path: true, negated: true },
+    ],
+    [
+      'userName eq "a" and roles/_refResourceId eq "x"',
+      { path: true, negated: false },
+    ],
+    ['roles/_ref eq "managed/alpha_role/x"', { path: true, negated: false }],
+    [
+      'roles/_refResourceCollection eq "managed/alpha_role"',
+      { path: true, negated: false },
+    ],
+    ['roles/_refProperties/_id eq "x"', { path: true, negated: false }],
+    ['/roles/_refResourceId eq "x"', { path: true, negated: false }],
+    ['/roles[/_refResourceId eq "x"]', { path: true, negated: false }],
+    ['/roles[_refResourceId eq "x"]', { path: true, negated: false }],
+    // a single-valued relationship is flagged too: the check is syntactic
+    ['manager/_ref eq "managed/alpha_user/x"', { path: true, negated: false }],
+  ])('%j holds a path into a relationship: %j', (filter, expected) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual(expected);
+  });
+
+  test.each([
+    ['roles pr', { path: false, negated: false }],
+    ['_id eq "x"', { path: false, negated: false }],
+    ['true', { path: false, negated: false }],
+    ['', { path: false, negated: false }],
+    // a path whose segment is not the reference of a relationship
+    ['address/city eq "Paris"', { path: false, negated: false }],
+    // a name that merely starts like one
+    ['roles/_reference eq "x"', { path: false, negated: false }],
+    ['roles/_refs eq "x"', { path: false, negated: false }],
+    ['roles/_refResourceIdentifier eq "x"', { path: false, negated: false }],
+    // the name without a path
+    ['_ref eq "x"', { path: false, negated: false }],
+    // a negation that does not go into a relationship
+    ['!(userName eq "x")', { path: false, negated: true }],
+    ['userName ne "x"', { path: false, negated: false }],
+  ])('%j holds no path into a relationship: %j', (filter, expected) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual(expected);
+  });
+
+  test.each([
+    // a quoted value that holds what a path looks like
+    ['userName eq "roles/_refResourceId"', { path: false, negated: false }],
+    ['userName eq "/_ref"', { path: false, negated: false }],
+    ['userName eq "a[_ref"', { path: false, negated: false }],
+    // a quote inside a quoted value does not end it
+    ['userName eq "a\\"b/_ref"', { path: false, negated: false }],
+    // a quoted negation is a value
+    ['userName eq "!(x)"', { path: false, negated: false }],
+    // a quote that is closed ends the value: what follows counts again
+    [
+      'userName eq "a/_ref" and roles/_refResourceId eq "x"',
+      { path: true, negated: false },
+    ],
+    // a quote that is not closed hides the rest
+    ['userName eq "abc/_ref', { path: false, negated: false }],
+    [
+      'roles/_refResourceId eq "x" and userName eq "abc',
+      { path: true, negated: false },
+    ],
+  ])('%j: a quoted value is not looked at: %j', (filter, expected) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual(expected);
+  });
+
+  test.each([undefined, null, 7, true, {}, ['roles/_ref']])(
+    'a filter that is not a string (%j) holds nothing',
+    (filter) => {
+      expect(detectRelationshipPathFilter(filter)).toEqual({
+        path: false,
+        negated: false,
+      });
+    }
+  );
+
+  describe('hostile input takes time in proportion to its length', () => {
+    const million = 1_000_000;
+    test.each([
+      ['a million paths that are not references', 'a/'.repeat(million)],
+      ['a million quotes, the last one not closed', '"'.repeat(million + 1)],
+      [
+        'two hundred thousand bangs that no parenthesis follows',
+        '! '.repeat(200_000),
+      ],
+      ['one name of two million characters', `/${'a'.repeat(2 * million)}`],
+      ['a million backslashes', '\\'.repeat(million)],
+      [
+        'a string that is not closed and full of escapes',
+        `"${'\\"'.repeat(million)}`,
+      ],
+      ['a million brackets', '['.repeat(million)],
+      [
+        'names just too long to be references',
+        '/_refResourceCollectionX'.repeat(100_000),
+      ],
+    ])('%s', (_title, filter) => {
+      const started = Date.now();
+      const found = detectRelationshipPathFilter(filter);
+      expect(Date.now() - started).toBeLessThan(3000);
+      expect(found.path).toBe(false);
+    });
   });
 });
