@@ -69,12 +69,9 @@ describe('the version gate of the bundled catalogue', () => {
     expect(result.tool.lib).not.toContain(process.version);
     expect(result.coverage.checksNotLoaded).toBe(missing);
     expect(result.catalogue.notLoaded).toHaveLength(missing);
-    // the checks that are not loaded are the last ones of the catalogue, each with the version it needs
-    result.catalogue.notLoaded.forEach((entry, index) =>
-      expect(entry.reason).toBe(
-        `needs frodo-lib >= ${neededBy(BUNDLED_CHECKS - missing + index)}`
-      )
-    );
+    // each check that is not loaded names the version that it needs
+    for (const entry of result.catalogue.notLoaded)
+      expect(entry.reason).toBe(`needs frodo-lib >= ${neededBy(entry.id)}`);
     const status = statusChecks({ state });
     expect(status.versions).toEqual({ lib: running });
     expect(status.notLoaded).toHaveLength(missing);

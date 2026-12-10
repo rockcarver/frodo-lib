@@ -2,11 +2,15 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUNDLED_CHECKS } from '../../test/utils/SecurityCatalogueKit';
+import {
+  BUNDLED_CHECKS,
+  NEWEST_VERSION,
+} from '../../test/utils/SecurityCatalogueKit';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import { resolveSecurityDocumentation } from './Documentation';
 import { securityFamilyLabel } from './Family';
 import type { SecurityCheck } from './SecurityTypes';
+import { securityVersionAtLeast } from './Version';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const directory = join(__dirname, 'catalogue/checks');
@@ -19,7 +23,13 @@ const fileChecks = checkFiles.map((name) =>
 
 const manifest = JSON.parse(
   readFileSync(join(__dirname, 'catalogue/manifest.json'), 'utf8')
-) as { checks: number; files: Record<string, string> };
+) as {
+  version: string;
+  minimumVersions: { lib: string };
+  history: { version: string; checks: number }[];
+  checks: number;
+  files: Record<string, string>;
+};
 
 describe('bundled per-check catalogue structure', () => {
   it('indexes every check file exactly once and preserves its data', () => {
@@ -64,6 +74,28 @@ describe('bundled per-check catalogue structure', () => {
     expect(securityFamilyLabel('ATH')).toBe('Authentication (ATH)');
     expect(securityFamilyLabel('OA2')).toBe('OAuth 2.0 / OpenID Connect (OA2)');
     expect(securityFamilyLabel('XAT')).toBe('Custom (XAT)');
+  });
+
+  it('states in the manifest the version of the catalogue, its history and the newest version a check asks for', () => {
+    const last = manifest.history[manifest.history.length - 1];
+    expect(last).toMatchObject({
+      version: manifest.version,
+      checks: fileChecks.length,
+    });
+    // the name that a scan reports is the same date with hyphens
+    expect(BUILTIN_SECURITY_CATALOGUE.catalogue).toBe(
+      manifest.version.replaceAll('.', '-')
+    );
+    expect(manifest.minimumVersions.lib).toBe(NEWEST_VERSION);
+    // no check asks for more than the manifest says, and one asks for exactly that
+    expect(
+      fileChecks.every((check) =>
+        securityVersionAtLeast(NEWEST_VERSION, check.requires.lib)
+      )
+    ).toBe(true);
+    expect(
+      fileChecks.some((check) => check.requires.lib === NEWEST_VERSION)
+    ).toBe(true);
   });
 
   it('hashes every indexed check file in the manifest', () => {

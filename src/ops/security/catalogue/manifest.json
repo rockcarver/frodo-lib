@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "catalogue": "frodo-security",
-  "version": "2026.12.08",
+  "version": "2026.12.10",
   "minimumVersions": {
     "lib": "5.0.0-72",
     "note": "the newest minimum any check asks for; each check carries its own, and an older frodo loads what it can and warns about the rest"
   },
   "checks": 22,
   "files": {
-    "catalogue.json": "e367d6cb73593650b47f68a434a41fedba7ff21fd78128462eb7c3b848179f4d",
+    "catalogue.json": "1d8e790a8cb5ca446449071cf292dafeb3442efc6bdcbb156e50db5d68ec1b88",
     "checks/authn-settings/authn.lockout-disabled.json": "df937167e3b89707446ccd4de81a4e7dc59ab38e55bde0e4d588043390a75bd0",
     "checks/authn-settings/authn.tree-cookie-not-httponly.json": "ee4466fa3f56a856d9f7cf17c17b91a8d3ba2d2c0b418d7e4b76071fbbe0e3ac",
     "checks/authn-settings/authn.demo-key-alias.json": "946e319f9b237e3dcedb459e51421a0668ab8b46acea2286ef3b2dc3d6c1aff1",
@@ -39,6 +39,11 @@
       "version": "2026.12.08",
       "note": "Apply reviewed security naming, provenance, origins, and guarded mitigation decisions",
       "checks": 13
+    },
+    {
+      "version": "2026.12.10",
+      "note": "adds the nine journey checks (22 checks)",
+      "checks": 22
     }
   ]
 }

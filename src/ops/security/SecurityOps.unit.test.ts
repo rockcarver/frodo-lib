@@ -92,11 +92,8 @@ describe('security facade operations', () => {
     // result says why
     const missing = notLoadedAt(running);
     expect(result.catalogue.notLoaded).toHaveLength(missing);
-    result.catalogue.notLoaded.forEach((entry, index) =>
-      expect(entry.reason).toBe(
-        `needs frodo-lib >= ${neededBy(BUNDLED_CHECKS - missing + index)}`
-      )
-    );
+    for (const entry of result.catalogue.notLoaded)
+      expect(entry.reason).toBe(`needs frodo-lib >= ${neededBy(entry.id)}`);
     expect(result.coverage.checksNotLoaded).toBe(missing);
   });
 
@@ -216,7 +213,27 @@ describe('security facade operations', () => {
       loadChecks({ state, versions: { lib: SECURITY_CAPABILITIES.baseline } })
         .checks
     ).toHaveLength(BASELINE_CHECKS);
-    expect(statusChecks({ state }).version).toBe('2026-12-08');
+    expect(statusChecks({ state }).version).toBe('2026-12-10');
+  });
+
+  it('reads a baseline that an earlier catalogue version wrote, keeps its findings known and writes the new version back', async () => {
+    const first = await scanSecurity(findingOptions);
+    const older = structuredClone(first.nextBaseline) as {
+      tool: { catalogue: { version: string } };
+    };
+    older.tool.catalogue.version = '2026-12-08';
+    expect(first.nextBaseline.tool).toMatchObject({
+      catalogue: { version: '2026-12-10' },
+    });
+    const again = await scanSecurity({
+      ...findingOptions,
+      baseline: older as never,
+    });
+    expect(again.findings.map((finding) => finding.status)).toEqual(['known']);
+    expect(again.exitCode).toBe(0);
+    expect(again.nextBaseline.tool).toMatchObject({
+      catalogue: { version: '2026-12-10' },
+    });
   });
 
   it('describes an independent finding and composes baseline comparison', async () => {
