@@ -1162,8 +1162,9 @@ describe('a doubt anywhere on the path', () => {
   );
 
   it('keeps a doubt that reaches a node which a path without the doubt reached first', () => {
-    // a script decides, then a choice: one branch goes through a script that decides nothing, the other through a doubt, and
-    // both branches meet in the same node: whichever branch is searched first, the doubt must not be lost
+    // a script decides, then a choice: one branch goes through a script that decides nothing, the other through a doubt that
+    // decides nothing either, and both branches meet in the same node: the two states there differ in the doubt only, and
+    // whichever branch is searched first, the doubt must not be lost
     const meeting = (toPassive: string, toDoubt: string) =>
       only(
         snapshot(
@@ -1176,7 +1177,7 @@ describe('a doubt anywhere on the path', () => {
                 [toDoubt]: 'q',
               }),
               p: passive('n'),
-              q: DOUBTS.unknown('n'),
+              q: ref('NodeTypeOfTomorrow', { o: 'n' }),
               n: neutral(SUCCESS),
             }),
           ],
