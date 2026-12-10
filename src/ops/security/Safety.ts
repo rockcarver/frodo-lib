@@ -357,11 +357,24 @@ function maskUserInfo(text: string): string {
  * the word `Bearer` or `Basic`, and any token that starts like a JSON web
  * token (`eyJ`, the base64 of `{"`). A name or an id that a person typed can
  * hold a pasted credential, and a report goes to places the tenant does not.
- * Masking too much is the safe direction. One linear pass for each pattern.
+ * The word after `Bearer` or `Basic` counts as a token only when it is shaped
+ * like one: at least 8 characters of `[A-Za-z0-9._~+/=-]` that include a digit,
+ * a `=`, a `.`, a `+` or a `/`. A name such as `Basic Login` or `Basic Web App`
+ * is a name, not a credential, and stays as it is; so does a credential made
+ * only of letters and hyphens, which is the price of that. One linear pass for
+ * each pattern.
  */
 function maskCredentials(text: string): string {
   return text
-    .replace(/\b(Bearer|Basic)(\s+)[^\s"',;]+/gi, '$1$2***')
+    .replace(
+      /\b(Bearer|Basic)(\s+)([^\s"',;]+)/gi,
+      (whole, word: string, blank: string, chunk: string) => {
+        const run = /^[A-Za-z0-9._~+/=-]*/.exec(chunk)[0];
+        return run.length >= 8 && /[0-9=.+/]/.test(run)
+          ? `${word}${blank}***`
+          : whole;
+      }
+    )
     .replace(/\beyJ[\w.-]{8,}/g, '***');
 }
 
@@ -377,6 +390,8 @@ function maskSecrets(text: string): string {
  * the closing `@` is already gone, so the unfinished address at the end of a
  * cut text is hidden too. Every text of tenant data that enters a report (the
  * subject id and the title of a finding as well) goes through this function.
+ * A cut can also end inside a token, which is then too short to look like one:
+ * whatever follows `Bearer` or `Basic` at the very end of a cut text is masked.
  * The cut is exact on the input; masking can add a few characters per address
  * (`//@` becomes `//***@`), so the result holds about
  * {@link SECURITY_VALUE_MAX_LENGTH} characters, not exactly that many.
@@ -386,10 +401,9 @@ function maskSecrets(text: string): string {
  */
 export function boundedSecurityText(text: string): string {
   if (text.length <= SECURITY_VALUE_MAX_LENGTH) return maskSecrets(text);
-  return maskSecrets(text.slice(0, SECURITY_VALUE_MAX_LENGTH)).replace(
-    /(\/\/)[^/?#\s]*$/,
-    '$1***'
-  );
+  return maskSecrets(text.slice(0, SECURITY_VALUE_MAX_LENGTH))
+    .replace(/(\/\/)[^/?#\s]*$/, '$1***')
+    .replace(/\b(Bearer|Basic)(\s+)[^\s"',;]*$/i, '$1$2***');
 }
 
 /**

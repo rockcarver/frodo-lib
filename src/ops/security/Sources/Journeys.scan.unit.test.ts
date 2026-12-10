@@ -186,7 +186,7 @@ describe('the journeys source in a scan', () => {
     // built from parts, as in the other tests, so that no line reads like a credential
     const user = ['sa', 'm'].join('');
     const password = ['hunter', '2', 'canary'].join('-');
-    const token = ['canary', 'bearer', 'value'].join('-');
+    const token = ['canary', 'bearer', 'value', '9'].join('-');
     const web = ['eyJhbGciOiJub25lIn0', 'eyJzdWIiOiJ4In0', 'c2lnbmF0dXJl'].join(
       '.'
     );
@@ -211,6 +211,24 @@ describe('the journeys source in a scan', () => {
       expect(String((finding.evidence.path as string[])[0])).toContain(
         'Bearer ***'
       );
+    });
+
+    it('keeps two journeys whose names start with Basic readable and apart', async () => {
+      const make = (name: string) =>
+        journey(name, 'u', {
+          u: ref('ValidatedUsernameNode', { outcome: SUCCESS }),
+        });
+      const result = await scan(
+        [make('Basic Login'), make('Basic Registration')],
+        [config('u', ['outcome'])]
+      );
+      expect(
+        result.findings.map((finding) => finding.subject.id).sort()
+      ).toEqual(['Basic Login', 'Basic Registration']);
+      expect(result.findings.map((finding) => finding.title).sort()).toEqual([
+        'Journey Basic Login issues a session without a gate',
+        'Journey Basic Registration issues a session without a gate',
+      ]);
     });
 
     it('keeps the finding of two journeys apart when only the secret in their names differs', async () => {

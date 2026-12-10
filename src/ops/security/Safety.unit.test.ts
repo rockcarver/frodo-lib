@@ -479,7 +479,7 @@ describe('security evidence values', () => {
 
   it('masks a bearer credential and a token that starts like a JSON web token', () => {
     // built from parts, as the addresses are, so that no line reads like a credential
-    const word = ['canary', 'token', 'value'].join('-');
+    const word = ['canary', 'token', 'value', '7'].join('-');
     const web = ['eyJhbGciOiJub25lIn0', 'eyJzdWIiOiJ4In0', 'c2lnbmF0dXJl'].join(
       '.'
     );
@@ -488,6 +488,7 @@ describe('security evidence values', () => {
       'login with bearer\t***, again'
     );
     expect(safeSecurityEvidenceValue(`Basic ${word}=`)).toBe('Basic ***');
+    expect(safeSecurityEvidenceValue(`Bearer ${web}`)).toBe('Bearer ***');
     expect(safeSecurityEvidenceValue(`token ${web} used`)).toBe(
       'token *** used'
     );
@@ -505,6 +506,32 @@ describe('security evidence values', () => {
       'a bearer-less journey',
     ])
       expect(safeSecurityEvidenceValue(plain)).toBe(plain);
+  });
+
+  it('keeps a name that starts with Basic or Bearer, because a word is not a token', () => {
+    for (const name of [
+      'Basic Login',
+      'Basic Registration',
+      'Basic Web App',
+      'The basic journey',
+      'Login (Basic auth)',
+      'Passwordless Basic Profile',
+      'Basic Self-Service',
+      'Bearer Authentication',
+      'Basic Login v2',
+      'Basic Login(v2)',
+    ])
+      expect(safeSecurityEvidenceValue(name)).toBe(name);
+    // a token that is shaped like one is masked: a digit, an equals sign, a dot, a plus or a slash decides
+    for (const [text, masked] of [
+      ['Basic Registration2', 'Basic ***'],
+      ['Basic dXNlcjpwYXNz=', 'Basic ***'],
+      ['Basic abcdefgh.ijkl', 'Basic ***'],
+      ['Basic abcdefgh+ijkl', 'Basic ***'],
+      ['Bearer abcdefgh/ijkl)', 'Bearer ***'],
+      ['Basic abcd123', 'Basic abcd123'],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
   });
 
   it('masks a bearer credential that a cut leaves unfinished at the end', () => {
