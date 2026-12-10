@@ -1948,7 +1948,9 @@ releases missed):
   type (`internal/role`). It now applies the change to the definition as it
   stands. The descriptor of the reverse side is still put into every write of a
   bidirectional property, and a change of the to-many setting moves the core of
-  the property between the node and `items` with all its keys.
+  the property between the node and `items` with all its keys (a property that
+  becomes to-many gets the `id` and the `title` of `items` that the builder
+  writes).
   `frodo.idm.managed.schema.mergeManagedObjectSchemaRelationshipPropertyFields` is
   the new pure function that returns the forward definition and, with
   `withReverse`, the reverse definition that the update would put.
