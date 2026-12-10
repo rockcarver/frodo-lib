@@ -22,6 +22,7 @@ import {
   buildCapabilityInventory,
   findExcludedParameters,
   findSuppliedExcludedPositions,
+  typeAllowsUndefined,
 } from './CapabilityRegistry';
 import type { McpCapabilityParameter } from './CapabilityTypes';
 
@@ -931,23 +932,6 @@ function requiredParametersThatClaimToBeOptional(capability: {
  */
 const REQUIRED_ON_PURPOSE: Record<string, string> = {
   // entries that the commits of lib#1288 remove one by one, each in the commit that fixes them
-  'secretStore.createSecretStoreMapping.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.deleteSecretStore.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.deleteSecretStoreMapping.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.deleteSecretStoreMappings.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.exportSecretStore.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.readSecretStore.secretStoreTypeId': 'fixed in this pull request',
-  'secretStore.readSecretStoreMapping.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.readSecretStoreMappings.secretStoreTypeId':
-    'fixed in this pull request',
-  'secretStore.updateSecretStoreMapping.secretStoreTypeId':
-    'fixed in this pull request',
   'idm.managedSystem.readManagedSystemObject.fields':
     'fixed in this pull request',
   'script.importScripts.scriptId': 'fixed in this pull request',
@@ -1048,5 +1032,101 @@ describe('a required parameter does not claim to be optional', () => {
       expect([key, flagged.has(key)]).toEqual([key, true]);
       expect(reason.length).toBeGreaterThan(20);
     }
+  });
+});
+
+describe('a parameter typed T | undefined is optional', () => {
+  test.each([
+    ['string | undefined', true],
+    ['undefined | string', true],
+    ['string|undefined', true],
+    ["'rsa' | 'ecdsa' | undefined", true],
+    ['undefined', true],
+    ['string', false],
+    ['', false],
+    ['Record<string, undefined>', false],
+    ['Map<string, string | undefined>', false],
+    ['Map<string, string | undefined | null>', false],
+    ['{ a: string | undefined | number }', false],
+    ['(string | undefined)[]', false],
+    ['{ a: string | undefined }', false],
+    ['(value: string | undefined) => void', false],
+    ['string | number', false],
+    ['undefinedValue | string', false],
+  ])('typeAllowsUndefined(%j) is %s', (type, expected) => {
+    expect(typeAllowsUndefined(type)).toBe(expected);
+  });
+
+  test('typeAllowsUndefined of a missing type is false', () => {
+    expect(typeAllowsUndefined(undefined)).toBe(false);
+  });
+
+  /**
+   * The nine capabilities that act on one secret store or one mapping and take
+   * the type of the store, which they look up when the caller leaves it out.
+   * The signature cannot say `?` for it where a required parameter follows it
+   * (four of the nine); the one rule of the registry treats all nine alike.
+   */
+  const SECRET_STORE_TYPE_CAPABILITIES = [
+    'secretStore.createSecretStoreMapping',
+    'secretStore.deleteSecretStore',
+    'secretStore.deleteSecretStoreMapping',
+    'secretStore.deleteSecretStoreMappings',
+    'secretStore.exportSecretStore',
+    'secretStore.readSecretStore',
+    'secretStore.readSecretStoreMapping',
+    'secretStore.readSecretStoreMappings',
+    'secretStore.updateSecretStoreMapping',
+  ];
+  const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+  const byId = new Map(
+    inventory.map((capability) => [capability.id, capability])
+  );
+
+  test.each(SECRET_STORE_TYPE_CAPABILITIES)(
+    '%s: secretStoreTypeId is optional and every other parameter keeps what the signature says',
+    (id) => {
+      const parameters = byId.get(id)?.parameters ?? [];
+      const typeId = parameters.find(
+        ({ name }) => name === 'secretStoreTypeId'
+      );
+      expect(typeId).toMatchObject({ type: 'string | undefined', position: 1 });
+      expect(typeId?.required).toBe(false);
+      const signature = getHelpMetadataByMethod(
+        byId.get(id)?.methodName ?? ''
+      )[0].signature;
+      const bySignature = new Map(
+        signatureParameters(signature).map(({ name, optional }) => [
+          name,
+          !optional,
+        ])
+      );
+      for (const { name, required } of parameters) {
+        if (name === 'secretStoreTypeId') continue;
+        expect([name, required]).toEqual([name, bySignature.get(name)]);
+      }
+    }
+  );
+
+  test('these nine are the only capabilities with a parameter typed T | undefined', () => {
+    const typed = inventory.flatMap((capability) =>
+      (capability.parameters ?? [])
+        .filter(({ type }) => typeAllowsUndefined(type))
+        .map(({ name }) => `${capability.id}.${name}`)
+    );
+    expect(typed.sort()).toEqual(
+      SECRET_STORE_TYPE_CAPABILITIES.map(
+        (id) => `${id}.secretStoreTypeId`
+      ).sort()
+    );
+  });
+
+  test('no descriptor has a required parameter typed T | undefined', () => {
+    const required = inventory.flatMap((capability) =>
+      (capability.parameters ?? [])
+        .filter(({ type, required }) => required && typeAllowsUndefined(type))
+        .map(({ name }) => `${capability.id}.${name}`)
+    );
+    expect(required).toEqual([]);
   });
 });
