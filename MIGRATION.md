@@ -1937,6 +1937,23 @@ releases missed):
   is the new pure function that returns that property without writing it. A
   caller that wants a property replaced as a whole writes the definition itself
   (`setSchemaProperty` places it and keeps the order in step).
+  `frodo.idm.managed.schema.updateManagedObjectSchemaRelationshipProperty` did the
+  same with a relationship: one changed field dropped the keys the library does
+  not model (`policies`, `usageDescription`, `isPersonal`, `notifyRelationships`,
+  `relationshipGrantTemporalConstraintsEnforced`, the `_grantType` of the
+  reference properties, the `conditionalAssociationField` of a resource
+  collection entry), kept only the first entry of the resource collection,
+  replaced the id that the server assigned by the property name, and wrote
+  `managed/undefined` as the path of a relationship whose target is not a managed
+  type (`internal/role`). It now applies the change to the definition as it
+  stands. The descriptor of the reverse side is still put into every write of a
+  bidirectional property, and a change of the to-many setting moves the core of
+  the property between the node and `items` with all its keys (a property that
+  becomes to-many gets the `id` and the `title` of `items` that the builder
+  writes).
+  `frodo.idm.managed.schema.mergeManagedObjectSchemaRelationshipPropertyFields` is
+  the new pure function that returns the forward definition and, with
+  `withReverse`, the reverse definition that the update would put.
   The list of required names of the type changed with it. `setSchemaProperty` now
   changes the list only for a property definition with a boolean `required`:
   `true` adds the name (and creates the list if the type has none), `false`

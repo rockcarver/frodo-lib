@@ -4448,6 +4448,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.managed.schema.mergeManagedObjectSchemaPropertyFields': {
     excluded: true, // Pure schema merge, not a standalone tenant operation.
   },
+  'idm.managed.schema.mergeManagedObjectSchemaRelationshipPropertyFields': {
+    excluded: true, // Pure schema merge, not a standalone tenant operation.
+  },
   'idm.managed.schema.buildManagedObjectTypeSchema': {
     excluded: true, // Pure schema payload builder, not a standalone tenant operation.
   },
