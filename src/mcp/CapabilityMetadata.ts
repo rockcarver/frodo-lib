@@ -1096,7 +1096,6 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     semanticAliases: [
       'managed object definition',
       'managed object type definition',
-      'managed object schema',
       'schema of a managed object',
     ],
     notes:
