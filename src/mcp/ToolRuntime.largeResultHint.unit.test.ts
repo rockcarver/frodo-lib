@@ -11,7 +11,10 @@
 import '../index';
 import { frodo } from '../lib/FrodoLib';
 import { buildCapabilityInventory } from './CapabilityRegistry';
-import type { McpCapabilityDescriptor } from './CapabilityTypes';
+import type {
+  McpCapabilityDescriptor,
+  McpCapabilityParameter,
+} from './CapabilityTypes';
 import { buildToolManifest } from './ToolManifest';
 import {
   createToolRuntime,
@@ -193,4 +196,58 @@ describe('a large result of a capability that has a hint', () => {
 
     expect((described.data as any).descriptor.largeResultHint).toBe(HINT);
   });
+});
+
+/** A value for a required parameter that the runtime accepts: the fake method does not read it. */
+function dummy(parameter: McpCapabilityParameter): unknown {
+  const type = parameter.type ?? 'string';
+  if (type.includes('boolean')) return false;
+  if (type.includes('number')) return 1;
+  if (/\[\]$/.test(type)) return [];
+  if (/^string$/.test(type) || type.includes("'")) return 'x1';
+  return {};
+}
+
+const withHints = inventory.filter((descriptor) => descriptor.largeResultHint);
+
+describe('the capabilities of the inventory that have a hint', () => {
+  test('a config entity that is too large to read whole names the capability that reads a smaller part', async () => {
+    const descriptor = inventory.find(
+      (candidate) => candidate.id === 'idm.config.readConfigEntity'
+    )!;
+    const result = await call(
+      'idm.config.readConfigEntity',
+      objectOfSize(500),
+      {
+        entityId: 'managed',
+      }
+    );
+
+    expect(result.metadata?.result?.warning).toBe(descriptor.largeResultHint);
+    expect(result.metadata?.result?.warning).toContain(
+      '`idm.config.readSubConfigEntity`'
+    );
+    expect(result.metadata?.result?.warning).not.toMatch(
+      /deps=false|\bscope\b|paging/
+    );
+  });
+
+  test.each(withHints.map((descriptor) => [descriptor.id, descriptor]))(
+    '%s: a large result carries the hint of the capability, and a small result carries none',
+    async (_id, descriptor) => {
+      const given = Object.fromEntries(
+        (descriptor.parameters ?? [])
+          .filter((parameter) => parameter.required)
+          .map((parameter) => [parameter.name, dummy(parameter)])
+      );
+
+      const large = await call(descriptor.id, objectOfSize(500), given);
+      expect(large.metadata?.result?.isLarge).toBe(true);
+      expect(large.metadata?.result?.warning).toBe(descriptor.largeResultHint);
+
+      const small = await call(descriptor.id, objectOfSize(10), given);
+      expect(small.metadata?.result?.isLarge).toBe(false);
+      expect(small.metadata?.result?.warning).toBeUndefined();
+    }
+  );
 });
