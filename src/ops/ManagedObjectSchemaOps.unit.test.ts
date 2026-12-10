@@ -2687,6 +2687,35 @@ describe('mergeManagedObjectSchemaRelationshipPropertyFields and the update of a
       expect(forward.id).toBe(current.id);
     });
 
+    test('a to-one property does not take the id or the title of the items of the to-many property it was', () => {
+      const current = property('alpha_user', 'roles');
+      delete current.id;
+      delete current.title;
+      const { forward } = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        current,
+        { many: false },
+        reverseOf(current)
+      );
+      expect(forward).not.toHaveProperty('id');
+      expect(forward).not.toHaveProperty('title');
+    });
+
+    test('a key that the node and its items both hold is taken from the node when the property becomes to-one', () => {
+      const current = property('alpha_user', 'roles');
+      current.items.description = 'text of the items';
+      current.items.policies = [{ policyId: 'items' }];
+      current.policies = [{ policyId: 'node' }];
+      const { forward } = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        current,
+        { many: false },
+        reverseOf(current)
+      );
+      expect(forward.description).toBe(current.description);
+      expect(forward.policies).toEqual([{ policyId: 'node' }]);
+    });
+
     test('a to-one property becomes to-many and moves the core under items, keeping the node keys', () => {
       const current = property('alpha_user', 'manager');
       const { forward } = merge('alpha_user', 'manager', { many: true });
