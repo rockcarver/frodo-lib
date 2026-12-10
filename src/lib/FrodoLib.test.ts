@@ -36,6 +36,8 @@ describe('FrodoLib', () => {
         buildManagedObjectSchemaPropertyPayload: expect.any(Function),
         extractManagedObjectSchemaPropertyFields: expect.any(Function),
         mergeManagedObjectSchemaPropertyFields: expect.any(Function),
+        mergeManagedObjectSchemaRelationshipPropertyFields:
+          expect.any(Function),
         MANAGED_OBJECT_SCHEMA_CREATABLE_PROPERTY_TYPES: expect.any(Array),
         setSchemaProperty: expect.any(Function),
         removeSchemaProperty: expect.any(Function),

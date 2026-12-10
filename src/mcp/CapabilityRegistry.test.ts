@@ -798,6 +798,7 @@ describe('MCP capability foundation', () => {
       'buildManagedObjectSchemaPropertyPayload',
       'extractManagedObjectSchemaPropertyFields',
       'mergeManagedObjectSchemaPropertyFields',
+      'mergeManagedObjectSchemaRelationshipPropertyFields',
     ];
     expect(
       pureHelpers.filter((name) => ids.has(`idm.managed.schema.${name}`))

@@ -86,6 +86,7 @@ export type ManagedObjectSchemaOps = {
   buildManagedObjectSchemaPropertyPayload: typeof buildManagedObjectSchemaPropertyPayload;
   extractManagedObjectSchemaPropertyFields: typeof extractManagedObjectSchemaPropertyFields;
   mergeManagedObjectSchemaPropertyFields: typeof mergeManagedObjectSchemaPropertyFields;
+  mergeManagedObjectSchemaRelationshipPropertyFields: typeof mergeManagedObjectSchemaRelationshipPropertyFields;
   buildManagedObjectTypeSchema: typeof buildManagedObjectTypeSchema;
   MANAGED_OBJECT_TYPE_DEFAULT_ICON: typeof MANAGED_OBJECT_TYPE_DEFAULT_ICON;
   buildManagedObjectSchemaRelationshipPropertyPayload: typeof buildManagedObjectSchemaRelationshipPropertyPayload;
@@ -288,7 +289,14 @@ export type ManagedObjectSchemaOps = {
    * exist -- use
    * {@link ManagedObjectSchemaOps.createManagedObjectSchemaRelationshipProperty}
    * instead. Only the fields present in `changedFields` change; everything
-   * else keeps its current value. A configured reverse side's descriptor is
+   * else keeps its current value, the keys of the property that the library
+   * does not model included (the grant type of its reference properties, its
+   * policies, the further entries of its resource collection, the id the
+   * server assigned; see
+   * {@link ManagedObjectSchemaOps.mergeManagedObjectSchemaRelationshipPropertyFields}
+   * for how a change is applied). A change of the to-many setting moves the
+   * property's core between the node and `items` and keeps all of its keys. A
+   * configured reverse side's descriptor is
    * always re-supplied (required by the v2 API on every write of a
    * bidirectional property), regardless of `withReverse`; `withReverse`
    * additionally applies `changedFields`' overrides to the reverse side
@@ -366,6 +374,7 @@ export default (state: State): ManagedObjectSchemaOps => {
     buildManagedObjectSchemaPropertyPayload,
     extractManagedObjectSchemaPropertyFields,
     mergeManagedObjectSchemaPropertyFields,
+    mergeManagedObjectSchemaRelationshipPropertyFields,
     buildManagedObjectTypeSchema,
     MANAGED_OBJECT_TYPE_DEFAULT_ICON,
     buildManagedObjectSchemaRelationshipPropertyPayload,
@@ -1321,16 +1330,19 @@ function keysOutsideModel(current: unknown, modelled: unknown): string[] {
  *   what `current` holds there has keys that `base` does not, because the
  *   delete would drop data the library does not model.
  *
- * A new object is built wherever something changes, `current` is not touched,
- * and the key order of `current` is kept. The result shares objects with
- * `current` where nothing changed, so a caller that returns it passes a copy
- * of `current`.
+ * The arrays named in `elementWiseKeys` are the exception to "arrays are
+ * replaced whole": the first entry is merged by the same rules and the other
+ * entries stay as they are. `current` is changed in no place, a new object is
+ * built wherever something changes, and the key order of `current` is kept.
+ * The result shares objects with `current` where nothing changed, so a caller
+ * that returns it passes a copy of `current`.
  */
 function applyPropertyChange(
   current: Record<string, unknown>,
   base: Record<string, unknown>,
   proposed: Record<string, unknown>,
   label: string,
+  elementWiseKeys: readonly string[] = [],
   location: string[] = []
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...current };
@@ -1343,15 +1355,44 @@ function applyPropertyChange(
         base[key],
         proposed[key],
       ];
-      result[key] =
+      if (
+        elementWiseKeys.includes(key) &&
+        Array.isArray(currentValue) &&
+        Array.isArray(baseValue) &&
+        Array.isArray(proposedValue)
+      ) {
+        // The builder models the first entry of such an array only: merge it, keep the others as they are.
+        result[key] = currentValue.map((entry, index) =>
+          index === 0 &&
+          isPlainObject(entry) &&
+          isPlainObject(baseValue[0]) &&
+          isPlainObject(proposedValue[0])
+            ? applyPropertyChange(
+                entry,
+                baseValue[0],
+                proposedValue[0],
+                label,
+                elementWiseKeys,
+                [...location, key, '0']
+              )
+            : entry
+        );
+      } else if (
         isPlainObject(currentValue) &&
         isPlainObject(baseValue) &&
         isPlainObject(proposedValue)
-          ? applyPropertyChange(currentValue, baseValue, proposedValue, label, [
-              ...location,
-              key,
-            ])
-          : cloneDeep(proposedValue);
+      ) {
+        result[key] = applyPropertyChange(
+          currentValue,
+          baseValue,
+          proposedValue,
+          label,
+          elementWiseKeys,
+          [...location, key]
+        );
+      } else {
+        result[key] = cloneDeep(proposedValue);
+      }
     }
   }
   for (const key of Object.keys(base)) {
@@ -2142,6 +2183,261 @@ export function inferManagedObjectSchemaRelationshipReverseIdentity(
   };
 }
 
+/** The keys that sit on the node of a single relationship property and, for a to-many property, on its `items`. Every other key of a relationship property sits on the node in both shapes. */
+const RELATIONSHIP_CORE_KEYS = [
+  'type',
+  'reverseRelationship',
+  'reversePropertyName',
+  'notifySelf',
+  'validate',
+  'properties',
+  'resourceCollection',
+] as const;
+
+/**
+ * Moves the core of a relationship property between the node and `items`, for
+ * a property that changes from to-one to to-many or back, so that every key
+ * of the core, the ones the library does not model included (the `_grantType`
+ * of `properties`, the `conditionalAssociationField` of a resource collection
+ * entry), travels with it. The keys of the node stay on the node. Going to
+ * to-one, the `id` and `title` of `items` are dropped (the node has its own,
+ * and a to-one property has no items title) and a key that both have is taken
+ * from the node. Going to to-many, `items` gets the `id` and the `title` that
+ * `proposedItems` (the `items` of the build with the change) holds, as the
+ * builder writes them for every to-many property, because a to-one property has
+ * none to move. Returns `current` itself when the shape does not change.
+ */
+function reshapeRelationshipProperty(
+  current: Record<string, unknown>,
+  toMany: boolean,
+  proposedItems?: Record<string, unknown>
+): Record<string, unknown> {
+  if ((current.type === 'array') === toMany) {
+    return current;
+  }
+  if (toMany) {
+    const node: Record<string, unknown> = {};
+    const items: Record<string, unknown> = {};
+    for (const key of ['id', 'title']) {
+      if (proposedItems && hasOwn(proposedItems, key)) {
+        items[key] = proposedItems[key];
+      }
+    }
+    for (const [key, value] of Object.entries(current)) {
+      const target = (RELATIONSHIP_CORE_KEYS as readonly string[]).includes(key)
+        ? items
+        : node;
+      target[key] = value;
+    }
+    return { ...node, type: 'array', items };
+  }
+  const node = { ...current };
+  delete node.items;
+  const core: Record<string, unknown> = isPlainObject(current.items)
+    ? { ...current.items }
+    : {};
+  for (const key of ['type', 'id', 'title']) {
+    delete core[key];
+  }
+  return { ...core, ...node, type: 'relationship' };
+}
+
+/** The `items` of a to-many relationship body, `undefined` for a body that has none. */
+function relationshipItemsOf(
+  body: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  return body.type === 'array' && isPlainObject(body.items)
+    ? body.items
+    : undefined;
+}
+
+/** Where the core of a relationship body sits: the body itself, or its `items` for a to-many property. */
+function relationshipCoreOf(
+  body: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  const core = body.type === 'array' ? body.items : body;
+  return isPlainObject(core) ? core : undefined;
+}
+
+/**
+ * Merges the changes into one side of a relationship (see
+ * {@link mergeManagedObjectSchemaRelationshipPropertyFields}). `base` is the
+ * build of the side as it stands, in the shape the change asks for, `proposed`
+ * the build with the change; each carries the descriptor of the other side
+ * (`currentDescriptor`, `mergedDescriptor`).
+ */
+function mergeRelationshipSide(
+  propertyName: string,
+  current: Record<string, unknown>,
+  currentFields: ManagedObjectSchemaRelationshipPropertyFields,
+  mergedFields: ManagedObjectSchemaRelationshipPropertyFields,
+  currentDescriptor?: ManagedObjectSchemaRelationshipReverseFields,
+  mergedDescriptor?: ManagedObjectSchemaRelationshipReverseFields
+): Record<string, unknown> {
+  const proposed = buildManagedObjectSchemaRelationshipPropertyPayload(
+    propertyName,
+    mergedFields,
+    mergedDescriptor
+  );
+  const base = buildManagedObjectSchemaRelationshipPropertyPayload(
+    propertyName,
+    { ...currentFields, many: !!mergedFields.many },
+    currentDescriptor
+  );
+  const result = applyPropertyChange(
+    reshapeRelationshipProperty(
+      cloneDeep(current),
+      !!mergedFields.many,
+      relationshipItemsOf(proposed)
+    ),
+    base,
+    proposed,
+    propertyName,
+    ['resourceCollection']
+  );
+  // The server answers 400 to a write of a bidirectional property without the
+  // descriptor of its reverse side, and a stored property does not carry one:
+  // base and proposed both hold it, so the difference never contains it.
+  const entry = relationshipCoreOf(result)?.resourceCollection;
+  const descriptor = (
+    relationshipCoreOf(proposed)?.resourceCollection as
+      Array<Record<string, unknown>> | undefined
+  )?.[0]?.reverseProperty;
+  if (
+    descriptor &&
+    Array.isArray(entry) &&
+    isPlainObject(entry[0]) &&
+    entry[0].reverseProperty === undefined
+  ) {
+    entry[0].reverseProperty = cloneDeep(descriptor);
+  }
+  return result;
+}
+
+/**
+ * Applies changed field values to a relationship property definition (and,
+ * with `withReverse`, to its reverse side) as the tenant holds them and
+ * returns the definitions to write, without changing its inputs. They are the
+ * definitions that
+ * {@link ManagedObjectSchemaOps.updateManagedObjectSchemaRelationshipProperty}
+ * puts, so a caller can show what an update does before it does it.
+ *
+ * It is the relationship counterpart of
+ * {@link mergeManagedObjectSchemaPropertyFields}, and for the same reason it
+ * is not a deep merge of `changedFields`: they are not keys of the definition.
+ * The definition is built twice, once from `current` and once with the
+ * changes, and only the difference of the two builds is written onto
+ * `current`, so every key the library does not model stays (`policies`,
+ * `usageDescription`, `isPersonal`, `notifyRelationships`,
+ * `relationshipGrantTemporalConstraintsEnforced`, the `_grantType` of the
+ * reference properties, the `conditionalAssociationField` of a resource
+ * collection entry, the `id` the server assigned) and a value the builder
+ * fills in by default is not written. Three rules belong to relationships:
+ *
+ * - The resource collection is merged entry by entry. The first entry is the
+ *   one the library models (target, label, query, notification); further
+ *   entries and a target that is not a managed type (`internal/role`) stay as
+ *   they are.
+ * - The descriptor of the reverse side, `resourceCollection[0].reverseProperty`,
+ *   is put into the forward definition whenever the property has a reverse
+ *   side that the library can infer (a `reversePropertyName` and a `managed/`
+ *   target): the server refuses a write of a bidirectional property without
+ *   it. It is built from the current definition of the reverse side (changed
+ *   too with `withReverse`), which is why `reverseCurrent` must be given then.
+ *   A definition that carries a descriptor already keeps it.
+ * - A change of `many` reshapes the definition first: the core (the reference
+ *   properties, the resource collection, the validation and reverse keys)
+ *   moves between the node and `items` with all its keys, and the changes are
+ *   applied afterwards. A property that becomes to-many gets the `id` and the
+ *   `title` of `items` that the builder writes for every to-many property
+ *   (the property name, and the title with " Items"); one that becomes to-one
+ *   loses them, because a to-one property has no place for them.
+ *
+ * Throws a `FrodoError` when `withReverse` is set and the property has no
+ * reverse side the library can infer, and when it has one and `reverseCurrent`
+ * is missing. A to-one or to-many definition is rebuilt by the builder
+ * functions of this module, so they throw what they throw (an invalid target
+ * without a label, for one).
+ * @param propertyName the property name
+ * @param current the forward definition as it is, for example from `readManagedObjectSchemaRelationshipPropertyOrNull`
+ * @param changedFields only the field values to change
+ * @param reverseCurrent the definition of the reverse side as it is; needed whenever `current` names a reverse side
+ * @param withReverse true to apply `changedFields` to the reverse side too and return its definition
+ * @returns the forward definition to write and, with `withReverse`, the reverse definition to write
+ */
+export function mergeManagedObjectSchemaRelationshipPropertyFields(
+  propertyName: string,
+  current: Record<string, unknown>,
+  changedFields: Partial<ManagedObjectSchemaRelationshipPropertyFields>,
+  reverseCurrent?: Record<string, unknown>,
+  withReverse: boolean = false
+): { forward: Record<string, unknown>; reverse?: Record<string, unknown> } {
+  const reverseIdentity =
+    inferManagedObjectSchemaRelationshipReverseIdentity(current);
+  if (withReverse && !reverseIdentity) {
+    throw new FrodoError(
+      `Relationship "${propertyName}" has no reverse relationship configured; withReverse cannot be used.`
+    );
+  }
+  if (reverseIdentity && !reverseCurrent) {
+    throw new FrodoError(
+      `Relationship "${propertyName}" has a reverse relationship "${reverseIdentity.propertyName}" and its current definition is needed to merge the change.`
+    );
+  }
+  const overrides = pruneUndefinedFields(changedFields);
+  const forwardFields =
+    extractManagedObjectSchemaRelationshipPropertyFields(current);
+  const mergedForwardFields = { ...forwardFields, ...overrides };
+  const reverseFields =
+    reverseIdentity && reverseCurrent
+      ? extractManagedObjectSchemaRelationshipPropertyFields(reverseCurrent)
+      : undefined;
+  const mergedReverseFields = reverseFields
+    ? withReverse
+      ? { ...reverseFields, ...overrides }
+      : reverseFields
+    : undefined;
+  const forward = mergeRelationshipSide(
+    propertyName,
+    current,
+    forwardFields,
+    mergedForwardFields,
+    reverseFields && reverseIdentity
+      ? toManagedObjectSchemaRelationshipReverseFields(
+          reverseIdentity.propertyName,
+          reverseFields
+        )
+      : undefined,
+    mergedReverseFields && reverseIdentity
+      ? toManagedObjectSchemaRelationshipReverseFields(
+          reverseIdentity.propertyName,
+          mergedReverseFields
+        )
+      : undefined
+  );
+  if (
+    !withReverse ||
+    !reverseCurrent ||
+    !reverseIdentity ||
+    !reverseFields ||
+    !mergedReverseFields
+  ) {
+    return { forward };
+  }
+  const reverse = mergeRelationshipSide(
+    reverseIdentity.propertyName,
+    reverseCurrent,
+    reverseFields,
+    mergedReverseFields,
+    toManagedObjectSchemaRelationshipReverseFields(propertyName, forwardFields),
+    toManagedObjectSchemaRelationshipReverseFields(
+      propertyName,
+      mergedForwardFields
+    )
+  );
+  return { forward, reverse };
+}
+
 /**
  * Read a relationship schema property. See
  * {@link ManagedObjectSchemaOps.readManagedObjectSchemaRelationshipPropertyOrNull}
@@ -2299,43 +2595,14 @@ export async function updateManagedObjectSchemaRelationshipProperty({
         );
       }
     }
-    const overrides = pruneUndefinedFields(changedFields);
-    const mergedForwardFields = {
-      ...extractManagedObjectSchemaRelationshipPropertyFields(current),
-      ...overrides,
-    };
-    const mergedReverseFields =
-      reverseCurrent && reverseIdentity
-        ? withReverse
-          ? {
-              ...extractManagedObjectSchemaRelationshipPropertyFields(
-                reverseCurrent
-              ),
-              ...overrides,
-            }
-          : extractManagedObjectSchemaRelationshipPropertyFields(reverseCurrent)
-        : undefined;
-    const forwardPayload = buildManagedObjectSchemaRelationshipPropertyPayload(
-      propertyName,
-      mergedForwardFields,
-      mergedReverseFields && reverseIdentity
-        ? toManagedObjectSchemaRelationshipReverseFields(
-            reverseIdentity.propertyName,
-            mergedReverseFields
-          )
-        : undefined
-    );
-    let reversePayload: Record<string, unknown> | undefined;
-    if (withReverse && mergedReverseFields && reverseIdentity) {
-      reversePayload = buildManagedObjectSchemaRelationshipPropertyPayload(
-        reverseIdentity.propertyName,
-        mergedReverseFields,
-        toManagedObjectSchemaRelationshipReverseFields(
-          propertyName,
-          mergedForwardFields
-        )
+    const { forward: forwardPayload, reverse: reversePayload } =
+      mergeManagedObjectSchemaRelationshipPropertyFields(
+        propertyName,
+        current,
+        changedFields,
+        reverseCurrent ?? undefined,
+        withReverse
       );
-    }
     await updateManagedObjectSchemaProperty({
       type,
       propertyName,
