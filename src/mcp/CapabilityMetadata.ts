@@ -727,7 +727,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
         examples: ['alpha_user'],
       },
       filter: {
-        description: 'Optional IDM query filter such as userName sw "a".',
+        description:
+          'Optional IDM query filter such as userName sw "a". A path into a relationship array (roles/_refResourceId) can match nothing without an error, and its negation then matches every object: read the holders with idm.managed.queryRelatedManagedObjects instead.',
         examples: ['userName sw "a"'],
       },
       fields: {
@@ -751,7 +752,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     supportsIncludeTotal: true,
     notes:
-      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query.',
+      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
   },
   'idm.managed.countManagedObjects': {
     argumentMode: 'named',
@@ -761,13 +762,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
         examples: ['alpha_user'],
       },
       filter: {
-        description: 'Optional IDM query filter such as userName sw "a".',
+        description:
+          'Optional IDM query filter such as userName sw "a". A path into a relationship array (roles/_refResourceId) can match nothing without an error, and its negation then matches every object: read the holders with idm.managed.queryRelatedManagedObjects instead.',
         examples: ['userName sw "a"'],
       },
     },
     supportsRealm: true,
     notes:
-      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting.',
+      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
   },
   'idm.config.createConfigEntity': {
     argumentMode: 'named',
@@ -892,22 +894,33 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'password policy',
       'field policy',
     ],
-    notes: 'Read one config entity with namedArgs { entityId }.',
+    notes:
+      'Read one config entity with namedArgs { entityId }. The entity managed is large on a Cloud tenant (200 KiB and more) and can be above the inline result limit of the MCP server, so the result is then replaced and holds no data: read one type with idm.config.readSubConfigEntity (entityId "managed", name the type, for example alpha_user), or the schema of the type with idm.managed.schema.readManagedObjectSchema.',
   },
   'idm.config.readSubConfigEntity': {
     argumentMode: 'named',
     parameterOverrides: {
       entityId: {
-        description: 'Parent IDM config entity id.',
-        examples: ['provisioner.openicf/ldap'],
+        description:
+          'Parent IDM config entity id, for example managed or sync.',
+        examples: ['managed'],
       },
       name: {
-        description: 'Sub-entity name to read from the parent entity.',
-        examples: ['configurationProperties'],
+        description:
+          'Name of one element of the list that the entity holds: for managed a managed object type (for example alpha_user), for sync a mapping name. It is not the key of the list (objects, mappings).',
+        examples: ['alpha_user'],
       },
     },
     supportsRealm: true,
-    notes: 'Read a named sub-entity with namedArgs { entityId, name }.',
+    semanticAliases: [
+      'managed object definition',
+      'managed object type definition',
+      'managed object configuration',
+      'script of a managed object',
+      'notification setting of a managed object',
+    ],
+    notes:
+      'Read the whole definition of one element of a config entity with namedArgs { entityId, name }. For a managed object type use entityId "managed" and name the type, for example alpha_user: the result holds the properties of the type, its type-level scripts (onCreate, onUpdate, postCreate) and its type-level notification settings, which the schema route does not return. For a mapping use entityId "sync" and name the mapping. To read only the schema of a managed object type use idm.managed.schema.readManagedObjectSchema. Reading the whole entity with idm.config.readConfigEntity can be too large for the MCP server.',
   },
   'idm.config.removeSubConfigEntity': {
     operationType: 'delete',
@@ -1080,8 +1093,13 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       "Create a managed object with namedArgs { type, id, moData }. id is optional. A relationship field can be set at creation time too, by including it directly in moData with the same ref-shaped value idm.managed.updateManagedObjectProperties's notes describe — see that skill for the full relationship-write pattern (discovering fields via schema, single- vs many-valued, add/remove/replace).",
   },
   'idm.managed.schema.readManagedObjectSchema': {
+    semanticAliases: [
+      'managed object definition',
+      'managed object type definition',
+      'schema of a managed object',
+    ],
     notes:
-      "Read a type's schema — the way to discover its relationship fields before writing to them. A property with type 'relationship' is a relationship field; resourceCollection.path (nested under items for a many-valued field, directly on the property for a single-valued one) is the target type to reference. See idm.managed.updateManagedObjectProperties's notes for the actual write pattern.",
+      "Read a type's schema — the way to discover its relationship fields before writing to them. A property with type 'relationship' is a relationship field; resourceCollection.path (nested under items for a many-valued field, directly on the property for a single-valued one) is the target type to reference. See idm.managed.updateManagedObjectProperties's notes for the actual write pattern. The schema holds the properties of the type, with property-level flags such as notify and notifySelf, but no type-level scripts (onCreate, onUpdate, postCreate) and no type-level notification settings: for the whole definition of the type use idm.config.readSubConfigEntity (entityId \"managed\", name the type).",
   },
   'idm.managed.findOrCreateManagedObject': {
     operationType: 'create',
@@ -1355,7 +1373,12 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       },
     },
     supportsRealm: true,
-    notes: 'Read a managed object with namedArgs { type, id, fields }.',
+    notes:
+      'Read a managed object with namedArgs { type, id, fields }. The managed system object types teammember (tenant admins) and svcacct (service accounts) are not read here, the call fails: they are read with idm.managedSystem.readManagedSystemObject, which only a policy that allows critical capabilities (the admin policy) offers.',
+  },
+  'idm.managed.readManagedObjects': {
+    notes:
+      'Read all managed objects of one type (every page) with { type, fields }; the result can be large, so prefer idm.managed.queryManagedObjects with a filter when you look for some. The managed system object types teammember (tenant admins) and svcacct (service accounts) are not read here, the call fails: they are read with idm.managedSystem.readManagedSystemObjects, which only a policy that allows critical capabilities (the admin policy) offers.',
   },
   'idm.managed.updateManagedObject': {
     argumentMode: 'named',
@@ -3621,6 +3644,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     mutating: false,
     riskClass: 'low',
+    notes:
+      'Resolves the id of a regular managed object (for example an alpha_user) to its userName. It does not read the managed system object types: for a team member (teammember, a tenant admin) or a service account (svcacct) it always returns the id that was given, whatever the credential, so the value that comes back is the uuid that went in and must not be taken for a name. It also returns the given id, without an error, when a regular object cannot be read (not found, no permission, wrong type). Use idm.managed.resolveIdentity when the answer has to say whether the object was resolved.',
   },
 
   'idm.mapping.createMappingExportTemplate': {
