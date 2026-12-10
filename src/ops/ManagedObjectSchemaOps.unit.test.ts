@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import managedTemplate from './templates/cloud/managed.json' with { type: 'json' };
 
 const getManagedObjectSchemaApi = jest.fn(
   async (_args?: any): Promise<any> => ({ properties: {} })
@@ -34,6 +35,7 @@ jest.unstable_mockModule('../api/IdmConfigApi', () => ({
 
 const {
   readManagedObjectSchema,
+  setSchemaProperty,
   readManagedObjectSchemaProperty,
   updateManagedObjectSchemaProperty,
   removeManagedObjectSchemaProperty,
@@ -366,6 +368,324 @@ describe('extractManagedObjectSchemaPropertyFields', () => {
     const extracted = extractManagedObjectSchemaPropertyFields(built);
     expect(extracted.array).toBe(true);
     expect(extracted.type).toBe('string');
+  });
+});
+
+type TemplateObjectType = { name: string; schema: Record<string, any> };
+const templateTypes = (managedTemplate as { objects: TemplateObjectType[] })
+  .objects;
+
+/** A deep copy of the schema of one type of the Cloud managed.json template: real shapes, no hand-made fixtures. */
+function templateSchema(typeName: string): Record<string, any> {
+  const found = templateTypes.find((t) => t.name === typeName);
+  if (!found) throw new Error(`template type ${typeName} not found`);
+  return structuredClone(found.schema);
+}
+
+describe("setSchemaProperty and the type's required list", () => {
+  describe('the list is driven only by a boolean required on the property data', () => {
+    // [description, list before, property data, list after]
+    test.each<[string, string[] | undefined, Record<string, unknown>, any]>([
+      [
+        'absent: the name stays in the list',
+        ['userName', 'mail'],
+        { type: 'string' },
+        ['userName', 'mail'],
+      ],
+      [
+        'absent: a name that is not in the list is not added',
+        ['mail'],
+        { type: 'string' },
+        ['mail'],
+      ],
+      ['absent: no list is created', undefined, { type: 'string' }, undefined],
+      [
+        'an empty array (an object property keeps its own list there): the name stays in the list',
+        ['userName', 'mail'],
+        { type: 'object', required: [] },
+        ['userName', 'mail'],
+      ],
+      [
+        'an empty array: a name that is not in the list is not added',
+        ['mail'],
+        { type: 'object', required: [] },
+        ['mail'],
+      ],
+      [
+        'a non-empty array: a name that is not in the list is not added',
+        ['mail'],
+        { type: 'object', required: ['a'] },
+        ['mail'],
+      ],
+      [
+        'a non-empty array: no list is created',
+        undefined,
+        { type: 'object', required: ['a'] },
+        undefined,
+      ],
+      [
+        'a string: the list is left alone',
+        ['mail'],
+        { type: 'string', required: 'yes' },
+        ['mail'],
+      ],
+      [
+        'null: the name stays in the list',
+        ['userName', 'mail'],
+        { type: 'string', required: null },
+        ['userName', 'mail'],
+      ],
+      [
+        'true: the name is added at the end',
+        ['mail'],
+        { type: 'string', required: true },
+        ['mail', 'userName'],
+      ],
+      [
+        'true: the name is not added twice',
+        ['userName', 'mail'],
+        { type: 'string', required: true },
+        ['userName', 'mail'],
+      ],
+      [
+        'true: a missing list is created with the name',
+        undefined,
+        { type: 'string', required: true },
+        ['userName'],
+      ],
+      [
+        'false: the name is removed and the others keep their order',
+        ['mail', 'userName', 'sn'],
+        { type: 'string', required: false },
+        ['mail', 'sn'],
+      ],
+      [
+        'false: a name that is not in the list leaves the list as it was',
+        ['mail'],
+        { type: 'string', required: false },
+        ['mail'],
+      ],
+      [
+        'false: no list is created',
+        undefined,
+        { type: 'string', required: false },
+        undefined,
+      ],
+    ])('%s', (_description, before, propertyData, after) => {
+      const container: Record<string, any> = { properties: {} };
+      if (before) container.required = [...before];
+      setSchemaProperty(container, 'userName', propertyData);
+      if (after === undefined) {
+        expect('required' in container).toBe(false);
+      } else {
+        expect(container.required).toEqual(after);
+      }
+    });
+  });
+
+  test('still writes the property and appends its name to order once', () => {
+    const container: Record<string, any> = {
+      properties: { mail: { type: 'string' } },
+      order: ['mail'],
+    };
+    setSchemaProperty(container, 'userName', { type: 'string', title: 'U' });
+    setSchemaProperty(container, 'userName', { type: 'string', title: 'V' });
+    expect(container.properties.userName).toEqual({
+      type: 'string',
+      title: 'V',
+    });
+    expect(container.properties.mail).toEqual({ type: 'string' });
+    expect(container.order).toEqual(['mail', 'userName']);
+    expect('required' in container).toBe(false);
+  });
+
+  describe('import of an unchanged export (the template schemas)', () => {
+    test.each(
+      templateTypes
+        .filter((t) => Object.keys(t.schema.properties ?? {}).length > 0)
+        .map((t) => t.name)
+    )(
+      '%s: importing each property as exported leaves the required list as it was',
+      (typeName) => {
+        const original = templateSchema(typeName);
+        const changed: string[] = [];
+        for (const name of Object.keys(original.properties ?? {})) {
+          const schema = templateSchema(typeName);
+          setSchemaProperty(
+            schema,
+            name,
+            structuredClone(schema.properties[name])
+          );
+          if (
+            'required' in schema !== 'required' in original ||
+            JSON.stringify(schema.required) !==
+              JSON.stringify(original.required)
+          ) {
+            changed.push(name);
+          }
+        }
+        expect(changed).toEqual([]);
+      }
+    );
+
+    test('userName (a required property of the type, no required key on the property) keeps its place in the list', () => {
+      const schema = templateSchema('alpha_user');
+      expect(schema.properties.userName).not.toHaveProperty('required');
+      setSchemaProperty(
+        schema,
+        'userName',
+        structuredClone(schema.properties.userName)
+      );
+      expect(schema.required).toEqual(['userName', 'givenName', 'sn', 'mail']);
+    });
+
+    test.each(['preferences', 'lastSync'])(
+      '%s (an object property that carries its own required array) is not added to the list',
+      (name) => {
+        const schema = templateSchema('alpha_user');
+        expect(schema.properties[name].required).toEqual([]);
+        setSchemaProperty(
+          schema,
+          name,
+          structuredClone(schema.properties[name])
+        );
+        expect(schema.required).toEqual([
+          'userName',
+          'givenName',
+          'sn',
+          'mail',
+        ]);
+      }
+    );
+
+    test('a type without a required list does not get one', () => {
+      const schema = templateSchema('teammembergroup');
+      expect('required' in schema).toBe(false);
+      const [name] = Object.keys(schema.properties);
+      setSchemaProperty(schema, name, structuredClone(schema.properties[name]));
+      expect('required' in schema).toBe(false);
+    });
+  });
+
+  describe('create and update of a flat property', () => {
+    beforeEach(() => {
+      getConfigEntityApi.mockReset();
+      putConfigEntityApi.mockReset();
+      putConfigEntityApi.mockResolvedValue({});
+    });
+
+    function written(): Record<string, any> {
+      return (putConfigEntityApi.mock.calls[0][0] as any).entityData.objects[0]
+        .schema;
+    }
+
+    test('create without a required setting on a type that has no list does not write an empty list', async () => {
+      mockManagedConfig('alpha_usermeta', templateSchema('alpha_usermeta'));
+      await createManagedObjectSchemaFlatProperty({
+        type: 'alpha_usermeta',
+        propertyName: 'custom_note',
+        fields: { type: 'string', title: 'Note' },
+        state: mockConfigState(),
+      });
+      expect('required' in written()).toBe(false);
+      expect(written().properties.custom_note).not.toHaveProperty('required');
+    });
+
+    test('create without a required setting leaves the existing list as it was', async () => {
+      mockManagedConfig('alpha_user', templateSchema('alpha_user'));
+      await createManagedObjectSchemaFlatProperty({
+        type: 'alpha_user',
+        propertyName: 'custom_note',
+        fields: { type: 'string' },
+        state: mockConfigState(),
+      });
+      expect(written().required).toEqual([
+        'userName',
+        'givenName',
+        'sn',
+        'mail',
+      ]);
+    });
+
+    test('create with required adds the name to the list (also when the type had none)', async () => {
+      mockManagedConfig('alpha_usermeta', templateSchema('alpha_usermeta'));
+      await createManagedObjectSchemaFlatProperty({
+        type: 'alpha_usermeta',
+        propertyName: 'custom_note',
+        fields: { type: 'string', required: true },
+        state: mockConfigState(),
+      });
+      expect(written().required).toEqual(['custom_note']);
+    });
+
+    test('create of a nested property without a required setting does not give the object property a list', async () => {
+      mockManagedConfig('alpha_user', {
+        properties: { profile: { type: 'object', properties: {} } },
+      });
+      await createManagedObjectSchemaFlatProperty({
+        type: 'alpha_user',
+        propertyName: 'profile',
+        fields: { type: 'number' },
+        subProperty: 'seatCount',
+        state: mockConfigState(),
+      });
+      expect(written().properties.profile).not.toHaveProperty('required');
+      expect(written()).not.toHaveProperty('required');
+    });
+
+    test.each([
+      [
+        'userName',
+        'a property the type requires, with no required key of its own',
+      ],
+      ['preferences', 'an object property that carries its own required array'],
+      ['lastSync', 'another object property with its own required array'],
+    ])(
+      'update of %s (%s) leaves the required list of the type as it was',
+      async (name) => {
+        mockManagedConfig('alpha_user', templateSchema('alpha_user'));
+        await updateManagedObjectSchemaFlatProperty({
+          type: 'alpha_user',
+          propertyName: name,
+          changedFields: { title: 'Changed title' },
+          state: mockConfigState(),
+        });
+        expect(written().required).toEqual([
+          'userName',
+          'givenName',
+          'sn',
+          'mail',
+        ]);
+      }
+    );
+
+    test('update with required true adds the name to the list', async () => {
+      mockManagedConfig('alpha_user', templateSchema('alpha_user'));
+      await updateManagedObjectSchemaFlatProperty({
+        type: 'alpha_user',
+        propertyName: 'telephoneNumber',
+        changedFields: { required: true },
+        state: mockConfigState(),
+      });
+      expect(written().required).toEqual([
+        'userName',
+        'givenName',
+        'sn',
+        'mail',
+        'telephoneNumber',
+      ]);
+    });
+
+    test('update with required false removes the name from the list and nothing else', async () => {
+      mockManagedConfig('alpha_user', templateSchema('alpha_user'));
+      await updateManagedObjectSchemaFlatProperty({
+        type: 'alpha_user',
+        propertyName: 'givenName',
+        changedFields: { required: false },
+        state: mockConfigState(),
+      });
+      expect(written().required).toEqual(['userName', 'sn', 'mail']);
+    });
   });
 });
 
