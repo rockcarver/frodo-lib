@@ -1,4 +1,8 @@
 import { jest } from '@jest/globals';
+import type {
+  ManagedObjectSchemaPropertyFields,
+  ManagedObjectSchemaRelationshipPropertyFields,
+} from './ManagedObjectSchemaOps';
 import managedTemplate from './templates/cloud/managed.json' with { type: 'json' };
 
 const getManagedObjectSchemaApi = jest.fn(
@@ -41,6 +45,7 @@ const {
   removeManagedObjectSchemaProperty,
   buildManagedObjectSchemaPropertyPayload,
   extractManagedObjectSchemaPropertyFields,
+  mergeManagedObjectSchemaPropertyFields,
   createManagedObjectSchemaFlatProperty,
   updateManagedObjectSchemaFlatProperty,
   removeManagedObjectSchemaFlatProperty,
@@ -52,6 +57,7 @@ const {
   extractManagedObjectSchemaRelationshipPropertyFields,
   toManagedObjectSchemaRelationshipReverseFields,
   inferManagedObjectSchemaRelationshipReverseIdentity,
+  mergeManagedObjectSchemaRelationshipPropertyFields,
   readManagedObjectSchemaRelationshipPropertyOrNull,
   createManagedObjectSchemaRelationshipProperty,
   updateManagedObjectSchemaRelationshipProperty,
@@ -471,16 +477,39 @@ describe("setSchemaProperty and the type's required list", () => {
         { type: 'string', required: false },
         undefined,
       ],
+      [
+        'false: removing the only name leaves an empty list, not a missing one',
+        ['userName'],
+        { type: 'string', required: false },
+        [],
+      ],
     ])('%s', (_description, before, propertyData, after) => {
+      const given = before ? [...before] : undefined;
       const container: Record<string, any> = { properties: {} };
-      if (before) container.required = [...before];
+      if (given) container.required = given;
       setSchemaProperty(container, 'userName', propertyData);
       if (after === undefined) {
         expect('required' in container).toBe(false);
       } else {
         expect(container.required).toEqual(after);
       }
+      // the array that the caller passed is not changed in place
+      expect(given).toEqual(before);
     });
+  });
+
+  test('a false required leaves the place of the name in order as it was', () => {
+    const container: Record<string, any> = {
+      properties: { mail: { type: 'string' }, userName: { type: 'string' } },
+      order: ['userName', 'mail'],
+      required: ['userName'],
+    };
+    setSchemaProperty(container, 'userName', {
+      type: 'string',
+      required: false,
+    });
+    expect(container.order).toEqual(['userName', 'mail']);
+    expect(container.required).toEqual([]);
   });
 
   test('still writes the property and appends its name to order once', () => {
@@ -684,7 +713,917 @@ describe("setSchemaProperty and the type's required list", () => {
         changedFields: { required: false },
         state: mockConfigState(),
       });
-      expect(written().required).toEqual(['userName', 'sn', 'mail']);
+      expect(written()).toEqual({
+        ...templateSchema('alpha_user'),
+        required: ['userName', 'sn', 'mail'],
+      });
+    });
+  });
+});
+
+/** The JSON-pointer-like paths at which two values differ. Objects, and arrays of objects of the same length, are walked; other arrays and scalars are leaves; a key present on one side only is reported at that key. */
+function changedPaths(before: unknown, after: unknown, path = ''): string[] {
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (isObject(before) && isObject(after)) {
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .sort()
+      .flatMap((key) =>
+        key in before && key in after
+          ? changedPaths(before[key], after[key], `${path}/${key}`)
+          : [`${path}/${key}`]
+      );
+  }
+  if (
+    Array.isArray(before) &&
+    Array.isArray(after) &&
+    before.length === after.length &&
+    before.every(isObject) &&
+    after.every(isObject)
+  ) {
+    return before.flatMap((item, index) =>
+      changedPaths(item, after[index], `${path}/${index}`)
+    );
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [path];
+}
+
+/** The paths of the objects and arrays that two values hold in common (the same object in both, not equal ones). */
+function sharedObjects(a: unknown, b: unknown, path = ''): string[] {
+  const isNode = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null;
+  if (!isNode(a) || !isNode(b)) return [];
+  if (a === b) return [path || '/'];
+  return Object.keys(a).flatMap((key) =>
+    key in b ? sharedObjects(a[key], b[key], `${path}/${key}`) : []
+  );
+}
+
+/** The managed config entity as the config API returns it, holding one template type. */
+function managedConfigOf(typeName: string): Record<string, any> {
+  return {
+    _id: 'managed',
+    objects: [{ name: typeName, schema: templateSchema(typeName) }],
+  };
+}
+
+/** The managed config entity the last write sent. */
+function writtenManagedConfig(): Record<string, any> {
+  return (putConfigEntityApi.mock.calls[0][0] as any).entityData;
+}
+
+describe('mergeManagedObjectSchemaPropertyFields and the update of a flat property', () => {
+  const alphaUser = templateSchema('alpha_user').properties as Record<
+    string,
+    Record<string, unknown>
+  >;
+
+  /** A property exactly as the template holds it, a copy per call. */
+  const prop = (name: string): Record<string, unknown> =>
+    structuredClone(alphaUser[name]);
+
+  /** A property with the keys the library models and several it does not (pattern, usageDescription, policies). */
+  const statusProperty = (): Record<string, unknown> => ({
+    type: 'string',
+    title: 'Status',
+    viewable: true,
+    searchable: true,
+    userEditable: false,
+    returnByDefault: false,
+    enum: ['active', 'retired'],
+    enumTitles: ['Active', 'Retired'],
+    default: 'active',
+    pattern: '^[a-z]+$',
+    usageDescription: 'keep me',
+    isPersonal: false,
+    policies: [{ policyId: 'valid', params: { x: 1 } }],
+  });
+
+  const tagsProperty = (
+    items: Record<string, unknown> = { type: 'string', enum: ['a', 'b'] }
+  ): Record<string, unknown> => ({
+    type: 'array',
+    title: 'Tags',
+    viewable: true,
+    userEditable: false,
+    returnByDefault: false,
+    usageDescription: 'keep me',
+    items,
+  });
+
+  /**
+   * The changed fields as the command line builds them (frodo-cli
+   * `idm-schema-property-update`): every field is present and the ones the user
+   * did not pass are `undefined`.
+   */
+  const cliShaped = (
+    given: Partial<ManagedObjectSchemaPropertyFields>
+  ): Partial<ManagedObjectSchemaPropertyFields> => ({
+    type: undefined,
+    array: undefined,
+    title: undefined,
+    description: undefined,
+    required: undefined,
+    searchable: undefined,
+    userEditable: undefined,
+    notViewable: undefined,
+    returnByDefault: undefined,
+    defaultValue: undefined,
+    enumValues: undefined,
+    enumTitles: undefined,
+    onRetrieveScript: undefined,
+    onStoreScript: undefined,
+    deriveFromRelationship: undefined,
+    deriveFields: undefined,
+    flatten: undefined,
+    ...given,
+  });
+
+  type Change = {
+    name: string;
+    property: () => Record<string, unknown>;
+    propertyName: string;
+    fields: Partial<ManagedObjectSchemaPropertyFields>;
+    paths: string[];
+  };
+
+  /** One row per modelled field: only its own path differs afterwards. */
+  const changes: Change[] = [
+    {
+      name: 'title',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { title: 'Login' },
+      paths: ['/title'],
+    },
+    {
+      name: 'description',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { description: 'Login name' },
+      paths: ['/description'],
+    },
+    {
+      name: 'description added where there was none',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { description: 'The status' },
+      paths: ['/description'],
+    },
+    {
+      name: 'an empty description removes the key',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { description: '' },
+      paths: ['/description'],
+    },
+    {
+      name: 'searchable off',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { searchable: false },
+      paths: ['/searchable'],
+    },
+    {
+      name: 'searchable false where the key is absent writes false',
+      property: () => prop('telephoneNumber'),
+      propertyName: 'telephoneNumber',
+      fields: { searchable: false },
+      paths: ['/searchable'],
+    },
+    {
+      name: 'userEditable off',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { userEditable: false },
+      paths: ['/userEditable'],
+    },
+    {
+      name: 'userEditable on',
+      property: () => prop('accountStatus'),
+      propertyName: 'accountStatus',
+      fields: { userEditable: true },
+      paths: ['/userEditable'],
+    },
+    {
+      name: 'userEditable true where it already is writes nothing',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { userEditable: true },
+      paths: [],
+    },
+    {
+      name: 'returnByDefault on (the key was absent)',
+      property: () => prop('givenName'),
+      propertyName: 'givenName',
+      fields: { returnByDefault: true },
+      paths: ['/returnByDefault'],
+    },
+    {
+      name: 'returnByDefault false where the key is absent writes nothing',
+      property: () => prop('givenName'),
+      propertyName: 'givenName',
+      fields: { returnByDefault: false },
+      paths: [],
+    },
+    {
+      name: 'notViewable on',
+      property: () => prop('userName'),
+      propertyName: 'userName',
+      fields: { notViewable: true },
+      paths: ['/viewable'],
+    },
+    {
+      name: 'notViewable off',
+      property: () => prop('cn'),
+      propertyName: 'cn',
+      fields: { notViewable: false },
+      paths: ['/viewable'],
+    },
+    {
+      name: 'enum values with their titles',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: {
+        enumValues: ['active', 'retired', 'new'],
+        enumTitles: ['Active', 'Retired', 'New'],
+      },
+      paths: ['/enum', '/enumTitles'],
+    },
+    {
+      name: 'enum values replaced by others of the same count',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: {
+        enumValues: ['active', 'blocked'],
+        enumTitles: ['Active', 'Blocked'],
+      },
+      paths: ['/enum', '/enumTitles'],
+    },
+    {
+      name: 'enum values and titles emptied remove both keys',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { enumValues: [], enumTitles: [] },
+      paths: ['/enum', '/enumTitles'],
+    },
+    {
+      name: 'default value',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { defaultValue: 'retired' },
+      paths: ['/default'],
+    },
+    {
+      name: 'enum of an array property sits on its items',
+      property: () => tagsProperty(),
+      propertyName: 'tags',
+      fields: { enumValues: ['a', 'b', 'c'] },
+      paths: ['/items/enum'],
+    },
+    {
+      name: 'default of an array property sits on its items',
+      property: () => tagsProperty(),
+      propertyName: 'tags',
+      fields: { defaultValue: 'a' },
+      paths: ['/items/default'],
+    },
+    {
+      name: 'script: the source only (type and the rest of onStore stay)',
+      property: () => prop('cn'),
+      propertyName: 'cn',
+      fields: { onStoreScript: 'object.cn' },
+      paths: ['/onStore/source'],
+    },
+    {
+      name: 'script cleared where onStore holds nothing the library does not model',
+      property: () => prop('cn'),
+      propertyName: 'cn',
+      fields: { onStoreScript: '' },
+      paths: ['/isVirtual', '/onStore'],
+    },
+    {
+      name: 'derived fields change leaf-wise',
+      property: () => prop('memberOfOrgIDs'),
+      propertyName: 'memberOfOrgIDs',
+      fields: { deriveFields: ['_id'] },
+      paths: ['/queryConfig/referencedObjectFields'],
+    },
+    {
+      name: 'flatten changes leaf-wise',
+      property: () => prop('memberOfOrgIDs'),
+      propertyName: 'memberOfOrgIDs',
+      fields: { flatten: false },
+      paths: ['/queryConfig/flattenProperties'],
+    },
+    {
+      name: 'derived fields where queryConfig has no such key add only that key',
+      property: () => prop('effectiveRoles'),
+      propertyName: 'effectiveRoles',
+      fields: { deriveFields: ['name'] },
+      paths: ['/queryConfig/referencedObjectFields'],
+    },
+    {
+      name: 'type changes the type only (the unmodelled pattern stays)',
+      property: () => prop('telephoneNumber'),
+      propertyName: 'telephoneNumber',
+      fields: { type: 'number' },
+      paths: ['/type'],
+    },
+    {
+      name: 'a date type adds format only',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { type: 'date' },
+      paths: ['/format'],
+    },
+    {
+      name: 'array on keeps the unmodelled keys on the node',
+      property: () => prop('telephoneNumber'),
+      propertyName: 'telephoneNumber',
+      fields: { array: true },
+      paths: ['/items', '/type'],
+    },
+    {
+      name: 'array on moves default and enum to the items',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: { array: true },
+      paths: ['/default', '/enum', '/enumTitles', '/items', '/type'],
+    },
+    {
+      name: 'array off folds items that hold only modelled keys into the node',
+      property: () => tagsProperty({ type: 'string', enum: ['a'] }),
+      propertyName: 'tags',
+      fields: { array: false },
+      paths: ['/enum', '/items', '/type'],
+    },
+  ];
+
+  describe('the pure merge', () => {
+    test.each(changes)('$name', ({ property, propertyName, fields, paths }) => {
+      const current = property();
+      const merged = mergeManagedObjectSchemaPropertyFields(
+        propertyName,
+        current,
+        fields
+      );
+      expect(changedPaths(current, merged)).toEqual(paths);
+    });
+
+    test('does not change the property it is given and returns another object', () => {
+      const current = prop('cn');
+      const copy = structuredClone(current);
+      const merged = mergeManagedObjectSchemaPropertyFields('cn', current, {
+        onStoreScript: 'object.cn',
+        title: 'X',
+      });
+      expect(current).toEqual(copy);
+      expect(merged).not.toBe(current);
+      expect(merged.onStore).not.toBe(current.onStore);
+    });
+
+    test('the result shares no object with the property it is given', () => {
+      for (const name of ['cn', 'effectiveRoles', 'preferences', 'userName']) {
+        const current = prop(name);
+        const merged = mergeManagedObjectSchemaPropertyFields(name, current, {
+          description: 'X',
+        });
+        expect(sharedObjects(current, merged)).toEqual([]);
+      }
+    });
+
+    test('keeps the key order of the current property', () => {
+      const current = prop('userName');
+      const merged = mergeManagedObjectSchemaPropertyFields(
+        'userName',
+        current,
+        {
+          title: 'X',
+          returnByDefault: true,
+        }
+      );
+      expect(Object.keys(merged).slice(0, Object.keys(current).length)).toEqual(
+        Object.keys(current)
+      );
+      expect(Object.keys(merged)).toEqual([
+        ...Object.keys(current),
+        'returnByDefault',
+      ]);
+    });
+
+    test('with no changed field returns a copy that equals the property', () => {
+      for (const name of ['userName', 'cn', 'effectiveRoles', 'preferences']) {
+        const current = prop(name);
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          name,
+          current,
+          {}
+        );
+        expect(merged).toEqual(current);
+      }
+    });
+
+    test('keeps unmodelled keys inside modelled keys: onStore, queryConfig, items', () => {
+      const cn = mergeManagedObjectSchemaPropertyFields('cn', prop('cn'), {
+        title: 'X',
+      });
+      expect(cn.onStore).toEqual(alphaUser.cn.onStore);
+      expect(cn.onStore).not.toHaveProperty('globals');
+      const roles = mergeManagedObjectSchemaPropertyFields(
+        'effectiveRoles',
+        prop('effectiveRoles'),
+        { title: 'X' }
+      );
+      expect(roles.queryConfig).toEqual(alphaUser.effectiveRoles.queryConfig);
+      expect(roles.items).toEqual({
+        type: 'object',
+        title: 'Effective Roles Items',
+      });
+    });
+
+    test('keeps properties, order and required of an object property', () => {
+      for (const name of ['preferences', 'lastSync']) {
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          name,
+          prop(name),
+          {
+            title: 'X',
+          }
+        );
+        expect(merged.properties).toEqual(alphaUser[name].properties);
+        expect(merged.order).toEqual(alphaUser[name].order);
+        expect(merged.required).toEqual([]);
+      }
+    });
+
+    test('a new title changes the title path and nothing else on every property of the template that the builder accepts', () => {
+      const outcomes: Record<string, { changed: number; refused: number }> = {};
+      const odd: string[] = [];
+      for (const type of templateTypes) {
+        const count = (outcomes[type.name] = { changed: 0, refused: 0 });
+        for (const [name, current] of Object.entries<Record<string, unknown>>(
+          type.schema.properties ?? {}
+        )) {
+          let merged: Record<string, unknown>;
+          try {
+            merged = mergeManagedObjectSchemaPropertyFields(name, current, {
+              title: 'Changed title',
+            });
+          } catch (error) {
+            count.refused++;
+            if (!/Invalid property type/.test((error as Error).message)) {
+              odd.push(`${type.name}.${name}: ${(error as Error).message}`);
+            }
+            continue;
+          }
+          count.changed++;
+          const paths = changedPaths(current, merged);
+          if (paths.join() !== '/title') {
+            odd.push(`${type.name}.${name}: ${paths}`);
+          }
+        }
+      }
+      expect(odd).toEqual([]);
+      // the 8 that the builder refuses are relationship properties and an array of arrays, refused as before
+      expect(outcomes.alpha_user).toEqual({ changed: 62, refused: 8 });
+    });
+
+    test('the result shares no object with the property on every property of the template that the builder accepts', () => {
+      const shared: string[] = [];
+      for (const type of templateTypes) {
+        for (const [name, current] of Object.entries<Record<string, unknown>>(
+          type.schema.properties ?? {}
+        )) {
+          let merged: Record<string, unknown>;
+          try {
+            merged = mergeManagedObjectSchemaPropertyFields(name, current, {
+              title: 'Changed title',
+            });
+          } catch {
+            continue;
+          }
+          const paths = sharedObjects(current, merged);
+          if (paths.length > 0) shared.push(`${type.name}.${name}: ${paths}`);
+        }
+      }
+      expect(shared).toEqual([]);
+    });
+
+    describe('changed fields shaped as the command line builds them (every field present, the ones not passed undefined)', () => {
+      test('a description alone changes the description path and nothing else, on every property of the template that the builder accepts', () => {
+        const odd: string[] = [];
+        let merges = 0;
+        for (const type of templateTypes) {
+          for (const [name, current] of Object.entries<Record<string, unknown>>(
+            type.schema.properties ?? {}
+          )) {
+            let merged: Record<string, unknown>;
+            try {
+              merged = mergeManagedObjectSchemaPropertyFields(
+                name,
+                current,
+                cliShaped({ description: 'Another description' })
+              );
+            } catch {
+              continue;
+            }
+            merges++;
+            const paths = changedPaths(current, merged);
+            if (paths.join() !== '/description') {
+              odd.push(`${type.name}.${name}: ${paths}`);
+            }
+          }
+        }
+        expect(odd).toEqual([]);
+        expect(merges).toBeGreaterThan(150);
+      });
+
+      test('no field passed returns the property as it is', () => {
+        for (const name of [
+          'userName',
+          'cn',
+          'effectiveRoles',
+          'preferences',
+        ]) {
+          const current = prop(name);
+          expect(
+            mergeManagedObjectSchemaPropertyFields(name, current, cliShaped({}))
+          ).toEqual(current);
+        }
+      });
+
+      test('an undefined title does not blank the title, undefined flags do not flip the flags, an undefined list does not empty the list', () => {
+        const current = statusProperty();
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          'status',
+          current,
+          cliShaped({ description: 'The status' })
+        );
+        expect(merged).toEqual({ ...current, description: 'The status' });
+        expect(merged.title).toBe('Status');
+        expect(merged.userEditable).toBe(false);
+        expect(merged.searchable).toBe(true);
+        expect(merged.enum).toEqual(['active', 'retired']);
+      });
+
+      test('the one field that is passed is applied as it is without the others', () => {
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          'userName',
+          prop('userName'),
+          cliShaped({ searchable: false })
+        );
+        expect(changedPaths(prop('userName'), merged)).toEqual(['/searchable']);
+      });
+    });
+
+    test('refuses to turn an array into a single value when its items hold keys the library does not model', () => {
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields(
+          'tags',
+          tagsProperty({ type: 'string', title: 'Tag' }),
+          { array: false }
+        )
+      ).toThrow(/items.*title/);
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields(
+          'effectiveRoles',
+          prop('effectiveRoles'),
+          { array: false }
+        )
+      ).toThrow(/items.*title/);
+    });
+
+    test('refuses to clear a script when its object holds keys the library does not model', () => {
+      const current = { ...prop('cn') };
+      current.onStore = {
+        type: 'text/javascript',
+        source: 'object.cn',
+        note: 'kept',
+      };
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('cn', current, {
+          onStoreScript: '',
+        })
+      ).toThrow(/onStore.*note/);
+    });
+
+    test('refuses to clear a script when an object inside it holds keys the library does not model', () => {
+      const current = { ...prop('cn') };
+      current.onStore = {
+        type: 'text/javascript',
+        globals: { helper: 'kept' },
+        source: 'object.cn',
+      };
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('cn', current, {
+          onStoreScript: '',
+        })
+      ).toThrow(/onStore.*globals\.helper/);
+    });
+
+    test('a key named like a member of every object counts as a key the library does not model', () => {
+      const current = { ...prop('cn') };
+      current.onStore = JSON.parse(
+        '{"type":"text/javascript","source":"object.cn","constructor":"kept"}'
+      );
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('cn', current, {
+          onStoreScript: '',
+        })
+      ).toThrow(/onStore.*constructor/);
+    });
+
+    test('still refuses a type the builder does not know, and mismatched enum titles', () => {
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields(
+          'roles',
+          { type: 'array', items: { type: 'relationship' } },
+          { title: 'X' }
+        )
+      ).toThrow(/Invalid property type/);
+      expect(() =>
+        mergeManagedObjectSchemaPropertyFields('status', statusProperty(), {
+          enumTitles: ['only one'],
+        })
+      ).toThrow(/enumTitles must have the same number/);
+    });
+
+    test('a property that cannot be rebuilt as it is can still be repaired by the change', () => {
+      const broken = {
+        ...statusProperty(),
+        enumTitles: ['Active'],
+      };
+      const merged = mergeManagedObjectSchemaPropertyFields('status', broken, {
+        enumTitles: ['Active', 'Retired'],
+      });
+      expect(merged.enumTitles).toEqual(['Active', 'Retired']);
+      expect(merged.pattern).toBe('^[a-z]+$');
+      expect(merged.policies).toEqual(statusProperty().policies);
+    });
+  });
+
+  describe('updateManagedObjectSchemaFlatProperty writes what the merge returns', () => {
+    beforeEach(() => {
+      getConfigEntityApi.mockReset();
+      putConfigEntityApi.mockReset();
+      putConfigEntityApi.mockResolvedValue({});
+    });
+
+    async function update(
+      typeName: string,
+      propertyName: string,
+      changedFields: Partial<ManagedObjectSchemaPropertyFields>,
+      subProperty?: string
+    ) {
+      return updateManagedObjectSchemaFlatProperty({
+        type: typeName,
+        propertyName,
+        changedFields,
+        subProperty,
+        state: mockConfigState(),
+      });
+    }
+
+    const pathOf = (name: string, ...rest: string[]) =>
+      ['/objects/0/schema/properties', name, ...rest].join('/');
+
+    test('userName with a new title: the config sent differs from the config read in that one path, the required list included', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update('alpha_user', 'userName', { title: 'Login' });
+      expect(changedPaths(before, writtenManagedConfig())).toEqual([
+        pathOf('userName', 'title'),
+      ]);
+      expect(writtenManagedConfig().objects[0].schema.required).toEqual([
+        'userName',
+        'givenName',
+        'sn',
+        'mail',
+      ]);
+    });
+
+    test.each(['preferences', 'lastSync'])(
+      '%s with a new title keeps properties, order and its own required array, and the type list does not gain it',
+      async (name) => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', name, { title: 'Changed' });
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          pathOf(name, 'title'),
+        ]);
+      }
+    );
+
+    test.each([
+      ['cn', { description: 'Another description' }, 'description'],
+      ['effectiveRoles', { description: 'Another description' }, 'description'],
+      ['cn', { title: 'Another title' }, 'title'],
+      ['effectiveRoles', { title: 'Another title' }, 'title'],
+    ] as const)(
+      '%s %j keeps onStore, queryConfig and items as they are',
+      async (name, fields, key) => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', name, { ...fields });
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          pathOf(name, key),
+        ]);
+      }
+    );
+
+    test('returns the property as it was and the property as written', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      const { current, propertyData } = await update('alpha_user', 'userName', {
+        title: 'Login',
+      });
+      expect(current).toEqual(alphaUser.userName);
+      expect(propertyData).toEqual({ ...alphaUser.userName, title: 'Login' });
+      expect(propertyData).toEqual(
+        writtenManagedConfig().objects[0].schema.properties.userName
+      );
+      expect(propertyData).toEqual(
+        mergeManagedObjectSchemaPropertyFields('userName', alphaUser.userName, {
+          title: 'Login',
+        })
+      );
+    });
+
+    test('changed fields shaped as the command line builds them change only the named path in the config sent', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update(
+        'alpha_user',
+        'userName',
+        cliShaped({ description: 'Login name' })
+      );
+      expect(changedPaths(before, writtenManagedConfig())).toEqual([
+        pathOf('userName', 'description'),
+      ]);
+    });
+
+    test('changed fields with a required that is not a boolean leave the list of the type alone', async () => {
+      const list = ['userName', 'givenName', 'sn', 'mail'];
+      for (const propertyName of ['userName', 'telephoneNumber']) {
+        for (const junk of ['yes', null, 1, ['a']]) {
+          putConfigEntityApi.mockClear();
+          getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+          await update('alpha_user', propertyName, {
+            required: junk as unknown as boolean,
+          });
+          expect(writtenManagedConfig().objects[0].schema.required).toEqual(
+            list
+          );
+        }
+      }
+    });
+
+    test('the updated property keeps its place among the properties of the type', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update('alpha_user', 'givenName', { title: 'First name' });
+      expect(
+        Object.keys(writtenManagedConfig().objects[0].schema.properties)
+      ).toEqual(Object.keys(before.objects[0].schema.properties));
+    });
+
+    test('a property that order does not list is not added to order, and a type without order does not get one', async () => {
+      const before = managedConfigOf('alpha_user');
+      expect(before.objects[0].schema.order).not.toContain('aliasList');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update('alpha_user', 'aliasList', { title: 'Aliases' });
+      expect(writtenManagedConfig().objects[0].schema.order).toEqual(
+        before.objects[0].schema.order
+      );
+      const unordered = {
+        _id: 'managed',
+        objects: [
+          {
+            name: 'custom',
+            schema: { properties: { note: { type: 'string', title: 'Note' } } },
+          },
+        ],
+      };
+      putConfigEntityApi.mockClear();
+      getConfigEntityApi.mockResolvedValue(structuredClone(unordered));
+      await update('custom', 'note', { title: 'Remark' });
+      expect(writtenManagedConfig().objects[0].schema).not.toHaveProperty(
+        'order'
+      );
+    });
+
+    test('a sub-property: only its own path changes, parents and siblings stay', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update(
+        'alpha_user',
+        'preferences',
+        { title: 'Send updates' },
+        'updates'
+      );
+      expect(changedPaths(before, writtenManagedConfig())).toEqual([
+        pathOf('preferences', 'properties', 'updates', 'title'),
+      ]);
+    });
+
+    test('an array turned into a single value over unmodelled items keys is refused and nothing is written', async () => {
+      getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+      await expect(
+        update('alpha_user', 'effectiveRoles', { array: false })
+      ).rejects.toMatchObject({
+        originalErrors: [
+          expect.objectContaining({ message: expect.stringMatching(/items/) }),
+        ],
+      });
+      expect(putConfigEntityApi).not.toHaveBeenCalled();
+    });
+
+    test('a script cleared over unmodelled keys is refused and nothing is written', async () => {
+      const config = managedConfigOf('alpha_user');
+      config.objects[0].schema.properties.cn.onStore.note = 'kept';
+      getConfigEntityApi.mockResolvedValue(config);
+      await expect(
+        update('alpha_user', 'cn', { onStoreScript: '' })
+      ).rejects.toMatchObject({
+        originalErrors: [
+          expect.objectContaining({
+            message: expect.stringMatching(/onStore/),
+          }),
+        ],
+      });
+      expect(putConfigEntityApi).not.toHaveBeenCalled();
+    });
+
+    describe('the required setting', () => {
+      const list = ['userName', 'givenName', 'sn', 'mail'];
+      const typeList = () => writtenManagedConfig().objects[0].schema.required;
+      const node = (name: string) =>
+        writtenManagedConfig().objects[0].schema.properties[name];
+
+      test('required true on a property the type already lists writes the node key and leaves the list', async () => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', 'userName', { required: true });
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          pathOf('userName', 'required'),
+        ]);
+        expect(node('userName').required).toBe(true);
+        expect(typeList()).toEqual(list);
+      });
+
+      test('required true on another property adds it to the list and writes the node key', async () => {
+        getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+        await update('alpha_user', 'telephoneNumber', { required: true });
+        expect(typeList()).toEqual([...list, 'telephoneNumber']);
+        expect(node('telephoneNumber').required).toBe(true);
+      });
+
+      test('required false removes the name from the list and does not add a node key', async () => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', 'userName', { required: false });
+        expect(typeList()).toEqual(['givenName', 'sn', 'mail']);
+        expect(node('userName')).toEqual(alphaUser.userName);
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          '/objects/0/schema/required',
+        ]);
+      });
+
+      test('required false on a node that carries a boolean required sets that key to false and removes the name', async () => {
+        const config = managedConfigOf('alpha_user');
+        config.objects[0].schema.properties.sn.required = true;
+        getConfigEntityApi.mockResolvedValue(config);
+        await update('alpha_user', 'sn', { required: false });
+        expect(node('sn').required).toBe(false);
+        expect(typeList()).toEqual(['userName', 'givenName', 'mail']);
+      });
+
+      test('an unchanged node key required true leaves the list alone when another field changes', async () => {
+        const config = managedConfigOf('alpha_user');
+        config.objects[0].schema.required = ['mail'];
+        config.objects[0].schema.properties.telephoneNumber.required = true;
+        getConfigEntityApi.mockResolvedValue(config);
+        await update('alpha_user', 'telephoneNumber', { title: 'Phone' });
+        expect(typeList()).toEqual(['mail']);
+        expect(node('telephoneNumber').required).toBe(true);
+      });
+
+      test('required true on an object property keeps its own array and adds the name to the list', async () => {
+        getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+        await update('alpha_user', 'preferences', { required: true });
+        expect(node('preferences').required).toEqual([]);
+        expect(typeList()).toEqual([...list, 'preferences']);
+      });
+
+      test('required false on an object property removes it from the list and keeps its own array', async () => {
+        const config = managedConfigOf('alpha_user');
+        config.objects[0].schema.required = [...list, 'preferences'];
+        getConfigEntityApi.mockResolvedValue(config);
+        await update('alpha_user', 'preferences', { required: false });
+        expect(node('preferences').required).toEqual([]);
+        expect(typeList()).toEqual(list);
+      });
     });
   });
 });
@@ -1616,5 +2555,835 @@ describe('createManagedObjectSchemaRelationshipProperty / updateManagedObjectSch
     expect(deleteManagedObjectSchemaPropertyApi).not.toHaveBeenCalledWith(
       expect.objectContaining({ propertyName: 'agent' })
     );
+  });
+});
+
+describe('mergeManagedObjectSchemaRelationshipPropertyFields and the update of a relationship property', () => {
+  type TemplateProperties = Record<string, Record<string, any>>;
+
+  /** The properties of one template type, a copy per call. */
+  const propertiesOf = (typeName: string): TemplateProperties =>
+    templateSchema(typeName).properties as TemplateProperties;
+
+  /** One template property, a copy per call. */
+  const property = (typeName: string, name: string): Record<string, any> =>
+    propertiesOf(typeName)[name];
+
+  /** The reverse side of a template relationship, as the update reads it (undefined when the property has none the library can infer). */
+  function reverseOf(current: Record<string, any>) {
+    const identity =
+      inferManagedObjectSchemaRelationshipReverseIdentity(current);
+    return identity
+      ? property(identity.type, identity.propertyName)
+      : undefined;
+  }
+
+  const coreOf = (p: Record<string, any>) => (p.type === 'array' ? p.items : p);
+
+  /** Where the re-supplied descriptor of the reverse side sits in a body. */
+  const descriptorPath = (p: Record<string, any>) =>
+    `${p.type === 'array' ? '/items' : ''}/resourceCollection/0/reverseProperty`;
+
+  type Rel = { typeName: string; name: string };
+  const allRelationships: Rel[] = templateTypes.flatMap((t) =>
+    Object.entries<Record<string, any>>(t.schema.properties ?? {})
+      .filter(([, p]) => coreOf(p).type === 'relationship')
+      .map(([name]) => ({ typeName: t.name, name }))
+  );
+
+  /**
+   * The changed fields as the command line builds them (frodo-cli
+   * `idm-schema-relationship-update`): every field is present and the ones the
+   * user did not pass are `undefined`.
+   */
+  const cliShaped = (
+    given: Partial<ManagedObjectSchemaRelationshipPropertyFields>
+  ): Partial<ManagedObjectSchemaRelationshipPropertyFields> => ({
+    targetObject: undefined,
+    many: undefined,
+    queryFields: undefined,
+    title: undefined,
+    description: undefined,
+    label: undefined,
+    queryFilter: undefined,
+    sortKeys: undefined,
+    notify: undefined,
+    notifySelf: undefined,
+    searchable: undefined,
+    userEditable: undefined,
+    notViewable: undefined,
+    notValidate: undefined,
+    returnByDefault: undefined,
+    reversePropertyName: undefined,
+    ...given,
+  });
+
+  const merge = (
+    typeName: string,
+    name: string,
+    changedFields: Partial<ManagedObjectSchemaRelationshipPropertyFields>,
+    withReverse = false
+  ) => {
+    const current = property(typeName, name);
+    return mergeManagedObjectSchemaRelationshipPropertyFields(
+      name,
+      current,
+      changedFields,
+      reverseOf(current),
+      withReverse
+    );
+  };
+
+  describe('the pure merge, forward side', () => {
+    test('the template holds 31 relationship properties, 28 with a reverse side the library can infer', () => {
+      expect(allRelationships).toHaveLength(31);
+      expect(
+        allRelationships.filter(
+          ({ typeName, name }) =>
+            reverseOf(property(typeName, name)) !== undefined
+        )
+      ).toHaveLength(28);
+    });
+
+    test('a new description changes the description and the descriptor of the reverse side on every relationship of the template', () => {
+      const odd: string[] = [];
+      for (const { typeName, name } of allRelationships) {
+        const current = property(typeName, name);
+        const { forward, reverse } = merge(typeName, name, {
+          description: 'Changed description',
+        });
+        const expected = ['/description'];
+        if (reverseOf(current)) expected.push(descriptorPath(current));
+        const paths = changedPaths(current, forward);
+        if (paths.join() !== expected.join()) {
+          odd.push(`${typeName}.${name}: ${paths}`);
+        }
+        if (JSON.stringify(forward).includes('managed/undefined')) {
+          odd.push(`${typeName}.${name}: managed/undefined`);
+        }
+        if (reverse !== undefined) odd.push(`${typeName}.${name}: reverse`);
+      }
+      expect(odd).toEqual([]);
+    });
+
+    describe('changed fields shaped as the command line builds them (every field present, the ones not passed undefined)', () => {
+      test('a description alone changes the description and the descriptor on every relationship of the template, to-many ones stay to-many', () => {
+        const odd: string[] = [];
+        for (const { typeName, name } of allRelationships) {
+          const current = property(typeName, name);
+          const { forward } = merge(
+            typeName,
+            name,
+            cliShaped({ description: 'Changed description' })
+          );
+          const expected = ['/description'];
+          if (reverseOf(current)) expected.push(descriptorPath(current));
+          const paths = changedPaths(current, forward);
+          if (paths.join() !== expected.join()) {
+            odd.push(`${typeName}.${name}: ${paths}`);
+          }
+          if (forward.type !== current.type) {
+            odd.push(`${typeName}.${name}: type ${forward.type}`);
+          }
+        }
+        expect(odd).toEqual([]);
+      });
+
+      test('a label alone changes the label and the descriptor, an undefined description does not blank the description', () => {
+        const current = property('alpha_user', 'roles');
+        expect(current.description).toBeTruthy();
+        const { forward } = merge(
+          'alpha_user',
+          'roles',
+          cliShaped({ label: 'Another label' })
+        );
+        expect(changedPaths(current, forward)).toEqual([
+          '/items/resourceCollection/0/label',
+          '/items/resourceCollection/0/reverseProperty',
+        ]);
+        expect(forward.description).toBe(current.description);
+      });
+
+      test('no field passed changes the descriptor at most', () => {
+        for (const { typeName, name } of allRelationships) {
+          const current = property(typeName, name);
+          const { forward } = merge(typeName, name, cliShaped({}));
+          expect(changedPaths(current, forward)).toEqual(
+            reverseOf(current) ? [descriptorPath(current)] : []
+          );
+        }
+      });
+
+      test('with the reverse side both bodies change only the named field and their descriptor', () => {
+        const roles = property('alpha_user', 'roles');
+        const members = property('alpha_role', 'members');
+        const { forward, reverse } =
+          mergeManagedObjectSchemaRelationshipPropertyFields(
+            'roles',
+            roles,
+            cliShaped({ description: 'Changed text' }),
+            members,
+            true
+          );
+        expect(changedPaths(roles, forward)).toEqual([
+          '/description',
+          '/items/resourceCollection/0/reverseProperty',
+        ]);
+        expect(changedPaths(members, reverse)).toEqual([
+          '/description',
+          '/items/resourceCollection/0/reverseProperty',
+        ]);
+      });
+    });
+
+    test('alpha_user.roles keeps the grant type, the temporal constraints flag and the conditional association', () => {
+      const current = property('alpha_user', 'roles');
+      const { forward } = merge('alpha_user', 'roles', { description: 'X' });
+      expect(forward.relationshipGrantTemporalConstraintsEnforced).toBe(true);
+      expect(
+        forward.items.properties._refProperties.properties._grantType
+      ).toEqual(current.items.properties._refProperties.properties._grantType);
+      expect(
+        forward.items.resourceCollection[0].conditionalAssociationField
+      ).toBe('condition');
+      expect(changedPaths(current, forward)).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+    });
+
+    test('the server id (a URN) of the property and of its items stays', () => {
+      const current = property('alpha_user', 'roles');
+      const { forward } = merge('alpha_user', 'roles', { description: 'X' });
+      expect(forward.id).toBe(current.id);
+      expect(forward.items.id).toBe(current.items.id);
+      expect(forward.id).toMatch(/^urn:jsonschema:/);
+    });
+
+    test('a target that is not a managed type is not rewritten to managed/undefined', () => {
+      const { forward } = merge('alpha_user', 'authzRoles', {
+        description: 'X',
+        queryFields: ['name', 'description'],
+      });
+      expect(forward.items.resourceCollection[0].path).toBe('internal/role');
+      expect(forward.items.resourceCollection[0].query.fields).toEqual([
+        'name',
+        'description',
+      ]);
+      expect(
+        changedPaths(property('alpha_user', 'authzRoles'), forward)
+      ).toEqual(['/description', '/items/resourceCollection/0/query/fields']);
+    });
+
+    test('a second entry of the resource collection is kept as it is', () => {
+      const current = property('teammember', 'authzRoles');
+      const { forward } = merge('teammember', 'authzRoles', {
+        queryFields: ['_id'],
+      });
+      expect(forward.items.resourceCollection).toHaveLength(2);
+      expect(forward.items.resourceCollection[1]).toEqual(
+        current.items.resourceCollection[1]
+      );
+      expect(changedPaths(current, forward)).toEqual([
+        '/items/resourceCollection/0/query/fields',
+      ]);
+    });
+
+    test.each([
+      ['alpha_user', 'ownerOfOrg', 'policies'],
+      ['alpha_role', 'assignments', 'notifyRelationships'],
+      ['alpha_organization', 'parent', 'notifyRelationships'],
+    ])('%s.%s keeps %s', (typeName, name, key) => {
+      const current = property(typeName, name);
+      const { forward } = merge(typeName, name, { description: 'X' });
+      expect(forward[key]).toEqual(current[key]);
+      expect(forward[key]).toBeDefined();
+    });
+
+    test('alpha_user.manager keeps usageDescription and isPersonal', () => {
+      const { forward } = merge('alpha_user', 'manager', { description: 'X' });
+      expect(forward.usageDescription).toBe('');
+      expect(forward.isPersonal).toBe(false);
+    });
+
+    describe.each([
+      ['a to-one relationship', 'alpha_user', 'manager', ''],
+      ['a to-many relationship', 'alpha_user', 'roles', '/items'],
+    ])('%s', (_shape, typeName, name, core) => {
+      // [field, value, the path that changes (the descriptor path is added by the test)]
+      const rows: Array<
+        [string, Partial<ManagedObjectSchemaRelationshipPropertyFields>, string]
+      > = [
+        ['description', { description: 'New text' }, '/description'],
+        ['description cleared', { description: '' }, '/description'],
+        ['searchable', { searchable: true }, '/searchable'],
+        ['userEditable', { userEditable: true }, '/userEditable'],
+        ['returnByDefault', { returnByDefault: true }, '/returnByDefault'],
+        ['notViewable', { notViewable: true }, '/viewable'],
+        ['notValidate', { notValidate: true }, `${core}/validate`],
+        ['notify', { notify: true }, `${core}/resourceCollection/0/notify`],
+        [
+          'queryFilter',
+          { queryFilter: 'name pr' },
+          `${core}/resourceCollection/0/query/queryFilter`,
+        ],
+        [
+          'queryFields',
+          { queryFields: ['_id'] },
+          `${core}/resourceCollection/0/query/fields`,
+        ],
+        [
+          'sortKeys',
+          { sortKeys: ['name'] },
+          `${core}/resourceCollection/0/query/sortKeys`,
+        ],
+        [
+          'label',
+          { label: 'Other label' },
+          `${core}/resourceCollection/0/label`,
+        ],
+        [
+          'targetObject',
+          { targetObject: 'alpha_organization' },
+          `${core}/resourceCollection/0/path`,
+        ],
+        [
+          'reversePropertyName',
+          { reversePropertyName: 'other' },
+          `${core}/reversePropertyName`,
+        ],
+      ];
+
+      test.each(rows)('%s changes its own path', (_field, fields, path) => {
+        const current = property(typeName, name);
+        const { forward } = merge(typeName, name, fields);
+        expect(changedPaths(current, forward)).toEqual(
+          [path, descriptorPath(current)].sort()
+        );
+      });
+
+      test('notifySelf changes its own path', () => {
+        const current = property(typeName, name);
+        const { forward } = merge(typeName, name, {
+          notifySelf: !coreOf(current).notifySelf,
+        });
+        expect(changedPaths(current, forward)).toEqual(
+          [`${core}/notifySelf`, descriptorPath(current)].sort()
+        );
+      });
+    });
+
+    test('a field set to the value the builder infers for an absent key writes nothing but the descriptor', () => {
+      const current = property('alpha_user', 'manager');
+      const { forward } = merge('alpha_user', 'manager', {
+        userEditable: false,
+        returnByDefault: false,
+        notify: false,
+        notValidate: false,
+      });
+      expect(changedPaths(current, forward)).toEqual([descriptorPath(current)]);
+    });
+
+    test('a new title changes the two titles the builder derives from it, as before', () => {
+      const single = property('alpha_user', 'manager');
+      expect(
+        changedPaths(
+          single,
+          merge('alpha_user', 'manager', { title: 'Boss' }).forward
+        )
+      ).toEqual(
+        [
+          '/title',
+          '/properties/_refProperties/title',
+          descriptorPath(single),
+        ].sort()
+      );
+      const many = property('alpha_user', 'roles');
+      expect(
+        changedPaths(
+          many,
+          merge('alpha_user', 'roles', { title: 'Grants' }).forward
+        )
+      ).toEqual(
+        [
+          '/title',
+          '/items/title',
+          '/items/properties/_refProperties/title',
+          descriptorPath(many),
+        ].sort()
+      );
+    });
+
+    test('does not change the property it is given', () => {
+      const current = property('alpha_user', 'roles');
+      const reverse = reverseOf(current);
+      const copy = structuredClone(current);
+      const reverseCopy = structuredClone(reverse);
+      mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        current,
+        { description: 'X', many: false },
+        reverse,
+        true
+      );
+      expect(current).toEqual(copy);
+      expect(reverse).toEqual(reverseCopy);
+    });
+
+    test('the result shares no object with the property it is given', () => {
+      const current = property('alpha_user', 'roles');
+      const reverse = reverseOf(current);
+      const { forward, reverse: merged } =
+        mergeManagedObjectSchemaRelationshipPropertyFields(
+          'roles',
+          current,
+          { description: 'X' },
+          reverse,
+          true
+        );
+      expect(sharedObjects(current, forward)).toEqual([]);
+      expect(sharedObjects(reverse, merged)).toEqual([]);
+    });
+
+    test('re-supplies the descriptor whether or not anything changes, and keeps one that is there', () => {
+      const current = property('alpha_user', 'manager');
+      const { forward } = merge('alpha_user', 'manager', {});
+      expect(changedPaths(current, forward)).toEqual([descriptorPath(current)]);
+      const descriptor = forward.resourceCollection[0].reverseProperty;
+      expect(descriptor).toMatchObject({ type: 'array', validate: true });
+      const withDescriptor = structuredClone(forward);
+      withDescriptor.resourceCollection[0].reverseProperty.note = 'kept';
+      const again = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'manager',
+        withDescriptor,
+        { description: 'X' },
+        reverseOf(current)
+      ).forward;
+      expect(again.resourceCollection[0].reverseProperty.note).toBe('kept');
+    });
+
+    test('refuses a reverse side that is named but not given, and withReverse without one', () => {
+      const current = property('alpha_user', 'manager');
+      expect(() =>
+        mergeManagedObjectSchemaRelationshipPropertyFields('manager', current, {
+          description: 'X',
+        })
+      ).toThrow(/reverse relationship "reports"/);
+      expect(() =>
+        mergeManagedObjectSchemaRelationshipPropertyFields(
+          'authzRoles',
+          property('alpha_user', 'authzRoles'),
+          { description: 'X' },
+          undefined,
+          true
+        )
+      ).toThrow(/no reverse relationship configured/);
+    });
+  });
+
+  describe('many and single', () => {
+    test('a to-many property becomes to-one and keeps the core, the grant type and the constraints flag', () => {
+      const current = property('alpha_user', 'roles');
+      const { forward } = merge('alpha_user', 'roles', { many: false });
+      expect(forward.type).toBe('relationship');
+      expect(forward).not.toHaveProperty('items');
+      expect(forward.properties._refProperties.properties._grantType).toEqual(
+        current.items.properties._refProperties.properties._grantType
+      );
+      expect(forward.relationshipGrantTemporalConstraintsEnforced).toBe(true);
+      expect(forward.resourceCollection[0].conditionalAssociationField).toBe(
+        'condition'
+      );
+      expect(forward.reversePropertyName).toBe('members');
+      expect(forward.description).toBe(current.description);
+      expect(forward.id).toBe(current.id);
+    });
+
+    test('a to-one property does not take the id or the title of the items of the to-many property it was', () => {
+      const current = property('alpha_user', 'roles');
+      delete current.id;
+      delete current.title;
+      const { forward } = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        current,
+        { many: false },
+        reverseOf(current)
+      );
+      expect(forward).not.toHaveProperty('id');
+      expect(forward).not.toHaveProperty('title');
+    });
+
+    test('a key that the node and its items both hold is taken from the node when the property becomes to-one', () => {
+      const current = property('alpha_user', 'roles');
+      current.items.description = 'text of the items';
+      current.items.policies = [{ policyId: 'items' }];
+      current.policies = [{ policyId: 'node' }];
+      const { forward } = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        current,
+        { many: false },
+        reverseOf(current)
+      );
+      expect(forward.description).toBe(current.description);
+      expect(forward.policies).toEqual([{ policyId: 'node' }]);
+    });
+
+    test('a to-one property becomes to-many and moves every key of the core under items, whatever the core holds', () => {
+      const coreKeys = [
+        'type',
+        'reverseRelationship',
+        'reversePropertyName',
+        'notifySelf',
+        'validate',
+        'properties',
+        'resourceCollection',
+      ];
+      const current = property('alpha_user', 'manager');
+      current.notifySelf = true;
+      current.validate = false;
+      for (const key of coreKeys) expect(current).toHaveProperty(key);
+      const { forward } = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'manager',
+        current,
+        { many: true },
+        reverseOf(current)
+      );
+      for (const key of coreKeys) {
+        expect(forward.items).toHaveProperty(key);
+        if (key !== 'type') expect(forward).not.toHaveProperty(key);
+      }
+      expect(forward.items.notifySelf).toBe(true);
+      expect(forward.items.validate).toBe(false);
+      expect(forward.items.reverseRelationship).toBe(true);
+      expect(forward.items.reversePropertyName).toBe('reports');
+      expect(Object.keys(forward.items).sort()).toEqual(
+        [...coreKeys, 'id', 'title'].sort()
+      );
+      expect(forward.type).toBe('array');
+      // the keys of the node stay on the node
+      for (const key of Object.keys(current)) {
+        if (!coreKeys.includes(key)) expect(forward[key]).toEqual(current[key]);
+      }
+    });
+
+    test('a to-one property that becomes to-many gets the id and the title of items that the builder writes for a to-many property', () => {
+      const current = property('alpha_user', 'manager');
+      const { forward } = merge('alpha_user', 'manager', { many: true });
+      expect(forward.items.id).toBe('manager');
+      expect(forward.items.title).toBe('Manager Items');
+      // the id and the title of the node itself are the ones the server assigned
+      expect(forward.id).toBe(current.id);
+      expect(forward.title).toBe(current.title);
+    });
+
+    test('a new title together with the new shape gives items the title derived from the new title', () => {
+      const { forward } = merge('alpha_user', 'manager', {
+        many: true,
+        title: 'Boss',
+      });
+      expect(forward.title).toBe('Boss');
+      expect(forward.items.title).toBe('Boss Items');
+    });
+
+    test('a to-many property that stays to-many keeps the id and the title of its items as the server has them', () => {
+      const current = property('alpha_user', 'roles');
+      expect(current.items.id).toMatch(/^urn:jsonschema:/);
+      for (const fields of [
+        { description: 'X' },
+        { many: true, description: 'X' },
+        cliShaped({ many: true }),
+      ]) {
+        const { forward } = merge('alpha_user', 'roles', fields);
+        expect(forward.items.id).toBe(current.items.id);
+        expect(forward.items.title).toBe(current.items.title);
+      }
+    });
+
+    test("a to-many property that goes to-one and back again has the id and the title of items that the builder writes, as the to-one body has no place for the server's", () => {
+      const current = property('alpha_user', 'roles');
+      const one = merge('alpha_user', 'roles', { many: false }).forward;
+      expect(one).not.toHaveProperty('items');
+      const back = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        one,
+        { many: true },
+        reverseOf(current)
+      ).forward;
+      expect(back.items.id).toBe('roles');
+      expect(back.items.title).toBe(`${current.title} Items`);
+      expect(changedPaths(current, back)).toEqual(
+        expect.arrayContaining(['/items/id'])
+      );
+      // everything else of the core came back
+      expect(back.items.properties).toEqual(current.items.properties);
+      expect(back.items.resourceCollection).toEqual(
+        current.items.resourceCollection.map((entry: any, index: number) =>
+          index === 0
+            ? {
+                ...entry,
+                reverseProperty:
+                  back.items.resourceCollection[0].reverseProperty,
+              }
+            : entry
+        )
+      );
+    });
+
+    test('a to-one property becomes to-many and moves the core under items, keeping the node keys', () => {
+      const current = property('alpha_user', 'manager');
+      const { forward } = merge('alpha_user', 'manager', { many: true });
+      expect(forward.type).toBe('array');
+      expect(forward.items.type).toBe('relationship');
+      expect(forward.items.properties).toEqual(current.properties);
+      expect(forward.items.resourceCollection[0].path).toBe(
+        'managed/alpha_user'
+      );
+      expect(forward.items.reversePropertyName).toBe('reports');
+      expect(forward.items.validate).toBe(true);
+      expect(forward).not.toHaveProperty('resourceCollection');
+      expect(forward).not.toHaveProperty('properties');
+      expect(forward.usageDescription).toBe('');
+      expect(forward.isPersonal).toBe(false);
+      expect(forward.title).toBe('Manager');
+      expect(forward.searchable).toBe(false);
+    });
+
+    test('there and back again leaves a to-one property as it was, apart from the descriptor', () => {
+      const current = property('alpha_user', 'manager');
+      const many = merge('alpha_user', 'manager', { many: true }).forward;
+      const back = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'manager',
+        many,
+        { many: false },
+        reverseOf(current)
+      ).forward;
+      expect(changedPaths(current, back)).toEqual([descriptorPath(current)]);
+    });
+
+    test('a change together with the new shape writes both', () => {
+      const { forward } = merge('alpha_user', 'roles', {
+        many: false,
+        description: 'Only one',
+      });
+      expect(forward.type).toBe('relationship');
+      expect(forward.description).toBe('Only one');
+      expect(
+        forward.properties._refProperties.properties._grantType
+      ).toBeDefined();
+    });
+  });
+
+  describe('with the reverse side', () => {
+    test('both bodies keep their own keys, each descriptor is built from the other side after the change', () => {
+      const roles = property('alpha_user', 'roles');
+      const members = property('alpha_role', 'members');
+      const { forward, reverse } =
+        mergeManagedObjectSchemaRelationshipPropertyFields(
+          'roles',
+          roles,
+          { description: 'Changed text' },
+          members,
+          true
+        );
+      expect(changedPaths(roles, forward)).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+      expect(reverse).toBeDefined();
+      expect(changedPaths(members, reverse)).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+      expect(forward.relationshipGrantTemporalConstraintsEnforced).toBe(true);
+      expect(reverse!.relationshipGrantTemporalConstraintsEnforced).toBe(true);
+      expect(forward.items.resourceCollection[0].reverseProperty).toMatchObject(
+        { description: 'Changed text', type: 'array' }
+      );
+      expect(
+        reverse!.items.resourceCollection[0].reverseProperty
+      ).toMatchObject({ description: 'Changed text', type: 'array' });
+      expect(reverse!.items.resourceCollection[0].notify).toBe(true);
+      expect(reverse!.items.resourceCollection[0].conditionalAssociation).toBe(
+        true
+      );
+    });
+
+    test('without withReverse the reverse side is not returned and the descriptor comes from it as it is', () => {
+      const roles = property('alpha_user', 'roles');
+      const members = property('alpha_role', 'members');
+      const { forward, reverse } =
+        mergeManagedObjectSchemaRelationshipPropertyFields(
+          'roles',
+          roles,
+          { description: 'Changed text' },
+          members
+        );
+      expect(reverse).toBeUndefined();
+      expect(
+        forward.items.resourceCollection[0].reverseProperty.description
+      ).toBe(members.description);
+    });
+  });
+
+  describe('updateManagedObjectSchemaRelationshipProperty writes what the merge returns', () => {
+    beforeEach(() => {
+      getManagedObjectSchemaPropertyApi.mockReset();
+      putManagedObjectSchemaPropertyApi.mockReset();
+      putManagedObjectSchemaPropertyApi.mockResolvedValue({});
+      getManagedObjectSchemaPropertyApi.mockImplementation(
+        async (args: any) => {
+          const found = propertiesOf(args.type)?.[args.propertyName];
+          if (!found) {
+            const error: any = new Error('not found');
+            error.response = { status: 404 };
+            throw error;
+          }
+          return found;
+        }
+      );
+    });
+
+    const putBody = (call: number) =>
+      (putManagedObjectSchemaPropertyApi.mock.calls[call][0] as any)
+        .propertyData as Record<string, any>;
+
+    async function update(
+      typeName: string,
+      name: string,
+      changedFields: Partial<ManagedObjectSchemaRelationshipPropertyFields>,
+      withReverse = false
+    ) {
+      return updateManagedObjectSchemaRelationshipProperty({
+        type: typeName,
+        propertyName: name,
+        changedFields,
+        withReverse,
+        state: mockConfigState(),
+      });
+    }
+
+    test('roles with a new description puts the property plus the description plus the descriptor', async () => {
+      const current = property('alpha_user', 'roles');
+      const { forward } = await update('alpha_user', 'roles', {
+        description: 'Changed text',
+      });
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(1);
+      expect(changedPaths(current, putBody(0))).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+      expect(forward).toEqual(putBody(0));
+    });
+
+    test('the body of a to-one property: only the field and the descriptor change', async () => {
+      const current = property('alpha_user', 'manager');
+      await update('alpha_user', 'manager', { searchable: true });
+      expect(changedPaths(current, putBody(0))).toEqual([
+        descriptorPath(current),
+        '/searchable',
+      ]);
+    });
+
+    test('authzRoles keeps its internal/role target', async () => {
+      await update('alpha_user', 'authzRoles', { description: 'X' });
+      expect(putBody(0).items.resourceCollection[0].path).toBe('internal/role');
+      expect(JSON.stringify(putBody(0))).not.toContain('managed/undefined');
+    });
+
+    test('teammember.authzRoles keeps both entries of the resource collection', async () => {
+      await update('teammember', 'authzRoles', { description: 'X' });
+      expect(putBody(0).items.resourceCollection).toHaveLength(2);
+    });
+
+    test('with the reverse side both bodies are put, each as the merge returns it', async () => {
+      const roles = property('alpha_user', 'roles');
+      const members = property('alpha_role', 'members');
+      const result = await update(
+        'alpha_user',
+        'roles',
+        { description: 'Changed text' },
+        true
+      );
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(2);
+      const merged = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        roles,
+        { description: 'Changed text' },
+        members,
+        true
+      );
+      expect(putBody(0)).toEqual(merged.forward);
+      expect(putBody(1)).toEqual(merged.reverse);
+      expect(result.forward).toEqual(merged.forward);
+      expect(result.reverse).toEqual({
+        type: 'alpha_role',
+        propertyName: 'members',
+        propertyData: merged.reverse,
+      });
+      expect(
+        (putManagedObjectSchemaPropertyApi.mock.calls[1][0] as any).type
+      ).toBe('alpha_role');
+    });
+
+    test('to-many to to-one keeps the core through the write', async () => {
+      await update('alpha_user', 'roles', { many: false });
+      expect(
+        putBody(0).properties._refProperties.properties._grantType
+      ).toBeDefined();
+      expect(putBody(0).type).toBe('relationship');
+    });
+
+    test('to-one to to-many moves the core under items through the write and gives items an id and a title', async () => {
+      const current = property('alpha_user', 'manager');
+      const { forward } = await update('alpha_user', 'manager', { many: true });
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(1);
+      expect(putBody(0)).toEqual(forward);
+      expect(putBody(0).type).toBe('array');
+      expect(putBody(0)).not.toHaveProperty('properties');
+      expect(putBody(0)).not.toHaveProperty('resourceCollection');
+      expect(putBody(0).items.type).toBe('relationship');
+      expect(putBody(0).items.properties).toEqual(current.properties);
+      expect(putBody(0).items.resourceCollection[0].path).toBe(
+        'managed/alpha_user'
+      );
+      expect(putBody(0).items.id).toBe('manager');
+      expect(putBody(0).items.title).toBe('Manager Items');
+      expect(putBody(0).usageDescription).toBe(current.usageDescription);
+    });
+
+    test('changed fields shaped as the command line builds them change only the named path in the body put', async () => {
+      const current = property('alpha_user', 'roles');
+      await update(
+        'alpha_user',
+        'roles',
+        cliShaped({ label: 'Another label' })
+      );
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(1);
+      expect(changedPaths(current, putBody(0))).toEqual([
+        '/items/resourceCollection/0/label',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+      expect(putBody(0).type).toBe('array');
+    });
+
+    test('changed fields shaped as the command line builds them with the reverse side put two bodies that differ in the named field only', async () => {
+      const roles = property('alpha_user', 'roles');
+      const members = property('alpha_role', 'members');
+      await update(
+        'alpha_user',
+        'roles',
+        cliShaped({ description: 'Changed text' }),
+        true
+      );
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(2);
+      expect(changedPaths(roles, putBody(0))).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+      expect(changedPaths(members, putBody(1))).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+    });
   });
 });

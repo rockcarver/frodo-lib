@@ -1921,6 +1921,54 @@ releases missed):
   case-insensitive disk one file replaced the other. No file name changes, and two
   names that collided before still collide. This was tried on APFS only; the library
   does not look at the file system it writes to.
+- **A schema property is written as it is, and only what a change names
+  changes.** `frodo.idm.managed.schema.updateManagedObjectSchemaFlatProperty`
+  rebuilt the whole property from the fields that the library models. An update
+  of one field therefore also dropped the keys that the library does not model
+  (`usageDescription`, `isPersonal`, `policies`, `pattern`, `scope`, the
+  `properties` and `order` of an object property) and wrote the defaults of the
+  builder (`returnByDefault: false`, `userEditable: false`, `globals: {}`) into
+  keys that had none. It now applies the change to the property as it stands, and
+  `propertyData` is that whole property. A change that would remove keys the
+  library does not model (an array property turned into a single value over keys
+  of `items` that the library does not model, a script cleared over keys of its
+  object that the library does not model) is refused with a `FrodoError`, and
+  nothing is written. `frodo.idm.managed.schema.mergeManagedObjectSchemaPropertyFields`
+  is the new pure function that returns that property without writing it. A
+  caller that wants a property replaced as a whole writes the definition itself
+  (`setSchemaProperty` places it and keeps the order in step).
+  `frodo.idm.managed.schema.updateManagedObjectSchemaRelationshipProperty` did the
+  same with a relationship: one changed field dropped the keys the library does
+  not model (`policies`, `usageDescription`, `isPersonal`, `notifyRelationships`,
+  `relationshipGrantTemporalConstraintsEnforced`, the `_grantType` of the
+  reference properties, the `conditionalAssociationField` of a resource
+  collection entry), kept only the first entry of the resource collection,
+  replaced the id that the server assigned by the property name, and wrote
+  `managed/undefined` as the path of a relationship whose target is not a managed
+  type (`internal/role`). It now applies the change to the definition as it
+  stands. The descriptor of the reverse side is still put into every write of a
+  bidirectional property, and a change of the to-many setting moves the core of
+  the property between the node and `items` with all its keys (a property that
+  becomes to-many gets the `id` and the `title` of `items` that the builder
+  writes).
+  `frodo.idm.managed.schema.mergeManagedObjectSchemaRelationshipPropertyFields` is
+  the new pure function that returns the forward definition and, with
+  `withReverse`, the reverse definition that the update would put.
+  The list of required names of the type changed with it. `setSchemaProperty` now
+  changes the list only for a property definition with a boolean `required`:
+  `true` adds the name (and creates the list if the type has none), `false`
+  removes it. It used to remove the name from the list whenever the definition had
+  no `required` (and every property definition that a Cloud tenant holds has none,
+  so an import of an unchanged export took a required property out of the list),
+  to add the name when `required` was an array (an object property carries the
+  list of its own sub-properties there), and to write `required: []` into a type
+  or object property that had no list. A script that relied on an import of a
+  property definition without `required` to remove the name from the list needs
+  `required: false` in the definition now. `updateManagedObjectSchemaFlatProperty`
+  changes the list only when `changedFields` has a boolean `required`. It also no
+  longer appends the property name to the `order` of the type when `order` does not
+  list it (it did, through `setSchemaProperty`); the property keeps its place in
+  `properties` and its place, or its absence, in `order`.
 
 **Deprecation**:
 
