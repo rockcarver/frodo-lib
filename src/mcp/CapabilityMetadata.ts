@@ -727,7 +727,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
         examples: ['alpha_user'],
       },
       filter: {
-        description: 'Optional IDM query filter such as userName sw "a".',
+        description:
+          'Optional IDM query filter such as userName sw "a". A path into a relationship array (roles/_refResourceId) can match nothing without an error, and its negation then matches every object: read the holders with idm.managed.queryRelatedManagedObjects instead.',
         examples: ['userName sw "a"'],
       },
       fields: {
@@ -751,7 +752,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     supportsIncludeTotal: true,
     notes:
-      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query.',
+      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects (type, id, relationship) and subtract them from the full list.',
   },
   'idm.managed.countManagedObjects': {
     argumentMode: 'named',
@@ -761,13 +762,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
         examples: ['alpha_user'],
       },
       filter: {
-        description: 'Optional IDM query filter such as userName sw "a".',
+        description:
+          'Optional IDM query filter such as userName sw "a". A path into a relationship array (roles/_refResourceId) can match nothing without an error, and its negation then matches every object: read the holders with idm.managed.queryRelatedManagedObjects instead.',
         examples: ['userName sw "a"'],
       },
     },
     supportsRealm: true,
     notes:
-      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting.',
+      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects (type, id, relationship) and subtract them from the full list.',
   },
   'idm.config.createConfigEntity': {
     argumentMode: 'named',
@@ -1372,7 +1374,12 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       },
     },
     supportsRealm: true,
-    notes: 'Read a managed object with namedArgs { type, id, fields }.',
+    notes:
+      'Read a managed object with namedArgs { type, id, fields }. The managed system object types teammember (tenant admins) and svcacct (service accounts) are not read here, the call fails: they are read with idm.managedSystem.readManagedSystemObject, which only a policy that allows critical capabilities (the admin policy) offers.',
+  },
+  'idm.managed.readManagedObjects': {
+    notes:
+      'Read all managed objects of one type (every page) with { type, fields }; the result can be large, so prefer idm.managed.queryManagedObjects with a filter when you look for some. The managed system object types teammember (tenant admins) and svcacct (service accounts) are not read here, the call fails: they are read with idm.managedSystem.readManagedSystemObjects, which only a policy that allows critical capabilities (the admin policy) offers.',
   },
   'idm.managed.updateManagedObject': {
     argumentMode: 'named',
@@ -3638,6 +3645,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     mutating: false,
     riskClass: 'low',
+    notes:
+      'Resolves a managed object id to its userName. When the object cannot be read, for any reason (not found, no permission, wrong type), it returns the id that was given instead of an error: a service account cannot read a team member, for example, so the value that comes back can be the uuid that went in and must not be taken for a name. Use idm.managed.resolveIdentity when the answer has to say whether the object was resolved.',
   },
 
   'idm.mapping.createMappingExportTemplate': {

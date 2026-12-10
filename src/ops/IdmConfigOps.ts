@@ -1366,7 +1366,7 @@ function assertNotManagedSystemObjectType({
 }) {
   if (entityId === 'managed' && MANAGED_SYSTEM_OBJECT_TYPES.includes(name)) {
     throw new FrodoError(
-      `${name} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
+      `${name} is a managed system object type. Use the frodo.idm.managedSystem functions for this type, for example frodo.idm.managedSystem.readManagedSystemObject; the MCP capability of that name, idm.managedSystem.readManagedSystemObject, is offered by the admin policy only.`
     );
   }
 }

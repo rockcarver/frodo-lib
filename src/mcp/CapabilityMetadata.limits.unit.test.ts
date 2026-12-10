@@ -1,0 +1,168 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only CapabilityMetadata.limits
+ *
+ * Three descriptors let an agent believe a result that it should not: `resolveUserName` returns the id that it was given
+ * when it cannot resolve it, `readManagedObject` and `readManagedObjects` cannot read the managed system object types, and
+ * a filter of `queryManagedObjects` or `countManagedObjects` that goes into a relationship array can match nothing without
+ * an error (and its negation then matches every object). The notes and parameter descriptions say so, and name the
+ * capability to use instead, which must exist and must be offered by the policy that the text names. Unit test: the offline
+ * catalog, no recordings, no tenant.
+ */
+import '../index';
+import { frodo } from '../lib/FrodoLib';
+import { applyCapabilityPolicy, MCP_POLICY_PRESETS } from './CapabilityPolicy';
+import { buildCapabilityInventory } from './CapabilityRegistry';
+import type { McpCapabilityPolicyPresetName } from './CapabilityTypes';
+
+const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+const byId = new Map(
+  inventory.map((descriptor) => [descriptor.id, descriptor])
+);
+
+function descriptor(id: string) {
+  const found = byId.get(id);
+  if (!found) throw new Error(`no capability ${id}`);
+  return found;
+}
+
+/** The ids of the capabilities that a policy offers. */
+function offeredBy(preset: McpCapabilityPolicyPresetName): Set<string> {
+  return new Set(
+    applyCapabilityPolicy(inventory, MCP_POLICY_PRESETS[preset]).map(
+      (offered) => offered.id
+    )
+  );
+}
+
+const WITHOUT_ADMIN: McpCapabilityPolicyPresetName[] = [
+  'read-only',
+  'agentic',
+  'standard',
+];
+const ALL_POLICIES: McpCapabilityPolicyPresetName[] = [
+  ...WITHOUT_ADMIN,
+  'admin',
+];
+
+describe('resolveUserName', () => {
+  const id = 'idm.managed.resolveUserName';
+
+  test('the notes say that the id comes back when the object cannot be read, and why that happens', () => {
+    const notes = descriptor(id).notes;
+    expect(notes).toMatch(/returns the id that was given/);
+    expect(notes).toMatch(/not found, no permission, wrong type/);
+    expect(notes).toMatch(/team member/);
+    expect(notes).toMatch(/must not be taken for a name/);
+  });
+
+  test('the notes name the capability that says whether the object was resolved, and it exists', () => {
+    expect(descriptor(id).notes).toContain('idm.managed.resolveIdentity');
+    expect(byId.has('idm.managed.resolveIdentity')).toBe(true);
+  });
+
+  test.each(ALL_POLICIES)('it is offered by the %s policy', (preset) => {
+    expect(offeredBy(preset).has(id)).toBe(true);
+  });
+});
+
+describe('the managed system object types', () => {
+  const readOne = 'idm.managedSystem.readManagedSystemObject';
+  const readAll = 'idm.managedSystem.readManagedSystemObjects';
+
+  test.each([
+    ['idm.managed.readManagedObject', readOne],
+    ['idm.managed.readManagedObjects', readAll],
+  ])('the notes of %s name teammember, svcacct and %s', (id, route) => {
+    const notes = descriptor(id).notes;
+    expect(notes).toContain('teammember');
+    expect(notes).toContain('svcacct');
+    // the route is cited whole: readManagedSystemObject is the start of readManagedSystemObjects
+    expect(notes).toMatch(
+      new RegExp(`${route.replace(/\./g, '\\.')}(?![A-Za-z])`)
+    );
+    expect(notes).toMatch(/policy that allows critical capabilities/);
+    expect(notes).toMatch(/admin policy/);
+  });
+
+  test.each([readOne, readAll])(
+    '%s exists, and only the admin policy offers it',
+    (route) => {
+      expect(byId.has(route)).toBe(true);
+      for (const preset of WITHOUT_ADMIN) {
+        expect(offeredBy(preset).has(route)).toBe(false);
+      }
+      expect(offeredBy('admin').has(route)).toBe(true);
+    }
+  );
+
+  test('readManagedObjects keeps what the inferred entry gave it: a list of managed objects that every policy without a critical capability offers', () => {
+    const readManagedObjects = descriptor('idm.managed.readManagedObjects');
+    expect(readManagedObjects.operationType).toBe('list');
+    expect(readManagedObjects.riskClass).toBe('low');
+    expect(readManagedObjects.mutating).toBe(false);
+    for (const preset of ALL_POLICIES) {
+      expect(offeredBy(preset).has('idm.managed.readManagedObjects')).toBe(
+        true
+      );
+    }
+  });
+});
+
+describe('a filter that goes into a relationship array', () => {
+  const route = 'idm.managed.queryRelatedManagedObjects';
+
+  test.each([
+    'idm.managed.queryManagedObjects',
+    'idm.managed.countManagedObjects',
+  ])(
+    'the notes and the filter parameter of %s say that it can match nothing, and name the route',
+    (id) => {
+      const found = descriptor(id);
+      const filter = found.parameters?.find(
+        (parameter) => parameter.name === 'filter'
+      );
+      for (const text of [found.notes, filter?.description]) {
+        expect(text).toContain('roles/_refResourceId');
+        expect(text).toMatch(/can match nothing without an error/);
+        expect(text).toMatch(/its negation then matches every object/);
+        expect(text).toContain(route);
+      }
+      expect(found.notes).toMatch(
+        /roles\/_ref\)/ // the second path of the warning
+      );
+      expect(found.notes).toMatch(/subtract them from the full list/);
+    }
+  );
+
+  test('the route exists, and the read-only policy offers it', () => {
+    expect(byId.has(route)).toBe(true);
+    expect(offeredBy('read-only').has(route)).toBe(true);
+  });
+});
+
+describe('the new texts', () => {
+  test('use the word capability, and none of the older words for it', () => {
+    const ids = [
+      'idm.managed.resolveUserName',
+      'idm.managed.readManagedObject',
+      'idm.managed.readManagedObjects',
+      'idm.managed.queryManagedObjects',
+      'idm.managed.countManagedObjects',
+      'idm.config.readConfigEntity',
+      'idm.config.readSubConfigEntity',
+      'idm.managed.schema.readManagedObjectSchema',
+    ];
+    for (const id of ids) {
+      const found = descriptor(id);
+      const texts = [
+        found.notes,
+        ...(found.parameters ?? []).map((parameter) => parameter.description),
+      ];
+      for (const text of texts) {
+        expect(text ?? '').not.toMatch(/\bskills?\b/i);
+      }
+    }
+  });
+});

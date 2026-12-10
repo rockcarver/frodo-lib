@@ -11,8 +11,8 @@ import {
  * The managed system object types (`svcacct`, `teammember`) are kept apart from every other managed object type, in both
  * directions, by guards that sit in the api layer:
  *
- * - every function of `ManagedObjectApi` (13) refuses a managed system object type with a plain `Error` that points at
- *   `ManagedSystemObjectApi`;
+ * - every function of `ManagedObjectApi` (13) refuses a managed system object type with a plain `Error` that names the
+ *   functions of `frodo.idm.managedSystem` and the policy that offers the MCP capability of that name;
  * - every function of `ManagedSystemObjectApi` (10) refuses a type that is not one of the two with a `FrodoError` that lists
  *   the supported types;
  * - the config functions that read, import and remove one entry of a config entity (3, in `IdmConfigOps`) refuse an entry
@@ -97,6 +97,13 @@ state.setHost('https://openam-matrix.example.com/am');
 const SYSTEM_TYPES = ['svcacct', 'teammember'];
 /** types that are not managed system object types */
 const REGULAR_TYPES = ['alpha_user', 'user'];
+
+/**
+ * What a guard says about a managed system object type: it names the function of the facade that reads it and says which
+ * policy offers the MCP capability of that name (the text said "Use the ManagedSystemObjectApi", a class that nobody can call).
+ */
+const systemTypeRefusal = (type: string) =>
+  `${type} is a managed system object type. Use the frodo.idm.managedSystem functions for this type, for example frodo.idm.managedSystem.readManagedSystemObject; the MCP capability of that name, idm.managedSystem.readManagedSystemObject, is offered by the admin policy only.`;
 
 beforeEach(() => {
   calls.length = 0;
@@ -327,9 +334,7 @@ describe('ManagedObjectApi: every function refuses a managed system object type'
         const error = await rejection(() => call(type));
         expect(error).toBeInstanceOf(Error);
         expect(error).not.toBeInstanceOf(FrodoError);
-        expect(error.message).toBe(
-          `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-        );
+        expect(error.message).toBe(systemTypeRefusal(type));
       }
       expect(calls).toEqual([]);
     }
@@ -543,7 +548,7 @@ describe('IdmConfigOps: the functions of one entry of a config entity refuse a m
         await expect(call('managed', type)).rejects.toMatchObject({
           originalErrors: [
             expect.objectContaining({
-              message: `${type} is a managed system object type. Use the ManagedSystemObjectApi for this type.`,
+              message: systemTypeRefusal(type),
             }),
           ],
         });
@@ -668,9 +673,7 @@ describe('ManagedObjectApi: every function refuses a type that is not one name, 
       for (const type of SYSTEM_TYPES_WITH_PARAMETER) {
         const error = await rejection(() => call(type));
         expect(error).not.toBeInstanceOf(FrodoError);
-        expect(error.message).toBe(
-          `${type.split(';')[0]} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
-        );
+        expect(error.message).toBe(systemTypeRefusal(type.split(';')[0]));
       }
       expect(calls).toEqual([]);
     }

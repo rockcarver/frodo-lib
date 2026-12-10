@@ -45,7 +45,7 @@ function assertRegularManagedObjectType(type: unknown): void {
   const beforeParameter = type.split(';')[0];
   if (MANAGED_SYSTEM_OBJECT_TYPES.includes(beforeParameter)) {
     throw new Error(
-      `${beforeParameter} is a managed system object type. Use the ManagedSystemObjectApi for this type.`
+      `${beforeParameter} is a managed system object type. Use the frodo.idm.managedSystem functions for this type, for example frodo.idm.managedSystem.readManagedSystemObject; the MCP capability of that name, idm.managedSystem.readManagedSystemObject, is offered by the admin policy only.`
     );
   }
 }
