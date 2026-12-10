@@ -4306,8 +4306,14 @@ const RELATIONSHIP_REFERENCE_PROPERTIES: ReadonlySet<string> = new Set([
   '_refProperties',
 ]);
 
-/** The longest name in {@link RELATIONSHIP_REFERENCE_PROPERTIES}: a longer run of name characters is not looked up. */
+/** The longest name in {@link RELATIONSHIP_REFERENCE_PROPERTIES}: a longer name is not looked up. */
 const LONGEST_REFERENCE_PROPERTY_LENGTH = 22;
+
+/**
+ * The characters that end the name of a property in a filter: a blank, the separators of a path (`/`, `[`, `]`), the
+ * parentheses and a quote of either kind. Any other character belongs to the name, so `_ref-foo` is the name of another property than `_ref`.
+ */
+const PROPERTY_NAME_END = /[\s/[\]()"']/;
 
 /**
  * What {@link detectRelationshipPathFilter} found in a filter.
@@ -4315,11 +4321,10 @@ const LONGEST_REFERENCE_PROPERTY_LENGTH = 22;
 export type McpRelationshipPathFilter = {
   /**
    * `true` when the filter, outside its quoted values, has a path that goes into the reference of a relationship: a name
-   * `_ref`, `_refResourceId`, `_refResourceCollection` or `_refProperties` right after a `/` or a `[`.
+   * `_ref`, `_refResourceId`, `_refResourceCollection` or `_refProperties` right after a `/`, or after a `[` and the blanks
+   * that may follow it. A negation (`!(...)`) of such a path is a path as well.
    */
   path: boolean;
-  /** `true` when the filter, outside its quoted values, has a negation: a `!` followed by `(`. */
-  negated: boolean;
 };
 
 /**
@@ -4330,22 +4335,23 @@ export type McpRelationshipPathFilter = {
  * @remarks
  * The check is syntactic: it needs no schema, and it cannot tell a relationship array from a single-valued relationship
  * (`manager/_ref`), which is flagged as well, so a message built from it says that the filter can match nothing, not that it
- * does. A quoted value is not looked at (`userName eq "a/_ref"` is a plain filter); a quote that is not closed hides the rest
- * of the filter. One pass over the text, no backtracking: the time is linear in the length of the filter, whatever it holds.
+ * does. A value in double quotes is not looked at (`userName eq "a/_ref"` is a plain filter, a backslash escapes a quote, and
+ * a quote that is not closed hides the rest of the filter); a value in single quotes is not hidden, because the values of a
+ * filter are JSON, whose strings have double quotes (not checked against a tenant), so `userName eq 'a/_ref'` is flagged.
+ * The name of a property is read up to the next character that cannot be part of it (a blank, `/`, `[`, `]`, a parenthesis
+ * or a quote), so `roles/_ref-foo` is not flagged. One pass over the text, no backtracking: the time is linear in the length
+ * of the filter, whatever it holds.
  *
  * @param filter The filter of the query. Anything but a string is a filter without a path.
- * @returns What the filter has outside its quoted values.
+ * @returns What the filter has outside its double-quoted values.
  */
 export function detectRelationshipPathFilter(
   filter: unknown
 ): McpRelationshipPathFilter {
-  let path = false;
-  let negated = false;
   if (typeof filter !== 'string') {
-    return { path, negated };
+    return { path: false };
   }
   let inString = false;
-  let afterBang = false;
   for (let index = 0; index < filter.length; index++) {
     const character = filter[index];
     if (inString) {
@@ -4358,36 +4364,31 @@ export function detectRelationshipPathFilter(
     }
     if (character === '"') {
       inString = true;
-      afterBang = false;
-    } else if (character === '!') {
-      afterBang = true;
-    } else if (character === '(' && afterBang) {
-      negated = true;
-      afterBang = false;
     } else if (character === '/' || character === '[') {
-      afterBang = false;
-      let end = index + 1;
-      while (end < filter.length && /\w/.test(filter[end])) {
+      let start = index + 1;
+      if (character === '[') {
+        // `roles[ _ref pr ]`: a bracket opens an expression, whose first token may follow blanks
+        while (start < filter.length && /\s/.test(filter[start])) {
+          start++;
+        }
+      }
+      let end = start;
+      while (end < filter.length && !PROPERTY_NAME_END.test(filter[end])) {
         end++;
       }
-      const length = end - index - 1;
+      const length = end - start;
       if (
         length > 0 &&
         length <= LONGEST_REFERENCE_PROPERTY_LENGTH &&
-        RELATIONSHIP_REFERENCE_PROPERTIES.has(filter.slice(index + 1, end))
+        RELATIONSHIP_REFERENCE_PROPERTIES.has(filter.slice(start, end))
       ) {
-        path = true;
+        return { path: true };
       }
-      // the name that was read is not read again, so the scan stays one pass
+      // what was read is not read again, so the scan stays one pass
       index = end - 1;
-    } else if (!/\s/.test(character)) {
-      afterBang = false;
-    }
-    if (path && negated) {
-      break;
     }
   }
-  return { path, negated };
+  return { path: false };
 }
 
 /**

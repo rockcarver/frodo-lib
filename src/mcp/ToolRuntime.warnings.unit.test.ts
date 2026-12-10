@@ -75,84 +75,96 @@ describe('a call without a filter', () => {
 
 describe('detectRelationshipPathFilter', () => {
   test.each([
-    ['roles/_refResourceId eq "x"', { path: true, negated: false }],
-    ['!(roles/_refResourceId eq "x")', { path: true, negated: true }],
-    ['! ( roles/_refResourceId eq "x" )', { path: true, negated: true }],
-    ['!\n(\troles/_refResourceId eq "x")', { path: true, negated: true }],
-    [
-      'userName eq "a" and !(roles/_refResourceId eq "x")',
-      { path: true, negated: true },
-    ],
-    [
-      'userName eq "a" and roles/_refResourceId eq "x"',
-      { path: true, negated: false },
-    ],
-    ['roles/_ref eq "managed/alpha_role/x"', { path: true, negated: false }],
-    [
-      'roles/_refResourceCollection eq "managed/alpha_role"',
-      { path: true, negated: false },
-    ],
-    ['roles/_refProperties/_id eq "x"', { path: true, negated: false }],
-    ['/roles/_refResourceId eq "x"', { path: true, negated: false }],
-    ['/roles[/_refResourceId eq "x"]', { path: true, negated: false }],
-    ['/roles[_refResourceId eq "x"]', { path: true, negated: false }],
+    'roles/_refResourceId eq "x"',
+    '!(roles/_refResourceId eq "x")',
+    '! ( roles/_refResourceId eq "x" )',
+    '!\n(\troles/_refResourceId eq "x")',
+    'userName eq "a" and !(roles/_refResourceId eq "x")',
+    'userName eq "a" and roles/_refResourceId eq "x"',
+    '!(userName eq "x") and roles/_ref pr',
+    'roles/_ref eq "managed/alpha_role/x"',
+    'roles/_refResourceCollection eq "managed/alpha_role"',
+    'roles/_refProperties/_id eq "x"',
+    '/roles/_refResourceId eq "x"',
+    '/roles[/_refResourceId eq "x"]',
+    '/roles[_refResourceId eq "x"]',
+    // blanks after the bracket: the expression of a bracket starts at its first token
+    'roles[ _refResourceId eq "x"]',
+    'roles[\t_ref eq "x"]',
+    '/roles[\n  /_refResourceId eq "x" ]',
+    // the name ends at a parenthesis, a bracket or a blank
+    '(roles/_ref pr)',
+    'roles[_ref pr]',
     // a single-valued relationship is flagged too: the check is syntactic
-    ['manager/_ref eq "managed/alpha_user/x"', { path: true, negated: false }],
-  ])('%j holds a path into a relationship: %j', (filter, expected) => {
-    expect(detectRelationshipPathFilter(filter)).toEqual(expected);
+    'manager/_ref eq "managed/alpha_user/x"',
+    // a value in single quotes is not hidden: it is not a form that the filters have, and it only costs one more sentence
+    "userName eq 'a/_ref'",
+    // not valid, and flagged: a value that is not quoted can hold a path
+    'userName eq x/_ref',
+  ])('%j holds a path into a relationship', (filter) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual({ path: true });
   });
 
   test.each([
-    ['roles pr', { path: false, negated: false }],
-    ['_id eq "x"', { path: false, negated: false }],
-    ['true', { path: false, negated: false }],
-    ['', { path: false, negated: false }],
+    'roles pr',
+    '_id eq "x"',
+    'true',
+    '',
+    '   ',
     // a path whose segment is not the reference of a relationship
-    ['address/city eq "Paris"', { path: false, negated: false }],
+    'address/city eq "Paris"',
+    '!(address/city eq "Paris")',
     // a name that merely starts like one
-    ['roles/_reference eq "x"', { path: false, negated: false }],
-    ['roles/_refs eq "x"', { path: false, negated: false }],
-    ['roles/_refResourceIdentifier eq "x"', { path: false, negated: false }],
-    // the name without a path
-    ['_ref eq "x"', { path: false, negated: false }],
+    'roles/_reference eq "x"',
+    'roles/_refs eq "x"',
+    'roles/_refResourceIdentifier eq "x"',
+    'roles/_ref_ eq "x"',
+    'roles/_Ref eq "x"',
+    // the name of another property, whatever characters it holds
+    'roles/_ref-foo eq "x"',
+    'roles/_ref.foo eq "x"',
+    'roles/_refé eq "x"',
+    // the name without a path, and a path that ends before the name
+    '_ref eq "x"',
+    'roles/ _ref pr',
     // a negation that does not go into a relationship
-    ['!(userName eq "x")', { path: false, negated: true }],
-    ['userName ne "x"', { path: false, negated: false }],
-  ])('%j holds no path into a relationship: %j', (filter, expected) => {
-    expect(detectRelationshipPathFilter(filter)).toEqual(expected);
+    '!(userName eq "x")',
+    'userName ne "x"',
+    // blanks after a bracket do not make the next token a name that is not there
+    'roles[ ] and userName pr',
+  ])('%j holds no path into a relationship', (filter) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual({ path: false });
   });
 
   test.each([
     // a quoted value that holds what a path looks like
-    ['userName eq "roles/_refResourceId"', { path: false, negated: false }],
-    ['userName eq "/_ref"', { path: false, negated: false }],
-    ['userName eq "a[_ref"', { path: false, negated: false }],
+    'userName eq "roles/_refResourceId"',
+    'userName eq "/_ref"',
+    'userName eq "a[_ref"',
+    'userName eq "a[ _ref"',
     // a quote inside a quoted value does not end it
-    ['userName eq "a\\"b/_ref"', { path: false, negated: false }],
+    'userName eq "a\\"b/_ref"',
     // a quoted negation is a value
-    ['userName eq "!(x)"', { path: false, negated: false }],
-    // a quote that is closed ends the value: what follows counts again
-    [
-      'userName eq "a/_ref" and roles/_refResourceId eq "x"',
-      { path: true, negated: false },
-    ],
+    'userName eq "!(roles/_ref pr)"',
     // a quote that is not closed hides the rest
-    ['userName eq "abc/_ref', { path: false, negated: false }],
-    [
-      'roles/_refResourceId eq "x" and userName eq "abc',
-      { path: true, negated: false },
-    ],
-  ])('%j: a quoted value is not looked at: %j', (filter, expected) => {
-    expect(detectRelationshipPathFilter(filter)).toEqual(expected);
+    'userName eq "abc/_ref',
+  ])('%j: a quoted value is not looked at', (filter) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual({ path: false });
+  });
+
+  test.each([
+    // a quote that is closed ends the value: what follows counts again
+    'userName eq "a/_ref" and roles/_refResourceId eq "x"',
+    // what stands before a quote that is not closed counts
+    'roles/_refResourceId eq "x" and userName eq "abc',
+  ])('%j: what is outside the quotes counts', (filter) => {
+    expect(detectRelationshipPathFilter(filter)).toEqual({ path: true });
   });
 
   test.each([undefined, null, 7, true, {}, ['roles/_ref']])(
     'a filter that is not a string (%j) holds nothing',
     (filter) => {
-      expect(detectRelationshipPathFilter(filter)).toEqual({
-        path: false,
-        negated: false,
-      });
+      expect(detectRelationshipPathFilter(filter)).toEqual({ path: false });
     }
   );
 
@@ -161,9 +173,10 @@ describe('detectRelationshipPathFilter', () => {
     test.each([
       ['a million paths that are not references', 'a/'.repeat(million)],
       ['a million quotes, the last one not closed', '"'.repeat(million + 1)],
+      ['a million blanks after a bracket', `[${' '.repeat(million)}`],
       [
-        'two hundred thousand bangs that no parenthesis follows',
-        '! '.repeat(200_000),
+        'half a million brackets, each followed by a blank',
+        '[ '.repeat(500_000),
       ],
       ['one name of two million characters', `/${'a'.repeat(2 * million)}`],
       ['a million backslashes', '\\'.repeat(million)],
