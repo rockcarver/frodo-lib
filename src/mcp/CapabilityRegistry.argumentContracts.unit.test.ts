@@ -931,12 +931,6 @@ function requiredParametersThatClaimToBeOptional(capability: {
  * argument.
  */
 const REQUIRED_ON_PURPOSE: Record<string, string> = {
-  // entries that the commits of lib#1288 remove one by one, each in the commit that fixes them
-  'idm.managedSystem.readManagedSystemObject.fields':
-    'fixed in this pull request',
-  'script.importScripts.scriptId': 'fixed in this pull request',
-  'script.importScripts.scriptName': 'fixed in this pull request',
-  'cloud.env.csr.createCSR2.algorithm': 'fixed in this pull request',
   // required on purpose
   'theme.updateThemes.themeMap':
     'the text speaks of the default theme of a realm, which is one theme in the map and not a default of the argument: the map is the payload of the call, and a call without it has nothing to update',
@@ -1128,5 +1122,149 @@ describe('a parameter typed T | undefined is optional', () => {
         .map(({ name }) => `${capability.id}.${name}`)
     );
     expect(required).toEqual([]);
+  });
+});
+
+describe('the parameters that a caller may leave out of the capabilities that lib#1288 repaired', () => {
+  /**
+   * The 29 capabilities whose required parameters disagreed with their own
+   * text, with the parameters of the descriptor in the order of the signature
+   * (`?` for one that a caller may leave out). It is stated here on purpose,
+   * not read from the descriptor or from the generated help: a parameter that
+   * becomes required or optional has to change this table too.
+   */
+  const DECIDED: Record<string, string[]> = {
+    'agent.exportAgent': ['agentId', 'globalConfig?'],
+    'agent.exportAgents': ['globalConfig?'],
+    'agent.importAgent': ['agentId', 'importData', 'globalConfig?'],
+    'agent.importAgents': ['importData', 'globalConfig?'],
+    'agent.readAgent': ['agentId', 'globalConfig?'],
+    'agent.readAgents': ['globalConfig?'],
+    'authn.settings.exportAuthenticationSettings': ['globalConfig?'],
+    'authn.settings.importAuthenticationSettings': [
+      'importData',
+      'globalConfig?',
+    ],
+    'authn.settings.readAuthenticationSettings': ['globalConfig?'],
+    'authn.settings.updateAuthenticationSettings': [
+      'settings',
+      'globalConfig?',
+    ],
+    'cloud.env.csr.createCSR2': [
+      'algorithm',
+      'businessCategory',
+      'city',
+      'commonName',
+      'country',
+      'email',
+      'jurisdictionCity',
+      'jurisdictionCountry',
+      'jurisdictionState',
+      'organization',
+      'organizationalUnit',
+      'postalCode',
+      'serialNumber',
+      'state',
+      'streetAddress',
+      'subjectAlternativeNames',
+    ],
+    'idm.managedSystem.readManagedSystemObject': ['type', 'id', 'fields?'],
+    'script.importScripts': [
+      'scriptId?',
+      'scriptName?',
+      'importData',
+      'options?',
+      'validate?',
+    ],
+    'secretStore.createSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretStoreMappingData',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStore': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretId',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStoreMappings': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStores': ['globalConfig?'],
+    'secretStore.exportSecretStore': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.exportSecretStores': ['globalConfig?'],
+    'secretStore.importSecretStores': [
+      'importData',
+      'globalConfig?',
+      'secretStoreId?',
+      'secretStoreTypeId?',
+    ],
+    'secretStore.readSecretStore': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.readSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretId',
+      'globalConfig?',
+    ],
+    'secretStore.readSecretStoreMappings': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.readSecretStoreSchema': ['secretStoreTypeId', 'globalConfig?'],
+    'secretStore.readSecretStores': ['globalConfig?'],
+    'secretStore.updateSecretStore': ['secretStoreData', 'globalConfig?'],
+    'secretStore.updateSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretStoreMappingData',
+      'globalConfig?',
+    ],
+    'theme.updateThemes': ['themeMap'],
+  };
+  const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+  const byId = new Map(
+    inventory.map((capability) => [capability.id, capability])
+  );
+
+  test('the table covers the 29 capabilities', () => {
+    expect(Object.keys(DECIDED)).toHaveLength(29);
+    for (const id of Object.keys(DECIDED)) {
+      expect(byId.has(id)).toBe(true);
+    }
+  });
+
+  test.each(Object.entries(DECIDED))(
+    '%s: the descriptor lists the parameters of the table, and only the marked ones may be left out',
+    (id, contract) => {
+      const declared = [...(byId.get(id)?.parameters ?? [])]
+        .sort((left, right) => (left.position ?? 0) - (right.position ?? 0))
+        .map(({ name, required }) => `${name}${required ? '' : '?'}`);
+      expect(declared).toEqual(contract);
+    }
+  );
+
+  test('createCSR2 keeps the algorithm required and its text does not promise a default', () => {
+    const algorithm = byId
+      .get('cloud.env.csr.createCSR2')
+      ?.parameters?.find(({ name }) => name === 'algorithm');
+    expect(algorithm?.required).toBe(true);
+    expect(algorithm?.description).not.toMatch(/default/i);
   });
 });

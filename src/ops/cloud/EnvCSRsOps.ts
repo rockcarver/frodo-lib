@@ -31,7 +31,7 @@ export type EnvCSR = {
   createCSR(csr: CSR): Promise<CSRResponse>;
   /**
    * Create CSR
-   * @param {'rsa' | 'ecdsa'} algorithm The algorithm for the private key. The encryption algorithm will either be RSA-2048 or ECDSA P-256 depending on the algorithm choice. The default is RSA-2048.
+   * @param {'rsa' | 'ecdsa'} algorithm The algorithm for the private key. The encryption algorithm will either be RSA-2048 or ECDSA P-256 depending on the algorithm choice.
    * @param {string} businessCategory Category of business, such as "Private Organization", “Government Entity”, “Business Entity”, or “Non-Commercial Entity”. Relevant for EV certificates.
    * @param {string} city City
    * @param {string} commonName Domain name that the SSL certificate is securing

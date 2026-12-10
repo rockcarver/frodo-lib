@@ -3752,12 +3752,12 @@ export const helpMetadata: MethodHelpDoc[] = [
   {
     typeName: "ManagedSystemObject",
     methodName: "readManagedSystemObject",
-    signature: "readManagedSystemObject( type: string, id: string, fields: string[] ): Promise<IdObjectSkeletonInterface>",
+    signature: "readManagedSystemObject( type: string, id: string, fields?: string[] ): Promise<IdObjectSkeletonInterface>",
     description: "Read managed system object",
     params: [
       { name: "type", type: "string", description: "managed system object type, e.g. alpha_user or user", required: true },
       { name: "id", type: "string", description: "managed system object id", required: true },
-      { name: "fields", type: "string[]", description: "array of fields to include", required: true },
+      { name: "fields", type: "string[]", description: "Optional array of fields to include; all fields when it is left out", required: false },
     ],
     returns: "{Promise<IdObjectSkeletonInterface>} a promise that resolves to an IdObjectSkeletonInterface",
   },
@@ -7290,7 +7290,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     signature: "createCSR2( algorithm: 'rsa' | 'ecdsa', businessCategory: string, city: string, commonName: string, country: string, email: string, jurisdictionCity: string, jurisdictionCountry: string, jurisdictionState: string, organization: string, organizationalUnit: string, postalCode: string, serialNumber: string, state: string, streetAddress: string, subjectAlternativeNames: string[] ): Promise<CSRResponse>",
     description: "Create CSR",
     params: [
-      { name: "algorithm", type: "'rsa' | 'ecdsa'", description: "The algorithm for the private key. The encryption algorithm will either be RSA-2048 or ECDSA P-256 depending on the algorithm choice. The default is RSA-2048.", required: true },
+      { name: "algorithm", type: "'rsa' | 'ecdsa'", description: "The algorithm for the private key. The encryption algorithm will either be RSA-2048 or ECDSA P-256 depending on the algorithm choice.", required: true },
       { name: "businessCategory", type: "string", description: "Category of business, such as \"Private Organization\", “Government Entity”, “Business Entity”, or “Non-Commercial Entity”. Relevant for EV certificates.", required: true },
       { name: "city", type: "string", description: "City", required: true },
       { name: "commonName", type: "string", description: "Domain name that the SSL certificate is securing", required: true },

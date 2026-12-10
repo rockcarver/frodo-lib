@@ -2386,6 +2386,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Prefer namedArgs { filter } for MCP callers. resultCallback is primarily intended for in-process library usage.',
   },
+  'script.importScripts': {
+    // scriptId and scriptName come before the required importData, so the
+    // signature cannot say `?`; the import takes a missing one as no filter
+    parameterOverrides: {
+      scriptId: { required: false },
+      scriptName: { required: false },
+    },
+  },
   'oauth2oidc.client.createOAuth2Client': {
     argumentMode: 'named',
     parameterOverrides: {
