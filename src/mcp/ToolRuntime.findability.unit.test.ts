@@ -66,8 +66,9 @@ const DEFINITION_PHRASES = [
   'managed object type definition',
 ];
 
-// The phrases that ask for what only the whole definition holds: the scripts and the notification
-// settings. The schema has neither (decision D1 of the pull request), so only the config route is required.
+// The phrases that ask for what only the whole definition holds: the type-level scripts and the
+// notification settings. The schema route holds the properties and no type-level scripts or
+// notification settings, so only the config route is required.
 const WHOLE_DEFINITION_PHRASES = [
   'scripts of a managed object',
   'notification settings of a managed object',

@@ -160,6 +160,30 @@ describe('a filter that goes into a relationship array', () => {
   });
 });
 
+describe('what the schema of a managed object type holds', () => {
+  const schemaRoute = 'idm.managed.schema.readManagedObjectSchema';
+  const configRoute = 'idm.config.readSubConfigEntity';
+
+  test('the notes of the schema route say that it holds property-level flags and lacks the type-level scripts and notification settings', () => {
+    const notes = descriptor(schemaRoute).notes;
+    expect(notes).toMatch(/property-level flags such as notify and notifySelf/);
+    expect(notes).toMatch(
+      /no type-level scripts \(onCreate, onUpdate, postCreate\) and no type-level notification settings/
+    );
+    expect(notes).toContain(configRoute);
+    expect(notes).not.toMatch(/no scripts or notification settings/);
+  });
+
+  test('the notes of the config route say that the schema route does not return the type-level scripts and notification settings', () => {
+    const notes = descriptor(configRoute).notes;
+    expect(notes).toMatch(
+      /type-level scripts \(onCreate, onUpdate, postCreate\) and its type-level notification settings, which the schema route does not return/
+    );
+    expect(notes).toContain(schemaRoute);
+    expect(notes).not.toMatch(/which the schema does not\./);
+  });
+});
+
 describe('the new texts', () => {
   test('use the word capability, and none of the older words for it', () => {
     const ids = [

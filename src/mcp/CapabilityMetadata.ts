@@ -920,7 +920,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'notification setting of a managed object',
     ],
     notes:
-      'Read the whole definition of one element of a config entity with namedArgs { entityId, name }. For a managed object type use entityId "managed" and name the type, for example alpha_user: the result holds the properties, the onCreate, onUpdate and postCreate scripts and the notification settings of the type, which the schema does not. For a mapping use entityId "sync" and name the mapping. To read only the schema of a managed object type use idm.managed.schema.readManagedObjectSchema. Reading the whole entity with idm.config.readConfigEntity can be too large for the MCP server.',
+      'Read the whole definition of one element of a config entity with namedArgs { entityId, name }. For a managed object type use entityId "managed" and name the type, for example alpha_user: the result holds the properties of the type, its type-level scripts (onCreate, onUpdate, postCreate) and its type-level notification settings, which the schema route does not return. For a mapping use entityId "sync" and name the mapping. To read only the schema of a managed object type use idm.managed.schema.readManagedObjectSchema. Reading the whole entity with idm.config.readConfigEntity can be too large for the MCP server.',
   },
   'idm.config.removeSubConfigEntity': {
     operationType: 'delete',
@@ -1099,7 +1099,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'schema of a managed object',
     ],
     notes:
-      "Read a type's schema — the way to discover its relationship fields before writing to them. A property with type 'relationship' is a relationship field; resourceCollection.path (nested under items for a many-valued field, directly on the property for a single-valued one) is the target type to reference. See idm.managed.updateManagedObjectProperties's notes for the actual write pattern. The schema holds the properties of the type and no scripts or notification settings: for the whole definition of the type use idm.config.readSubConfigEntity (entityId \"managed\", name the type).",
+      "Read a type's schema — the way to discover its relationship fields before writing to them. A property with type 'relationship' is a relationship field; resourceCollection.path (nested under items for a many-valued field, directly on the property for a single-valued one) is the target type to reference. See idm.managed.updateManagedObjectProperties's notes for the actual write pattern. The schema holds the properties of the type, with property-level flags such as notify and notifySelf, but no type-level scripts (onCreate, onUpdate, postCreate) and no type-level notification settings: for the whole definition of the type use idm.config.readSubConfigEntity (entityId \"managed\", name the type).",
   },
   'idm.managed.findOrCreateManagedObject': {
     operationType: 'create',
