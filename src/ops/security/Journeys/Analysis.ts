@@ -66,7 +66,13 @@ export interface SessionGateNode {
   _id: string;
   _outcomes?: { id: string; displayName?: string }[];
   /** The nodes inside a container node (a Page Node). */
-  nodes?: { _id: string; nodeType: string; displayName?: string }[];
+  nodes?: {
+    _id: string;
+    nodeType: string;
+    displayName?: string;
+    /** The version of the node type, which a reader needs to read the node. */
+    version?: string;
+  }[];
   /** The journey that an Inner Tree Evaluator names. */
   tree?: string;
   /** Whether an Email Suspend node looks the subject up from the identity. */

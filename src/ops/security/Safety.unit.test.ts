@@ -477,6 +477,44 @@ describe('security evidence values', () => {
     expect(safeSecurityEvidenceValue(mail)).toBe(mail);
   });
 
+  it('masks a bearer credential and a token that starts like a JSON web token', () => {
+    // built from parts, as the addresses are, so that no line reads like a credential
+    const word = ['canary', 'token', 'value'].join('-');
+    const web = ['eyJhbGciOiJub25lIn0', 'eyJzdWIiOiJ4In0', 'c2lnbmF0dXJl'].join(
+      '.'
+    );
+    expect(safeSecurityEvidenceValue(`Bearer ${word}`)).toBe('Bearer ***');
+    expect(safeSecurityEvidenceValue(`login with bearer\t${word}, again`)).toBe(
+      'login with bearer\t***, again'
+    );
+    expect(safeSecurityEvidenceValue(`Basic ${word}=`)).toBe('Basic ***');
+    expect(safeSecurityEvidenceValue(`token ${web} used`)).toBe(
+      'token *** used'
+    );
+    expect(safeSecurityEvidenceValue(`${web.slice(0, 14)}`)).toBe('***');
+    expect(safeSecurityEvidenceValue([`Bearer ${word}`])).toEqual([
+      'Bearer ***',
+    ]);
+    expect(safeSecurityPlanValue({ k: `Bearer ${word}` })).toEqual({
+      k: 'Bearer ***',
+    });
+    for (const plain of [
+      'Password reset',
+      'Bearer',
+      'eyJ',
+      'a bearer-less journey',
+    ])
+      expect(safeSecurityEvidenceValue(plain)).toBe(plain);
+  });
+
+  it('masks a bearer credential that a cut leaves unfinished at the end', () => {
+    const cut = safeSecurityEvidenceValue(
+      `${'x'.repeat(SECURITY_VALUE_MAX_LENGTH - 12)} Bearer S3CRET-CAN-ARY-TAIL`
+    ) as string;
+    expect(cut).not.toContain('S3');
+    expect(cut.endsWith('Bearer ***')).toBe(true);
+  });
+
   // Built from parts so that no line of this file reads like an address.
   const withInfo = (before: string, info: string, after: string) =>
     [before, info, '@', after].join('');

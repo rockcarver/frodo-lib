@@ -41,6 +41,7 @@ export const SECURITY_SUPPORTED = {
     'oauth2-provider',
     'oauth2-clients',
     'password-policy',
+    'journeys',
   ] as SecuritySourceName[],
   evaluate: ['property', 'each', 'lacks', 'select'],
   predicates: [

@@ -9,7 +9,8 @@ export type SecuritySourceName =
   | 'session-service'
   | 'oauth2-provider'
   | 'oauth2-clients'
-  | 'password-policy';
+  | 'password-policy'
+  | 'journeys';
 export type SecurityEvaluateType = 'property' | 'each' | 'lacks' | 'select';
 export type SecurityPredicateOperator =
   | 'eq'

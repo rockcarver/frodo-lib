@@ -4,6 +4,7 @@ import type {
   SecuritySourceReader,
 } from '../SecurityTypes';
 import { readAuthenticationSecuritySource } from './AuthenticationSettings';
+import { readJourneysSecuritySource } from './Journeys';
 import { readClientsSecuritySource } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
@@ -32,6 +33,8 @@ export function createSecuritySourceReader({
         return readClientsSecuritySource({ state });
       case 'password-policy':
         return readPasswordSecuritySource({ realm, state });
+      case 'journeys':
+        return readJourneysSecuritySource({ state });
     }
   };
 }

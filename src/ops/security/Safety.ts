@@ -56,6 +56,22 @@ export const SAFE_SECURITY_PATHS: Record<
     'type',
     'enabled',
   ]),
+  // what the analysis derives of a journey: verdicts, flags, counts and a path of bounded, masked steps
+  journeys: new Set([
+    'verdict',
+    'path',
+    'identitySource',
+    'createsAccount',
+    'sessionBound',
+    'denyReachesSuccess',
+    'callers',
+    'opaqueNodes',
+    'enabled',
+    'innerTreeOnly',
+    'transactionalOnly',
+    'noSession',
+    'mustRun',
+  ]),
 };
 
 /** Reject path traversal outside owned data and prototype-mutating keys. */
@@ -337,8 +353,27 @@ function maskUserInfo(text: string): string {
 }
 
 /**
+ * Mask what looks like a bearer credential anywhere in a text: the token after
+ * the word `Bearer` or `Basic`, and any token that starts like a JSON web
+ * token (`eyJ`, the base64 of `{"`). A name or an id that a person typed can
+ * hold a pasted credential, and a report goes to places the tenant does not.
+ * Masking too much is the safe direction. One linear pass for each pattern.
+ */
+function maskCredentials(text: string): string {
+  return text
+    .replace(/\b(Bearer|Basic)(\s+)[^\s"',;]+/gi, '$1$2***')
+    .replace(/\beyJ[\w.-]{8,}/g, '***');
+}
+
+/** Mask the user info of every URL and every bearer credential in a text. */
+function maskSecrets(text: string): string {
+  return maskCredentials(maskUserInfo(text));
+}
+
+/**
  * Cut a text to {@link SECURITY_VALUE_MAX_LENGTH} characters and mask the user
- * info of every URL in it. A cut can end inside the user info of a URL, where
+ * info of every URL in it and every bearer credential (`Bearer <token>`, a
+ * token that starts like a JSON web token). A cut can end inside the user info of a URL, where
  * the closing `@` is already gone, so the unfinished address at the end of a
  * cut text is hidden too. Every text of tenant data that enters a report (the
  * subject id and the title of a finding as well) goes through this function.
@@ -350,8 +385,8 @@ function maskUserInfo(text: string): string {
  * @returns The text, cut and masked.
  */
 export function boundedSecurityText(text: string): string {
-  if (text.length <= SECURITY_VALUE_MAX_LENGTH) return maskUserInfo(text);
-  return maskUserInfo(text.slice(0, SECURITY_VALUE_MAX_LENGTH)).replace(
+  if (text.length <= SECURITY_VALUE_MAX_LENGTH) return maskSecrets(text);
+  return maskSecrets(text.slice(0, SECURITY_VALUE_MAX_LENGTH)).replace(
     /(\/\/)[^/?#\s]*$/,
     '$1***'
   );
