@@ -178,7 +178,11 @@ export type ManagedObjectSchemaOps = {
    * Update an existing flat (non-relationship) schema property on a managed
    * object type -- or, with `subProperty`, a nested property reached via
    * that dot-path. Only the fields present in `changedFields` change;
-   * everything else keeps its current value. See
+   * everything else keeps its current value, the keys of the property that
+   * the library does not model included
+   * ({@link ManagedObjectSchemaOps.mergeManagedObjectSchemaPropertyFields}
+   * says how a change is applied and when it is refused). The type's list of
+   * required names changes only when `changedFields` sets `required`. See
    * {@link ManagedObjectSchemaOps.createManagedObjectSchemaFlatProperty} for
    * the deployment/API-path notes. Refuses (throws `FrodoError`) if the
    * property doesn't exist at that path -- use
@@ -1043,6 +1047,11 @@ export type ManagedObjectSchemaPropertyFields = {
   array?: boolean;
   title?: string;
   description?: string;
+  /**
+   * `true` adds the property's name to the list of required names of its type
+   * (and writes `required: true` on the property where it can be one), `false`
+   * removes it. Left unset, the list is not touched.
+   */
   required?: boolean;
   searchable?: boolean;
   userEditable?: boolean;
@@ -1579,11 +1588,20 @@ export async function updateManagedObjectSchemaFlatProperty({
         type
       );
     }
-    const propertyData = buildManagedObjectSchemaPropertyPayload(
+    const propertyData = mergeManagedObjectSchemaPropertyFields(
       leafName,
-      mergedFields
+      current,
+      changedFields
     );
-    setSchemaProperty(container, leafName, propertyData);
+    container.properties = {
+      ...container.properties,
+      [leafName]: propertyData,
+    };
+    if (overrides.required === true) {
+      addToRequiredList(container, leafName);
+    } else if (overrides.required === false) {
+      removeFromRequiredList(container, leafName);
+    }
     await importSubConfigEntity({
       entityId: 'managed',
       updatedSubConfigEntity: typeConfig,

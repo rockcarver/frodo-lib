@@ -718,7 +718,20 @@ function changedPaths(before: unknown, after: unknown, path = ''): string[] {
   return JSON.stringify(before) === JSON.stringify(after) ? [] : [path];
 }
 
-describe('mergeManagedObjectSchemaPropertyFields', () => {
+/** The managed config entity as the config API returns it, holding one template type. */
+function managedConfigOf(typeName: string): Record<string, any> {
+  return {
+    _id: 'managed',
+    objects: [{ name: typeName, schema: templateSchema(typeName) }],
+  };
+}
+
+/** The managed config entity the last write sent. */
+function writtenManagedConfig(): Record<string, any> {
+  return (putConfigEntityApi.mock.calls[0][0] as any).entityData;
+}
+
+describe('mergeManagedObjectSchemaPropertyFields and the update of a flat property', () => {
   const alphaUser = templateSchema('alpha_user').properties as Record<
     string,
     Record<string, unknown>
@@ -1170,6 +1183,207 @@ describe('mergeManagedObjectSchemaPropertyFields', () => {
       expect(merged.enumTitles).toEqual(['Active', 'Retired']);
       expect(merged.pattern).toBe('^[a-z]+$');
       expect(merged.policies).toEqual(statusProperty().policies);
+    });
+  });
+
+  describe('updateManagedObjectSchemaFlatProperty writes what the merge returns', () => {
+    beforeEach(() => {
+      getConfigEntityApi.mockReset();
+      putConfigEntityApi.mockReset();
+      putConfigEntityApi.mockResolvedValue({});
+    });
+
+    async function update(
+      typeName: string,
+      propertyName: string,
+      changedFields: Partial<ManagedObjectSchemaPropertyFields>,
+      subProperty?: string
+    ) {
+      return updateManagedObjectSchemaFlatProperty({
+        type: typeName,
+        propertyName,
+        changedFields,
+        subProperty,
+        state: mockConfigState(),
+      });
+    }
+
+    const pathOf = (name: string, ...rest: string[]) =>
+      ['/objects/0/schema/properties', name, ...rest].join('/');
+
+    test('userName with a new title: the config sent differs from the config read in that one path, the required list included', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update('alpha_user', 'userName', { title: 'Login' });
+      expect(changedPaths(before, writtenManagedConfig())).toEqual([
+        pathOf('userName', 'title'),
+      ]);
+      expect(writtenManagedConfig().objects[0].schema.required).toEqual([
+        'userName',
+        'givenName',
+        'sn',
+        'mail',
+      ]);
+    });
+
+    test.each(['preferences', 'lastSync'])(
+      '%s with a new title keeps properties, order and its own required array, and the type list does not gain it',
+      async (name) => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', name, { title: 'Changed' });
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          pathOf(name, 'title'),
+        ]);
+      }
+    );
+
+    test.each([
+      ['cn', { description: 'Another description' }, 'description'],
+      ['effectiveRoles', { description: 'Another description' }, 'description'],
+      ['cn', { title: 'Another title' }, 'title'],
+      ['effectiveRoles', { title: 'Another title' }, 'title'],
+    ] as const)(
+      '%s %j keeps onStore, queryConfig and items as they are',
+      async (name, fields, key) => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', name, { ...fields });
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          pathOf(name, key),
+        ]);
+      }
+    );
+
+    test('returns the property as it was and the property as written', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      const { current, propertyData } = await update('alpha_user', 'userName', {
+        title: 'Login',
+      });
+      expect(current).toEqual(alphaUser.userName);
+      expect(propertyData).toEqual({ ...alphaUser.userName, title: 'Login' });
+      expect(propertyData).toEqual(
+        writtenManagedConfig().objects[0].schema.properties.userName
+      );
+      expect(propertyData).toEqual(
+        mergeManagedObjectSchemaPropertyFields('userName', alphaUser.userName, {
+          title: 'Login',
+        })
+      );
+    });
+
+    test('a sub-property: only its own path changes, parents and siblings stay', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update(
+        'alpha_user',
+        'preferences',
+        { title: 'Send updates' },
+        'updates'
+      );
+      expect(changedPaths(before, writtenManagedConfig())).toEqual([
+        pathOf('preferences', 'properties', 'updates', 'title'),
+      ]);
+    });
+
+    test('an array turned into a single value over unmodelled items keys is refused and nothing is written', async () => {
+      getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+      await expect(
+        update('alpha_user', 'effectiveRoles', { array: false })
+      ).rejects.toMatchObject({
+        originalErrors: [
+          expect.objectContaining({ message: expect.stringMatching(/items/) }),
+        ],
+      });
+      expect(putConfigEntityApi).not.toHaveBeenCalled();
+    });
+
+    test('a script cleared over unmodelled keys is refused and nothing is written', async () => {
+      const config = managedConfigOf('alpha_user');
+      config.objects[0].schema.properties.cn.onStore.note = 'kept';
+      getConfigEntityApi.mockResolvedValue(config);
+      await expect(
+        update('alpha_user', 'cn', { onStoreScript: '' })
+      ).rejects.toMatchObject({
+        originalErrors: [
+          expect.objectContaining({
+            message: expect.stringMatching(/onStore/),
+          }),
+        ],
+      });
+      expect(putConfigEntityApi).not.toHaveBeenCalled();
+    });
+
+    describe('the required setting', () => {
+      const list = ['userName', 'givenName', 'sn', 'mail'];
+      const typeList = () => writtenManagedConfig().objects[0].schema.required;
+      const node = (name: string) =>
+        writtenManagedConfig().objects[0].schema.properties[name];
+
+      test('required true on a property the type already lists writes the node key and leaves the list', async () => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', 'userName', { required: true });
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          pathOf('userName', 'required'),
+        ]);
+        expect(node('userName').required).toBe(true);
+        expect(typeList()).toEqual(list);
+      });
+
+      test('required true on another property adds it to the list and writes the node key', async () => {
+        getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+        await update('alpha_user', 'telephoneNumber', { required: true });
+        expect(typeList()).toEqual([...list, 'telephoneNumber']);
+        expect(node('telephoneNumber').required).toBe(true);
+      });
+
+      test('required false removes the name from the list and does not add a node key', async () => {
+        const before = managedConfigOf('alpha_user');
+        getConfigEntityApi.mockResolvedValue(structuredClone(before));
+        await update('alpha_user', 'userName', { required: false });
+        expect(typeList()).toEqual(['givenName', 'sn', 'mail']);
+        expect(node('userName')).toEqual(alphaUser.userName);
+        expect(changedPaths(before, writtenManagedConfig())).toEqual([
+          '/objects/0/schema/required',
+        ]);
+      });
+
+      test('required false on a node that carries a boolean required sets that key to false and removes the name', async () => {
+        const config = managedConfigOf('alpha_user');
+        config.objects[0].schema.properties.sn.required = true;
+        getConfigEntityApi.mockResolvedValue(config);
+        await update('alpha_user', 'sn', { required: false });
+        expect(node('sn').required).toBe(false);
+        expect(typeList()).toEqual(['userName', 'givenName', 'mail']);
+      });
+
+      test('an unchanged node key required true leaves the list alone when another field changes', async () => {
+        const config = managedConfigOf('alpha_user');
+        config.objects[0].schema.required = ['mail'];
+        config.objects[0].schema.properties.telephoneNumber.required = true;
+        getConfigEntityApi.mockResolvedValue(config);
+        await update('alpha_user', 'telephoneNumber', { title: 'Phone' });
+        expect(typeList()).toEqual(['mail']);
+        expect(node('telephoneNumber').required).toBe(true);
+      });
+
+      test('required true on an object property keeps its own array and adds the name to the list', async () => {
+        getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+        await update('alpha_user', 'preferences', { required: true });
+        expect(node('preferences').required).toEqual([]);
+        expect(typeList()).toEqual([...list, 'preferences']);
+      });
+
+      test('required false on an object property removes it from the list and keeps its own array', async () => {
+        const config = managedConfigOf('alpha_user');
+        config.objects[0].schema.required = [...list, 'preferences'];
+        getConfigEntityApi.mockResolvedValue(config);
+        await update('alpha_user', 'preferences', { required: false });
+        expect(node('preferences').required).toEqual([]);
+        expect(typeList()).toEqual(list);
+      });
     });
   });
 });
