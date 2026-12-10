@@ -1045,6 +1045,12 @@ describe('a parameter typed T | undefined is optional', () => {
     ['(string | undefined)[]', false],
     ['{ a: string | undefined }', false],
     ['(value: string | undefined) => void', false],
+    // a union in the return type of a function type is not a union of the parameter
+    ['(value: string) => void | undefined', false],
+    ['() => string | undefined', false],
+    // an arrow inside the parentheses does not close a level, so the union that follows is the top level one
+    ['((value: string) => void) | undefined', true],
+    ['undefined | ((value: string) => void)', true],
     ['string | number', false],
     ['undefinedValue | string', false],
   ])('typeAllowsUndefined(%j) is %s', (type, expected) => {
