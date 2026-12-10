@@ -1963,7 +1963,10 @@ releases missed):
   or object property that had no list. A script that relied on an import of a
   property definition without `required` to remove the name from the list needs
   `required: false` in the definition now. `updateManagedObjectSchemaFlatProperty`
-  changes the list only when `changedFields` has a boolean `required`.
+  changes the list only when `changedFields` has a boolean `required`. It also no
+  longer appends the property name to the `order` of the type when `order` does not
+  list it (it did, through `setSchemaProperty`); the property keeps its place in
+  `properties` and its place, or its absence, in `order`.
 
 **Deprecation**:
 

@@ -477,16 +477,39 @@ describe("setSchemaProperty and the type's required list", () => {
         { type: 'string', required: false },
         undefined,
       ],
+      [
+        'false: removing the only name leaves an empty list, not a missing one',
+        ['userName'],
+        { type: 'string', required: false },
+        [],
+      ],
     ])('%s', (_description, before, propertyData, after) => {
+      const given = before ? [...before] : undefined;
       const container: Record<string, any> = { properties: {} };
-      if (before) container.required = [...before];
+      if (given) container.required = given;
       setSchemaProperty(container, 'userName', propertyData);
       if (after === undefined) {
         expect('required' in container).toBe(false);
       } else {
         expect(container.required).toEqual(after);
       }
+      // the array that the caller passed is not changed in place
+      expect(given).toEqual(before);
     });
+  });
+
+  test('a false required leaves the place of the name in order as it was', () => {
+    const container: Record<string, any> = {
+      properties: { mail: { type: 'string' }, userName: { type: 'string' } },
+      order: ['userName', 'mail'],
+      required: ['userName'],
+    };
+    setSchemaProperty(container, 'userName', {
+      type: 'string',
+      required: false,
+    });
+    expect(container.order).toEqual(['userName', 'mail']);
+    expect(container.required).toEqual([]);
   });
 
   test('still writes the property and appends its name to order once', () => {
@@ -690,7 +713,10 @@ describe("setSchemaProperty and the type's required list", () => {
         changedFields: { required: false },
         state: mockConfigState(),
       });
-      expect(written().required).toEqual(['userName', 'sn', 'mail']);
+      expect(written()).toEqual({
+        ...templateSchema('alpha_user'),
+        required: ['userName', 'sn', 'mail'],
+      });
     });
   });
 });
@@ -783,6 +809,34 @@ describe('mergeManagedObjectSchemaPropertyFields and the update of a flat proper
     returnByDefault: false,
     usageDescription: 'keep me',
     items,
+  });
+
+  /**
+   * The changed fields as the command line builds them (frodo-cli
+   * `idm-schema-property-update`): every field is present and the ones the user
+   * did not pass are `undefined`.
+   */
+  const cliShaped = (
+    given: Partial<ManagedObjectSchemaPropertyFields>
+  ): Partial<ManagedObjectSchemaPropertyFields> => ({
+    type: undefined,
+    array: undefined,
+    title: undefined,
+    description: undefined,
+    required: undefined,
+    searchable: undefined,
+    userEditable: undefined,
+    notViewable: undefined,
+    returnByDefault: undefined,
+    defaultValue: undefined,
+    enumValues: undefined,
+    enumTitles: undefined,
+    onRetrieveScript: undefined,
+    onStoreScript: undefined,
+    deriveFromRelationship: undefined,
+    deriveFields: undefined,
+    flatten: undefined,
+    ...given,
   });
 
   type Change = {
@@ -893,6 +947,16 @@ describe('mergeManagedObjectSchemaPropertyFields and the update of a flat proper
       fields: {
         enumValues: ['active', 'retired', 'new'],
         enumTitles: ['Active', 'Retired', 'New'],
+      },
+      paths: ['/enum', '/enumTitles'],
+    },
+    {
+      name: 'enum values replaced by others of the same count',
+      property: statusProperty,
+      propertyName: 'status',
+      fields: {
+        enumValues: ['active', 'blocked'],
+        enumTitles: ['Active', 'Blocked'],
       },
       paths: ['/enum', '/enumTitles'],
     },
@@ -1125,6 +1189,94 @@ describe('mergeManagedObjectSchemaPropertyFields and the update of a flat proper
       expect(outcomes.alpha_user).toEqual({ changed: 62, refused: 8 });
     });
 
+    test('the result shares no object with the property on every property of the template that the builder accepts', () => {
+      const shared: string[] = [];
+      for (const type of templateTypes) {
+        for (const [name, current] of Object.entries<Record<string, unknown>>(
+          type.schema.properties ?? {}
+        )) {
+          let merged: Record<string, unknown>;
+          try {
+            merged = mergeManagedObjectSchemaPropertyFields(name, current, {
+              title: 'Changed title',
+            });
+          } catch {
+            continue;
+          }
+          const paths = sharedObjects(current, merged);
+          if (paths.length > 0) shared.push(`${type.name}.${name}: ${paths}`);
+        }
+      }
+      expect(shared).toEqual([]);
+    });
+
+    describe('changed fields shaped as the command line builds them (every field present, the ones not passed undefined)', () => {
+      test('a description alone changes the description path and nothing else, on every property of the template that the builder accepts', () => {
+        const odd: string[] = [];
+        let merges = 0;
+        for (const type of templateTypes) {
+          for (const [name, current] of Object.entries<Record<string, unknown>>(
+            type.schema.properties ?? {}
+          )) {
+            let merged: Record<string, unknown>;
+            try {
+              merged = mergeManagedObjectSchemaPropertyFields(
+                name,
+                current,
+                cliShaped({ description: 'Another description' })
+              );
+            } catch {
+              continue;
+            }
+            merges++;
+            const paths = changedPaths(current, merged);
+            if (paths.join() !== '/description') {
+              odd.push(`${type.name}.${name}: ${paths}`);
+            }
+          }
+        }
+        expect(odd).toEqual([]);
+        expect(merges).toBeGreaterThan(150);
+      });
+
+      test('no field passed returns the property as it is', () => {
+        for (const name of [
+          'userName',
+          'cn',
+          'effectiveRoles',
+          'preferences',
+        ]) {
+          const current = prop(name);
+          expect(
+            mergeManagedObjectSchemaPropertyFields(name, current, cliShaped({}))
+          ).toEqual(current);
+        }
+      });
+
+      test('an undefined title does not blank the title, undefined flags do not flip the flags, an undefined list does not empty the list', () => {
+        const current = statusProperty();
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          'status',
+          current,
+          cliShaped({ description: 'The status' })
+        );
+        expect(merged).toEqual({ ...current, description: 'The status' });
+        expect(merged.title).toBe('Status');
+        expect(merged.userEditable).toBe(false);
+        expect(merged.searchable).toBe(true);
+        expect(merged.enum).toEqual(['active', 'retired']);
+      });
+
+      test('the one field that is passed is applied as it is without the others', () => {
+        const merged = mergeManagedObjectSchemaPropertyFields(
+          'userName',
+          prop('userName'),
+          cliShaped({ searchable: false })
+        );
+        expect(changedPaths(prop('userName'), merged)).toEqual(['/searchable']);
+      });
+    });
+
     test('refuses to turn an array into a single value when its items hold keys the library does not model', () => {
       expect(() =>
         mergeManagedObjectSchemaPropertyFields(
@@ -1295,6 +1447,69 @@ describe('mergeManagedObjectSchemaPropertyFields and the update of a flat proper
         mergeManagedObjectSchemaPropertyFields('userName', alphaUser.userName, {
           title: 'Login',
         })
+      );
+    });
+
+    test('changed fields shaped as the command line builds them change only the named path in the config sent', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update(
+        'alpha_user',
+        'userName',
+        cliShaped({ description: 'Login name' })
+      );
+      expect(changedPaths(before, writtenManagedConfig())).toEqual([
+        pathOf('userName', 'description'),
+      ]);
+    });
+
+    test('changed fields with a required that is not a boolean leave the list of the type alone', async () => {
+      const list = ['userName', 'givenName', 'sn', 'mail'];
+      for (const propertyName of ['userName', 'telephoneNumber']) {
+        for (const junk of ['yes', null, 1, ['a']]) {
+          putConfigEntityApi.mockClear();
+          getConfigEntityApi.mockResolvedValue(managedConfigOf('alpha_user'));
+          await update('alpha_user', propertyName, {
+            required: junk as unknown as boolean,
+          });
+          expect(writtenManagedConfig().objects[0].schema.required).toEqual(
+            list
+          );
+        }
+      }
+    });
+
+    test('the updated property keeps its place among the properties of the type', async () => {
+      const before = managedConfigOf('alpha_user');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update('alpha_user', 'givenName', { title: 'First name' });
+      expect(
+        Object.keys(writtenManagedConfig().objects[0].schema.properties)
+      ).toEqual(Object.keys(before.objects[0].schema.properties));
+    });
+
+    test('a property that order does not list is not added to order, and a type without order does not get one', async () => {
+      const before = managedConfigOf('alpha_user');
+      expect(before.objects[0].schema.order).not.toContain('aliasList');
+      getConfigEntityApi.mockResolvedValue(structuredClone(before));
+      await update('alpha_user', 'aliasList', { title: 'Aliases' });
+      expect(writtenManagedConfig().objects[0].schema.order).toEqual(
+        before.objects[0].schema.order
+      );
+      const unordered = {
+        _id: 'managed',
+        objects: [
+          {
+            name: 'custom',
+            schema: { properties: { note: { type: 'string', title: 'Note' } } },
+          },
+        ],
+      };
+      putConfigEntityApi.mockClear();
+      getConfigEntityApi.mockResolvedValue(structuredClone(unordered));
+      await update('custom', 'note', { title: 'Remark' });
+      expect(writtenManagedConfig().objects[0].schema).not.toHaveProperty(
+        'order'
       );
     });
 
