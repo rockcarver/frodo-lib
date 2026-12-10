@@ -1767,6 +1767,38 @@ describe('the worst finding of a journey across verdicts', () => {
     expect(cut(20).verdict).toBe('UNGATED_DEFINITE');
   });
 
+  it('does not use the gate condition rule when a wrong wire reaches Success, which is a critical finding of its own', () => {
+    // a session path ends at a gate whose False outcome leads to Success; another path reaches Success by a gate condition
+    const wire = (order: string[]) => {
+      const connections: Record<string, string> = {};
+      for (const name of order) connections[name] = name === 'cond' ? 'g' : 'x';
+      return byId(
+        analyze(
+          snapshot(
+            [
+              journey('j', 'c', {
+                c: ref('ChoiceCollectorNode', connections),
+                g: expired(),
+                x: ref('SessionDataNode', { outcome: 'w' }),
+                w: ref(GATE, {
+                  ...gateOutcomes(SUCCESS, FAILURE),
+                  FALSE: SUCCESS,
+                }),
+              }),
+            ],
+            [config('c', order), config('g', GATE_IDS), config('w', GATE_IDS)]
+          )
+        )
+      ).j;
+    };
+    for (const order of ORDERS)
+      expect(wire(order)).toMatchObject({
+        verdict: 'UNGATED_DEFINITE',
+        denyReachesSuccess: true,
+        sessionBound: true,
+      });
+  });
+
   it('keeps what a journey that evaluates the journey reads: the verdict of its worst gating, not the finding of the record', () => {
     // the inner journey has a path with no subject (low, since it is evaluated) and a gate condition (medium): the record
     // says the gate condition, and the journey that calls it still sees an ungated inner journey

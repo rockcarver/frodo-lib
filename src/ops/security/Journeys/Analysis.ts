@@ -242,8 +242,8 @@ const MEDIUM_RATING = 3;
  * verdict that is the path of the highest rating; across verdicts a path that
  * reaches Success through the condition outcome of a gate (medium) wins over a
  * path that is only review, low or info, and loses to a path that the checks
- * rate medium or higher. A journey that evaluates this one still reads its
- * gating, not that finding. The outcomes of a node are followed in the order of
+ * rate medium or higher (and to a wrong wire, which is critical). A journey that
+ * evaluates this one still reads its gating, not that finding. The outcomes of a node are followed in the order of
  * their names, so that of two paths of the same rating the record always shows
  * the same one, whatever the order in which the platform lists the outcomes.
  *
@@ -707,8 +707,10 @@ export function analyzeSessionGates(
     // (medium, a fact) outranks a path that only asks for a review or an info (a doubt, a custom gate) and a definite path
     // that is rated below it (a session that starts from an existing one, a journey that others evaluate). A journey that
     // evaluates this one still reads `verdict`, so that this never makes an ungated inner journey look gated or less open.
+    // Not when the search was cut short, and not when a wrong wire reaches Success: that finding is critical and its own.
     const conditionFirst =
       !truncated &&
+      found.deny === undefined &&
       found.condition !== undefined &&
       (found.definite === undefined ||
         rating(trail[found.definite]) < MEDIUM_RATING);
