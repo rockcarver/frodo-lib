@@ -477,6 +477,102 @@ describe('security evidence values', () => {
     expect(safeSecurityEvidenceValue(mail)).toBe(mail);
   });
 
+  it('masks a bearer credential and a token that starts like a JSON web token', () => {
+    // built from parts, as the addresses are, so that no line reads like a credential
+    const word = ['canary', 'token', 'value', '7'].join('-');
+    const web = ['eyJhbGciOiJub25lIn0', 'eyJzdWIiOiJ4In0', 'c2lnbmF0dXJl'].join(
+      '.'
+    );
+    expect(safeSecurityEvidenceValue(`Bearer ${word}`)).toBe('Bearer ***');
+    expect(safeSecurityEvidenceValue(`login with bearer\t${word}, again`)).toBe(
+      'login with bearer\t***, again'
+    );
+    expect(safeSecurityEvidenceValue(`Basic ${word}=`)).toBe('Basic ***');
+    expect(safeSecurityEvidenceValue(`Bearer ${web}`)).toBe('Bearer ***');
+    expect(safeSecurityEvidenceValue(`token ${web} used`)).toBe(
+      'token *** used'
+    );
+    expect(safeSecurityEvidenceValue(`${web.slice(0, 14)}`)).toBe('***');
+    expect(safeSecurityEvidenceValue([`Bearer ${word}`])).toEqual([
+      'Bearer ***',
+    ]);
+    expect(safeSecurityPlanValue({ k: `Bearer ${word}` })).toEqual({
+      k: 'Bearer ***',
+    });
+    for (const plain of [
+      'Password reset',
+      'Bearer',
+      'eyJ',
+      'a bearer-less journey',
+    ])
+      expect(safeSecurityEvidenceValue(plain)).toBe(plain);
+  });
+
+  it('keeps a name that starts with Basic or Bearer, because a word is not a token', () => {
+    for (const name of [
+      'Basic Login',
+      'Basic Registration',
+      'Basic Web App',
+      'The basic journey',
+      'Login (Basic auth)',
+      'Passwordless Basic Profile',
+      'Basic Self-Service',
+      'Bearer Authentication',
+      'Basic Login v2',
+      'Basic Login(v2)',
+    ])
+      expect(safeSecurityEvidenceValue(name)).toBe(name);
+    // a token that is shaped like one is masked: a digit, an equals sign, a dot, a plus or a slash decides
+    for (const [text, masked] of [
+      ['Basic Registration2', 'Basic ***'],
+      ['Basic dXNlcjpwYXNz=', 'Basic ***'],
+      ['Basic abcdefgh.ijkl', 'Basic ***'],
+      ['Basic abcdefgh+ijkl', 'Basic ***'],
+      ['Bearer abcdefgh/ijkl)', 'Bearer ***'],
+      ['Basic abcd123', 'Basic abcd123'],
+    ])
+      expect(safeSecurityEvidenceValue(text)).toBe(masked);
+  });
+
+  it('masks a token from 8 characters on and keeps one of 7, with the digit that makes it a token', () => {
+    for (const [text, expected] of [
+      ['Bearer abcd123', 'Bearer abcd123'],
+      ['Bearer abcd1234', 'Bearer ***'],
+      ['Bearer abcd12345', 'Bearer ***'],
+      ['Basic abc12345', 'Basic ***'],
+      ['Basic abc1234', 'Basic abc1234'],
+      ['Basic a.b.c.d.', 'Basic ***'],
+      ['Basic a.b.c.d', 'Basic a.b.c.d'],
+    ])
+      expect([text, safeSecurityEvidenceValue(text)]).toEqual([text, expected]);
+  });
+
+  it('counts the underscore as a character of a token, so that the credentials of the usual services are masked', () => {
+    // built from parts so that no line reads like a credential
+    const github = ['ghp', '1234567890abcdefABCD'].join('_');
+    const stripe = ['sk', 'live', 'abcdefgh1234'].join('_');
+    for (const token of [github, stripe, 'ab1_cdef', 'a_1_2_3_4'])
+      expect([token, safeSecurityEvidenceValue(`Bearer ${token}`)]).toEqual([
+        token,
+        'Bearer ***',
+      ]);
+    // the underscore alone makes no token of a name
+    expect(safeSecurityEvidenceValue('Basic Login_Page')).toBe(
+      'Basic Login_Page'
+    );
+    expect(safeSecurityEvidenceValue('Basic a_b_c_d_e_f')).toBe(
+      'Basic a_b_c_d_e_f'
+    );
+  });
+
+  it('masks a bearer credential that a cut leaves unfinished at the end', () => {
+    const cut = safeSecurityEvidenceValue(
+      `${'x'.repeat(SECURITY_VALUE_MAX_LENGTH - 12)} Bearer S3CRET-CAN-ARY-TAIL`
+    ) as string;
+    expect(cut).not.toContain('S3');
+    expect(cut.endsWith('Bearer ***')).toBe(true);
+  });
+
   // Built from parts so that no line of this file reads like an address.
   const withInfo = (before: string, info: string, after: string) =>
     [before, info, '@', after].join('');

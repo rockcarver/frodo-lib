@@ -1,0 +1,62 @@
+{
+  "id": "journey.gate-outcome-reaches-success",
+  "family": "JRN",
+  "title": "Journey {element._id} lets a failed login outcome reach a session",
+  "name": "Gate outcome that should deny leads to Success",
+  "risk": "critical",
+  "explanation": "A gate node such as Identity Store Decision has one outcome for a verified requester and others (False, Locked) that should stop the journey. When one of the others is wired to Success, a requester who fails the check still receives a session. The journey looks protected in the console because the gate is on the path, which is why this wiring is easy to miss.",
+  "riskRationale": "The wiring defeats the gate on a journey that can be called directly, so any requester can obtain a session without proving who they are. The impact depends on what the session can reach and on whether the failing outcome can be triggered by a requester.",
+  "applies": {
+    "deployments": ["cloud", "forgeops", "classic"]
+  },
+  "guide": [],
+  "claims": [],
+  "read": "journeys",
+  "evaluate": {
+    "type": "each",
+    "where": {
+      "all": [
+        {"path": "enabled", "op": "eq", "value": true},
+        {"path": "innerTreeOnly", "op": "eq", "value": false},
+        {"path": "transactionalOnly", "op": "eq", "value": false},
+        {"path": "noSession", "op": "eq", "value": false},
+        {"path": "denyReachesSuccess", "op": "eq", "value": true}
+      ]
+    }
+  },
+  "subject": {
+    "type": "journey",
+    "id": "{element._id}"
+  },
+  "evidence": ["path", "denyReachesSuccess", "verdict"],
+  "mitigation": {
+    "strategy": "manual",
+    "summary": "Wire the outcome that denies (False, Locked and the others that are not a pass) to Failure or to a retry step, so that only the pass outcome of the gate leads to Success.",
+    "preconditions": [],
+    "reversible": true,
+    "manual": {
+      "console": "Journeys > journey > the gate node > its outcomes",
+      "docs": []
+    },
+    "script": []
+  },
+  "requires": {
+    "lib": "5.0.0-72"
+  },
+  "tests": [
+    {
+      "name": "a deny outcome that leads to Success is a finding",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "UNGATED_DEFINITE", "identitySource": true, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": true, "callers": 0, "path": ["ValidatedUsernameNode[ValidatedUsernameNode]outcome", "IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE"], "opaqueNodes": 0}
+      ],
+      "expect": "finding"
+    },
+    {
+      "name": "a gate wired correctly is clean",
+      "data": [
+        {"_id": "j1", "enabled": true, "innerTreeOnly": false, "transactionalOnly": false, "noSession": false, "mustRun": false, "verdict": "GATED", "identitySource": false, "createsAccount": false, "sessionBound": false, "denyReachesSuccess": false, "callers": 0, "path": [], "opaqueNodes": 0}
+      ],
+      "expect": "none"
+    }
+  ]
+}

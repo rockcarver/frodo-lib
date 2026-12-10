@@ -1,5 +1,12 @@
 import StateImpl from '../../shared/State';
 import { getVersionFromPackage } from '../../shared/Version';
+import {
+  BASELINE_CHECKS,
+  BUNDLED_CHECKS,
+  neededBy,
+  NEWEST_VERSION,
+  notLoadedAt,
+} from '../../test/utils/SecurityCatalogueKit';
 import { FrodoError } from '../FrodoError';
 import { BUILTIN_SECURITY_CATALOGUE, SECURITY_CAPABILITIES } from './Catalogue';
 import Security, {
@@ -10,7 +17,6 @@ import Security, {
   statusChecks,
   validateChecks,
 } from './SecurityOps';
-import { securityVersionAtLeast } from './Version';
 
 const state = StateImpl({
   deploymentType: 'cloud',
@@ -22,7 +28,7 @@ const state = StateImpl({
 const findingOptions = {
   state,
   realm: 'alpha',
-  versions: { lib: SECURITY_CAPABILITIES.baseline },
+  versions: { lib: NEWEST_VERSION },
   checks: ['authn.lockout-disabled'],
   readSource: () => ({
     accountlockout: {
@@ -73,10 +79,6 @@ describe('security facade operations', () => {
 
   it('uses the package semver rather than the decorated display version', async () => {
     const running = getVersionFromPackage();
-    const shipped = securityVersionAtLeast(
-      running,
-      SECURITY_CAPABILITIES.baseline
-    );
     const result = await scanSecurity({
       ...findingOptions,
       checks: ['authn.demo-key-alias'],
@@ -86,32 +88,40 @@ describe('security facade operations', () => {
     expect(result.tool.lib).toBe(running);
     expect(result.tool.lib).not.toContain(process.version);
     expect(result.tool.lib).not.toContain('display');
-    // before the release that carries the catalogue nothing loads, and the
-    // result says why; from that release on every bundled check loads
-    expect(result.catalogue.notLoaded).toHaveLength(shipped ? 0 : 13);
-    if (!shipped)
-      expect(result.catalogue.notLoaded[0].reason).toBe(
-        `needs frodo-lib >= ${SECURITY_CAPABILITIES.baseline}`
-      );
-    expect(result.coverage.checksNotLoaded).toBe(shipped ? 0 : 13);
+    // the checks that the running library is too old for do not load, and the
+    // result says why
+    const missing = notLoadedAt(running);
+    expect(result.catalogue.notLoaded).toHaveLength(missing);
+    for (const entry of result.catalogue.notLoaded)
+      expect(entry.reason).toBe(`needs frodo-lib >= ${neededBy(entry.id)}`);
+    expect(result.coverage.checksNotLoaded).toBe(missing);
   });
 
-  it('loads 0 checks at the version before the catalogue and says so, 13 at the baseline', async () => {
+  it('loads no check before the catalogue, the baseline checks at the baseline and every check from the version of the newest source', async () => {
     const before = await scanSecurity({
       ...findingOptions,
       versions: { lib: '5.0.0-70' },
     });
-    expect(before.catalogue.notLoaded).toHaveLength(13);
+    expect(before.catalogue.notLoaded).toHaveLength(BUNDLED_CHECKS);
     expect(before.catalogue.notLoaded[0].reason).toBe(
       `needs frodo-lib >= ${SECURITY_CAPABILITIES.baseline}`
     );
-    const at = await scanSecurity(findingOptions);
-    expect(at.catalogue.notLoaded).toHaveLength(0);
-    const later = await scanSecurity({
+    const at = await scanSecurity({
       ...findingOptions,
-      versions: { lib: '5.0.1' },
+      versions: { lib: SECURITY_CAPABILITIES.baseline },
     });
-    expect(later.catalogue.notLoaded).toHaveLength(0);
+    expect(at.catalogue.notLoaded).toHaveLength(
+      BUNDLED_CHECKS - BASELINE_CHECKS
+    );
+    for (const entry of at.catalogue.notLoaded)
+      expect(entry.reason).toBe(`needs frodo-lib >= ${NEWEST_VERSION}`);
+    for (const lib of [NEWEST_VERSION, '5.0.1']) {
+      const later = await scanSecurity({
+        ...findingOptions,
+        versions: { lib },
+      });
+      expect(later.catalogue.notLoaded).toHaveLength(0);
+    }
   });
 
   it('honors strict catalogue coverage', async () => {
@@ -120,7 +130,7 @@ describe('security facade operations', () => {
       strictCatalogue: true,
       versions: { lib: '5.0.0-70' },
     });
-    expect(result.coverage.checksNotLoaded).toBe(13);
+    expect(result.coverage.checksNotLoaded).toBe(BUNDLED_CHECKS);
     expect(result.exitCode).toBe(2);
   });
 
@@ -182,7 +192,7 @@ describe('security facade operations', () => {
   it('validates all bundled inline tests locally', async () => {
     const result = await validateChecks({
       state,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
     });
     expect(result.problems).toEqual([]);
     expect(result.testResults).toHaveLength(
@@ -197,10 +207,33 @@ describe('security facade operations', () => {
 
   it('loads and reports catalogue status locally', () => {
     expect(
+      loadChecks({ state, versions: { lib: NEWEST_VERSION } }).checks
+    ).toHaveLength(BUNDLED_CHECKS);
+    expect(
       loadChecks({ state, versions: { lib: SECURITY_CAPABILITIES.baseline } })
         .checks
-    ).toHaveLength(13);
-    expect(statusChecks({ state }).version).toBe('2026-12-08');
+    ).toHaveLength(BASELINE_CHECKS);
+    expect(statusChecks({ state }).version).toBe('2026-12-10');
+  });
+
+  it('reads a baseline that an earlier catalogue version wrote, keeps its findings known and writes the new version back', async () => {
+    const first = await scanSecurity(findingOptions);
+    const older = structuredClone(first.nextBaseline) as {
+      tool: { catalogue: { version: string } };
+    };
+    older.tool.catalogue.version = '2026-12-08';
+    expect(first.nextBaseline.tool).toMatchObject({
+      catalogue: { version: '2026-12-10' },
+    });
+    const again = await scanSecurity({
+      ...findingOptions,
+      baseline: older as never,
+    });
+    expect(again.findings.map((finding) => finding.status)).toEqual(['known']);
+    expect(again.exitCode).toBe(0);
+    expect(again.nextBaseline.tool).toMatchObject({
+      catalogue: { version: '2026-12-10' },
+    });
   });
 
   it('describes an independent finding and composes baseline comparison', async () => {

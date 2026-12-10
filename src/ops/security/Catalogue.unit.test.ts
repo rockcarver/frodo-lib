@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto';
 import StateImpl from '../../shared/State';
+import {
+  BUNDLED_CHECKS,
+  NEWEST_VERSION,
+} from '../../test/utils/SecurityCatalogueKit';
 import { FrodoError } from '../FrodoError';
 import {
   BUILTIN_SECURITY_CATALOGUE,
   declaredSecurityChecks,
+  derivedSecurityMinimum,
   loadSecurityCatalogue,
   resolveSecurityVersions,
   SECURITY_CAPABILITIES,
@@ -18,7 +23,7 @@ import type {
 } from './SecurityTypes';
 
 const BASELINE = SECURITY_CAPABILITIES.baseline;
-const versions = { lib: BASELINE };
+const versions = { lib: NEWEST_VERSION };
 const policy = policyJson as Record<string, unknown>;
 const state = StateImpl({
   deploymentType: 'cloud',
@@ -1147,7 +1152,7 @@ describe('runtime versions', () => {
     });
     const loaded = loadSecurityCatalogue({ versions: { lib: '5.0.0+build' } });
     expect(loaded.notLoaded).toEqual([]);
-    expect(loaded.checks).toHaveLength(13);
+    expect(loaded.checks).toHaveLength(BUNDLED_CHECKS);
   });
 
   it.each([
@@ -1184,7 +1189,7 @@ describe('runtime versions', () => {
     const old = loadSecurityCatalogue({
       layers: [layer([needsCli])],
       policy,
-      versions: { lib: BASELINE, cli: '4.9.9' },
+      versions: { lib: NEWEST_VERSION, cli: '4.9.9' },
     });
     expect(old.notLoaded[0]).toMatchObject({
       have: 'frodo-cli 4.9.9',
@@ -1193,7 +1198,7 @@ describe('runtime versions', () => {
     const enough = loadSecurityCatalogue({
       layers: [layer([needsCli])],
       policy,
-      versions: { lib: BASELINE, cli: '5.0.0' },
+      versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
     });
     expect(loadedIds(enough)).toContain('xx.probe');
   });
@@ -1208,7 +1213,7 @@ describe('runtime versions', () => {
     const result = loadSecurityCatalogue({
       layers: [layer([check])],
       policy,
-      versions: { lib: BASELINE, cli: '5.0.0' },
+      versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
     });
     const loaded = result.checks.find((entry) => entry.id === 'xx.probe');
     expect(loaded?.mitigation.strategy).toBe('manual');
@@ -1218,15 +1223,31 @@ describe('runtime versions', () => {
     expect(result.notLoaded[0]).toMatchObject({ scope: 'mitigation' });
   });
 
-  it('keeps the bundled placeholder in one constant', () => {
-    const files = Object.values(SECURITY_CAPABILITIES).filter(
-      (value) => typeof value === 'object'
-    ) as Record<string, string>[];
-    for (const group of files)
-      for (const version of Object.values(group))
-        if (typeof version === 'string') expect(version).toBe(BASELINE);
+  /** The capabilities that came after the baseline, with the library version that first ships each (a placeholder until that release is cut). */
+  const LATER: Record<string, string> = { 'sources.journeys': '5.0.0-72' };
+
+  it('states for each capability the library version that first ships it', () => {
+    const stated: Record<string, string> = {};
+    for (const [group, entries] of Object.entries(SECURITY_CAPABILITIES))
+      if (typeof entries === 'object')
+        for (const [name, version] of Object.entries(
+          entries as Record<string, string>
+        ))
+          stated[`${group}.${name}`] = version;
+    // every capability is at the baseline, the first release with the catalogue, unless it is listed as later
+    const expected = Object.fromEntries(
+      Object.keys(stated).map((key) => [key, LATER[key] ?? BASELINE])
+    );
+    expect(stated).toEqual(expected);
+    expect(Object.keys(LATER).every((key) => key in stated)).toBe(true);
+  });
+
+  it('asks of each bundled check the highest version of the capabilities it uses', () => {
     for (const check of BUILTIN_SECURITY_CATALOGUE.checks)
-      expect(check.requires.lib).toBe(BASELINE);
+      expect([check.id, check.requires.lib]).toEqual([
+        check.id,
+        derivedSecurityMinimum(check).check,
+      ]);
   });
 });
 

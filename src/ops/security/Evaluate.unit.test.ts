@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import { jest } from '@jest/globals';
+import {
+  BUNDLED_CHECKS,
+  NEWEST_VERSION,
+} from '../../test/utils/SecurityCatalogueKit';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
@@ -17,7 +21,7 @@ import type {
 const policy = policyJson as Record<string, unknown>;
 const loaded = loadSecurityCatalogue({
   policy,
-  versions: { lib: SECURITY_CAPABILITIES.baseline },
+  versions: { lib: NEWEST_VERSION },
   mode: 'author',
 });
 
@@ -25,7 +29,7 @@ describe('bundled security catalogue', () => {
   it('loads every check without problems', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.notLoaded).toEqual([]);
-    expect(loaded.checks).toHaveLength(13);
+    expect(loaded.checks).toHaveLength(BUNDLED_CHECKS);
     expect(loaded.layers[0].origin).toBe('frodo');
   });
 
@@ -107,7 +111,7 @@ describe('catalogue layers', () => {
     const result = loadSecurityCatalogue({
       layers: [makeCustom()],
       policy,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
       mode: 'author',
     });
     expect(result.problems).toEqual([]);
@@ -136,7 +140,7 @@ describe('catalogue layers', () => {
     const result = loadSecurityCatalogue({
       layers: [check],
       policy,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
       mode: 'author',
     });
     expect(result.problems).toEqual([]);
@@ -160,7 +164,7 @@ describe('catalogue layers', () => {
     const disabled = loadSecurityCatalogue({
       layers: [layer],
       policy,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
     });
     const disabledCheck = disabled.checks.find(
       (check) => check.id === 'acme.session-idle'
@@ -179,7 +183,7 @@ describe('catalogue layers', () => {
     const enabled = loadSecurityCatalogue({
       layers: [layer],
       policy,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
       allowCustomAutomatic: true,
     });
     expect(
@@ -192,7 +196,7 @@ describe('catalogue layers', () => {
     const result = loadSecurityCatalogue({
       layers: [makeCustom(true, false)],
       policy,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
       mode: 'author',
     });
     expect(result.problems.join('\n')).toContain(
@@ -256,7 +260,7 @@ describe('catalogue layers', () => {
         malformedScript,
       ],
       policy,
-      versions: { lib: SECURITY_CAPABILITIES.baseline },
+      versions: { lib: NEWEST_VERSION },
       mode: 'author',
     });
     expect(loadedBad.checks.map((check) => check.id)).toEqual(
@@ -486,7 +490,7 @@ describe('the values a mitigation plan would write are bounded', () => {
   // The user info of a URL is a secret: it must not reach a report.
   const secret = 'S3CRET-CANARY';
   const withSecret = ['http://user:', secret, '@a/cb'].join('');
-  const versions = { lib: SECURITY_CAPABILITIES.baseline };
+  const versions = { lib: NEWEST_VERSION };
   const clientFixture = {
     _id: 'c1',
     coreOAuth2ClientConfig: { redirectionUris: ['http://a/cb', 'https://k'] },

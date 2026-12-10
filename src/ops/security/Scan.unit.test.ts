@@ -4,6 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { getVersionFromPackage } from '../../shared/Version';
+import {
+  BUNDLED_CHECKS,
+  neededBy,
+  NEWEST_VERSION,
+  notLoadedAt,
+} from '../../test/utils/SecurityCatalogueKit';
 import { FrodoError } from '../FrodoError';
 import { BUILTIN_SECURITY_CATALOGUE, SECURITY_CAPABILITIES } from './Catalogue';
 import {
@@ -28,11 +34,10 @@ import type {
 } from './SecurityTypes';
 import { readAuthenticationSecuritySource } from './Sources/AuthenticationSettings';
 import { readProviderSecuritySource } from './Sources/OAuth2Provider';
-import { securityVersionAtLeast } from './Version';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const BASELINE = SECURITY_CAPABILITIES.baseline;
-const versions = { lib: BASELINE };
+const versions = { lib: NEWEST_VERSION };
 const state = StateImpl({
   deploymentType: 'cloud',
   host: 'https://example.invalid/am',
@@ -52,9 +57,9 @@ const scan = (options: Partial<ScanSecurityOptions> = {}) =>
   scanSecurity({ state, realm: 'alpha', versions, ...options });
 
 describe('the version gate of the bundled catalogue', () => {
-  it('loads every bundled check when the library is at or after the catalogue baseline, none before', async () => {
+  it('loads the bundled checks that the library is new enough for, and names the version that each other one needs', async () => {
     const running = getVersionFromPackage();
-    const shipped = securityVersionAtLeast(running, BASELINE);
+    const missing = notLoadedAt(running);
     const result = await scanSecurity({
       state,
       realm: 'alpha',
@@ -62,14 +67,14 @@ describe('the version gate of the bundled catalogue', () => {
     });
     expect(result.tool.lib).toBe(running);
     expect(result.tool.lib).not.toContain(process.version);
-    expect(result.coverage.checksNotLoaded).toBe(shipped ? 0 : 13);
-    expect(result.catalogue.notLoaded).toHaveLength(shipped ? 0 : 13);
-    if (!shipped)
-      for (const entry of result.catalogue.notLoaded)
-        expect(entry.reason).toBe(`needs frodo-lib >= ${BASELINE}`);
+    expect(result.coverage.checksNotLoaded).toBe(missing);
+    expect(result.catalogue.notLoaded).toHaveLength(missing);
+    // each check that is not loaded names the version that it needs
+    for (const entry of result.catalogue.notLoaded)
+      expect(entry.reason).toBe(`needs frodo-lib >= ${neededBy(entry.id)}`);
     const status = statusChecks({ state });
     expect(status.versions).toEqual({ lib: running });
-    expect(status.notLoaded).toHaveLength(shipped ? 0 : 13);
+    expect(status.notLoaded).toHaveLength(missing);
   });
 
   it('says that nothing ran, and fails a strict scan, when no check is loaded', async () => {
@@ -79,7 +84,7 @@ describe('the version gate of the bundled catalogue', () => {
       strictCatalogue: true,
     });
     expect(result.coverage.checksRun).toBe(0);
-    expect(result.coverage.checksNotLoaded).toBe(13);
+    expect(result.coverage.checksNotLoaded).toBe(BUNDLED_CHECKS);
     expect(result.exitCode).toBe(2);
   });
 

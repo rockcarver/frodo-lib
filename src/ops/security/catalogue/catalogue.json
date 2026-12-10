@@ -1,5 +1,5 @@
 {
   "schema": 1,
-  "catalogue": "2026-12-08",
-  "note": "Declarative checks only. A check that needs real analysis (journey path analysis, cross-artifact joins) is a named built-in evaluator in code and is listed in the catalogue with evaluate.type = builtin. Maintainers approve checks and mitigations at their declared strength; claims and guides are optional provenance, so an uncited quote is not a gate. A cited quote must still be verified."
+  "catalogue": "2026-12-10",
+  "note": "Declarative checks only. A check that needs real analysis (journey path analysis, cross-artifact joins) reads a source that derives one record per artifact in code, and stays data: an each check over those records. Maintainers approve checks and mitigations at their declared strength; claims and guides are optional provenance, so an uncited quote is not a gate. A cited quote must still be verified."
 }
