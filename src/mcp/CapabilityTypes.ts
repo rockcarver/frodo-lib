@@ -327,12 +327,17 @@ export type OperationCapabilityMeta = {
    *
    * @remarks
    * The generic text names things that most capabilities do not have, so a hint is written for a capability that returns a
-   * large result of one object (an export, a read of one entity) and for which a narrower read or export exists. Write it as
-   * one sentence that stands alone, because it is shown without the rest of the descriptor:
+   * large result of one object (an export, a read of one entity), or a page that the platform pages and the runtime does not
+   * cut, and for which a narrower read or a smaller page exists. Write it as one sentence that stands alone, because it is
+   * shown without the rest of the descriptor:
    *
    * - A name in backticks is a capability id, or a parameter of this capability, or a parameter of the capability named
    *   before it in the sentence. The test of the inventory reads the sentence that way and fails for any other name. Put a
    *   value or the key of an option in double quotes, never in backticks.
+   * - It never tells the caller to set an option to the value that the call has without it: the call of an export without
+   *   `options` passes the default of its descriptor or of the facade, and a hint that asks for that value repeats the large
+   *   call. The test of the inventory lists every option key and value that a hint puts in double quotes, and compares it with
+   *   those defaults.
    * - A capability that the sentence names is offered by every policy that offers this one, so that the caller can follow it.
    * - It names no option or command of a command line, and no tool of the MCP server.
    *

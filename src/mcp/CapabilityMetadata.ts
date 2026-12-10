@@ -448,7 +448,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Bulk journey export. In MCP, scope="bulk" defaults to a thin export bundle (deps=false, useStringArrays=true, coords=true). Request deps=true only when a full dependency bundle is required.',
     largeResultHint:
-      'Export one journey with `authn.journey.exportJourney` and its `treeId`, or pass `options` with "deps" set to false to leave out the scripts, email templates, SAML providers, social identity providers and themes.',
+      'Export one journey with `authn.journey.exportJourney` and its `treeId`.',
   },
   'app.template.readCatalog': {
     // The whole catalog is about 1.5 MB of form definitions, far over what a
@@ -3881,7 +3881,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Exports the entire tenant configuration in one call, whose graph includes cloud.secret.exportSecrets (ESV secret values), secretStore.exportSecretStores (global and per-realm), and OAuth2/SAML/social-IdP client configs. Previously medium purely from the export operationType default; the aggregate payload is at least as sensitive as any individual secret-bearing export it pulls in.',
     largeResultHint:
-      'Export one type with the export capability of that type, for example `script.exportScripts`, or pass `options` that export less: "onlyRealm", "onlyGlobal", or "includeStatic" or "includeDynamic" set to false.',
+      'Export one type with the export capability of that type, for example `script.exportScripts`, or pass `options` with "onlyRealm" or "onlyGlobal" set to true, or with "includeStatic" or "includeDynamic" set to false.',
   },
   'config.importFullConfiguration': {
     mutating: true,
@@ -4540,7 +4540,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   },
   'script.exportScripts': {
     largeResultHint:
-      'Export one script with `script.exportScript` and its `scriptId`, or with `script.exportScriptByName` and its `scriptName`, or pass `options` with "includeDefault" set to false to leave out the default scripts.',
+      'Export one script with `script.exportScript` and its `scriptId`, or with `script.exportScriptByName` and its `scriptName`.',
   },
   'cloud.iga.requestType.exportRequestTypes': {
     largeResultHint:
