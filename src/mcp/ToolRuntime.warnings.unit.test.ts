@@ -94,7 +94,9 @@ describe('detectRelationshipPathFilter', () => {
     '/roles[\n  /_refResourceId eq "x" ]',
     // the name ends at a parenthesis, a bracket or a blank
     '(roles/_ref pr)',
+    '(roles/_ref)',
     'roles[_ref pr]',
+    'roles[_ref]',
     // a single-valued relationship is flagged too: the check is syntactic
     'manager/_ref eq "managed/alpha_user/x"',
     // a value in single quotes is not hidden: it is not a form that the filters have, and it only costs one more sentence

@@ -132,17 +132,18 @@ function quotedWordsOf(hint: string): string[] {
   return [...hint.matchAll(/"([^"]*)"/g)].map((match) => match[1]);
 }
 
-/** What is wrong with the double-quoted words of a hint, in words: a word that nothing accounts for, or an entry that the hint lacks. */
+/**
+ * What is wrong with the double-quoted words of a hint, in words: a word that nothing accounts for, an entry that the hint
+ * lacks, and a true or false that the hint says an option is set to when the entry says the other.
+ */
 function quotedWordProblems(
   hint: string,
   accounted: QuotedWords | undefined
 ): string[] {
-  const known = [
-    ...Object.keys(accounted?.options ?? {}),
-    ...(accounted?.values ?? []),
-  ];
+  const options = accounted?.options ?? {};
+  const known = [...Object.keys(options), ...(accounted?.values ?? [])];
   const words = quotedWordsOf(hint);
-  return [
+  const problems = [
     ...words
       .filter((word) => !known.includes(word))
       .map(
@@ -152,6 +153,16 @@ function quotedWordProblems(
       .filter((word) => !words.includes(word))
       .map((word) => `no longer puts "${word}" in double quotes`),
   ];
+  for (const [key, value] of Object.entries(options)) {
+    if (typeof value !== 'boolean' || !words.includes(key)) continue;
+    const said = /set to (true|false)\b/.exec(
+      hint.slice(hint.indexOf(`"${key}"`))
+    )?.[1];
+    if (said !== String(value)) {
+      problems.push(`does not say that "${key}" is set to ${value}`);
+    }
+  }
+  return problems;
 }
 
 /** The value that a literal in the text of a default parameter has. */
@@ -202,6 +213,15 @@ function optionDefaultsOf(
     }
   }
   return defaults;
+}
+
+/** The options that a hint asks for although the call has no value for them without them: a key that the options type does not have. */
+function optionsTheCallLacks(
+  descriptor: Parameters<typeof optionDefaultsOf>[0],
+  asked: Record<string, unknown>
+): string[] {
+  const defaults = optionDefaultsOf(descriptor);
+  return Object.keys(asked).filter((key) => !(key in defaults));
 }
 
 /** The options that a hint asks for with the value that the call has without them. */
@@ -308,6 +328,18 @@ describe('the options that the hints ask for', () => {
     }
   );
 
+  test.each(
+    Object.entries(QUOTED_IN_HINTS)
+      .filter(([, words]) => words.options)
+      .map(([id, words]) => [id, words.options!])
+  )(
+    '%s: every option that the hint asks for is one that the call has a value for without it',
+    (id, asked) => {
+      const descriptor = byId.get(id as string)!;
+      expect(optionsTheCallLacks(descriptor, asked as any)).toEqual([]);
+    }
+  );
+
   test('every capability with an entry in the table has a hint', () => {
     for (const id of Object.keys(QUOTED_IN_HINTS)) {
       expect(byId.get(id)?.largeResultHint).toBeDefined();
@@ -398,6 +430,25 @@ describe('the check of a hint', () => {
     ).toEqual(['onlyRealm', 'includeStatic']);
   });
 
+  test('an option that the call has no value for is a problem: the key is not one of the options', () => {
+    expect(
+      optionsTheCallLacks(byId.get('oauth2oidc.client.exportOAuth2Clients')!, {
+        dep: false,
+      })
+    ).toEqual(['dep']);
+    expect(
+      optionsTheCallLacks(byId.get('oauth2oidc.client.exportOAuth2Clients')!, {
+        deps: false,
+      })
+    ).toEqual([]);
+    // a key that the facade lists with the value undefined is one that the call has
+    expect(
+      optionsTheCallLacks(byId.get('idm.config.exportConfigEntities')!, {
+        entitiesToExport: ['managed'],
+      })
+    ).toEqual([]);
+  });
+
   test('a word in double quotes that nothing accounts for is a problem, and so is an entry that the hint lacks', () => {
     const accounted: QuotedWords = { options: { includeDefault: true } };
     expect(
@@ -415,6 +466,13 @@ describe('the check of a hint', () => {
       'puts "includeDefaults" in double quotes, which nothing accounts for',
       'no longer puts "includeDefault" in double quotes',
     ]);
+    // the value that the hint says is the one of the entry, not the other
+    expect(
+      quotedWordProblems(
+        'Pass `options` with "includeDefault" set to false.',
+        accounted
+      )
+    ).toEqual(['does not say that "includeDefault" is set to true']);
     expect(quotedWordProblems('Read one part.', undefined)).toEqual([]);
     expect(quotedWordProblems('Read "managed".', undefined)).toEqual([
       'puts "managed" in double quotes, which nothing accounts for',
