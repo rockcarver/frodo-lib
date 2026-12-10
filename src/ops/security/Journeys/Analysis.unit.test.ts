@@ -1701,7 +1701,7 @@ describe('the worst finding of a journey across verdicts', () => {
   });
 
   it('reports the flags and the path of the gate condition when it wins', () => {
-    // the gate condition path names an identity, the other path starts from a session
+    // the gate condition path names an identity; the other path creates an account, starts from a session and ends at a doubt
     const named = (order: string[]) => {
       const connections: Record<string, string> = {};
       for (const name of order)
@@ -1714,7 +1714,9 @@ describe('the worst finding of a journey across verdicts', () => {
                 c: ref('ChoiceCollectorNode', connections),
                 who: username('g'),
                 g: expired(),
-                x: ref('SessionDataNode', { outcome: SUCCESS }),
+                x: ref('CreateObjectNode', { outcome: 's' }),
+                s: ref('SessionDataNode', { outcome: 'u' }),
+                u: ref('NodeTypeOfTomorrow', { o: SUCCESS }),
               }),
             ],
             [
