@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-01
 decision-makers:
   - maintainers
@@ -10,6 +10,7 @@ applies-to:
 issues:
   - rockcarver/frodo-lib#1114
   - rockcarver/frodo-cli#1365
+seal: sha256-g1:d87ecca3c92cc93e5d80202fea846428280c3b183a78b76587accec46e91ed14
 ---
 
 # A platform-defined object that regular functions must not touch has its own system modules and a hard-coded list
