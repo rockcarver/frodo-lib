@@ -1409,6 +1409,336 @@ describe('the worst path of a journey', () => {
   });
 });
 
+describe('the worst finding of a journey across verdicts', () => {
+  type Node = ReturnType<typeof ref>;
+  /** The condition outcome of a gate leads to Success: a gate condition, medium. */
+  const expired = () =>
+    ref(GATE, { ...gateOutcomes(SUCCESS, FAILURE), EXPIRED: SUCCESS });
+  /** The other paths that reach Success, and the verdict that each gives alone. */
+  const OTHERS: Record<string, [() => Node, string]> = {
+    'a doubt (review)': [
+      () => ref('NodeTypeOfTomorrow', { o: SUCCESS }),
+      'UNGATED_POSSIBLE',
+    ],
+    'a custom gate (info)': [
+      () => ref('ScriptedDecisionNode', { true: SUCCESS, false: FAILURE }),
+      'PROBABLY_GATED',
+    ],
+    'a session that starts from an existing one (review)': [
+      () => ref('SessionDataNode', { outcome: SUCCESS }),
+      'UNGATED_DEFINITE',
+    ],
+  };
+  /** A journey whose first node chooses between the path through the gate condition and another path, in the order given. */
+  const twoPaths = (
+    other: Node,
+    order: string[] = ['cond', 'other'],
+    callers = false
+  ) => {
+    const connections: Record<string, string> = {};
+    for (const name of order) connections[name] = name === 'cond' ? 'g' : 'x';
+    const journeys = [
+      journey('j', 'c', {
+        c: ref('ChoiceCollectorNode', connections),
+        g: expired(),
+        x: other,
+      }),
+    ];
+    const configs = [config('c', order), config('g', GATE_IDS)];
+    if (callers) {
+      journeys.push(
+        journey('parent', 'i', {
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        })
+      );
+      configs.push(config('i', ['true', 'false'], { tree: 'j' }));
+    }
+    return byId(analyze(snapshot(journeys, configs))).j;
+  };
+  const ORDERS = [
+    ['cond', 'other'],
+    ['other', 'cond'],
+  ];
+
+  it.each(Object.entries(OTHERS))(
+    'lets a gate condition (medium) win over %s on another path, whatever the order of the outcomes',
+    (_, [other, alone]) => {
+      for (const order of ORDERS) {
+        expect(twoPaths(other(), order).verdict).toBe('GATE_CONDITION');
+      }
+      // the same graph without the gate condition is the verdict of the other path alone
+      const only = byId(
+        analyze(
+          snapshot(
+            [
+              journey('j', 'c', {
+                c: ref('ChoiceCollectorNode', { other: 'x' }),
+                x: other(),
+              }),
+            ],
+            [config('c', ['other'])]
+          )
+        )
+      ).j;
+      expect(only.verdict).toBe(alone);
+    }
+  );
+
+  it('lets a gate condition win over a path that has no subject when another journey evaluates the journey, and not when none does', () => {
+    const none = () => ref('SetStateNode', { outcome: SUCCESS });
+    for (const order of ORDERS) {
+      expect(twoPaths(none(), order, true).verdict).toBe('GATE_CONDITION');
+      expect(twoPaths(none(), order).verdict).toBe('UNGATED_DEFINITE');
+    }
+  });
+
+  it('keeps an ungated path that the checks rate as medium or higher over a gate condition', () => {
+    for (const [name, node] of [
+      [
+        'creates an account',
+        () => ref('CreateObjectNode', { outcome: SUCCESS }),
+      ],
+      [
+        'names an identity',
+        () => ref('ValidatedUsernameNode', { outcome: SUCCESS }),
+      ],
+      ['has no subject', () => ref('SetStateNode', { outcome: SUCCESS })],
+    ] as [string, () => Node][])
+      for (const order of ORDERS)
+        expect([name, order, twoPaths(node(), order).verdict]).toEqual([
+          name,
+          order,
+          'UNGATED_DEFINITE',
+        ]);
+  });
+
+  it('reports the flags and the path of the gate condition when it wins', () => {
+    // the gate condition path names an identity, the other path starts from a session
+    const named = (order: string[]) => {
+      const connections: Record<string, string> = {};
+      for (const name of order)
+        connections[name] = name === 'cond' ? 'who' : 'x';
+      return byId(
+        analyze(
+          snapshot(
+            [
+              journey('j', 'c', {
+                c: ref('ChoiceCollectorNode', connections),
+                who: username('g'),
+                g: expired(),
+                x: ref('SessionDataNode', { outcome: SUCCESS }),
+              }),
+            ],
+            [
+              config('c', order),
+              config('who', ['outcome']),
+              config('g', GATE_IDS),
+            ]
+          )
+        )
+      ).j;
+    };
+    for (const order of ORDERS)
+      expect(named(order)).toMatchObject({
+        verdict: 'GATE_CONDITION',
+        identitySource: true,
+        sessionBound: false,
+        createsAccount: false,
+        path: [
+          'ChoiceCollectorNode[ChoiceCollectorNode]cond',
+          'ValidatedUsernameNode[ValidatedUsernameNode]outcome',
+          'IdentityStoreDecisionNode[IdentityStoreDecisionNode]EXPIRED',
+        ],
+      });
+  });
+
+  it('does not use the gate condition rule when the search was cut short', () => {
+    // a session path, a gate condition path, then a node with more outcomes than the limit of states
+    const cut = (limit?: number) =>
+      byId(
+        analyze(
+          snapshot(
+            [
+              journey('j', 'c', {
+                c: ref('ChoiceCollectorNode', { a: 'x', b: 'g', z: 'f' }),
+                x: ref('SessionDataNode', { outcome: SUCCESS }),
+                g: expired(),
+                f: ref(
+                  'LoginCountDecisionNode',
+                  Object.fromEntries(
+                    Array.from({ length: 40 }, (_, at) => [`o${at}`, FAILURE])
+                  )
+                ),
+              }),
+            ],
+            [config('c', ['a', 'b', 'z']), config('g', GATE_IDS)]
+          ),
+          limit ? { limits: { maxStates: limit } } : undefined
+        )
+      ).j;
+    expect(cut().verdict).toBe('GATE_CONDITION');
+    expect(cut(20).verdict).toBe('UNGATED_DEFINITE');
+  });
+
+  it('keeps what a journey that evaluates the journey reads: the verdict of its worst gating, not the finding of the record', () => {
+    // the inner journey has a path with no subject (low, since it is evaluated) and a gate condition (medium): the record
+    // says the gate condition, and the journey that calls it still sees an ungated inner journey
+    const data = snapshot(
+      [
+        journey('child', 'c', {
+          c: ref('ChoiceCollectorNode', { cond: 'g', other: 'x' }),
+          g: expired(),
+          x: ref('SetStateNode', { outcome: SUCCESS }),
+        }),
+        journey('parent', 'i', {
+          i: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+        }),
+      ],
+      [
+        config('c', ['cond', 'other']),
+        config('g', GATE_IDS),
+        config('i', ['true', 'false'], { tree: 'child' }),
+      ]
+    );
+    expect(byId(analyze(data))).toMatchObject({
+      child: { verdict: 'GATE_CONDITION', callers: 1 },
+      parent: { verdict: 'UNGATED_DEFINITE' },
+    });
+  });
+});
+
+describe('paths of the same rating', () => {
+  const ORDERS = [
+    ['a', 'b', 'c'],
+    ['a', 'c', 'b'],
+    ['b', 'a', 'c'],
+    ['b', 'c', 'a'],
+    ['c', 'a', 'b'],
+    ['c', 'b', 'a'],
+  ];
+  /** The outcomes of a node in the order given, each leading to the node that `target` says. */
+  const wired = (order: string[], target: (name: string) => string) =>
+    Object.fromEntries(order.map((name) => [name, target(name)]));
+  const records = (build: (order: string[]) => SessionGateSnapshot) =>
+    ORDERS.map((order) => only(build(order)));
+
+  it('shows the same path and flags for every order of the outcomes of the decision between them', () => {
+    // three branches that each reach Success with no subject: the evidence is the path through the first outcome by name
+    const found = records((order) =>
+      snapshot(
+        [
+          journey('j', 'u', {
+            u: username('d'),
+            d: ref(
+              'ChoiceCollectorNode',
+              wired(order, (name) => `n${name}`)
+            ),
+            na: ref('SetStateNode', { outcome: SUCCESS }),
+            nb: ref('SetStateNode', { outcome: SUCCESS }),
+            nc: ref('SetStateNode', { outcome: SUCCESS }),
+          }),
+        ],
+        [config('u', ['outcome']), config('d', order)]
+      )
+    );
+    for (const record of found) expect(record).toEqual(found[0]);
+    expect(found[0].path).toEqual([
+      'ValidatedUsernameNode[ValidatedUsernameNode]outcome',
+      'ChoiceCollectorNode[ChoiceCollectorNode]a',
+      'SetStateNode[SetStateNode]outcome',
+    ]);
+  });
+
+  it('shows the same path for every order when the branches meet in one node', () => {
+    const found = records((order) =>
+      snapshot(
+        [
+          journey('j', 'u', {
+            u: username('d'),
+            d: ref(
+              'ChoiceCollectorNode',
+              wired(order, () => 'm')
+            ),
+            m: ref('SetStateNode', { outcome: SUCCESS }),
+          }),
+        ],
+        [config('u', ['outcome']), config('d', order)]
+      )
+    );
+    for (const record of found) expect(record).toEqual(found[0]);
+    expect(found[0].path[1]).toBe('ChoiceCollectorNode[ChoiceCollectorNode]a');
+  });
+
+  it('shows the same wrong wire for every order of the outcomes', () => {
+    // two gates that each lead a failing outcome to Success, behind different outcomes of one node
+    const found = records((order) =>
+      snapshot(
+        [
+          journey('j', 'u', {
+            u: username('d'),
+            d: ref(
+              'ChoiceCollectorNode',
+              wired(order, (name) => `g${name}`)
+            ),
+            ga: ref(GATE, {
+              ...gateOutcomes(SUCCESS, FAILURE),
+              FALSE: SUCCESS,
+            }),
+            gb: ref(GATE, {
+              ...gateOutcomes(SUCCESS, FAILURE),
+              LOCKED: SUCCESS,
+            }),
+            gc: ref(GATE, {
+              ...gateOutcomes(SUCCESS, FAILURE),
+              FALSE: SUCCESS,
+            }),
+          }),
+        ],
+        [
+          config('u', ['outcome']),
+          config('d', order),
+          config('ga', GATE_IDS),
+          config('gb', GATE_IDS),
+          config('gc', GATE_IDS),
+        ]
+      )
+    );
+    for (const record of found) expect(record).toEqual(found[0]);
+    expect(found[0]).toMatchObject({ denyReachesSuccess: true });
+    expect(found[0].path).toContain(
+      'IdentityStoreDecisionNode[IdentityStoreDecisionNode]FALSE'
+    );
+    expect(found[0].path[1]).toBe('ChoiceCollectorNode[ChoiceCollectorNode]a');
+  });
+
+  it('never shows a path of a lower rating because it came first', () => {
+    const found = records((order) =>
+      snapshot(
+        [
+          journey('j', 'c', {
+            c: ref(
+              'ChoiceCollectorNode',
+              wired(order, (name) => `n${name}`)
+            ),
+            na: ref('SetStateNode', { outcome: SUCCESS }),
+            nb: username(SUCCESS),
+            nc: ref('SessionDataNode', { outcome: SUCCESS }),
+          }),
+        ],
+        [config('c', order)]
+      )
+    );
+    for (const record of found)
+      expect(record).toMatchObject({
+        identitySource: true,
+        path: [
+          'ChoiceCollectorNode[ChoiceCollectorNode]b',
+          'ValidatedUsernameNode[ValidatedUsernameNode]outcome',
+        ],
+      });
+  });
+});
+
 describe('inner journeys', () => {
   const parent = (inner: SessionGateJourney[], tree = 'child') =>
     snapshot(

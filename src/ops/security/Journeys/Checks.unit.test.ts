@@ -19,6 +19,7 @@ import {
   snapshot,
   SUCCESS,
 } from '../../../test/utils/SecurityJourneyKit';
+import { runSecurityChecks } from '../Evaluate';
 import {
   analyzeSessionGates,
   type SessionGateRecord,
@@ -256,6 +257,95 @@ describe('the journey checks', () => {
     expect(await run('ScriptedDecisionNode', 'RESTNode')).toEqual({
       j: ['journey.custom-gate-undeclared'],
     });
+  });
+
+  it('report the gate condition alone when a path of the journey also rests on a doubt', async () => {
+    const run = async (extra: Record<string, ReturnType<typeof ref>>) =>
+      journeyFindings(
+        analyzeSessionGates(
+          snapshot(
+            [
+              journey('j', 'c', {
+                c: ref('ChoiceCollectorNode', {
+                  cond: 'g',
+                  ...Object.fromEntries(
+                    Object.keys(extra).map((id) => ['via-' + id, id])
+                  ),
+                }),
+                g: ref('IdentityStoreDecisionNode', {
+                  TRUE: SUCCESS,
+                  FALSE: FAILURE,
+                  LOCKED: FAILURE,
+                  CANCELLED: FAILURE,
+                  EXPIRED: SUCCESS,
+                }),
+                ...extra,
+              }),
+            ],
+            [
+              config('c', [
+                'cond',
+                ...Object.keys(extra).map((id) => 'via-' + id),
+              ]),
+              config('g', ['TRUE', 'FALSE', 'LOCKED', 'CANCELLED', 'EXPIRED']),
+            ]
+          )
+        )
+      );
+    expect(await run({})).toEqual({
+      j: ['journey.gate-condition-reaches-success'],
+    });
+    expect(await run({ x: ref('NodeTypeOfTomorrow', { o: SUCCESS }) })).toEqual(
+      {
+        j: ['journey.gate-condition-reaches-success'],
+      }
+    );
+    expect(
+      await run({
+        x: ref('ScriptedDecisionNode', { true: SUCCESS, false: FAILURE }),
+      })
+    ).toEqual({ j: ['journey.gate-condition-reaches-success'] });
+  });
+
+  it('give the same finding, with the same fingerprint, for every order in which the platform lists the outcomes', async () => {
+    const fingerprints = async (order: string[]) => {
+      const connections = Object.fromEntries(
+        order.map((name) => [name, 'n' + name])
+      );
+      const result = await runSecurityChecks({
+        checks: JOURNEY_CHECKS,
+        readSource: () =>
+          structuredClone(
+            analyzeSessionGates(
+              snapshot(
+                [
+                  journey('tie', 'u', {
+                    u: ref('ValidatedUsernameNode', { outcome: 'd' }),
+                    d: ref('ChoiceCollectorNode', connections),
+                    na: ref('SetStateNode', { outcome: SUCCESS }),
+                    nb: ref('SetStateNode', { outcome: SUCCESS }),
+                  }),
+                ],
+                [
+                  config('u', ['outcome']),
+                  config('d', order),
+                  config('na', ['outcome']),
+                  config('nb', ['outcome']),
+                ]
+              )
+            )
+          ),
+      });
+      return result.findings.map((finding) => [
+        finding.check,
+        finding.fingerprint,
+        finding.evidence,
+      ]);
+    };
+    const first = await fingerprints(['a', 'b']);
+    expect(first).toHaveLength(1);
+    expect(first[0][0]).toBe('journey.session-not-gated');
+    expect(await fingerprints(['b', 'a'])).toEqual(first);
   });
 
   it('rate a journey that has no gate by how sure the path is and what it names', () => {

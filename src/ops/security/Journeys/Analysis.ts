@@ -181,7 +181,10 @@ interface Member {
 }
 
 interface Analysis {
+  /** What a journey that evaluates this one reads: whether it can be trusted as a gate. */
   verdict: SessionGateVerdict | 'UNRESOLVED';
+  /** What the record of this journey says, which is the worst finding of its paths (the same as `verdict` unless a gate condition outranks it). */
+  shown: SessionGateVerdict | 'UNRESOLVED';
   /** A path that reaches Success rests on a doubt, so that a journey that evaluates this one cannot call itself probably gated. */
   doubt: boolean;
   identitySource: boolean;
@@ -199,6 +202,9 @@ const OPAQUE_ROW: Readonly<NodeClassificationRow> = Object.freeze({
 });
 
 const lower = (value: unknown): string => String(value).toLowerCase();
+
+/** The rating of the checks' ladder that is the risk medium: an account that is created, and a gate condition that leads to Success. */
+const MEDIUM_RATING = 3;
 
 /**
  * Decide, for every journey of a realm, whether it can issue a session without
@@ -229,7 +235,14 @@ const lower = (value: unknown): string => String(value).toLowerCase();
  *
  * When a journey has several paths to Success, the record describes the worst
  * of them (the one that the checks rate highest), so that the order in which a
- * tenant lists the outcomes of a node never lowers a finding.
+ * tenant lists the outcomes of a node never lowers a finding. Within one
+ * verdict that is the path of the highest rating; across verdicts a path that
+ * reaches Success through the condition outcome of a gate (medium) wins over a
+ * path that is only review, low or info, and loses to a path that the checks
+ * rate medium or higher. A journey that evaluates this one still reads its
+ * gating, not that finding. The outcomes of a node are followed in the order of
+ * their names, so that of two paths of the same rating the record always shows
+ * the same one, whatever the order in which the platform lists the outcomes.
  *
  * @param snapshot - The journeys and the node configurations that were read.
  * @param options - The classification and limits to use; the defaults for a scan.
@@ -285,6 +298,7 @@ export function analyzeSessionGates(
   const analyze = (name: unknown, stack: string[]): Analysis => {
     const none: Analysis = {
       verdict: 'UNRESOLVED',
+      shown: 'UNRESOLVED',
       doubt: true,
       identitySource: false,
       createsAccount: false,
@@ -434,6 +448,7 @@ export function analyzeSessionGates(
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
       verdict,
+      shown: verdict,
       doubt: true,
       identitySource: false,
       createsAccount: false,
@@ -494,7 +509,7 @@ export function analyzeSessionGates(
     // in which the platform lists the outcomes of a node.
     const hasCallers = (callers.get(journey._id)?.size ?? 0) > 0;
     const rating = (step: Step): number => {
-      if (step.creates) return 3;
+      if (step.creates) return MEDIUM_RATING;
       if (step.bound) return 1;
       if (step.ident) return 5;
       return hasCallers ? 2 : 4;
@@ -589,9 +604,12 @@ export function analyzeSessionGates(
         state.bound ||
         members.some(({ type }) => type === SESSION_DATA_NODE_TYPE);
       const isInner = reference.nodeType === INNER_TREE_NODE_TYPE;
-      for (const [outcome, target] of Object.entries(
-        reference.connections ?? {}
-      )) {
+      // the outcomes are followed in the order of their names, so that which of two paths of the same rating the record shows
+      // does not depend on the order in which the platform lists them; the last one pushed is searched first
+      const edges = Object.entries(reference.connections ?? {}).sort(
+        ([left], [right]) => (left < right ? 1 : left > right ? -1 : 0)
+      );
+      for (const [outcome, target] of edges) {
         let edge = edgeClass(state.id, reference, outcome);
         let nextOo = oo;
         let nextOd = od;
@@ -659,25 +677,38 @@ export function analyzeSessionGates(
               : !canReach().has(journey.entryNodeId)
                 ? 'NO_SUCCESS_PATH'
                 : 'GATED';
+    // The record says the worst finding of the journey. A path that reaches Success through the condition outcome of a gate
+    // (medium, a fact) outranks a path that only asks for a review or an info (a doubt, a custom gate) and a definite path
+    // that is rated below it (a session that starts from an existing one, a journey that others evaluate). A journey that
+    // evaluates this one still reads `verdict`, so that this never makes an ungated inner journey look gated or less open.
+    const conditionFirst =
+      !truncated &&
+      found.condition !== undefined &&
+      (found.definite === undefined ||
+        rating(trail[found.definite]) < MEDIUM_RATING);
+    const shownAt = conditionFirst ? found.condition : chosen;
+    let shown: SessionGateVerdict = conditionFirst ? 'GATE_CONDITION' : verdict;
     let path =
       found.deny !== undefined
         ? pathOf(found.deny)
-        : chosen !== undefined
-          ? pathOf(chosen)
+        : shownAt !== undefined
+          ? pathOf(shownAt)
           : [];
     if (truncated && verdict !== 'UNGATED_DEFINITE') {
       // the search was cut short: that is never an answer that the journey is gated
       verdict = 'UNGATED_POSSIBLE';
+      shown = verdict;
       path = [
         `[not verified: the journey has more than ${limits.maxStates} paths to follow]`,
       ];
     }
     return {
       verdict,
+      shown,
       doubt: sawDoubt || truncated,
-      identitySource: chosen !== undefined && trail[chosen].ident,
-      createsAccount: chosen !== undefined && trail[chosen].creates,
-      sessionBound: chosen !== undefined && trail[chosen].bound,
+      identitySource: shownAt !== undefined && trail[shownAt].ident,
+      createsAccount: shownAt !== undefined && trail[shownAt].creates,
+      sessionBound: shownAt !== undefined && trail[shownAt].bound,
       denyReachesSuccess: found.deny !== undefined,
       path,
       opaqueNodes,
@@ -694,7 +725,7 @@ export function analyzeSessionGates(
       transactionalOnly: journey.transactionalOnly === true,
       noSession: journey.noSession === true,
       mustRun: journey.mustRun === true,
-      verdict: result.verdict as SessionGateVerdict,
+      verdict: result.shown as SessionGateVerdict,
       identitySource: result.identitySource,
       createsAccount: result.createsAccount,
       sessionBound: result.sessionBound,
