@@ -289,7 +289,14 @@ export type ManagedObjectSchemaOps = {
    * exist -- use
    * {@link ManagedObjectSchemaOps.createManagedObjectSchemaRelationshipProperty}
    * instead. Only the fields present in `changedFields` change; everything
-   * else keeps its current value. A configured reverse side's descriptor is
+   * else keeps its current value, the keys of the property that the library
+   * does not model included (the grant type of its reference properties, its
+   * policies, the further entries of its resource collection, the id the
+   * server assigned; see
+   * {@link ManagedObjectSchemaOps.mergeManagedObjectSchemaRelationshipPropertyFields}
+   * for how a change is applied). A change of the to-many setting moves the
+   * property's core between the node and `items` and keeps all of its keys. A
+   * configured reverse side's descriptor is
    * always re-supplied (required by the v2 API on every write of a
    * bidirectional property), regardless of `withReverse`; `withReverse`
    * additionally applies `changedFields`' overrides to the reverse side
@@ -2563,43 +2570,14 @@ export async function updateManagedObjectSchemaRelationshipProperty({
         );
       }
     }
-    const overrides = pruneUndefinedFields(changedFields);
-    const mergedForwardFields = {
-      ...extractManagedObjectSchemaRelationshipPropertyFields(current),
-      ...overrides,
-    };
-    const mergedReverseFields =
-      reverseCurrent && reverseIdentity
-        ? withReverse
-          ? {
-              ...extractManagedObjectSchemaRelationshipPropertyFields(
-                reverseCurrent
-              ),
-              ...overrides,
-            }
-          : extractManagedObjectSchemaRelationshipPropertyFields(reverseCurrent)
-        : undefined;
-    const forwardPayload = buildManagedObjectSchemaRelationshipPropertyPayload(
-      propertyName,
-      mergedForwardFields,
-      mergedReverseFields && reverseIdentity
-        ? toManagedObjectSchemaRelationshipReverseFields(
-            reverseIdentity.propertyName,
-            mergedReverseFields
-          )
-        : undefined
-    );
-    let reversePayload: Record<string, unknown> | undefined;
-    if (withReverse && mergedReverseFields && reverseIdentity) {
-      reversePayload = buildManagedObjectSchemaRelationshipPropertyPayload(
-        reverseIdentity.propertyName,
-        mergedReverseFields,
-        toManagedObjectSchemaRelationshipReverseFields(
-          propertyName,
-          mergedForwardFields
-        )
+    const { forward: forwardPayload, reverse: reversePayload } =
+      mergeManagedObjectSchemaRelationshipPropertyFields(
+        propertyName,
+        current,
+        changedFields,
+        reverseCurrent ?? undefined,
+        withReverse
       );
-    }
     await updateManagedObjectSchemaProperty({
       type,
       propertyName,

@@ -2782,4 +2782,113 @@ describe('mergeManagedObjectSchemaRelationshipPropertyFields and the update of a
       ).toBe(members.description);
     });
   });
+
+  describe('updateManagedObjectSchemaRelationshipProperty writes what the merge returns', () => {
+    beforeEach(() => {
+      getManagedObjectSchemaPropertyApi.mockReset();
+      putManagedObjectSchemaPropertyApi.mockReset();
+      putManagedObjectSchemaPropertyApi.mockResolvedValue({});
+      getManagedObjectSchemaPropertyApi.mockImplementation(
+        async (args: any) => {
+          const found = propertiesOf(args.type)?.[args.propertyName];
+          if (!found) {
+            const error: any = new Error('not found');
+            error.response = { status: 404 };
+            throw error;
+          }
+          return found;
+        }
+      );
+    });
+
+    const putBody = (call: number) =>
+      (putManagedObjectSchemaPropertyApi.mock.calls[call][0] as any)
+        .propertyData as Record<string, any>;
+
+    async function update(
+      typeName: string,
+      name: string,
+      changedFields: Partial<ManagedObjectSchemaRelationshipPropertyFields>,
+      withReverse = false
+    ) {
+      return updateManagedObjectSchemaRelationshipProperty({
+        type: typeName,
+        propertyName: name,
+        changedFields,
+        withReverse,
+        state: mockConfigState(),
+      });
+    }
+
+    test('roles with a new description puts the property plus the description plus the descriptor', async () => {
+      const current = property('alpha_user', 'roles');
+      const { forward } = await update('alpha_user', 'roles', {
+        description: 'Changed text',
+      });
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(1);
+      expect(changedPaths(current, putBody(0))).toEqual([
+        '/description',
+        '/items/resourceCollection/0/reverseProperty',
+      ]);
+      expect(forward).toEqual(putBody(0));
+    });
+
+    test('the body of a to-one property: only the field and the descriptor change', async () => {
+      const current = property('alpha_user', 'manager');
+      await update('alpha_user', 'manager', { searchable: true });
+      expect(changedPaths(current, putBody(0))).toEqual([
+        descriptorPath(current),
+        '/searchable',
+      ]);
+    });
+
+    test('authzRoles keeps its internal/role target', async () => {
+      await update('alpha_user', 'authzRoles', { description: 'X' });
+      expect(putBody(0).items.resourceCollection[0].path).toBe('internal/role');
+      expect(JSON.stringify(putBody(0))).not.toContain('managed/undefined');
+    });
+
+    test('teammember.authzRoles keeps both entries of the resource collection', async () => {
+      await update('teammember', 'authzRoles', { description: 'X' });
+      expect(putBody(0).items.resourceCollection).toHaveLength(2);
+    });
+
+    test('with the reverse side both bodies are put, each as the merge returns it', async () => {
+      const roles = property('alpha_user', 'roles');
+      const members = property('alpha_role', 'members');
+      const result = await update(
+        'alpha_user',
+        'roles',
+        { description: 'Changed text' },
+        true
+      );
+      expect(putManagedObjectSchemaPropertyApi).toHaveBeenCalledTimes(2);
+      const merged = mergeManagedObjectSchemaRelationshipPropertyFields(
+        'roles',
+        roles,
+        { description: 'Changed text' },
+        members,
+        true
+      );
+      expect(putBody(0)).toEqual(merged.forward);
+      expect(putBody(1)).toEqual(merged.reverse);
+      expect(result.forward).toEqual(merged.forward);
+      expect(result.reverse).toEqual({
+        type: 'alpha_role',
+        propertyName: 'members',
+        propertyData: merged.reverse,
+      });
+      expect(
+        (putManagedObjectSchemaPropertyApi.mock.calls[1][0] as any).type
+      ).toBe('alpha_role');
+    });
+
+    test('to-one to to-many keeps the core through the write', async () => {
+      await update('alpha_user', 'roles', { many: false });
+      expect(
+        putBody(0).properties._refProperties.properties._grantType
+      ).toBeDefined();
+      expect(putBody(0).type).toBe('relationship');
+    });
+  });
 });
