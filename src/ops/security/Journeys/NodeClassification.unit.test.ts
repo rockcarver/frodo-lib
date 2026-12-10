@@ -199,7 +199,7 @@ describe('the node classification table', () => {
         reasons[String(row.reason)] = (reasons[String(row.reason)] ?? 0) + 1;
       else expect([id, row.reason]).toEqual([id, undefined]);
     }
-    expect(reasons).toEqual({ custom: 23, unknown: 2 });
+    expect(reasons).toEqual({ custom: 6, unknown: 19 });
     // a type that has no row is a doubt as well
     expect(classifyNodeType('NodeTypeOfTomorrow')).toMatchObject({
       nodeClass: 'opaque',
@@ -208,13 +208,61 @@ describe('the node classification table', () => {
     expect(classifyNodeType('ScriptedDecisionNode').reason).toBe('custom');
   });
 
-  it('classifies as opaque the two gates whose outcomes are not confirmed on a tenant', () => {
-    for (const id of ['AmsterJwtDecisionNode', 'TypingDNADecisionNode'])
+  it('lists as custom only the nodes whose logic is the customer or a remote system, one by one', () => {
+    const custom = Object.entries(NODE_CLASSIFICATION)
+      .filter(([, row]) => row.reason === 'custom')
+      .map(([id]) => id)
+      .sort();
+    expect(custom).toEqual([
+      'DaVinciNode',
+      'IGCommunication',
+      'RESTNode',
+      'ScriptedDecisionNode',
+      'designer-4b76e2122a0541498f380072cd115683',
+      'designer-a605506774a848f7877b4d17a453bd39',
+    ]);
+  });
+
+  it('classifies as unknown the shipped nodes whose outcomes are not confirmed on a tenant, with one note', () => {
+    const unconfirmed = Object.entries(NODE_CLASSIFICATION)
+      .filter(([, row]) => row.reason === 'unknown')
+      .map(([id]) => id)
+      .sort();
+    expect(unconfirmed).toEqual([
+      'AmsterJwtDecisionNode',
+      'BackChannelStatusNode',
+      'KbaVerifyNode',
+      'OS_Auth_ActivateDeviceNode',
+      'OS_Auth_AddDeviceNode',
+      'OS_Auth_CheckActivationNode',
+      'OS_Auth_CheckSessionStatusNode',
+      'OS_Auth_GenerateChallengeNode',
+      'OS_Auth_GetUserAuthenticatorNode',
+      'OS_Auth_UserLoginNode',
+      'OS_Auth_UserRegisterNode',
+      'OS_Auth_VDPAssignAuthenticatorNode',
+      'OS_Auth_VDPGenerateVOTPNode',
+      'OS_Auth_VDPUserRegisterNode',
+      'OS_Auth_ValidateEventNode',
+      'OS_Auth_ValidateTransactionNode',
+      'OS_Auth_VisualCodeNode',
+      'OS_Auth_VisualCodeStopNode',
+      'TypingDNADecisionNode',
+    ]);
+    for (const id of unconfirmed)
       expect(NODE_CLASSIFICATION[id]).toEqual({
         nodeClass: 'opaque',
         basis: 'judge',
         reason: 'unknown',
-        note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)',
+        note: 'classified unknown until the outcomes are confirmed on a tenant (experiment E-J1)',
+      });
+  });
+
+  it('classifies as opaque the two gates whose outcomes are not confirmed on a tenant', () => {
+    for (const id of ['AmsterJwtDecisionNode', 'TypingDNADecisionNode'])
+      expect(NODE_CLASSIFICATION[id]).toMatchObject({
+        nodeClass: 'opaque',
+        reason: 'unknown',
       });
     expect(NODE_CLASSIFICATION.EmailSuspendNode.nodeClass).toBe('gate-suspend');
   });

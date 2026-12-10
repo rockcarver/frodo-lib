@@ -60,9 +60,11 @@ export interface NodeClassificationRow {
   surface?: true | 'conditional';
   /**
    * Why the node is opaque, on a row of the class `opaque`: `custom` for a node
-   * that is opaque on purpose, `unknown` for one that is opaque because the
-   * table cannot say what it does yet. A row of that class without a reason is
-   * read as `unknown`, so that a missing reason can only add findings.
+   * that is opaque on purpose (the logic is the customer's or a remote system's),
+   * `unknown` for one that is opaque because the table cannot say what it does
+   * yet, such as a shipped node whose outcomes are not confirmed. A row of that
+   * class without a reason is read as `unknown`, so that a missing reason can
+   * only add findings.
    */
   reason?: 'unknown' | 'custom';
 }
@@ -70,8 +72,8 @@ export interface NodeClassificationRow {
 const STANDARD_NOTE =
   'standard node: collector, setter, account operation or attribute decision (reviewed by name)';
 const RISK_SIGNAL_NOTE = 'risk or fraud signal: scores, does not authenticate';
-const ONESPAN_NOTE =
-  'OneSpan authentication node: outcomes not in the Cloud node reference; several are gates';
+const UNCONFIRMED_NOTE =
+  'classified unknown until the outcomes are confirmed on a tenant (experiment E-J1)';
 const PROOFING_NOTE =
   'identity proofing of a person, not binding to an existing account';
 const DEVICE_SIGNAL_NOTE = 'device trust or risk signal';
@@ -84,14 +86,20 @@ const AUTHORIZATION_NOTE = 'authorization decision, not authentication';
 /**
  * One row per line, in the order of the source table, so that a review can read it as a table.
  *
- * The table is the reviewed classification of the research prototype with two
- * deliberate differences: `AmsterJwtDecisionNode` and `TypingDNADecisionNode`
- * are opaque here with the reason `unknown` (their outcomes are not confirmed
- * on a tenant), where the prototype made them gates. Every other opaque row is
- * `custom`: the node is opaque on purpose. The two `designer-*` rows are custom
- * Node Designer nodes of the tenant whose node types the table was checked
- * against; they are `custom` like the scripts, and they stay so that the drift
- * test, which compares the table with that list, has nothing to explain.
+ * The table is the reviewed classification of the research prototype with
+ * deliberate differences in the opaque rows. A node that Ping or OneSpan ships
+ * and whose outcomes are not confirmed on a tenant is opaque with the reason
+ * `unknown`, a doubt that gives a journey to review: `AmsterJwtDecisionNode` and
+ * `TypingDNADecisionNode` (the prototype made them gates), `KbaVerifyNode`,
+ * `BackChannelStatusNode` and the fifteen `OS_Auth_*` nodes (several are gates,
+ * and several are enrolment steps, which is not known from the node reference).
+ * Only a node whose logic is the customer's or a remote system's is `custom`,
+ * opaque on purpose: a script, a remote call, a flow, the gateway and the two
+ * `designer-*` rows. Those are custom Node Designer nodes of the tenant whose
+ * node types the table was checked against; any other Node Designer node falls
+ * to the row of a type that the table does not know, which is `unknown`, and
+ * they stay so that the drift test, which compares the table with that list,
+ * has nothing to explain.
  */
 // prettier-ignore
 const ROWS: Record<string, NodeClassificationRow> = {
@@ -101,7 +109,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   AccountLockoutNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   AgentDataStoreDecisionNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'doc' },
   AkamaiAccountProtectorNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
-  AmsterJwtDecisionNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)' },
+  AmsterJwtDecisionNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
   AnonymousSessionUpgradeNode: { nodeClass: 'neutral', basis: 'doc', note: 'upgrades an anonymous session; a gate must precede it' },
   AnonymousUserNode: { nodeClass: 'anonymous', basis: 'doc', note: 'maps unauthenticated users to a named anonymous account: an intended ungated session' },
   AppPolicyDecisionNode: { nodeClass: 'neutral', basis: 'doc', note: AUTHORIZATION_NOTE },
@@ -113,7 +121,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   AutonomousAccessResultNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
   AutonomousAccessSignalNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
   BackChannelInitNode: { nodeClass: 'neutral', basis: 'doc', note: 'starts an async journey for another subject; names a journey (tree property); does not mint a session by itself' },
-  BackChannelStatusNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: 'outcomes not documented; likely a possession gate for backchannel authentication' },
+  BackChannelStatusNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
   BackchannelNotificationNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   BioCatchSessionCollectorNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
   BioCatchSessionNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
@@ -172,7 +180,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   JwtPasswordReplayNode: { nodeClass: 'aggravator', basis: 'doc', note: 'stores the password in a session property' },
   KbaCreateNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   KbaDecisionNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
-  KbaVerifyNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: 'KBA Verification: outcomes not documented; verifies answers, probably a gate' },
+  KbaVerifyNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
   LdapDecisionNode: { nodeClass: 'gate', passOutcomes: ['True'], basis: 'doc', conditionOutcomes: ['Expired', 'Cancelled'] },
   LnrsIidqaGetQuizNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   LnrsIidqaQuizCollectorNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
@@ -192,21 +200,21 @@ const ROWS: Record<string, NodeClassificationRow> = {
   NuDataScoreNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
   NuDataTriggerMFANode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
   NuDataUpdateNode: { nodeClass: 'weak-signal', basis: 'judge', note: RISK_SIGNAL_NOTE },
-  OS_Auth_ActivateDeviceNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_AddDeviceNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_CheckActivationNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_CheckSessionStatusNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_GenerateChallengeNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_GetUserAuthenticatorNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_UserLoginNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_UserRegisterNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_VDPAssignAuthenticatorNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_VDPGenerateVOTPNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_VDPUserRegisterNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_ValidateEventNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_ValidateTransactionNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_VisualCodeNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
-  OS_Auth_VisualCodeStopNode: { nodeClass: 'opaque', basis: 'judge', reason: 'custom', note: ONESPAN_NOTE },
+  OS_Auth_ActivateDeviceNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_AddDeviceNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_CheckActivationNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_CheckSessionStatusNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_GenerateChallengeNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_GetUserAuthenticatorNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_UserLoginNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_UserRegisterNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_VDPAssignAuthenticatorNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_VDPGenerateVOTPNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_VDPUserRegisterNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_ValidateEventNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_ValidateTransactionNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_VisualCodeNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
+  OS_Auth_VisualCodeStopNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
   OS_IDV_IdentityVerificationNode: { nodeClass: 'proofing', basis: 'judge', note: 'OneSpan document verification' },
   OS_Risk_CDDCNode: { nodeClass: 'weak-signal', basis: 'judge', note: 'OneSpan risk analytics' },
   OS_Risk_InsertTransactionNode: { nodeClass: 'weak-signal', basis: 'judge', note: 'OneSpan risk analytics' },
@@ -293,7 +301,7 @@ const ROWS: Record<string, NodeClassificationRow> = {
   TimeSinceDecisionNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TimerStartNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TimerStopNode: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
-  TypingDNADecisionNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)' },
+  TypingDNADecisionNode: { nodeClass: 'opaque', basis: 'judge', reason: 'unknown', note: UNCONFIRMED_NOTE },
   TypingDNARecorder: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TypingDNAResetProfile: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
   TypingDNAShortPhraseCollector: { nodeClass: 'neutral', basis: 'judge', note: STANDARD_NOTE },
