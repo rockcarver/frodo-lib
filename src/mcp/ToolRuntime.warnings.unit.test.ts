@@ -234,6 +234,83 @@ describe('a call whose filter goes into a relationship array', () => {
   );
 });
 
+describe('the order of the fields of a result that has a warnings entry', () => {
+  // https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0025-a-result-that-was-cut-says-so-in-the-first-fields-of-the-result.md
+  // asks for the fields that say a result was cut (truncated, returned, total, the continuation, warning) in the first
+  // fields, before the data; the warnings entry comes after them and before the data
+  const NEGATED = '!(roles/_refResourceId eq "x")';
+
+  test('a query whose result is complete: the completeness fields, then warnings, then data', async () => {
+    const value = await valueOf('idm.managed.queryManagedObjects', {
+      type: 'alpha_user',
+      filter: NEGATED,
+    });
+
+    expect(Object.keys(value)).toEqual([
+      'toolName',
+      'descriptorId',
+      'truncated',
+      'returned',
+      'total',
+      'warnings',
+      'data',
+      'metadata',
+    ]);
+  });
+
+  test('a count: warnings before data, and no completeness fields, which a count has none of', async () => {
+    const value = await valueOf('idm.managed.countManagedObjects', {
+      type: 'alpha_user',
+      filter: NEGATED,
+    });
+
+    expect(Object.keys(value)).toEqual([
+      'toolName',
+      'descriptorId',
+      'warnings',
+      'data',
+      'metadata',
+    ]);
+  });
+
+  test('a query whose result the platform pages: the warning of the cut stands before warnings, and both before data', async () => {
+    const paged = await startLoopback('cloud', {
+      answer: {
+        result: [{ _id: 'id-1' }, { _id: 'id-2' }],
+        resultCount: 2,
+        pagedResultsCookie: 'next-cookie',
+        totalPagedResults: 10,
+      },
+    });
+    try {
+      const outcome = await paged.invoke('idm.managed.queryManagedObjects', {
+        type: 'alpha_user',
+        filter: NEGATED,
+      });
+      if (!outcome.ok) throw outcome.error;
+      const value = outcome.value as Record<string, unknown>;
+
+      expect(value.truncated).toBe(true);
+      expect(typeof value.warning).toBe('string');
+      expect(value.warnings).toEqual([RELATIONSHIP_PATH_FILTER_WARNING]);
+      expect(Object.keys(value)).toEqual([
+        'toolName',
+        'descriptorId',
+        'truncated',
+        'returned',
+        'total',
+        'nextPageToken',
+        'warning',
+        'warnings',
+        'data',
+        'metadata',
+      ]);
+    } finally {
+      await paged.close();
+    }
+  });
+});
+
 describe('a call whose filter does not go into a relationship array', () => {
   const ids = [
     'idm.managed.queryManagedObjects',
