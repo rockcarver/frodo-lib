@@ -1371,6 +1371,17 @@ function assertNotManagedSystemObjectType({
   }
 }
 
+/** How many valid names the error of `readSubConfigEntity` lists. */
+const SUB_CONFIG_ENTITY_NAMES_LISTED = 20;
+
+/**
+ * Reads one named element of the list that a config entity holds, for example the definition of a managed object type
+ * (`entityId` `managed`, `name` `alpha_user`) or one mapping (`entityId` `sync`).
+ *
+ * The element is looked up in the list under the first key of the entity that is not `_id`. The three failures have three
+ * messages: the read failed (the generic message, with the cause), the entity holds no list under its first key, and the list
+ * holds no element with that name (the message lists the first names that are valid).
+ */
 export async function readSubConfigEntity({
   entityId,
   name,
@@ -1380,30 +1391,49 @@ export async function readSubConfigEntity({
   name: string;
   state: State;
 }): Promise<NoIdObjectSkeletonInterface> {
+  let entity: IdObjectSkeletonInterface;
   try {
     assertNotManagedSystemObjectType({ entityId, name });
-    const entity = substituteEntityWithEnv(
+    entity = substituteEntityWithEnv(
       await readConfigEntity({ entityId, state }),
       state
     );
-
-    const subEntityKey = Object.keys(entity).find((key) => key !== '_id');
-
-    if (!Array.isArray(entity[subEntityKey])) {
-      throw new FrodoError(`Error reading sub config ${entityId} ${name}`);
-    }
-
-    const subEntity = (
-      entity[subEntityKey] as NoIdObjectSkeletonInterface[]
-    ).find((item) => item.name === name);
-
-    if (!subEntity) {
-      throw new FrodoError(`Error reading sub config ${entityId} ${name}`);
-    }
-    return subEntity;
   } catch (error) {
     throw new FrodoError(`Error reading sub config ${entityId} ${name}`, error);
   }
+
+  const subEntityKey = Object.keys(entity ?? {}).find((key) => key !== '_id');
+  const subEntities = subEntityKey ? entity[subEntityKey] : undefined;
+
+  if (!Array.isArray(subEntities)) {
+    throw new FrodoError(
+      subEntityKey
+        ? `config entity '${entityId}' has no list of named parts (its first key is '${subEntityKey}')`
+        : `config entity '${entityId}' has no list of named parts (it holds no key besides _id)`
+    );
+  }
+
+  const subEntity = (subEntities as NoIdObjectSkeletonInterface[]).find(
+    (item) => item?.name === name
+  );
+
+  if (!subEntity) {
+    const names = subEntities
+      .map((item) => item?.name)
+      .filter((itemName): itemName is string => typeof itemName === 'string');
+    const listed = names.slice(0, SUB_CONFIG_ENTITY_NAMES_LISTED).join(', ');
+    const more = names.length - SUB_CONFIG_ENTITY_NAMES_LISTED;
+    throw new FrodoError(
+      `no part named '${name}' in '${entityId}'; valid names: ${
+        names.length === 0
+          ? 'none'
+          : more > 0
+            ? `${listed} (and ${more} more)`
+            : listed
+      }`
+    );
+  }
+  return subEntity;
 }
 
 export async function importSubConfigEntity({
