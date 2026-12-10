@@ -12,8 +12,15 @@
  * Unit test: a loopback server answers, no recordings, no tenant.
  */
 import '../index';
+import { frodo } from '../lib/FrodoLib';
 import { Loopback, startLoopback } from '../test/utils/McpRouteKit';
+import { RELATIONSHIP_PATH_FILTER_WARNING } from './CapabilityMetadata';
+import { buildCapabilityInventory } from './CapabilityRegistry';
 import { detectRelationshipPathFilter } from './ToolRuntime';
+
+const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+const notesOf = (id: string) =>
+  inventory.find((descriptor) => descriptor.id === id)?.notes ?? '';
 
 let loopback: Loopback;
 
@@ -175,5 +182,104 @@ describe('detectRelationshipPathFilter', () => {
       expect(Date.now() - started).toBeLessThan(3000);
       expect(found.path).toBe(false);
     });
+  });
+});
+
+describe('a call whose filter goes into a relationship array', () => {
+  const NEGATED = '!(roles/_refResourceId eq "x")';
+  const PLAIN_PATH = 'roles/_refResourceId eq "x"';
+  const ids = [
+    'idm.managed.queryManagedObjects',
+    'idm.managed.countManagedObjects',
+  ];
+
+  test.each(ids)(
+    '%s: the result has a warnings entry with the sentence of the notes, before data',
+    async (id) => {
+      const value = await valueOf(id, { type: 'alpha_user', filter: NEGATED });
+
+      expect(value.warnings).toEqual([RELATIONSHIP_PATH_FILTER_WARNING]);
+      expect(notesOf(id)).toContain(RELATIONSHIP_PATH_FILTER_WARNING);
+      const keys = Object.keys(value);
+      expect(keys.indexOf('warnings')).toBeGreaterThan(-1);
+      expect(keys.indexOf('warnings')).toBeLessThan(keys.indexOf('data'));
+    }
+  );
+
+  test.each(ids)(
+    '%s: a path that is not negated has the entry too',
+    async (id) => {
+      const value = await valueOf(id, {
+        type: 'alpha_user',
+        filter: PLAIN_PATH,
+      });
+
+      expect(value.warnings).toEqual([RELATIONSHIP_PATH_FILTER_WARNING]);
+    }
+  );
+
+  test.each(ids)(
+    '%s: the filter is sent as it was given, and the top-level warning is not used',
+    async (id) => {
+      const value = await valueOf(id, { type: 'alpha_user', filter: NEGATED });
+
+      expect(
+        loopback.seen.some((request) =>
+          request.includes(encodeURIComponent(NEGATED))
+        )
+      ).toBe(true);
+      expect(value.warning).toBeUndefined();
+      expect(value.truncated).not.toBe(true);
+    }
+  );
+});
+
+describe('a call whose filter does not go into a relationship array', () => {
+  const ids = [
+    'idm.managed.queryManagedObjects',
+    'idm.managed.countManagedObjects',
+  ];
+
+  test.each(ids)('%s: a plain eq filter has no warnings entry', async (id) => {
+    const value = await valueOf(id, {
+      type: 'alpha_user',
+      filter: 'userName eq "x"',
+    });
+
+    expect(Object.keys(value)).not.toContain('warnings');
+  });
+
+  test.each(ids)(
+    '%s: a negated filter that stays on the object has no warnings entry',
+    async (id) => {
+      const value = await valueOf(id, {
+        type: 'alpha_user',
+        filter: '!(userName eq "x")',
+      });
+
+      expect(Object.keys(value)).not.toContain('warnings');
+    }
+  );
+
+  test.each(ids)(
+    '%s: a quoted value that looks like a path has no warnings entry',
+    async (id) => {
+      const value = await valueOf(id, {
+        type: 'alpha_user',
+        filter: 'userName eq "roles/_refResourceId"',
+      });
+
+      expect(Object.keys(value)).not.toContain('warnings');
+    }
+  );
+
+  test('another capability with a filter is not given the entry: the sentence is about managed objects', async () => {
+    const value = await valueOf('idm.system.querySystemObjects', {
+      systemName: 'ldap',
+      systemObjectType: '__ACCOUNT__',
+      filter: '!(roles/_refResourceId eq "x")',
+    });
+
+    expect(Object.keys(value)).not.toContain('warnings');
   });
 });

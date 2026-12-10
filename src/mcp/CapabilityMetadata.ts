@@ -40,6 +40,15 @@ const ESV_PLACEHOLDER_NOTE =
   'Script text must not contain `&{esv.<name>}` for an ESV that does not exist, not even in a comment: it can stop AM from starting, and the write is refused. To read an ESV in a script use `systemEnv.getProperty("esv.my.name")`; the ESV must exist in that form too, and that form is not checked here.';
 
 /**
+ * What an agent must know about a filter of `queryManagedObjects` or `countManagedObjects` that goes into a relationship array.
+ * @remarks
+ * It is the sentence in the notes of both capabilities and the text of the `warnings` entry that the runtime adds to the result
+ * of a call whose filter has such a path (`detectRelationshipPathFilter`), so that the two cannot drift apart.
+ */
+export const RELATIONSHIP_PATH_FILTER_WARNING =
+  'A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.';
+
+/**
  * Static map of capability ID prefixes and exact IDs to explicit metadata overrides.
  *
  * For each entry:
@@ -752,7 +761,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: true,
     supportsIncludeTotal: true,
     notes:
-      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
+      'Search managed objects with explicit type + filter. Generic pageSize and pageToken are forwarded to the underlying IDM query. ' +
+      RELATIONSHIP_PATH_FILTER_WARNING,
   },
   'idm.managed.countManagedObjects': {
     argumentMode: 'named',
@@ -769,7 +779,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. A filter path into a relationship array (roles/_refResourceId, roles/_ref) can match nothing without an error on some tenants, and its negation then matches every object. Read the holders with idm.managed.queryRelatedManagedObjects, giving the type and the id of the role (for example type alpha_role, the id of the role, relationship members), and subtract them from the full list.',
+      'Count managed objects with explicit type and optional filter. For exact totals in cloud/forgeops deployments, prefer this over AM user counting. ' +
+      RELATIONSHIP_PATH_FILTER_WARNING,
   },
   'idm.config.createConfigEntity': {
     argumentMode: 'named',

@@ -21,6 +21,7 @@ import type { BrowserLoginPromptHandler } from '../ops/BrowserAuthenticateOps';
 import { determineCallerTrustTier } from '../ops/CallerTrustTierOps';
 import { FrodoError } from '../ops/FrodoError';
 import { StateInterface } from '../shared/State';
+import { RELATIONSHIP_PATH_FILTER_WARNING } from './CapabilityMetadata';
 import {
   findExcludedParameters,
   findResultCallbackPosition,
@@ -120,6 +121,15 @@ const SELF_CAPPING_CAPABILITIES: Readonly<
     readsWholePages: true,
   },
 };
+
+/**
+ * The capabilities whose `filter` argument is a managed object filter: a call whose filter goes into a relationship array
+ * gets a `warnings` entry (see {@link McpToolExecutionResult.warnings}).
+ */
+const MANAGED_OBJECT_FILTER_CAPABILITY_IDS: readonly string[] = [
+  'idm.managed.queryManagedObjects',
+  'idm.managed.countManagedObjects',
+];
 
 /** The fields that say whether a list or search result is complete, in the order they are serialized. */
 const LIST_COMPLETENESS_FIELDS = [
@@ -624,6 +634,20 @@ export type McpToolExecutionResult = {
    * as `metadata.pagination.warning`.
    */
   warning?: string;
+  /**
+   * What the runtime can say about the request that the result alone would hide: sentences, in the order they were found.
+   * Placed before `data`, after the fields that say whether the result is complete.
+   *
+   * @remarks
+   * Absent, not empty, when there is nothing to say, so that a result is exactly what it was before this field existed.
+   * A call of `idm.managed.queryManagedObjects` or `idm.managed.countManagedObjects` whose `filter` has a path into a
+   * relationship array (`roles/_refResourceId`) gets the sentence that the notes of both capabilities carry: such a filter can
+   * match nothing without an error on some tenants, and its negation then matches every object.
+   * Not related to `warning`, which belongs to a result that was cut or may have been
+   * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0025-a-result-that-was-cut-says-so-in-the-first-fields-of-the-result.md),
+   * nor to `metadata.result.warning`, which says that the result is large.
+   */
+  warnings?: string[];
   /** Underlying method result payload. */
   data: unknown;
   /** Optional execution metadata for scope and pagination diagnostics. */
@@ -1097,11 +1121,16 @@ export function createToolRuntime(
       );
 
       const itemResults = collection?.collector.results();
+      const warnings = collectExecutionWarnings(
+        descriptor,
+        args as McpGenericExecutionArguments
+      );
 
       return {
         toolName: request.toolName,
         descriptorId: descriptor.id,
         ...listCompleteness,
+        ...(warnings.length > 0 && { warnings }),
         data: responseData,
         ...(metadata ? { metadata } : {}),
         ...(itemResults
@@ -4143,6 +4172,53 @@ type McpSelfCap = {
 };
 
 /**
+ * The value that a call gets for one parameter: what the caller sent (by position or by name, as the call was made), else the
+ * default of the descriptor.
+ *
+ * @param descriptor Descriptor of the capability that is called.
+ * @param args Dispatch arguments of the call.
+ * @param name Name of the parameter.
+ * @returns The value, or `undefined` when the caller sent none and the descriptor has no default.
+ */
+function readCallArgument(
+  descriptor: McpCapabilityDescriptor,
+  args: McpGenericExecutionArguments,
+  name: string
+): unknown {
+  const parameters = descriptor.parameters ?? [];
+  const parameter = parameters.find((candidate) => candidate.name === name);
+  const sent = Array.isArray(args.positionalArgs)
+    ? parameter
+      ? args.positionalArgs[parameter.position ?? parameters.indexOf(parameter)]
+      : undefined
+    : args.namedArgs?.[name];
+  return sent ?? parameter?.defaultValue;
+}
+
+/**
+ * What the runtime says about the request of a generic call, apart from what the data says (see
+ * {@link McpToolExecutionResult.warnings}).
+ *
+ * @param descriptor Descriptor of the capability that was called.
+ * @param args Dispatch arguments of the call.
+ * @returns The sentences, none when there is nothing to say.
+ */
+function collectExecutionWarnings(
+  descriptor: McpCapabilityDescriptor,
+  args: McpGenericExecutionArguments
+): string[] {
+  const warnings: string[] = [];
+  if (
+    MANAGED_OBJECT_FILTER_CAPABILITY_IDS.includes(descriptor.id) &&
+    detectRelationshipPathFilter(readCallArgument(descriptor, args, 'filter'))
+      .path
+  ) {
+    warnings.push(RELATIONSHIP_PATH_FILTER_WARNING);
+  }
+  return warnings;
+}
+
+/**
  * Resolves the limit that a self-capping capability applies to this call: the
  * value the caller sent for the argument that sets it, or its default.
  *
@@ -4178,19 +4254,8 @@ function resolveSelfCap(
           ...(entry.readOn !== undefined && { readOn: entry.readOn }),
         };
   }
-  // the value that the call gets: what the caller sent, else the default of the descriptor
-  const valueOf = (name: string): unknown => {
-    const parameters = descriptor.parameters ?? [];
-    const parameter = parameters.find((candidate) => candidate.name === name);
-    const sent = Array.isArray(args.positionalArgs)
-      ? parameter
-        ? args.positionalArgs[
-            parameter.position ?? parameters.indexOf(parameter)
-          ]
-        : undefined
-      : args.namedArgs?.[name];
-    return sent ?? parameter?.defaultValue;
-  };
+  const valueOf = (name: string): unknown =>
+    readCallArgument(descriptor, args, name);
   const cap = valueOf(entry.argument);
   if (typeof cap !== 'number' || !Number.isFinite(cap)) {
     return undefined;
