@@ -1554,10 +1554,11 @@ describe('the worst path of a journey', () => {
 
   it('does not lose a wrong wire that is reached after a path that reaches the same node without it', () => {
     // a neutral decision leads either to a gate, whose wrong outcome reaches the step before Success, or straight to that step:
-    // the second path reaches the step first and must not hide the wrong wire of the first
-    const wires = (order: string[]) => {
+    // whichever of the two paths reaches the step first (the outcomes are followed in the order of their names, so the names
+    // decide which one that is), the other must not be hidden
+    const wires = (toGate: string, direct: string, order: string[]) => {
       const connections: Record<string, string> = {};
-      for (const name of order) connections[name] = name === 'a' ? 'g' : 'm';
+      for (const name of order) connections[name] = name === toGate ? 'g' : 'm';
       return only(
         snapshot(
           [
@@ -1576,24 +1577,29 @@ describe('the worst path of a journey', () => {
           ],
           [
             config('u', ['outcome']),
-            config('d', order),
+            config('d', [toGate, direct]),
             config('g', GATE_IDS),
             config('m', ['outcome']),
           ]
         )
       );
     };
-    for (const order of [
+    for (const [toGate, direct] of [
       ['a', 'b'],
       ['b', 'a'],
     ])
-      expect([order, wires(order)]).toEqual([
-        order,
-        expect.objectContaining({
-          verdict: 'UNGATED_DEFINITE',
-          denyReachesSuccess: true,
-        }),
-      ]);
+      for (const order of [
+        [toGate, direct],
+        [direct, toGate],
+      ])
+        expect([toGate, order, wires(toGate, direct, order)]).toEqual([
+          toGate,
+          order,
+          expect.objectContaining({
+            verdict: 'UNGATED_DEFINITE',
+            denyReachesSuccess: true,
+          }),
+        ]);
   });
 });
 
