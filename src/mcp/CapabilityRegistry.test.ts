@@ -781,6 +781,29 @@ describe('MCP capability foundation', () => {
     expect(getUnreviewedSpecialCapabilities()).toEqual([]);
   });
 
+  test('the pure managed-object schema helpers are not offered as capabilities', () => {
+    // A builder, an extractor or a merge is no tenant operation: its CapabilityMetadata.ts
+    // entry is `excluded`. Without the entry the helper is listed as a capability that an
+    // agent could call, and no other test notices.
+    const ids = new Set(
+      buildCapabilityInventory(frodo, { includeUtils: false }).map(
+        (capability) => capability.id
+      )
+    );
+    expect(
+      ids.has('idm.managed.schema.updateManagedObjectSchemaFlatProperty')
+    ).toBe(true);
+    const pureHelpers = [
+      'setSchemaProperty',
+      'buildManagedObjectSchemaPropertyPayload',
+      'extractManagedObjectSchemaPropertyFields',
+      'mergeManagedObjectSchemaPropertyFields',
+    ];
+    expect(
+      pureHelpers.filter((name) => ids.has(`idm.managed.schema.${name}`))
+    ).toEqual([]);
+  });
+
   test('journey validation is one reviewed, low-risk, non-mutating capability', () => {
     const capabilities = buildCapabilityInventory(frodo, {
       includeTopLevelDomains: ['authn'],
