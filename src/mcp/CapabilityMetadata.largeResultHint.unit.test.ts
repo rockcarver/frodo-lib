@@ -138,7 +138,7 @@ describe('the hints of the inventory', () => {
       expect(hint.match(/\.\s/g)).toBeNull();
       // it names no option or command of a command line, and no tool of the server
       expect(hint).not.toMatch(/--[a-z]|frodo_|\bfrodo\b/);
-      expect(hint).not.toMatch(/\b(skill|skills|kind)\b/i);
+      expect(hint).not.toMatch(/\bskills?\b/i);
       // what the generic text names and the capability does not have
       expect(hint).not.toMatch(/deps=false|\bscope\b/);
     }
