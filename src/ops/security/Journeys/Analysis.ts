@@ -2,6 +2,7 @@ import { boundedSecurityText } from '../Safety';
 import {
   classifyNodeType,
   type NodeClassificationRow,
+  type OpaqueReason,
 } from './NodeClassification';
 
 /** The id of the Success terminal of every journey. */
@@ -167,12 +168,12 @@ interface Member {
   type: string;
   row: Readonly<NodeClassificationRow>;
   /**
-   * The node is opaque because it could not be read or followed (it is
-   * unreadable or beyond the read limit, a page is too large), not because the
-   * table says that it is opaque on purpose. Such a node never decides the
-   * verdict as a custom gate does: what it hides is a doubt, not a custom gate.
+   * Why the node is opaque; set exactly when `row.nodeClass` is `opaque`. Only
+   * a node that the table lists as opaque on purpose (`custom`) can decide the
+   * verdict like a custom gate; the other reasons are doubts, see
+   * {@link OpaqueReason}.
    */
-  unknown?: true;
+  reason?: OpaqueReason;
 }
 
 interface Analysis {
@@ -205,6 +206,14 @@ const lower = (value: unknown): string => String(value).toLowerCase();
  * too large to follow are opaque, and an opaque node never counts as a gate. The
  * risk of a finding that depends on an opaque or unreadable node is review or
  * info, never critical: that is the price of not knowing.
+ *
+ * An opaque node has a reason ({@link OpaqueReason}). A path that rests on a
+ * node that the table lists as opaque on purpose (`custom`: a script, a remote
+ * call) and whose outcomes look like a decision (some lead to Success, some do
+ * not) is probably gated (info). A path that rests on a doubt (`unreadable`,
+ * `unknown`, `unmatched`) is possible, which is review: the analysis cannot
+ * tell what the node does, so it does not claim a custom gate that may not be
+ * there.
  *
  * When a journey has several paths to Success, the record describes the worst
  * of them (the one that the checks rate highest), so that the order in which a
@@ -326,6 +335,13 @@ export function analyzeSessionGates(
     const cached = cacheable ? memberCache.get(reference) : undefined;
     if (cached) return cached;
     const type = reference?.nodeType;
+    /** A node that is opaque for a reason that is a doubt: it never decides like a custom gate. */
+    const doubt = (member: Member, reason: OpaqueReason): Member => ({
+      ...member,
+      row: OPAQUE_ROW,
+      reason,
+    });
+    /** The member of a node that was read: a gate whose outcomes match no pass outcome is a doubt, an opaque row says why. */
     const known = (member: Member): Member =>
       member.row.nodeClass === 'gate' &&
       !Object.keys(reference?.connections ?? {}).some((outcome) =>
@@ -335,35 +351,32 @@ export function analyzeSessionGates(
           member.id === id ? undefined : member.id
         )
       )
-        ? { ...member, row: OPAQUE_ROW }
-        : member;
-    const opaque = (member: Member): Member => ({
-      ...member,
-      row: OPAQUE_ROW,
-      unknown: true,
-    });
+        ? doubt(member, 'unmatched')
+        : member.row.nodeClass === 'opaque'
+          ? { ...member, reason: member.row.reason ?? 'unknown' }
+          : member;
     let members: Member[];
-    if (unreadable.has(id)) members = [opaque({ id, type, row: OPAQUE_ROW })];
+    if (unreadable.has(id))
+      members = [doubt({ id, type, row: OPAQUE_ROW }, 'unreadable')];
     else if (PAGE_NODE_TYPES.includes(type)) {
       const children = configs.get(id)?.nodes;
       members =
         Array.isArray(children) && children.length <= limits.maxPageChildren
           ? children.map((child) =>
               unreadable.has(child._id)
-                ? opaque({
-                    id: child._id,
-                    type: child.nodeType,
-                    row: OPAQUE_ROW,
-                  })
+                ? doubt(
+                    { id: child._id, type: child.nodeType, row: OPAQUE_ROW },
+                    'unreadable'
+                  )
                 : known({
                     id: child._id,
                     type: child.nodeType,
                     row: classify(child.nodeType),
                   })
             )
-          : [opaque({ id, type, row: OPAQUE_ROW })];
+          : [doubt({ id, type, row: OPAQUE_ROW }, 'unreadable')];
     } else if (type === CONFIG_PROVIDER_NODE_TYPE)
-      members = [opaque({ id, type, row: OPAQUE_ROW })];
+      members = [doubt({ id, type, row: OPAQUE_ROW }, 'unknown')];
     else members = [known({ id, type, row: classify(type) })];
     if (cacheable) memberCache.set(reference, members);
     return members;
@@ -534,10 +547,13 @@ export function analyzeSessionGates(
       seen.add(key);
       const members = membersOf(state.id, reference);
       const opaque = members.some(({ row }) => row.nodeClass === 'opaque');
-      // only a node that the table calls opaque decides like a custom gate; one that was not known is a doubt
+      // only nodes that the table lists as opaque on purpose decide like a custom gate; any doubt (a node that could not be
+      // read, that the table does not know, whose gate outcomes do not match) keeps the path possible, not probably gated
       const decides =
         opaque &&
-        !members.some(({ unknown }) => unknown) &&
+        members.every(
+          ({ row, reason }) => row.nodeClass !== 'opaque' || reason === 'custom'
+        ) &&
         decidesHere(reference);
       const oo = state.oo || (opaque && !decides);
       const od = state.od || decides;

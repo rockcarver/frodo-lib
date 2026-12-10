@@ -8,10 +8,16 @@
  * each check file show one check at a time; these tests run all nine over the same records.
  */
 import {
+  config,
   CONTROLS,
+  FAILURE,
+  journey,
   JOURNEY_CHECKS,
   journeyFindings,
   realmOf,
+  ref,
+  snapshot,
+  SUCCESS,
 } from '../../../test/utils/SecurityJourneyKit';
 import {
   analyzeSessionGates,
@@ -175,6 +181,35 @@ describe('the journey checks', () => {
     }
     expect(wrong).toEqual([]);
     expect(records).toHaveLength(6 * 2 ** 4 * 2 * 2);
+  });
+
+  it('report a journey that rests on a custom node as info and the same graph with a doubt as review', async () => {
+    const run = async (nodeType: string, unreadable: string[] = []) =>
+      journeyFindings(
+        analyzeSessionGates(
+          snapshot(
+            [
+              journey('j', 'u', {
+                u: ref('ValidatedUsernameNode', { outcome: 'x' }),
+                x: ref(nodeType, { true: SUCCESS, false: FAILURE }),
+              }),
+            ],
+            [config('u', ['outcome'])],
+            unreadable
+          )
+        )
+      );
+    // a script that was read: probably the gate, info
+    expect(await run('ScriptedDecisionNode')).toEqual({
+      j: ['journey.custom-gate-undeclared'],
+    });
+    // the same graph where the node cannot be read, or the table does not know its type: review
+    expect(await run('ScriptedDecisionNode', ['x'])).toEqual({
+      j: ['journey.session-gate-unverifiable'],
+    });
+    expect(await run('NodeTypeOfTomorrow')).toEqual({
+      j: ['journey.session-gate-unverifiable'],
+    });
   });
 
   it('rate a journey that has no gate by how sure the path is and what it names', () => {

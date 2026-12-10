@@ -192,11 +192,28 @@ describe('the node classification table', () => {
     expect(actual).toEqual(reviewed);
   });
 
+  it('says why every opaque row is opaque: on purpose (custom) or not yet known, and no other row has a reason', () => {
+    const reasons: Record<string, number> = {};
+    for (const [id, row] of Object.entries(NODE_CLASSIFICATION)) {
+      if (row.nodeClass === 'opaque')
+        reasons[String(row.reason)] = (reasons[String(row.reason)] ?? 0) + 1;
+      else expect([id, row.reason]).toEqual([id, undefined]);
+    }
+    expect(reasons).toEqual({ custom: 23, unknown: 2 });
+    // a type that has no row is a doubt as well
+    expect(classifyNodeType('NodeTypeOfTomorrow')).toMatchObject({
+      nodeClass: 'opaque',
+      reason: 'unknown',
+    });
+    expect(classifyNodeType('ScriptedDecisionNode').reason).toBe('custom');
+  });
+
   it('classifies as opaque the two gates whose outcomes are not confirmed on a tenant', () => {
     for (const id of ['AmsterJwtDecisionNode', 'TypingDNADecisionNode'])
       expect(NODE_CLASSIFICATION[id]).toEqual({
         nodeClass: 'opaque',
         basis: 'judge',
+        reason: 'unknown',
         note: 'classified opaque until the outcomes are confirmed on a tenant (experiment E-J1)',
       });
     expect(NODE_CLASSIFICATION.EmailSuspendNode.nodeClass).toBe('gate-suspend');

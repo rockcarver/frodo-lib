@@ -338,12 +338,13 @@ describe('a gate whose outcomes are not spelled as the table spells them', () =>
       [config('u', ['outcome']), ...configuration]
     );
 
-  it('is opaque when no outcome is a pass outcome of its type, so that a standard journey is not a wrong wire', () => {
+  it('is a doubt when no outcome is a pass outcome of its type, so that a standard journey is not a wrong wire', () => {
     const record = only(
       social({ ACCOUNT_EXISTS: SUCCESS, NO_ACCOUNT: FAILURE })
     );
+    // the outcomes look like a decision, but the node is a gate whose spelling is not known: possible, not a custom gate
     expect(record).toMatchObject({
-      verdict: 'PROBABLY_GATED',
+      verdict: 'UNGATED_POSSIBLE',
       denyReachesSuccess: false,
       opaqueNodes: 1,
     });
@@ -715,14 +716,150 @@ describe('what the analysis does not know', () => {
   });
 
   it('does not let a weak signal or a proofing node protect the journey', () => {
-    for (const type of ['product-CaptchaNode', 'JumioNode', 'DeviceMatchNode'])
+    for (const type of [
+      'product-CaptchaNode',
+      'DeviceMatchNode',
+      'provePrefillNode',
+    ]) {
+      expect(classifyNodeType(type).nodeClass).not.toBe('opaque');
       expect(
         through(ref(type, { true: SUCCESS, false: FAILURE })).verdict
-      ).toBe(
-        classifyNodeType(type).nodeClass === 'opaque'
-          ? 'PROBABLY_GATED'
-          : 'UNGATED_DEFINITE'
+      ).toBe('UNGATED_DEFINITE');
+    }
+  });
+});
+
+describe('why a node is opaque', () => {
+  const through = (
+    node: ReturnType<typeof ref>,
+    extra: {
+      unreadable?: string[];
+      config?: SessionGateNode[];
+      classify?: Parameters<typeof analyzeSessionGates>[1];
+    } = {}
+  ) =>
+    only(
+      snapshot(
+        [journey('j', 'u', { u: username('x'), x: node })],
+        [config('u', ['outcome']), ...(extra.config ?? [])],
+        extra.unreadable
+      ),
+      extra.classify
+    );
+  /** The outcomes of a decision: one leads to Success, the other does not. */
+  const decision = { true: SUCCESS, false: FAILURE };
+  /** The one graph, with the node that is opaque on purpose: a path that probably decides, which is info. */
+  const custom = () => through(ref('ScriptedDecisionNode', decision));
+
+  it('calls a node that the table lists as opaque on purpose probably a gate, and nothing else', () => {
+    expect(custom()).toMatchObject({ verdict: 'PROBABLY_GATED' });
+    for (const row of Object.values(NODE_CLASSIFICATION))
+      if (row.nodeClass === 'opaque')
+        expect(['custom', 'unknown']).toContain(row.reason);
+  });
+
+  it('treats a node type that the table does not know as a doubt: possible, where the same graph with a script is probably gated', () => {
+    const record = through(ref('NodeTypeOfTomorrow', decision));
+    expect(record).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
+    expect(custom().verdict).not.toBe(record.verdict);
+    // a type of the tenant that looks like a custom node is still a type that the table does not list
+    expect(
+      through(ref('designer-0000000000000000000000000000dead', decision))
+        .verdict
+    ).toBe('UNGATED_POSSIBLE');
+  });
+
+  it('treats a gate whose stored outcomes match no pass outcome as a doubt, and the same gate with matching outcomes as a gate', () => {
+    const spelled = (outcomes: Record<string, string>) =>
+      through(ref('SocialProviderHandlerNode', outcomes));
+    const unmatched = spelled({ ACCOUNT_EXISTS: SUCCESS, NO_ACCOUNT: FAILURE });
+    expect(unmatched).toMatchObject({
+      verdict: 'UNGATED_POSSIBLE',
+      opaqueNodes: 1,
+    });
+    expect(custom().verdict).toBe('PROBABLY_GATED');
+    expect(
+      spelled({ 'Account exists': SUCCESS, 'No account exists': FAILURE })
+        .verdict
+    ).toBe('GATED');
+  });
+
+  it('treats a node that could not be read as a doubt, and the same node when it was read as probably a gate', () => {
+    expect(
+      through(ref('ScriptedDecisionNode', decision), { unreadable: ['x'] })
+    ).toMatchObject({ verdict: 'UNGATED_POSSIBLE', opaqueNodes: 1 });
+    expect(custom().verdict).toBe('PROBABLY_GATED');
+  });
+
+  it('treats a node that the table lists as opaque until it is confirmed as a doubt, and a script as custom', () => {
+    for (const type of ['AmsterJwtDecisionNode', 'TypingDNADecisionNode']) {
+      expect(NODE_CLASSIFICATION[type].reason).toBe('unknown');
+      expect([type, through(ref(type, decision)).verdict]).toEqual([
+        type,
+        'UNGATED_POSSIBLE',
+      ]);
+    }
+    for (const type of ['ScriptedDecisionNode', 'RESTNode', 'DaVinciNode']) {
+      expect(NODE_CLASSIFICATION[type].reason).toBe('custom');
+      expect([type, through(ref(type, decision)).verdict]).toEqual([
+        type,
+        'PROBABLY_GATED',
+      ]);
+    }
+  });
+
+  it('reads an opaque row of a classification that gives no reason as a doubt, and one that says custom as custom', () => {
+    const row = (
+      reason?: 'custom' | 'unknown'
+    ): Readonly<NodeClassificationRow> => ({
+      nodeClass: 'opaque',
+      basis: 'judge',
+      ...(reason ? { reason } : {}),
+    });
+    const classify = (reason?: 'custom' | 'unknown') => ({
+      classify: () => row(reason),
+    });
+    expect(
+      through(ref('AnyNode', decision), { classify: classify() }).verdict
+    ).toBe('UNGATED_POSSIBLE');
+    expect(
+      through(ref('AnyNode', decision), { classify: classify('unknown') })
+        .verdict
+    ).toBe('UNGATED_POSSIBLE');
+    expect(
+      through(ref('AnyNode', decision), { classify: classify('custom') })
+        .verdict
+    ).toBe('PROBABLY_GATED');
+  });
+
+  it('lets a doubt among the nodes of a page win over a custom node next to it', () => {
+    const page = (
+      children: { _id: string; nodeType: string }[],
+      unreadable: string[] = []
+    ) =>
+      only(
+        snapshot(
+          [journey('j', 'pg', { pg: ref('PageNode', decision) })],
+          [config('pg', ['true', 'false'], { nodes: children })],
+          unreadable
+        )
       );
+    const script = { _id: 'a', nodeType: 'ScriptedDecisionNode' };
+    expect(page([script]).verdict).toBe('PROBABLY_GATED');
+    // a step that is not opaque next to it changes nothing
+    expect(
+      page([script, { _id: 'n', nodeType: 'ValidatedPasswordNode' }]).verdict
+    ).toBe('PROBABLY_GATED');
+    expect(
+      page([script, { _id: 'b', nodeType: 'NodeTypeOfTomorrow' }]).verdict
+    ).toBe('UNGATED_POSSIBLE');
+    expect(
+      page([script, { _id: 'b', nodeType: 'ScriptedDecisionNode' }], ['b'])
+        .verdict
+    ).toBe('UNGATED_POSSIBLE');
   });
 });
 
