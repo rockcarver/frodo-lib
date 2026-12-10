@@ -163,6 +163,30 @@ describe('readSubConfigEntity: three failures, three messages', () => {
     );
   });
 
+  test.each([
+    [20, 'adds nothing', ''],
+    [21, 'says that 1 more exists', ' (and 1 more)'],
+  ])(
+    'at the limit: a list of %i names lists the first 20 and %s',
+    async (count, _what, ending) => {
+      const objects = Array.from({ length: count }, (_, index) => ({
+        name: `type${String(index + 1).padStart(2, '0')}`,
+      }));
+      tenantWith({ managed: { _id: 'managed', objects } });
+      const error = await readSubConfigEntity({
+        entityId: 'managed',
+        name: 'nothing',
+        state,
+      }).catch((caught) => caught);
+      expect(error.message).toBe(
+        `no part named 'nothing' in 'managed'; valid names: ${objects
+          .slice(0, 20)
+          .map((item) => item.name)
+          .join(', ')}${ending}`
+      );
+    }
+  );
+
   test('an empty list says that there are no valid names', async () => {
     tenantWith({ managed: { _id: 'managed', objects: [] } });
     await expect(
