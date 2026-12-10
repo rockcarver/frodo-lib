@@ -2202,11 +2202,15 @@ const RELATIONSHIP_CORE_KEYS = [
  * entry), travels with it. The keys of the node stay on the node. Going to
  * to-one, the `id` and `title` of `items` are dropped (the node has its own,
  * and a to-one property has no items title) and a key that both have is taken
- * from the node. Returns `current` itself when the shape does not change.
+ * from the node. Going to to-many, `items` gets the `id` and the `title` that
+ * `proposedItems` (the `items` of the build with the change) holds, as the
+ * builder writes them for every to-many property, because a to-one property has
+ * none to move. Returns `current` itself when the shape does not change.
  */
 function reshapeRelationshipProperty(
   current: Record<string, unknown>,
-  toMany: boolean
+  toMany: boolean,
+  proposedItems?: Record<string, unknown>
 ): Record<string, unknown> {
   if ((current.type === 'array') === toMany) {
     return current;
@@ -2214,6 +2218,11 @@ function reshapeRelationshipProperty(
   if (toMany) {
     const node: Record<string, unknown> = {};
     const items: Record<string, unknown> = {};
+    for (const key of ['id', 'title']) {
+      if (proposedItems && hasOwn(proposedItems, key)) {
+        items[key] = proposedItems[key];
+      }
+    }
     for (const [key, value] of Object.entries(current)) {
       const target = (RELATIONSHIP_CORE_KEYS as readonly string[]).includes(key)
         ? items
@@ -2231,6 +2240,15 @@ function reshapeRelationshipProperty(
     delete core[key];
   }
   return { ...core, ...node, type: 'relationship' };
+}
+
+/** The `items` of a to-many relationship body, `undefined` for a body that has none. */
+function relationshipItemsOf(
+  body: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  return body.type === 'array' && isPlainObject(body.items)
+    ? body.items
+    : undefined;
 }
 
 /** Where the core of a relationship body sits: the body itself, or its `items` for a to-many property. */
@@ -2267,7 +2285,11 @@ function mergeRelationshipSide(
     currentDescriptor
   );
   const result = applyPropertyChange(
-    reshapeRelationshipProperty(cloneDeep(current), !!mergedFields.many),
+    reshapeRelationshipProperty(
+      cloneDeep(current),
+      !!mergedFields.many,
+      relationshipItemsOf(proposed)
+    ),
     base,
     proposed,
     propertyName,
@@ -2326,7 +2348,10 @@ function mergeRelationshipSide(
  * - A change of `many` reshapes the definition first: the core (the reference
  *   properties, the resource collection, the validation and reverse keys)
  *   moves between the node and `items` with all its keys, and the changes are
- *   applied afterwards.
+ *   applied afterwards. A property that becomes to-many gets the `id` and the
+ *   `title` of `items` that the builder writes for every to-many property
+ *   (the property name, and the title with " Items"); one that becomes to-one
+ *   loses them, because a to-one property has no place for them.
  *
  * Throws a `FrodoError` when `withReverse` is set and the property has no
  * reverse side the library can infer, and when it has one and `reverseCurrent`
