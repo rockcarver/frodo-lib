@@ -67,7 +67,7 @@ export type SecretStore = {
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
     secretStoreMappingData: SecretStoreMappingSkeleton,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreMappingSkeleton>;
   /**
    * Read secret store by id. Will throw if type is not defined and multiple secret stores with the same id are found.
@@ -79,7 +79,7 @@ export type SecretStore = {
   readSecretStore(
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreSkeleton>;
   /**
    * Read secret store schema
@@ -89,7 +89,7 @@ export type SecretStore = {
    */
   readSecretStoreSchema(
     secretStoreTypeId: string,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreSchemaSkeleton>;
   /**
    * Read all secret stores. In a PingOne Advanced Identity Cloud tenant the one store that exists (ESV) is read. A realm that the deployment does not offer secret stores in (the root realm of such a tenant) is not a realm without secret stores: the call fails with the error code OPERATION_NOT_AVAILABLE instead of answering an empty list. An answer that is not a list of stores (not a store on Cloud), and a list that says it is cut, fail as well.
@@ -97,7 +97,7 @@ export type SecretStore = {
    * @returns {Promise<SecretStoreSkeleton[]>} a promise that resolves to an array of secret store objects
    * @throws {FrodoError} with the code `OPERATION_NOT_AVAILABLE` if the realm does not offer secret stores; without a code if the request fails or the answer is not what was asked for
    */
-  readSecretStores(globalConfig: boolean): Promise<SecretStoreSkeleton[]>;
+  readSecretStores(globalConfig?: boolean): Promise<SecretStoreSkeleton[]>;
   /**
    * Read secret store mapping. Will throw if type is not defined and multiple secret stores with the same id are found.
    * @param {string} secretStoreId Secret store id
@@ -110,7 +110,7 @@ export type SecretStore = {
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
     secretId: string,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreMappingSkeleton>;
   /**
    * Read secret store mappings. Will throw if type is not defined and multiple secret stores with the same id are found.
@@ -122,7 +122,7 @@ export type SecretStore = {
   readSecretStoreMappings(
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreMappingSkeleton[]>;
   /**
    * Export a single secret store by id. The response can be saved to file as is. Will throw if type is not defined and multiple secret stores with the same id are found.
@@ -134,7 +134,7 @@ export type SecretStore = {
   exportSecretStore(
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreExportInterface>;
   /**
    * Export all secret stores. The response can be saved to file as is. A realm that the deployment does not offer secret stores in has none to export: the export holds none. A secret store whose mappings cannot be read is not exported: the callback gets one error that names the store, or, without a callback, the function throws.
@@ -143,7 +143,7 @@ export type SecretStore = {
    * @returns {Promise<SecretStoreExportInterface>} Promise resolving to a SecretStoreExportInterface object.
    */
   exportSecretStores(
-    globalConfig: boolean,
+    globalConfig?: boolean,
     resultCallback?: ResultCallback<SecretStoreSkeleton>
   ): Promise<SecretStoreExportInterface>;
   /**
@@ -154,7 +154,7 @@ export type SecretStore = {
    */
   updateSecretStore(
     secretStoreData: SecretStoreSkeleton,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreSkeleton>;
   /**
    * Update secret store mapping. Will throw if type is not defined and multiple secret stores with the same id are found.
@@ -168,7 +168,7 @@ export type SecretStore = {
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
     secretStoreMappingData: SecretStoreMappingSkeleton,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreMappingSkeleton>;
   /**
    * Import secret stores and mappings. A secret store that cannot be imported, or one of whose mappings cannot be imported, is reported to the callback once as an error that names the store, and is not part of the result. When it is given a store id and the store in the file has no type, it looks the type up, and a realm that does not offer secret stores is reported that way too, with the code OPERATION_NOT_AVAILABLE in the chain of the error.
@@ -181,7 +181,7 @@ export type SecretStore = {
    */
   importSecretStores(
     importData: SecretStoreExportInterface,
-    globalConfig: boolean,
+    globalConfig?: boolean,
     secretStoreId?: string,
     secretStoreTypeId?: string,
     resultCallback?: ResultCallback<SecretStoreSkeleton>
@@ -197,7 +197,7 @@ export type SecretStore = {
   deleteSecretStore(
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreSkeleton>;
   /**
    * Delete all secret stores. A realm that the deployment does not offer secret stores in is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE. A PingOne Advanced Identity Cloud tenant refuses the delete before any request, with an error of its own that has no code (it always did): the code is for the other deployments.
@@ -207,7 +207,7 @@ export type SecretStore = {
    * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer secret stores. A store that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
    */
   deleteSecretStores(
-    globalConfig: boolean,
+    globalConfig?: boolean,
     resultCallback?: ResultCallback<SecretStoreSkeleton>
   ): Promise<SecretStoreSkeleton[]>;
   /**
@@ -223,7 +223,7 @@ export type SecretStore = {
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
     secretId: string,
-    globalConfig: boolean
+    globalConfig?: boolean
   ): Promise<SecretStoreMappingSkeleton>;
   /**
    * Delete secret store mappings
@@ -237,7 +237,7 @@ export type SecretStore = {
   deleteSecretStoreMappings(
     secretStoreId: string,
     secretStoreTypeId: string | undefined,
-    globalConfig: boolean,
+    globalConfig?: boolean,
     resultCallback?: ResultCallback<SecretStoreMappingSkeleton>
   ): Promise<SecretStoreMappingSkeleton[]>;
   /**
@@ -274,7 +274,7 @@ export default (state: State): SecretStore => {
       secretStoreId: string,
       secretStoreTypeId: string | undefined,
       secretStoreMappingData: SecretStoreMappingSkeleton,
-      globalConfig: boolean
+      globalConfig: boolean = false
     ): Promise<SecretStoreMappingSkeleton> {
       return createSecretStoreMapping({
         secretStoreId,
@@ -789,7 +789,8 @@ export async function exportSecretStore({
       globalConfig,
       state,
     })) as SecretStoreExportSkeleton;
-    if (canSecretStoreHaveMappings(secretStoreTypeId)) {
+    // the type that the store has, not the one that the caller gave: it may be left out
+    if (canSecretStoreHaveMappings(secretStore._type._id)) {
       secretStore.mappings = await readSecretStoreMappings({
         secretStoreId,
         secretStoreTypeId: secretStore._type._id,

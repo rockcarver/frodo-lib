@@ -22,6 +22,7 @@ import {
   buildCapabilityInventory,
   findExcludedParameters,
   findSuppliedExcludedPositions,
+  typeAllowsUndefined,
 } from './CapabilityRegistry';
 import type { McpCapabilityParameter } from './CapabilityTypes';
 
@@ -611,7 +612,7 @@ describe('capability argument contracts', () => {
     const MISMATCHED_CONTRACTS: Record<string, string[]> = {
       'agent.importAgents': [
         'importData: AgentExportInterface',
-        'globalConfig: boolean',
+        'globalConfig?: boolean',
       ],
       'authn.journey.getTreeDescendents': [
         'treeExport: SingleTreeExportInterface',
@@ -888,5 +889,388 @@ describe('capability argument contracts', () => {
       ]);
       expect(descriptor?.supportsPaging).toBe(true);
     });
+  });
+});
+
+/**
+ * Says what a required parameter claims that a required parameter cannot be:
+ * optional, or given a default. The runtime refuses a named call that leaves
+ * out a required parameter, so an agent that follows such a text is refused
+ * (https://github.com/rockcarver/frodo-lib/issues/1288).
+ *
+ * @param capability id and parameters of the descriptor
+ * @returns one entry for each such parameter, `<capability id>.<parameter name>` with what it claims
+ */
+function requiredParametersThatClaimToBeOptional(capability: {
+  id: string;
+  parameters?: McpCapabilityParameter[];
+}): { key: string; claim: string }[] {
+  const found: { key: string; claim: string }[] = [];
+  for (const parameter of capability.parameters ?? []) {
+    if (!parameter.required) continue;
+    const key = `${capability.id}.${parameter.name}`;
+    const text = parameter.description ?? '';
+    if (/\boptional/i.test(text)) {
+      found.push({ key, claim: 'its text says optional' });
+    } else if (/\bdefault/i.test(text)) {
+      found.push({ key, claim: 'its text says default' });
+    } else if (parameter.defaultValue !== undefined) {
+      found.push({ key, claim: 'it has a default value' });
+    } else if (/\bundefined\b/.test(parameter.type ?? '')) {
+      found.push({ key, claim: 'its type includes undefined' });
+    }
+  }
+  return found;
+}
+
+/**
+ * Required parameters whose text, default value or type says that they are
+ * optional, and that are required on purpose, as `<capability id>.<parameter
+ * name>` with the reason. Every entry has to be flagged by the check below (a
+ * stale entry fails) and has to say why the claim is not a claim of the
+ * argument.
+ */
+const REQUIRED_ON_PURPOSE: Record<string, string> = {
+  // required on purpose
+  'theme.updateThemes.themeMap':
+    'the text speaks of the default theme of a realm, which is one theme in the map and not a default of the argument: the map is the payload of the call, and a call without it has nothing to update',
+};
+
+describe('a required parameter does not claim to be optional', () => {
+  const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+  const claims = inventory.flatMap(requiredParametersThatClaimToBeOptional);
+
+  const parameter = (
+    overrides: Partial<McpCapabilityParameter>
+  ): McpCapabilityParameter => ({
+    name: 'p',
+    type: 'string',
+    required: true,
+    position: 0,
+    ...overrides,
+  });
+  const claimsOf = (...parameters: McpCapabilityParameter[]) =>
+    requiredParametersThatClaimToBeOptional({ id: 'zz.f', parameters }).map(
+      ({ key, claim }) => `${key}: ${claim}`
+    );
+
+  test('the check finds a required parameter whose text says optional', () => {
+    expect(
+      claimsOf(parameter({ description: 'Optional list of fields to return.' }))
+    ).toEqual(['zz.f.p: its text says optional']);
+    expect(
+      claimsOf(parameter({ description: 'Optionally the name of the script.' }))
+    ).toEqual(['zz.f.p: its text says optional']);
+  });
+
+  test('the check finds a required parameter whose text says default', () => {
+    expect(
+      claimsOf(
+        parameter({
+          type: 'boolean',
+          description: 'true if the target is global. Default: false.',
+        })
+      )
+    ).toEqual(['zz.f.p: its text says default']);
+    expect(
+      claimsOf(parameter({ description: 'The realm defaults to alpha.' }))
+    ).toEqual(['zz.f.p: its text says default']);
+  });
+
+  test('the check finds a required parameter that has a default value or whose type includes undefined', () => {
+    expect(
+      claimsOf(parameter({ description: 'Set true.', defaultValue: false }))
+    ).toEqual(['zz.f.p: it has a default value']);
+    expect(claimsOf(parameter({ type: 'string | undefined' }))).toEqual([
+      'zz.f.p: its type includes undefined',
+    ]);
+  });
+
+  test('the check leaves alone a parameter that is optional, and a required one that claims nothing', () => {
+    expect(
+      claimsOf(
+        parameter({
+          required: false,
+          description: 'Optional list of fields. Default: none.',
+          type: 'string | undefined',
+          defaultValue: [],
+        })
+      )
+    ).toEqual([]);
+    expect(claimsOf(parameter({ description: 'Secret store id' }))).toEqual([]);
+    expect(
+      claimsOf(
+        parameter({
+          description: 'Map of the values',
+          type: 'Record<string, number>',
+        })
+      )
+    ).toEqual([]);
+    expect(requiredParametersThatClaimToBeOptional({ id: 'zz.none' })).toEqual(
+      []
+    );
+  });
+
+  test('no required parameter of a descriptor claims to be optional, apart from the entries of REQUIRED_ON_PURPOSE', () => {
+    expect(
+      claims
+        .filter(({ key }) => !(key in REQUIRED_ON_PURPOSE))
+        .map(({ key, claim }) => `${key}: ${claim}`)
+        .sort()
+    ).toEqual([]);
+  });
+
+  test('every entry of REQUIRED_ON_PURPOSE is still flagged and gives a reason', () => {
+    const flagged = new Set(claims.map(({ key }) => key));
+    for (const [key, reason] of Object.entries(REQUIRED_ON_PURPOSE)) {
+      expect([key, flagged.has(key)]).toEqual([key, true]);
+      expect(reason.length).toBeGreaterThan(20);
+    }
+  });
+});
+
+describe('a parameter typed T | undefined is optional', () => {
+  test.each([
+    ['string | undefined', true],
+    ['undefined | string', true],
+    ['string|undefined', true],
+    ["'rsa' | 'ecdsa' | undefined", true],
+    ['undefined', true],
+    ['string', false],
+    ['', false],
+    ['Record<string, undefined>', false],
+    ['Map<string, string | undefined>', false],
+    ['Map<string, string | undefined | null>', false],
+    ['{ a: string | undefined | number }', false],
+    ['(string | undefined)[]', false],
+    ['{ a: string | undefined }', false],
+    ['(value: string | undefined) => void', false],
+    // a union in the return type of a function type is not a union of the parameter
+    ['(value: string) => void | undefined', false],
+    ['() => string | undefined', false],
+    // an arrow inside the parentheses does not close a level, so the union that follows is the top level one
+    ['((value: string) => void) | undefined', true],
+    ['undefined | ((value: string) => void)', true],
+    ['string | number', false],
+    ['undefinedValue | string', false],
+  ])('typeAllowsUndefined(%j) is %s', (type, expected) => {
+    expect(typeAllowsUndefined(type)).toBe(expected);
+  });
+
+  test('typeAllowsUndefined of a missing type is false', () => {
+    expect(typeAllowsUndefined(undefined)).toBe(false);
+  });
+
+  /**
+   * The nine capabilities that act on one secret store or one mapping and take
+   * the type of the store, which they look up when the caller leaves it out.
+   * The signature cannot say `?` for it where a required parameter follows it
+   * (four of the nine); the one rule of the registry treats all nine alike.
+   */
+  const SECRET_STORE_TYPE_CAPABILITIES = [
+    'secretStore.createSecretStoreMapping',
+    'secretStore.deleteSecretStore',
+    'secretStore.deleteSecretStoreMapping',
+    'secretStore.deleteSecretStoreMappings',
+    'secretStore.exportSecretStore',
+    'secretStore.readSecretStore',
+    'secretStore.readSecretStoreMapping',
+    'secretStore.readSecretStoreMappings',
+    'secretStore.updateSecretStoreMapping',
+  ];
+  const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+  const byId = new Map(
+    inventory.map((capability) => [capability.id, capability])
+  );
+
+  test.each(SECRET_STORE_TYPE_CAPABILITIES)(
+    '%s: secretStoreTypeId is optional and every other parameter keeps what the signature says',
+    (id) => {
+      const parameters = byId.get(id)?.parameters ?? [];
+      const typeId = parameters.find(
+        ({ name }) => name === 'secretStoreTypeId'
+      );
+      expect(typeId).toMatchObject({ type: 'string | undefined', position: 1 });
+      expect(typeId?.required).toBe(false);
+      const signature = getHelpMetadataByMethod(
+        byId.get(id)?.methodName ?? ''
+      )[0].signature;
+      const bySignature = new Map(
+        signatureParameters(signature).map(({ name, optional }) => [
+          name,
+          !optional,
+        ])
+      );
+      for (const { name, required } of parameters) {
+        if (name === 'secretStoreTypeId') continue;
+        expect([name, required]).toEqual([name, bySignature.get(name)]);
+      }
+    }
+  );
+
+  test('these nine are the only capabilities with a parameter typed T | undefined', () => {
+    const typed = inventory.flatMap((capability) =>
+      (capability.parameters ?? [])
+        .filter(({ type }) => typeAllowsUndefined(type))
+        .map(({ name }) => `${capability.id}.${name}`)
+    );
+    expect(typed.sort()).toEqual(
+      SECRET_STORE_TYPE_CAPABILITIES.map(
+        (id) => `${id}.secretStoreTypeId`
+      ).sort()
+    );
+  });
+
+  test('no descriptor has a required parameter typed T | undefined', () => {
+    const required = inventory.flatMap((capability) =>
+      (capability.parameters ?? [])
+        .filter(({ type, required }) => required && typeAllowsUndefined(type))
+        .map(({ name }) => `${capability.id}.${name}`)
+    );
+    expect(required).toEqual([]);
+  });
+});
+
+describe('the parameters that a caller may leave out of the capabilities that lib#1288 repaired', () => {
+  /**
+   * The 29 capabilities whose required parameters disagreed with their own
+   * text, with the parameters of the descriptor in the order of the signature
+   * (`?` for one that a caller may leave out). It is stated here on purpose,
+   * not read from the descriptor or from the generated help: a parameter that
+   * becomes required or optional has to change this table too.
+   */
+  const DECIDED: Record<string, string[]> = {
+    'agent.exportAgent': ['agentId', 'globalConfig?'],
+    'agent.exportAgents': ['globalConfig?'],
+    'agent.importAgent': ['agentId', 'importData', 'globalConfig?'],
+    'agent.importAgents': ['importData', 'globalConfig?'],
+    'agent.readAgent': ['agentId', 'globalConfig?'],
+    'agent.readAgents': ['globalConfig?'],
+    'authn.settings.exportAuthenticationSettings': ['globalConfig?'],
+    'authn.settings.importAuthenticationSettings': [
+      'importData',
+      'globalConfig?',
+    ],
+    'authn.settings.readAuthenticationSettings': ['globalConfig?'],
+    'authn.settings.updateAuthenticationSettings': [
+      'settings',
+      'globalConfig?',
+    ],
+    'cloud.env.csr.createCSR2': [
+      'algorithm',
+      'businessCategory',
+      'city',
+      'commonName',
+      'country',
+      'email',
+      'jurisdictionCity',
+      'jurisdictionCountry',
+      'jurisdictionState',
+      'organization',
+      'organizationalUnit',
+      'postalCode',
+      'serialNumber',
+      'state',
+      'streetAddress',
+      'subjectAlternativeNames',
+    ],
+    'idm.managedSystem.readManagedSystemObject': ['type', 'id', 'fields?'],
+    'script.importScripts': [
+      'scriptId?',
+      'scriptName?',
+      'importData',
+      'options?',
+      'validate?',
+    ],
+    'secretStore.createSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretStoreMappingData',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStore': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretId',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStoreMappings': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.deleteSecretStores': ['globalConfig?'],
+    'secretStore.exportSecretStore': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.exportSecretStores': ['globalConfig?'],
+    'secretStore.importSecretStores': [
+      'importData',
+      'globalConfig?',
+      'secretStoreId?',
+      'secretStoreTypeId?',
+    ],
+    'secretStore.readSecretStore': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.readSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretId',
+      'globalConfig?',
+    ],
+    'secretStore.readSecretStoreMappings': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'globalConfig?',
+    ],
+    'secretStore.readSecretStoreSchema': ['secretStoreTypeId', 'globalConfig?'],
+    'secretStore.readSecretStores': ['globalConfig?'],
+    'secretStore.updateSecretStore': ['secretStoreData', 'globalConfig?'],
+    'secretStore.updateSecretStoreMapping': [
+      'secretStoreId',
+      'secretStoreTypeId?',
+      'secretStoreMappingData',
+      'globalConfig?',
+    ],
+    'theme.updateThemes': ['themeMap'],
+  };
+  const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
+  const byId = new Map(
+    inventory.map((capability) => [capability.id, capability])
+  );
+
+  test('the table covers the 29 capabilities', () => {
+    expect(Object.keys(DECIDED)).toHaveLength(29);
+    for (const id of Object.keys(DECIDED)) {
+      expect(byId.has(id)).toBe(true);
+    }
+  });
+
+  test.each(Object.entries(DECIDED))(
+    '%s: the descriptor lists the parameters of the table, and only the marked ones may be left out',
+    (id, contract) => {
+      const declared = [...(byId.get(id)?.parameters ?? [])]
+        .sort((left, right) => (left.position ?? 0) - (right.position ?? 0))
+        .map(({ name, required }) => `${name}${required ? '' : '?'}`);
+      expect(declared).toEqual(contract);
+    }
+  );
+
+  test('createCSR2 keeps the algorithm required and its text does not promise a default', () => {
+    const algorithm = byId
+      .get('cloud.env.csr.createCSR2')
+      ?.parameters?.find(({ name }) => name === 'algorithm');
+    expect(algorithm?.required).toBe(true);
+    expect(algorithm?.description).not.toMatch(/default/i);
   });
 });

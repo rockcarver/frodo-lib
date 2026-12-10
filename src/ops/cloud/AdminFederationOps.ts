@@ -33,8 +33,9 @@ export type AdminFederation = {
    * Create admin federation provider
    * @param {string} providerType social identity provider type
    * @param {SocialIdpSkeleton} providerData social identity provider data
-   * @param {string} providerId social identity provider id/name
+   * @param {string} providerId Optional social identity provider id/name; the `_id` of the provider data when it is left out
    * @returns {Promise<SocialIdpSkeleton>} a promise that resolves a social admin federation object
+   * @throws {FrodoError} if the provider id is left out and the provider data has no `_id`, or if a provider with that id already exists
    */
   createAdminFederationProvider(
     providerType: string,
@@ -259,15 +260,22 @@ export async function readAdminFederationProvider({
 
 export async function createAdminFederationProvider({
   providerType,
-  providerId,
+  providerId: givenProviderId,
   providerData,
   state,
 }: {
   providerType: string;
-  providerId: string;
+  providerId?: string;
   providerData: SocialIdpSkeleton;
   state: State;
 }) {
+  // the id may be left out: the provider data names it
+  const providerId = givenProviderId || providerData?._id;
+  if (!providerId) {
+    throw new FrodoError(
+      'Cannot create an admin federation provider without an id: give providerId or set _id in the provider data'
+    );
+  }
   debugMessage({
     message: `AdminFederationOps.createAdminFederationProvider: start`,
     state,

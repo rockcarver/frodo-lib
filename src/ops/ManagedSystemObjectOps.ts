@@ -41,13 +41,13 @@ export type ManagedSystemObject = {
    * Read managed system object
    * @param {string} type managed system object type, e.g. alpha_user or user
    * @param {string} id managed system object id
-   * @param {string[]} fields array of fields to include
+   * @param {string[]} fields Optional array of fields to include; all fields when it is left out
    * @returns {Promise<IdObjectSkeletonInterface>} a promise that resolves to an IdObjectSkeletonInterface
    */
   readManagedSystemObject(
     type: string,
     id: string,
-    fields: string[]
+    fields?: string[]
   ): Promise<IdObjectSkeletonInterface>;
   /**
    * Read all managed system object of the specified type
@@ -235,7 +235,7 @@ export default (state: State): ManagedSystemObject => {
     async readManagedSystemObject(
       type: string,
       id: string,
-      fields: string[]
+      fields?: string[]
     ): Promise<IdObjectSkeletonInterface> {
       return readManagedSystemObject({ type, id, fields, state });
     },
