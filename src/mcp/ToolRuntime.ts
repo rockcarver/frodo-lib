@@ -521,7 +521,10 @@ export type McpExecutionResultMetadata = {
   isLarge?: boolean;
   /** Whether the payload was truncated by the transport layer. */
   isTruncated?: boolean;
-  /** Optional advisory warning for large or truncated payloads. */
+  /**
+   * Optional advisory warning for large or truncated payloads. For a large payload it is the `largeResultHint` of the
+   * capability when its descriptor has one, else a generic sentence.
+   */
   warning?: string;
 };
 
@@ -1117,7 +1120,8 @@ export function createToolRuntime(
         contextForExecution,
         resultWarningThresholdBytes,
         truncation,
-        listCompleteness
+        listCompleteness,
+        descriptor.largeResultHint
       );
 
       const itemResults = collection?.collector.results();
@@ -3957,6 +3961,8 @@ function resolveDescriptorMethod(
  *   metadata describes what the caller receives.
  * @param listCompleteness What {@link summarizeListResult} made of the same
  *   data, for list and search calls whose result the runtime can read.
+ * @param largeResultHint The hint of the capability on how to narrow a large
+ *   result, when its descriptor has one.
  */
 function buildGenericExecutionMetadata(
   data: unknown,
@@ -3965,7 +3971,8 @@ function buildGenericExecutionMetadata(
   context: McpRuntimeRequestContext,
   resultWarningThresholdBytes: number,
   truncation?: McpArrayTruncationResult,
-  listCompleteness?: McpListCompleteness
+  listCompleteness?: McpListCompleteness,
+  largeResultHint?: string
 ): McpToolExecutionMetadata | undefined {
   const scope = buildScopeMetadata(data, args, context);
   const pagination = buildPaginationMetadata(
@@ -3978,7 +3985,8 @@ function buildGenericExecutionMetadata(
   const result = buildResultMetadata(
     data,
     operationType,
-    resultWarningThresholdBytes
+    resultWarningThresholdBytes,
+    largeResultHint
   );
   if (!scope && !pagination && !result) {
     return undefined;
@@ -3992,11 +4000,16 @@ function buildGenericExecutionMetadata(
 
 /**
  * Produces result-summary metadata for agent reasoning and large payloads.
+ *
+ * @param largeResultHint The sentence of the descriptor on how to narrow a
+ *   large result of this capability: when the payload is large it is the
+ *   warning, in place of the generic text.
  */
 function buildResultMetadata(
   data: unknown,
   operationType: McpCapabilityOperationType,
-  resultWarningThresholdBytes: number
+  resultWarningThresholdBytes: number,
+  largeResultHint?: string
 ): McpExecutionResultMetadata | undefined {
   const topLevelType = getTopLevelType(data);
   const payloadSizeBytes = estimatePayloadSizeBytes(data);
@@ -4010,9 +4023,10 @@ function buildResultMetadata(
     metadata.isLarge = payloadSizeBytes >= resultWarningThresholdBytes;
     if (metadata.isLarge) {
       metadata.warning =
-        operationType === 'export'
+        largeResultHint ??
+        (operationType === 'export'
           ? 'Result is large for inline agent use; narrow the request using scope, deps=false, or a more specific export.'
-          : 'Result is large for inline agent use; narrow the request using scope, deps=false, or paging controls.';
+          : 'Result is large for inline agent use; narrow the request using scope, deps=false, or paging controls.');
     }
   }
 

@@ -96,3 +96,101 @@ describe('a large result of a capability that has no hint', () => {
     expect(result.metadata?.result?.warning).toBeUndefined();
   });
 });
+
+/** The capabilities of the inventory, with a hint on the one named. */
+function withHint(id: string, hint: string): McpCapabilityDescriptor[] {
+  return inventory.map((descriptor) =>
+    descriptor.id === id ? { ...descriptor, largeResultHint: hint } : descriptor
+  );
+}
+
+const HINT =
+  'Read one part with `idm.config.readSubConfigEntity`, giving `entityId` "managed" and `name` the type.';
+
+describe('a large result of a capability that has a hint', () => {
+  test('a read: metadata.result.warning is the hint, in place of the generic text', async () => {
+    const result = await call(
+      'authn.journey.readJourney',
+      objectOfSize(500),
+      { journeyId: 'Login' },
+      { resultWarningThresholdBytes: 100 },
+      withHint('authn.journey.readJourney', HINT)
+    );
+
+    expect(result.metadata?.result?.isLarge).toBe(true);
+    expect(result.metadata?.result?.warning).toBe(HINT);
+  });
+
+  test('an export: metadata.result.warning is the hint, in place of the generic text for exports', async () => {
+    const result = await call(
+      'theme.exportThemes',
+      objectOfSize(500),
+      {},
+      { resultWarningThresholdBytes: 100 },
+      withHint('theme.exportThemes', HINT)
+    );
+
+    expect(result.metadata?.result?.isLarge).toBe(true);
+    expect(result.metadata?.result?.warning).toBe(HINT);
+  });
+
+  test('the hint is written only when the result is large: a small result has no warning', async () => {
+    const result = await call(
+      'authn.journey.readJourney',
+      objectOfSize(10),
+      { journeyId: 'Login' },
+      { resultWarningThresholdBytes: 100 },
+      withHint('authn.journey.readJourney', HINT)
+    );
+
+    expect(result.metadata?.result?.isLarge).toBe(false);
+    expect(result.metadata?.result?.warning).toBeUndefined();
+  });
+
+  test('the hint of one capability is not written for another: a capability without a hint keeps the generic text', async () => {
+    const result = await call(
+      'authn.journey.readJourney',
+      objectOfSize(500),
+      { journeyId: 'Login' },
+      { resultWarningThresholdBytes: 100 },
+      withHint('authn.node.readNode', HINT)
+    );
+
+    expect(result.metadata?.result?.warning).toBe(GENERIC_OTHER_TEXT);
+  });
+
+  test('the hint changes the warning and nothing else: data and the other metadata are what they were without it', async () => {
+    const without = await call('authn.journey.readJourney', objectOfSize(500), {
+      journeyId: 'Login',
+    });
+    const withIt = await call(
+      'authn.journey.readJourney',
+      objectOfSize(500),
+      { journeyId: 'Login' },
+      { resultWarningThresholdBytes: 100 },
+      withHint('authn.journey.readJourney', HINT)
+    );
+
+    expect(withIt.data).toEqual(without.data);
+    expect(withIt.metadata?.result).toEqual({
+      ...without.metadata?.result,
+      warning: HINT,
+    });
+    expect(Object.keys(withIt)).toEqual(Object.keys(without));
+  });
+
+  test('the descriptor that the capability is described with carries the hint, so that a caller can read it before the call', async () => {
+    const runtime = createToolRuntime(
+      manifest,
+      withHint('authn.journey.readJourney', HINT),
+      {} as any
+    );
+    const described = await runtime.executeTool({
+      toolName: 'frodo_describe_skill',
+      arguments: { skillId: 'authn.journey.readJourney' },
+      context,
+    });
+
+    expect((described.data as any).descriptor.largeResultHint).toBe(HINT);
+  });
+});
