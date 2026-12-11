@@ -777,6 +777,59 @@ describe('splitManagedObjectsConfig', () => {
       );
     });
 
+    it('writes a type that has no `schema`, or a `schema` with no `properties`, as it is and makes no member that it did not have', () => {
+      const result = splitManagedObjectsConfig([
+        { name: 'zion_a', onCreate: script('x();') },
+        {
+          name: 'zion_b',
+          schema: { type: 'object' },
+          onUpdate: script('y();'),
+        },
+      ]);
+
+      expect(result.findings).toEqual([]);
+      expect(
+        JSON.parse(fileOf(result.fileSet, `${FOLDER}/zion_a/zion_a.json`))
+      ).toEqual({ name: 'zion_a', onCreate: reference('zion_a.onCreate.js') });
+      expect(
+        JSON.parse(fileOf(result.fileSet, `${FOLDER}/zion_b/zion_b.json`))
+      ).toEqual({
+        name: 'zion_b',
+        onUpdate: reference('zion_b.onUpdate.js'),
+        schema: { type: 'object' },
+      });
+    });
+
+    it('leaves out `_rev` and the modified properties of the schema of a custom relationship at every depth, and keeps the rest', () => {
+      const result = splitManagedObjectsConfig(
+        [type('zion_a')],
+        new Map([
+          [
+            'zion_a',
+            new Map([
+              [
+                'owner',
+                {
+                  _rev: '3',
+                  title: 'Owner',
+                  createdBy: 'x',
+                  lastChanged: 'y',
+                  nested: { creationDate: 'z', keep: 1 },
+                },
+              ],
+            ]),
+          ],
+        ])
+      );
+
+      expect(
+        fileOf(
+          result.fileSet,
+          `${FOLDER}/zion_a/schema/zion_a.schema.owner.json`
+        )
+      ).toBe(jsonText({ nested: { keep: 1 }, title: 'Owner' }));
+    });
+
     it('escapes every `${` of the JSON, and writes the text of a script as it is', () => {
       const result = splitManagedObjectsConfig([
         type('zion_a', {
@@ -1539,6 +1592,32 @@ describe('mergeManagedObjectsConfig', () => {
       ]);
     });
 
+    it('gives a file the property of the type whose name in a file name is the name of the file, and a file that no property has the property that its name spells, decoded', async () => {
+      // a name that holds `%` is a name in a file as it is, and decoded it would be the name of another property
+      expect(nameInFolder('a%41')).toBe('a%41');
+
+      const read = await readOne(
+        {
+          ...schemaFile('zion_a.schema.a%41.json'),
+          ...schemaFile('zion_a.schema.b%2Fc.json'),
+        },
+        stateOf(),
+        type('zion_a', {
+          schema: { properties: { 'a%41': { type: 'relationship' } } },
+        })
+      );
+
+      expect(
+        read.schemas.map(({ property, error }) => [
+          property,
+          error !== undefined,
+        ])
+      ).toEqual([
+        ['a%41', true],
+        ['b/c', true],
+      ]);
+    });
+
     it('reads the files in the order of their names, whatever the order in which the reader lists them', async () => {
       const inner = readerOf({
         ...folderFiles('zion_a', typeWithOwner()),
@@ -2053,6 +2132,31 @@ describe('pullManagedObjectsConfig', () => {
         expect(await read(['a'], mapping)).toEqual([]);
       }
     );
+
+    it('are none for a type that has no `properties`, whatever the mapping holds for it, and that is no failure', async () => {
+      const tenant = routedTenant({
+        [MANAGED]: {
+          data: { _id: 'managed', objects: [{ name: 'zion_a' }] },
+        },
+        [REPO]: {
+          data: mappingOf({
+            a: { type: 'reference', ldapAttribute: 'fr-idm-reference-a' },
+          }),
+        },
+        'GET /openidm/schema/*': { data: { type: 'relationship' } },
+      });
+
+      const result = await pullManagedObjectsConfig({
+        customRelationships: true,
+        state: tenant.state,
+      });
+
+      expect(result.findings).toEqual([]);
+      expect(pathsOf(result.fileSet)).toEqual([`${FOLDER}/zion_a/zion_a.json`]);
+      expect(
+        tenant.seen().filter((line) => line.startsWith('GET /openidm/schema/'))
+      ).toEqual([]);
+    });
 
     it('are found for the names `constructor` and `__proto__` only when the mapping has them itself', async () => {
       const own = JSON.parse(
@@ -3139,6 +3243,44 @@ describe('pushManagedObjectsConfig', () => {
       const message = everythingOf(outcomes[0].error);
       expect(message).not.toContain('example.name');
     });
+  });
+
+  describe('a name that a placeholder built, in the message of the ESV check', () => {
+    const SCHEMA_FILE = `${FOLDER}/zion_a/schema/zion_a.schema.owner.json`;
+    const files = (value: string, where: string): Record<string, string> =>
+      where === 'a schema file'
+        ? {
+            ...folderFiles('zion_a', type('zion_a')),
+            [SCHEMA_FILE]: jsonText({ title: value }),
+          }
+        : folderFiles('zion_a', type('zion_a', { note: value }));
+
+    it.each([
+      ['a merge', false, 'a type'],
+      ['a replacement', true, 'a type'],
+      ['a merge', false, 'a schema file'],
+    ])(
+      'names an ESV that a file wrote in plain text, and never one that a placeholder built: %s, in %s',
+      async (_mode, replaceAll, where) => {
+        const run = async (value: string): Promise<string> => {
+          const { tenant } = managedTenant([], esvListRoutes([]), {
+            scope: SCOPE_WITH_ESV_READ,
+          });
+          tenant.state.setEnv('PART', 'example.name');
+          const outcomes = await pushManagedObjectsConfig({
+            reader: readerOf(files(value, where)),
+            replaceAll,
+            state: tenant.state,
+          });
+          expect(outcomes.some(({ error }) => error !== undefined)).toBe(true);
+          return reachableTextOf(outcomes);
+        };
+
+        // the control: the name that the file wrote is told as it is
+        expect(await run('&{esv.example.name}')).toContain('example.name');
+        expect(await run('&{esv.${PART}}')).not.toContain('example.name');
+      }
+    );
   });
 
   describe('with replaceAll', () => {
