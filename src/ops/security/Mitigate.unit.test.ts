@@ -946,6 +946,8 @@ describe('a plan reads only what it needs, once', () => {
   it('plans nothing and reads nothing for no finding', async () => {
     const readSource = readerOf({});
     expect(await plan([], readSource)).toEqual([]);
+    // no finding has no realm, so a realm that is asked for is not compared with one
+    expect(await plan([], readSource, { realm: 'bravo' })).toEqual([]);
     expect(readSource).not.toHaveBeenCalled();
   });
 
