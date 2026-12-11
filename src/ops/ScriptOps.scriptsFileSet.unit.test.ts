@@ -272,6 +272,33 @@ describe('the split', () => {
     expect(lines.content).toBe('var a = 1;\nvar b = 2;\n');
   });
 
+  it('keeps the newlines at the end of a text as the tenant has them: none gets one, one or more are not cut', () => {
+    const textOf = (name: string, text: string) => ({
+      ...ALPHA[1],
+      _id: `id-${name}`,
+      name,
+      script: encode(text),
+    });
+
+    const { files } = splitScriptsConfig({
+      scripts: {
+        alpha: [
+          textOf('None', 'a;'),
+          textOf('Two', 'a;\n\n'),
+          textOf('Three', 'a;\n\n\n'),
+          textOf('Crlf', 'a;\r\n\r\n'),
+        ],
+      },
+    }).fileSet;
+
+    const contentOf = (name: string) =>
+      files.find((file) => file.path.endsWith(`/${name}.js`))?.content;
+    expect(contentOf('None')).toBe('a;\n');
+    expect(contentOf('Two')).toBe('a;\n\n');
+    expect(contentOf('Three')).toBe('a;\n\n\n');
+    expect(contentOf('Crlf')).toBe('a;\r\n\r\n');
+  });
+
   it('refuses a script whose text is not a text, whose name or context is not a name that a file can have, or whose id is not one name or holds `${`, with a finding that holds neither the id nor the name', () => {
     const base = ALPHA[0];
     const result = splitScriptsConfig({
@@ -319,6 +346,29 @@ describe('the split', () => {
       CONFIG('alpha', 'id-1'),
       `${FOLDER('alpha')}/scripts-content/OAUTH2_ACCESS_TOKEN_MODIFICATION/Same.js`,
     ]);
+  });
+
+  it('reports two scripts whose names differ only in the Unicode form as a collision, as it does for case: the later one has no file at all', () => {
+    const composed = 'Caf\u00e9';
+    const decomposed = 'Cafe\u0301';
+    expect(composed).not.toBe(decomposed);
+
+    const result = splitScriptsConfig({
+      scripts: {
+        alpha: [
+          { ...ALPHA[1], _id: 'id-2', name: decomposed },
+          { ...ALPHA[1], _id: 'id-1', name: composed },
+        ],
+      },
+    });
+
+    expect(
+      result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+    ).toEqual([['collision', 'alpha/id-2', 'alpha/id-1']]);
+    expect(result.fileSet.files).toHaveLength(2);
+    expect(
+      result.fileSet.files.some((file) => file.path.includes('id-2'))
+    ).toBe(false);
   });
 
   it('keeps the text files of two scripts of one name apart when their contexts differ', () => {
@@ -1225,6 +1275,40 @@ describe('a pull then a push', () => {
     );
   });
 
+  it('writes nothing for scripts whose text ends with one newline, with more than one, or with none and gets one from the pull only in the last case', async () => {
+    const own = (name: string, text: string) => ({
+      ...ALPHA[1],
+      _id: `id-${name}`,
+      name,
+      script: encode(text),
+    });
+    const scripts = [
+      own('One', 'a;\n'),
+      own('Two', 'a;\n\n'),
+      own('Three', 'a;\n\n\n'),
+    ];
+    const pulled = splitScriptsConfig({ scripts: { alpha: scripts } });
+    const tenant = writingTenant(
+      Object.fromEntries(
+        scripts.map((script) => [
+          `${amRealm('alpha')}/scripts/${script._id}`,
+          script,
+        ])
+      )
+    );
+
+    const outcomes = await pushScriptsConfig({
+      reader: readerOf(
+        Object.fromEntries(pulled.fileSet.files.map((f) => [f.path, f.content]))
+      ),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(putBodies(tenant)).toEqual([]);
+  });
+
   it('pulls the same set twice', async () => {
     const first = await pullScriptsConfig({
       state: routedTenant(goldenRoutes()).state,
@@ -1237,20 +1321,27 @@ describe('a pull then a push', () => {
   });
 });
 
+/**
+ * A library instance of a Cloud deployment with a token that can read the ESVs.
+ * @param {string} host the made-up host of the instance
+ * @returns {ReturnType<typeof FrodoLib>} the instance
+ */
+function facadeLibrary(host: string): ReturnType<typeof FrodoLib> {
+  const library = FrodoLib({ host, deploymentType: 'cloud' });
+  library.state.setUseBearerTokenForAmApis(true);
+  library.state.setBearerTokenMeta({
+    access_token: 'sample-bearer-token',
+    token_type: 'Bearer',
+    scope: SCOPE_WITH_ESV_READ,
+    expires_in: 3600,
+    expires: Date.now() + 60 * 60 * 1000,
+  } as never);
+  return library;
+}
+
 describe('the methods of the facade use the state of their instance', () => {
   it('pull and push go through the instance that they are called on', async () => {
-    const library = FrodoLib({
-      host: 'https://openam-facade-5.example.com/am',
-      deploymentType: 'cloud',
-    });
-    library.state.setUseBearerTokenForAmApis(true);
-    library.state.setBearerTokenMeta({
-      access_token: 'sample-bearer-token',
-      token_type: 'Bearer',
-      scope: SCOPE_WITH_ESV_READ,
-      expires_in: 3600,
-      expires: Date.now() + 60 * 60 * 1000,
-    } as never);
+    const library = facadeLibrary('https://openam-facade-5.example.com/am');
     const tenant = routedTenant({
       ...goldenRoutes(),
       // the second script of the realm bravo names an ESV
@@ -1284,5 +1375,27 @@ describe('the methods of the facade use the state of their instance', () => {
     expect(pushed.map(({ id }) => id)).toEqual(
       ENTITIES.bravo.map(({ _id }) => `bravo/${_id}`)
     );
+  });
+
+  it('pushes the realm that it is asked for and no other, from a file set that holds two realms', async () => {
+    const library = facadeLibrary('https://openam-facade-6.example.com/am');
+    const tenant = routedTenant({
+      ...esvListRoutes(['esv-zion-hostname', 'esv-zion-key']),
+      'GET /am/json/realms/root/realms/*': { status: 404, data: {} },
+      'PUT *': { data: {} },
+    });
+
+    const pushed = await library.script.pushScriptsConfig(
+      readerOf(goldenFiles()),
+      'bravo'
+    );
+
+    expect(pushed.map(({ id }) => id)).toEqual(
+      ENTITIES.bravo.map(({ _id }) => `bravo/${_id}`)
+    );
+    expect(tenant.seen().some((line) => line.includes('/realms/alpha/'))).toBe(
+      false
+    );
+    expect(putBodies(tenant)).toHaveLength(ENTITIES.bravo.length);
   });
 });

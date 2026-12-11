@@ -1862,9 +1862,13 @@ releases missed):
   `{ "file": "scripts-content/<context>/<name>.js" }` as its `script`, and the
   text in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`,
   with the tabs, the line ends and every `${` of the text as the tenant has them,
-  and a newline at the end when the text has none, as the commands wrote them. The
-  functions differ in these ways, so a command line that moves to them changes
-  with them:
+  and a newline at the end when the text has none, as the commands wrote them (a
+  text that ends with one newline or more is written as it is, and none is cut).
+  A script whose text has no newline at its end is therefore written once more by
+  the first push after a pull of it: the file has the newline, so the text that
+  the push sends has it, and the text of the script in the tenant gets it. The next
+  pull and push change nothing. The functions differ in these ways, so a command
+  line that moves to them changes with them:
   - Every `${` in a JSON file that a pull writes is escaped (`\${`), so that a push
     reads it as text and fills only the names of the state that a person wrote
     there, where the commands wrote it as it was: a description that holds
@@ -1920,6 +1924,11 @@ releases missed):
     also written today by the config-manager pulls of the journeys and of the
     applications, which have to leave the scripts to the owner when they move to
     the library.
+  - For the command that moves to these functions: a push of a realm that has no
+    script folder in the file set, of a realm that the file set does not hold, or
+    of a root with no `realms` folder gives no outcome and no error, where the
+    commands failed with exit code 1 in these three cases and made no request, so
+    the command has to keep that exit code itself.
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
