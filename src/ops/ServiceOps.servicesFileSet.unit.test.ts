@@ -919,7 +919,7 @@ describe('the push', () => {
     expect(tenant.seen()).toEqual([]);
   });
 
-  describe('enabled is sent as the file holds it (https://github.com/rockcarver/frodo-lib/issues/1303 and the policy of the plan)', () => {
+  describe('enabled is sent as the file holds it (the policy of https://github.com/rockcarver/frodo-lib/pull/1264: nothing is stripped, defaulted or retried)', () => {
     it('sends enabled: false as it is, for a service and for a descendent, and none for an entry that has none', async () => {
       const tenant = tenantWith();
       const set = files('alpha', {
