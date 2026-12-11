@@ -96,12 +96,12 @@ export type SecurityBaselines = {
 
 export type SecurityMitigations = {
   /**
-   * Plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
+   * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only; a plan made under another policy or other layers than the scan's comes back `gone`, `changed` or `refused`, not as a wrong plan. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
    * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader
    * @returns {Promise<SecurityWritePlan[]>} a promise resolving to one plan for each finding, in the order of the findings
-   * @throws {FrodoError} if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (an invalid policy value, unusable versions)
+   * @throws {FrodoError} if an entry of the findings is not a finding (it needs a text `id`, `check` and `realm`), if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (an invalid policy value, unusable versions)
    */
   plan(
     findings: SecurityFinding[],
@@ -416,6 +416,19 @@ export async function planMitigation({
   findings: SecurityFinding[];
   state: State;
 }): Promise<SecurityWritePlan[]> {
+  if (!Array.isArray(findings))
+    throw new FrodoError('The findings to plan are not a list');
+  for (const [position, finding] of findings.entries())
+    if (
+      !finding ||
+      typeof finding !== 'object' ||
+      typeof finding.id !== 'string' ||
+      typeof finding.check !== 'string' ||
+      typeof finding.realm !== 'string'
+    )
+      throw new FrodoError(
+        `The entry ${position} of the findings to plan is not a finding`
+      );
   if (!findings.length) return [];
   const realms = new Set(
     findings.map((finding) => canonicalSecurityRealm(finding.realm))
@@ -644,7 +657,7 @@ export default (state: State): Security => ({
       findings: SecurityFinding[],
       options: PlanSecurityMitigationOptions = {}
     ) {
-      return planMitigation({ findings, ...options, state });
+      return planMitigation({ ...options, findings, state });
     },
   },
 });

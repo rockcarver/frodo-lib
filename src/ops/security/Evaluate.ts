@@ -1005,6 +1005,7 @@ export interface SecuritySimulationResult {
  *
  * @param target - The data the writes were resolved from (the one element of an `each` check, otherwise the whole answer of the source).
  * @param steps - The resolved writes, as the report has them or as a raw resolution has them.
+ * @internal A helper of the security module, not part of the facade.
  */
 export function applySecurityWrites(
   target: unknown,
@@ -1036,6 +1037,7 @@ export function applySecurityWrites(
  * @param target - The data after the writes.
  * @param policy - The policy that the assertions may name.
  * @returns True when there is no assertion, or all of them hold.
+ * @internal A helper of the security module, not part of the facade.
  */
 export function securityAssertionsHold(
   steps: SecurityResolvedWrite[],
