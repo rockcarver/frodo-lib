@@ -407,6 +407,21 @@ describe('the layout of a theme', () => {
       ]);
     });
 
+    it('with a name that is an empty text: refused as well, and the others are written', () => {
+      const result = split({ _id: 'x', name: '' }, theme({}));
+
+      expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+        'realms/alpha/themes/Zion/Zion.json',
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'refused',
+          id: 'alpha/x',
+          message: expect.stringContaining('name'),
+        },
+      ]);
+    });
+
     it('with a page of a member that is neither a text nor an object of texts: refused', () => {
       const result = split(
         theme({ journeyFooter: 3 }),

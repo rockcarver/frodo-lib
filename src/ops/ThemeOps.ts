@@ -966,7 +966,7 @@ function themesSpecOf(realmFolder: string): ObjectFolderSpec {
     missingFileFails: true,
     planOf: (entry) => {
       const name = entry.name;
-      if (typeof name !== 'string' || name === '') {
+      if (typeof name !== 'string') {
         throw new ObjectFolderRefusal('it has no name that is a text');
       }
       const object: Record<string, unknown> = { ...entry };
