@@ -171,7 +171,7 @@ export type Theme = {
    */
   pullThemesConfig(realm?: string): Promise<PullResult>;
   /**
-   * Push the themes of the realms from a file set: for each realm, read the folders `realms/<realm folder>/themes/<theme name>/` in the order of their names, put the text of each page that the JSON of a theme refers to (`{ "file": "<path below the folder of the theme>" }`) into the theme (the two script tags are encoded as base64 again), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the themes of the realm with one read and one write of the theme configuration of the tenant, which holds the themes of every realm in one document: a theme with the id of a theme that the realm has replaces it, any other theme is added, no theme is removed, and when one of the themes is the default theme no other theme of the realm is. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A reference is read only when it is the one that a pull wrote (a placeholder never makes one) and names a file inside the folder of the theme. A folder that cannot be used (its JSON is missing or not JSON, it holds no `_id` that is a text, a page is missing, or another folder holds the same `_id`), and a theme that names an ESV that the tenant does not hold (the theme is refused before anything is written and the others are written), are the error of their outcome, and the push does not throw for it. When the write of a realm fails, every theme of the realm that was to be written has that failure as its outcome. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<id of the theme>`, the path of the JSON when the folder could not be used, and the realm folder for a realm that failed as a whole.
+   * Push the themes of the realms from a file set: for each realm, read the folders `realms/<realm folder>/themes/<theme name>/` in the order of their names, put the text of each page that the JSON of a theme refers to (`{ "file": "<path below the folder of the theme>" }`) into the theme (the two script tags are encoded as base64 again), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write the themes of the realm with one read and one write of the theme configuration of the tenant, which holds the themes of every realm in one document: a theme with the id of a theme that the realm has replaces it, any other theme is added after the themes that the realm has, no theme is removed, and when a theme of the write is the default theme, the last one that is met (the themes that the realm has, in their order, then the added themes, in the order of the folder names) is the only default theme of the realm. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A reference is read only when it is the one that a pull wrote (a placeholder never makes one) and names a file inside the folder of the theme. A folder that cannot be used (its JSON is missing or not JSON, it holds no `_id` that is a text, a page is missing, or another folder holds the same `_id`), and a theme that names an ESV that the tenant does not hold (the theme is refused before anything is written and the others are written), are the error of their outcome, and the push does not throw for it. The push judges the `_id` of a theme and the references of its JSON and not its `name`: a theme whose `name` is the empty text, which a pull never writes, is pushed as it is. When the write of a realm fails, every theme of the realm that was to be written has that failure as its outcome. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<id of the theme>`, the path of the JSON when the folder could not be used, and the realm folder for a realm that failed as a whole.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each theme folder, in the order of the realm folders and of the folder names
@@ -1223,7 +1223,7 @@ async function readThemeRealms({
         reads: [],
         error: new FrodoError(
           `Error reading the files of the realm ${realmFolder}`,
-          error
+          withoutRequest(error)
         ),
       });
     }
@@ -1391,7 +1391,8 @@ export async function pushThemesConfig({
         })),
         work: async ({ object }) => {
           decision ??= (async () => {
-            const themeMap: Record<string, ThemeSkeleton> = {};
+            // keyed by ids that the tenant and the files choose: an id such as `__proto__` or `toString` is an id like any other
+            const themeMap: Record<string, ThemeSkeleton> = Object.create(null);
             for (const [place, read] of reads.entries()) {
               if (refusals[place]) continue;
               try {

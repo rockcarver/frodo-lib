@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { FrodoLib } from '../lib/FrodoLib';
 import {
   REALMS_ROUTE,
@@ -25,6 +26,7 @@ import {
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
   countingReader,
+  everythingOf,
   facadePaths,
   reachableTextOf,
   readerOf,
@@ -358,6 +360,67 @@ describe('the layout of a theme', () => {
     expect(result.fileSet.files.map(({ path }) => path)).toEqual([
       'realms/root/themes/a%2Fb/a%2Fb.json',
     ]);
+  });
+
+  it('writes the file of a page by its locale as it writes every name of a file: a character of a path is %XX', () => {
+    const result = split(
+      theme({
+        journeyHeader: {
+          'a/b': '<p>1</p>',
+          '../../evil': '<p>2</p>',
+          en: '<p>3</p>',
+        },
+      })
+    );
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/alpha/themes/Zion/Zion.json',
+      'realms/alpha/themes/Zion/journeyHeader/..%2F..%2Fevil.html',
+      'realms/alpha/themes/Zion/journeyHeader/a%2Fb.html',
+      'realms/alpha/themes/Zion/journeyHeader/en.html',
+    ]);
+    expect(
+      JSON.parse(result.fileSet.files[0].content).journeyHeader['a/b']
+    ).toEqual({ file: 'journeyHeader/a%2Fb.html' });
+  });
+
+  it('writes two realms whose names differ only in case as one folder: the later realm is a collision and leaves no file', () => {
+    const result = splitThemesConfig({
+      themes: { Alpha: [theme({})], alpha: [theme({ _id: 'other' })] },
+    });
+
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/Alpha/themes/Zion/Zion.json',
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual(['realms/Alpha/themes']);
+    expect(result.findings).toEqual([
+      {
+        kind: 'collision',
+        id: 'alpha',
+        firstId: 'Alpha',
+        message: expect.any(String),
+      },
+    ]);
+  });
+
+  it('cuts the name of a theme that is too long, with the room that the ending .json takes: no name of a file or of a folder is more than 255 bytes', () => {
+    for (let length = 240; length <= 262; length += 1) {
+      const name = 'n'.repeat(length);
+
+      const result = split(theme({ name, journeyFooter: '<p>x</p>' }));
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(2);
+      for (const { path } of result.fileSet.files) {
+        for (const segment of path.split('/')) {
+          expect(Buffer.byteLength(segment)).toBeLessThanOrEqual(255);
+        }
+      }
+    }
+    const [json] = split(theme({ name: 'n'.repeat(251) })).fileSet.files;
+    expect(json.path).not.toContain('n'.repeat(251));
+    expect(JSON.parse(json.content).name).toBe('n'.repeat(251));
   });
 
   it('leaves out _rev and the modified properties, and keeps every other member', () => {
@@ -991,6 +1054,226 @@ describe('the push', () => {
     expect(tenant.seen().filter((line) => line === WRITE)).toHaveLength(2);
   });
 
+  describe('an id that is the name of a member of every object is an id like any other', () => {
+    it.each(['__proto__', 'toString', 'constructor', 'hasOwnProperty'])(
+      'writes a theme with the id %s, and keeps a stored theme with that id',
+      async (id) => {
+        const tenant = tenantOf({
+          alpha: [
+            { _id: id, name: 'Stored', isDefault: false },
+            { _id: 'keep', name: 'Keep', isDefault: false },
+          ],
+          bravo: [],
+        });
+        const files = {
+          ...themeFiles('alpha', 'New', { _id: 'new', name: 'New' }),
+          ...themeFiles('alpha', 'Other', { _id: 'other', name: 'Other' }),
+        };
+
+        const outcomes = await push(tenant, files, 'alpha');
+
+        expect(outcomes.filter(({ error }) => error)).toEqual([]);
+        expect(
+          writtenBodies(tenant)[0].realm.alpha.map(({ _id, name }) => [
+            _id,
+            name,
+          ])
+        ).toEqual([
+          [id, 'Stored'],
+          ['keep', 'Keep'],
+          ['new', 'New'],
+          ['other', 'Other'],
+        ]);
+      }
+    );
+
+    it.each(['__proto__', 'toString', 'constructor'])(
+      'replaces the stored theme with the id %s by the theme of the file, and writes it when the realm has none',
+      async (id) => {
+        const files = themeFiles('alpha', 'Zion', { _id: id, name: 'Zion' });
+        // one tenant after the other: a tenant takes the adapter of axios
+        for (const held of [
+          [{ _id: id, name: 'Stored', isDefault: false }],
+          [],
+        ]) {
+          const tenant = tenantOf({ alpha: held, bravo: [] });
+
+          const outcomes = await push(tenant, files, 'alpha');
+
+          expect(outcomes.filter(({ error }) => error)).toEqual([]);
+          expect(writtenBodies(tenant)).toHaveLength(1);
+          expect(
+            writtenBodies(tenant)[0].realm.alpha.map(({ _id, name }) => [
+              _id,
+              name,
+            ])
+          ).toEqual([[id, 'Zion']]);
+        }
+      }
+    );
+  });
+
+  describe('the default theme', () => {
+    it('is the one of the file when it replaces a stored theme and another stored theme that the files do not have was the default', async () => {
+      const tenant = tenantOf({
+        alpha: [
+          { _id: 'a', name: 'A', isDefault: true },
+          { _id: 'b', name: 'B', isDefault: false },
+        ],
+        bravo: [],
+      });
+      const files = themeFiles('alpha', 'B', {
+        _id: 'b',
+        name: 'B',
+        isDefault: true,
+      });
+
+      await push(tenant, files, 'alpha');
+
+      expect(
+        writtenBodies(tenant)[0].realm.alpha.map(({ _id, isDefault }) => [
+          _id,
+          isDefault,
+        ])
+      ).toEqual([
+        ['a', false],
+        ['b', true],
+      ]);
+    });
+
+    it('is the last default theme that the write meets: the stored themes in their order, then the added ones in the order of the folder names', async () => {
+      const tenant = tenantOf({
+        alpha: [{ _id: 'C', name: 'C', isDefault: true }],
+        bravo: [],
+      });
+      const files = {
+        ...themeFiles('alpha', 'A', { _id: 'A', name: 'A', isDefault: true }),
+        ...themeFiles('alpha', 'B', { _id: 'B', name: 'B', isDefault: true }),
+        ...themeFiles('alpha', 'C', { _id: 'C', name: 'C', isDefault: true }),
+      };
+
+      await push(tenant, files, 'alpha');
+
+      expect(
+        writtenBodies(tenant)[0].realm.alpha.map(({ _id, isDefault }) => [
+          _id,
+          isDefault,
+        ])
+      ).toEqual([
+        ['C', false],
+        ['A', false],
+        ['B', true],
+      ]);
+    });
+  });
+
+  it('does not judge the name of a theme, only its _id: a theme whose name is the empty text, which a pull never writes, is pushed as it is', async () => {
+    const tenant = tenantOf({ alpha: [], bravo: [] });
+    const files = themeFiles('alpha', 'Empty', { _id: 'empty', name: '' });
+    const pulled = splitThemesConfig({
+      themes: { alpha: [{ _id: 'empty', name: '' }] },
+    });
+
+    const outcomes = await push(tenant, files, 'alpha');
+
+    expect(pulled.fileSet.files).toEqual([]);
+    expect(pulled.findings.map(({ kind }) => kind)).toEqual(['refused']);
+    expect(outcomes).toEqual([{ id: 'alpha/empty' }]);
+    expect(writtenBodies(tenant)[0].realm.alpha).toEqual([
+      { _id: 'empty', name: '' },
+    ]);
+  });
+
+  describe('a reader that fails with the error of a request leaves nothing of the request in what the push gives back', () => {
+    const TOKEN = 'SECRET-TOKEN-XYZ';
+    const BODY = 'SECRET-BODY';
+    /** The error that a reader on a remote store throws: the request of axios, with its headers and its body. */
+    const requestError = () =>
+      new AxiosError('remote store failed', 'ERR_BAD_RESPONSE', {
+        headers: new AxiosHeaders({ Authorization: `Bearer ${TOKEN}` }),
+        url: 'https://store.example.com/files',
+        method: 'get',
+        data: JSON.stringify({ body: BODY }),
+      } as never);
+    const SET = {
+      ...themeFiles(
+        'alpha',
+        'A',
+        { _id: 'a', name: 'A', journeyFooter: { file: 'f.html' } },
+        { 'f.html': '<p>x</p>' }
+      ),
+      ...themeFiles('alpha', 'B', { _id: 'b', name: 'B' }),
+    };
+    const failingAt = (
+      op: 'list' | 'read',
+      path: string,
+      thrown: unknown[]
+    ) => {
+      const inner = readerOf(SET);
+      const fail = (): never => {
+        const error = requestError();
+        thrown.push(error);
+        throw error;
+      };
+      return {
+        listDirectory: async (at: string) =>
+          op === 'list' && at === path ? fail() : inner.listDirectory(at),
+        readFile: async (at: string) =>
+          op === 'read' && at === path ? fail() : inner.readFile(at),
+      };
+    };
+    const leaks = (shown: unknown) =>
+      [TOKEN, BODY, 'Bearer'].filter((canary) =>
+        reachableTextOf(shown).includes(canary)
+      );
+
+    it.each([
+      ['the folder of the themes of the realm', 'list', 'realms/alpha/themes'],
+      ['the JSON of a theme', 'read', 'realms/alpha/themes/B/B.json'],
+      ['the page of a theme', 'read', 'realms/alpha/themes/A/f.html'],
+    ] as const)('when it cannot list or read %s', async (_name, op, path) => {
+      const tenant = tenantOf({ alpha: [], bravo: [] });
+      const thrown: unknown[] = [];
+
+      const outcomes = await pushThemesConfig({
+        reader: failingAt(op, path, thrown),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      // the control: the error as the reader threw it holds the token and the body, so that the check below can fail
+      expect(thrown).toHaveLength(1);
+      expect(leaks(thrown[0])).toEqual([TOKEN, BODY, 'Bearer']);
+      expect(outcomes.some(({ error }) => error)).toBe(true);
+      expect(leaks(outcomes)).toEqual([]);
+      expect(
+        outcomes.some(
+          ({ error }) =>
+            error !== undefined &&
+            everythingOf(error).includes('remote store failed')
+        )
+      ).toBe(true);
+    });
+
+    it('when it cannot list the folder of the realms: the push rejects with the error, without the request', async () => {
+      const tenant = tenantOf({ alpha: [], bravo: [] });
+      const thrown: unknown[] = [];
+
+      const rejection = await pushThemesConfig({
+        reader: failingAt('list', 'realms', thrown),
+        state: tenant.state,
+      }).then(
+        () => undefined,
+        (error: unknown) => error
+      );
+
+      expect(leaks(thrown[0])).toEqual([TOKEN, BODY, 'Bearer']);
+      expect(rejection).toBeInstanceOf(Error);
+      expect(leaks(rejection)).toEqual([]);
+      expect(everythingOf(rejection)).toContain('remote store failed');
+    });
+  });
+
   it('gives the error of a realm that is not a name as its outcome, and sends no request for it', async () => {
     const tenant = tenantOf();
 
@@ -1107,6 +1390,40 @@ describe('the push', () => {
       const bodies = writtenBodies(tenant);
       expect(bodies).toHaveLength(1);
       expect(bodies[0].realm.alpha.map(({ _id }) => _id)).toEqual(['plain']);
+    });
+
+    it('refuses the theme as not verified when the ESVs cannot be read, writes the theme that names none, and the error holds no request: no token, no header', async () => {
+      const tenant = tenantOf(
+        { alpha: [], bravo: [] },
+        {
+          'GET /environment/variables': {
+            status: 503,
+            data: { code: 503, message: 'down' },
+          },
+          'GET /environment/secrets': {
+            status: 503,
+            data: { code: 503, message: 'down' },
+          },
+        } as never,
+        { scope: SCOPE }
+      );
+
+      const outcomes = await pushThemesConfig({
+        reader: readerOf(named),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['alpha/named', true],
+        ['alpha/plain', false],
+      ]);
+      expect(everythingOf(outcomes[0].error)).toContain('ESV_PLACEHOLDER');
+      expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
+      expect(reachableTextOf(outcomes)).not.toContain('Bearer');
+      expect(
+        writtenBodies(tenant)[0].realm.alpha.map(({ _id }) => _id)
+      ).toEqual(['plain']);
     });
 
     it('writes both when the tenant holds the ESV', async () => {
