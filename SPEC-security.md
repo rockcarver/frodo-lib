@@ -1,6 +1,6 @@
 # Frodo security command group
 
-**Status: confirmed by the maintainer on 2026-12-08. The library part (`frodo.security`: evaluator, catalogue loader, source readers, scan, baselines, mitigation simulation) is implemented in frodo-lib and is experimental. Everything about the command line (frodo-cli), MCP, writes, journeys and catalogue distribution is planned design and is not part of this library. No automatic merging.**
+**Status: confirmed by the maintainer on 2026-12-08. The library part (`frodo.security`: evaluator, catalogue loader, source readers, scan, baselines, mitigation simulation, and the plan of a mitigation on live data, which reads and writes nothing) is implemented in frodo-lib and is experimental. Everything about the command line (frodo-cli), MCP, writes, journeys and catalogue distribution is planned design and is not part of this library. No automatic merging.**
 
 The feature is **experimental**: the finding id algorithm, the evidence fingerprint, the baseline `schema: 1` and the check and layer JSON may still change. The planned command group is `frodo security`; the library namespace is `frodo.security`. Finding ids use the `SEC-` prefix. No tenant writes are part of release 1.
 
@@ -107,6 +107,8 @@ Strengths are `automatic`, `guarded`, and `manual`. No bundled check is automati
 
 A mitigation has a summary, optional minimum versions, typed bounded parameters, data-only script steps, preconditions, reversibility, and a manual route. Interpretation resolves `${policy.x}`, `${param.x}`, and `${<foreach-name>.field}` into a flat list of writes (as long as the list a `foreach` runs over; see the limits of evidence above). That list drives plans, dry-runs, journals, and writers. It is a report: its values are cut, masked, and an object that a template would copy is replaced, so a writer of a later release must resolve every value from the live data again and must not read the printed `to`.
 
+That resolution is `frodo.security.mitigate.plan(findings, options)`. For each finding it reads the sources of the finding's check once, finds the finding again by the digest behind its id, among the findings of the same check (a vanished or changed finding is reported as `gone` or `changed`; an id that two live findings of the check match, or that belongs to another check, is `refused`), resolves the script raw (whole values, unmasked, copied, from the one element or answer that the finding came from), applies the writes to a copy of that data and runs the check again on the copy. The result, a `SecurityWritePlan`, holds the raw `writes`, the printable `report` (the cut and masked plan of the fresh finding) and the answer of the simulation; its status is `ready` only when the finding is gone from the copy and every assertion holds, and a finding that no script can mitigate is `manual`. Whatever goes wrong on the copy (data that the writes do not fit, a re-run that cannot be evaluated, an assertion that fails) is the answer for that finding, with its own reason, and never an error of the call. A finding that is passed in counts for its id, check, realm and fingerprint only. The plan is made under the policy, layers and parameters that it is given, so a caller passes those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. `writes` holds raw configuration values: it is never printed, logged, stored or sent, and nothing is written to a tenant.
+
 Operations: `set`, `remove-values`, `add-element`, `set-in-element`, one-level `foreach`, and `assert`; steps may have `when`, and `foreach` may have `where`. `path: "."` addresses the current item. Parameters support number/string/boolean, defaults, min/max, enum, and explicit overrides.
 
 Every path a script reads or writes, and every `${item.field}` template, must be on the allow-list of the check's source (the same list that limits evidence), relative to the list it addresses; `__proto__`, `prototype` and `constructor` are never accepted as a segment. A definition that breaks this is not loaded. A regular expression in a definition (`anyMatches`, evidence `matching`, `remove-values.matching`) must stay inside a conservative subset that bounds the work of the engine: at most 200 characters, no backreference or lookaround, no quantifier or alternation inside a quantified group, at most one unbounded quantifier, and one budget for everything else that opens several paths: a bounded quantifier multiplies it by its upper limit plus one, and an alternation whose branches could match the same text multiplies it by its number of branches (an alternation whose branches start with different plain characters, such as `(/|$)`, costs nothing). The budget is at most 256, or 2 when an unbounded quantifier is present, and the alternations alone are at most 8, so `(a|a)(a|a)(a|a)(a|a)b` is refused. Lookaround and modifier groups are refused; `(?:...)` and `(?<name>...)` are plain groups. The subset limits the number of paths; one unbounded quantifier followed by a long continuation is still quadratic in the length of the text, so the text is limited too: **a pattern is run on the first 256 characters of a value, and what follows is not looked at** (one place, `securityRegexTest`, runs every pattern). At 256 characters the slowest accepted pattern measured takes about 20 ms; at 4096 characters such patterns took 400 to 900 ms, and at 999 characters 550 ms on the first run, because V8 interprets a regular expression the first time it runs on a text shorter than 1000 characters. A pattern that looks at the start of a value sees all it needs as long as what it looks at stands inside that window (`^openid` does; `^\s*http://` needs the `http://` inside it, so 250 or more leading blanks hide it and 249 do not); a pattern that looks for a character anywhere in a value (the `*` of the bundled redirect check) does not see one after the 256th character; an end anchor (`$`) matches at the end of the cut text, so a pattern that ends with `$` can match a longer value that begins the way the pattern says (no bundled pattern does). A pattern that comes from the policy is checked when the check runs. A text of a script, a predicate value or a parameter default may have at most 1000 characters.
@@ -193,12 +195,13 @@ frodo.security.scan(options)
 frodo.security.describe(finding)
 frodo.security.checks.{load,validate,status}       // update later
 frodo.security.baseline.{compare,accept}
-frodo.security.mitigate.{plan,simulate,apply,revert}  // planned: release 2
+frodo.security.mitigate.plan(findings, options)          // reads only; experimental
+frodo.security.mitigate.{simulate,apply,revert}           // planned: release 2
 ```
 
 Pure functions receive caller-supplied I/O. A scan reads each source once. Unreadable sources are returned explicitly, never silently skipped.
 
-frodo-lib: `src/ops/security/` with `SecurityOps.ts` (the facade), `SecurityTypes.ts`, `Evaluate.ts` (evaluator, mitigation interpreter and simulation), `Safety.ts` (regular expression subset, path allow-list, evidence limits), `Catalogue.ts` (loader and validation), `Documentation.ts`, `Family.ts`, `Version.ts`, `Baseline.ts`, `Sources/*.ts` and the bundled `catalogue/`. Planned and not present: `Journal.ts` and `Update.ts`. `security` is registered in `src/lib/FrodoLib.ts` with capability metadata and policy tests, help, and docs.
+frodo-lib: `src/ops/security/` with `SecurityOps.ts` (the facade), `SecurityTypes.ts`, `Evaluate.ts` (evaluator, mitigation interpreter and simulation), `Mitigate.ts` (the plan of a mitigation on live data), `Safety.ts` (regular expression subset, path allow-list, evidence limits), `Catalogue.ts` (loader and validation), `Documentation.ts`, `Family.ts`, `Version.ts`, `Baseline.ts`, `Sources/*.ts` and the bundled `catalogue/`. Planned and not present: `Journal.ts` and `Update.ts`. `security` is registered in `src/lib/FrodoLib.ts` with capability metadata and policy tests, help, and docs.
 
 frodo-cli (planned, not part of this library): new `src/cli/security/` commands, group registration in `src/app.ts`, and sample help data. `checks` commands are local. MCP exposes all read-only operations first; mutations wait for release 2 and use the existing approval gate.
 
@@ -250,7 +253,7 @@ Scripted Decision nodes are opaque by default. Release 1 supports explicit decla
 
 ## 11. Work breakdown (planned work)
 
-The first four rows and the first slice of W5 are what the library implements today; the other rows are planned.
+The first four rows, the first slice of W5 and the first slice of W8 are what the library implements today; the other rows are planned.
 
 | Piece | Acceptance | Release |
 | --- | --- | --- |
@@ -261,7 +264,7 @@ The first four rows and the first slice of W5 are what the library implements to
 | W5 journeys source and gating | analyzer parity on corpus and synthetic controls | 1 (first slice in the library: source, analysis and nine checks; parity on a real tenant and declarations still open) |
 | W6 layers/policy/origin/warnings/service-account check | examples reproduced; Q13 scoped | 1 |
 | W7 read-only MCP | policy tests; no caller layer paths or updates | 1 |
-| W8 writers/apply/revert/journal | exact-change fake tests, simulation/read-back, credential/fingerprint refusal | 2 after Q12/Q14 |
+| W8 writers/apply/revert/journal | exact-change fake tests, simulation/read-back, credential/fingerprint refusal | 2 after Q12/Q14 (first slice in the library: `mitigate.plan`, which reads and writes nothing; it does not show that a tenant accepts direct writes (Q12) or what a whole-object write needs (Q14)) |
 | W9 CLI and MCP mutations | per-finding `--all` confirmation; bounded params; approval gate | 2 |
 | W10 update/signing/cache | hash refusal and offline scans | later |
 | W11 repo update skill, maintainer-rotated monthly plus on-demand reviews | first reviewed catalogue release; any authorized lib maintainer may tag it | with 1 |
