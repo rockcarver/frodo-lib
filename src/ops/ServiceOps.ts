@@ -1709,7 +1709,7 @@ function typeIdOf(data: Record<string, unknown>): string | undefined {
  * @param {string} path the path of the file that holds it
  * @throws {FrodoError} if the id is not one name
  */
-function assertOneName(id: string, path: string): void {
+function refuseIdThatIsNotOneName(id: string, path: string): void {
   const refusal = refusalOfListId(id, '');
   if (refusal) {
     throw new FrodoError(`The file ${path}: ${refusal.message}.`);
@@ -1772,7 +1772,7 @@ async function readServicesOfRealmFolder({
           `The file ${path} holds no _type._id that is a text.`
         );
       }
-      assertOneName(id, path);
+      refuseIdThatIsNotOneName(id, path);
       const earlier = idsSeen.get(id);
       if (earlier !== undefined) {
         throw new FrodoError(
@@ -1811,8 +1811,8 @@ async function readServicesOfRealmFolder({
               `The file ${descendentPath} holds no _id and _type._id that are texts.`
             );
           }
-          assertOneName(descendentId, descendentPath);
-          assertOneName(descendentType, descendentPath);
+          refuseIdThatIsNotOneName(descendentId, descendentPath);
+          refuseIdThatIsNotOneName(descendentType, descendentPath);
           const key = `${descendentType}\u0000${descendentId}`;
           if (seen.has(key)) {
             throw new FrodoError(
