@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-73] - 2026-12-11
+
+### Added
+- Introduced the ability to pull and push themes and services as file sets using `frodo.theme.pullThemesConfig(realm?)`, `pushThemesConfig(reader, realm?)`, `frodo.service.pullServicesConfig(realm?)`, and `pushServicesConfig(reader, realm?)`. These functions replicate the logic of frodo-cli's config-manager commands for themes and services (#1306).
+- Added functionality to pull and push scripts as a file set with `frodo.script.pullScriptsConfig(realm?)` and `pushScriptsConfig(reader, realm?)`. This mirrors the frodo-cli's config-manager commands for scripts (#1304).
+
+### Security
+- Implemented a security mitigation planning feature with `frodo.security.mitigate.plan(findings, options)`. This allows for planning mitigations on live data without writing changes to a tenant (#1305).
+
 ## [v5.0.0-72] - 2026-12-10
 
 ### Added
@@ -3304,6 +3313,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-73]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-72...v5.0.0-73
 [v5.0.0-72]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-71...v5.0.0-72
 [v5.0.0-71]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-70...v5.0.0-71
 [v5.0.0-70]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-69...v5.0.0-70
