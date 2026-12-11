@@ -179,7 +179,7 @@ export type Service = {
    */
   pullServicesConfig(realm?: string): Promise<PullResult>;
   /**
-   * Push the services of the realms from a file set: for each realm, read the files `realms/<realm folder>/services/*.json` in the order of their names, attach to each the descendents of the folder with the name of the file (`<name>/*.json`, in the order of their names), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each service with `putFullService`: the service with its own `PUT`, then each descendent with its own `PUT`. The services are written as the files hold them: the `enabled` member of a service and of a descendent is sent as it is in the file (`false` too, and none is added to a file that has none), and nothing is retried without it; the `_rev` of the file of a service is not sent (a descendent is sent as its file holds it). The id of a service is the `_type._id` that its JSON holds, never the name of its file, and no service is removed or cleaned first. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A file that cannot be used (it is not JSON, it holds no `_type._id` that is a text, it holds a `nextDescendents` member, a descendent holds no `_id` and `_type._id` that are texts, two descendents are one, another file holds the same service, or a folder of descendents has no file of its service), and a service that names an ESV that the tenant does not hold (the service is refused before anything is written, and the others are written), are the error of their outcome, and the push does not throw for it. A service that the tenant refuses (a `PUT` that answers with a status of 400, the `CorsService` of a Cloud tenant that is written as disabled, say) is a failed outcome with the answer of the tenant, and the other services are still written: a service that fails after its own `PUT` has its descendents written in part, because a service is not written atomically. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<service id>`, the path of the file when it could not be used, and the realm folder for a realm that failed as a whole.
+   * Push the services of the realms from a file set: for each realm, read the files `realms/<realm folder>/services/*.json` in the order of their names, attach to each the descendents of the folder with the name of the file (`<name>/*.json`, in the order of their names), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each service with `putFullService`: the service with its own `PUT`, then each descendent with its own `PUT`. The services are written as the files hold them: the `enabled` member of a service and of a descendent is sent as it is in the file (`false` too, and none is added to a file that has none), and nothing is retried without it; the `_rev` of the file of a service is not sent (a descendent is sent as its file holds it). The id of a service is the `_type._id` that its JSON holds, never the name of its file, and no service is removed or cleaned first. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A file that cannot be used (it is not JSON, it holds no `_type._id` that is a text, the `_type._id` of a service or the `_id` or `_type._id` of a descendent is not one name because it would reach the tenant as more than one segment of a path, a query or an escape (it is `.` or `..`, holds a slash, a backslash, `?`, `#`, `%` or a control character, or has a blank at an end), it holds a `nextDescendents` member, a descendent holds no `_id` and `_type._id` that are texts, two descendents are one, another file holds the same service, or a folder of descendents has no file of its service), and a service that names an ESV that the tenant does not hold (the service is refused before anything is written, and the others are written), are the error of their outcome, and the push does not throw for it. A service that the tenant refuses (a `PUT` that answers with a status of 400, the `CorsService` of a Cloud tenant that is written as disabled, say) is a failed outcome with the answer of the tenant, and the other services are still written: a service that fails after its own `PUT` has its descendents written in part, because a service is not written atomically. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<service id>`, the path of the file when it could not be used, and the realm folder for a realm that failed as a whole.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each service file, in the order of the realm folders and of the file names
@@ -1702,6 +1702,21 @@ function typeIdOf(data: Record<string, unknown>): string | undefined {
 }
 
 /**
+ * Refuse an id of a service or of a next descendent that is not one name: the id is put into the path of the request that writes
+ * it (`services/<id>`, `services/<id>/<type>/<descendent id>`), so a slash, a `?`, a `#`, `..` or a `%` in it would reach the tenant
+ * as more than one segment, a query or an escape. The message names the file and never the id.
+ * @param {string} id the id: the `_type._id` of a service, or the `_id` or the `_type._id` of a next descendent
+ * @param {string} path the path of the file that holds it
+ * @throws {FrodoError} if the id is not one name
+ */
+function assertOneName(id: string, path: string): void {
+  const refusal = refusalOfListId(id, '');
+  if (refusal) {
+    throw new FrodoError(`The file ${path}: ${refusal.message}.`);
+  }
+}
+
+/**
  * Read the files of the services of one realm of a file set: every `*.json` file of the folder `realms/<realm folder>/services`, in
  * the order of the names, with the `*.json` files of the folder of the same name as its next descendents. The id of a service is the
  * `_type._id` of its JSON. A file or a folder that cannot be used is a result of its own, with the path and the error, which never
@@ -1757,10 +1772,7 @@ async function readServicesOfRealmFolder({
           `The file ${path} holds no _type._id that is a text.`
         );
       }
-      const refusal = refusalOfListId(id, null);
-      if (refusal) {
-        throw new FrodoError(`The file ${path}: ${refusal.message}.`);
-      }
+      assertOneName(id, path);
       const earlier = idsSeen.get(id);
       if (earlier !== undefined) {
         throw new FrodoError(
@@ -1789,16 +1801,19 @@ async function readServicesOfRealmFolder({
             state,
           });
           const descendentId = descendent._id;
+          const descendentType = typeIdOf(descendent);
           if (
             typeof descendentId !== 'string' ||
             descendentId === '' ||
-            typeIdOf(descendent) === undefined
+            descendentType === undefined
           ) {
             throw new FrodoError(
               `The file ${descendentPath} holds no _id and _type._id that are texts.`
             );
           }
-          const key = `${typeIdOf(descendent)}\u0000${descendentId}`;
+          assertOneName(descendentId, descendentPath);
+          assertOneName(descendentType, descendentPath);
+          const key = `${descendentType}\u0000${descendentId}`;
           if (seen.has(key)) {
             throw new FrodoError(
               `The file ${descendentPath} holds a next descendent that another file of the folder holds as well.`
@@ -1811,11 +1826,8 @@ async function readServicesOfRealmFolder({
       if (descendents.length > 0) service.nextDescendents = descendents;
       reads.push({ id, path, service });
     } catch (error) {
-      reads.push({
-        id: path,
-        path,
-        error: error instanceof Error ? error : new Error(String(error)),
-      });
+      // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+      reads.push({ id: path, path, error: withoutRequest(error) });
     }
   }
   for (const name of folders) {
@@ -1907,7 +1919,7 @@ async function readServiceRealms({
         reads: [],
         error: new FrodoError(
           `Error reading the files of the realm ${realmFolder}`,
-          error
+          withoutRequest(error)
         ),
       });
     }

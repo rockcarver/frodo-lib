@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { FrodoLib } from '../lib/FrodoLib';
 import {
   amRealm,
@@ -334,6 +335,63 @@ describe('the layout of a service', () => {
       'realms/root/services/Neo Portal.json',
       'realms/root/services/a%2Fb.json',
     ]);
+  });
+
+  it('names the file of a next descendent by its id as it names every file: a character of a path is %XX', () => {
+    const result = split(
+      typed('S', {
+        nextDescendents: [
+          descendent('d/1', 't'),
+          descendent('../../evil', 't'),
+          descendent('plain', 't'),
+        ],
+      })
+    );
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/alpha/services/S.json',
+      'realms/alpha/services/S/..%2F..%2Fevil.json',
+      'realms/alpha/services/S/d%2F1.json',
+      'realms/alpha/services/S/plain.json',
+    ]);
+  });
+
+  it('writes two realms whose names differ only in case as one folder: the later realm is a collision and leaves no file', () => {
+    const result = splitServicesConfig({
+      services: { Alpha: [typed('a')], alpha: [typed('b')] },
+    });
+
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/Alpha/services/a.json',
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual(['realms/Alpha/services']);
+    expect(result.findings).toEqual([
+      {
+        kind: 'collision',
+        id: 'alpha',
+        firstId: 'Alpha',
+        message: expect.any(String),
+      },
+    ]);
+  });
+
+  it('cuts the name of a file that is too long, with the room that the ending takes: no name of a file or of a folder is more than 255 bytes', () => {
+    for (let length = 240; length <= 262; length += 1) {
+      const id = 'x'.repeat(length);
+      const result = split(
+        typed(id, { nextDescendents: [descendent('y'.repeat(length), 't')] })
+      );
+
+      const names = result.fileSet.files.flatMap(({ path }) => path.split('/'));
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(2);
+      for (const name of names) {
+        expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+      }
+    }
+    const [service] = split(typed('x'.repeat(251))).fileSet.files;
+    expect(service.path).not.toContain('x'.repeat(251));
   });
 
   it('escapes every ${ of a file, so that a push reads it as text', () => {
@@ -1020,21 +1078,190 @@ describe('the push', () => {
       ]);
       expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
     });
+  });
 
-    it('with an id that holds a character that a request path refuses: the error of the guard, with nothing sent for it', async () => {
+  describe('an id that would reach the tenant as more than one segment of a path, a query or an escape is the error of its file, with nothing sent for it', () => {
+    // `a/b` and `a\\b` are two segments, `a?b` and `a#b` end the path, `a%2Fb` is decoded by a server, `.` and `..` are resolved
+    const BAD_IDS = [
+      'a/b',
+      'a\\b',
+      'a?b',
+      'a#b',
+      'a%2Fb',
+      '..',
+      '.',
+      ' a',
+      'a ',
+    ];
+
+    it.each(BAD_IDS)('for the _type._id of a service: %j', async (bad) => {
       const tenant = tenantWith();
       const set = files('alpha', {
-        'dots.json': typed('..'),
+        'bad.json': typed(bad),
         'good.json': typed('good'),
       });
 
       const outcomes = await push(tenant, set, 'alpha');
 
-      expect(outcomes.map(({ error }) => Boolean(error))).toEqual([
-        true,
-        false,
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['realms/alpha/services/bad.json', true],
+        ['alpha/good', false],
       ]);
       expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
+    });
+
+    it.each(BAD_IDS)('for the _id of a next descendent: %j', async (bad) => {
+      const tenant = tenantWith();
+      const set = files('alpha', {
+        'S.json': typed('S'),
+        'S/d.json': descendent(bad, 't'),
+        'good.json': typed('good'),
+      });
+
+      const outcomes = await push(tenant, set, 'alpha');
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['realms/alpha/services/S.json', true],
+        ['alpha/good', false],
+      ]);
+      expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
+    });
+
+    it.each(BAD_IDS)(
+      'for the _type._id of a next descendent: %j',
+      async (bad) => {
+        const tenant = tenantWith();
+        const set = files('alpha', {
+          'S.json': typed('S'),
+          'S/d.json': descendent('d', bad),
+          'good.json': typed('good'),
+        });
+
+        const outcomes = await push(tenant, set, 'alpha');
+
+        expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+          ['realms/alpha/services/S.json', true],
+          ['alpha/good', false],
+        ]);
+        expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
+      }
+    );
+
+    it('keeps the ids that a tenant has: a name with a blank inside, a dot inside, a hyphen and a colon', async () => {
+      const tenant = tenantWith();
+      const set = files('alpha', {
+        'a.json': typed('Neo Portal'),
+        'b.json': typed('a.b-c_d:e'),
+      });
+
+      const outcomes = await push(tenant, set, 'alpha');
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(tenant.seen()).toEqual([
+        PUT('alpha', 'Neo Portal'),
+        PUT('alpha', 'a.b-c_d:e'),
+      ]);
+    });
+  });
+
+  describe('a reader that fails with the error of a request leaves nothing of the request in what the push gives back', () => {
+    const TOKEN = 'SECRET-TOKEN-XYZ';
+    const BODY = 'SECRET-BODY';
+    /** The error that a reader on a remote store throws: the request of axios, with its headers and its body. */
+    const requestError = () =>
+      new AxiosError('remote store failed', 'ERR_BAD_RESPONSE', {
+        headers: new AxiosHeaders({ Authorization: `Bearer ${TOKEN}` }),
+        url: 'https://store.example.com/files',
+        method: 'get',
+        data: JSON.stringify({ body: BODY }),
+      } as never);
+    const SET = files('alpha', {
+      'S.json': typed('S'),
+      'S/d.json': descendent('d', 't'),
+      'T.json': typed('T'),
+      'orphan/d.json': descendent('d', 't'),
+    });
+    const failingAt = (
+      op: 'list' | 'read',
+      path: string,
+      thrown: unknown[]
+    ) => {
+      const inner = readerOf(SET);
+      const fail = (): never => {
+        const error = requestError();
+        thrown.push(error);
+        throw error;
+      };
+      return {
+        listDirectory: async (at: string) =>
+          op === 'list' && at === path ? fail() : inner.listDirectory(at),
+        readFile: async (at: string) =>
+          op === 'read' && at === path ? fail() : inner.readFile(at),
+      };
+    };
+    const leaks = (shown: unknown) =>
+      [TOKEN, BODY, 'Bearer'].filter((canary) =>
+        reachableTextOf(shown).includes(canary)
+      );
+
+    it.each([
+      [
+        'the folder of the services of the realm',
+        'list',
+        'realms/alpha/services',
+      ],
+      [
+        'the folder of the descendents of a service',
+        'list',
+        'realms/alpha/services/S',
+      ],
+      [
+        'a folder of descendents that has no file of its service',
+        'list',
+        'realms/alpha/services/orphan',
+      ],
+      ['the file of a service', 'read', 'realms/alpha/services/T.json'],
+      ['the file of a descendent', 'read', 'realms/alpha/services/S/d.json'],
+    ] as const)('when it cannot list or read %s', async (_name, op, path) => {
+      const tenant = tenantWith();
+      const thrown: unknown[] = [];
+
+      const outcomes = await pushServicesConfig({
+        reader: failingAt(op, path, thrown),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      // the control: the error as the reader threw it holds the token and the body, so that the check below can fail
+      expect(thrown).toHaveLength(1);
+      expect(leaks(thrown[0])).toEqual([TOKEN, BODY, 'Bearer']);
+      expect(outcomes.some(({ error }) => error)).toBe(true);
+      expect(leaks(outcomes)).toEqual([]);
+      expect(
+        outcomes.some(
+          ({ error }) =>
+            error !== undefined &&
+            everythingOf(error).includes('remote store failed')
+        )
+      ).toBe(true);
+    });
+
+    it('when it cannot list the folder of the realms: the push rejects with the error, without the request', async () => {
+      const tenant = tenantWith();
+      const thrown: unknown[] = [];
+
+      const rejection = await pushServicesConfig({
+        reader: failingAt('list', 'realms', thrown),
+        state: tenant.state,
+      }).then(
+        () => undefined,
+        (error: unknown) => error
+      );
+
+      expect(leaks(thrown[0])).toEqual([TOKEN, BODY, 'Bearer']);
+      expect(rejection).toBeInstanceOf(Error);
+      expect(leaks(rejection)).toEqual([]);
+      expect(everythingOf(rejection)).toContain('remote store failed');
     });
   });
 
