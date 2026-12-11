@@ -1174,25 +1174,79 @@ describe('a script that names an ESV', () => {
     expect(esvReads(tenant)).toEqual([]);
   });
 
-  it('is refused by the check of the configuration when another member names a missing ESV, before the tenant is read, and the text is not asked about again', async () => {
+  it('is written when its description names an ESV that the tenant does not hold: the description is sent as it stands in the file, and no request asks for the ESVs', async () => {
     const tenant = writingTenant();
 
     const outcomes = await pushScriptsConfig({
       reader: readerOf(
         scriptFiles('alpha', 'a', {
-          text: `// ${MISSING}\n`,
-          more: { description: '&{esv.other.name}' },
+          text: 'plain\n',
+          more: { description: 'Uses &{esv.other.name}' },
         })
       ),
       realm: 'alpha',
       state: tenant.state,
     });
 
+    expect(outcomes).toEqual([{ id: 'alpha/a' }]);
+    expect(putBodies(tenant).map(({ description }) => description)).toEqual([
+      'Uses &{esv.other.name}',
+    ]);
+    expect(esvReads(tenant)).toEqual([]);
+  });
+
+  it('is written when another member than its text, or the name of a member, names an ESV that the tenant does not hold', async () => {
+    const tenant = writingTenant();
+
+    const outcomes = await pushScriptsConfig({
+      reader: readerOf(
+        scriptFiles('alpha', 'a', {
+          text: 'plain\n',
+          more: {
+            note: '&{esv.third.name}',
+            [`&{esv.fourth.name}`]: 'x',
+          },
+        })
+      ),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: 'alpha/a' }]);
+    expect(putBodies(tenant)).toHaveLength(1);
+    expect(putBodies(tenant)[0]).toMatchObject({
+      note: '&{esv.third.name}',
+      '&{esv.fourth.name}': 'x',
+    });
+    expect(esvReads(tenant)).toEqual([]);
+  });
+
+  it('refuses the script when its text names a missing ESV, also when its description names one: only the text is asked about, no request writes it, and the other scripts are written', async () => {
+    const tenant = writingTenant();
+
+    const outcomes = await pushScriptsConfig({
+      reader: readerOf({
+        ...scriptFiles('alpha', 'a', {
+          text: `// ${MISSING}\n`,
+          more: { description: '&{esv.other.name}' },
+        }),
+        ...scriptFiles('alpha', 'b', {
+          name: 'B',
+          text: 'plain\n',
+          more: { description: '&{esv.other.name}' },
+        }),
+      }),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
     expect(codeOf(outcomes[0].error)).toBe('ESV_PLACEHOLDER_UNRESOLVED');
-    expect(everythingOf(outcomes[0].error)).toContain('Configuration names');
-    expect(tenant.seen().filter((line) => line.includes('/scripts/'))).toEqual(
-      []
-    );
+    const shown = everythingOf(outcomes[0].error);
+    expect(shown).toContain('Script text names');
+    expect(shown).toContain('&{esv.example.name}');
+    expect(shown).not.toContain('&{esv.other.name}');
+    expect(outcomes[1]).toEqual({ id: 'alpha/b' });
+    expect(putBodies(tenant).map(({ _id }) => _id)).toEqual(['b']);
     expect(esvReads(tenant)).toHaveLength(2);
   });
 

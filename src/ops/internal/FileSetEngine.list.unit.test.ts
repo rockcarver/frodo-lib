@@ -2792,6 +2792,28 @@ describe('a list whose objects keep a text in a file of their own', () => {
       expect(esvReads(seenByTenant)).toHaveLength(2);
     });
 
+    it('checks no member when the type says that its write is the only check: no request for the ESVs, and the write is made with the member as it stands', async () => {
+      const seenByTenant = tenant();
+      const written: unknown[] = [];
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        companions: notesCompanions({
+          esvCheckedByWrite: ['text'],
+          esvCheckedByWriteOnly: true,
+        }),
+        reader: readerOf(given('plain text', MISSING)),
+        state: seenByTenant.state,
+        write: async (object) => {
+          written.push(object.name);
+        },
+      });
+
+      expect(outcomes).toEqual([{ id: 'a' }]);
+      expect(written).toEqual([MISSING]);
+      expect(esvReads(seenByTenant)).toEqual([]);
+    });
+
     it('pushes the next file when the text of one cannot be read', async () => {
       const written: string[] = [];
 

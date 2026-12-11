@@ -765,7 +765,8 @@ export type ListCompanionPlan = {
  * @property {string[]} ownedFolders the folders that the set owns besides the folder of the objects, because the files of the texts are below them: a consumer that cleans an owned folder removes the files that the tenant no longer has
  * @property {(entry: Record<string, unknown>, id: string) => ListCompanionPlan | { notOfType: string } | { refused: string }} planOf decides on one entry of the answer whose id is an id of the type: its plan, the reason that the entry is not an object of the type (a notice, and no name is made for it), or the reason that it cannot be written (a `refused` finding); a sentence that holds no value of the entry
  * @property {(parameters: { object: Record<string, unknown>; text: string; path: string; reader: FileSetReader; state: State }) => Promise<void>} readTexts for a push: reads the files that the JSON of an object refers to and puts each text into the object where its reference was. It is given the object with its placeholders filled, the text of its JSON as the reader gave it (before the placeholders were filled), the path of its JSON, the reader and the state. It throws for an object that it cannot use (the file that holds the object is then a file that cannot be used); a message holds neither a reference nor a value
- * @property {string[]} esvCheckedByWrite Optional. The members of the object (by name, at the top) whose text the write of the type checks for the ESVs that it names as script text, so that the engine does not check it twice. The other members are checked by the engine before the write. Default: none, the whole object is checked by the engine
+ * @property {string[]} esvCheckedByWrite Optional. The members of the object (by name, at the top) whose text the write of the type checks for the ESVs that it names as script text, so that the engine does not check it twice. The other members are checked by the engine before the write, unless `esvCheckedByWriteOnly` says that the engine checks none. Default: none, the whole object is checked by the engine
+ * @property {boolean} esvCheckedByWriteOnly Optional. When true, the engine checks no member of the object for the ESVs that it names: the write of the type is the only check, so a member such as a description that names an ESV the tenant does not hold is written as it stands in the file. Default: false, the members that `esvCheckedByWrite` does not name are checked by the engine
  */
 export type ListCompanions = {
   ownedFolders: string[];
@@ -781,7 +782,24 @@ export type ListCompanions = {
     state: State;
   }) => Promise<void>;
   esvCheckedByWrite?: string[];
+  esvCheckedByWriteOnly?: boolean;
 };
+
+/**
+ * What the engine checks for the ESVs that it names before it writes an object that a list read: the object without the members
+ * that the write of its type checks itself (`esvCheckedByWrite`), or nothing when the type says that its write is the only check
+ * (`esvCheckedByWriteOnly`).
+ * @param {Record<string, unknown>} object the object as it will be written
+ * @param {ListCompanions} companions Optional. What the type tells the engine about its texts
+ * @returns {Record<string, unknown>} the data that the check of the ESVs is given
+ */
+function dataToCheckForEsvs(
+  object: Record<string, unknown>,
+  companions?: ListCompanions
+): Record<string, unknown> {
+  if (companions?.esvCheckedByWriteOnly) return {};
+  return withoutMembers(object, companions?.esvCheckedByWrite);
+}
 
 /**
  * One file of the folder of a type with a list of objects, read for a push: the object, or why the file cannot be used.
@@ -1377,7 +1395,7 @@ export async function mergeList({
  * @param {ResultCallback<R>} resultCallback Optional. Told how the push of every object ended; the callback of the push of the type that was shipped before the engine took lists
  * @param {LeftOutAttributesCallback} leftOutCallback Optional. Passed on to every write
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
- * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects (see {@link mergeList}); the members that it says the write checks itself (`esvCheckedByWrite`) are left out of the check of the ESVs that the engine makes before the write
+ * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects (see {@link mergeList}); the members that it says the write checks itself (`esvCheckedByWrite`) are left out of the check of the ESVs that the engine makes before the write, and none is checked when it says `esvCheckedByWriteOnly`
  * @returns {Promise<PushOutcome[]>} one outcome for every file, in the order of the ids; the id is the `_id` of the file, or its path when the file could not be used, which a file that the reader cannot read is too
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder; a `resultCallback` that throws ends the push with its own error
  */
@@ -1423,9 +1441,9 @@ export async function mergeAndWriteList<R>({
       if (object.error) throw object.error;
       try {
         await assertEsvPlaceholdersInDataBeforeWrite({
-          data: withoutMembers(
+          data: dataToCheckForEsvs(
             object.object as Record<string, unknown>,
-            companions?.esvCheckedByWrite
+            companions
           ),
           fromFiles: true,
           state,
@@ -2164,7 +2182,7 @@ export async function mergeRealmList({
  *   the state set to the realm: an object that names an ESV that the tenant does not hold, or that cannot be checked, is the error
  *   of its outcome (a copy without the request that failed), and no write is sent for it. An object that names none sends no
  *   request for the check. The members that the list says its write checks itself (`esvCheckedByWrite` of the companions of
- *   the spec of its folder) are left out of that check.
+ *   the spec of its folder) are left out of that check, and so is every member when the companions say `esvCheckedByWriteOnly`.
  * - `beforeWrites` is asked once for each realm that offers the type and has a file that can be used, with the state set to the
  *   realm, after the question about the type and before the first write, with the objects of those files (in the order of the
  *   writes). A type that needs something of all the files of a realm at once (the ids of the names that all its files use) finds it
@@ -2267,13 +2285,13 @@ export async function mergeAndWriteRealmList<R>({
               if (object.read.error) throw object.read.error;
               try {
                 await assertEsvPlaceholdersInDataBeforeWrite({
-                  data: withoutMembers(
+                  data: dataToCheckForEsvs(
                     object.read.object as Record<string, unknown>,
-                    // the members whose text the write checks as script text are not checked twice
+                    // the members whose text the write checks as script text are not checked twice, and a type may say that no other member is checked
                     folders.specOf({
                       realmFolder: realmFolder as string,
                       group: object.group,
-                    }).companions?.esvCheckedByWrite
+                    }).companions
                   ),
                   fromFiles: true,
                   state: folders.state,

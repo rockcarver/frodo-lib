@@ -1712,10 +1712,14 @@ describe('a list in every realm whose objects keep a text in a file of their own
    * The toy of the scripts: `realms/<realm folder>/notes/notes-config/<id>.json` with the text in
    * `realms/<realm folder>/notes/notes-text/<name>.txt`, which the JSON refers to relative to `realms/<realm folder>/notes`.
    * @param {string[]} esvCheckedByWrite the members whose text the write checks itself
+   * @param {boolean} esvCheckedByWriteOnly whether the engine checks no member
    * @returns {RealmSpecOf} what the engine is told for a realm
    */
   const notesSpecOf =
-    (esvCheckedByWrite: string[] = []): RealmSpecOf =>
+    (
+      esvCheckedByWrite: string[] = [],
+      esvCheckedByWriteOnly = false
+    ): RealmSpecOf =>
     ({ realmFolder }) => {
       const base = `realms/${realmFolder}/notes`;
       return {
@@ -1756,6 +1760,7 @@ describe('a list in every realm whose objects keep a text in a file of their own
             });
           },
           esvCheckedByWrite,
+          esvCheckedByWriteOnly,
         },
       };
     };
@@ -1961,6 +1966,22 @@ describe('a list in every realm whose objects keep a text in a file of their own
         ['bravo/two', true],
       ]);
       expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks no member when the type says that its write is the only check: no request for the ESVs, and both realms are written', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf(files('plain', MISSING)),
+        specOf: notesSpecOf(['text'], true),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(esvReads(seenByTenant)).toEqual([]);
     });
 
     it('checks every other member whatever the type says of its text', async () => {

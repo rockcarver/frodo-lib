@@ -1908,17 +1908,18 @@ releases missed):
     write it. `updateScript` sent a text that happens to be valid base64 (`abcd`)
     as it was, taking it for an encoded one; the text of a file is always text, so
     it is encoded.
-  - A script that names an ESV is checked as the item on the pushes of a file set
-    above says: a text or any other member that names an ESV placeholder
+  - A script whose text names an ESV is checked as the item on the pushes of a file
+    set above says, and only its text: a text that names an ESV placeholder
     (`&{esv.<name>}` with no default) for an ESV that the tenant does not hold is
     the error of the outcome of that script, with the code
     `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs cannot
     be read), and no request writes it, and the other scripts are written. The text
     is checked by `updateScript`, once, and only for a script that differs from the
-    tenant's (or every script when the update is forced); every other member is
-    checked before the script is read from the tenant, so a description that names
-    a missing ESV is refused now, where the commands did not look at it. The switch
-    `allowUnresolvedEsvPlaceholders` of the state allows such a script.
+    tenant's (or every script when the update is forced). No other member is
+    checked, as the commands did not look at them: a script whose description names
+    a missing ESV is written, with the description as it stands in the file. The
+    switch `allowUnresolvedEsvPlaceholders` of the state allows a text that names
+    such an ESV.
   - The type is in the registry (`scripts` 230 for a pull and 250 for a push, on
     every deployment) and is left out of MCP for now. The folders that it owns are
     also written today by the config-manager pulls of the journeys and of the
