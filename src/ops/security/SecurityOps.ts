@@ -24,6 +24,7 @@ import {
   securityPolicyProblems,
   simulateSecurityMitigation,
 } from './Evaluate';
+import { resolveSecurityWritePlans } from './Mitigate';
 import type {
   SecurityBaseline,
   SecurityCatalogueInput,
@@ -38,6 +39,7 @@ import type {
   SecuritySourceNotApplicable,
   SecuritySourceReader,
   SecurityVersions,
+  SecurityWritePlan,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
 
@@ -92,6 +94,21 @@ export type SecurityBaselines = {
   ): SecurityBaseline;
 };
 
+export type SecurityMitigations = {
+  /**
+   * Plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
+   * @experimental
+   * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
+   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader
+   * @returns {Promise<SecurityWritePlan[]>} a promise resolving to one plan for each finding, in the order of the findings
+   * @throws {FrodoError} if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (an invalid policy value, unusable versions)
+   */
+  plan(
+    findings: SecurityFinding[],
+    options?: PlanSecurityMitigationOptions
+  ): Promise<SecurityWritePlan[]>;
+};
+
 /**
  * Read-only security scanning of a realm. EXPERIMENTAL: the formats of finding ids, fingerprints, baselines and catalogue layers may change before 5.0.0, and a baseline written by one prerelease may not be valid for the next.
  */
@@ -113,6 +130,8 @@ export type Security = {
   checks: SecurityChecks;
   /** Pure baseline comparison and acknowledgement operations. */
   baseline: SecurityBaselines;
+  /** Planning of mitigations on live data. Nothing is written. */
+  mitigate: SecurityMitigations;
 };
 
 export interface ScanSecurityOptions {
@@ -135,25 +154,36 @@ export interface ScanSecurityOptions {
   readSource?: SecuritySourceReader;
 }
 
-/** Scan one realm with declarative checks and explicit source coverage. */
-export async function scanSecurity({
+/** The options that plan the mitigation of findings. */
+export interface PlanSecurityMitigationOptions {
+  /** The value of each parameter of a mitigation, by check id and parameter name; a parameter left out has its default. */
+  params?: Record<string, Record<string, unknown>>;
+  /** The realm of the findings. When it is given it must be the realm of every finding, or the call throws; the realm is otherwise taken from the findings. */
+  realm?: string;
+  policy?: Record<string, unknown>;
+  layers?: SecurityCatalogueInput[];
+  /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
+  versions?: SecurityVersions;
+  allowCustomAutomatic?: boolean;
+  readSource?: SecuritySourceReader;
+}
+
+/**
+ * What a scan and a plan both start from: the deployment, the realm, the
+ * versions, the merged and checked policy, and the loaded catalogue. One
+ * function, so that the two cannot drift.
+ */
+function prepareSecurity({
   realm,
-  checks: checkIds,
-  families,
-  findingIds,
   policy: policyOverride,
   layers = [],
-  baseline = null,
-  failOn = 'high',
-  strictCatalogue = false,
-  allowCustomAutomatic = false,
-  pruneBaseline = false,
   versions,
-  now = new Date(),
-  readSource,
+  allowCustomAutomatic = false,
   state,
-}: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
-  assertSecurityRisk(failOn, 'failOn');
+}: Pick<
+  ScanSecurityOptions,
+  'realm' | 'policy' | 'layers' | 'versions' | 'allowCustomAutomatic'
+> & { state: State }) {
   const deployment = (state.getDeploymentType() ||
     'cloud') as SecurityDeployment;
   const requestedRealm =
@@ -175,6 +205,37 @@ export async function scanSecurity({
     versions: runtimeVersions,
     allowCustomAutomatic,
   });
+  return { deployment, targetRealm, runtimeVersions, policy, loaded };
+}
+
+/** Scan one realm with declarative checks and explicit source coverage. */
+export async function scanSecurity({
+  realm,
+  checks: checkIds,
+  families,
+  findingIds,
+  policy: policyOverride,
+  layers = [],
+  baseline = null,
+  failOn = 'high',
+  strictCatalogue = false,
+  allowCustomAutomatic = false,
+  pruneBaseline = false,
+  versions,
+  now = new Date(),
+  readSource,
+  state,
+}: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
+  assertSecurityRisk(failOn, 'failOn');
+  const { deployment, targetRealm, runtimeVersions, policy, loaded } =
+    prepareSecurity({
+      realm,
+      policy: policyOverride,
+      layers,
+      versions,
+      allowCustomAutomatic,
+      state,
+    });
   const selectedChecks = loaded.checks.filter(
     (check) =>
       (!checkIds || checkIds.includes(check.id)) &&
@@ -337,6 +398,63 @@ function mergePolicy(
     );
   } catch (error) {
     throw new FrodoError('Invalid security policy', error);
+  }
+}
+
+/** Plan the mitigation of findings of one realm on live data; nothing is written. */
+export async function planMitigation({
+  findings,
+  params,
+  realm,
+  policy: policyOverride,
+  layers,
+  versions,
+  allowCustomAutomatic,
+  readSource,
+  state,
+}: PlanSecurityMitigationOptions & {
+  findings: SecurityFinding[];
+  state: State;
+}): Promise<SecurityWritePlan[]> {
+  if (!findings.length) return [];
+  const realms = new Set(
+    findings.map((finding) => canonicalSecurityRealm(finding.realm))
+  );
+  if (realms.size > 1)
+    throw new FrodoError(
+      `The findings are from more than one realm: ${[...realms].join(', ')}`
+    );
+  const [findingsRealm] = realms;
+  if (realm && canonicalSecurityRealm(realm) !== findingsRealm)
+    throw new FrodoError(
+      `The realm ${canonicalSecurityRealm(realm)} is not the realm of the findings (${findingsRealm})`
+    );
+  const { deployment, targetRealm, policy, loaded } = prepareSecurity({
+    realm: findingsRealm,
+    policy: policyOverride,
+    layers,
+    versions,
+    allowCustomAutomatic,
+    state,
+  });
+  const sourceReader =
+    readSource ?? createSecuritySourceReader({ realm: targetRealm, state });
+  try {
+    return await resolveSecurityWritePlans({
+      findings,
+      loaded,
+      policy,
+      deployment,
+      realm: targetRealm,
+      readSource: sourceReader,
+      params,
+    });
+  } catch (error) {
+    if (error instanceof FrodoError) throw error;
+    throw new FrodoError(
+      `Error planning security mitigations in ${targetRealm}`,
+      error
+    );
   }
 }
 
@@ -519,6 +637,14 @@ export default (state: State): Security => ({
     },
     accept(baseline: SecurityBaseline, options: AcceptSecurityBaselineOptions) {
       return acceptBaseline({ baseline, ...options, state });
+    },
+  },
+  mitigate: {
+    plan(
+      findings: SecurityFinding[],
+      options: PlanSecurityMitigationOptions = {}
+    ) {
+      return planMitigation({ findings, ...options, state });
     },
   },
 });

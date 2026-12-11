@@ -203,6 +203,12 @@ export interface SecurityNotLoaded {
   have?: string;
 }
 
+/**
+ * One step of a resolved mitigation. In a finding's plan the values `from` and
+ * `to` are bounded and masked for a report. In the `writes` of a
+ * {@link SecurityWritePlan} they are exactly what would be written and what it
+ * replaces: whole and unmasked.
+ */
 export interface SecurityResolvedWrite {
   op: SecurityScriptOperation;
   path?: string;
@@ -226,7 +232,8 @@ export interface SecurityResolvedWrite {
  * The plan is a report, not an instruction to a writer: its values are cut,
  * masked, and an object that a template would copy is replaced. A writer of a
  * later release must resolve every value from the live data again and must not
- * read the printed `to`.
+ * read the printed `to`: the library does that for it, see
+ * {@link SecurityWritePlan}.
  */
 export interface SecurityMitigationPlan {
   strategy: SecurityMitigationStrategy;
@@ -238,6 +245,71 @@ export interface SecurityMitigationPlan {
   manual?: SecurityManualMitigation;
   degraded?: SecurityMitigation['degraded'];
   warning?: string;
+}
+
+/**
+ * How far the mitigation of one finding can go on the data that is there now.
+ *
+ * - `ready`: the finding is still there as it was, its mitigation is a script,
+ *   and applying the resolved writes to a copy of the live data makes the
+ *   finding go away and keeps every assertion true.
+ * - `manual`: the finding is still there as it was and its mitigation is done
+ *   by hand (the check says so, or a script was not allowed to run); there are
+ *   no writes.
+ * - `changed`: the finding is there, but what it shows is not what the caller
+ *   saw (its fingerprint differs); there are no writes.
+ * - `gone`: the finding is not there any more; there are no writes.
+ * - `unreadable`: the source of the check could not be read, or its answer
+ *   could not be evaluated; there are no writes.
+ * - `refused`: the library will not plan writes, and says why in `reason`: the
+ *   check is not loaded, a parameter is not valid, the deployment does not
+ *   offer the source or the check, the mitigation resolves to no write, or the
+ *   writes do not make the finding go away.
+ *
+ * @experimental
+ */
+export type SecurityWritePlanStatus =
+  'ready' | 'manual' | 'changed' | 'gone' | 'unreadable' | 'refused';
+
+/**
+ * The writes that mitigate one finding, resolved from the data that is there
+ * now, and proven on a copy of it. Nothing has been written to anywhere.
+ *
+ * Only the `id`, the check, the realm and the fingerprint of the finding that a
+ * caller passes in are used: everything else here comes from a fresh read.
+ *
+ * `writes` holds raw configuration values (the whole value that would be
+ * written and the whole value it replaces, unmasked), which can include
+ * secrets that the report limits keep out of a finding. Never print, log,
+ * store or send `writes`; show `report` instead, which is cut and masked like
+ * a finding's plan. `writes` is empty unless the status is `ready`.
+ *
+ * @experimental
+ */
+export interface SecurityWritePlan {
+  /** The id of the finding that was asked for. */
+  findingId: string;
+  status: SecurityWritePlanStatus;
+  /** The source the check reads; absent when the check is not loaded. */
+  source?: SecuritySourceName;
+  /** What the finding is about, from the fresh read; present when the finding was found. */
+  subject?: SecuritySubject;
+  /** The fingerprint of the finding on the fresh read; present when the finding was found. */
+  fingerprint?: string;
+  /** The raw writes in the order they would be made, assertions included (`writes: false`). Never print, log, store or send them. */
+  writes: SecurityResolvedWrite[];
+  /** The printable plan of the finding on the fresh read, cut and masked like the plan of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved. */
+  report?: SecurityMitigationPlan;
+  /** What the simulation of the writes on a copy of the live data answered; present when the writes were simulated. */
+  simulation?: {
+    /** Whether the finding is gone from the copy, every assertion holds, and the changed copy could still be evaluated. */
+    clears: boolean;
+    /** How many findings of the check are left on the copy. */
+    remaining: number;
+    assertsOk: boolean;
+  };
+  /** Why the status is `refused`, `unreadable`, `gone` or `changed`. */
+  reason?: string;
 }
 
 export interface SecurityFinding {

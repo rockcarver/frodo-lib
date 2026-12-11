@@ -284,16 +284,23 @@ export function securitySetPath(
  * object or a list is not copied (`[object omitted]`), because a field of the
  * allow-list holds a scalar and what a tenant stores under it beyond that is
  * not for a report. Without `output` the value is only compared, and stays as
- * it is.
+ * it is. With `strict` (a value that is going to be written, not reported) a
+ * template inside a text must find one text, number or boolean: a text that
+ * would hold `undefined`, `null` or `[object Object]` is refused, not written.
  */
-function resolve(value: unknown, scope: Scope, output = false): unknown {
+function resolve(
+  value: unknown,
+  scope: Scope,
+  output = false,
+  strict = false
+): unknown {
   if (Array.isArray(value))
-    return value.map((item) => resolve(item, scope, output));
+    return value.map((item) => resolve(item, scope, output, strict));
   if (isObject(value))
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        resolve(item, scope, output),
+        resolve(item, scope, output, strict),
       ])
     );
   if (typeof value !== 'string') return value;
@@ -308,8 +315,18 @@ function resolve(value: unknown, scope: Scope, output = false): unknown {
   if (whole && Object.hasOwn(scope, whole[1])) return take(whole[1], whole[2]);
   return value.replace(
     /\$\{([a-zA-Z]+)(?:\.([^}]+))?\}/g,
-    (match, name: string, path: string | undefined) =>
-      Object.hasOwn(scope, name) ? String(take(name, path)) : match
+    (match, name: string, path: string | undefined) => {
+      if (!Object.hasOwn(scope, name)) return match;
+      const found = take(name, path);
+      if (
+        strict &&
+        (found === null || ['object', 'undefined'].includes(typeof found))
+      )
+        throw new SecurityShapeError(
+          `The template ${match} in a text finds no single text, number or boolean`
+        );
+      return String(found);
+    }
   );
 }
 
@@ -405,6 +422,44 @@ export function securityCapabilitiesOf(check: SecurityCheck): {
   return { check: capabilities, mitigation };
 }
 
+/**
+ * What the evaluation of a check holds about one finding at the moment it is
+ * made: the live data the finding was made from, which a report never carries.
+ * It is for a caller that plans the mitigation of the finding on the data that
+ * is there now, and it is not part of any result.
+ */
+export interface SecurityFindingCapture {
+  /** The finding as it enters the result; its `id` is the short form, before ids that collide are made longer. */
+  finding: SecurityFinding;
+  check: SecurityCheck;
+  /** The whole subject id: the finding shows it cut. */
+  subjectId: string;
+  /** The data the mitigation plan of the finding is resolved from (for an `each` check the one element, otherwise the whole answer of the source). It is the live object of the source: copy it before you change it. */
+  data: unknown;
+  /** The resolved parameters of the mitigation. */
+  params: Record<string, unknown>;
+  /** The digest that the id of the finding is cut from, in upper case hex. */
+  digest: string;
+}
+
+/**
+ * Whether an id is the id that a finding of this family and digest has: the
+ * short form, or a longer form of the same digest (a finding whose short id
+ * collides with another's gets a longer one). Only an id that starts like the
+ * digest is matched, so an id of another finding that merely collides with this
+ * one does not match.
+ */
+export function securityFindingIdMatches(
+  id: string,
+  family: string,
+  digest: string
+): boolean {
+  const prefix = `SEC-${family}-`;
+  if (!id.startsWith(prefix)) return false;
+  const tail = id.slice(prefix.length);
+  return tail.length >= 8 && digest.startsWith(tail);
+}
+
 export interface RunSecurityChecksOptions {
   checks: SecurityCheck[];
   policy?: DataObject;
@@ -413,6 +468,8 @@ export interface RunSecurityChecksOptions {
   readSource: SecuritySourceReader;
   only?: string[] | null;
   params?: Record<string, Record<string, unknown>>;
+  /** Called for every finding as it is made. It must not change the data it is given. */
+  onFinding?: (capture: SecurityFindingCapture) => void;
 }
 
 export interface RunSecurityChecksResult {
@@ -430,7 +487,7 @@ export interface RunSecurityChecksResult {
  * gave, else the default (which may name a policy value), checked against the
  * type, the bounds and the enumeration of the parameter.
  */
-function resolveSecurityParameters(
+export function resolveSecurityParameters(
   check: SecurityCheck,
   params: Record<string, Record<string, unknown>>,
   policy: DataObject
@@ -464,13 +521,17 @@ function resolveSecurityParameters(
 
 /**
  * Turn the script of a mitigation into the writes it would make on this data.
- * The values are bounded and masked like evidence, because the writes go into a
- * report.
+ * By default the values are bounded and masked like evidence, because the
+ * writes go into a report. With `raw` they are exactly what would be written
+ * (and what they replace): whole, unmasked, and copied, so that the writes do
+ * not share a value with the data they come from. Raw writes are for a writer
+ * and for the simulation of a mitigation, never for a report.
  */
-function interpretSecurityScript(
+export function interpretSecurityScript(
   script: SecurityScriptStep[],
   data: unknown,
-  scope: Scope
+  scope: Scope,
+  raw = false
 ): SecurityResolvedWrite[] {
   const output: SecurityResolvedWrite[] = [];
   for (const step of script) {
@@ -480,8 +541,12 @@ function interpretSecurityScript(
       output.push({
         op: step.op,
         path: step.path,
-        from: safeSecurityEvidenceValue(securityGet(data, step.path)),
-        to: safeSecurityPlanValue(resolve(step.to, scope, true)),
+        from: raw
+          ? structuredClone(securityGet(data, step.path))
+          : safeSecurityEvidenceValue(securityGet(data, step.path)),
+        to: raw
+          ? structuredClone(resolve(step.to, scope, false, true))
+          : safeSecurityPlanValue(resolve(step.to, scope, true)),
         writes: true,
       });
     } else if (step.op === 'remove-values') {
@@ -500,10 +565,14 @@ function interpretSecurityScript(
       output.push({
         op: step.op,
         path: step.path,
-        from: safeSecurityEvidenceValue(current),
-        to: safeSecurityEvidenceValue(
-          current.filter((item) => !gone.includes(item))
-        ),
+        from: raw
+          ? structuredClone(current)
+          : safeSecurityEvidenceValue(current),
+        to: raw
+          ? structuredClone(current.filter((item) => !gone.includes(item)))
+          : safeSecurityEvidenceValue(
+              current.filter((item) => !gone.includes(item))
+            ),
         writes: true,
       });
     } else if (step.op === 'add-element') {
@@ -513,7 +582,9 @@ function interpretSecurityScript(
         op: step.op,
         path: step.to,
         from: null,
-        to: safeSecurityPlanValue(resolve(step.value, scope, true)),
+        to: raw
+          ? structuredClone(resolve(step.value, scope, false, true))
+          : safeSecurityPlanValue(resolve(step.value, scope, true)),
         writes: true,
       });
     } else if (step.op === 'set-in-element') {
@@ -529,11 +600,17 @@ function interpretSecurityScript(
         list: step.from,
         path: step.path,
         index,
-        element: safeSecurityEvidenceValue(
-          String(element?.type ?? element?._id ?? null)
-        ) as string,
-        from: safeSecurityEvidenceValue(securityGet(element, step.path)),
-        to: safeSecurityPlanValue(resolve(step.to, scope, true)),
+        element: raw
+          ? String(element?.type ?? element?._id ?? null)
+          : (safeSecurityEvidenceValue(
+              String(element?.type ?? element?._id ?? null)
+            ) as string),
+        from: raw
+          ? structuredClone(securityGet(element, step.path))
+          : safeSecurityEvidenceValue(securityGet(element, step.path)),
+        to: raw
+          ? structuredClone(resolve(step.to, scope, false, true))
+          : safeSecurityPlanValue(resolve(step.to, scope, true)),
         writes: true,
       });
     } else if (step.op === 'foreach') {
@@ -547,7 +624,7 @@ function interpretSecurityScript(
         if (step.where && !testPredicate(step.where, item, nestedScope))
           continue;
         output.push(
-          ...interpretSecurityScript(step.do ?? [], data, nestedScope)
+          ...interpretSecurityScript(step.do ?? [], data, nestedScope, raw)
         );
       }
     } else if (step.op === 'assert') {
@@ -568,6 +645,7 @@ export async function runSecurityChecks({
   readSource,
   only = null,
   params = {},
+  onFinding,
 }: RunSecurityChecksOptions): Promise<RunSecurityChecksResult> {
   const cache = new Map<SecuritySourceName, Promise<SourceResult>>();
   const unreadable: SecuritySourceFailure[] = [];
@@ -649,11 +727,10 @@ export async function runSecurityChecks({
     context: { element?: DataObject },
     planData: unknown = data
   ): void => {
-    const id = `SEC-${check.family}-${sha(
+    const digest = sha(
       [check.id, realm, subject.type, subject.id].join('\u0000')
-    )
-      .slice(0, 8)
-      .toUpperCase()}`;
+    ).toUpperCase();
+    const id = `SEC-${check.family}-${digest.slice(0, 8)}`;
     const evidence = Object.fromEntries(
       check.evidence.map((entry) => {
         if (typeof entry === 'string')
@@ -685,6 +762,7 @@ export async function runSecurityChecks({
         ];
       })
     );
+    const parameters = resolveSecurityParameters(check, params, policy);
     const finding: SecurityFinding = {
       id,
       realm,
@@ -709,14 +787,18 @@ export async function runSecurityChecks({
       origin: check.origin ?? 'frodo',
       guide: check.guide,
       documentation: check.documentation,
-      mitigation: plan(
-        check,
-        planData,
-        resolveSecurityParameters(check, params, policy)
-      ),
+      mitigation: plan(check, planData, parameters),
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
+    onFinding?.({
+      finding,
+      check,
+      subjectId: subject.id,
+      data: planData,
+      params: parameters,
+      digest,
+    });
   };
 
   const evaluateCheck = (check: SecurityCheck, data: unknown): void => {
@@ -917,6 +999,57 @@ export interface SecuritySimulationResult {
   after: unknown;
 }
 
+/**
+ * Apply resolved writes to data, in order. The data is changed in place, so a
+ * caller gives it a copy. Steps that do not write (assertions) are skipped.
+ *
+ * @param target - The data the writes were resolved from (the one element of an `each` check, otherwise the whole answer of the source).
+ * @param steps - The resolved writes, as the report has them or as a raw resolution has them.
+ */
+export function applySecurityWrites(
+  target: unknown,
+  steps: SecurityResolvedWrite[]
+): void {
+  for (const step of steps) {
+    if (step.op === 'set' || step.op === 'remove-values')
+      securitySetPath(target, step.path ?? '.', step.to);
+    else if (step.op === 'add-element') {
+      const list = (securityGet(target, step.path ?? '.') as unknown[]) ?? [];
+      if (!securityGet(target, step.path ?? '.')) {
+        securitySetPath(target, step.path ?? '.', list);
+      }
+      list.push(structuredClone(step.to));
+    } else if (step.op === 'set-in-element') {
+      const element = (securityGet(target, step.list ?? '.') as DataObject[])?.[
+        step.index ?? -1
+      ];
+      if (element && step.path) element[step.path] = step.to;
+    }
+  }
+}
+
+/**
+ * Whether every assertion of a plan holds on data that its writes were applied
+ * to.
+ *
+ * @param steps - The resolved steps of the plan.
+ * @param target - The data after the writes.
+ * @param policy - The policy that the assertions may name.
+ * @returns True when there is no assertion, or all of them hold.
+ */
+export function securityAssertionsHold(
+  steps: SecurityResolvedWrite[],
+  target: unknown,
+  policy: DataObject = {}
+): boolean {
+  return steps
+    .filter((step) => step.op === 'assert')
+    .every(
+      (assertion) =>
+        assertion.that && testPredicate(assertion.that, target, { policy })
+    );
+}
+
 /** Apply a resolved plan to a copy and prove its finding disappears. */
 export async function simulateSecurityMitigation({
   check,
@@ -936,22 +1069,7 @@ export async function simulateSecurityMitigation({
         )
       : copy;
   const target = check.evaluate.type === 'select' ? copy : root;
-  for (const step of finding.mitigation.steps) {
-    if (step.op === 'set' || step.op === 'remove-values')
-      securitySetPath(target, step.path ?? '.', step.to);
-    else if (step.op === 'add-element') {
-      const list = (securityGet(target, step.path ?? '.') as unknown[]) ?? [];
-      if (!securityGet(target, step.path ?? '.')) {
-        securitySetPath(target, step.path ?? '.', list);
-      }
-      list.push(structuredClone(step.to));
-    } else if (step.op === 'set-in-element') {
-      const element = (securityGet(target, step.list ?? '.') as DataObject[])?.[
-        step.index ?? -1
-      ];
-      if (element && step.path) element[step.path] = step.to;
-    }
-  }
+  applySecurityWrites(target, finding.mitigation.steps);
   const { findings: after } = await runSecurityChecks({
     checks: [check],
     policy,
@@ -961,12 +1079,10 @@ export async function simulateSecurityMitigation({
     params,
   });
   const remaining = after.filter((item) => item.id === finding.id);
-  const asserts = finding.mitigation.steps.filter(
-    (step) => step.op === 'assert'
-  );
-  const assertsOk = asserts.every(
-    (assertion) =>
-      assertion.that && testPredicate(assertion.that, target, { policy })
+  const assertsOk = securityAssertionsHold(
+    finding.mitigation.steps,
+    target,
+    policy
   );
   return {
     ok: remaining.length === 0 && Boolean(assertsOk),
