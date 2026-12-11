@@ -173,13 +173,13 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused`, and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused` (an id of a service, or the `_id` or `_type._id` of a next descendent, that is not one name that a request path can hold is refused by the rule that a push uses, so that no file is written that a push would refuse: see `pushServicesConfig`), and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
   pullServicesConfig(realm?: string): Promise<PullResult>;
   /**
-   * Push the services of the realms from a file set: for each realm, read the files `realms/<realm folder>/services/*.json` in the order of their names, attach to each the descendents of the folder with the name of the file (`<name>/*.json`, in the order of their names), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each service with `putFullService`: the service with its own `PUT`, then each descendent with its own `PUT`. The services are written as the files hold them: the `enabled` member of a service and of a descendent is sent as it is in the file (`false` too, and none is added to a file that has none), and nothing is retried without it; the `_rev` of the file of a service is not sent (a descendent is sent as its file holds it). The id of a service is the `_type._id` that its JSON holds, never the name of its file, and no service is removed or cleaned first. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A file that cannot be used (it is not JSON, it holds no `_type._id` that is a text, the `_type._id` of a service or the `_id` or `_type._id` of a descendent is not one name because it would reach the tenant as more than one segment of a path, a query or an escape (it is `.` or `..`, holds a slash, a backslash, `?`, `#`, `%` or a control character, or has a blank at an end), it holds a `nextDescendents` member, a descendent holds no `_id` and `_type._id` that are texts, two descendents are one, another file holds the same service, or a folder of descendents has no file of its service), and a service that names an ESV that the tenant does not hold (the service is refused before anything is written, and the others are written), are the error of their outcome, and the push does not throw for it. A service that the tenant refuses (a `PUT` that answers with a status of 400, the `CorsService` of a Cloud tenant that is written as disabled, say) is a failed outcome with the answer of the tenant, and the other services are still written: a service that fails after its own `PUT` has its descendents written in part, because a service is not written atomically. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<service id>`, the path of the file when it could not be used, and the realm folder for a realm that failed as a whole.
+   * Push the services of the realms from a file set: for each realm, read the files `realms/<realm folder>/services/*.json` in the order of their names, attach to each the descendents of the folder with the name of the file (`<name>/*.json`, in the order of their names), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each service with `putFullService`: the service with its own `PUT`, then each descendent with its own `PUT`. The services are written as the files hold them: the `enabled` member of a service and of a descendent is sent as it is in the file (`false` too, and none is added to a file that has none), and nothing is retried without it; the `_rev` of the file of a service is not sent (a descendent is sent as its file holds it). The id of a service is the `_type._id` that its JSON holds, never the name of its file, and no service is removed or cleaned first. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A file that cannot be used (it is not JSON, it holds no `_type._id` that is a text, the `_type._id` of a service or the `_id` or `_type._id` of a descendent is not one name because it would reach the tenant as more than one segment of a path, a query or an escape (it is `.` or `..`, begins with `;`, holds a slash, a backslash, `?`, `#`, `%`, `${` or a control character, or has a blank at an end; a descendent that is refused keeps its whole service from being written, with the other descendents of the service), it holds a `nextDescendents` member, a descendent holds no `_id` and `_type._id` that are texts, two descendents are one, another file holds the same service, or a folder of descendents has no file of its service), and a service that names an ESV that the tenant does not hold (the service is refused before anything is written, and the others are written), are the error of their outcome, and the push does not throw for it. A service that the tenant refuses (a `PUT` that answers with a status of 400, the `CorsService` of a Cloud tenant that is written as disabled, say) is a failed outcome with the answer of the tenant, and the other services are still written: a service that fails after its own `PUT` has its descendents written in part, because a service is not written atomically. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<service id>`, the path of the file when it could not be used, and the realm folder for a realm that failed as a whole.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each service file, in the order of the realm folders and of the file names
@@ -1322,6 +1322,19 @@ type ServicesOfRealm =
   | { realm: string; error: unknown };
 
 /**
+ * Judge an id of a service or of a next descendent: the one rule of both the pull and the push, so that a pull never writes a file
+ * that a push would refuse. The id is put into the path of the request that writes it (`services/<id>`,
+ * `services/<id>/<type>/<descendent id>`), so it must be one name: a slash, a backslash, `?`, `#`, `%`, `.`, `..`, a name that begins
+ * with `;`, a control character or a blank at an end would reach the tenant as more than one segment, a query or an escape, and an
+ * id that holds `${` would be read as a placeholder. The finding it gives never holds the id in its message.
+ * @param {string} id the `_type._id` of a service, or the `_id` or the `_type._id` of a next descendent
+ * @returns {PullFinding | undefined} the finding that refuses the id, or undefined when the id is one name that a request can hold
+ */
+function refusalOfServiceId(id: string): PullFinding | undefined {
+  return refusalOfListId(id, '');
+}
+
+/**
  * The finding of the split of the services of one realm, made the finding of a pull of every realm: the id names the realm folder
  * and then the object, and a finding that has no id says which realm it is about.
  * @param {PullFinding} finding a finding of the split of the services of one realm
@@ -1410,7 +1423,7 @@ function splitServicesOfRealm({
       });
       continue;
     }
-    const refusal = refusalOfListId(id, null);
+    const refusal = refusalOfServiceId(id);
     if (refusal) {
       missing(inRealmFinding(refusal, realmFolder));
       continue;
@@ -1507,7 +1520,12 @@ function splitServicesOfRealm({
         });
         continue;
       }
-      const refusalOfDescendent = refusalOfListId(descendentId, null);
+      const descendentType = typeIdOf(descendent);
+      const refusalOfDescendent =
+        refusalOfServiceId(descendentId) ??
+        (descendentType === undefined
+          ? undefined
+          : refusalOfServiceId(descendentType));
       if (refusalOfDescendent) {
         missing({
           ...refusalOfDescendent,
@@ -1702,15 +1720,14 @@ function typeIdOf(data: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Refuse an id of a service or of a next descendent that is not one name: the id is put into the path of the request that writes
- * it (`services/<id>`, `services/<id>/<type>/<descendent id>`), so a slash, a `?`, a `#`, `..` or a `%` in it would reach the tenant
- * as more than one segment, a query or an escape. The message names the file and never the id.
+ * Refuse, on a push, an id that {@link refusalOfServiceId} refuses (the rule that a pull uses too). The message names the file and
+ * never the id.
  * @param {string} id the id: the `_type._id` of a service, or the `_id` or the `_type._id` of a next descendent
  * @param {string} path the path of the file that holds it
  * @throws {FrodoError} if the id is not one name
  */
 function refuseIdThatIsNotOneName(id: string, path: string): void {
-  const refusal = refusalOfListId(id, '');
+  const refusal = refusalOfServiceId(id);
   if (refusal) {
     throw new FrodoError(`The file ${path}: ${refusal.message}.`);
   }

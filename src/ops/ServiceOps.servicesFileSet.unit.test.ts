@@ -151,6 +151,25 @@ const files = (
     ])
   );
 
+/**
+ * Ids that are not one name of a request path: `a/b` and `a\\b` are two segments, `a?b` and `a#b` end the path, `a%2Fb` is decoded by
+ * a server, `.` and `..` are resolved, a name that begins with `;` holds a matrix parameter, and a blank at an end is cut.
+ */
+const BAD_IDS = [
+  'a/b',
+  'a\\b',
+  'a?b',
+  'a#b',
+  'a%2Fb',
+  '..',
+  '.',
+  ' a',
+  'a ',
+  ';a',
+  '.;a',
+  '..;a',
+];
+
 describe('the descriptor', () => {
   it('lists the services: a type of the realms, static, for every deployment, in the places of the full pull and of the static push that the plan names', () => {
     expect(servicesConfigType).toEqual({
@@ -328,12 +347,13 @@ describe('the layout of a service', () => {
 
   it('writes the file of an id with every character of a path as %XX, and the folder of the root realm as root', () => {
     const result = splitServicesConfig({
-      services: { '/': [typed('a/b'), typed('Neo Portal')] },
+      services: { '/': [typed('aC:b'), typed('Neo Portal')] },
     });
 
+    expect(result.findings).toEqual([]);
     expect(result.fileSet.files.map(({ path }) => path)).toEqual([
       'realms/root/services/Neo Portal.json',
-      'realms/root/services/a%2Fb.json',
+      'realms/root/services/aC%3Ab.json',
     ]);
   });
 
@@ -341,8 +361,8 @@ describe('the layout of a service', () => {
     const result = split(
       typed('S', {
         nextDescendents: [
-          descendent('d/1', 't'),
-          descendent('../../evil', 't'),
+          descendent('dC:1', 't'),
+          descendent('Zion:Login', 't'),
           descendent('plain', 't'),
         ],
       })
@@ -351,10 +371,24 @@ describe('the layout of a service', () => {
     expect(result.findings).toEqual([]);
     expect(result.fileSet.files.map(({ path }) => path)).toEqual([
       'realms/alpha/services/S.json',
-      'realms/alpha/services/S/..%2F..%2Fevil.json',
-      'realms/alpha/services/S/d%2F1.json',
+      'realms/alpha/services/S/Zion:Login.json',
+      'realms/alpha/services/S/dC%3A1.json',
       'realms/alpha/services/S/plain.json',
     ]);
+  });
+
+  it('gives a collision for the service whose folder of descendents is the file of another service on a file system that ignores case', () => {
+    const result = split(
+      typed('A'),
+      typed('a.json', { nextDescendents: [descendent('d', 't')] })
+    );
+
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/alpha/services/A.json',
+    ]);
+    expect(
+      result.findings.map(({ kind, id, firstId }) => [kind, id, firstId])
+    ).toEqual([['collision', 'alpha/a.json', 'alpha/A']]);
   });
 
   it('writes two realms whose names differ only in case as one folder: the later realm is a collision and leaves no file', () => {
@@ -684,6 +718,87 @@ describe('the pull', () => {
     expect(result.findings).toEqual([
       { kind: 'refused', id: '..', message: expect.any(String) },
     ]);
+  });
+});
+
+describe('an id that is not one name is refused by a pull with no file, because the push of that file would be refused', () => {
+  const split = (...services: Entity[]) =>
+    splitServicesConfig({ services: { alpha: services } });
+
+  it.each(BAD_IDS)('for the _type._id of a service: %j', (bad) => {
+    const result = split(typed(bad), typed('good'));
+
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/alpha/services/good.json',
+    ]);
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['refused', `alpha/${bad}`],
+    ]);
+    expect(result.fileSet.ownedFolders).toEqual([]);
+  });
+
+  it.each(BAD_IDS)('for the _id of a next descendent: %j', (bad) => {
+    const result = split(
+      typed('S', {
+        nextDescendents: [descendent(bad, 't'), descendent('ok', 't')],
+      })
+    );
+
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/alpha/services/S.json',
+      'realms/alpha/services/S/ok.json',
+    ]);
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['refused', `alpha/S/${bad}`],
+    ]);
+  });
+
+  it.each(BAD_IDS)('for the _type._id of a next descendent: %j', (bad) => {
+    const result = split(
+      typed('S', {
+        nextDescendents: [descendent('d', bad), descendent('ok', 't')],
+      })
+    );
+
+    expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+      'realms/alpha/services/S.json',
+      'realms/alpha/services/S/ok.json',
+    ]);
+    expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+      ['refused', 'alpha/S/d'],
+    ]);
+  });
+
+  it('keeps the ids that a tenant has: a name with a blank inside, a dot inside, a hyphen and a colon, and a name of a member of every object', () => {
+    const ids = [
+      'Neo Portal',
+      'a.b-c_d:e',
+      '__proto__',
+      'toString',
+      'constructor',
+    ];
+
+    const result = split(...ids.map((id) => typed(id)));
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files.map(({ path }) => path).sort()).toEqual(
+      ids.map((id) => `realms/alpha/services/${id}.json`).sort()
+    );
+  });
+
+  it('never names the id in the message of a finding', () => {
+    const marker = 'zz-marker?x';
+    const results = [
+      split(typed(marker)),
+      split(typed('S', { nextDescendents: [descendent(marker, 't')] })),
+      split(typed('S', { nextDescendents: [descendent('d', marker)] })),
+    ];
+
+    for (const result of results) {
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].kind).toBe('refused');
+      expect(result.findings[0].message).not.toContain('zz-marker');
+    }
   });
 });
 
@@ -1081,19 +1196,6 @@ describe('the push', () => {
   });
 
   describe('an id that would reach the tenant as more than one segment of a path, a query or an escape is the error of its file, with nothing sent for it', () => {
-    // `a/b` and `a\\b` are two segments, `a?b` and `a#b` end the path, `a%2Fb` is decoded by a server, `.` and `..` are resolved
-    const BAD_IDS = [
-      'a/b',
-      'a\\b',
-      'a?b',
-      'a#b',
-      'a%2Fb',
-      '..',
-      '.',
-      ' a',
-      'a ',
-    ];
-
     it.each(BAD_IDS)('for the _type._id of a service: %j', async (bad) => {
       const tenant = tenantWith();
       const set = files('alpha', {
@@ -1162,6 +1264,121 @@ describe('the push', () => {
         PUT('alpha', 'a.b-c_d:e'),
       ]);
     });
+  });
+
+  describe('the refusal of an id, its message and what else is refused or kept', () => {
+    it('never names the id in the error of the outcome, for each of the three places', async () => {
+      const marker = 'zz-marker?x';
+      const sets = [
+        files('alpha', { 'S.json': typed(marker) }),
+        files('alpha', {
+          'S.json': typed('S'),
+          'S/d.json': descendent(marker, 't'),
+        }),
+        files('alpha', {
+          'S.json': typed('S'),
+          'S/d.json': descendent('d', marker),
+        }),
+      ];
+
+      for (const set of sets) {
+        const tenant = tenantWith();
+
+        const outcomes = await push(tenant, set, 'alpha');
+
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].error).toBeDefined();
+        expect(reachableTextOf(outcomes)).not.toContain('zz-marker');
+        expect(tenant.seen()).toEqual([]);
+      }
+    });
+
+    it('refuses a next descendent that holds no _type._id with its own sentence', async () => {
+      const tenant = tenantWith();
+      const set = files('alpha', {
+        'S.json': typed('S'),
+        'S/d.json': { _id: 'd' },
+      });
+
+      const outcomes = await push(tenant, set, 'alpha');
+
+      expect(outcomes).toHaveLength(1);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'holds no _id and _type._id that are texts'
+      );
+      expect(tenant.seen()).toEqual([]);
+    });
+
+    it('refuses the _type._id of a service that has a folder of descendents, and writes nothing of it', async () => {
+      const tenant = tenantWith();
+      const set = files('alpha', {
+        'S.json': typed('a/b'),
+        'S/d.json': descendent('d', 't'),
+      });
+
+      const outcomes = await push(tenant, set, 'alpha');
+
+      expect(outcomes.map(({ error }) => Boolean(error))).toEqual([true]);
+      expect(tenant.seen()).toEqual([]);
+    });
+
+    it('writes two next descendents with one _id and two types, and refuses two with one _id and one type', async () => {
+      const tenant = tenantWith();
+      const set = files('alpha', {
+        'S.json': typed('S'),
+        'S/a.json': descendent('x', 't1'),
+        'S/b.json': descendent('x', 't2'),
+      });
+
+      const outcomes = await push(tenant, set, 'alpha');
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(tenant.seen()).toEqual([
+        PUT('alpha', 'S'),
+        PUT_DESCENDENT('alpha', 'S', 't1', 'x'),
+        PUT_DESCENDENT('alpha', 'S', 't2', 'x'),
+      ]);
+      const twice = tenantWith();
+      const refused = await push(
+        twice,
+        files('alpha', {
+          'S.json': typed('S'),
+          'S/a.json': descendent('x', 't1'),
+          'S/b.json': descendent('x', 't1'),
+        }),
+        'alpha'
+      );
+      expect(refused.map(({ error }) => Boolean(error))).toEqual([true]);
+      expect(twice.seen()).toEqual([]);
+    });
+
+    it.each(['__proto__', 'toString', 'constructor'])(
+      'writes a service whose id is %s, and refuses a folder of descendents with that name that has no file of its service',
+      async (id) => {
+        const written = tenantWith();
+        const outcomes = await push(
+          written,
+          files('alpha', {
+            [`${id}.json`]: typed(id),
+            'other.json': typed('other'),
+          }),
+          'alpha'
+        );
+        expect(outcomes.filter(({ error }) => error)).toEqual([]);
+        expect([...written.seen()].sort()).toEqual(
+          [PUT('alpha', id), PUT('alpha', 'other')].sort()
+        );
+
+        const orphan = tenantWith();
+        const refused = await push(
+          orphan,
+          files('alpha', { [`${id}/d.json`]: descendent('d', 't') }),
+          'alpha'
+        );
+        expect(refused.map(({ error }) => Boolean(error))).toEqual([true]);
+        expect(orphan.seen()).toEqual([]);
+      }
+    );
   });
 
   describe('a reader that fails with the error of a request leaves nothing of the request in what the push gives back', () => {
