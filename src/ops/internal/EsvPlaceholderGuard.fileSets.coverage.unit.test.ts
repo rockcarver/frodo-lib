@@ -98,7 +98,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the five pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the six pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -114,6 +114,12 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/ThemeOps.ts#function pushThemesConfig': ['updateThemes'],
   // a service is written with its own write and one for each of its next descendents, after the check of the whole service
   'ops/ServiceOps.ts#function pushServicesConfig': ['putFullService'],
+  // the CORS configuration is two parts that go to two places, so the push asks for the ESVs of each part before it sends it: the
+  // IDM configuration with one write, the service with its own write and one for each of its configurations
+  'ops/ServiceOps.ts#function pushCorsConfig': [
+    'importConfigEntities',
+    'putFullService',
+  ],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteList': ['write'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteRealmList': ['write'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteSingleton': ['write'],
@@ -208,6 +214,7 @@ const PUSHES: Record<string, string[]> = {
   'ops/RemoteProxyOps.ts#pushRemoteProxiesConfig': ['mergeAndWriteList'],
   'ops/ScriptOps.ts#pushScriptsConfig': ['mergeAndWriteRealmList'],
   'ops/SecretStoreOps.ts#pushSecretMappingsConfig': ['mergeAndWriteRealmList'],
+  'ops/ServiceOps.ts#pushCorsConfig': ['runPerObject'],
   'ops/ServiceOps.ts#pushServicesConfig': ['runPerObject'],
   'ops/ThemeOps.ts#pushThemesConfig': ['runPerObject'],
 };
@@ -725,13 +732,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the ten that the list names: the five engines and the five pushes without one', () => {
+  test('2: the sites that write through runPerObject are the eleven that the list names: the five engines and the six pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 31 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 32 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(31);
+    expect(Object.keys(report.pushes)).toHaveLength(32);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

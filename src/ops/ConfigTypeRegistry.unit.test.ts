@@ -149,7 +149,10 @@ import {
   secretMappingsConfigType,
 } from './SecretStoreOps';
 import {
+  corsConfigType,
+  pullCorsConfig,
   pullServicesConfig,
+  pushCorsConfig,
   pushServicesConfig,
   servicesConfigType,
 } from './ServiceOps';
@@ -401,6 +404,7 @@ describe('the registry of configuration types', () => {
       schedulesConfigType,
       servicesConfigType,
       themesConfigType,
+      corsConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -701,6 +705,22 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the CORS configuration, once, with the fields that its owner gave it: a global type, static, offered by every deployment, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === corsConfigType)
+    ).toHaveLength(1);
+    expect(corsConfigType).toEqual({
+      key: 'cors',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 60,
+      importOrder: 70,
+      pull: pullCorsConfig,
+      push: pushCorsConfig,
+    });
+  });
+
   it('lists the services, once, with the fields that their owner gave them: a type of every realm, static, offered by every deployment, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === servicesConfigType)
@@ -950,7 +970,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -962,6 +982,7 @@ describe('the registry of configuration types', () => {
       ['audit', 20, 20],
       ['authn', 30, 260],
       ['cookie-domains', 50, 60],
+      ['cors', 60, 70],
       ['csp', 70, 80],
       ['custom-nodes', 80, 90],
       ['email-provider', 90, 100],
