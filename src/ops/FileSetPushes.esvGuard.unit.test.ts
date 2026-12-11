@@ -338,6 +338,26 @@ const ROWS: Row[] = [
     }),
   },
   {
+    key: 'scripts',
+    engine: 'list in every realm',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/scripts/scripts-config/${name}.json`]: json({
+        _id: name,
+        name,
+        language: 'JAVASCRIPT',
+        context: 'AUTHENTICATION_SERVER_SIDE',
+        script: {
+          file: `scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`,
+        },
+        ...members,
+      }),
+      [`realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`]:
+        '// the text of the file\n',
+    }),
+  },
+  {
     key: 'oauth-issuers',
     engine: 'list in every realm',
     names: ['a', 'b'],
@@ -1146,6 +1166,90 @@ describe('the guard is not asked twice for script text that the write of a custo
     const outcomes = await pushRow(
       nodes,
       nodeWithScript(`// ${MISSING}\n`, { description: '&{esv.other.name}' }),
+      tenant
+    );
+
+    expect(guardErrorOf(outcomes[0])?.message).toBe(
+      'Configuration names an ESV that does not exist in this tenant: &{esv.other.name} (id esv-other-name).'
+    );
+    expect(writes(tenant)).toEqual([]);
+  });
+});
+
+describe('the guard is not asked twice for script text that the write of a script checks as script text', () => {
+  const scripts = ROWS.find(({ key }) => key === 'scripts') as Row;
+
+  /** The files of a script whose text is the text given. */
+  const scriptWithText = (text: string, members: object = {}) => ({
+    ...scripts.make('a', members),
+    'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/a.js':
+      text,
+  });
+
+  it('a text that names a missing ESV is refused by the write, as script text, and by nothing else', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`),
+      tenant
+    );
+
+    expect(outcomes).toHaveLength(1);
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(
+      'Script text names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name).'
+    );
+    expect(writes(tenant)).toEqual([]);
+    expect(esvReads(tenant)).toHaveLength(2);
+  });
+
+  it('with the override, the text is checked once, as script text', async () => {
+    const tenant = tenantWith();
+    tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    const debugged: string[] = [];
+    tenant.state.setDebugHandler((message) => debugged.push(String(message)));
+
+    const outcomes = await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const checks = debugged.filter((line) => line.includes('ESV placeholder'));
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toContain('in script text');
+  });
+
+  it('a member of the script other than its text is checked as configuration, and the text is not asked about again', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+    tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    const debugged: string[] = [];
+    tenant.state.setDebugHandler((message) => debugged.push(String(message)));
+
+    await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`, { description: '&{esv.other.name}' }),
+      tenant
+    );
+
+    const checks = debugged.filter((line) => line.includes('ESV placeholder'));
+    expect(checks).toHaveLength(2);
+    expect(
+      checks.filter((line) => line.includes('in configuration'))
+    ).toHaveLength(1);
+    expect(
+      checks.filter((line) => line.includes('in script text'))
+    ).toHaveLength(1);
+  });
+
+  it('a member other than the text that names a missing ESV is refused as configuration, whatever the text holds', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+
+    const outcomes = await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`, { description: '&{esv.other.name}' }),
       tenant
     );
 

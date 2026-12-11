@@ -4,7 +4,7 @@
  *        npm run test:only -- src/ops/FileSetPushes.failedRequest
  *
  * What the outcome of a push gives a caller when the write of a file fails, for the types that are pushed from a file set: the
- * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
+ * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
  * two content security policies, the connector definitions, the remote proxies and the connector mappings. The error of a failed
@@ -85,6 +85,7 @@ import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
+import { pushScriptsConfig } from './ScriptOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 
 afterEach(restoreAdapter);
@@ -147,6 +148,27 @@ const ROWS: Row[] = [
     },
     push: ({ reader, state }) =>
       pushSecretMappingsConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'scripts',
+    id: 'alpha/zion-script',
+    files: {
+      'realms/alpha/scripts/scripts-config/zion.json': textOf({
+        _id: 'zion-script',
+        name: 'Zion',
+        language: 'JAVASCRIPT',
+        context: 'AUTHENTICATION_SERVER_SIDE',
+        script: { file: 'scripts-content/AUTHENTICATION_SERVER_SIDE/Zion.js' },
+      }),
+      // the text is raw: it is the body of the request as well (encoded), and a placeholder in it is never filled
+      'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/Zion.js': `// ${BODY} \${B1R3_FILLED}\n`,
+    },
+    // a push that is not forced reads the script first, and a read that fails is not the write that this table is about: the
+    // update is forced, so that the first request of the push is its write
+    push: ({ reader, state }) => {
+      state.setForceUpdate(true);
+      return pushScriptsConfig({ reader, realm: 'alpha', state });
+    },
   },
   {
     type: 'organization privileges',
@@ -924,6 +946,7 @@ const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
 /** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
 const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'secret mappings': 'secret-mappings',
+  scripts: 'scripts',
   'organization privileges': 'org-privileges',
   'password policy': 'password-policy',
   'authentication settings': 'authn',
@@ -978,6 +1001,7 @@ const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
 const TYPES_THAT_LIST = new Set([
   'secret mappings',
+  'scripts',
   'organization privileges',
   'password policy',
   'authentication settings',
