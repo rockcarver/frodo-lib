@@ -1461,7 +1461,10 @@ releases missed):
   tenant had 2 global entries, 12 in the realm alpha and 5 in bravo, and none of
   them is stored as `false`). Classic and ForgeOps deployments were not asked. The
   recordings of the library hold no PUT of a service entry. frodo-lib#1152 has the
-  details.
+  details. `frodo.service.pushServicesConfig` (see the next item) sends each service
+  as its file holds it, `enabled: false` included, and does not retry without the
+  switch: a tenant that refuses the entry gives a failed outcome for that service, and
+  the other services of the push are still written.
 - New in 5.x: `frodo.secretStore.pullSecretMappingsConfig` and
   `pushSecretMappingsConfig` (the mappings of the secret store `ESV` of every
   realm), and `frodo.idm.config.pullOrgPrivilegesConfig` and
@@ -1848,6 +1851,47 @@ releases missed):
   - The three types are in the registry (`connector-definitions` 350 for a pull
     and 40 for a push, `remote-proxies` 200 and 180 on Cloud only,
     `connector-mappings` 370 and 50) and are left out of MCP for now.
+
+- New in 5.x: `frodo.theme.pullThemesConfig` and `pushThemesConfig` (the themes of
+  every realm), and `frodo.service.pullServicesConfig` and `pushServicesConfig` (the
+  services of Access Management of every realm, with their next descendents). They
+  carry the logic that the config-manager commands of frodo-cli had for these two
+  types, with the files that the commands wrote: `realms/<realm>/themes/<name>/` with
+  `<name>.json` and the pages that are taken out of the theme (a page that is a text
+  is `<member>.html`, a page that is an object of texts is `<member>/<locale>.html`;
+  the two script tags are written as text and not as base64), and
+  `realms/<realm>/services/<id>.json` with the next descendents of a service in
+  `realms/<realm>/services/<id>/<descendent id>.json`. The functions differ in
+  these ways, so a command line that moves to them changes with them:
+  - The themes of a realm are written with one request: the tenant keeps the themes
+    of every realm in one document, so a push reads it once and writes it once for
+    each realm, however many themes the realm has. A write that fails is the error
+    of every theme of that realm, and a theme that names an ESV that the tenant does
+    not hold is refused and the other themes of the realm are written.
+  - A theme with no `_id` that is a text is not pulled (an `unreadable` finding) and is
+    a failed outcome in a push, where `frodo.theme.exportThemes` made an id for it. A page ends with a
+    newline in its file, and a push keeps it: after one pull and push the two script
+    tags that the tenant holds as base64 are the base64 of the text with that newline.
+  - The id of a service is the id of its type (`_type._id`): the tenant answers an empty
+    `_id`. `location` is left out of the file, and the `DataStoreService` is never
+    written (a `notice` finding). A service that the tenant
+    says is not available on this deployment is left out and nothing is said of it. Any
+    other failure to read one service is an `unreadable` finding for it, the other
+    services are pulled and the folder of the realm is not owned by the pull; the
+    command failed the whole realm.
+  - A service file that holds a `nextDescendents` member is refused: the next
+    descendents are the files of the folder of the service. A folder of next
+    descendents that has no file for its service is an error of its own, and nothing is
+    sent for it. A push
+    of a service is not atomic (the service, then each next descendent, as
+    `importService` does), and a failure in the middle is the failed outcome of that
+    service.
+  - Neither type has the options `select`, `clean` or `overrides`; a command line
+    narrows a pull after it, as it does for the locales. Neither type replaces a
+    secret: a member of a service whose name is a secret is written as the tenant
+    holds it (see https://github.com/rockcarver/frodo-lib/issues/1303).
+  - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
+    `services` 270 and 270) and are left out of MCP for now.
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of

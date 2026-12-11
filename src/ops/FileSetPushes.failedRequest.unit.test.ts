@@ -7,7 +7,7 @@
  * secret mappings, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies and the connector mappings. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services and the themes. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -86,6 +86,8 @@ import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
+import { pushServicesConfig } from './ServiceOps';
+import { pushThemesConfig } from './ThemeOps';
 
 afterEach(restoreAdapter);
 
@@ -115,6 +117,11 @@ type Row = {
   /** The outcome of the file that failed has this id. */
   id: string;
   files: Record<string, string>;
+  /**
+   * What the push reads from the tenant before it writes, by the end of the path of the request: the answer of that read, whatever
+   * the failure of the write is (the themes of every realm are one entity, so a push reads it and puts it back).
+   */
+  reads?: Record<string, unknown>;
   push: (arguments_: {
     reader: FileSetReader;
     state: State;
@@ -355,6 +362,35 @@ const ROWS: Row[] = [
     },
     push: pushCookieDomainsConfig,
   },
+  {
+    type: 'services',
+    id: 'alpha/session',
+    files: {
+      'realms/alpha/services/session.json': textOf({
+        _id: '',
+        _type: { _id: 'session', collection: false, name: 'Session' },
+      }),
+    },
+    push: ({ reader, state }) =>
+      pushServicesConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'themes',
+    id: 'alpha/zion-1',
+    files: {
+      'realms/alpha/themes/Zion/Zion.json': textOf({
+        _id: 'zion-1',
+        name: 'Zion',
+        isDefault: false,
+      }),
+    },
+    // the themes of every realm are one entity of the IDM: the push reads it and puts it back with the themes of the files
+    reads: {
+      '/config/ui/themerealm': { _id: 'ui/themerealm', realm: { alpha: [] } },
+    },
+    push: ({ reader, state }) =>
+      pushThemesConfig({ reader, realm: 'alpha', state }),
+  },
   ...(['enforced', 'report-only'] as const).map((policy): Row => ({
     type: `${policy} content security policy`,
     id: policy,
@@ -567,6 +603,35 @@ const failuresOf = (answer: (status: number) => Failure): Failure[] => [
   },
 ];
 
+/**
+ * Lets the reads that a push does before its write be answered, on top of the failure that is installed: the adapter of a failure
+ * fails every request, and a push that cannot read cannot write, so the write that the test is about would never be sent.
+ * @param {Row} row the row, whose `reads` are answered
+ */
+function serveReads(row: Row): void {
+  const reads = row.reads;
+  if (!reads) return;
+  const failingAdapter = axios.defaults.adapter as (
+    config: AxiosRequestConfig
+  ) => Promise<unknown>;
+  axios.defaults.adapter = async (config) => {
+    const answer =
+      String(config.method).toLowerCase() === 'get'
+        ? Object.entries(reads).find(([end]) =>
+            String(config.url).endsWith(end)
+          )
+        : undefined;
+    if (!answer) return failingAdapter(config);
+    return {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      data: answer[1],
+    };
+  };
+}
+
 const FAILURES = failuresOf((status) => answered(status));
 const QUESTION_FAILURES = failuresOf((status) => answered(status, ['POST']));
 
@@ -576,6 +641,7 @@ describe.each(ROWS)('the push of the $type', (row) => {
     async (failure) => {
       const thrown: unknown[] = [];
       const host = await failure.install(thrown);
+      serveReads(row);
       const state = stateFor(host);
 
       const outcomes = await row.push({
@@ -953,6 +1019,8 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'AI agents': 'aiagents',
   'trusted JWT issuers': 'oauth-issuers',
   agents: 'agents',
+  services: 'services',
+  themes: 'themes',
 };
 
 describe('the rows of the tests of a reader that fails', () => {
@@ -995,6 +1063,8 @@ const TYPES_THAT_LIST = new Set([
   'CIMD profiles',
   'software publishers',
   'AI agents',
+  'services',
+  'themes',
 ]);
 
 /**
