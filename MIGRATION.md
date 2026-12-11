@@ -1870,8 +1870,27 @@ releases missed):
     not hold is refused and the other themes of the realm are written.
   - A theme with no `_id` that is a text is not pulled (an `unreadable` finding) and is
     a failed outcome in a push, where `frodo.theme.exportThemes` made an id for it. A page ends with a
-    newline in its file, and a push keeps it: after one pull and push the two script
-    tags that the tenant holds as base64 are the base64 of the text with that newline.
+    newline in its file, and a push keeps it: the first push after a pull adds that
+    newline to every page that the tenant held without one (also a page that is not a
+    script tag), and the two script tags that the tenant holds as base64 become the
+    base64 of the text with that newline. The commands did the same; the next pull and
+    push change nothing more.
+  - Two themes whose names are one file name, two services or next descendents whose
+    ids are one, and two realms whose folders are one (on a file system that ignores
+    case) are not both written by a pull: the first is written and the later one is a
+    `collision` finding. The commands wrote the later one over the first, with no word
+    of it. In a push, two files that hold
+    one theme `_id` are not both written either: the first is written and the second
+    is a failed outcome that names it, where the commands wrote the last.
+  - A realm folder that holds no theme file is left alone: no request is sent for it and
+    it gives no outcome, where the commands read the theme configuration and wrote it
+    back unchanged.
+  - The `_type._id` of a service and the `_id` and `_type._id` of a next descendent are
+    put into the path of a request, so a push refuses (a failed outcome for its file,
+    no request) an id that is not one name: `.` or `..`, an id that holds `/`, `\`,
+    `?`, `#`, `%` or a control character, or one that begins or ends with a blank.
+    The commands sent such an id as it stood, as more segments of the path or as a
+    query. Ids that a tenant has (`Neo Portal`, `a.b-c_d:e`) are not changed.
   - The id of a service is the id of its type (`_type._id`): the tenant answers an empty
     `_id`. `location` is left out of the file, and the `DataStoreService` is never
     written (a `notice` finding). A service that the tenant
