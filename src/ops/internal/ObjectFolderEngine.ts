@@ -37,6 +37,7 @@ import {
   readFileSetJson,
   refusalOfListId,
   runPerObject,
+  withoutMembers,
   withoutRequest,
 } from './FileSetEngine';
 
@@ -486,6 +487,76 @@ function shownIdOf(
 }
 
 /**
+ * Read the files that the references of an object name, and put each text where its reference was. A reference that a pull wrote
+ * into the JSON (it has `at`) is checked first: it has to be the one that the file held before the placeholders were filled, because
+ * a reference is never made by a placeholder, and it has to name a file inside the folder it is relative to. A reference that has
+ * no `at` is a file that the type names itself, in the folder as it is.
+ * @param {ObjectReference[]} references the references of the object, as the type gave them
+ * @param {string} folder the folder that the references are relative to
+ * @param {string} folderWords how a message names that folder when a reference leaves it (`the folder of the object`)
+ * @param {string} path the path of the JSON of the object, for the messages
+ * @param {Record<string, unknown>} data the object with its placeholders filled
+ * @param {string} given the text of the JSON as the reader gave it, before the placeholders were filled
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which the check of the ESVs is told the names of the placeholders that the files wrote with
+ * @throws {FrodoError} if the JSON is not JSON until its placeholders are filled, a reference was not written by the file or leaves the folder, or a file cannot be read, does not exist or is not text; no message holds a reference
+ */
+export async function readReferencedTexts({
+  references,
+  folder,
+  folderWords,
+  path,
+  data,
+  given,
+  reader,
+  state,
+}: {
+  references: ObjectReference[];
+  folder: string;
+  folderWords: string;
+  path: string;
+  data: Record<string, unknown>;
+  given: string;
+  reader: FileSetReader;
+  state: State;
+}): Promise<void> {
+  let written: Record<string, unknown> | undefined;
+  for (const reference of references) {
+    let filePath: string;
+    if (reference.at === undefined) {
+      filePath = `${folder}/${reference.file}`;
+      assertFileSetPath(filePath);
+    } else {
+      if (written === undefined) {
+        try {
+          written = parseExportJson(given) as Record<string, unknown>;
+        } catch (error) {
+          throw new FrodoError(
+            `The file ${path} is not JSON until its placeholders are filled, so the references to its files cannot be checked.`,
+            error
+          );
+        }
+      }
+      const why = whyNotWritten(data, written, reference.at);
+      if (why) {
+        throw new FrodoError(`${reference.label} cannot be read: ${why}.`);
+      }
+      try {
+        filePath = referencedFilePath(folder, reference.file);
+      } catch {
+        // the error of the check says which reference it refused: the message does not, and it is not the cause
+        throw new FrodoError(
+          `${reference.label} refers to a file that is not inside ${folderWords}.`
+        );
+      }
+    }
+    reference.put(
+      await readCompanionText(reader, filePath, reference.label, state)
+    );
+  }
+}
+
+/**
  * Read the folder of one object: its JSON, and the files that the JSON refers to.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
@@ -552,40 +623,16 @@ async function readObjectFolder({
     if (!(error instanceof ObjectFolderRefusal)) throw error;
     throw new FrodoError(`The file ${path} cannot be used: ${error.message}.`);
   }
-  let written: Record<string, unknown> | undefined;
-  for (const reference of references) {
-    let filePath: string;
-    if (reference.at === undefined) {
-      filePath = `${folder}/${reference.file}`;
-      assertFileSetPath(filePath);
-    } else {
-      if (written === undefined) {
-        try {
-          written = parseExportJson(given as string) as Record<string, unknown>;
-        } catch (error) {
-          throw new FrodoError(
-            `The file ${path} is not JSON until its placeholders are filled, so the references to its files cannot be checked.`,
-            error
-          );
-        }
-      }
-      const why = whyNotWritten(data, written, reference.at);
-      if (why) {
-        throw new FrodoError(`${reference.label} cannot be read: ${why}.`);
-      }
-      try {
-        filePath = referencedFilePath(folder, reference.file);
-      } catch {
-        // the error of the check says which reference it refused: the message does not, and it is not the cause
-        throw new FrodoError(
-          `${reference.label} refers to a file that is not inside the folder of the object.`
-        );
-      }
-    }
-    reference.put(
-      await readCompanionText(reader, filePath, reference.label, state)
-    );
-  }
+  await readReferencedTexts({
+    references,
+    folder,
+    folderWords: 'the folder of the object',
+    path,
+    data,
+    given: given as string,
+    reader,
+    state,
+  });
   const shown = shownIdOf(given as string, id, path, idProperty);
   return { id, ...(shown === undefined ? {} : { shown }), object: data };
 }
@@ -669,22 +716,6 @@ export async function mergeObjectFolders({
     }
   }
   return reads;
-}
-
-/**
- * A shallow copy of an object without some of its members, for the check of the ESVs that the object names. The object is not changed.
- * @param {Record<string, unknown>} object the object
- * @param {string[]} names the names of the members to leave out; none leaves the object as it is
- * @returns {Record<string, unknown>} the object, or a copy of it without those members
- */
-function withoutMembers(
-  object: Record<string, unknown>,
-  names: string[] = []
-): Record<string, unknown> {
-  if (names.length === 0) return object;
-  return Object.fromEntries(
-    Object.entries(object).filter(([name]) => !names.includes(name))
-  );
 }
 
 /**
