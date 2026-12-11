@@ -1918,6 +1918,58 @@ releases missed):
   - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
     `services` 270 and 270) and are left out of MCP for now.
 
+- New in 5.x: `frodo.idm.managed.schema.pullManagedObjectsConfig` and
+  `pushManagedObjectsConfig` (the managed objects of the tenant, one folder for each
+  type). They carry the logic that the config-manager commands of frodo-cli had for
+  the managed objects, with the files that the commands wrote:
+  `managed-objects/<name>/` with `<name>.json` (the type without its `_rev`), one
+  `<name>.<member>.js` for each script that is a member of the top level of the type,
+  one `<name>.actions.<action>.js` for each script of an action, one
+  `<name>.<property>.<hook>.js` for each script that is the hook of a property
+  (`onStore`, `onRetrieve` or `onValidate`), and, for the custom relationships,
+  `schema/<name>.schema.<property>.json`. The functions differ in these ways, so a
+  command line that moves to them changes with them:
+  - **A push with `replaceAll` DELETES every managed object type that the file set
+    lacks from the tenant, and it has never been observed on a PingOne Advanced
+    Identity Cloud tenant.** It sends one write of the whole managed configuration:
+    the types of the files, and nothing else. Without the option (the default) a push
+    merges: it reads the managed configuration and writes it back with one type of
+    the files, one type after the other, so that nothing is deleted and a type that
+    fails does not stop the others. A merge refuses the managed system types
+    `svcacct` and `teammember`; a replacement may write them, because it is the
+    replacement of the whole configuration. A replacement that has a folder that
+    cannot be used, a type that names an ESV that the tenant does not hold, or no
+    type at all (which would delete every type) sends nothing, and every folder has
+    an outcome that says so.
+  - The pull reads one configuration, `managed`. The option `customRelationships`
+    (off by default) also writes the schema of the custom relationships: it reads
+    the configuration `repo.ds` first, and then the schema of each property that the
+    repository maps as a reference to a custom attribute (`fr-idm-reference-`), one
+    request for each. A `repo.ds` that cannot be read is an error and no file set; a
+    schema that cannot be read (or that is not a JSON object) refuses its type alone,
+    with a `refused` finding, and the folder of the managed objects is not owned by
+    the pull. A push writes the files of the schema after the configuration, one
+    write for each, and does not try one for a type that was not written.
+  - A script whose `source` is a list of lines is written to its file with the lines
+    joined by a newline, and a push puts the text back as a text, so that the first
+    push after a pull changes such a source to a text (with the newline that the file
+    ends with).
+  - A push reads a reference to a file only at the three places that a pull writes
+    one. A reference to a file of the folder anywhere else, and a reference to a file
+    that is not there, refuse that type alone (an error for its folder and no
+    request), where the commands left the reference as it was. A reference to a file of
+    the server (`{ "type": "text/javascript", "file": "roles/onDelete-roles.js" }`)
+    passes untouched, in a pull and in a push, and is never looked for in the folder.
+  - Each type is its own outcome, in the order of the names of the folders: a failure
+    of one type is its error and the others are written. The id of the outcome of a
+    schema file is `<type>/schema/<file name>`.
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push reads
+    it as text; the text of a script is written and read as it is.
+  - A key named `__proto__` in a type is not written to its JSON file (see the email
+    templates above for the reason).
+  - The type is in the registry (`managed-objects` 160 for a pull and 150 for a
+    push) and the two functions are left out of MCP for now.
+
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
   JavaScript scripts of every realm, or of one realm). They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests

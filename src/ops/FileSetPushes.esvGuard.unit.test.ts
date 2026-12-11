@@ -9,10 +9,10 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the four pushes that
- * write without an engine (the organization privileges, the content security policies, the services and the themes). The scripts
- * are the one type whose push checks the text of the script and no other member (as the commands did): their row is in the table
- * that proves that every push is covered, and their cases are the block of their own below.
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the five pushes that
+ * write without an engine (the organization privileges, the content security policies, the managed objects, the services and the
+ * themes). The scripts are the one type whose push checks the text of the script and no other member (as the commands did): their
+ * row is in the table that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
  */
@@ -107,6 +107,10 @@ function tenantWith(
         data: { _id: 'ui/themerealm', realm: { alpha: [] } },
       },
       'PUT /openidm/config/ui/themerealm': ({ body }) => ({ data: body }),
+      // the push of the managed objects reads the managed configuration, and writes it back with the type of the files
+      'GET /openidm/config/managed': {
+        data: { _id: 'managed', objects: [] },
+      },
       // the push of the trusted JWT issuers reads the issuers that the realm has
       'GET /am/json/realms/root/realms/alpha/realm-config/agents/TrustedJwtIssuer?*':
         listAnswer(),
@@ -493,6 +497,15 @@ const ROWS: Row[] = [
         isDefault: false,
         ...members,
       }),
+    }),
+  },
+  {
+    // a type of managed object: a folder for each type, written with a read and a write of its own (a merge)
+    key: 'managed-objects',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`managed-objects/${name}/${name}.json`]: json({ name, ...members }),
     }),
   },
   {
