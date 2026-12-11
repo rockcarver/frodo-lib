@@ -4174,6 +4174,17 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Returns modified baseline data only; writes no file and changes no tenant. Deferred to W7 for MCP policy review.',
   },
+  'security.mitigate.plan': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: true,
+    mutating: false,
+    riskClass: 'medium',
+    notes:
+      'Does not write to the tenant: reads the sources of the checks of the given findings once and plans their mitigations on the data that is there now. The result holds, in writes, the raw configuration values that would be written and the values they replace (whole and unmasked, so they can include secrets that a finding never shows: see https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md), and must be handled like the configuration itself: do not print, log, store or send it. The printable form is report. The read-only dispatch takes only count, read, list and search, so this method stays out of it. Deferred to W7 for MCP policy review.',
+  },
 
   // ---------------------------------------------------------------------
   // utils.* — reviewed against "would an autonomous agentic MCP client
