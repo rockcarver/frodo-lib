@@ -15,6 +15,7 @@ import { jest } from '@jest/globals';
 import { AxiosError } from 'axios';
 import Constants from '../../shared/Constants';
 import StateImpl, { type State } from '../../shared/State';
+import { routedTenant } from '../../test/utils/AgentFamilyKit';
 import {
   chainOf,
   countingReader,
@@ -23,6 +24,7 @@ import {
   newState,
   reachableTextOf,
   readerOf,
+  restoreAdapter,
 } from '../../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
@@ -41,6 +43,7 @@ import {
   type RealmRead,
   type RealmSpecOf,
 } from './FileSetEngine';
+import { readReferencedTexts } from './ObjectFolderEngine';
 
 /** The toy: one folder of files for each realm, and an id that is one name. */
 const toySpecOf: RealmSpecOf = ({ realmFolder }) => ({
@@ -1697,5 +1700,308 @@ describe('withoutRequest: the error of a failed write without the request', () =
     expect((outcomes[0].error as FrodoError).getCombinedMessage()).toContain(
       'Status: 400'
     );
+  });
+});
+
+// ── A list in every realm whose objects keep a text in a file of their own ──────────────────────────────────────────
+
+describe('a list in every realm whose objects keep a text in a file of their own', () => {
+  afterEach(restoreAdapter);
+
+  /**
+   * The toy of the scripts: `realms/<realm folder>/notes/notes-config/<id>.json` with the text in
+   * `realms/<realm folder>/notes/notes-text/<name>.txt`, which the JSON refers to relative to `realms/<realm folder>/notes`.
+   * @param {string[]} esvCheckedByWrite the members whose text the write checks itself
+   * @param {boolean} esvCheckedByWriteOnly whether the engine checks no member
+   * @returns {RealmSpecOf} what the engine is told for a realm
+   */
+  const notesSpecOf =
+    (
+      esvCheckedByWrite: string[] = [],
+      esvCheckedByWriteOnly = false
+    ): RealmSpecOf =>
+    ({ realmFolder }) => {
+      const base = `realms/${realmFolder}/notes`;
+      return {
+        folder: `${base}/notes-config`,
+        idPrefix: '',
+        type: { key: 'notes' },
+        companions: {
+          ownedFolders: [`${base}/notes-text`],
+          planOf: (entry, id) => {
+            if (typeof entry.text !== 'string') {
+              return { refused: 'its text is not a text' };
+            }
+            const file = `notes-text/${String(entry.name ?? id)}.txt`;
+            return {
+              object: { ...entry, text: { file } },
+              files: [{ path: `${base}/${file}`, text: entry.text }],
+            };
+          },
+          readTexts: async ({ object, text, path, reader, state }) => {
+            await readReferencedTexts({
+              references: [
+                {
+                  file: (object.text as { file: string }).file,
+                  at: ['text'],
+                  label: 'the text',
+                  put: (value) => {
+                    object.text = value;
+                  },
+                },
+              ],
+              folder: base,
+              folderWords: 'the folder of the notes',
+              path,
+              data: object,
+              given: text,
+              reader,
+              state,
+            });
+          },
+          esvCheckedByWrite,
+          esvCheckedByWriteOnly,
+        },
+      };
+    };
+
+  describe('the pull', () => {
+    const answers: RealmAnswer[] = [
+      {
+        realm: 'alpha',
+        read: lists({ _id: 'one', name: 'First', text: 'a\n' }),
+      },
+      { realm: 'bravo', read: lists() },
+      { realm: '/', read: lists({ _id: 'two', name: 'Second', text: 'b' }) },
+    ];
+
+    it('writes the JSON and the text of each object in its realm, and owns both folders of every realm that was read, also a realm that has no object', () => {
+      const result = splitRealmList({
+        answers,
+        specOf: notesSpecOf(),
+        keepRev: false,
+        keepModifiedProperties: true,
+      });
+
+      expect(pathsOf(result)).toEqual([
+        'realms/alpha/notes/notes-config/one.json',
+        'realms/alpha/notes/notes-text/First.txt',
+        'realms/root/notes/notes-config/two.json',
+        'realms/root/notes/notes-text/Second.txt',
+      ]);
+      expect(result.fileSet.ownedFolders).toEqual([
+        'realms/alpha/notes/notes-config',
+        'realms/alpha/notes/notes-text',
+        'realms/bravo/notes/notes-config',
+        'realms/bravo/notes/notes-text',
+        'realms/root/notes/notes-config',
+        'realms/root/notes/notes-text',
+      ]);
+      expect(result.findings).toEqual([]);
+    });
+
+    it('owns no folder when the read was narrowed to the objects that were named', () => {
+      const result = splitRealmList({
+        answers,
+        specOf: notesSpecOf(),
+        keepRev: false,
+        keepModifiedProperties: true,
+        partial: true,
+      });
+
+      expect(result.fileSet.ownedFolders).toEqual([]);
+    });
+
+    it('names the realm in the id of the finding of an object that cannot be written', () => {
+      const result = splitRealmList({
+        answers: [{ realm: 'alpha', read: lists({ _id: 'x', text: 1 }) }],
+        specOf: notesSpecOf(),
+        keepRev: false,
+        keepModifiedProperties: true,
+      });
+
+      expect(result.findings).toEqual([
+        { kind: 'refused', id: 'alpha/x', message: 'its text is not a text' },
+      ]);
+    });
+
+    it('treats two objects of one realm whose text files are one file on a file system that ignores case as a collision, and two objects of different realms as no clash', () => {
+      const result = splitRealmList({
+        answers: [
+          {
+            realm: 'alpha',
+            read: lists(
+              { _id: 'one', name: 'Same', text: 'a' },
+              { _id: 'two', name: 'same', text: 'b' }
+            ),
+          },
+          {
+            realm: 'bravo',
+            read: lists({ _id: 'two', name: 'same', text: 'c' }),
+          },
+        ],
+        specOf: notesSpecOf(),
+        keepRev: false,
+        keepModifiedProperties: true,
+      });
+
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['collision', 'alpha/two'],
+      ]);
+      expect(result.findings[0].firstId).toBe('alpha/one');
+      expect(pathsOf(result)).toEqual([
+        'realms/alpha/notes/notes-config/one.json',
+        'realms/alpha/notes/notes-text/Same.txt',
+        'realms/bravo/notes/notes-config/two.json',
+        'realms/bravo/notes/notes-text/same.txt',
+      ]);
+    });
+  });
+
+  describe('the push', () => {
+    const page = (ids: string[]) => ({
+      result: ids.map((id) => ({
+        _id: id,
+        loaded: true,
+        useInPlaceholders: true,
+      })),
+      resultCount: ids.length,
+      pagedResultsCookie: null,
+      totalPagedResultsPolicy: 'NONE',
+      totalPagedResults: -1,
+      remainingPagedResults: -1,
+    });
+    const tenant = () =>
+      routedTenant(
+        {
+          'GET /environment/variables': { data: page([]) },
+          'GET /environment/secrets': { data: page([]) },
+        },
+        { scope: 'fr:idc:esv:read' }
+      );
+    const esvReads = (seenByTenant: ReturnType<typeof tenant>) =>
+      seenByTenant
+        .requests()
+        .filter(({ path }) => /^\/environment\/(variables|secrets)/.test(path));
+    const files = (text: string, name = 'n') => ({
+      'realms/alpha/notes/notes-config/one.json': `{"_id":"one","name":"${name}","text":{"file":"notes-text/First.txt"}}`,
+      'realms/alpha/notes/notes-text/First.txt': text,
+      'realms/bravo/notes/notes-config/two.json':
+        '{"_id":"two","name":"n","text":{"file":"notes-text/Second.txt"}}',
+      'realms/bravo/notes/notes-text/Second.txt': 'second',
+    });
+    const MISSING = '&{esv.example.name}';
+
+    it('gives each write the object with the text of its file, with the state set to the realm, and an outcome that names the realm', async () => {
+      const written: [string, string, unknown][] = [];
+      const state = newState();
+
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf(files('first text')),
+        specOf: notesSpecOf(),
+        state,
+        write: async ({ realm, id, object }) => {
+          written.push([realm, id, object.text]);
+        },
+      });
+
+      expect(outcomes).toEqual([{ id: 'alpha/one' }, { id: 'bravo/two' }]);
+      expect(written).toEqual([
+        ['alpha', 'one', 'first text'],
+        ['bravo', 'two', 'second'],
+      ]);
+    });
+
+    it('reads a text only in the folder of its own realm: a reference to the text of another realm leaves the folder', async () => {
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf({
+          ...files('x'),
+          'realms/alpha/notes/notes-config/one.json':
+            '{"_id":"one","name":"n","text":{"file":"../../bravo/notes/notes-text/Second.txt"}}',
+        }),
+        specOf: notesSpecOf(),
+        state: newState(),
+        write: async () => undefined,
+      });
+
+      expect(
+        outcomes.map(({ id, error }) => [id, error === undefined])
+      ).toEqual([
+        ['realms/alpha/notes/notes-config/one.json', false],
+        ['bravo/two', true],
+      ]);
+    });
+
+    it('does not check the text that the type says its write checks: no request for the ESVs, and the write is made', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf(files(`// ${MISSING}`)),
+        specOf: notesSpecOf(['text']),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(esvReads(seenByTenant)).toEqual([]);
+    });
+
+    it('checks the text with the rest of the object when the type does not say that: the object is refused, no request writes it, and the other realm is written', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf(files(`// ${MISSING}`)),
+        specOf: notesSpecOf(),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(
+        outcomes.map(({ id, error }) => [id, error === undefined])
+      ).toEqual([
+        ['alpha/one', false],
+        ['bravo/two', true],
+      ]);
+      expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks no member when the type says that its write is the only check: no request for the ESVs, and both realms are written', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf(files('plain', MISSING)),
+        specOf: notesSpecOf(['text'], true),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(esvReads(seenByTenant)).toEqual([]);
+    });
+
+    it('checks every other member whatever the type says of its text', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteRealmList({
+        reader: readerOf(files('plain', MISSING)),
+        specOf: notesSpecOf(['text']),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(
+        outcomes.map(({ id, error }) => [id, error === undefined])
+      ).toEqual([
+        ['alpha/one', false],
+        ['bravo/two', true],
+      ]);
+      expect(write).toHaveBeenCalledTimes(1);
+    });
   });
 });

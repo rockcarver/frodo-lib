@@ -19,8 +19,10 @@
  */
 import { inspect } from 'node:util';
 import { jest } from '@jest/globals';
+import { AxiosError } from 'axios';
 import StateImpl, { type State } from '../../shared/State';
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
+import { routedTenant } from '../../test/utils/AgentFamilyKit';
 import {
   chainOf,
   countingReader,
@@ -29,7 +31,9 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  reachableTextOf,
   readerOf,
+  restoreAdapter,
   textsThatFailAfterTheFill,
 } from '../../test/utils/FileSetTestKit';
 import { sourceText } from '../../test/utils/SourceText';
@@ -43,9 +47,11 @@ import {
   mergeAndWriteList,
   mergeList,
   splitList,
+  type ListCompanions,
   type ListRead,
   type ListSpec,
 } from './FileSetEngine';
+import { readReferencedTexts } from './ObjectFolderEngine';
 
 const LOCALES: ListSpec = {
   folder: 'locales',
@@ -2274,5 +2280,562 @@ describe('the list functions stay in the engine', () => {
     }
 
     expect(printed).toEqual([]);
+  });
+});
+
+// ── A list whose objects keep a text in a file of their own ─────────────────────────────────────────────────────────
+
+/** The folder of the texts of the notes, which the type owns besides the folder of the notes. */
+const NOTES_TEXT = 'notes-text';
+
+/**
+ * A type whose objects have a text that is taken out into `notes-text/<group>/<name>.txt`: the JSON holds `{ "file": "<group>/<name>.txt" }`
+ * in its place. An entry whose `role` is `other` is not a note, an entry whose text is not a text cannot be written.
+ * @param {Partial<ListCompanions>} more what differs from the plain type
+ * @returns {ListCompanions} what the engine is told
+ */
+const notesCompanions = (
+  more: Partial<ListCompanions> = {}
+): ListCompanions => ({
+  ownedFolders: [NOTES_TEXT],
+  planOf: (entry, id) => {
+    if (entry.role === 'other') return { notOfType: 'it is not a note' };
+    if (typeof entry.text !== 'string') {
+      return { refused: 'its text is not a text' };
+    }
+    const file = `${String(entry.group ?? 'g')}/${String(entry.name ?? id)}.txt`;
+    return {
+      object: { ...entry, text: { file } },
+      files: [{ path: `${NOTES_TEXT}/${file}`, text: entry.text }],
+    };
+  },
+  readTexts: async ({ object, text, path, reader, state }) => {
+    const reference = object.text as { file?: unknown } | undefined;
+    await readReferencedTexts({
+      references: [
+        {
+          file: reference?.file as string,
+          at: ['text'],
+          label: 'the text',
+          put: (value) => {
+            object.text = value;
+          },
+        },
+      ],
+      folder: NOTES_TEXT,
+      folderWords: 'the folder of the notes',
+      path,
+      data: object,
+      given: text,
+      reader,
+      state,
+    });
+  },
+  ...more,
+});
+
+const NOTES: ListSpec = {
+  folder: 'notes',
+  idPrefix: '',
+  type: { key: 'notes' },
+  companions: notesCompanions(),
+};
+
+describe('a list whose objects keep a text in a file of their own', () => {
+  afterEach(restoreAdapter);
+
+  describe('splitList', () => {
+    it('writes the JSON of each object with a reference in the place of the text, and the text in its own file, as it is given', () => {
+      const text = '\tconst a = `${x}`;\r\n// &{esv.a}\n';
+      const result = split(NOTES, [
+        { _id: 'a', name: 'a', group: 'g', text, extra: '${NAME}' },
+      ]);
+
+      expect(paths(result)).toEqual(['notes-text/g/a.txt', 'notes/a.json']);
+      // the text of the file is the text of the object: not escaped, no line end changed, no newline added
+      expect(result.fileSet.files[0].content).toBe(text);
+      // the JSON escapes `${` and holds the reference
+      expect(result.fileSet.files[1].content).toBe(
+        '{\n  "_id": "a",\n  "extra": "\\\\${NAME}",\n  "group": "g",\n  "name": "a",\n  "text": {\n    "file": "g/a.txt"\n  }\n}\n'
+      );
+      expect(result.findings).toEqual([]);
+    });
+
+    it('writes a text without a newline at its end without one', () => {
+      const result = split(NOTES, [
+        { _id: 'a', name: 'a', group: 'g', text: 'no newline' },
+      ]);
+
+      expect(result.fileSet.files[0].content).toBe('no newline');
+    });
+
+    it('owns the folder of the objects and the folder of the texts, also when the list is empty', () => {
+      expect(split(NOTES, []).fileSet.ownedFolders).toEqual([
+        'notes',
+        NOTES_TEXT,
+      ]);
+      expect(
+        split(NOTES, [{ _id: 'a', name: 'a', text: '' }]).fileSet.ownedFolders
+      ).toEqual(['notes', NOTES_TEXT]);
+    });
+
+    it('does not change the object that it was given', () => {
+      const entry = { _id: 'a', name: 'a', text: 'text' };
+      const before = JSON.stringify(entry);
+
+      split(NOTES, [entry]);
+
+      expect(JSON.stringify(entry)).toBe(before);
+    });
+
+    it('leaves an entry that the type says is not one of its objects out, with a `not-of-type` finding, and gives it no name', () => {
+      // the entry that is not a note sorts first and has the name that the second one has on a file system that ignores case
+      const result = split(NOTES, [
+        { _id: 'A', role: 'other', text: 'x' },
+        { _id: 'a', name: 'a', text: 'y' },
+      ]);
+
+      expect(paths(result)).toEqual(['notes-text/g/a.txt', 'notes/a.json']);
+      expect(result.findings).toEqual([
+        { kind: 'not-of-type', id: 'A', message: 'it is not a note' },
+      ]);
+    });
+
+    it('refuses an entry that the type cannot write, writes nothing for it and goes on with the others', () => {
+      const result = split(NOTES, [
+        { _id: 'a', name: 'a', text: 5 },
+        { _id: 'b', name: 'b', text: 'y' },
+      ]);
+
+      expect(paths(result)).toEqual(['notes-text/g/b.txt', 'notes/b.json']);
+      expect(result.findings).toEqual([
+        { kind: 'refused', id: 'a', message: 'its text is not a text' },
+      ]);
+    });
+
+    it('refuses an object one of whose files has a path that a file set cannot hold, with a sentence that holds no path', () => {
+      const result = split(NOTES, [
+        { _id: 'a', name: 'a', group: '..', text: 'x' },
+        { _id: 'b', name: 'b', group: 'g', text: 'y' },
+      ]);
+
+      expect(paths(result)).toEqual(['notes-text/g/b.txt', 'notes/b.json']);
+      expect(result.findings).toEqual([
+        {
+          kind: 'refused',
+          id: 'a',
+          message:
+            'one of its files would have a name that a file set cannot hold',
+        },
+      ]);
+    });
+
+    it('writes nothing for an object whose text file would be the file of another object on a file system that ignores case, not even its JSON, and names the other object', () => {
+      const result = split(NOTES, [
+        { _id: 'one', name: 'Same', group: 'g', text: 'first' },
+        { _id: 'two', name: 'same', group: 'g', text: 'second' },
+        { _id: 'three', name: 'other', group: 'g', text: 'third' },
+      ]);
+
+      expect(paths(result)).toEqual([
+        'notes-text/g/Same.txt',
+        'notes-text/g/other.txt',
+        'notes/one.json',
+        'notes/three.json',
+      ]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'collision',
+          id: 'two',
+          firstId: 'one',
+          message:
+            'one of its files has the same name as a file of another object',
+        },
+      ]);
+    });
+
+    it('also takes two folders of the texts that differ only in case for one: the later object is the collision', () => {
+      const result = split(NOTES, [
+        { _id: 'one', name: 'x', group: 'Dir', text: 'first' },
+        { _id: 'two', name: 'y', group: 'dir', text: 'second' },
+      ]);
+
+      expect(paths(result)).toEqual(['notes-text/Dir/x.txt', 'notes/one.json']);
+      expect(kindsAndIds(result.findings)).toEqual([['collision', 'two']]);
+      expect(result.findings[0].firstId).toBe('one');
+    });
+
+    it('lets two objects write to the same folder of the texts, and the same text in two files', () => {
+      const result = split(NOTES, [
+        { _id: 'one', name: 'x', group: 'Dir', text: 'same' },
+        { _id: 'two', name: 'y', group: 'Dir', text: 'same' },
+      ]);
+
+      expect(paths(result)).toEqual([
+        'notes-text/Dir/x.txt',
+        'notes-text/Dir/y.txt',
+        'notes/one.json',
+        'notes/two.json',
+      ]);
+      expect(result.findings).toEqual([]);
+    });
+
+    it('refuses an object whose own files are one path', () => {
+      const result = split(
+        {
+          ...NOTES,
+          companions: notesCompanions({
+            planOf: (entry) => ({
+              object: { ...entry, text: { file: 'g/a.txt' } },
+              files: [
+                { path: `${NOTES_TEXT}/g/a.txt`, text: 'x' },
+                { path: `${NOTES_TEXT}/g/A.txt`, text: 'y' },
+              ],
+            }),
+          }),
+        },
+        [{ _id: 'a' }]
+      );
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(kindsAndIds(result.findings)).toEqual([['collision', 'a']]);
+    });
+
+    it('is unchanged for a type that names no companions: one file for each object and one owned folder', () => {
+      const result = split(ROLES, [{ _id: 'a', text: 'x' }]);
+
+      expect(paths(result)).toEqual(['roles/a.json']);
+      expect(result.fileSet.ownedFolders).toEqual(['roles']);
+    });
+  });
+
+  describe('mergeList', () => {
+    const state = stateOf();
+    const files = (more: Record<string, string> = {}) => ({
+      'notes/a.json': '{"_id":"a","name":"a","text":{"file":"g/a.txt"}}\n',
+      [`${NOTES_TEXT}/g/a.txt`]: '\tconst a = `${x}`;\r\n// &{esv.a}',
+      ...more,
+    });
+    const read = (given: Record<string, string>, spec: ListSpec = NOTES) =>
+      mergeList({ ...spec, reader: readerOf(given), state });
+
+    it('puts the text of the file that the reference names into the object, as it is: no placeholder is filled and no `${` is changed', async () => {
+      const [read1] = await read(files());
+
+      expect(read1.error).toBeUndefined();
+      expect(read1.object).toEqual({
+        _id: 'a',
+        name: 'a',
+        text: '\tconst a = `${x}`;\r\n// &{esv.a}',
+      });
+    });
+
+    it('reads a reference that a pull wrote with an escaped `${` in the name of the file', async () => {
+      const [read1] = await read({
+        'notes/a.json':
+          '{"_id":"a","name":"a","text":{"file":"g/a\\\\${x}.txt"}}\n',
+        [`${NOTES_TEXT}/g/a\${x}.txt`]: 'text',
+      });
+
+      expect(read1.error).toBeUndefined();
+      expect(read1.object?.text).toBe('text');
+    });
+
+    it('refuses a reference that a placeholder made, and reads no file for it', async () => {
+      const counted = countingReader(
+        files({
+          'notes/a.json': '{"_id":"a","name":"a","text":{"file":"${WHICH}"}}',
+          [`${NOTES_TEXT}/${FILL_SECRET}`]: 'must not be read',
+        })
+      );
+      const filled = stateOf();
+      filled.setEnvs({ WHICH: FILL_SECRET });
+
+      const [read1] = await mergeList({
+        ...NOTES,
+        reader: counted.reader,
+        state: filled,
+      });
+
+      expect(read1.object).toBeUndefined();
+      expect(read1.error?.message).toContain(
+        'the text cannot be read: it refers to a file by a name that holds a placeholder'
+      );
+      expect(everythingOf(read1.error)).not.toContain(FILL_SECRET);
+      expect(counted.asked.read).toEqual(['notes/a.json']);
+    });
+
+    it.each([
+      ['a reference that leaves the folder', '../escape.txt'],
+      ['an absolute path', '/etc/x'],
+      ['a drive letter', 'C:/x'],
+      ['a backslash that leaves the folder', '..\\\\x'],
+    ])(
+      'refuses %s, and the message holds no reference',
+      async (_name, file) => {
+        const [read1] = await read(
+          files({
+            'notes/a.json': `{"_id":"a","name":"a","text":{"file":${JSON.stringify(file)}}}`,
+          })
+        );
+
+        expect(read1.object).toBeUndefined();
+        expect(read1.id).toBe('notes/a.json');
+        expect(read1.error?.message).toBe(
+          'the text refers to a file that is not inside the folder of the notes.'
+        );
+        expect(everythingOf(read1.error)).not.toContain('escape');
+      }
+    );
+
+    it('refuses a file that is not there, with a message that names the text and not the file', async () => {
+      const [read1] = await read({
+        'notes/a.json': '{"_id":"a","name":"a","text":{"file":"g/gone.txt"}}',
+      });
+
+      expect(read1.error?.message).toBe('The file of the text does not exist.');
+      expect(read1.id).toBe('notes/a.json');
+    });
+
+    it('fails only the file that holds the bad reference, and reads the others', async () => {
+      const reads = await read(
+        files({
+          'notes/b.json': '{"_id":"b","name":"b","text":{"file":"../x.txt"}}',
+          'notes/c.json': '{"_id":"c","name":"c","text":{"file":"g/c.txt"}}',
+          [`${NOTES_TEXT}/g/c.txt`]: 'c text',
+        })
+      );
+
+      expect(
+        reads.map(({ path, error }) => [path, error === undefined])
+      ).toEqual([
+        ['notes/a.json', true],
+        ['notes/b.json', false],
+        ['notes/c.json', true],
+      ]);
+    });
+
+    it('is told by the type that it cannot use an object: the file is a file that cannot be used, and nothing is read for it', async () => {
+      const counted = countingReader(files());
+      const spec: ListSpec = {
+        ...NOTES,
+        companions: notesCompanions({
+          readTexts: async ({ path }) => {
+            throw new FrodoError(`The file ${path} cannot be used: no name.`);
+          },
+        }),
+      };
+
+      const [read1] = await mergeList({
+        ...spec,
+        reader: counted.reader,
+        state,
+      });
+
+      expect(read1.id).toBe('notes/a.json');
+      expect(read1.error?.message).toBe(
+        'The file notes/a.json cannot be used: no name.'
+      );
+      expect(counted.asked.read).toEqual(['notes/a.json']);
+    });
+
+    it('keeps the request of a reader that fails out of the error: no bearer token, in any depth of the chain', async () => {
+      const raw = new AxiosError(
+        'Request failed with status code 500',
+        'ERR_BAD_RESPONSE',
+        {
+          url: 'https://openam-matrix.example.com/x',
+          method: 'get',
+          headers: { Authorization: 'Bearer sample-token-123' },
+        } as never,
+        undefined,
+        { status: 500, data: {}, headers: {} } as never
+      );
+      const failing: FileSetReader = {
+        listDirectory: async (path) =>
+          path === 'notes' ? [{ name: 'a.json', isDirectory: false }] : [],
+        readFile: async (path) => {
+          if (path === 'notes/a.json') {
+            return '{"_id":"a","name":"a","text":{"file":"g/a.txt"}}';
+          }
+          throw raw;
+        },
+      };
+
+      const [read1] = await mergeList({ ...NOTES, reader: failing, state });
+
+      expect(read1.error).toBeInstanceOf(FrodoError);
+      // the control: the error of the reader does hold the token
+      expect(reachableTextOf(raw)).toContain('sample-token-123');
+      expect(reachableTextOf(read1.error)).not.toContain('sample-token-123');
+      expect(everythingOf(read1.error)).toContain('500');
+    });
+
+    it('reads no text for a type that names no companions: the file is the object', async () => {
+      const [read1] = await mergeList({
+        ...ROLES,
+        reader: readerOf({ 'roles/a.json': '{"_id":"a","text":{"file":"x"}}' }),
+        state,
+      });
+
+      expect(read1.object).toEqual({ _id: 'a', text: { file: 'x' } });
+    });
+
+    it('reads the placeholders of the JSON as it always did', async () => {
+      holdFillValues(state, 'state', { TITLE: 'filled' });
+
+      const [read1] = await read(
+        files({
+          'notes/a.json':
+            '{"_id":"a","name":"${TITLE}","text":{"file":"g/a.txt"}}',
+        })
+      );
+
+      expect(read1.object?.name).toBe('filled');
+    });
+  });
+
+  describe('mergeAndWriteList', () => {
+    const page = (ids: string[]) => ({
+      result: ids.map((id) => ({
+        _id: id,
+        loaded: true,
+        useInPlaceholders: true,
+      })),
+      resultCount: ids.length,
+      pagedResultsCookie: null,
+      totalPagedResultsPolicy: 'NONE',
+      totalPagedResults: -1,
+      remainingPagedResults: -1,
+    });
+    const tenant = () =>
+      routedTenant(
+        {
+          'GET /environment/variables': { data: page([]) },
+          'GET /environment/secrets': { data: page([]) },
+        },
+        { scope: 'fr:idc:esv:read' }
+      );
+    const esvReads = (seenByTenant: ReturnType<typeof tenant>) =>
+      seenByTenant
+        .requests()
+        .filter(({ path }) => /^\/environment\/(variables|secrets)/.test(path));
+    const MISSING = '&{esv.example.name}';
+    const given = (text: string, name = '') => ({
+      'notes/a.json': `{"_id":"a","name":"${name}","text":{"file":"g/a.txt"}}`,
+      [`${NOTES_TEXT}/g/a.txt`]: text,
+    });
+
+    it('gives the write the object with its text, and an outcome for each file', async () => {
+      const written: [string, unknown][] = [];
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        reader: readerOf(given('some text')),
+        state: stateOf(),
+        write: async (object, id) => {
+          written.push([id, object.text]);
+        },
+      });
+
+      expect(outcomes).toEqual([{ id: 'a' }]);
+      expect(written).toEqual([['a', 'some text']]);
+    });
+
+    it('does not check the text that the write checks itself: no request for the ESVs, and the write is made', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        companions: notesCompanions({ esvCheckedByWrite: ['text'] }),
+        reader: readerOf(given(`// ${MISSING}`)),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(outcomes).toEqual([{ id: 'a' }]);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(esvReads(seenByTenant)).toEqual([]);
+    });
+
+    it('checks the text as a member of the object when the type does not say that its write checks it: the object is refused and nothing is written', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        reader: readerOf(given(`// ${MISSING}`)),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(outcomes[0].error).toBeDefined();
+      expect(write).not.toHaveBeenCalled();
+      expect(esvReads(seenByTenant)).toHaveLength(2);
+    });
+
+    it('checks every other member of the object, whatever the type says of its text', async () => {
+      const seenByTenant = tenant();
+      const write = jest.fn(async () => undefined);
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        companions: notesCompanions({ esvCheckedByWrite: ['text'] }),
+        reader: readerOf(given('plain text', MISSING)),
+        state: seenByTenant.state,
+        write,
+      });
+
+      expect(outcomes[0].error).toBeDefined();
+      expect(write).not.toHaveBeenCalled();
+      expect(esvReads(seenByTenant)).toHaveLength(2);
+    });
+
+    it('checks no member when the type says that its write is the only check: no request for the ESVs, and the write is made with the member as it stands', async () => {
+      const seenByTenant = tenant();
+      const written: unknown[] = [];
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        companions: notesCompanions({
+          esvCheckedByWrite: ['text'],
+          esvCheckedByWriteOnly: true,
+        }),
+        reader: readerOf(given('plain text', MISSING)),
+        state: seenByTenant.state,
+        write: async (object) => {
+          written.push(object.name);
+        },
+      });
+
+      expect(outcomes).toEqual([{ id: 'a' }]);
+      expect(written).toEqual([MISSING]);
+      expect(esvReads(seenByTenant)).toEqual([]);
+    });
+
+    it('pushes the next file when the text of one cannot be read', async () => {
+      const written: string[] = [];
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        reader: readerOf({
+          ...given('text'),
+          'notes/b.json': '{"_id":"b","name":"b","text":{"file":"../x"}}',
+        }),
+        state: stateOf(),
+        write: async (_object, id) => {
+          written.push(id);
+        },
+      });
+
+      expect(
+        outcomes.map(({ id, error }) => [id, error === undefined])
+      ).toEqual([
+        ['a', true],
+        ['notes/b.json', false],
+      ]);
+      expect(written).toEqual(['a']);
+    });
   });
 });
