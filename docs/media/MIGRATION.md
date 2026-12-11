@@ -1461,7 +1461,10 @@ releases missed):
   tenant had 2 global entries, 12 in the realm alpha and 5 in bravo, and none of
   them is stored as `false`). Classic and ForgeOps deployments were not asked. The
   recordings of the library hold no PUT of a service entry. frodo-lib#1152 has the
-  details.
+  details. `frodo.service.pushServicesConfig` (see the next item) sends each service
+  as its file holds it, `enabled: false` included, and does not retry without the
+  switch: a tenant that refuses the entry gives a failed outcome for that service, and
+  the other services of the push are still written.
 - New in 5.x: `frodo.secretStore.pullSecretMappingsConfig` and
   `pushSecretMappingsConfig` (the mappings of the secret store `ESV` of every
   realm), and `frodo.idm.config.pullOrgPrivilegesConfig` and
@@ -1848,6 +1851,154 @@ releases missed):
   - The three types are in the registry (`connector-definitions` 350 for a pull
     and 40 for a push, `remote-proxies` 200 and 180 on Cloud only,
     `connector-mappings` 370 and 50) and are left out of MCP for now.
+
+- New in 5.x: `frodo.theme.pullThemesConfig` and `pushThemesConfig` (the themes of
+  every realm), and `frodo.service.pullServicesConfig` and `pushServicesConfig` (the
+  services of Access Management of every realm, with their next descendents). They
+  carry the logic that the config-manager commands of frodo-cli had for these two
+  types, with the files that the commands wrote: `realms/<realm>/themes/<name>/` with
+  `<name>.json` and the pages that are taken out of the theme (a page that is a text
+  is `<member>.html`, a page that is an object of texts is `<member>/<locale>.html`;
+  the two script tags are written as text and not as base64), and
+  `realms/<realm>/services/<id>.json` with the next descendents of a service in
+  `realms/<realm>/services/<id>/<descendent id>.json`. The functions differ in
+  these ways, so a command line that moves to them changes with them:
+  - The themes of a realm are written with one request: the tenant keeps the themes
+    of every realm in one document, so a push reads it once and writes it once for
+    each realm, however many themes the realm has. A write that fails is the error
+    of every theme of that realm, and a theme that names an ESV that the tenant does
+    not hold is refused and the other themes of the realm are written.
+  - A theme with no `_id` that is a text is not pulled (an `unreadable` finding) and is
+    a failed outcome in a push, where `frodo.theme.exportThemes` made an id for it. A page ends with a
+    newline in its file, and a push keeps it: the first push after a pull adds that
+    newline to every page that the tenant held without one (also a page that is not a
+    script tag), and the two script tags that the tenant holds as base64 become the
+    base64 of the text with that newline. The commands did the same; the next pull and
+    push change nothing more.
+  - Two themes whose names are one file name, two services or next descendents whose
+    ids are one, and two realms whose folders are one (on a file system that ignores
+    case) are not both written by a pull: the first is written and the later one is a
+    `collision` finding. The commands wrote the later one over the first, with no word
+    of it. In a push, two files that hold
+    one theme `_id` are not both written either: the first is written and the second
+    is a failed outcome that names it, where the commands wrote the last.
+  - A realm folder that holds no theme file is left alone: no request is sent for it and
+    it gives no outcome, where the commands read the theme configuration and wrote it
+    back unchanged.
+  - The `_type._id` of a service and the `_id` and `_type._id` of a next descendent are
+    put into the path of a request, so a push refuses (a failed outcome for its file,
+    no request) an id that is not one name: `.` or `..`, an id that begins with `;`,
+    holds `/`, `\`, `?`, `#`, `%`, `${` or a control character, or begins or ends
+    with a blank. A next descendent that is refused keeps its whole service from being
+    written, with the other next descendents of the service. A pull judges the same ids
+    with the same rule and does not write a file for one: it is a `refused` finding for
+    the service or the next descendent (the other services and descendents are
+    written, and the folder of the realm is not owned by the pull), so that a file that
+    a pull wrote can always be pushed. The commands wrote a file for such an id and sent
+    it as it stood, as more segments of the path or as a query. Ids that a tenant has
+    (`Neo Portal`, `a.b-c_d:e`) are not changed.
+  - The id of a service is the id of its type (`_type._id`): the tenant answers an empty
+    `_id`. `location` is left out of the file, and the `DataStoreService` is never
+    written (a `notice` finding). A service that the tenant
+    says is not available on this deployment is left out and nothing is said of it. Any
+    other failure to read one service is an `unreadable` finding for it, the other
+    services are pulled and the folder of the realm is not owned by the pull; the
+    command failed the whole realm.
+  - A service file that holds a `nextDescendents` member is refused: the next
+    descendents are the files of the folder of the service. A folder of next
+    descendents that has no file for its service is an error of its own, and nothing is
+    sent for it. A push
+    of a service is not atomic (the service, then each next descendent, as
+    `importService` does), and a failure in the middle is the failed outcome of that
+    service.
+  - Neither type has the options `select`, `clean` or `overrides`; a command line
+    narrows a pull after it, as it does for the locales. Neither type replaces a
+    secret: a member of a service whose name is a secret is written as the tenant
+    holds it (see https://github.com/rockcarver/frodo-lib/issues/1303).
+  - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
+    `services` 270 and 270) and are left out of MCP for now.
+
+- New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
+  JavaScript scripts of every realm, or of one realm). They carry the logic that
+  the config-manager commands of frodo-cli had for scripts, with the same requests
+  in the same order (a pull is the read of the list of realms and then one list of
+  scripts for each realm, the one request of `readScripts`, and no read of a
+  library configuration; a push is, for each script, a read of the script and one
+  update request when it differs from the tenant's, or the update request alone
+  when the state forces the update, and the same second request under the name
+  `<name> - imported (1)` when the tenant answers 409) and the same files:
+  `realms/<realm folder>/scripts/scripts-config/<id>.json`, with
+  `{ "file": "scripts-content/<context>/<name>.js" }` as its `script`, and the
+  text in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`,
+  with the tabs, the line ends and every `${` of the text as the tenant has them,
+  and a newline at the end when the text has none, as the commands wrote them (a
+  text that ends with one newline or more is written as it is, and none is cut).
+  A script whose text has no newline at its end is therefore written once more by
+  the first push after a pull of it: the file has the newline, so the text that
+  the push sends has it, and the text of the script in the tenant gets it. The next
+  pull and push change nothing. The functions differ in these ways, so a command
+  line that moves to them changes with them:
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), so that a push
+    reads it as text and fills only the names of the state that a person wrote
+    there, where the commands wrote it as it was: a description that holds
+    `${NAME}` is written as `\${NAME}`. The text files are written as they are,
+    and a push reads them as they are, with no placeholder filled.
+  - A pull cannot be narrowed to one script, by its name, its id or the start of
+    its name, and a push has no name, id or filter for the names of the text
+    files: the caller narrows the file set that a pull gave, and a push pushes
+    every script that the file set holds. A pull of one script by its name was the
+    request `scripts?_queryFilter=name eq "<name>"`; it is now the one list
+    request, and the recordings of a command line that pulls one script by its
+    name have to be made again.
+  - A script that is not a JavaScript script is a `not-of-type` finding of its own
+    and has no file, where the commands left it out without a word. A script that
+    cannot be written is a `refused` finding and no file is written for it: a text
+    that is not a text, a name or a context that is not a name that a file can have
+    (empty, `..`, a device name), an `_id` that is absent, not one name or has `${`
+    in it. Two scripts whose files are one file on a file system that ignores case
+    or Unicode form are a `collision` finding for the later one (the id that sorts
+    first keeps its files), with no file at all for it, not even its JSON. A pull
+    owns the folders `scripts-config` and `scripts-content` of every realm that it
+    read, also when the realm has no script, and no folder of a realm that could
+    not be read (a finding that names the realm, and the others are pulled). The
+    root realm of a Cloud deployment is never read: a pull of it alone is one
+    `notice` finding and no request, and a push leaves its folder alone.
+  - A push takes the id of a script from the `_id` that its file holds, never from
+    the name of the file, and refuses with no request a file whose `_id` is absent,
+    is not one name or holds `${`, and a file with no name that is a text and not
+    blank (the commands refused that file too). Of two files with one `_id`, or
+    with ids that differ only in case, the later one fails with an error that names
+    the path of the earlier. A reference that a placeholder made, or that leaves the
+    folder `realms/<realm folder>/scripts`, is refused, and the error holds neither
+    the reference nor the id. The scripts are written realm by realm in the order of
+    the ids, where the commands wrote them in the order that the file system listed
+    them.
+  - A push encodes the text of a file itself before it asks `updateScript` to
+    write it. `updateScript` sent a text that happens to be valid base64 (`abcd`)
+    as it was, taking it for an encoded one; the text of a file is always text, so
+    it is encoded.
+  - A script whose text names an ESV is checked as the item on the pushes of a file
+    set above says, and only its text: a text that names an ESV placeholder
+    (`&{esv.<name>}` with no default) for an ESV that the tenant does not hold is
+    the error of the outcome of that script, with the code
+    `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs cannot
+    be read), and no request writes it, and the other scripts are written. The text
+    is checked by `updateScript`, once, and only for a script that differs from the
+    tenant's (or every script when the update is forced). No other member is
+    checked, as the commands did not look at them: a script whose description names
+    a missing ESV is written, with the description as it stands in the file. The
+    switch `allowUnresolvedEsvPlaceholders` of the state allows a text that names
+    such an ESV.
+  - The type is in the registry (`scripts` 230 for a pull and 250 for a push, on
+    every deployment) and is left out of MCP for now. The folders that it owns are
+    also written today by the config-manager pulls of the journeys and of the
+    applications, which have to leave the scripts to the owner when they move to
+    the library.
+  - For the command that moves to these functions: a push of a realm that has no
+    script folder in the file set, of a realm that the file set does not hold, or
+    of a root with no `realms` folder gives no outcome and no error, where the
+    commands failed with exit code 1 in these three cases and made no request, so
+    the command has to keep that exit code itself.
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
