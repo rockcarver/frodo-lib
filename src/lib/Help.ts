@@ -9823,6 +9823,17 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{SecurityBaseline} a new baseline with the acknowledgement",
   },
   {
+    typeName: "SecurityMitigations",
+    methodName: "plan",
+    signature: "plan( findings: SecurityFinding[], options?: PlanSecurityMitigationOptions ): Promise<SecurityWritePlan[]>",
+    description: "EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The plan is made under the policy, layers and parameters that it is given, so pass those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.",
+    params: [
+      { name: "findings", type: "SecurityFinding[]", description: "Findings of one realm, as a scan returned them", required: true },
+      { name: "options", type: "PlanSecurityMitigationOptions", description: "Parameters of the mitigations, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader", required: false },
+    ],
+    returns: "{Promise<SecurityWritePlan[]>} a promise resolving to one plan for each finding, in the order of the findings",
+  },
+  {
     typeName: "Security",
     methodName: "scan",
     signature: "scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>",

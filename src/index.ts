@@ -385,8 +385,13 @@ export type {
   SecuritySourceFailure,
   SecuritySourceReader,
   SecurityVersions,
+  SecurityWritePlan,
+  SecurityWritePlanStatus,
 } from './ops/security/SecurityTypes';
-export type { ScanSecurityOptions } from './ops/security/SecurityOps';
+export type {
+  PlanSecurityMitigationOptions,
+  ScanSecurityOptions,
+} from './ops/security/SecurityOps';
 export type { LoadSecurityCatalogueOptions } from './ops/security/Catalogue';
 export type {
   AcceptSecurityBaselineOptions,
