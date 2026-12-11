@@ -1398,11 +1398,13 @@ describe('a plan reads only what it needs, once', () => {
       [{ ...finding, check: undefined }],
       [{ ...finding, realm: null }],
       [finding, null],
-      'not a list',
-      null,
     ])
       await expect(plan(entries as never, readSource)).rejects.toThrow(
-        FrodoError
+        /The entry \d+ of the findings to plan is not a finding/
+      );
+    for (const notAList of ['not a list', null, undefined, { length: 0 }])
+      await expect(plan(notAList as never, readSource)).rejects.toThrow(
+        'The findings to plan are not a list'
       );
     expect(readSource).not.toHaveBeenCalled();
   });

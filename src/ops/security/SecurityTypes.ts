@@ -263,8 +263,11 @@ export interface SecurityMitigationPlan {
  *   could not be evaluated; there are no writes.
  * - `refused`: the library will not plan writes, and says why in `reason`: the
  *   check is not loaded, a parameter is not valid, the deployment does not
- *   offer the source or the check, the mitigation resolves to no write, or the
- *   writes do not make the finding go away.
+ *   offer the source or the check, the id of the finding does not belong to its
+ *   check or matches more than one finding of it now, the mitigation resolves
+ *   to no write, the writes do not make the finding go away, an assertion of
+ *   the mitigation does not hold on the copy, or the copy cannot be evaluated
+ *   with the writes applied.
  *
  * @experimental
  */
