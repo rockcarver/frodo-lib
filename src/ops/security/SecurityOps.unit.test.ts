@@ -13,6 +13,7 @@ import Security, {
   compareBaselines,
   describeSecurityFinding,
   loadChecks,
+  planMitigation,
   scanSecurity,
   statusChecks,
   validateChecks,
@@ -279,5 +280,103 @@ describe('the failure threshold of a baseline comparison', () => {
       expect(Security(state).baseline.compare([], { failOn }).findings).toEqual(
         []
       );
+  });
+});
+
+describe('the planning of mitigations on the facade', () => {
+  const lockoutSource = () => ({
+    accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+  });
+
+  it('is the function that the module exports, and is the only method that the facade adds', async () => {
+    const security = Security(state);
+    expect(Object.keys(security.mitigate)).toEqual(['plan']);
+    const { findings } = await security.scan({
+      realm: 'alpha',
+      versions: { lib: NEWEST_VERSION },
+      checks: ['authn.lockout-disabled'],
+      readSource: lockoutSource,
+    });
+    const options = {
+      versions: { lib: NEWEST_VERSION },
+      readSource: lockoutSource,
+    };
+    const viaFacade = await security.mitigate.plan(findings, options);
+    const direct = await planMitigation({ state, findings, ...options });
+    expect(viaFacade).toEqual(direct);
+    expect(viaFacade).toHaveLength(1);
+  });
+
+  it('plans what a scan found, as the scan described it', async () => {
+    const security = Security(state);
+    const scanned = await security.scan({
+      realm: 'alpha',
+      versions: { lib: NEWEST_VERSION },
+      checks: ['authn.lockout-disabled'],
+      readSource: lockoutSource,
+    });
+    const [plan] = await security.mitigate.plan(scanned.findings, {
+      versions: { lib: NEWEST_VERSION },
+      readSource: lockoutSource,
+    });
+    expect(plan).toMatchObject({
+      findingId: scanned.findings[0].id,
+      status: 'ready',
+      source: 'authn-settings',
+      fingerprint: scanned.findings[0].fingerprint,
+      simulation: { clears: true, remaining: 0, assertsOk: true },
+    });
+    expect(plan.writes[0]).toMatchObject({
+      op: 'set',
+      path: 'accountlockout.loginFailureLockoutMode',
+      from: false,
+      to: true,
+      writes: true,
+    });
+    expect(plan.report).toEqual(scanned.findings[0].mitigation);
+  });
+
+  it('refuses the options that a scan refuses', async () => {
+    const security = Security(state);
+    const { findings } = await security.scan({
+      realm: 'alpha',
+      versions: { lib: NEWEST_VERSION },
+      checks: ['authn.lockout-disabled'],
+      readSource: lockoutSource,
+    });
+    const bad = [
+      { policy: { session: { maxIdleMinutes: 'long' } } },
+      { versions: { lib: 'not a version' } },
+    ];
+    for (const option of bad) {
+      await expect(
+        security.scan({ realm: 'alpha', readSource: lockoutSource, ...option })
+      ).rejects.toThrow(FrodoError);
+      await expect(
+        security.mitigate.plan(findings, {
+          readSource: lockoutSource,
+          ...option,
+        })
+      ).rejects.toThrow(FrodoError);
+    }
+  });
+
+  it('wraps what its source reader throws, and plans nothing for no finding', async () => {
+    const security = Security(state);
+    expect(await security.mitigate.plan([])).toEqual([]);
+    const { findings } = await security.scan({
+      realm: 'alpha',
+      versions: { lib: NEWEST_VERSION },
+      checks: ['authn.lockout-disabled'],
+      readSource: lockoutSource,
+    });
+    const [plan] = await security.mitigate.plan(findings, {
+      versions: { lib: NEWEST_VERSION },
+      readSource: () => {
+        throw new Error('socket closed');
+      },
+    });
+    expect(plan.status).toBe('unreadable');
+    expect(plan.reason).toContain('socket closed');
   });
 });

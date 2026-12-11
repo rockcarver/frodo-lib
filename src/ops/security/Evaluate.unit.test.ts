@@ -7,9 +7,14 @@ import {
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
+  applySecurityWrites,
+  interpretSecurityScript,
   runSecurityChecks,
+  securityAssertionsHold,
+  securityFindingIdMatches,
   securitySetPath,
   simulateSecurityMitigation,
+  type SecurityFindingCapture,
 } from './Evaluate';
 import type {
   SecurityCatalogueDocument,
@@ -1114,5 +1119,311 @@ describe('the values a mitigation plan would write are bounded', () => {
         },
       ]);
     });
+  });
+});
+
+describe('the interpreter resolves a script for a report or, raw, for a writer', () => {
+  const secret = 'canary-pw';
+  const withSecret = ['https://user:', secret, '@host.example.com/cb'].join('');
+  const list = Array.from({ length: 1500 }, (_, index) => `item-${index}`);
+  const scope = { policy, param: { p: `${withSecret}-param` } };
+  const data = {
+    items: [withSecret, ...list],
+    validator: [{ type: withSecret, enabled: true, minPasswordLength: 8 }],
+    nested: { deep: { value: 1 } },
+  };
+  const script: SecurityScriptStep[] = [
+    { op: 'set', path: 'nested', to: { text: '${param.p}', n: 1 } },
+    { op: 'remove-values', path: 'items', values: ['item-3'] },
+    { op: 'add-element', to: 'validator', value: { type: '${param.p}' } },
+    {
+      op: 'set-in-element',
+      from: 'validator',
+      where: { path: 'enabled', op: 'eq', value: true },
+      path: 'minPasswordLength',
+      to: 12,
+    },
+    { op: 'assert', that: { path: 'items', op: 'present' } },
+  ];
+
+  it('keeps every value whole and unmasked when it is raw', () => {
+    const raw = interpretSecurityScript(script, data, scope, true);
+    expect(raw).toHaveLength(5);
+    expect(raw[0]).toEqual({
+      op: 'set',
+      path: 'nested',
+      from: { deep: { value: 1 } },
+      to: { text: `${withSecret}-param`, n: 1 },
+      writes: true,
+    });
+    expect(raw[1].from).toEqual(data.items);
+    expect(raw[1].to).toEqual(data.items.filter((item) => item !== 'item-3'));
+    expect(raw[2].to).toEqual({ type: `${withSecret}-param` });
+    expect(raw[3]).toMatchObject({
+      op: 'set-in-element',
+      list: 'validator',
+      index: 0,
+      element: withSecret,
+      from: 8,
+      to: 12,
+    });
+    expect(raw[4]).toEqual({
+      op: 'assert',
+      that: script[4].that,
+      writes: false,
+    });
+  });
+
+  it('cuts, masks and omits the same values when it is not raw', () => {
+    const report = interpretSecurityScript(script, data, scope);
+    expect(JSON.stringify(report)).not.toContain(secret);
+    expect(report[0].from).toBe('[object omitted]');
+    expect(report[1].from as string[]).toHaveLength(1000);
+    expect(report[1].to as string[]).toHaveLength(1000);
+    expect(report[2].to).toEqual({
+      type: 'https://***@host.example.com/cb-param',
+    });
+    expect(report).toEqual(interpretSecurityScript(script, data, scope, false));
+  });
+
+  it('shares no value with the data it reads', () => {
+    const raw = interpretSecurityScript(script, data, scope, true);
+    (raw[0].from as { deep: { value: number } }).deep.value = 99;
+    (raw[1].from as string[]).push('changed');
+    (raw[1].to as string[]).push('changed');
+    expect(data.nested.deep.value).toBe(1);
+    expect(data.items).toHaveLength(1501);
+  });
+
+  it('writes one step for each item that a foreach keeps, raw or not', () => {
+    const loop: SecurityScriptStep[] = [
+      {
+        op: 'foreach',
+        in: 'items',
+        as: 'item',
+        where: { path: '.', op: 'anyMatches', value: '^item-1[0-9]$' },
+        do: [
+          { op: 'add-element', to: 'validator', value: { type: '${item}' } },
+        ],
+      },
+    ];
+    for (const raw of [false, true]) {
+      const steps = interpretSecurityScript(loop, data, scope, raw);
+      expect(steps.map((step) => (step.to as { type: string }).type)).toEqual(
+        Array.from({ length: 10 }, (_, index) => `item-${10 + index}`)
+      );
+    }
+  });
+
+  it.each([
+    ['an object', { nested: { token: secret } }],
+    ['a list', [secret]],
+    ['nothing', undefined],
+    ['null', null],
+  ])(
+    'refuses a template in a text that finds %s only when it is raw',
+    (_name, found) => {
+      const text: SecurityScriptStep[] = [
+        { op: 'set', path: 'x', to: 'copy of ${v.type}' },
+      ];
+      const holder = { v: { type: found } };
+      const report = interpretSecurityScript(text, {}, { policy, ...holder });
+      expect(JSON.stringify(report)).not.toContain(secret);
+      expect(() =>
+        interpretSecurityScript(text, {}, { policy, ...holder }, true)
+      ).toThrow('finds no single text, number or boolean');
+    }
+  );
+
+  it('copies a text, a number and a boolean into a text when it is raw', () => {
+    const text: SecurityScriptStep[] = [
+      { op: 'set', path: 'x', to: '${v.a}-${v.b}-${v.c}' },
+    ];
+    expect(
+      interpretSecurityScript(
+        text,
+        {},
+        { policy, v: { a: 'text', b: 2, c: false } },
+        true
+      )[0].to
+    ).toBe('text-2-false');
+  });
+});
+
+describe('the hook that hands a finding and the data it came from to the caller', () => {
+  const capture = async (
+    check: SecurityCheck,
+    data: unknown,
+    realm = 'alpha'
+  ): Promise<{
+    captures: SecurityFindingCapture[];
+    result: Awaited<ReturnType<typeof runSecurityChecks>>;
+  }> => {
+    const captures: SecurityFindingCapture[] = [];
+    const result = await runSecurityChecks({
+      checks: [check],
+      policy,
+      realm,
+      readSource: () => data,
+      onFinding: (item) => captures.push(item),
+    });
+    return { captures, result };
+  };
+  const byId = (id: string) =>
+    loaded.checks.find((check) => check.id === id) as SecurityCheck;
+
+  it('gives the element of an each check, the whole subject id and the digest of the id', async () => {
+    const long = 'z'.repeat(5000);
+    const elements = [
+      { _id: 'c1', advancedOAuth2ClientConfig: { grantTypes: ['implicit'] } },
+      { _id: long, advancedOAuth2ClientConfig: { grantTypes: ['implicit'] } },
+    ];
+    const check = byId('oauth2.client.implicit-grant');
+    const { captures, result } = await capture(check, elements);
+    expect(captures).toHaveLength(2);
+    expect(captures.map((item) => item.finding)).toEqual(
+      expect.arrayContaining(result.findings)
+    );
+    const second = captures.find((item) => item.subjectId === long);
+    expect(second?.finding.subject.id.length).toBeLessThan(long.length);
+    expect(second?.data).toBe(elements[1]);
+    expect(second?.check).toBe(check);
+    expect(second?.params).toEqual({});
+    for (const item of captures)
+      expect(item.finding.id).toBe(`SEC-OA2-${item.digest.slice(0, 8)}`);
+    expect(
+      createHash('sha256')
+        .update([check.id, 'alpha', 'oauth2-client', long].join('\u0000'))
+        .digest('hex')
+        .toUpperCase()
+    ).toBe(second?.digest);
+  });
+
+  it('gives the whole answer of the source to a check that looks at the whole answer', async () => {
+    const answer = {
+      accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+    };
+    const { captures } = await capture(byId('authn.lockout-disabled'), answer);
+    expect(captures).toHaveLength(1);
+    expect(captures[0].data).toBe(answer);
+  });
+
+  it('gives the whole answer to a select check, not the element it selected', async () => {
+    const answer = {
+      validator: [{ type: 'length-based', minPasswordLength: 8 }],
+    };
+    const check = {
+      ...byId('password.min-length'),
+      id: 'xx.select',
+      evaluate: {
+        type: 'select',
+        from: 'validator',
+        where: { path: 'type', op: 'eq', value: 'length-based' },
+        then: { path: 'minPasswordLength', op: 'lt', value: 12 },
+      },
+    } as SecurityCheck;
+    const { captures } = await capture(check, answer);
+    expect(captures).toHaveLength(1);
+    expect(captures[0].data).toBe(answer);
+  });
+
+  it('gives the resolved parameters', async () => {
+    const check = byId('password.min-length');
+    const captures: SecurityFindingCapture[] = [];
+    await runSecurityChecks({
+      checks: [check],
+      policy,
+      readSource: () => ({ validator: [] }),
+      params: { [check.id]: { minLength: 14 } },
+      onFinding: (item) => captures.push(item),
+    });
+    expect(captures).toHaveLength(1);
+    expect(captures[0].params).toEqual({ minLength: 14 });
+  });
+
+  it('changes nothing that a scan returns', async () => {
+    const answer = [
+      { _id: 'c1', advancedOAuth2ClientConfig: { grantTypes: ['implicit'] } },
+    ];
+    const check = byId('oauth2.client.implicit-grant');
+    const without = await runSecurityChecks({
+      checks: [check],
+      policy,
+      readSource: () => structuredClone(answer),
+    });
+    const { result } = await capture(check, structuredClone(answer));
+    expect(result).toEqual(without);
+  });
+
+  it('matches an id with the short form of its digest and with every longer form of it, and with nothing else', () => {
+    const digest = 'ABCDEF0123456789ABCDEF0123456789';
+    expect(securityFindingIdMatches('SEC-ATH-ABCDEF01', 'ATH', digest)).toBe(
+      true
+    );
+    expect(
+      securityFindingIdMatches('SEC-ATH-ABCDEF012345', 'ATH', digest)
+    ).toBe(true);
+    expect(securityFindingIdMatches(`SEC-ATH-${digest}`, 'ATH', digest)).toBe(
+      true
+    );
+    // another digest, another family, a form that is too short, a longer form that is not of this digest
+    expect(securityFindingIdMatches('SEC-ATH-ABCDEF02', 'ATH', digest)).toBe(
+      false
+    );
+    expect(
+      securityFindingIdMatches('SEC-ATH-ABCDEF0123450000', 'ATH', digest)
+    ).toBe(false);
+    expect(securityFindingIdMatches('SEC-OA2-ABCDEF01', 'ATH', digest)).toBe(
+      false
+    );
+    expect(securityFindingIdMatches('SEC-ATH-ABCDEF0', 'ATH', digest)).toBe(
+      false
+    );
+    expect(securityFindingIdMatches('ABCDEF01', 'ATH', digest)).toBe(false);
+  });
+});
+
+describe('writes applied to data, and assertions on it', () => {
+  it('applies a set, a removal, an addition and a change of an element in order', () => {
+    const target = { a: [1, 2, 3], b: { c: 1 }, list: [{ n: 1 }, { n: 2 }] };
+    applySecurityWrites(target, [
+      { op: 'set', path: 'b.c', to: 2, writes: true },
+      { op: 'remove-values', path: 'a', to: [1, 3], writes: true },
+      { op: 'add-element', path: 'a', to: 4, writes: true },
+      {
+        op: 'set-in-element',
+        list: 'list',
+        index: 1,
+        path: 'n',
+        to: 9,
+        writes: true,
+      },
+      { op: 'assert', that: { path: 'a', op: 'present' }, writes: false },
+    ]);
+    expect(target).toEqual({
+      a: [1, 3, 4],
+      b: { c: 2 },
+      list: [{ n: 1 }, { n: 9 }],
+    });
+  });
+
+  it('holds when there is no assertion or all hold, and fails when one fails', () => {
+    const target = { a: 1 };
+    const holds = {
+      op: 'assert',
+      that: { path: 'a', op: 'eq', value: 1 },
+      writes: false,
+    } as const;
+    const fails = {
+      op: 'assert',
+      that: { path: 'a', op: 'eq', value: 2 },
+      writes: false,
+    } as const;
+    expect(securityAssertionsHold([], target)).toBe(true);
+    expect(securityAssertionsHold([holds], target)).toBe(true);
+    expect(securityAssertionsHold([holds, fails], target)).toBe(false);
+    expect(
+      securityAssertionsHold([{ op: 'assert', writes: false }], target)
+    ).toBe(false);
   });
 });
