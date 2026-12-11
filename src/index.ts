@@ -193,6 +193,14 @@ export type {
 } from './api/cloud/iga/IgaWorkflowApi';
 
 export type { ScopeSkeleton } from './api/cloud/iga/IgaScopeApi';
+export type { EventSkeleton } from './api/cloud/iga/IgaEventApi';
+export type { CertificationTemplateSkeleton } from './api/cloud/iga/IgaCertificationTemplateApi';
+export type {
+  GlossarySkeleton,
+  GlossarySchemaItemSkeleton,
+} from './api/cloud/iga/IgaGlossaryApi';
+export type { RequestFormSkeleton } from './api/cloud/iga/IgaRequestFormApi';
+export type { RequestTypeSkeleton } from './api/cloud/iga/IgaRequestTypeApi';
 
 export type { McpProfileName } from './mcp/ProfileRegistry';
 
@@ -430,6 +438,32 @@ export type {
 } from './ops/cloud/iga/IgaWorkflowOps';
 
 export type { ScopeExportInterface } from './ops/cloud/iga/IgaScopeOps';
+export type {
+  CertificationTemplateExportInterface,
+  CertificationTemplateExportOptions,
+  CertificationTemplateImportOptions,
+  CertificationTemplateDeleteOptions,
+} from './ops/cloud/iga/IgaCertificationTemplateOps';
+export type {
+  EventExportInterface,
+  EventExportOptions,
+  EventImportOptions,
+} from './ops/cloud/iga/IgaEventOps';
+export type {
+  GlossarySchemaExportInterface,
+  GlossarySchemaExportOptions,
+  GlossarySchemaImportOptions,
+} from './ops/cloud/iga/IgaGlossaryOps';
+export type {
+  RequestFormExportInterface,
+  RequestFormExportOptions,
+  RequestFormImportOptions,
+} from './ops/cloud/iga/IgaRequestFormOps';
+export type {
+  RequestTypeExportInterface,
+  RequestTypeExportOptions,
+  RequestTypeImportOptions,
+} from './ops/cloud/iga/IgaRequestTypeOps';
 
 export type {
   ProgressIndicatorStatusType,
