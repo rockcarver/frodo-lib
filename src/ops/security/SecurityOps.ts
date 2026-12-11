@@ -96,7 +96,7 @@ export type SecurityBaselines = {
 
 export type SecurityMitigations = {
   /**
-   * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only; a plan made under another policy or other layers than the scan's comes back `gone`, `changed` or `refused`, not as a wrong plan. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
+   * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The plan is made under the policy, layers and parameters that it is given, so pass those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
    * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader
@@ -156,11 +156,13 @@ export interface ScanSecurityOptions {
 
 /** The options that plan the mitigation of findings. */
 export interface PlanSecurityMitigationOptions {
-  /** The value of each parameter of a mitigation, by check id and parameter name; a parameter left out has its default. */
+  /** The value of each parameter of a mitigation, by check id and parameter name; a parameter left out has its default. Pass the values that the scan was made with. */
   params?: Record<string, Record<string, unknown>>;
   /** The realm of the findings. When it is given it must be the realm of every finding, or the call throws; the realm is otherwise taken from the findings. */
   realm?: string;
+  /** The policy overrides; pass the policy that the scan was made with. */
   policy?: Record<string, unknown>;
+  /** The customer layers; pass the layers that the scan was made with, or the findings of a layer come back `refused`. */
   layers?: SecurityCatalogueInput[];
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
