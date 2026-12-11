@@ -1918,6 +1918,78 @@ releases missed):
   - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
     `services` 270 and 270) and are left out of MCP for now.
 
+- New in 5.x: `frodo.service.pullCorsConfig` and `pushCorsConfig` (the global CORS
+  configuration: the global service `CorsService` of Access Management with its
+  configurations, and the IDM configuration `servletfilter/cors`). They carry the logic
+  that the config-manager commands of frodo-cli had for this type, with the file that
+  the commands wrote: `cors/cors-config.json` with the members `corsServiceGlobal`,
+  `corsServices` and `idmCorsConfig`. Against a fake tenant, for a pull and for a push
+  on Cloud, ForgeOps and a classic deployment, the bytes of the file and the bodies of
+  the writes are the ones of the commands, with these differences, so a command line
+  that moves to the functions changes with them:
+  - A pull reads the one service `CorsService` (the entry, and its next descendents
+    with a second request) and then the IDM configuration. The commands listed every
+    global service, read each of them with its next descendents, and picked the CORS
+    service out of them, so an unrelated global service that could not be read failed
+    the pull, and a pull made one request for the list and two for each service. A
+    deployment without IDM (a classic one) is never asked for the IDM configuration,
+    and the member is `{}`, as before. A part that cannot be read (the service or the
+    IDM configuration is not there, a read fails, or what the tenant answered is
+    something that a push would refuse) is an error that names the part and writes no
+    file, as the commands did not write one either; the message names `CorsService` or
+    the IDM configuration `servletfilter/cors` where the commands said that the service
+    was not found or that a config entity could not be read.
+  - The file escapes a `${` in a text (it is written `\${` and a push reads it back as
+    the text `${`), as every file of a file set does. The commands wrote the `${` as it
+    was, so that a push filled it as a placeholder. A text without `${` has the same
+    bytes as before.
+  - A pull refuses what a push would refuse (an entry that holds a `nextDescendents`
+    member, a configuration without an `_id` or a `_type._id` that is one name, two
+    configurations with one `_id`), so that a file that a pull wrote can always be
+    pushed. The commands wrote such a file and sent it as it stood.
+  - A push writes the two parts one after the other (the IDM configuration, then the
+    entry of the service, then each configuration) and each part has an outcome of its
+    own (`servletfilter/cors` and `CorsService`): a part that fails does not stop the
+    other. The commands stopped at the first failure, so a failed write of the IDM
+    configuration left the service unwritten. A failure is the error of the outcome, as
+    data, without the request that failed (the request holds the bearer token and the
+    body); the commands printed it and returned `false`. A file that is not there, is
+    not JSON or is not an object is one outcome with the path of the file and nothing
+    is sent.
+  - On a deployment that has IDM, an IDM part that is missing, is `{}` (what a file
+    pulled from a classic deployment holds), is not an object or holds another `_id`
+    than `servletfilter/cors` is the error of its outcome and nothing is sent to IDM,
+    and the service is still written. The commands sent the write to the config entity
+    that the member `_id` named, and `undefined` for a file with `{}` (the request
+    went to the path `/openidm/config/undefined`) and failed with a type error for a
+    file with no such member.
+  - A classic deployment is never sent the IDM part, as before. When the file holds a
+    filter, the push says so in one outcome with `skipped`, where the commands said
+    nothing; a file with `{}` or no filter has no outcome for it.
+  - The id of the service is the id of its type, `CorsService`, and the push checks the
+    entry and each configuration before its first request: the entry is an object whose
+    `_type._id` is `CorsService` and that has no `nextDescendents` member (the
+    configurations are the list `corsServices`), each configuration has an `_id` and a
+    `_type._id` that are one name (not empty, not `.` or `..`, no `/`, `\`, `?`, `#`,
+    `%`, `${` or control character, no `;` at the start, no blank at an end), and no
+    `_id` is used twice. A file that fails a check is the error of the outcome of the
+    service, and the IDM part is still written. The commands took the id of the
+    service from the file (a file that named another type wrote that service), replaced
+    a `nextDescendents` member of the entry with the list, and put the ids into the
+    path of a request as they were (`a/b` was two segments).
+  - `enabled` is sent as the file holds it, `false` included, and nothing is retried
+    without it: a tenant that refuses an entry that is disabled (a 400 on Cloud, see
+    the item on `enabled` above) gives a failed outcome for the service, and the
+    configurations after the entry are not written. A file that has no `enabled` (one
+    that the commands wrote for a tenant that does not return it) is sent without it,
+    and the entry is never sent with its `_rev`.
+  - The type has no options (no `select`, no `clean`, no `overrides`, no per-part
+    callback), and the findings of a pull are always empty. The order of the
+    configurations in the file is the order that the tenant gave them.
+  - The type is in the registry (`cors` 60 for a pull and 70 for a push, for Cloud,
+    ForgeOps and a classic deployment) and is left out of MCP for now. A push changes
+    who may call the tenant from a browser: read the file before pushing it.
+
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
   JavaScript scripts of every realm, or of one realm). They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests
