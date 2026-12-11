@@ -46,6 +46,7 @@ import {
   restoreAdapter,
   SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
+import { nameInFolder } from '../utils/FileSetPathUtils';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
 import {
@@ -563,6 +564,45 @@ describe('splitManagedObjectsConfig', () => {
       }
     });
 
+    it.each([
+      [
+        'a script of the top level',
+        type(`zion_${'x'.repeat(280)}`, { onCreate: script('x') }),
+        undefined,
+        '.onCreate.js',
+      ],
+      [
+        'a script of an action',
+        type(`zion_${'x'.repeat(280)}`, { actions: { lock: script('x') } }),
+        undefined,
+        '.actions.lock.js',
+      ],
+      [
+        'a hook of a property',
+        type(`zion_${'x'.repeat(280)}`, {
+          schema: { properties: { code: { onStore: script('x') } } },
+        }),
+        undefined,
+        '.code.onStore.js',
+      ],
+      [
+        'the schema of a custom relationship',
+        type(`zion_${'x'.repeat(280)}`),
+        new Map([[`zion_${'x'.repeat(280)}`, new Map([['owner', {}]])]]),
+        '.schema.owner.json',
+      ],
+      ['the JSON alone', type(`zion_${'x'.repeat(280)}`), undefined, '.json'],
+    ])(
+      'cuts the name for the longest ending that a file of the type has: %s',
+      (_place, entry, schemas, ending) => {
+        const result = splitManagedObjectsConfig([entry], schemas);
+
+        expect(result.findings).toEqual([]);
+        const folder = pathsOf(result.fileSet)[0].split('/')[1];
+        expect(folder).toBe(nameInFolder(entry.name as string, ending));
+      }
+    );
+
     it('collides two types whose folder names are one name on a file system that ignores case: the first is written, the second is a finding, and the set owns no folder', () => {
       const result = splitManagedObjectsConfig([
         type('Zion_A'),
@@ -1064,6 +1104,32 @@ describe('mergeManagedObjectsConfig', () => {
     });
 
     it.each([
+      ['an empty file name', { type: 'text/javascript', file: '' }],
+      [
+        'a type that is not a script',
+        { type: 'text/plain', file: 'zion_a.note.txt' },
+      ],
+    ])(
+      'leaves a member with %s as it is, which is no reference to a file of the folder, and never asks the reader for a file',
+      async (_name, member) => {
+        const { reader, asked } = countingReader(
+          folderFiles('zion_a', type('zion_a', { note: member }))
+        );
+
+        const reads = await mergeManagedObjectsConfig({
+          reader,
+          state: stateOf(),
+        });
+
+        expect(reads[0].error).toBeUndefined();
+        expect((reads[0].object as Record<string, unknown>).note).toEqual(
+          member
+        );
+        expect(asked.read).toEqual([`${FOLDER}/zion_a/zion_a.json`]);
+      }
+    );
+
+    it.each([
       [
         'a member of another member',
         { meta: { hook: reference('zion_a.hook.js') } },
@@ -1410,6 +1476,7 @@ describe('mergeManagedObjectsConfig', () => {
         ...schemaFile('zion_a.json', '{}'),
         ...schemaFile('zion_b.schema.owner.json', '{}'),
         ...schemaFile('zion_a.schema.owner.json.bak', '{}'),
+        ...schemaFile('zion_a.schema.json', '{}'),
         ...schemaFile('sub/zion_a.schema.deep.json', '{}'),
       };
       const { reader, asked } = countingReader({
@@ -1432,6 +1499,77 @@ describe('mergeManagedObjectsConfig', () => {
         `${FOLDER}/zion_a/schema/zion_a.schema.owner.json`,
         `${FOLDER}/zion_a/schema/zion_a.schema.peer.json`,
       ]);
+    });
+
+    it('reads the files in the order of their names, whatever the order in which the reader lists them', async () => {
+      const inner = readerOf({
+        ...folderFiles('zion_a', typeWithOwner()),
+        ...schemaFile('zion_a.schema.owner.json'),
+        ...schemaFile('zion_a.schema.peer.json'),
+      });
+      const reader: FileSetReader = {
+        listDirectory: async (path) => {
+          const entries = await inner.listDirectory(path);
+          return path.endsWith('/schema') ? entries?.reverse() : entries;
+        },
+        readFile: inner.readFile,
+      };
+
+      const [read] = await mergeManagedObjectsConfig({
+        reader,
+        state: stateOf(),
+      });
+
+      expect(read.schemas.map(({ fileName }) => fileName)).toEqual([
+        'zion_a.schema.owner.json',
+        'zion_a.schema.peer.json',
+      ]);
+    });
+
+    it('gives an error to a listed file that the reader does not have, which says that the file does not exist', async () => {
+      const inner = readerOf({
+        ...folderFiles('zion_a', typeWithOwner()),
+        ...schemaFile('zion_a.schema.owner.json'),
+      });
+      const reader: FileSetReader = {
+        listDirectory: inner.listDirectory,
+        readFile: async (path) =>
+          path.endsWith('owner.json') ? undefined : inner.readFile(path),
+      };
+
+      const [read] = await mergeManagedObjectsConfig({
+        reader,
+        state: stateOf(),
+      });
+
+      expect(read.schemas[0].error?.message).toBe(
+        `The file ${FOLDER}/zion_a/schema/zion_a.schema.owner.json does not exist.`
+      );
+    });
+
+    it('gives an error to a listed name that is no name inside a file set, and never asks the reader for it', async () => {
+      const inner = readerOf(folderFiles('zion_a', typeWithOwner()));
+      const asked: string[] = [];
+      const reader: FileSetReader = {
+        listDirectory: async (path) =>
+          path.endsWith('/schema')
+            ? [{ name: 'zion_a.schema.a\\b.json', isDirectory: false }]
+            : inner.listDirectory(path),
+        readFile: async (path) => {
+          asked.push(path);
+          return inner.readFile(path);
+        },
+      };
+
+      const [read] = await mergeManagedObjectsConfig({
+        reader,
+        state: stateOf(),
+      });
+
+      expect(read.schemas[0].error?.message).toContain(
+        'is not a path inside a file set'
+      );
+      expect(asked).toEqual([`${FOLDER}/zion_a/zion_a.json`]);
     });
 
     it('does not take a folder for a file', async () => {
@@ -2085,7 +2223,7 @@ describe('pullManagedObjectsConfig', () => {
           data: {
             _id: 'managed',
             objects: [
-              type('alpha_x', { onCreate: script(5) }),
+              type('zzz_x', { onCreate: script(5) }),
               null,
               ...entities(),
               7,
@@ -2102,8 +2240,8 @@ describe('pullManagedObjectsConfig', () => {
       expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
         ['unreadable', undefined],
         ['unreadable', undefined],
-        ['refused', 'alpha_x'],
         ['refused', 'zion_account'],
+        ['refused', 'zzz_x'],
       ]);
     });
   });
@@ -2642,6 +2780,9 @@ describe('pushManagedObjectsConfig', () => {
         [`${FOLDER}/zion_a/zion_a.json`, true],
         ['zion_b', false],
       ]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'The file of the script in "onCreate" does not exist.'
+      );
       expect(tenant.seen()).toEqual([MANAGED, PUT_MANAGED]);
     });
 
@@ -2704,12 +2845,15 @@ describe('pushManagedObjectsConfig', () => {
       expect(tenant.seen()).toEqual([]);
     });
 
-    it('invalidates the schema that a read kept for a type that it wrote, so that the next read sees the type', async () => {
-      const first = { type: 'object', properties: { a: { type: 'string' } } };
-      const second = { type: 'object', properties: { b: { type: 'string' } } };
-      let answer: unknown = first;
+    /**
+     * A library instance on the routed tenant, whose answer for the schema of the type is given by `answer`.
+     * @param {() => unknown} answer what the tenant answers for the schema
+     * @param {string} name the name of the type whose schema is read
+     * @returns {{ library: ReturnType<typeof FrodoLib>; tenant: RoutedTenant }} the instance and its tenant
+     */
+    const libraryWithSchema = (answer: () => unknown, name: string) => {
       const { tenant } = managedTenant([], {
-        'GET /openidm/schema/managed/zion_a': () => ({ data: answer }),
+        [`GET /openidm/schema/managed/${name}`]: () => ({ data: answer() }),
       });
       const library = FrodoLib({
         host: tenant.state.getHost(),
@@ -2719,19 +2863,84 @@ describe('pushManagedObjectsConfig', () => {
       library.state.setBearerTokenMeta(
         tenant.state.getBearerTokenMeta() as never
       );
+      return { library, tenant };
+    };
+    const first = { type: 'object', properties: { a: { type: 'string' } } };
+    const second = { type: 'object', properties: { b: { type: 'string' } } };
+
+    it.each([
+      ['a merge', false],
+      ['a replacement', true],
+    ])(
+      'invalidates the schema that a read kept for a type that %s wrote, so that the next read sees the type',
+      async (_name, replaceAll) => {
+        let answer: unknown = first;
+        const { library } = libraryWithSchema(() => answer, 'zion_a');
+        const before =
+          await library.idm.managed.schema.readManagedObjectSchema('zion_a');
+        answer = second;
+
+        await library.idm.managed.schema.pushManagedObjectsConfig(
+          readerOf(folderFiles('zion_a', type('zion_a'))),
+          replaceAll
+        );
+        const after =
+          await library.idm.managed.schema.readManagedObjectSchema('zion_a');
+
+        expect(Object.keys(before.properties ?? {})).toContain('a');
+        expect(Object.keys(after.properties ?? {})).toContain('b');
+      }
+    );
+
+    it('invalidates the schema under the name that a placeholder of the file filled, which is the name of the type that was written', async () => {
+      let answer: unknown = first;
+      const { library } = libraryWithSchema(() => answer, 'zion_user');
+      library.state.setEnv('REALM', 'zion');
       const before =
-        await library.idm.managed.schema.readManagedObjectSchema('zion_a');
+        await library.idm.managed.schema.readManagedObjectSchema('zion_user');
       answer = second;
 
       await library.idm.managed.schema.pushManagedObjectsConfig(
-        readerOf(folderFiles('zion_a', type('zion_a')))
+        readerOf(folderFiles('zion_user', type('${REALM}_user')))
       );
       const after =
-        await library.idm.managed.schema.readManagedObjectSchema('zion_a');
+        await library.idm.managed.schema.readManagedObjectSchema('zion_user');
 
       expect(Object.keys(before.properties ?? {})).toContain('a');
       expect(Object.keys(after.properties ?? {})).toContain('b');
     });
+
+    it.each([
+      ['a merge', false],
+      ['a replacement', true],
+    ])(
+      'does not validate the scripts of the types: a script that is not JavaScript is written by %s, as the import of the command line does not',
+      async (_name, replaceAll) => {
+        const { tenant, stored } = managedTenant();
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf(
+            folderFiles(
+              'zion_a',
+              type('zion_a', { onCreate: reference('zion_a.onCreate.js') }),
+              { 'zion_a.onCreate.js': 'this is ( not javascript\n' }
+            )
+          ),
+          replaceAll,
+          state: tenant.state,
+        });
+
+        expect(outcomes).toEqual([{ id: 'zion_a' }]);
+        expect(stored().objects).toEqual([
+          type('zion_a', {
+            onCreate: {
+              type: 'text/javascript',
+              source: 'this is ( not javascript\n',
+            },
+          }),
+        ]);
+      }
+    );
   });
 
   describe('the check of the ESVs that a type names', () => {
@@ -2827,6 +3036,40 @@ describe('pushManagedObjectsConfig', () => {
         [PUT_PROPERTY('zion_a', 'peer')]
       );
     });
+
+    it.each([
+      ['a merge', false],
+      ['a replacement', true],
+    ])(
+      'gives an error that holds no request when the ESVs cannot be read, and writes nothing (%s)',
+      async (_name, replaceAll) => {
+        const { tenant, thrown } = withEsv([], {
+          'GET /environment/variables': {
+            status: 500,
+            data: { message: 'answered-500' },
+          },
+        });
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf(
+            folderFiles('zion_a', type('zion_a', { note: MISSING }))
+          ),
+          replaceAll,
+          state: tenant.state,
+        });
+
+        expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+          true,
+        ]);
+        expect(tenant.seen().filter((line) => line.startsWith('PUT'))).toEqual(
+          []
+        );
+        // the control: the error as the adapter threw it holds what no outcome may
+        expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+        expect(reachableTextOf(outcomes)).not.toContain(TOKEN);
+        expect(reachableTextOf(outcomes)).not.toContain('Bearer ');
+      }
+    );
 
     it('sends no request for the ESVs when no file names one', async () => {
       const { tenant } = withEsv();

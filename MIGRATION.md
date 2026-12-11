@@ -1948,8 +1948,17 @@ releases missed):
     request for each. A `repo.ds` that cannot be read is an error and no file set; a
     schema that cannot be read (or that is not a JSON object) refuses its type alone,
     with a `refused` finding, and the folder of the managed objects is not owned by
-    the pull. A push writes the files of the schema after the configuration, one
+    the pull. A property whose name is not one name of a request (it holds `/`, `\`,
+    `?`, `#`, `%` or a control character, or is `.` or `..`) refuses its type the same
+    way and sends no request for it, where the commands put the name in the path of
+    the request. A push writes the files of the schema after the configuration, one
     write for each, and does not try one for a type that was not written.
+  - An entry of the managed configuration that has no `name` that is a text is not
+    pulled (an `unreadable` finding), where the commands wrote
+    `managed-objects/undefined/undefined.json`. Two entries that have one name are
+    not both written: the first is written and the later one is a `collision`
+    finding, where the commands wrote the later one over the first. A type that has
+    no `schema.properties` is written like any other, where the commands failed it.
   - A script whose `source` is a list of lines is written to its file with the lines
     joined by a newline, and a push puts the text back as a text, so that the first
     push after a pull changes such a source to a text (with the newline that the file
