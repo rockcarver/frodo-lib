@@ -1,0 +1,20 @@
+{
+  "_id": "google",
+  "_rev": "1001",
+  "_type": {
+    "_id": "googleConfig",
+    "collection": true,
+    "name": "Client configuration for Google."
+  },
+  "clientAuthenticationMethod": "CLIENT_SECRET_POST",
+  "clientId": "zion-google-client",
+  "enabled": true,
+  "scopes": [
+    "openid",
+    "profile",
+    "email"
+  ],
+  "uiConfig": {
+    "buttonDisplayName": "Google"
+  }
+}

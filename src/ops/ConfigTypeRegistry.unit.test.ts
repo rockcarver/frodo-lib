@@ -148,6 +148,16 @@ import {
   pushSecretMappingsConfig,
   secretMappingsConfigType,
 } from './SecretStoreOps';
+import {
+  pullServicesConfig,
+  pushServicesConfig,
+  servicesConfigType,
+} from './ServiceOps';
+import {
+  pullThemesConfig,
+  pushThemesConfig,
+  themesConfigType,
+} from './ThemeOps';
 
 /** The names of the functions that the registry has to know. */
 const PULL_OR_PUSH = /^(pull|push)[A-Z]/;
@@ -389,6 +399,8 @@ describe('the registry of configuration types', () => {
       emailTemplatesConfigType,
       endpointsConfigType,
       schedulesConfigType,
+      servicesConfigType,
+      themesConfigType,
     ]) {
       expect(Object.keys(type)).not.toContain('volume');
     }
@@ -689,6 +701,38 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the services, once, with the fields that their owner gave them: a type of every realm, static, offered by every deployment, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === servicesConfigType)
+    ).toHaveLength(1);
+    expect(servicesConfigType).toEqual({
+      key: 'services',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 270,
+      importOrder: 270,
+      pull: pullServicesConfig,
+      push: pushServicesConfig,
+    });
+  });
+
+  it('lists the themes, once, with the fields that their owner gave them: a type of every realm, static, offered by Cloud and ForgeOps, and no volume', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === themesConfigType)
+    ).toHaveLength(1);
+    expect(themesConfigType).toEqual({
+      key: 'themes',
+      scope: 'realm',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 290,
+      importOrder: 220,
+      pull: pullThemesConfig,
+      push: pushThemesConfig,
+    });
+  });
+
   it('lists the CIMD profiles, once, with the fields that their owner gave them: a type of every realm, not static, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === cimdProfilesConfigType)
@@ -906,7 +950,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the terms and conditions, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -934,7 +978,9 @@ describe('the registry of configuration types', () => {
       ['schedules', 220, 200],
       ['scripts', 230, 250],
       ['secret-mappings', 250, 240],
+      ['services', 270, 270],
       ['terms-and-conditions', 280, 210],
+      ['themes', 290, 220],
       ['ui-config', 300, 230],
       ['oauth-cimd-profiles', 320, 1320],
       ['oauth-issuers', 330, 1330],
@@ -1138,6 +1184,8 @@ describe('the module stays pure', () => {
       './RemoteProxyOps',
       './ScriptOps',
       './SecretStoreOps',
+      './ServiceOps',
+      './ThemeOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
     ];
@@ -1157,6 +1205,8 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./RemoteProxyOps');
     expect(imports).toContain('./ScriptOps');
     expect(imports).toContain('./SecretStoreOps');
+    expect(imports).toContain('./ServiceOps');
+    expect(imports).toContain('./ThemeOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
     expect(

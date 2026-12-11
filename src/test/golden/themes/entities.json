@@ -1,0 +1,61 @@
+{
+  "alpha": [
+    {
+      "_id": "5c1f2c2a-6e5b-4a35-8a5e-2f0a1e7d9a01",
+      "name": "Zion Light",
+      "isDefault": true,
+      "linkedTrees": [
+        "Login"
+      ],
+      "backgroundColor": "#ffffff",
+      "primaryColor": "#324054",
+      "logo": "https://zion.example.com/logo.svg",
+      "logoAltText": "Zion",
+      "journeyLayout": "card",
+      "journeyFooterEnabled": true,
+      "journeyFooter": "<div class=\"zion-footer\"><span>Zion Light footer</span></div>",
+      "journeyHeader": {
+        "en": "<div class=\"zion-header\">Welcome to Zion</div>",
+        "fr": "<div class=\"zion-header\">Bienvenue &agrave; Zion</div>"
+      },
+      "journeyJustifiedContent": "",
+      "journeyFooterScriptTag": "PHNjcmlwdD53aW5kb3cuemlvbkZvb3RlciA9IHRydWU7PC9zY3JpcHQ+",
+      "accountFooter": "<div class=\"zion-account-footer\">Account footer</div>",
+      "accountFooterScriptTag": "",
+      "accountPageSections": {
+        "accountControls": {
+          "enabled": false
+        },
+        "accountSecurity": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "_id": "7d3a9b10-1c2e-4f56-9a77-3b8e0c5d4e02",
+      "name": "Neo Dark",
+      "isDefault": false,
+      "linkedTrees": [],
+      "backgroundColor": "#101820",
+      "primaryColor": "#00a3e0",
+      "logoAltText": "Neo",
+      "journeyFooter": {
+        "en": "<p>Neo footer</p>",
+        "fr-CA": "<p>Pied de page de Neo</p>"
+      },
+      "accountFooterScriptTag": "PHNjcmlwdD53aW5kb3cubmVvQWNjb3VudCA9ICdvbic7PC9zY3JpcHQ+"
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "9e4b1c20-2d3f-4a67-8b88-4c9f1d6e5f03",
+      "name": "Bravo Default",
+      "isDefault": true,
+      "linkedTrees": [
+        "Registration"
+      ],
+      "backgroundColor": "#f2f2f2",
+      "journeyJustifiedContent": "<div>Bravo content</div>"
+    }
+  ]
+}

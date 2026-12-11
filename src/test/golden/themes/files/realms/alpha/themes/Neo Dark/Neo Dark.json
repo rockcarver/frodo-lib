@@ -1,0 +1,20 @@
+{
+  "_id": "7d3a9b10-1c2e-4f56-9a77-3b8e0c5d4e02",
+  "accountFooterScriptTag": {
+    "file": "accountFooterScriptTag.html"
+  },
+  "backgroundColor": "#101820",
+  "isDefault": false,
+  "journeyFooter": {
+    "en": {
+      "file": "journeyFooter/en.html"
+    },
+    "fr-CA": {
+      "file": "journeyFooter/fr-CA.html"
+    }
+  },
+  "linkedTrees": [],
+  "logoAltText": "Neo",
+  "name": "Neo Dark",
+  "primaryColor": "#00a3e0"
+}

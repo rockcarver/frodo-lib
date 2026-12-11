@@ -1,0 +1,14 @@
+{
+  "_id": "github",
+  "_rev": "1002",
+  "_type": {
+    "_id": "githubConfig",
+    "collection": true,
+    "name": "Client configuration for GitHub."
+  },
+  "clientId": "zion-github-client",
+  "enabled": false,
+  "scopes": [
+    "user"
+  ]
+}

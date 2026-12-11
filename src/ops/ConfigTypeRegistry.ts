@@ -42,6 +42,8 @@ import type { ConfigTypeDescriptor } from './OpsTypes';
 import { remoteProxiesConfigType } from './RemoteProxyOps';
 import { scriptsConfigType } from './ScriptOps';
 import { secretMappingsConfigType } from './SecretStoreOps';
+import { servicesConfigType } from './ServiceOps';
+import { themesConfigType } from './ThemeOps';
 
 // the shape of a descriptor is declared in `OpsTypes.ts`, which the owner modules import too: the owner modules do not import
 // this module, and no import cycle is left
@@ -69,7 +71,9 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   schedulesConfigType,
   scriptsConfigType,
   secretMappingsConfigType,
+  servicesConfigType,
   termsAndConditionsConfigType,
+  themesConfigType,
   uiConfigType,
   cimdProfilesConfigType,
   trustedJwtIssuersConfigType,

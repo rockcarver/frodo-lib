@@ -9,10 +9,10 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the two pushes that
- * write without an engine (the organization privileges and the content security policies). The scripts are the one type whose
- * push checks the text of the script and no other member (as the commands did): their row is in the table that proves that every
- * push is covered, and their cases are the block of their own below.
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the four pushes that
+ * write without an engine (the organization privileges, the content security policies, the services and the themes). The scripts
+ * are the one type whose push checks the text of the script and no other member (as the commands did): their row is in the table
+ * that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
  */
@@ -102,6 +102,11 @@ function tenantWith(
       'GET /environment/secrets': { data: page([]) },
       // the push of a legacy connector mapping reads the sync configuration as it is stored, and writes it back with the mapping
       'GET /openidm/config/sync': { data: { _id: 'sync', mappings: [] } },
+      // the push of the themes reads the themes of every realm, which are one entity, and writes it back with the themes of the files
+      'GET /openidm/config/ui/themerealm': {
+        data: { _id: 'ui/themerealm', realm: { alpha: [] } },
+      },
+      'PUT /openidm/config/ui/themerealm': ({ body }) => ({ data: body }),
       // the push of the trusted JWT issuers reads the issuers that the realm has
       'GET /am/json/realms/root/realms/alpha/realm-config/agents/TrustedJwtIssuer?*':
         listAnswer(),
@@ -457,6 +462,35 @@ const ROWS: Row[] = [
       [`org-privileges/${name}OrgPrivileges.json`]: json({
         _id: `${name}OrgPrivileges`,
         privileges: [],
+        ...members,
+      }),
+    }),
+  },
+  {
+    // a service: its id is the id of its type, and the tenant gives it an empty `_id`
+    key: 'services',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/services/${name}.json`]: json({
+        _id: '',
+        _type: { _id: name, collection: false, name },
+        ...members,
+      }),
+    }),
+  },
+  {
+    // the themes of a realm are written with one write for all of them: a theme that is refused is left out of it
+    key: 'themes',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/themes/${name}/${name}.json`]: json({
+        _id: `theme-${name}`,
+        name,
+        isDefault: false,
         ...members,
       }),
     }),

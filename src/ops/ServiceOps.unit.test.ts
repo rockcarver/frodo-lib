@@ -18,8 +18,10 @@ jest.unstable_mockModule('../api/ServiceApi', () => ({
   putServiceNextDescendent: putServiceNextDescendentMock,
 }));
 
+// the names that the modules below ServiceOps take from this module (the engine for the file sets, and the api layer of the realms that it reads) are named too; the tests below call none of them
 jest.unstable_mockModule('../utils/Console', () => ({
   createProgressIndicator: jest.fn(() => 'progress-id'),
+  curlirizeMessage: jest.fn(),
   debugMessage: jest.fn(),
   printMessage: jest.fn(),
   stopProgressIndicator: jest.fn(),
@@ -28,11 +30,27 @@ jest.unstable_mockModule('../utils/Console', () => ({
 
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   findFailedRequest: jest.fn(),
+  getErrorCallback: jest.fn(),
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
+  notJson: jest.fn(),
+  replaceEnvSpecificValues: jest.fn(),
 }));
 
 jest.unstable_mockModule('../utils/ForgeRockUtils', () => ({
   getCurrentRealmName: jest.fn(() => 'alpha'),
+  applyNameCollisionPolicy: jest.fn(),
+  getConfigPath: jest.fn(),
+  getCurrentRealmManagedUser: jest.fn(),
+  getCurrentRealmPath: jest.fn(),
+  getHostOnlyUrl: jest.fn(),
+  getIdmBaseUrl: jest.fn(),
+  getRealmName: jest.fn(),
+  getRealmPath: jest.fn(),
+  getRealmPathGlobal: jest.fn(),
+  getRealmsForExport: jest.fn(),
+  getRealmUsingExportFormat: jest.fn(),
+  skipsDeniedRootRealmRequests: jest.fn(),
+  waitForUpdate: jest.fn(),
 }));
 
 const ServiceOps = await import('./ServiceOps');

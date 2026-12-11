@@ -1,0 +1,15 @@
+{
+  "_id": "",
+  "_rev": "-99887766",
+  "_type": {
+    "_id": "session",
+    "collection": false,
+    "name": "Session"
+  },
+  "dynamic": {
+    "maxCachingTime": 3,
+    "maxIdleTime": 15,
+    "maxSessionTime": 60,
+    "quotaLimit": 5
+  }
+}

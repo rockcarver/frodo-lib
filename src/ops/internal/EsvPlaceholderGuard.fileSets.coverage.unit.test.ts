@@ -98,7 +98,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the three pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the five pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -110,6 +110,10 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // the replacement of the sync configuration is one request for all the mappings of the file set, so the push asks for the ESVs of
   // each mapping before it sends it, and the other way of the push (a mapping at a time) goes through the engine of the folders
   'ops/MappingOps.ts#function pushConnectorMappingsConfig': ['putConfigEntity'],
+  // the themes of a realm are written with one write for all of them, so the push asks for the ESVs of each theme before it sends it
+  'ops/ThemeOps.ts#function pushThemesConfig': ['updateThemes'],
+  // a service is written with its own write and one for each of its next descendents, after the check of the whole service
+  'ops/ServiceOps.ts#function pushServicesConfig': ['putFullService'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteList': ['write'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteRealmList': ['write'],
   'ops/internal/FileSetEngine.ts#function mergeAndWriteSingleton': ['write'],
@@ -153,7 +157,7 @@ const CONFIG_WRITERS: Lists['configWriters'] = {
   'ops/ThemeOps.ts#function deleteThemes': 'no file set',
   'ops/ThemeOps.ts#function updateTheme': 'no file set',
   'ops/ThemeOps.ts#function updateThemeByName': 'no file set',
-  'ops/ThemeOps.ts#function updateThemes': 'no file set',
+  'ops/ThemeOps.ts#function updateThemes': 'push and legacy import',
 };
 
 /** the pushes of the sources and the engine that each one reaches (one entry for each push of the registry of the configuration types) */
@@ -204,6 +208,8 @@ const PUSHES: Record<string, string[]> = {
   'ops/RemoteProxyOps.ts#pushRemoteProxiesConfig': ['mergeAndWriteList'],
   'ops/ScriptOps.ts#pushScriptsConfig': ['mergeAndWriteRealmList'],
   'ops/SecretStoreOps.ts#pushSecretMappingsConfig': ['mergeAndWriteRealmList'],
+  'ops/ServiceOps.ts#pushServicesConfig': ['runPerObject'],
+  'ops/ThemeOps.ts#pushThemesConfig': ['runPerObject'],
 };
 
 // --- the checker -----------------------------------------------------------------------------------------------------------
@@ -719,13 +725,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the eight that the list names: the five engines and the three pushes without one', () => {
+  test('2: the sites that write through runPerObject are the ten that the list names: the five engines and the five pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 29 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 31 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(29);
+    expect(Object.keys(report.pushes)).toHaveLength(31);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

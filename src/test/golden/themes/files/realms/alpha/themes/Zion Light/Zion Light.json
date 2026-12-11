@@ -1,0 +1,41 @@
+{
+  "_id": "5c1f2c2a-6e5b-4a35-8a5e-2f0a1e7d9a01",
+  "accountFooter": {
+    "file": "accountFooter.html"
+  },
+  "accountFooterScriptTag": "",
+  "accountPageSections": {
+    "accountControls": {
+      "enabled": false
+    },
+    "accountSecurity": {
+      "enabled": true
+    }
+  },
+  "backgroundColor": "#ffffff",
+  "isDefault": true,
+  "journeyFooter": {
+    "file": "journeyFooter.html"
+  },
+  "journeyFooterEnabled": true,
+  "journeyFooterScriptTag": {
+    "file": "journeyFooterScriptTag.html"
+  },
+  "journeyHeader": {
+    "en": {
+      "file": "journeyHeader/en.html"
+    },
+    "fr": {
+      "file": "journeyHeader/fr.html"
+    }
+  },
+  "journeyJustifiedContent": "",
+  "journeyLayout": "card",
+  "linkedTrees": [
+    "Login"
+  ],
+  "logo": "https://zion.example.com/logo.svg",
+  "logoAltText": "Zion",
+  "name": "Zion Light",
+  "primaryColor": "#324054"
+}
