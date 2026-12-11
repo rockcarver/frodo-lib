@@ -464,6 +464,79 @@ cases.push(
   }
 );
 
+let deepList: unknown = 'bottom';
+for (let level = 0; level < 20; level++) deepList = [deepList];
+const longLiteral = Array.from({ length: 1200 }, (_, index) => index);
+cases.push(
+  {
+    name: 'probe add-element: a literal of 1200 items and 20 levels',
+    check: policyProbe(
+      [
+        {
+          op: 'add-element',
+          to: 'validator',
+          value: {
+            type: 'added',
+            items: longLiteral,
+            nested: deepList,
+            link: userInfoUrl,
+          },
+        },
+      ],
+      {
+        type: 'lacks',
+        from: 'validator',
+        where: { path: 'type', op: 'eq', value: 'added' },
+      }
+    ),
+    data: validators,
+  },
+  {
+    name: 'probe set-in-element: a literal of 1200 items',
+    check: policyProbe(
+      [
+        {
+          op: 'set-in-element',
+          from: 'validator',
+          where: { path: 'enabled', op: 'eq', value: true },
+          path: 'minPasswordLength',
+          to: longLiteral,
+        },
+      ],
+      lacksNever
+    ),
+    data: validators,
+  },
+  {
+    name: 'probe set: a literal of 20 levels',
+    check: clientProbe(
+      [{ op: 'set', path: uris, to: deepList }],
+      containsAny(uris, ['http://a/cb'])
+    ),
+    data: clients,
+  },
+  {
+    name: 'probe remove-values: items that are lists and objects',
+    check: clientProbe(
+      [{ op: 'remove-values', path: uris, values: ['legacy-1'] }],
+      containsAny(uris, ['legacy-1'])
+    ),
+    data: [
+      {
+        _id: 'c1',
+        coreOAuth2ClientConfig: {
+          redirectionUris: [
+            'legacy-1',
+            deepList,
+            { a: userInfoUrl },
+            [userInfoUrl],
+          ],
+        },
+      },
+    ],
+  }
+);
+
 /** The digest of what a scan and the simulation of its mitigation answer for one case. */
 const outcomeOf = async ({ check, data, params }: Case) => {
   const checkParams = { [check.id]: params ?? {} };
@@ -636,6 +709,12 @@ const GOLDEN: Record<string, string> = {
   'probe select: the element that the evaluation selects':
     '56a0ea433c6fb45b4625',
   'probe manual: no script and a parameter': 'd1d8f61e8d02d0a7aa4a',
+  'probe add-element: a literal of 1200 items and 20 levels':
+    '861448bee462ea1a47b2',
+  'probe set-in-element: a literal of 1200 items': 'cc5965621b9c7da9ac3e',
+  'probe set: a literal of 20 levels': '15d69bbe588af8fd9a9b',
+  'probe remove-values: items that are lists and objects':
+    '8ca4b1f0dd0123889935',
 };
 
 describe('what a scan produces does not change', () => {
