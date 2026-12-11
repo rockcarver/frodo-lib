@@ -423,6 +423,31 @@ describe('the layout of a theme', () => {
     expect(JSON.parse(json.content).name).toBe('n'.repeat(251));
   });
 
+  it('cuts the name of a page by a locale that is too long, with the room that the ending .html takes: no name of a file or of a folder is more than 255 bytes, and the JSON refers to the file', () => {
+    for (let length = 240; length <= 262; length += 1) {
+      const locale = 'l'.repeat(length);
+
+      const result = split(theme({ journeyHeader: { [locale]: '<p>x</p>' } }));
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files).toHaveLength(2);
+      for (const { path } of result.fileSet.files) {
+        for (const segment of path.split('/')) {
+          expect(Buffer.byteLength(segment)).toBeLessThanOrEqual(255);
+        }
+      }
+      const reference = JSON.parse(result.fileSet.files[0].content)
+        .journeyHeader[locale].file;
+      expect(result.fileSet.files[1].path).toBe(
+        `realms/alpha/themes/Zion/${reference}`
+      );
+    }
+    const [, page] = split(
+      theme({ journeyHeader: { ['l'.repeat(251)]: '<p>x</p>' } })
+    ).fileSet.files;
+    expect(page.path).not.toContain('l'.repeat(251));
+  });
+
   it('leaves out _rev and the modified properties, and keeps every other member', () => {
     const result = split(
       theme({ _rev: '7', lastModifiedBy: 'x', other: [1, { a: 2 }] })
