@@ -1,0 +1,16 @@
+{
+  "_id": "a1000000-0000-4000-8000-000000000005",
+  "context": "SOCIAL_IDP_PROFILE_TRANSFORMATION",
+  "createdBy": "id=neo,ou=user,dc=matrix",
+  "creationDate": 1700000000000,
+  "default": false,
+  "description": "",
+  "evaluatorVersion": "2.0",
+  "language": "JAVASCRIPT",
+  "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+  "lastModifiedDate": 1700086400000,
+  "name": "Schlüssel Prüfung",
+  "script": {
+    "file": "scripts-content/SOCIAL_IDP_PROFILE_TRANSFORMATION/Schlüssel Prüfung.js"
+  }
+}

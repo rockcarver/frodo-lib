@@ -1,0 +1,117 @@
+{
+  "alpha": [
+    {
+      "_id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Zion Decision",
+      "description": "Decides for ${REALM}",
+      "default": false,
+      "script": "Ly8gbWF0cml4OiBkZWNpZGUgYnkgcm9sZSwgdXNlcyAme2Vzdi56aW9uLmhvc3RuYW1lfQp2YXIgcm9sZSA9IG5vZGVTdGF0ZS5nZXQoInJvbGUiKTsKaWYgKHJvbGUgPT09ICJuZW8iKSB7CglvdXRjb21lID0gInRydWUiOwp9IGVsc2UgewoJb3V0Y29tZSA9ICJmYWxzZSI7Cn0K",
+      "language": "JAVASCRIPT",
+      "context": "AUTHENTICATION_TREE_DECISION_NODE",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000,
+      "evaluatorVersion": "2.0",
+      "_rev": "1234"
+    },
+    {
+      "_id": "a1000000-0000-4000-8000-000000000002",
+      "name": "CRLF Handler",
+      "description": "",
+      "default": false,
+      "script": "dmFyIGEgPSAxOw0KdmFyIGIgPSAyOw==",
+      "language": "JAVASCRIPT",
+      "context": "OAUTH2_ACCESS_TOKEN_MODIFICATION",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000,
+      "evaluatorVersion": "2.0"
+    },
+    {
+      "_id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Template Literal",
+      "description": "",
+      "default": false,
+      "script": "dmFyIGdyZWV0aW5nID0gYEhlbGxvICR7dXNlcn1gOwpsb2dnZXIuaW5mbyhncmVldGluZyk7Cg==",
+      "language": "JAVASCRIPT",
+      "context": "POLICY_CONDITION",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000
+    },
+    {
+      "_id": "a1000000-0000-4000-8000-000000000004",
+      "name": "zion/utils",
+      "description": "A library of matrix helpers",
+      "default": false,
+      "script": "ZXhwb3J0cy5uZW8gPSBmdW5jdGlvbiAoKSB7IHJldHVybiAndGhlIG9uZSc7IH07Cg==",
+      "language": "JAVASCRIPT",
+      "context": "LIBRARY",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000,
+      "evaluatorVersion": "2.0"
+    },
+    {
+      "_id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Schlüssel Prüfung",
+      "description": "",
+      "default": false,
+      "script": "Ly8gU2NobMO8c3NlbCBmw7xyIFppb24KdmFyIGsgPSAnUHLDvGZ1bmcnOwo=",
+      "language": "JAVASCRIPT",
+      "context": "SOCIAL_IDP_PROFILE_TRANSFORMATION",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000,
+      "evaluatorVersion": "2.0"
+    },
+    {
+      "_id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Matrix Groovy",
+      "description": "",
+      "default": false,
+      "script": "b3V0Y29tZSA9ICd0cnVlJw==",
+      "language": "GROOVY",
+      "context": "AUTHENTICATION_SERVER_SIDE",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "b2000000-0000-4000-8000-000000000001",
+      "name": "Matrix Default",
+      "description": "Default script of the matrix",
+      "default": true,
+      "script": "b3V0Y29tZSA9ICd0cnVlJzsK",
+      "language": "JAVASCRIPT",
+      "context": "AUTHENTICATION_SERVER_SIDE",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000,
+      "evaluatorVersion": "2.0"
+    },
+    {
+      "_id": "b2000000-0000-4000-8000-000000000002",
+      "name": "Zion: Login",
+      "description": "",
+      "default": false,
+      "script": "Ly8ga2V5OiAme2Vzdi56aW9uLmtleX0KdmFyIHggPSAxOw==",
+      "language": "JAVASCRIPT",
+      "context": "AUTHENTICATION_CLIENT_SIDE",
+      "createdBy": "id=neo,ou=user,dc=matrix",
+      "creationDate": 1700000000000,
+      "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+      "lastModifiedDate": 1700086400000,
+      "evaluatorVersion": "2.0"
+    }
+  ]
+}
