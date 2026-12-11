@@ -25,6 +25,9 @@ const MODIFIED_PROPERTY_KEYS = [
   'createdBy',
   'creationDate',
   'createdDate',
+  'lastUpdated',
+  'updatedBy',
+  'updatedByFullName',
 ];
 
 /** The prefix of a placeholder name whose value is Base64 encoded: `${BASE64:NAME}`. */
@@ -99,10 +102,10 @@ function withEnvelope(
  * object). Any other top level `meta` is data, for example the `meta` relationship configuration of an IGA managed
  * object, and stays.
  *
- * `_rev` is left out unless `keepRev` is set. These ten keys are left out unless `keepModifiedProperties` is set:
+ * `_rev` is left out unless `keepRev` is set. These keys are left out unless `keepModifiedProperties` is set:
  * `lastModifiedBy`, `lastModifiedDate`, `modified`, `modifiedDate`, `lastChangeDate`, `lastChangedBy`, `lastChanged`,
- * `createdBy`, `creationDate` and `createdDate`. A key is left out when it equals one of these exactly, whatever its
- * value, and its value goes with it.
+ * `createdBy`, `creationDate`, `createdDate`, `lastUpdated`, `updatedBy` and `updatedByFullName`.
+ * A key is left out when it equals one of these exactly, whatever its value, and its value goes with it.
  *
  * For data that is plain JSON (what a server sends and what a file holds) the text is what it always was. The two writers
  * of `ExportImportUtils.ts` used to remove the keys from the data itself before `toJSON` of a value ran and to turn a

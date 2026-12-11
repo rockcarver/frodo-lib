@@ -124,6 +124,52 @@ describe('serializeExportJson', () => {
     );
   });
 
+  test('removes locale modified properties while preserving _meta and status', () => {
+    const data = {
+      _id: 'uilocale/fr',
+      _meta: {
+        lastUpdated: '2026-12-11T12:00:00Z',
+        updatedBy: 'admin',
+        updatedByFullName: 'Admin User',
+        status: true,
+      },
+    };
+
+    const text = serializeExportJson({
+      data,
+      metadata: {},
+      includeMeta: false,
+    });
+
+    expect(JSON.parse(text)).toEqual({
+      _id: 'uilocale/fr',
+      _meta: {
+        status: true,
+      },
+    });
+  });
+
+  test('retains locale modified properties when keepModifiedProperties is true', () => {
+    const data = {
+      _id: 'uilocale/fr',
+      _meta: {
+        lastUpdated: '2026-12-11T12:00:00Z',
+        updatedBy: 'admin',
+        updatedByFullName: 'Admin User',
+        status: true,
+      },
+    };
+
+    const text = serializeExportJson({
+      data,
+      metadata: {},
+      includeMeta: false,
+      keepModifiedProperties: true,
+    });
+
+    expect(JSON.parse(text)).toEqual(data);
+  });
+
   test('keys are sorted at every depth, in arrays of objects too, and the text is indented by two spaces', () => {
     const text = serializeExportJson({
       data: { z: 1, a: [{ y: 1, b: 2 }], m: { z: 1, a: 2 } },
