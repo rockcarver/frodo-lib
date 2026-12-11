@@ -1887,10 +1887,16 @@ releases missed):
     back unchanged.
   - The `_type._id` of a service and the `_id` and `_type._id` of a next descendent are
     put into the path of a request, so a push refuses (a failed outcome for its file,
-    no request) an id that is not one name: `.` or `..`, an id that holds `/`, `\`,
-    `?`, `#`, `%` or a control character, or one that begins or ends with a blank.
-    The commands sent such an id as it stood, as more segments of the path or as a
-    query. Ids that a tenant has (`Neo Portal`, `a.b-c_d:e`) are not changed.
+    no request) an id that is not one name: `.` or `..`, an id that begins with `;`,
+    holds `/`, `\`, `?`, `#`, `%`, `${` or a control character, or begins or ends
+    with a blank. A next descendent that is refused keeps its whole service from being
+    written, with the other next descendents of the service. A pull judges the same ids
+    with the same rule and does not write a file for one: it is a `refused` finding for
+    the service or the next descendent (the other services and descendents are
+    written, and the folder of the realm is not owned by the pull), so that a file that
+    a pull wrote can always be pushed. The commands wrote a file for such an id and sent
+    it as it stood, as more segments of the path or as a query. Ids that a tenant has
+    (`Neo Portal`, `a.b-c_d:e`) are not changed.
   - The id of a service is the id of its type (`_type._id`): the tenant answers an empty
     `_id`. `location` is left out of the file, and the `DataStoreService` is never
     written (a `notice` finding). A service that the tenant
