@@ -1,3 +1,4 @@
+import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
 import {
   deleteServiceNextDescendent as _deleteServiceNextDescendent,
   getListOfServices as _getListOfServices,
@@ -9,6 +10,7 @@ import {
   type AmServiceSkeleton,
   type FullService,
 } from '../api/ServiceApi';
+import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import {
   createProgressIndicator,
@@ -24,11 +26,13 @@ import {
   compareOrdinal,
   type FileSetReader,
   type VirtualFile,
+  type VirtualFileSet,
 } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
+import { importConfigEntities, readConfigEntity } from './IdmConfigOps';
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
   resetEsvNamesWrittenInFiles,
@@ -38,12 +42,14 @@ import {
   fileOfObject,
   inRealm,
   isCloudRootRealm,
+  mergeSingleton,
   readFileSetJson,
   realmFolderIfName,
   realmsOfTree,
   realmsToVisit,
   refusalOfListId,
   runPerObject,
+  splitSingleton,
   statusWords,
   withoutRequest,
 } from './internal/FileSetEngine';
@@ -189,6 +195,18 @@ export type Service = {
     reader: FileSetReader,
     realm?: string
   ): Promise<PushOutcome[]>;
+  /**
+   * Pull the global CORS configuration as a file set: one file, `cors/cors-config.json`, and the folder `cors`, which the file set owns. The file holds three members: `corsServiceGlobal`, the entry of the global service `CorsService` (its `enabled` switch and its `_rev` as the tenant gave them; `location` and the next descendents are left out), `corsServices`, the configurations of that service in the order that the tenant gives them, and `idmCorsConfig`, the IDM configuration `servletfilter/cors`, which is the CORS filter of IDM. The JSON has the keys in order, every `${` escaped so that a push reads it as text, and a newline at the end. A pull reads only the one service `CorsService`, as the entry and its next descendents (two requests), and then, on every deployment that has IDM, the IDM configuration (one request, as the tenant has it): a classic deployment has no IDM, so nothing is requested from it and `idmCorsConfig` is `{}`. An unset deployment type is not a classic one. The service is read before the IDM configuration. A part that cannot be read (the service is not there or is not available in PingOne Advanced Identity Cloud, the IDM configuration is not there, either read fails, or the service holds an entry or a configuration that a push would refuse, see `pushCorsConfig`) ends the pull with an error that names the part and never holds the request that failed: no file set is made from half of the parts, because it would be written over a whole file. The findings are always empty: the type has one file. Nothing is written: the caller writes the file set where it wants it.
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type
+   * @throws {FrodoError} if a part cannot be read, or does not hold what a push would write; nothing is returned then, and the IDM configuration is not asked for after the service failed
+   */
+  pullCorsConfig(): Promise<PullResult>;
+  /**
+   * Push the global CORS configuration from a file set: read the file `cors/cors-config.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write its two parts, the IDM part first: the IDM configuration `servletfilter/cors` (member `idmCorsConfig`) with one request, then the entry of the global service `CorsService` (member `corsServiceGlobal`), and then each configuration of the service (the list `corsServices`), each with its own request, as the file holds it. The name of the file is never read and no other file of the reader is read or listed. Every part is one object of the run, with an outcome of its own, and a part that fails does not stop the other: the service is written although the IDM part failed. The ids are those of the type and never those of the file: the IDM configuration has to hold the `_id` `servletfilter/cors`, and the entry the `_type._id` `CorsService`. The service is checked whole before its first request: the entry is a JSON object without a `nextDescendents` member (the configurations are the list `corsServices`), the list holds JSON objects, each with an `_id` and a `_type._id` that are one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%` or control character, not starting with `;`, no `${`, no blank at an end), and no `_id` twice; one configuration that is refused keeps the entry and the other configurations from being written. The entry and each configuration are sent as the file holds them: `enabled` is sent as it is (`false` too, and none is added to a file that has none), and nothing is retried without it, so a tenant that refuses an entry that is disabled (the PingOne Advanced Identity Cloud answers with 400 for this service) gives a failed outcome for the service, and the configurations after the entry are then not written. The entry is not sent with its `_rev`. A deployment that has no IDM (a classic one) is never sent the IDM part: when the file holds a filter, one outcome with `skipped` says so, and a file with `{}` or no filter has no outcome for it. On every other deployment an IDM part that is not a JSON object, is `{}` (what a file pulled from a classic deployment holds), or holds another `_id` is the error of the IDM outcome and nothing is sent to IDM, and the service is written. A part that names an ESV that the tenant does not hold is refused alone and nothing is written for it. The push changes who may call the tenant from a browser: read the file before pushing it. Whatever fails (a file that is not there, is not JSON or is not a JSON object, a placeholder that has no value, a part that is refused, a refusal of the tenant) is the error of an outcome, without the request that failed, and the push does not throw for it. The id of an outcome is `servletfilter/cors` for the IDM part and `CorsService` for the service; the path of the file, `cors/cors-config.json`, when the file could not be used.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each part that was written, the IDM part first, or one outcome with the path of the file when it could not be used; a part that a classic deployment skips has an outcome with `skipped` when the file holds a filter
+   */
+  pushCorsConfig(reader: FileSetReader): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Service => {
@@ -365,6 +383,14 @@ export default (state: State): Service => {
       realm?: string
     ): Promise<PushOutcome[]> {
       return pushServicesConfig({ reader, realm, state });
+    },
+
+    async pullCorsConfig(): Promise<PullResult> {
+      return pullCorsConfig({ state });
+    },
+
+    async pushCorsConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushCorsConfig({ reader, state });
     },
   };
 };
@@ -2147,5 +2173,382 @@ export async function pushServicesConfig({
       }))
     );
   }
+  return outcomes;
+}
+
+// ── The global CORS configuration as a file set ─────────────────────────────────────────────────────────────────────
+//
+// One file, `cors/cors-config.json`, holds the two places that decide which origins a browser may call: the global service
+// `CorsService` of Access Management (the entry and its configurations, which are its next descendents) and the IDM configuration
+// `servletfilter/cors` (the filter of IDM). The type belongs to this module because every deployment has the service, and the IDM
+// part is reached through the IDM module and skipped by the deployment type, as the AI agents skip their IDM half. A pull reads the
+// service and then the filter; a push writes the filter first, then the entry, then the configurations, and every part is one
+// object of the run with an outcome of its own, so that a part that fails does not stop the other. Nothing here prints or touches
+// a file.
+
+/** The id of the IDM configuration that holds the CORS filter of IDM. It is the id of the type, never read from a file. */
+const CORS_IDM_ID = 'servletfilter/cors';
+
+/** The id of the global service of Access Management that holds the CORS configurations: the `_type._id` of its entry. */
+const CORS_SERVICE_ID = 'CorsService';
+
+/** The path of the one file of the type in a file set. */
+const CORS_PATH = 'cors/cors-config.json';
+
+/**
+ * The CORS configuration in the registry of the configuration types. A global type, static, offered by every deployment: the
+ * service is there on all three, and a classic deployment skips the IDM part by its type. The order numbers are the place of the
+ * type in the Cloud list of the full pull (the 6th) and in the list of static types that the full static push uses (the 7th), in
+ * tens.
+ */
+export const corsConfigType: ConfigTypeDescriptor = {
+  key: 'cors',
+  scope: 'global',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 60,
+  importOrder: 70,
+  pull: pullCorsConfig,
+  push: pushCorsConfig,
+};
+
+/** Whether the deployment of the state has no IDM: a classic deployment is Access Management only, and any other type has it. */
+const hasNoIdm = (state: State): boolean =>
+  state.getDeploymentType() === Constants.CLASSIC_DEPLOYMENT_TYPE_KEY;
+
+/**
+ * Check the service part of the CORS configuration as a whole, before anything is requested for it: the entry is a JSON object
+ * whose `_type._id` is the id of the service (a constant of the type, never taken from the file), the configurations are a list of
+ * JSON objects, each with an `_id` and a `_type._id` that are one name of a request path (they go into the path of the request that
+ * writes the configuration), and no `_id` is there twice. One configuration that is refused is a reason to write nothing of the
+ * service. The messages name the position of the configuration and never an id, which can be the value of a placeholder.
+ * @param {unknown} entry the entry of the service
+ * @param {unknown} configurations the configurations of the service
+ * @param {string} subject what the messages say that holds them: the file, or the answer of the tenant
+ * @param {boolean} refuseDescendents true for a file, whose entry must not hold a `nextDescendents` member (the configurations are the list), false for the answer of the tenant, which the split takes it out of
+ * @returns {{ entry: Record<string, unknown>; configurations: Record<string, unknown>[] }} the entry and the configurations, as they were given
+ * @throws {FrodoError} if the entry or a configuration is refused
+ */
+function corsServiceChecked(
+  entry: unknown,
+  configurations: unknown,
+  subject: string,
+  refuseDescendents: boolean
+): {
+  entry: Record<string, unknown>;
+  configurations: Record<string, unknown>[];
+} {
+  if (!isJsonObject(entry)) {
+    throw new FrodoError(
+      `${subject} holds no entry of the global service ${CORS_SERVICE_ID} that is a JSON object.`
+    );
+  }
+  if (typeIdOf(entry) !== CORS_SERVICE_ID) {
+    throw new FrodoError(
+      `${subject}: the entry of the global service does not hold the service type ${JSON.stringify(CORS_SERVICE_ID)}.`
+    );
+  }
+  if (refuseDescendents && Object.hasOwn(entry, 'nextDescendents')) {
+    throw new FrodoError(
+      `${subject}: the entry of the global service holds a nextDescendents member, but its configurations are the list corsServices.`
+    );
+  }
+  if (!Array.isArray(configurations)) {
+    throw new FrodoError(
+      `${subject} holds no list of the configurations of the global service ${CORS_SERVICE_ID}.`
+    );
+  }
+  // the ids come from a tenant or a file: a map, so that no id (`__proto__`, `constructor`) is a name of a property
+  const seen = new Map<string, number>();
+  configurations.forEach((configuration, place) => {
+    const which = `${subject}: configuration ${place + 1} of the global service ${CORS_SERVICE_ID}`;
+    if (!isJsonObject(configuration)) {
+      throw new FrodoError(`${which} is not a JSON object.`);
+    }
+    for (const [what, id] of [
+      ['its _id', configuration._id],
+      ['its _type._id', typeIdOf(configuration)],
+    ] as const) {
+      if (typeof id !== 'string') {
+        throw new FrodoError(`${which} holds no ${what} that is a text.`);
+      }
+      const refusal = refusalOfServiceId(id);
+      if (refusal) {
+        throw new FrodoError(`${which}: ${what}: ${refusal.message}.`);
+      }
+    }
+    const id = configuration._id as string;
+    if (seen.has(id)) {
+      throw new FrodoError(
+        `${which} holds an _id that configuration ${(seen.get(id) as number) + 1} holds as well.`
+      );
+    }
+    seen.set(id, place);
+  });
+  return {
+    entry,
+    configurations: configurations as Record<string, unknown>[],
+  };
+}
+
+/**
+ * Split the global CORS configuration into a file set: one file, `cors/cors-config.json`, and the folder `cors`, which the set
+ * owns. The file keeps `_rev` and leaves out the modified properties, as the file of the command line did; `location` and the
+ * next descendents are left out of the entry (the configurations are the list), the configurations are in the order that the tenant
+ * gave them, and every `${` is escaped. The parts are checked as the push checks them, so that a file that a pull wrote is a file
+ * that a push does not refuse. Pure: it reads no tenant and no file, and what it is given is not changed.
+ * @param {Record<string, unknown>} corsServiceGlobal the entry of the global service `CorsService`, as the tenant has it
+ * @param {Record<string, unknown>[]} corsServices the configurations of the service, as the tenant has them
+ * @param {Record<string, unknown>} idmCorsConfig the IDM configuration `servletfilter/cors`, or `{}` for a deployment that has no IDM
+ * @returns {VirtualFileSet} the file set
+ * @throws {FrodoError} if the entry or the IDM configuration is not a JSON object, the configurations are not a list, or the service holds what a push refuses
+ */
+export function splitCorsConfig({
+  corsServiceGlobal,
+  corsServices,
+  idmCorsConfig,
+}: {
+  corsServiceGlobal: Record<string, unknown>;
+  corsServices: Record<string, unknown>[];
+  idmCorsConfig: Record<string, unknown>;
+}): VirtualFileSet {
+  const { entry, configurations } = corsServiceChecked(
+    corsServiceGlobal,
+    corsServices,
+    'The answer of the tenant',
+    false
+  );
+  if (!isJsonObject(idmCorsConfig)) {
+    throw new FrodoError(
+      `The answer of the tenant holds no IDM configuration ${CORS_IDM_ID} that is a JSON object.`
+    );
+  }
+  const own: Record<string, unknown> = { ...entry };
+  delete own.nextDescendents;
+  delete own.location;
+  return splitSingleton({
+    object: {
+      corsServiceGlobal: own,
+      corsServices: configurations,
+      idmCorsConfig,
+    },
+    path: CORS_PATH,
+    keepRev: true,
+    keepModifiedProperties: false,
+  });
+}
+
+/**
+ * Merge a file set back into what a push of the CORS configuration writes: the JSON object of the file `cors/cors-config.json`,
+ * with its placeholders filled. Pure but for what the reader reads: only that file is asked for, and no other is read or listed.
+ * The parts are not judged here: the push judges each one when it writes it, so that one part that is refused leaves the other
+ * to be written.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, unknown>>} the object of the file, with the placeholders filled
+ * @throws {FrodoError} if the file is not there or cannot be read, a placeholder has no value, the text is not JSON, or the file does not hold a JSON object
+ */
+export async function mergeCorsConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<Record<string, unknown>> {
+  return (await mergeSingleton({
+    reader,
+    path: CORS_PATH,
+    id: CORS_SERVICE_ID,
+    idKey: null,
+    state,
+  })) as Record<string, unknown>;
+}
+
+/**
+ * Pull the global CORS configuration: read the service `CorsService` (the entry and its next descendents, two requests), then,
+ * unless the deployment is a classic one, the IDM configuration `servletfilter/cors` (one request), and split them (see the
+ * facade method `pullCorsConfig`). A part that cannot be read ends the pull: a file set with one part of two would be written over a
+ * file that holds both. The findings are empty: the type has one file.
+ * @param {State} state the state
+ * @returns {Promise<PullResult>} the file set, and no findings
+ * @throws {FrodoError} if a part cannot be read or holds what a push would refuse; the error names the part and holds no request
+ */
+export async function pullCorsConfig({
+  state,
+}: {
+  state: State;
+}): Promise<PullResult> {
+  let service: FullService | undefined;
+  try {
+    service = await readFullService({
+      serviceId: CORS_SERVICE_ID,
+      globalConfig: true,
+      state,
+    });
+  } catch (error) {
+    // the request that failed holds its headers, which hold the bearer token
+    throw new FrodoError(
+      `Error reading the global service ${CORS_SERVICE_ID}`,
+      withoutRequest(error)
+    );
+  }
+  if (!service) {
+    throw new FrodoError(
+      `The global service ${CORS_SERVICE_ID} is not available in this deployment.`
+    );
+  }
+  let idmCorsConfig: Record<string, unknown> = {};
+  if (!hasNoIdm(state)) {
+    try {
+      idmCorsConfig = (await readConfigEntity({
+        entityId: CORS_IDM_ID,
+        state,
+      })) as Record<string, unknown>;
+    } catch (error) {
+      throw new FrodoError(
+        `Error reading the IDM configuration ${CORS_IDM_ID}`,
+        withoutRequest(error)
+      );
+    }
+  }
+  const { nextDescendents, ...entry } = service;
+  return {
+    fileSet: splitCorsConfig({
+      corsServiceGlobal: entry,
+      corsServices: nextDescendents as Record<string, unknown>[],
+      idmCorsConfig,
+    }),
+    findings: [],
+  };
+}
+
+/**
+ * The IDM part of a push, checked: the member `idmCorsConfig` is a JSON object that is not empty and holds the id of the IDM
+ * configuration. A file pulled from a classic deployment holds `{}`, which says so. The messages never hold the id of the file.
+ * @param {Record<string, unknown>} file the file, with its placeholders filled
+ * @returns {Record<string, unknown>} the IDM configuration
+ * @throws {FrodoError} if the member is refused
+ */
+function corsFilterChecked(
+  file: Record<string, unknown>
+): Record<string, unknown> {
+  const filter = file.idmCorsConfig;
+  if (!isJsonObject(filter)) {
+    throw new FrodoError(
+      `The file ${CORS_PATH} holds no idmCorsConfig that is a JSON object: nothing was sent to IDM.`
+    );
+  }
+  if (Object.keys(filter).length === 0) {
+    throw new FrodoError(
+      `The file ${CORS_PATH} holds an empty idmCorsConfig, which is what a pull of a deployment without IDM writes: nothing was sent to IDM.`
+    );
+  }
+  // the id that the file holds is not in the message: it is what the placeholders of the file made of it
+  if (filter._id !== CORS_IDM_ID) {
+    throw new FrodoError(
+      `The file ${CORS_PATH}: idmCorsConfig does not hold the id of the IDM configuration, ${JSON.stringify(CORS_IDM_ID)}: nothing was sent to IDM.`
+    );
+  }
+  return filter;
+}
+
+/** What a push of the CORS configuration writes, one object of the run: a part of the file, or the file that could not be used. */
+type CorsPart = {
+  id: string;
+  part: 'idm' | 'service' | 'file';
+  error?: Error;
+};
+
+/**
+ * Push the global CORS configuration: merge the file `cors/cors-config.json`, then write the IDM configuration, the entry of the
+ * service and its configurations (see the facade method `pushCorsConfig`). The parts are the objects of one run of
+ * `runPerObject`: the check of the part, the check of the ESVs that it names and its write are in the `work` function, in a `try`
+ * whose `catch` leaves the request out of the error, so that a part that fails is the error of its own outcome and the other part is
+ * still written. A deployment without IDM is never sent the IDM part.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {State} state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each part, the IDM part first, or one for the file when it could not be used
+ */
+export async function pushCorsConfig({
+  reader,
+  state,
+}: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(state);
+  const outcomes: PushOutcome[] = [];
+  let file: Record<string, unknown> = {};
+  let parts: CorsPart[];
+  try {
+    file = await mergeCorsConfig({ reader, state });
+    parts = [{ id: CORS_SERVICE_ID, part: 'service' }];
+    if (!hasNoIdm(state)) {
+      parts.unshift({ id: CORS_IDM_ID, part: 'idm' });
+    } else if (
+      isJsonObject(file.idmCorsConfig) &&
+      Object.keys(file.idmCorsConfig).length > 0
+    ) {
+      outcomes.push({
+        id: CORS_IDM_ID,
+        skipped:
+          'the deployment has no IDM, so the filter of the file was not sent',
+      });
+    }
+  } catch (error) {
+    // a reader on a remote store can throw the error of a request, which holds the bearer token of that store
+    parts = [{ id: CORS_PATH, part: 'file', error: withoutRequest(error) }];
+  }
+  outcomes.push(
+    ...(await runPerObject({
+      objects: parts,
+      work: async ({ object }) => {
+        if (object.error) throw object.error;
+        try {
+          if (object.part === 'idm') {
+            const filter = corsFilterChecked(file);
+            await assertEsvPlaceholdersInDataBeforeWrite({
+              data: filter,
+              fromFiles: true,
+              state,
+            });
+            return await importConfigEntities({
+              importData: {
+                idm: { [CORS_IDM_ID]: filter as IdObjectSkeletonInterface },
+              },
+              options: { validate: false },
+              state,
+            });
+          }
+          const { entry, configurations } = corsServiceChecked(
+            file.corsServiceGlobal,
+            file.corsServices,
+            `The file ${CORS_PATH}`,
+            true
+          );
+          const service: FullService = {
+            ...entry,
+            nextDescendents: configurations,
+          } as FullService;
+          await assertEsvPlaceholdersInDataBeforeWrite({
+            data: service,
+            fromFiles: true,
+            state,
+          });
+          return await putFullService({
+            serviceId: CORS_SERVICE_ID,
+            fullServiceData: service,
+            clean: false,
+            globalConfig: true,
+            state,
+          });
+        } catch (error) {
+          // the request that failed holds its headers, which hold the bearer token, and its body, which holds the part
+          throw withoutRequest(error);
+        }
+      },
+    }))
+  );
   return outcomes;
 }
