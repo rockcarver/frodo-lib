@@ -708,6 +708,22 @@ export async function mergeAndWriteSingleton<M, R>({
   });
 }
 
+/**
+ * A shallow copy of an object without some of its members, for the check of the ESVs that the object names. The object is not changed.
+ * @param {Record<string, unknown>} object the object
+ * @param {string[]} names the names of the members to leave out; none leaves the object as it is
+ * @returns {Record<string, unknown>} the object, or a copy of it without those members
+ */
+export function withoutMembers(
+  object: Record<string, unknown>,
+  names: string[] = []
+): Record<string, unknown> {
+  if (names.length === 0) return object;
+  return Object.fromEntries(
+    Object.entries(object).filter(([name]) => !names.includes(name))
+  );
+}
+
 // ── A type with a list of objects ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -718,13 +734,72 @@ export async function mergeAndWriteSingleton<M, R>({
  * @property {string | null} idPrefix what the id of an object of the type looks like, which is checked on a pull and on a push, because a push reads the id from the content of a file and puts it into the path of a request, and nothing else says which object the file is for. A prefix, such as `a/`, means the id is that prefix and one name, as `isRequestSegment` says what a name is (the type decides which entries of a tenant are its objects by the prefix). The empty text means the id is one name and has no prefix. `null` means the id never reaches a request, so any text that is not empty will do, if it holds no control character and no lone surrogate. In every case an id that holds `${` is refused, and an id that is accepted is still text from a file or a tenant: in the mode `null` it can hold characters that change what a terminal shows (a bidirectional control, a zero-width character), and it is the `id` of the outcome of a push and is in the text of the error that the run of a push gives for the object, so a caller shows it in the form that is safe for its output
  * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself: its descriptor, so that the flag that makes the engine refuse an unbounded type has one source
  * @property {(name: string) => string} nameOf gives the file name of an object, without the extension, from its id without the prefix. Default: `nameInFolder`, which keeps the name as it is when it is one name of a file (`Login:SSO` keeps its colon), and writes every other name with the characters of a path as `%XX`: a name that holds `C:` anywhere is written so, and its colon is `%3A` (`ABC:x` is `ABC%3Ax`), because the library removes `C:` from a path
+ * @property {ListCompanions} companions Optional. For a type whose objects hold a text that a person edits (a script, a page), which is taken out of the object into a file of its own, next to the folder of the objects. Default: none, and an object is its one file
  */
 export type ListSpec = {
   folder: string;
   idPrefix: string | null;
   type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
   nameOf?: (name: string) => string;
+  companions?: ListCompanions;
 };
+
+/**
+ * What a type decided for one object of a list that has companion files: the object as its file holds it, with a reference in
+ * the place of each text, and the files that the texts go to.
+ * @property {Record<string, unknown>} object a copy of the object whose texts are taken out, with a reference in their place; the object that the tenant gave is not changed
+ * @property {{ path: string; text: string }[]} files the files of the texts: the path in the file set, and the text, which is written as it is (a text that is to end with a newline ends with one here)
+ */
+export type ListCompanionPlan = {
+  object: Record<string, unknown>;
+  files: { path: string; text: string }[];
+};
+
+/**
+ * What a type tells the engine about the text that it keeps in files next to the files of its objects (a script, a page, a style
+ * sheet). The JSON of an object refers to each file with `{ "file": "<path>" }` in the place where the text was, and the text is
+ * written, and read, as it is: a pull does not escape a `${` in it, a push does not fill a placeholder in it. A pull is all or
+ * nothing for an object: a file that cannot be made refuses the whole object, so that no half of an object is written. What the
+ * references are, and that a push reads a reference only when it is the one that a pull wrote (a reference is never made by a
+ * placeholder), is the type's to say: it reads them with `readReferencedTexts` of the engine for a folder for each object, which `ObjectFolderEngine.ts` has.
+ * @property {string[]} ownedFolders the folders that the set owns besides the folder of the objects, because the files of the texts are below them: a consumer that cleans an owned folder removes the files that the tenant no longer has
+ * @property {(entry: Record<string, unknown>, id: string) => ListCompanionPlan | { notOfType: string } | { refused: string }} planOf decides on one entry of the answer whose id is an id of the type: its plan, the reason that the entry is not an object of the type (a notice, and no name is made for it), or the reason that it cannot be written (a `refused` finding); a sentence that holds no value of the entry
+ * @property {(parameters: { object: Record<string, unknown>; text: string; path: string; reader: FileSetReader; state: State }) => Promise<void>} readTexts for a push: reads the files that the JSON of an object refers to and puts each text into the object where its reference was. It is given the object with its placeholders filled, the text of its JSON as the reader gave it (before the placeholders were filled), the path of its JSON, the reader and the state. It throws for an object that it cannot use (the file that holds the object is then a file that cannot be used); a message holds neither a reference nor a value
+ * @property {string[]} esvCheckedByWrite Optional. The members of the object (by name, at the top) whose text the write of the type checks for the ESVs that it names as script text, so that the engine does not check it twice. The other members are checked by the engine before the write, unless `esvCheckedByWriteOnly` says that the engine checks none. Default: none, the whole object is checked by the engine
+ * @property {boolean} esvCheckedByWriteOnly Optional. When true, the engine checks no member of the object for the ESVs that it names: the write of the type is the only check, so a member such as a description that names an ESV the tenant does not hold is written as it stands in the file. Default: false, the members that `esvCheckedByWrite` does not name are checked by the engine
+ */
+export type ListCompanions = {
+  ownedFolders: string[];
+  planOf: (
+    entry: Record<string, unknown>,
+    id: string
+  ) => ListCompanionPlan | { notOfType: string } | { refused: string };
+  readTexts: (parameters: {
+    object: Record<string, unknown>;
+    text: string;
+    path: string;
+    reader: FileSetReader;
+    state: State;
+  }) => Promise<void>;
+  esvCheckedByWrite?: string[];
+  esvCheckedByWriteOnly?: boolean;
+};
+
+/**
+ * What the engine checks for the ESVs that it names before it writes an object that a list read: the object without the members
+ * that the write of its type checks itself (`esvCheckedByWrite`), or nothing when the type says that its write is the only check
+ * (`esvCheckedByWriteOnly`).
+ * @param {Record<string, unknown>} object the object as it will be written
+ * @param {ListCompanions} companions Optional. What the type tells the engine about its texts
+ * @returns {Record<string, unknown>} the data that the check of the ESVs is given
+ */
+function dataToCheckForEsvs(
+  object: Record<string, unknown>,
+  companions?: ListCompanions
+): Record<string, unknown> {
+  if (companions?.esvCheckedByWriteOnly) return {};
+  return withoutMembers(object, companions?.esvCheckedByWrite);
+}
 
 /**
  * One file of the folder of a type with a list of objects, read for a push: the object, or why the file cannot be used.
@@ -840,6 +915,92 @@ function findingOfVerdict(
 }
 
 /**
+ * Ask the type for the plan of each object of a list that has companion files, before any name is made, so that an entry that is
+ * not an object of the type, or cannot be written, leaves no name and no file. The path of every file of a plan has to be a path of
+ * a file set. Each entry that is left out is a finding that holds no id in its message.
+ * @param {ListCompanions} companions what the type tells the engine
+ * @param {{ id: string; object: Record<string, unknown> }[]} kept the entries whose id is an id of the type, in the order of their ids
+ * @param {PullFinding[]} findings where the findings of the entries that are left out are added
+ * @returns {{ planned: { id: string; object: Record<string, unknown> }[]; plans: Map<string, ListCompanionPlan> }} the entries that have a plan, in the same order, and the plan of each by its id
+ */
+function planListCompanions(
+  companions: ListCompanions,
+  kept: { id: string; object: Record<string, unknown> }[],
+  findings: PullFinding[]
+): {
+  planned: { id: string; object: Record<string, unknown> }[];
+  plans: Map<string, ListCompanionPlan>;
+} {
+  const planned: { id: string; object: Record<string, unknown> }[] = [];
+  const plans = new Map<string, ListCompanionPlan>();
+  for (const entry of kept) {
+    const plan = companions.planOf(entry.object, entry.id);
+    if ('notOfType' in plan) {
+      findings.push({
+        kind: 'not-of-type',
+        id: entry.id,
+        message: plan.notOfType,
+      });
+      continue;
+    }
+    if ('refused' in plan) {
+      findings.push({ kind: 'refused', id: entry.id, message: plan.refused });
+      continue;
+    }
+    try {
+      for (const { path } of plan.files) assertFileSetPath(path);
+    } catch {
+      findings.push({
+        kind: 'refused',
+        id: entry.id,
+        message:
+          'one of its files would have a name that a file set cannot hold',
+      });
+      continue;
+    }
+    plans.set(entry.id, plan);
+    planned.push(entry);
+  }
+  return { planned, plans };
+}
+
+/**
+ * Claim the paths of the files of one object, unless a file system that ignores case or Unicode form would take one of them, or a
+ * folder on the way to it, for a path of an object that claimed its paths before. The object that claims first keeps its
+ * paths, so the outcome does not depend on anything but the order of the ids. Nothing is claimed for an object that clashes.
+ * @param {string} id the id of the object
+ * @param {string[]} paths the paths of its files
+ * @param {Map<string, { spelling: string; id: string }>} claimed what earlier objects claimed, by the form that a file system takes for one name; added to when the paths are free
+ * @returns {string | undefined} the id of the object that holds the clashing path (the id itself for two paths of the object that are one), or undefined when the paths are free
+ */
+function clashOfPaths(
+  id: string,
+  paths: string[],
+  claimed: Map<string, { spelling: string; id: string }>
+): string | undefined {
+  const wanted = new Map<string, string>();
+  for (const path of paths) {
+    const parts = path.split('/');
+    for (let place = 0; place < parts.length; place++) {
+      const spelling = parts.slice(0, place + 1).join('/');
+      const key = sameOnAnyFileSystem(spelling);
+      const isFile = place === parts.length - 1;
+      const own = wanted.get(key);
+      if (own !== undefined && (isFile || own !== spelling)) return id;
+      const first = claimed.get(key);
+      if (first !== undefined && (isFile || first.spelling !== spelling)) {
+        return first.id;
+      }
+      wanted.set(key, spelling);
+    }
+  }
+  for (const [key, spelling] of wanted) {
+    if (!claimed.has(key)) claimed.set(key, { spelling, id });
+  }
+  return undefined;
+}
+
+/**
  * Split the objects of a type with a list of objects into a file set of one file for each, and say what could not be written.
  * Pure: it reads no tenant and no file, and prints nothing. The objects are not changed.
  *
@@ -867,6 +1028,7 @@ function findingOfVerdict(
  * @param {boolean} keepModifiedProperties true if the files keep the modified properties; there is no default, as for `keepRev`
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
+ * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects. The type plans each object first (before any name is made): an entry that it says is not an object of the type is a `not-of-type` finding and one that it refuses is a `refused` finding, and neither takes a name; of two objects whose files are the same file on a file system that ignores case or Unicode form (the one whose id sorts first keeps its files) the other is a `collision` finding and writes no file at all, not even its JSON. The folders that the type names are owned besides the folder of the objects. Default: none, and an object is its one file
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if the type is unbounded
  * @throws {Error} if the folder is not a path of a file set, or the name function gives a name that is not one
@@ -881,6 +1043,7 @@ export function splitList({
   keepModifiedProperties,
   overridesFor,
   afterOverrides,
+  companions,
 }: ListSpec & {
   objects: unknown[];
   keepRev: boolean | ((id: string) => boolean);
@@ -925,9 +1088,15 @@ export function splitList({
     }
   }
 
+  // a type that keeps texts in files of their own plans each object before any name is made, so that an entry that is not an object
+  // of the type leaves no name
+  const { planned, plans } = companions
+    ? planListCompanions(companions, kept, others)
+    : { planned: kept, plans: new Map<string, ListCompanionPlan>() };
+
   const prefixLength = idPrefix === null ? 0 : idPrefix.length;
   const named = assignFileNames(
-    kept.map((entry) => entry.id),
+    planned.map((entry) => entry.id),
     (id) => nameOf(id.slice(prefixLength))
   );
   for (const { id, firstId } of named.collisions) {
@@ -946,13 +1115,33 @@ export function splitList({
     });
   }
 
-  const files = kept.flatMap((entry) => {
+  const claimed = new Map<string, { spelling: string; id: string }>();
+  const files = planned.flatMap((entry) => {
     const name = named.names.get(entry.id);
     if (name === undefined) return [];
+    const plan = plans.get(entry.id);
+    const path = `${folder}/${name}.json`;
+    if (plan) {
+      const holder = clashOfPaths(
+        entry.id,
+        [path, ...plan.files.map((companion) => companion.path)],
+        claimed
+      );
+      if (holder !== undefined) {
+        others.push({
+          kind: 'collision',
+          id: entry.id,
+          firstId: holder,
+          message:
+            'one of its files has the same name as a file of another object',
+        });
+        return [];
+      }
+    }
     const { file, notices } = fileAndNoticesOfObject({
-      path: `${folder}/${name}.json`,
+      path,
       id: entry.id,
-      object: entry.object,
+      object: plan ? plan.object : entry.object,
       overrides: overridesFor?.(entry.id),
       afterOverrides,
       keepRev: typeof keepRev === 'function' ? keepRev(entry.id) : keepRev,
@@ -961,11 +1150,22 @@ export function splitList({
     for (const message of notices) {
       others.push({ kind: 'notice', id: entry.id, message });
     }
-    return [file];
+    return [
+      file,
+      ...(plan
+        ? plan.files.map(({ path: where, text }) => ({
+            path: where,
+            content: text,
+          }))
+        : []),
+    ];
   });
   others.sort((a, b) => compareOrdinal(a.id as string, b.id as string));
   return {
-    fileSet: buildFileSet({ files, ownedFolders: [folder] }),
+    fileSet: buildFileSet({
+      files,
+      ownedFolders: [folder, ...(companions?.ownedFolders ?? [])],
+    }),
     findings: [...unreadable, ...others],
   };
 }
@@ -1097,6 +1297,7 @@ function assertListedName(folder: string, name: string, path: string): void {
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
+ * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects: for each object that was read, `readTexts` of the type reads the files that its JSON refers to and puts their text into the object. When it throws, the file that holds the object is a file that cannot be used, and its error is kept as a copy without the request that failed. Default: none
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject. The error of a reader is kept as a copy without the request that failed (`withoutRequest`)
  */
@@ -1107,6 +1308,7 @@ export async function mergeList({
   reader,
   state,
   fillValuesOf,
+  companions,
 }: ListSpec & {
   reader: FileSetReader;
   state: State;
@@ -1140,8 +1342,9 @@ export async function mergeList({
       if (content === undefined) {
         throw new FrodoError(`The file ${path} does not exist.`);
       }
+      const text = textOfContent(content, path);
       const object = objectOfListFile(
-        textOfContent(content, path),
+        text,
         path,
         idPrefix,
         state,
@@ -1155,6 +1358,14 @@ export async function mergeList({
         );
       }
       holders.set(id, path);
+      if (companions) {
+        try {
+          await companions.readTexts({ object, text, path, reader, state });
+        } catch (error) {
+          // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+          throw withoutRequest(error);
+        }
+      }
       reads.push({ id, path, object });
     } catch (error) {
       reads.push({
@@ -1184,6 +1395,7 @@ export async function mergeList({
  * @param {ResultCallback<R>} resultCallback Optional. Told how the push of every object ended; the callback of the push of the type that was shipped before the engine took lists
  * @param {LeftOutAttributesCallback} leftOutCallback Optional. Passed on to every write
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
+ * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects (see {@link mergeList}); the members that it says the write checks itself (`esvCheckedByWrite`) are left out of the check of the ESVs that the engine makes before the write, and none is checked when it says `esvCheckedByWriteOnly`
  * @returns {Promise<PushOutcome[]>} one outcome for every file, in the order of the ids; the id is the `_id` of the file, or its path when the file could not be used, which a file that the reader cannot read is too
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder; a `resultCallback` that throws ends the push with its own error
  */
@@ -1197,6 +1409,7 @@ export async function mergeAndWriteList<R>({
   resultCallback,
   leftOutCallback,
   fillValuesOf,
+  companions,
 }: ListSpec & {
   reader: FileSetReader;
   state: State;
@@ -1219,6 +1432,7 @@ export async function mergeAndWriteList<R>({
     reader,
     state,
     fillValuesOf,
+    companions,
   });
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
   return runPerObject({
@@ -1227,7 +1441,10 @@ export async function mergeAndWriteList<R>({
       if (object.error) throw object.error;
       try {
         await assertEsvPlaceholdersInDataBeforeWrite({
-          data: object.object,
+          data: dataToCheckForEsvs(
+            object.object as Record<string, unknown>,
+            companions
+          ),
           fromFiles: true,
           state,
         });
@@ -1964,7 +2181,8 @@ export async function mergeRealmList({
  * - Before an object is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}), with
  *   the state set to the realm: an object that names an ESV that the tenant does not hold, or that cannot be checked, is the error
  *   of its outcome (a copy without the request that failed), and no write is sent for it. An object that names none sends no
- *   request for the check.
+ *   request for the check. The members that the list says its write checks itself (`esvCheckedByWrite` of the companions of
+ *   the spec of its folder) are left out of that check, and so is every member when the companions say `esvCheckedByWriteOnly`.
  * - `beforeWrites` is asked once for each realm that offers the type and has a file that can be used, with the state set to the
  *   realm, after the question about the type and before the first write, with the objects of those files (in the order of the
  *   writes). A type that needs something of all the files of a realm at once (the ids of the names that all its files use) finds it
@@ -2067,7 +2285,14 @@ export async function mergeAndWriteRealmList<R>({
               if (object.read.error) throw object.read.error;
               try {
                 await assertEsvPlaceholdersInDataBeforeWrite({
-                  data: object.read.object,
+                  data: dataToCheckForEsvs(
+                    object.read.object as Record<string, unknown>,
+                    // the members whose text the write checks as script text are not checked twice, and a type may say that no other member is checked
+                    folders.specOf({
+                      realmFolder: realmFolder as string,
+                      group: object.group,
+                    }).companions
+                  ),
                   fromFiles: true,
                   state: folders.state,
                 });

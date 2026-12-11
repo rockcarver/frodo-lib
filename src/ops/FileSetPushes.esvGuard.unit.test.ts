@@ -10,7 +10,9 @@
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
  * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the two pushes that
- * write without an engine (the organization privileges and the content security policies).
+ * write without an engine (the organization privileges and the content security policies). The scripts are the one type whose
+ * push checks the text of the script and no other member (as the commands did): their row is in the table that proves that every
+ * push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
  */
@@ -171,6 +173,8 @@ type Row = {
   make: Make;
   /** The realm to push, for a type that is pushed by realm. */
   realm?: string;
+  /** For a type whose push checks the text that its write checks, and no other member: it is left out of the cases that put the reference in a member. */
+  textOnly?: true;
   /** What a push of one object only is given, for a push that has more than one object in the one file (the policies). */
   only?: Record<string, unknown>;
   /** The files of the two objects when they cannot be made one after the other (the policies are in one file). */
@@ -335,6 +339,27 @@ const ROWS: Row[] = [
         secretId: `am.${name}`,
         ...members,
       }),
+    }),
+  },
+  {
+    key: 'scripts',
+    engine: 'list in every realm',
+    textOnly: true,
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/scripts/scripts-config/${name}.json`]: json({
+        _id: name,
+        name,
+        language: 'JAVASCRIPT',
+        context: 'AUTHENTICATION_SERVER_SIDE',
+        script: {
+          file: `scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`,
+        },
+        ...members,
+      }),
+      [`realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`]:
+        '// the text of the file\n',
     }),
   },
   {
@@ -546,7 +571,10 @@ describe('the rows of this table', () => {
   });
 });
 
-describe.each(ROWS)('the push of $key ($engine)', (row) => {
+/** The rows whose push checks every member for the ESVs that it names (the scripts check the text only). */
+const GENERIC_ROWS = ROWS.filter(({ textOnly }) => !textOnly);
+
+describe.each(GENERIC_ROWS)('the push of $key ($engine)', (row) => {
   const [first, second] = row.names ?? ['a', 'b'];
   const named = (members: Record<string, unknown>) => row.make(first, members);
 
@@ -1153,6 +1181,88 @@ describe('the guard is not asked twice for script text that the write of a custo
       'Configuration names an ESV that does not exist in this tenant: &{esv.other.name} (id esv-other-name).'
     );
     expect(writes(tenant)).toEqual([]);
+  });
+});
+
+describe('the push of scripts checks the text that its write checks as script text, and no other member', () => {
+  const scripts = ROWS.find(({ key }) => key === 'scripts') as Row;
+
+  /** The files of a script whose text is the text given. */
+  const scriptWithText = (text: string, members: object = {}) => ({
+    ...scripts.make('a', members),
+    'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/a.js':
+      text,
+  });
+
+  it('a text that names a missing ESV is refused by the write, as script text, and by nothing else', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`),
+      tenant
+    );
+
+    expect(outcomes).toHaveLength(1);
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(
+      'Script text names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name).'
+    );
+    expect(writes(tenant)).toEqual([]);
+    expect(esvReads(tenant)).toHaveLength(2);
+  });
+
+  it('with the override, the text is checked once, as script text', async () => {
+    const tenant = tenantWith();
+    tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    const debugged: string[] = [];
+    tenant.state.setDebugHandler((message) => debugged.push(String(message)));
+
+    const outcomes = await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    const checks = debugged.filter((line) => line.includes('ESV placeholder'));
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toContain('in script text');
+  });
+
+  it('a member of the script other than its text is not checked: the text is checked once, as script text, and nothing is checked as configuration', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+    tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    const debugged: string[] = [];
+    tenant.state.setDebugHandler((message) => debugged.push(String(message)));
+
+    await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`, { description: '&{esv.other.name}' }),
+      tenant
+    );
+
+    const checks = debugged.filter((line) => line.includes('ESV placeholder'));
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toContain('in script text');
+  });
+
+  it('a member other than the text that names a missing ESV is written as it stands in the file, whatever the text holds', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+
+    const outcomes = await pushRow(
+      scripts,
+      scriptWithText(`// ${MISSING}\n`, {
+        description: '&{esv.other.name}',
+        note: '&{esv.third.name}',
+        [`&{esv.fourth.name}`]: 'x',
+      }),
+      tenant
+    );
+
+    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(writes(tenant)).toHaveLength(1);
+    expect(JSON.stringify(writes(tenant)[0])).toContain('&{esv.other.name}');
   });
 });
 

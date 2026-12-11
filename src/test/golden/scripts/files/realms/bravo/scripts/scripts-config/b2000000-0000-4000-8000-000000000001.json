@@ -1,0 +1,16 @@
+{
+  "_id": "b2000000-0000-4000-8000-000000000001",
+  "context": "AUTHENTICATION_SERVER_SIDE",
+  "createdBy": "id=neo,ou=user,dc=matrix",
+  "creationDate": 1700000000000,
+  "default": true,
+  "description": "Default script of the matrix",
+  "evaluatorVersion": "2.0",
+  "language": "JAVASCRIPT",
+  "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+  "lastModifiedDate": 1700086400000,
+  "name": "Matrix Default",
+  "script": {
+    "file": "scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Default.js"
+  }
+}
