@@ -537,6 +537,80 @@ cases.push(
   }
 );
 
+// the label of the element that a set-in-element step changes (the type, else the id),
+// and a number parameter on each of its bounds
+const labelled = (list: unknown[]) => ({ validator: list });
+const minLengthParam = (minLength: number) => ({ minLength });
+cases.push(
+  {
+    name: 'probe set-in-element: an element that has a type and an id',
+    check: policyProbe(
+      [
+        {
+          op: 'set-in-element',
+          from: 'validator',
+          where: { path: 'enabled', op: 'eq', value: true },
+          path: 'minPasswordLength',
+          to: 12,
+        },
+      ],
+      lacksNever
+    ),
+    data: labelled([
+      {
+        _id: 'v-id',
+        type: 'length-based',
+        enabled: true,
+        minPasswordLength: 8,
+      },
+    ]),
+  },
+  {
+    name: 'probe set-in-element: an element that has an id and no type',
+    check: policyProbe(
+      [
+        {
+          op: 'set-in-element',
+          from: 'validator',
+          where: { path: 'enabled', op: 'eq', value: true },
+          path: 'minPasswordLength',
+          to: 12,
+        },
+      ],
+      lacksNever
+    ),
+    data: labelled([{ _id: 'v-id', enabled: true, minPasswordLength: 8 }]),
+  },
+  {
+    name: 'probe set-in-element: an element that has neither a type nor an id',
+    check: policyProbe(
+      [
+        {
+          op: 'set-in-element',
+          from: 'validator',
+          where: { path: 'enabled', op: 'eq', value: true },
+          path: 'minPasswordLength',
+          to: 12,
+        },
+      ],
+      lacksNever
+    ),
+    data: labelled([{ enabled: true, minPasswordLength: 8 }]),
+  },
+  {
+    name: 'password.min-length: a parameter on its maximum',
+    check: bundled('password.min-length'),
+    data: labelled([]),
+    params: minLengthParam(128),
+  },
+  {
+    name: 'password.min-length: a parameter on its minimum',
+    check: bundled('password.min-length'),
+    data: labelled([]),
+    params: minLengthParam(8),
+  }
+);
+
 /** The digest of what a scan and the simulation of its mitigation answer for one case. */
 const outcomeOf = async ({ check, data, params }: Case) => {
   const checkParams = { [check.id]: params ?? {} };
@@ -715,6 +789,14 @@ const GOLDEN: Record<string, string> = {
   'probe set: a literal of 20 levels': '15d69bbe588af8fd9a9b',
   'probe remove-values: items that are lists and objects':
     '8ca4b1f0dd0123889935',
+  'probe set-in-element: an element that has a type and an id':
+    'd724218141b3e38475fa',
+  'probe set-in-element: an element that has an id and no type':
+    '74fc1e28f84d28576dcf',
+  'probe set-in-element: an element that has neither a type nor an id':
+    'c3c0b1bd331586d35827',
+  'password.min-length: a parameter on its maximum': 'b76acbdf1534d682282b',
+  'password.min-length: a parameter on its minimum': 'a75ac56cdf4ad2508b66',
 };
 
 describe('what a scan produces does not change', () => {

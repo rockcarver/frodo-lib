@@ -1427,3 +1427,83 @@ describe('writes applied to data, and assertions on it', () => {
     ).toBe(false);
   });
 });
+
+describe('a set-in-element step, whole when it is raw and printable when it is not', () => {
+  const secret = 'canary-pw';
+  const long = [
+    'https://user:',
+    secret,
+    `@host.example.com/${'x'.repeat(1500)}`,
+  ].join('');
+  const stepFor = (to: unknown): SecurityScriptStep[] => [
+    {
+      op: 'set-in-element',
+      from: 'validator',
+      where: { path: 'enabled', op: 'eq', value: true },
+      path: 'minPasswordLength',
+      to,
+    },
+  ];
+  const dataOf = (element: Record<string, unknown>) => ({
+    validator: [{ enabled: true, minPasswordLength: long, ...element }],
+  });
+
+  it('keeps the value it replaces and the value it writes whole and unmasked when it is raw', () => {
+    const [step] = interpretSecurityScript(
+      stepFor(long),
+      dataOf({ type: 'length-based' }),
+      { policy },
+      true
+    );
+    expect(step).toMatchObject({
+      op: 'set-in-element',
+      list: 'validator',
+      index: 0,
+      path: 'minPasswordLength',
+      from: long,
+      to: long,
+      writes: true,
+    });
+  });
+
+  it('cuts and masks the same two values when it is not raw', () => {
+    const [step] = interpretSecurityScript(
+      stepFor(long),
+      dataOf({ type: 'length-based' }),
+      { policy }
+    );
+    for (const value of [step.from, step.to]) {
+      expect(String(value)).not.toContain(secret);
+      expect(String(value).length).toBeLessThan(long.length);
+      expect(String(value)).toContain('https://***@host.example.com/');
+    }
+  });
+
+  it.each([
+    ['a type and an id', { type: 'length-based', _id: 'v-id' }, 'length-based'],
+    ['an id and no type', { _id: 'v-id' }, 'v-id'],
+    ['neither a type nor an id', {}, 'null'],
+  ])(
+    'names an element that has %s by its type, else its id, else null',
+    (_name, element, label) => {
+      for (const raw of [true, false]) {
+        const [step] = interpretSecurityScript(
+          stepFor(12),
+          dataOf(element),
+          { policy },
+          raw
+        );
+        expect(step.element).toBe(label);
+      }
+    }
+  );
+
+  it('names an element by its whole type when it is raw, and by a cut and masked one when it is not', () => {
+    const data = dataOf({ type: long });
+    const [raw] = interpretSecurityScript(stepFor(12), data, { policy }, true);
+    const [report] = interpretSecurityScript(stepFor(12), data, { policy });
+    expect(raw.element).toBe(long);
+    expect(report.element).not.toContain(secret);
+    expect((report.element as string).length).toBeLessThan(long.length);
+  });
+});

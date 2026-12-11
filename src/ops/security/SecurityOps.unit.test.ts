@@ -361,6 +361,36 @@ describe('the planning of mitigations on the facade', () => {
     }
   });
 
+  it('plans the findings that it is given, whatever else the options hold', async () => {
+    const security = Security(state);
+    const scanned = await security.scan({
+      realm: 'alpha',
+      versions: { lib: NEWEST_VERSION },
+      checks: ['authn.lockout-disabled'],
+      readSource: lockoutSource,
+    });
+    const [finding] = scanned.findings;
+    const other = { ...finding, id: 'SEC-ATH-00000000' };
+    const plans = await security.mitigate.plan([finding], {
+      versions: { lib: NEWEST_VERSION },
+      readSource: lockoutSource,
+      findings: [other],
+      state: {},
+    } as never);
+    expect(plans.map((plan) => plan.findingId)).toEqual([finding.id]);
+    expect(plans[0].status).toBe('ready');
+  });
+
+  it('refuses a list that holds something that is not a finding with a FrodoError, not a TypeError', async () => {
+    const security = Security(state);
+    for (const entries of [[null], [{}], 'a text', undefined])
+      await expect(
+        security.mitigate.plan(entries as never, {
+          readSource: lockoutSource,
+        })
+      ).rejects.toThrow(FrodoError);
+  });
+
   it('wraps what its source reader throws, and plans nothing for no finding', async () => {
     const security = Security(state);
     expect(await security.mitigate.plan([])).toEqual([]);

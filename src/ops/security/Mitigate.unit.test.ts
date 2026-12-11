@@ -31,6 +31,7 @@ import type {
   SecuritySourceName,
   SecurityWritePlan,
 } from './SecurityTypes';
+import { readProviderSecuritySource } from './Sources/OAuth2Provider';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const policy = policyJson as Record<string, unknown>;
@@ -581,6 +582,31 @@ describe('a plan is as fresh as the read it comes from', () => {
     expect(result.reason).toContain('do not make the finding go away');
   });
 
+  it('gives the reason of a refusal that is true: an assertion that fails is not a finding that stays', async () => {
+    const grants = 'advancedOAuth2ClientConfig.grantTypes';
+    const check = grantCheck([
+      { op: 'remove-values', path: grants, values: ['bad'] },
+      {
+        op: 'assert',
+        that: { path: grants, op: 'containsAny', value: ['code'] },
+      },
+    ]);
+    const readSource = readerOf({
+      'oauth2-clients': [client('c1', ['bad'])],
+    });
+    const layers = [layerOf(check)];
+    const findings = await scan(['xx.grant'], readSource, { layers });
+    const [result] = await plan(findings, readSource, { layers });
+    // the finding is gone from the copy, and the assertion does not hold on it
+    expect(result).toMatchObject({
+      status: 'refused',
+      writes: [],
+      simulation: { clears: false, remaining: 0, assertsOk: false },
+    });
+    expect(result.reason).toContain('assertion');
+    expect(result.reason).not.toContain('go away');
+  });
+
   it('refuses writes whose result cannot be evaluated, never calls them a clean copy', async () => {
     const check = policyCheck([
       { op: 'set', path: 'validator', to: 'not a list' },
@@ -595,6 +621,8 @@ describe('a plan is as fresh as the read it comes from', () => {
       writes: [],
       simulation: { clears: false, remaining: 0 },
     });
+    expect(result.reason).toContain('cannot be evaluated');
+    expect(result.reason).not.toContain('go away');
   });
 
   it('refuses a mitigation that resolves to no write, and a step with no value to write', async () => {
@@ -904,6 +932,407 @@ describe('a finding on a source of many pages, and two clients that share a cut 
   });
 });
 
+describe('data that the writes do not fit', () => {
+  const providerCheck = (): SecurityCheck =>
+    grantCheck(
+      [
+        {
+          op: 'set',
+          path: 'advancedOAuth2Config.codeVerifierEnforced',
+          to: 'true',
+        },
+      ],
+      {
+        id: 'xx.provider',
+        family: 'XPR',
+        title: 'The provider of {realm} does not enforce PKCE',
+        read: 'oauth2-provider',
+        evaluate: {
+          type: 'property',
+          path: 'advancedOAuth2Config.codeVerifierEnforced',
+          op: 'absent',
+        },
+        subject: { type: 'oauth2-provider', id: '{realm}' },
+        evidence: ['advancedOAuth2Config.codeVerifierEnforced'],
+        tests: [{ name: 'absent', data: {}, expect: 'finding' }],
+      }
+    );
+  const lockout = {
+    accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+  };
+
+  it('refuses the finding on the answer of a realm that has no OAuth2 provider, and plans the others of the call', async () => {
+    const layers = [layerOf(providerCheck())];
+    // the reader of the library answers null for a realm without a provider
+    const noProvider = () =>
+      readProviderSecuritySource({ state }, async () => null);
+    const answers = {
+      'oauth2-provider': noProvider,
+      'authn-settings': lockout,
+    };
+    const findings = await scan(
+      ['xx.provider', 'authn.lockout-disabled'],
+      readerOf(answers),
+      { layers, allowCustomAutomatic: true }
+    );
+    expect(findings.map((finding) => finding.check).sort()).toEqual([
+      'authn.lockout-disabled',
+      'xx.provider',
+    ]);
+    const results = await plan(findings, readerOf(answers), {
+      layers,
+      allowCustomAutomatic: true,
+    });
+    const byCheck = (check: string) =>
+      results[findings.findIndex((finding) => finding.check === check)];
+    expect(byCheck('xx.provider')).toMatchObject({
+      status: 'refused',
+      source: 'oauth2-provider',
+      writes: [],
+      simulation: { clears: false },
+    });
+    expect(byCheck('xx.provider').reason).toContain('cannot be evaluated');
+    expect(byCheck('authn.lockout-disabled').status).toBe('ready');
+  });
+
+  it('refuses the finding of a bundled check on a null answer, and does not throw', async () => {
+    const readSource = readerOf({
+      'password-policy': () => null,
+      'authn-settings': lockout,
+    });
+    const findings = await scan(
+      ['password.no-dictionary', 'authn.lockout-disabled'],
+      readSource
+    );
+    expect(findings).toHaveLength(2);
+    const results = await plan(findings, readSource);
+    expect(results.map((result) => result.status)).toEqual(
+      findings.map((finding) =>
+        finding.check === 'password.no-dictionary' ? 'refused' : 'ready'
+      )
+    );
+    const refused = results.find((result) => result.status === 'refused');
+    expect(refused).toMatchObject({
+      writes: [],
+      simulation: { clears: false },
+    });
+    expect(refused?.reason).toContain('cannot be evaluated');
+  });
+
+  it.each([
+    ['a text', 'not an object'],
+    ['a number', 7],
+    ['a boolean', true],
+  ])('refuses the finding on an answer that is %s', async (_name, answer) => {
+    const layers = [layerOf(providerCheck())];
+    const readSource = readerOf({ 'oauth2-provider': () => answer });
+    const findings = await scan(['xx.provider'], readSource, {
+      layers,
+      allowCustomAutomatic: true,
+    });
+    expect(findings).toHaveLength(1);
+    const [result] = await plan(findings, readSource, {
+      layers,
+      allowCustomAutomatic: true,
+    });
+    expect(result).toMatchObject({
+      status: 'refused',
+      writes: [],
+      simulation: { clears: false },
+    });
+    expect(result.reason).toContain('cannot be evaluated');
+  });
+});
+
+describe('an id that does not tell one live finding of the check of the finding', () => {
+  const grants = 'advancedOAuth2ClientConfig.grantTypes';
+  const uris = 'coreOAuth2ClientConfig.redirectionUris';
+  // Two client ids that are the same for the first 4096 characters, and whose findings
+  // of `xx.grant` in the realm alpha share the first 8 hex characters of their id.
+  const prefix = `${'c'.repeat(4200)}-`;
+  const first = `${prefix}3790`;
+  const second = `${prefix}27494`;
+  const withUris = (id: string, grantTypes: string[], uri: string) =>
+    client(id, grantTypes, {
+      coreOAuth2ClientConfig: { redirectionUris: [uri] },
+    });
+
+  it('plans each client of a real collided pair from its own element, and refuses the one that stays a finding', async () => {
+    // the second client has a reason that the mitigation does not touch
+    const check = grantCheck(
+      [{ op: 'remove-values', path: grants, values: ['bad'] }],
+      {
+        evaluate: {
+          type: 'each',
+          where: {
+            any: [
+              { path: grants, op: 'anyMatches', value: '^bad$' },
+              { path: uris, op: 'anyMatches', value: '^http:' },
+            ],
+          },
+        },
+        evidence: [grants, uris],
+      }
+    );
+    const layers = [layerOf(check)];
+    const list = [
+      withUris(first, ['bad'], 'https://ok.example.com/cb'),
+      withUris(second, ['bad'], 'http://still-insecure.example.com/cb'),
+    ];
+    const findings = await scan(
+      ['xx.grant'],
+      readerOf({ 'oauth2-clients': list }),
+      {
+        layers,
+      }
+    );
+    expect(findings).toHaveLength(2);
+    // the ids collide on 8 characters, so the scan gives both the longer form
+    expect(findings[0].subject.id).toBe(findings[1].subject.id);
+    expect(findings[0].id.slice(0, 16)).toBe(findings[1].id.slice(0, 16));
+    expect(findings[0].id).not.toBe(findings[1].id);
+    expect(findings.every((finding) => finding.id.length > 16)).toBe(true);
+    const staying = findings.find((finding) =>
+      JSON.stringify(finding.evidence).includes('http://still-insecure')
+    ) as SecurityFinding;
+    const clearing = findings.find(
+      (finding) => finding !== staying
+    ) as SecurityFinding;
+    for (const answer of [list, [...list].reverse()]) {
+      const results = await plan(
+        findings,
+        readerOf({ 'oauth2-clients': answer }),
+        { layers }
+      );
+      const of = (finding: SecurityFinding) =>
+        results[findings.indexOf(finding)];
+      expect(of(clearing)).toMatchObject({
+        status: 'ready',
+        subject: { id: clearing.subject.id },
+      });
+      expect(of(staying)).toMatchObject({
+        status: 'refused',
+        writes: [],
+        simulation: { clears: false, remaining: 1 },
+      });
+      for (const finding of [staying, clearing]) {
+        const [alone] = await plan(
+          [finding],
+          readerOf({ 'oauth2-clients': answer }),
+          { layers }
+        );
+        expect(alone.status).toBe(finding === clearing ? 'ready' : 'refused');
+      }
+    }
+  });
+
+  it('refuses a short id that two live findings of the check now match, and never plans one of them', async () => {
+    const check = grantCheck(
+      [
+        { op: 'set', path: uris, to: ['https://fixed.example.com/cb'] },
+        { op: 'remove-values', path: grants, values: ['bad'] },
+      ],
+      { evidence: [grants] }
+    );
+    const layers = [layerOf(check)];
+    // scanned before the second client existed: the id has its short form
+    const [seen] = await scan(
+      ['xx.grant'],
+      readerOf({
+        'oauth2-clients': [
+          withUris(second, ['bad'], 'https://b.example.com/cb'),
+        ],
+      }),
+      { layers }
+    );
+    expect(seen.id).toHaveLength('SEC-XGR-'.length + 8);
+    // now both clients are there, the first of them first, with the same evidence
+    const now = {
+      'oauth2-clients': [
+        withUris(first, ['bad'], 'https://a.example.com/cb'),
+        withUris(second, ['bad'], 'https://b.example.com/cb'),
+      ],
+    };
+    const [result] = await plan([seen], readerOf(now), { layers });
+    expect(result).toMatchObject({
+      findingId: seen.id,
+      status: 'refused',
+      source: 'oauth2-clients',
+      writes: [],
+    });
+    expect(result.reason).toContain('more than one finding');
+    expect(result.simulation).toBeUndefined();
+  });
+
+  it('refuses a finding whose id belongs to another check of the same family', async () => {
+    const readSource = readerOf({
+      'oauth2-clients': [client('c1', ['implicit', 'password', 'code'])],
+    });
+    const found = await scan(
+      ['oauth2.client.implicit-grant', 'oauth2.client.password-grant'],
+      readSource
+    );
+    expect(found).toHaveLength(2);
+    const implicit = found.find(
+      (finding) => finding.check === 'oauth2.client.implicit-grant'
+    ) as SecurityFinding;
+    const password = found.find(
+      (finding) => finding.check === 'oauth2.client.password-grant'
+    ) as SecurityFinding;
+    // the two ids have one family, and the finding below has the id of the one and the check of the other
+    expect(implicit.id.slice(0, 8)).toBe(password.id.slice(0, 8));
+    const forged = { ...implicit, check: 'oauth2.client.password-grant' };
+    const results = await plan([implicit, forged, password], readSource);
+    expect(results.map((result) => result.status)).toEqual([
+      'ready',
+      'refused',
+      'ready',
+    ]);
+    expect(results[1].writes).toEqual([]);
+    expect(results[1].report).toBeUndefined();
+    expect(results[1].reason).toContain('does not belong to its check');
+    expect(results[0].report?.summary).toContain('implicit');
+    expect(results[2].report?.summary).not.toContain('implicit');
+  });
+
+  it('refuses a finding whose id has the family of another check, or no id of this library, without reading anything', async () => {
+    const [finding] = await scan(
+      ['authn.lockout-disabled'],
+      readerOf({
+        'authn-settings': {
+          accountlockout: { loginFailureLockoutMode: false },
+        },
+      })
+    );
+    const readSource = readerOf({});
+    const results = await plan(
+      [
+        { ...finding, check: 'oauth2.client.implicit-grant' },
+        { ...finding, id: finding.id.toLowerCase() },
+        { ...finding, id: 'not an id' },
+      ],
+      readSource
+    );
+    for (const result of results) {
+      expect(result).toMatchObject({ status: 'refused', writes: [] });
+      expect(result.reason).toContain('does not belong to its check');
+    }
+    expect(readSource).not.toHaveBeenCalled();
+  });
+});
+
+describe('several checks of one source, and several sources', () => {
+  it('keeps a check that cannot be evaluated from making the plans of the other checks of its source unreadable', async () => {
+    const good = {
+      'oauth2-clients': [
+        {
+          _id: 'c1',
+          advancedOAuth2ClientConfig: { grantTypes: ['implicit', 'code'] },
+          coreOAuth2ClientConfig: {
+            redirectionUris: ['http://x.example.com/cb'],
+          },
+        },
+      ],
+    };
+    const readGood = readerOf(good);
+    const found = await scan(
+      ['oauth2.client.implicit-grant', 'oauth2.client.insecure-redirect'],
+      readGood
+    );
+    expect(found).toHaveLength(2);
+    // now the redirect addresses are a text, which only the second check cannot read
+    const bad = {
+      'oauth2-clients': [
+        {
+          _id: 'c1',
+          advancedOAuth2ClientConfig: { grantTypes: ['implicit', 'code'] },
+          coreOAuth2ClientConfig: {
+            redirectionUris: 'http://x.example.com/cb',
+          },
+        },
+      ],
+    };
+    const results = await plan(found, readerOf(bad));
+    const by = Object.fromEntries(
+      results.map((result, index) => [found[index].check, result])
+    );
+    expect(by['oauth2.client.implicit-grant'].status).toBe('ready');
+    expect(by['oauth2.client.insecure-redirect']).toMatchObject({
+      status: 'unreadable',
+      source: 'oauth2-clients',
+      writes: [],
+    });
+    expect(by['oauth2.client.insecure-redirect'].reason).toContain(
+      'oauth2.client.insecure-redirect'
+    );
+  });
+
+  it('refuses only the checks of a source that the deployment does not offer, and says which source it was', async () => {
+    const answers = {
+      'authn-settings': {
+        accountlockout: {
+          loginFailureLockoutMode: false,
+          loginFailureCount: 5,
+        },
+      },
+      'session-service': { maxIdleTime: 120, maxSessionTime: 1200 },
+    };
+    const found = await scan(
+      ['authn.lockout-disabled', 'session.idle-timeout-long'],
+      readerOf(answers)
+    );
+    expect(found).toHaveLength(2);
+    const results = await plan(
+      found,
+      readerOf({
+        ...answers,
+        'session-service': () => {
+          throw new SecuritySourceNotApplicableError(
+            'The service is not offered here'
+          );
+        },
+      })
+    );
+    const by = Object.fromEntries(
+      results.map((result, index) => [found[index].check, result])
+    );
+    expect(by['authn.lockout-disabled'].status).toBe('ready');
+    expect(by['session.idle-timeout-long']).toMatchObject({
+      status: 'refused',
+      source: 'session-service',
+      writes: [],
+    });
+    expect(by['session.idle-timeout-long'].reason).toContain(
+      'not offered here'
+    );
+  });
+
+  it('gives the plan of a manual mitigation the guidance of the live read, not of the finding that was passed in', async () => {
+    const check = grantCheck([], {
+      id: 'xx.man',
+      family: 'XMA',
+      mitigation: {
+        strategy: 'manual',
+        summary: 'Change the grant by hand.',
+        manual: { console: 'Clients' },
+        reversible: false,
+        preconditions: [],
+      } as SecurityCheck['mitigation'],
+    });
+    const layers = [layerOf(check)];
+    const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
+    const [finding] = await scan(['xx.man'], readSource, { layers });
+    const tampered = {
+      ...finding,
+      mitigation: { ...finding.mitigation, summary: 'Do something else.' },
+    };
+    const [result] = await plan([tampered], readSource, { layers });
+    expect(result).toMatchObject({ status: 'manual', writes: [] });
+    expect(result.report).toEqual(finding.mitigation);
+    expect(result.report?.summary).toBe('Change the grant by hand.');
+  });
+});
+
 describe('a plan reads only what it needs, once', () => {
   const answers: Answers = {
     'authn-settings': {
@@ -948,6 +1377,33 @@ describe('a plan reads only what it needs, once', () => {
     expect(await plan([], readSource)).toEqual([]);
     // no finding has no realm, so a realm that is asked for is not compared with one
     expect(await plan([], readSource, { realm: 'bravo' })).toEqual([]);
+    expect(readSource).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list that holds something that is not a finding, with a FrodoError', async () => {
+    const readSource = readerOf({});
+    const [finding] = await scan(
+      ['authn.lockout-disabled'],
+      readerOf({
+        'authn-settings': {
+          accountlockout: { loginFailureLockoutMode: false },
+        },
+      })
+    );
+    for (const entries of [
+      [null],
+      [undefined],
+      ['SEC-ATH-00000000'],
+      [{ ...finding, id: 7 }],
+      [{ ...finding, check: undefined }],
+      [{ ...finding, realm: null }],
+      [finding, null],
+      'not a list',
+      null,
+    ])
+      await expect(plan(entries as never, readSource)).rejects.toThrow(
+        FrodoError
+      );
     expect(readSource).not.toHaveBeenCalled();
   });
 
