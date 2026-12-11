@@ -425,6 +425,140 @@ export interface RunSecurityChecksResult {
   notApplicable: SecurityNotApplicableCheck[];
 }
 
+/**
+ * The value of every parameter of a check's mitigation: the one that the caller
+ * gave, else the default (which may name a policy value), checked against the
+ * type, the bounds and the enumeration of the parameter.
+ */
+function resolveSecurityParameters(
+  check: SecurityCheck,
+  params: Record<string, Record<string, unknown>>,
+  policy: DataObject
+): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  for (const [name, specification] of Object.entries(
+    check.mitigation.params ?? {}
+  )) {
+    const raw =
+      params[check.id]?.[name] ?? resolve(specification.default, { policy });
+    const value = specification.type === 'number' ? Number(raw) : raw;
+    if (
+      (specification.type === 'number' &&
+        (Number.isNaN(value) ||
+          (specification.min !== undefined &&
+            Number(value) < specification.min) ||
+          (specification.max !== undefined &&
+            Number(value) > specification.max))) ||
+      (specification.type === 'string' && typeof value !== 'string') ||
+      (specification.type === 'boolean' && typeof value !== 'boolean')
+    )
+      throw new Error(`${check.id}: parameter ${name} has an invalid value`);
+    if (specification.enum && !specification.enum.includes(value))
+      throw new Error(
+        `${check.id}: parameter ${name}=${String(raw)} is not allowed`
+      );
+    output[name] = value;
+  }
+  return output;
+}
+
+/**
+ * Turn the script of a mitigation into the writes it would make on this data.
+ * The values are bounded and masked like evidence, because the writes go into a
+ * report.
+ */
+function interpretSecurityScript(
+  script: SecurityScriptStep[],
+  data: unknown,
+  scope: Scope
+): SecurityResolvedWrite[] {
+  const output: SecurityResolvedWrite[] = [];
+  for (const step of script) {
+    if (step.when && !testPredicate(step.when, data, scope)) continue;
+    if (step.op === 'set') {
+      if (!step.path) throw new Error('A set step needs a path');
+      output.push({
+        op: step.op,
+        path: step.path,
+        from: safeSecurityEvidenceValue(securityGet(data, step.path)),
+        to: safeSecurityPlanValue(resolve(step.to, scope, true)),
+        writes: true,
+      });
+    } else if (step.op === 'remove-values') {
+      if (!step.path) throw new Error('A remove-values step needs a path');
+      const current = listAt(data, step.path);
+      const expression = step.matching
+        ? compileSecurityRegex(step.matching)
+        : null;
+      const gone = expression
+        ? current.filter((item) => securityRegexTest(expression, item))
+        : (resolve(step.values, scope) as unknown[]);
+      if (!Array.isArray(gone))
+        throw new SecurityShapeError(
+          'The values of a remove-values step are not a list'
+        );
+      output.push({
+        op: step.op,
+        path: step.path,
+        from: safeSecurityEvidenceValue(current),
+        to: safeSecurityEvidenceValue(
+          current.filter((item) => !gone.includes(item))
+        ),
+        writes: true,
+      });
+    } else if (step.op === 'add-element') {
+      if (typeof step.to !== 'string')
+        throw new Error('An add-element step needs a target path in to');
+      output.push({
+        op: step.op,
+        path: step.to,
+        from: null,
+        to: safeSecurityPlanValue(resolve(step.value, scope, true)),
+        writes: true,
+      });
+    } else if (step.op === 'set-in-element') {
+      if (!step.from || !step.path)
+        throw new Error('A set-in-element step needs from and path');
+      const list = listAt(data, step.from) as DataObject[];
+      const index = list.findIndex((item) =>
+        step.where ? testPredicate(step.where, item, scope) : false
+      );
+      const element = list[index];
+      output.push({
+        op: step.op,
+        list: step.from,
+        path: step.path,
+        index,
+        element: safeSecurityEvidenceValue(
+          String(element?.type ?? element?._id ?? null)
+        ) as string,
+        from: safeSecurityEvidenceValue(securityGet(element, step.path)),
+        to: safeSecurityPlanValue(resolve(step.to, scope, true)),
+        writes: true,
+      });
+    } else if (step.op === 'foreach') {
+      // One step per item, however long the list: a plan is never cut, because
+      // a cut plan would describe a change that is not the one to make (the
+      // values inside a step are bounded, the number of steps is not).
+      if (!step.in || !step.as)
+        throw new Error('A foreach step needs in and as');
+      for (const item of listAt(data, step.in)) {
+        const nestedScope = { ...scope, [step.as]: item };
+        if (step.where && !testPredicate(step.where, item, nestedScope))
+          continue;
+        output.push(
+          ...interpretSecurityScript(step.do ?? [], data, nestedScope)
+        );
+      }
+    } else if (step.op === 'assert') {
+      output.push({ op: step.op, that: step.that, writes: false });
+    } else {
+      throw new Error(`Unknown mitigation operation: ${String(step.op)}`);
+    }
+  }
+  return output;
+}
+
 /** Evaluate checks against caller-supplied source data, reading each source once. */
 export async function runSecurityChecks({
   checks,
@@ -476,124 +610,6 @@ export async function runSecurityChecks({
       }
     );
 
-  const resolveParams = (check: SecurityCheck): Record<string, unknown> => {
-    const output: Record<string, unknown> = {};
-    for (const [name, specification] of Object.entries(
-      check.mitigation.params ?? {}
-    )) {
-      const raw =
-        params[check.id]?.[name] ?? resolve(specification.default, { policy });
-      const value = specification.type === 'number' ? Number(raw) : raw;
-      if (
-        (specification.type === 'number' &&
-          (Number.isNaN(value) ||
-            (specification.min !== undefined &&
-              Number(value) < specification.min) ||
-            (specification.max !== undefined &&
-              Number(value) > specification.max))) ||
-        (specification.type === 'string' && typeof value !== 'string') ||
-        (specification.type === 'boolean' && typeof value !== 'boolean')
-      )
-        throw new Error(`${check.id}: parameter ${name} has an invalid value`);
-      if (specification.enum && !specification.enum.includes(value))
-        throw new Error(
-          `${check.id}: parameter ${name}=${String(raw)} is not allowed`
-        );
-      output[name] = value;
-    }
-    return output;
-  };
-
-  const interpret = (
-    script: SecurityScriptStep[],
-    data: unknown,
-    scope: Scope
-  ): SecurityResolvedWrite[] => {
-    const output: SecurityResolvedWrite[] = [];
-    for (const step of script) {
-      if (step.when && !testPredicate(step.when, data, scope)) continue;
-      if (step.op === 'set') {
-        if (!step.path) throw new Error('A set step needs a path');
-        output.push({
-          op: step.op,
-          path: step.path,
-          from: safeSecurityEvidenceValue(securityGet(data, step.path)),
-          to: safeSecurityPlanValue(resolve(step.to, scope, true)),
-          writes: true,
-        });
-      } else if (step.op === 'remove-values') {
-        if (!step.path) throw new Error('A remove-values step needs a path');
-        const current = listAt(data, step.path);
-        const expression = step.matching
-          ? compileSecurityRegex(step.matching)
-          : null;
-        const gone = expression
-          ? current.filter((item) => securityRegexTest(expression, item))
-          : (resolve(step.values, scope) as unknown[]);
-        if (!Array.isArray(gone))
-          throw new SecurityShapeError(
-            'The values of a remove-values step are not a list'
-          );
-        output.push({
-          op: step.op,
-          path: step.path,
-          from: safeSecurityEvidenceValue(current),
-          to: safeSecurityEvidenceValue(
-            current.filter((item) => !gone.includes(item))
-          ),
-          writes: true,
-        });
-      } else if (step.op === 'add-element') {
-        if (typeof step.to !== 'string')
-          throw new Error('An add-element step needs a target path in to');
-        output.push({
-          op: step.op,
-          path: step.to,
-          from: null,
-          to: safeSecurityPlanValue(resolve(step.value, scope, true)),
-          writes: true,
-        });
-      } else if (step.op === 'set-in-element') {
-        if (!step.from || !step.path)
-          throw new Error('A set-in-element step needs from and path');
-        const list = listAt(data, step.from) as DataObject[];
-        const index = list.findIndex((item) =>
-          step.where ? testPredicate(step.where, item, scope) : false
-        );
-        const element = list[index];
-        output.push({
-          op: step.op,
-          list: step.from,
-          path: step.path,
-          index,
-          element: safeSecurityEvidenceValue(
-            String(element?.type ?? element?._id ?? null)
-          ) as string,
-          from: safeSecurityEvidenceValue(securityGet(element, step.path)),
-          to: safeSecurityPlanValue(resolve(step.to, scope, true)),
-          writes: true,
-        });
-      } else if (step.op === 'foreach') {
-        // One step per item, however long the list: a plan is never cut, because
-        // a cut plan would describe a change that is not the one to make (the
-        // values inside a step are bounded, the number of steps is not).
-        if (!step.in || !step.as)
-          throw new Error('A foreach step needs in and as');
-        for (const item of listAt(data, step.in)) {
-          const nestedScope = { ...scope, [step.as]: item };
-          if (step.where && !testPredicate(step.where, item, nestedScope))
-            continue;
-          output.push(...interpret(step.do ?? [], data, nestedScope));
-        }
-      } else if (step.op === 'assert') {
-        output.push({ op: step.op, that: step.that, writes: false });
-      } else {
-        throw new Error(`Unknown mitigation operation: ${String(step.op)}`);
-      }
-    }
-    return output;
-  };
-
   const plan = (
     check: SecurityCheck,
     data: unknown,
@@ -604,7 +620,7 @@ export async function runSecurityChecks({
       strategy: mitigation.strategy,
       summary: mitigation.summary,
       params: parameters,
-      steps: interpret(mitigation.script ?? [], data, {
+      steps: interpretSecurityScript(mitigation.script ?? [], data, {
         policy,
         param: parameters,
       }),
@@ -693,7 +709,11 @@ export async function runSecurityChecks({
       origin: check.origin ?? 'frodo',
       guide: check.guide,
       documentation: check.documentation,
-      mitigation: plan(check, planData, resolveParams(check)),
+      mitigation: plan(
+        check,
+        planData,
+        resolveSecurityParameters(check, params, policy)
+      ),
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
