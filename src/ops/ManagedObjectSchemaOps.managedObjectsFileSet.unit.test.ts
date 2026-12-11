@@ -621,6 +621,23 @@ describe('splitManagedObjectsConfig', () => {
       expect(result.fileSet.ownedFolders).toEqual([]);
     });
 
+    it('collides two types whose folder names are one name on a file system that ignores case: the first by name is written, whatever order the tenant answered in', () => {
+      const result = splitManagedObjectsConfig([
+        type('zion_a'),
+        type('Zion_A'),
+      ]);
+
+      expect(pathsOf(result.fileSet)).toEqual([`${FOLDER}/Zion_A/Zion_A.json`]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'collision',
+          id: 'zion_a',
+          firstId: 'Zion_A',
+          message: 'another object has the same folder name',
+        },
+      ]);
+    });
+
     it('collides two entries that have one name: the first of the answer is written', () => {
       const result = splitManagedObjectsConfig([
         type('zion_a', { description: 'first' }),
@@ -697,6 +714,27 @@ describe('splitManagedObjectsConfig', () => {
         ['unreadable', undefined],
         ['refused', 'zion_a'],
         ['refused', 'zion_b'],
+      ]);
+    });
+
+    it('gives the findings that are not unreadable by the name of the type, whichever step of the split made them', () => {
+      const result = splitManagedObjectsConfig([
+        // refused when the type is planned (a member whose name a file cannot have)
+        type('zion_e', { '..': script('x') }),
+        // a collision of the folder names
+        type('Zion_A'),
+        type('zion_a'),
+        // refused for its name
+        type('.'),
+        // refused when its files are made
+        type('zion_b', { onCreate: script(5) }),
+      ]);
+
+      expect(result.findings.map(({ kind, id }) => [kind, id])).toEqual([
+        ['refused', '.'],
+        ['collision', 'zion_a'],
+        ['refused', 'zion_b'],
+        ['refused', 'zion_e'],
       ]);
     });
 
