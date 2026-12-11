@@ -202,6 +202,7 @@ const PUSHES: Record<string, string[]> = {
     'mergeAndWriteRealmList',
   ],
   'ops/RemoteProxyOps.ts#pushRemoteProxiesConfig': ['mergeAndWriteList'],
+  'ops/ScriptOps.ts#pushScriptsConfig': ['mergeAndWriteRealmList'],
   'ops/SecretStoreOps.ts#pushSecretMappingsConfig': ['mergeAndWriteRealmList'],
 };
 
@@ -722,9 +723,9 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 28 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 29 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(28);
+    expect(Object.keys(report.pushes)).toHaveLength(29);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

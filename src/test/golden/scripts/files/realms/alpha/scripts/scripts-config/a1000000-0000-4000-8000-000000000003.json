@@ -1,0 +1,15 @@
+{
+  "_id": "a1000000-0000-4000-8000-000000000003",
+  "context": "POLICY_CONDITION",
+  "createdBy": "id=neo,ou=user,dc=matrix",
+  "creationDate": 1700000000000,
+  "default": false,
+  "description": "",
+  "language": "JAVASCRIPT",
+  "lastModifiedBy": "id=neo,ou=user,dc=matrix",
+  "lastModifiedDate": 1700086400000,
+  "name": "Template Literal",
+  "script": {
+    "file": "scripts-content/POLICY_CONDITION/Template Literal.js"
+  }
+}
