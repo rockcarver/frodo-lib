@@ -450,6 +450,7 @@ describe('a plan is as fresh as the read it comes from', () => {
     expect(result).toMatchObject({
       findingId: findings[0].id,
       status: 'gone',
+      source: 'authn-settings',
       writes: [],
     });
     expect(result.subject).toBeUndefined();
@@ -580,6 +581,30 @@ describe('a plan is as fresh as the read it comes from', () => {
     });
     expect(result.report?.steps).toHaveLength(1);
     expect(result.reason).toContain('do not make the finding go away');
+  });
+
+  it('gives the reason of the finding that stays when it stays and an assertion fails as well', async () => {
+    const grants = 'advancedOAuth2ClientConfig.grantTypes';
+    const check = grantCheck([
+      { op: 'remove-values', path: grants, values: ['bad'] },
+      {
+        op: 'assert',
+        that: { path: grants, op: 'containsAny', value: ['code'] },
+      },
+    ]);
+    // `worse` is a finding too, so removing `bad` leaves the finding in place
+    const readSource = readerOf({
+      'oauth2-clients': [client('c1', ['bad', 'worse'])],
+    });
+    const layers = [layerOf(check)];
+    const findings = await scan(['xx.grant'], readSource, { layers });
+    const [result] = await plan(findings, readSource, { layers });
+    expect(result).toMatchObject({
+      status: 'refused',
+      writes: [],
+      simulation: { clears: false, remaining: 1, assertsOk: false },
+    });
+    expect(result.reason).toContain('go away');
   });
 
   it('gives the reason of a refusal that is true: an assertion that fails is not a finding that stays', async () => {
@@ -960,6 +985,7 @@ describe('data that the writes do not fit', () => {
   const lockout = {
     accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
   };
+  const noCopy = { clears: false, remaining: 0, assertsOk: false };
 
   it('refuses the finding on the answer of a realm that has no OAuth2 provider, and plans the others of the call', async () => {
     const layers = [layerOf(providerCheck())];
@@ -989,8 +1015,9 @@ describe('data that the writes do not fit', () => {
       status: 'refused',
       source: 'oauth2-provider',
       writes: [],
-      simulation: { clears: false },
     });
+    // no assertion ran on a copy that could not be built, and no finding was counted
+    expect(byCheck('xx.provider').simulation).toEqual(noCopy);
     expect(byCheck('xx.provider').reason).toContain('cannot be evaluated');
     expect(byCheck('authn.lockout-disabled').status).toBe('ready');
   });
@@ -1012,10 +1039,8 @@ describe('data that the writes do not fit', () => {
       )
     );
     const refused = results.find((result) => result.status === 'refused');
-    expect(refused).toMatchObject({
-      writes: [],
-      simulation: { clears: false },
-    });
+    expect(refused).toMatchObject({ writes: [] });
+    expect(refused?.simulation).toEqual(noCopy);
     expect(refused?.reason).toContain('cannot be evaluated');
   });
 
@@ -1035,11 +1060,8 @@ describe('data that the writes do not fit', () => {
       layers,
       allowCustomAutomatic: true,
     });
-    expect(result).toMatchObject({
-      status: 'refused',
-      writes: [],
-      simulation: { clears: false },
-    });
+    expect(result).toMatchObject({ status: 'refused', writes: [] });
+    expect(result.simulation).toEqual(noCopy);
     expect(result.reason).toContain('cannot be evaluated');
   });
 });
@@ -1164,6 +1186,53 @@ describe('an id that does not tell one live finding of the check of the finding'
     expect(result.simulation).toBeUndefined();
   });
 
+  it('plans two findings of two checks of one family from their own elements when their short ids are the same', async () => {
+    const grants = 'advancedOAuth2ClientConfig.grantTypes';
+    const only = (id: string, word: string) =>
+      grantCheck([{ op: 'remove-values', path: grants, values: [word] }], {
+        id,
+        evaluate: {
+          type: 'each',
+          where: { path: grants, op: 'anyMatches', value: `^${word}$` },
+        },
+      });
+    const layers = [
+      layerOf(only('xx.grant', 'bad'), only('xx.grant2', 'worse')),
+    ];
+    // two clients, one for each check, whose two findings have the same id: the first
+    // 8 hex characters of their digests are equal, and they are of one family
+    const list = [
+      client('ca-186249', ['bad', 'keep']),
+      client('cb-18111', ['worse', 'keep2']),
+    ];
+    const readSource = readerOf({ 'oauth2-clients': list });
+    const [first] = await scan(['xx.grant'], readSource, { layers });
+    const [second] = await scan(['xx.grant2'], readSource, { layers });
+    expect(first.id).toBe(second.id);
+    expect(first.id).toHaveLength('SEC-XGR-'.length + 8);
+    expect(first.check).not.toBe(second.check);
+    const results = await plan(
+      [first, second],
+      readerOf({ 'oauth2-clients': list }),
+      {
+        layers,
+      }
+    );
+    expect(results.map((result) => result.status)).toEqual(['ready', 'ready']);
+    expect(results.map((result) => result.subject?.id)).toEqual([
+      'ca-186249',
+      'cb-18111',
+    ]);
+    expect(results[0].writes[0]).toMatchObject({
+      from: ['bad', 'keep'],
+      to: ['keep'],
+    });
+    expect(results[1].writes[0]).toMatchObject({
+      from: ['worse', 'keep2'],
+      to: ['keep2'],
+    });
+  });
+
   it('refuses a finding whose id belongs to another check of the same family', async () => {
     const readSource = readerOf({
       'oauth2-clients': [client('c1', ['implicit', 'password', 'code'])],
@@ -1191,6 +1260,7 @@ describe('an id that does not tell one live finding of the check of the finding'
     expect(results[1].writes).toEqual([]);
     expect(results[1].report).toBeUndefined();
     expect(results[1].reason).toContain('does not belong to its check');
+    expect(results[1].source).toBe('oauth2-clients');
     expect(results[0].report?.summary).toContain('implicit');
     expect(results[2].report?.summary).not.toContain('implicit');
   });
@@ -1390,17 +1460,18 @@ describe('a plan reads only what it needs, once', () => {
         },
       })
     );
-    for (const entries of [
-      [null],
-      [undefined],
-      ['SEC-ATH-00000000'],
-      [{ ...finding, id: 7 }],
-      [{ ...finding, check: undefined }],
-      [{ ...finding, realm: null }],
-      [finding, null],
-    ])
+    for (const [entries, position] of [
+      [[null], 0],
+      [[undefined], 0],
+      [['SEC-ATH-00000000'], 0],
+      [[{ ...finding, id: 7 }], 0],
+      [[{ ...finding, check: undefined }], 0],
+      [[{ ...finding, realm: null }], 0],
+      [[finding, null], 1],
+      [[finding, finding, 'text'], 2],
+    ] as [unknown[], number][])
       await expect(plan(entries as never, readSource)).rejects.toThrow(
-        /The entry \d+ of the findings to plan is not a finding/
+        `The entry ${position} of the findings to plan is not a finding`
       );
     for (const notAList of ['not a list', null, undefined, { length: 0 }])
       await expect(plan(notAList as never, readSource)).rejects.toThrow(

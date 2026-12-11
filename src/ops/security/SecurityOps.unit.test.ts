@@ -384,10 +384,11 @@ describe('the planning of mitigations on the facade', () => {
   it('refuses a list that holds something that is not a finding with a FrodoError, not a TypeError', async () => {
     const security = Security(state);
     for (const [entries, message] of [
-      [[null], 'is not a finding'],
-      [[{}], 'is not a finding'],
-      ['a text', 'are not a list'],
-      [undefined, 'are not a list'],
+      [[null], 'The entry 0 of the findings to plan is not a finding'],
+      [[{}], 'The entry 0 of the findings to plan is not a finding'],
+      [['x', 'y'], 'The entry 0 of the findings to plan is not a finding'],
+      ['a text', 'The findings to plan are not a list'],
+      [undefined, 'The findings to plan are not a list'],
     ] as [unknown, string][])
       await expect(
         security.mitigate.plan(entries as never, {
