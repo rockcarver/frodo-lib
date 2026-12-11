@@ -1,0 +1,121 @@
+{
+  "alpha": [
+    {
+      "_id": "",
+      "_rev": "-548141557",
+      "_type": {
+        "_id": "session",
+        "name": "Session",
+        "collection": false
+      },
+      "dynamic": {
+        "maxIdleTime": 30,
+        "maxSessionTime": 120,
+        "quotaLimit": 2,
+        "maxCachingTime": 3
+      }
+    },
+    {
+      "_id": "",
+      "_rev": "-1234567",
+      "_type": {
+        "_id": "baseurl",
+        "name": "Base URL Source",
+        "collection": false
+      },
+      "source": "FIXED_VALUE",
+      "fixedValue": "https://zion.example.com",
+      "contextPath": "/am",
+      "location": "/alpha"
+    },
+    {
+      "_id": "",
+      "_rev": "1077208638",
+      "_type": {
+        "_id": "SocialIdentityProviders",
+        "name": "Social Identity Provider Service",
+        "collection": false
+      },
+      "enabled": true,
+      "nextDescendents": [
+        {
+          "_id": "google",
+          "_rev": "1001",
+          "_type": {
+            "_id": "googleConfig",
+            "name": "Client configuration for Google.",
+            "collection": true
+          },
+          "clientId": "zion-google-client",
+          "clientAuthenticationMethod": "CLIENT_SECRET_POST",
+          "enabled": true,
+          "scopes": [
+            "openid",
+            "profile",
+            "email"
+          ],
+          "uiConfig": {
+            "buttonDisplayName": "Google"
+          }
+        },
+        {
+          "_id": "github",
+          "_rev": "1002",
+          "_type": {
+            "_id": "githubConfig",
+            "name": "Client configuration for GitHub.",
+            "collection": true
+          },
+          "clientId": "zion-github-client",
+          "enabled": false,
+          "scopes": [
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "_id": "",
+      "_rev": "42",
+      "_type": {
+        "_id": "DataStoreService",
+        "name": "Data Store Service",
+        "collection": false
+      },
+      "enabled": true
+    },
+    {
+      "_id": "",
+      "_rev": "55",
+      "_type": {
+        "_id": "policyconfiguration",
+        "name": "Policy Configuration",
+        "collection": false
+      },
+      "bindDn": "&{am.stores.user.username}",
+      "bindPassword": {
+        "$string": "&{am.stores.user.password}"
+      },
+      "ldapServer": [
+        "userstore-0.userstore:1389"
+      ]
+    }
+  ],
+  "bravo": [
+    {
+      "_id": "",
+      "_rev": "-99887766",
+      "_type": {
+        "_id": "session",
+        "name": "Session",
+        "collection": false
+      },
+      "dynamic": {
+        "maxIdleTime": 15,
+        "maxSessionTime": 60,
+        "quotaLimit": 5,
+        "maxCachingTime": 3
+      }
+    }
+  ]
+}

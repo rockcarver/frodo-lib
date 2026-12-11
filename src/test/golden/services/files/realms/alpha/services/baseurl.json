@@ -1,0 +1,12 @@
+{
+  "_id": "",
+  "_rev": "-1234567",
+  "_type": {
+    "_id": "baseurl",
+    "collection": false,
+    "name": "Base URL Source"
+  },
+  "contextPath": "/am",
+  "fixedValue": "https://zion.example.com",
+  "source": "FIXED_VALUE"
+}
