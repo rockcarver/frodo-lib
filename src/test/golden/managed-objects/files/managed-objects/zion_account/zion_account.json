@@ -1,0 +1,91 @@
+{
+  "actions": {
+    "lock": {
+      "apiDescriptor": {
+        "parameters": [
+          {
+            "name": "reason",
+            "required": true,
+            "type": "string"
+          }
+        ]
+      },
+      "file": "zion_account.actions.lock.js",
+      "type": "text/javascript"
+    },
+    "unbind": {
+      "file": "ui/unBindBehavior.js",
+      "type": "text/javascript"
+    }
+  },
+  "description": "cost US\\${price} stays text",
+  "name": "zion_account",
+  "onCreate": {
+    "file": "zion_account.onCreate.js",
+    "type": "text/javascript"
+  },
+  "onDelete": {
+    "file": "zion/onDelete-zion.js",
+    "type": "text/javascript"
+  },
+  "onUpdate": {
+    "file": "zion_account.onUpdate.js",
+    "type": "text/javascript"
+  },
+  "postCreate": {
+    "type": "text/javascript"
+  },
+  "schema": {
+    "properties": {
+      "code": {
+        "onRetrieve": {
+          "file": "zion_account.code.onRetrieve.js",
+          "type": "text/javascript"
+        },
+        "onStore": {
+          "file": "zion_account.code.onStore.js",
+          "type": "text/javascript"
+        },
+        "onValidate": {
+          "file": "zion_account.code.onValidate.js",
+          "type": "text/javascript"
+        },
+        "type": "string"
+      },
+      "label": {
+        "onStore": {
+          "file": "zion_account.label.onStore.js",
+          "type": "text/javascript"
+        },
+        "type": "string"
+      },
+      "owner": {
+        "resourceCollection": [
+          {
+            "label": "User",
+            "path": "managed/alpha_user"
+          }
+        ],
+        "title": "Owner",
+        "type": "relationship"
+      },
+      "peer": {
+        "resourceCollection": [
+          {
+            "label": "Account",
+            "path": "managed/zion_account"
+          }
+        ],
+        "title": "Peer",
+        "type": "relationship"
+      },
+      "serial": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code"
+    ],
+    "type": "object"
+  }
+}

@@ -1,0 +1,549 @@
+[
+  {
+    "name": "alpha_role",
+    "onDelete": {
+      "type": "text/javascript",
+      "file": "roles/onDelete-roles.js"
+    },
+    "postCreate": {
+      "type": "text/javascript",
+      "source": "require('roles/postOperation-roles').manageTemporalConstraints(resourceName);"
+    },
+    "postUpdate": {
+      "type": "text/javascript",
+      "source": "require('roles/postOperation-roles').manageTemporalConstraints(resourceName);"
+    },
+    "postDelete": {
+      "type": "text/javascript",
+      "source": "require('roles/postOperation-roles').manageTemporalConstraints(resourceName);"
+    },
+    "schema": {
+      "id": "urn:jsonschema:org:forgerock:openidm:managed:api:Role",
+      "$schema": "http://forgerock.org/json-schema#",
+      "type": "object",
+      "title": "Alpha realm - Role",
+      "icon": "fa-check-square-o",
+      "mat-icon": "assignment_ind",
+      "description": "",
+      "properties": {
+        "_id": {
+          "description": "Role ID",
+          "title": "Name",
+          "viewable": false,
+          "searchable": false,
+          "type": "string"
+        },
+        "name": {
+          "description": "The role name, used for display purposes.",
+          "title": "Name",
+          "viewable": true,
+          "searchable": true,
+          "type": "string"
+        },
+        "description": {
+          "description": "The role description, used for display purposes.",
+          "title": "Description",
+          "viewable": true,
+          "searchable": true,
+          "type": "string"
+        },
+        "members": {
+          "description": "Role Members",
+          "title": "Role Members",
+          "viewable": true,
+          "type": "array",
+          "returnByDefault": false,
+          "relationshipGrantTemporalConstraintsEnforced": true,
+          "items": {
+            "type": "relationship",
+            "id": "urn:jsonschema:org:forgerock:openidm:managed:api:Role:members:items",
+            "title": "Role Members Items",
+            "reverseRelationship": true,
+            "reversePropertyName": "roles",
+            "validate": true,
+            "properties": {
+              "_ref": {
+                "description": "References a relationship from a managed object",
+                "type": "string"
+              },
+              "_refProperties": {
+                "description": "Supports metadata within the relationship",
+                "type": "object",
+                "title": "Role Members Items _refProperties",
+                "properties": {
+                  "_id": {
+                    "description": "_refProperties object ID",
+                    "type": "string"
+                  },
+                  "_grantType": {
+                    "description": "Grant Type",
+                    "type": "string",
+                    "label": "Grant Type"
+                  }
+                }
+              }
+            },
+            "resourceCollection": [
+              {
+                "notify": true,
+                "conditionalAssociation": true,
+                "path": "managed/alpha_user",
+                "label": "User",
+                "query": {
+                  "queryFilter": "true",
+                  "fields": [
+                    "userName",
+                    "givenName",
+                    "sn"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "assignments": {
+          "description": "Managed Assignments",
+          "title": "Managed Assignments",
+          "viewable": true,
+          "returnByDefault": false,
+          "type": "array",
+          "items": {
+            "type": "relationship",
+            "id": "urn:jsonschema:org:forgerock:openidm:managed:api:Role:assignments:items",
+            "title": "Managed Assignments Items",
+            "reverseRelationship": true,
+            "reversePropertyName": "roles",
+            "notifySelf": true,
+            "validate": true,
+            "properties": {
+              "_ref": {
+                "description": "References a relationship from a managed object",
+                "type": "string"
+              },
+              "_refProperties": {
+                "description": "Supports metadata within the relationship",
+                "title": "Managed Assignments Items _refProperties",
+                "type": "object",
+                "properties": {
+                  "_id": {
+                    "description": "_refProperties object ID",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "resourceCollection": [
+              {
+                "path": "managed/alpha_assignment",
+                "label": "Assignment",
+                "query": {
+                  "queryFilter": "true",
+                  "fields": [
+                    "name"
+                  ]
+                }
+              }
+            ]
+          },
+          "notifyRelationships": [
+            "members"
+          ]
+        },
+        "condition": {
+          "description": "A conditional filter for this role",
+          "title": "Condition",
+          "viewable": false,
+          "searchable": false,
+          "isConditional": true,
+          "type": "string"
+        },
+        "temporalConstraints": {
+          "description": "An array of temporal constraints for a role",
+          "title": "Temporal Constraints",
+          "viewable": false,
+          "returnByDefault": true,
+          "isTemporalConstraint": true,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "title": "Temporal Constraints Items",
+            "properties": {
+              "duration": {
+                "description": "Duration",
+                "type": "string"
+              }
+            },
+            "required": [
+              "duration"
+            ],
+            "order": [
+              "duration"
+            ]
+          },
+          "notifyRelationships": [
+            "members"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "order": [
+        "_id",
+        "name",
+        "description",
+        "members",
+        "assignments",
+        "condition",
+        "temporalConstraints"
+      ]
+    }
+  },
+  {
+    "name": "alpha_user",
+    "onCreate": {
+      "type": "text/javascript",
+      "source": "require('onCreateUser').setDefaultFields(object);"
+    },
+    "onUpdate": {
+      "type": "text/javascript",
+      "source": "require('onUpdateUser').preserveLastSync(object, oldObject, request);"
+    },
+    "meta": {
+      "property": "_meta",
+      "resourceCollection": "managed/alpha_usermeta",
+      "trackedProperties": [
+        "createDate",
+        "lastChanged"
+      ]
+    },
+    "notifications": {},
+    "schema": {
+      "id": "urn:jsonschema:org:forgerock:openidm:managed:api:User",
+      "title": "Alpha realm - User",
+      "icon": "fa-user",
+      "mat-icon": "people",
+      "viewable": true,
+      "$schema": "http://json-schema.org/draft-03/schema",
+      "order": [
+        "_id",
+        "userName",
+        "password",
+        "givenName",
+        "cn",
+        "sn",
+        "mail",
+        "description",
+        "accountStatus",
+        "telephoneNumber",
+        "postalAddress",
+        "city",
+        "postalCode",
+        "country",
+        "stateProvince",
+        "roles",
+        "manager",
+        "authzRoles",
+        "reports",
+        "effectiveRoles",
+        "effectiveAssignments",
+        "lastSync",
+        "kbaInfo",
+        "preferences",
+        "consentedMappings",
+        "ownerOfOrg",
+        "adminOfOrg",
+        "memberOfOrg",
+        "memberOfOrgIDs",
+        "frIndexedString1",
+        "frIndexedString2",
+        "frIndexedString3",
+        "frIndexedString4",
+        "frIndexedString5",
+        "frUnindexedString1",
+        "frUnindexedString2",
+        "frUnindexedString3",
+        "frUnindexedString4",
+        "frUnindexedString5",
+        "frIndexedMultivalued1",
+        "frIndexedMultivalued2",
+        "frIndexedMultivalued3",
+        "frIndexedMultivalued4",
+        "frIndexedMultivalued5",
+        "frUnindexedMultivalued1",
+        "frUnindexedMultivalued2",
+        "frUnindexedMultivalued3",
+        "frUnindexedMultivalued4",
+        "frUnindexedMultivalued5",
+        "frIndexedDate1",
+        "frIndexedDate2",
+        "frIndexedDate3",
+        "frIndexedDate4",
+        "frIndexedDate5",
+        "frUnindexedDate1",
+        "frUnindexedDate2",
+        "frUnindexedDate3",
+        "frUnindexedDate4",
+        "frUnindexedDate5",
+        "frIndexedInteger1",
+        "frIndexedInteger2",
+        "frIndexedInteger3",
+        "frIndexedInteger4",
+        "frIndexedInteger5",
+        "frUnindexedInteger1",
+        "frUnindexedInteger2",
+        "frUnindexedInteger3",
+        "frUnindexedInteger4",
+        "frUnindexedInteger5"
+      ],
+      "type": "object",
+      "required": [
+        "userName"
+      ],
+      "properties": {
+        "cn": {
+          "title": "Common Name",
+          "description": "Common Name",
+          "type": "string",
+          "viewable": false,
+          "searchable": false,
+          "userEditable": false,
+          "scope": "private",
+          "isPersonal": true,
+          "isVirtual": true,
+          "onStore": {
+            "type": "text/javascript",
+            "source": "object.cn || (object.givenName + ' ' + object.sn)"
+          }
+        },
+        "roles": {
+          "description": "Provisioning Roles",
+          "title": "Provisioning Roles",
+          "id": "urn:jsonschema:org:forgerock:openidm:managed:api:User:roles",
+          "viewable": true,
+          "userEditable": false,
+          "returnByDefault": false,
+          "usageDescription": "",
+          "isPersonal": false,
+          "type": "array",
+          "relationshipGrantTemporalConstraintsEnforced": true,
+          "items": {
+            "type": "relationship",
+            "id": "urn:jsonschema:org:forgerock:openidm:managed:api:User:roles:items",
+            "title": "Provisioning Roles Items",
+            "reverseRelationship": true,
+            "reversePropertyName": "members",
+            "notifySelf": true,
+            "validate": true,
+            "properties": {
+              "_ref": {
+                "description": "References a relationship from a managed object",
+                "type": "string"
+              },
+              "_refProperties": {
+                "description": "Supports metadata within the relationship",
+                "type": "object",
+                "title": "Provisioning Roles Items _refProperties",
+                "properties": {
+                  "_id": {
+                    "description": "_refProperties object ID",
+                    "type": "string"
+                  },
+                  "_grantType": {
+                    "description": "Grant Type",
+                    "type": "string",
+                    "label": "Grant Type"
+                  }
+                }
+              }
+            },
+            "resourceCollection": [
+              {
+                "path": "managed/alpha_role",
+                "label": "Role",
+                "conditionalAssociationField": "condition",
+                "query": {
+                  "queryFilter": "true",
+                  "fields": [
+                    "name"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "userName": {
+          "title": "Username",
+          "description": "Username",
+          "viewable": true,
+          "type": "string",
+          "searchable": true,
+          "userEditable": true,
+          "minLength": 1,
+          "usageDescription": "",
+          "isPersonal": true,
+          "policies": [
+            {
+              "policyId": "valid-username"
+            },
+            {
+              "policyId": "cannot-contain-characters",
+              "params": {
+                "forbiddenChars": [
+                  "/"
+                ]
+              }
+            },
+            {
+              "policyId": "minimum-length",
+              "params": {
+                "minLength": 1
+              }
+            },
+            {
+              "policyId": "maximum-length",
+              "params": {
+                "maxLength": 255
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "zion_account",
+    "description": "cost US${price} stays text",
+    "onCreate": {
+      "type": "text/javascript",
+      "source": [
+        "if (object.plan == null) {",
+        "  object.plan = 'basic';",
+        "}",
+        "object.note = 'cost US${price}';"
+      ]
+    },
+    "onDelete": {
+      "type": "text/javascript",
+      "file": "zion/onDelete-zion.js"
+    },
+    "onUpdate": {
+      "type": "text/javascript",
+      "source": "object.touched = true;"
+    },
+    "postCreate": {
+      "type": "text/javascript"
+    },
+    "actions": {
+      "lock": {
+        "type": "text/javascript",
+        "source": "object.locked = true;\nobject;",
+        "apiDescriptor": {
+          "parameters": [
+            {
+              "name": "reason",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      },
+      "unbind": {
+        "type": "text/javascript",
+        "file": "ui/unBindBehavior.js"
+      }
+    },
+    "schema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "onStore": {
+            "type": "text/javascript",
+            "source": "object.code.toUpperCase()"
+          },
+          "onRetrieve": {
+            "type": "text/javascript",
+            "source": [
+              "(function () {",
+              "  return object.code || 'none';",
+              "})()"
+            ]
+          },
+          "onValidate": {
+            "type": "text/javascript",
+            "source": "object.code.length > 2"
+          }
+        },
+        "label": {
+          "type": "string",
+          "onStore": {
+            "type": "text/javascript",
+            "source": "object.label.trim()"
+          }
+        },
+        "owner": {
+          "type": "relationship",
+          "title": "Owner",
+          "resourceCollection": [
+            {
+              "path": "managed/alpha_user",
+              "label": "User"
+            }
+          ]
+        },
+        "peer": {
+          "type": "relationship",
+          "title": "Peer",
+          "resourceCollection": [
+            {
+              "path": "managed/zion_account",
+              "label": "Account"
+            }
+          ]
+        },
+        "serial": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "matrix_device",
+    "_rev": "zion-1",
+    "schema": {
+      "type": "object",
+      "title": "Matrix device",
+      "properties": {
+        "serial": {
+          "type": "string",
+          "title": "Serial number"
+        },
+        "owner": {
+          "type": "relationship",
+          "title": "Owner",
+          "resourceCollection": [
+            {
+              "path": "managed/alpha_user",
+              "label": "User"
+            }
+          ]
+        }
+      },
+      "required": [
+        "serial"
+      ]
+    },
+    "meta": {
+      "property": "_meta",
+      "resourceCollection": "managed/matrix_devicemeta",
+      "trackedProperties": [
+        "createDate",
+        "lastChanged"
+      ]
+    }
+  }
+]
