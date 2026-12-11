@@ -1913,13 +1913,14 @@ async function readServiceRealms({
         reads: await readServicesOfRealmFolder({ reader, realmFolder, state }),
       });
     } catch (error) {
+      // readServicesOfRealmFolder leaves the request out of every error that it throws
       results.push({
         realm: visit,
         realmFolder,
         reads: [],
         error: new FrodoError(
           `Error reading the files of the realm ${realmFolder}`,
-          withoutRequest(error)
+          error
         ),
       });
     }
