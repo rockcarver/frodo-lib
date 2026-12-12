@@ -3657,6 +3657,7 @@ describe('pushManagedObjectsConfig', () => {
       ['a merge', false, 'a type'],
       ['a replacement', true, 'a type'],
       ['a merge', false, 'a schema file'],
+      ['a replacement', true, 'a schema file'],
     ])(
       'names an ESV that a file wrote in plain text, and never one that a placeholder built: %s, in %s',
       async (_mode, replaceAll, where) => {
