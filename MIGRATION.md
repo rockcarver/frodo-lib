@@ -1951,8 +1951,9 @@ releases missed):
     never refused for its service part. A `nextDescendents` member of the entry is not
     refused by a pull: it is taken out, as the configurations are the list; a push
     refuses it (see below). The IDM part is another matter: the member of a file that a
-    pull of a deployment without IDM wrote is `{}`, which a push to a deployment that
-    has IDM refuses (see below). The commands wrote such a file and sent it as it
+    pull of a deployment without IDM wrote is `{}`, and a pull of a tenant whose filter
+    holds no `initParams` object writes that filter as it is; a push to a deployment
+    that has IDM refuses both (see below). The commands wrote such a file and sent it as it
     stood.
   - A push writes the two parts one after the other (the IDM configuration, then the
     entry of the service, then each configuration) and each part has an outcome of its
@@ -1966,10 +1967,11 @@ releases missed):
   - On a deployment that has IDM, an IDM part that is missing, is `{}` (what a file
     pulled from a classic deployment holds, so that this file pushed to Cloud gives an
     error for the IDM part and writes the service), is not an object, holds another
-    `_id` than `servletfilter/cors`, or holds no `initParams` object is the error of its
-    outcome and nothing is sent to IDM, and the service is still written. The filter is
-    written whole, and one without `initParams` would leave the tenant with a filter
-    that has lost its allowed origins. The commands sent the write to the config entity
+    `_id` than `servletfilter/cors`, or holds no `initParams` that is an object (an
+    empty one counts as an object) is the error of its outcome and nothing is sent to
+    IDM, and the service is still written. The filter is written whole, and one without
+    `initParams` would leave the tenant with a filter that has lost its allowed
+    origins. The commands sent the write to the config entity
     that the member `_id` named, and `undefined` for a file with `{}` (the request
     went to the path `/openidm/config/undefined`), failed with a type error for a
     file with no such member, and sent a filter without `initParams` as it stood.
