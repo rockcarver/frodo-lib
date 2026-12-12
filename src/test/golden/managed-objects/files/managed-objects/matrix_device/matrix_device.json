@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "property": "_meta",
+    "resourceCollection": "managed/matrix_devicemeta",
+    "trackedProperties": [
+      "createDate",
+      "lastChanged"
+    ]
+  },
+  "name": "matrix_device",
+  "schema": {
+    "properties": {
+      "owner": {
+        "resourceCollection": [
+          {
+            "label": "User",
+            "path": "managed/alpha_user"
+          }
+        ],
+        "title": "Owner",
+        "type": "relationship"
+      },
+      "serial": {
+        "title": "Serial number",
+        "type": "string"
+      }
+    },
+    "required": [
+      "serial"
+    ],
+    "title": "Matrix device",
+    "type": "object"
+  }
+}

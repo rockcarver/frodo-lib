@@ -1,0 +1,19 @@
+{
+  "resourceCollection": [
+    {
+      "label": "User",
+      "path": "managed/alpha_user",
+      "query": {
+        "fields": [
+          "userName"
+        ],
+        "queryFilter": "true"
+      }
+    }
+  ],
+  "reversePropertyName": "accounts",
+  "reverseRelationship": true,
+  "title": "Owner",
+  "type": "relationship",
+  "validate": true
+}

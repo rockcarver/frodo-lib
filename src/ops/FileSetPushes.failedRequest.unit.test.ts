@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services and the themes. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes and the managed objects. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -79,6 +79,7 @@ import {
   pushUiConfig,
 } from './IdmConfigOps';
 import { pushInternalRolesConfig } from './InternalRoleOps';
+import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
 import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
@@ -412,6 +413,18 @@ const ROWS: Row[] = [
     },
     push: ({ reader, state }) =>
       pushThemesConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    type: 'managed objects',
+    id: 'zion_account',
+    files: {
+      'managed-objects/zion_account/zion_account.json': textOf({
+        name: 'zion_account',
+      }),
+    },
+    // a merge reads the managed configuration and writes it back with the type of the files
+    reads: { '/config/managed': { _id: 'managed', objects: [] } },
+    push: pushManagedObjectsConfig,
   },
   ...(['enforced', 'report-only'] as const).map((policy): Row => ({
     type: `${policy} content security policy`,
@@ -1044,6 +1057,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   agents: 'agents',
   services: 'services',
   themes: 'themes',
+  'managed objects': 'managed-objects',
 };
 
 describe('the rows of the tests of a reader that fails', () => {
@@ -1089,6 +1103,7 @@ const TYPES_THAT_LIST = new Set([
   'AI agents',
   'services',
   'themes',
+  'managed objects',
 ]);
 
 /**

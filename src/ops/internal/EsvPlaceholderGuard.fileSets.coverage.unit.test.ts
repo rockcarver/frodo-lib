@@ -98,7 +98,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the five pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the six pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -106,6 +106,13 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   ],
   'ops/IdmConfigOps.ts#function pushOrgPrivilegesConfig': [
     'importOneConfigEntity',
+  ],
+  // the managed objects are written one type at a time (a read and a write of the one type, and then the files of a schema), or with one
+  // write of the whole configuration, and the push asks for the ESVs of each type, and of each schema file, before it sends them
+  'ops/ManagedObjectSchemaOps.ts#function pushManagedObjectsConfig': [
+    'importSubConfigEntity',
+    'importConfigEntities',
+    'updateManagedObjectSchemaProperty',
   ],
   // the replacement of the sync configuration is one request for all the mappings of the file set, so the push asks for the ESVs of
   // each mapping before it sends it, and the other way of the push (a mapping at a time) goes through the engine of the folders
@@ -194,6 +201,7 @@ const PUSHES: Record<string, string[]> = {
   ],
   'ops/IdmConfigOps.ts#pushUiConfig': ['mergeAndWriteSingleton'],
   'ops/InternalRoleOps.ts#pushInternalRolesConfig': ['mergeAndWriteList'],
+  'ops/ManagedObjectSchemaOps.ts#pushManagedObjectsConfig': ['runPerObject'],
   'ops/MappingOps.ts#pushConnectorMappingsConfig': [
     'mergeAndWriteObjectFolders',
     'runPerObject',
@@ -725,13 +733,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the ten that the list names: the five engines and the five pushes without one', () => {
+  test('2: the sites that write through runPerObject are the eleven that the list names: the five engines and the six pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 31 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 32 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(31);
+    expect(Object.keys(report.pushes)).toHaveLength(32);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

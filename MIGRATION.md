@@ -1922,6 +1922,130 @@ releases missed):
   - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
     `services` 270 and 270) and are left out of MCP for now.
 
+- New in 5.x: `frodo.idm.managed.schema.pullManagedObjectsConfig` and
+  `pushManagedObjectsConfig` (the managed objects of the tenant, one folder for each
+  type). They carry the logic that the config-manager commands of frodo-cli had for
+  the managed objects, with the files that the commands wrote:
+  `managed-objects/<name>/` with `<name>.json` (the type without its `_rev`), one
+  `<name>.<member>.js` for each script that is a member of the top level of the type,
+  one `<name>.actions.<action>.js` for each script of an action, one
+  `<name>.<property>.<hook>.js` for each script that is the hook of a property
+  (`onStore`, `onRetrieve` or `onValidate`), and, for the custom relationships,
+  `schema/<name>.schema.<property>.json`. The functions differ in these ways, so a
+  command line that moves to them changes with them:
+  - **A push with `replaceAll` DELETES every managed object type that the file set
+    lacks from the tenant, and it has never been observed on a PingOne Advanced
+    Identity Cloud tenant.** It sends one write of the whole managed configuration:
+    the types of the files, and nothing else. Without the option (the default) a push
+    merges: it reads the managed configuration and writes it back with one type of
+    the files, one type after the other, so that nothing is deleted and a type that
+    fails does not stop the others. A merge of N types is N reads and N writes of the
+    managed configuration, and a second push of the same files writes again: nothing
+    is compared with the tenant first. A merge refuses the managed system types
+    `svcacct` and `teammember` (no write is sent for them); a replacement may write
+    them, because it is the replacement of the whole configuration. A replacement is
+    all or nothing: it sends no write, and every folder has an outcome that says so,
+    when a folder cannot be used (see below), when the name of a type is not one name
+    that a request can carry, when a type names an ESV that the tenant does not hold,
+    when a file of the schema of a custom relationship cannot be used (it cannot be
+    read, does not hold a JSON object, has a property that is not one name, or names
+    an ESV that the tenant does not hold: that file has the error), and when the file
+    set holds no type at all (which would delete every type). When every folder can be
+    used and every name is one name, a type or a file of the schema that names an ESV
+    makes the replacement read the ESVs first (the two requests); a folder that cannot
+    be used, or a name that is not one name, ends it before with no request at all.
+    The commands sent the file set, and then failed the file, for two of these: a
+    schema file that is not a JSON object and a property that is not one name. They
+    checked no ESV, so for an ESV that the tenant lacks they sent both writes with the
+    placeholder as it stands (a schema file that cannot be read, or that is not JSON,
+    sent nothing in the commands either). When the one write has been sent, a write of
+    a file of the schema that the tenant then refuses is the error of that file alone,
+    and the types stay replaced.
+  - The pull reads one configuration, `managed`. The option `customRelationships`
+    (off by default) also writes the schema of the custom relationships: it reads
+    the configuration `repo.ds` first, and then the schema of each property that the
+    repository maps as a reference to a custom attribute (`fr-idm-reference-`), one
+    request for each. A `repo.ds` that cannot be read is an error and no file set; a
+    schema that cannot be read (or that is not a JSON object) refuses its type alone,
+    with a `refused` finding, and the folder of the managed objects is not owned by
+    the pull. A property whose name is not one name of a request (it holds `/`, `\`,
+    `?`, `#`, `%`, a control character or a lone surrogate, is `.` or `..`, has no
+    name before a `;`, starts or ends with a blank, or is any other name that
+    `isRequestSegment` refuses) refuses its type the same way and sends no request
+    for it, where the commands put the name in the path of the request. A push writes the files of the schema after the configuration, one
+    write for each, and does not try one for a type that was not written.
+  - An entry of the managed configuration that has no `name` that is a text is not
+    pulled (an `unreadable` finding), where the commands wrote
+    `managed-objects/undefined/undefined.json`. Two entries that have one name are
+    not both written: the first is written and the later one is a `collision`
+    finding, where the commands wrote the later one over the first. A type that has
+    no `schema.properties`, or a property that is `null` or not an object, is
+    written like any other, where the commands failed it (a `null` property made
+    them crash).
+  - Two names that differ only in the Unicode normalization (`é` as one character or
+    as `e` and a combining accent) are one folder name on some file systems: the one
+    that sorts first is written and the other is a `collision` finding. A type whose
+    name is not one name that a request can carry (the rule of the push below: `a/b`,
+    `%2f`, `a%`, `?`, `#`, a backslash, `;x`, a blank at either end, and the others) is
+    a `refused` finding that says so, with and without `customRelationships`, and has
+    no folder, where the commands wrote a folder for it (`a%2Fb` for `a/b`), so that a
+    pull never writes a folder for a name that a push refuses (the managed system
+    types `svcacct` and `teammember` are the exception: a merge refuses them and a
+    pull writes them, as the commands did; with `customRelationships` a pull leaves
+    one out with a `refused` finding when it has a custom relationship, as the
+    commands did too); no request for a schema is sent for it. A name that holds a
+    control character or a lone surrogate is a `refused` finding with its own words
+    and has no file.
+  - A script whose `source` is neither a text nor a list of texts refuses its type at
+    a pull (a `refused` finding and no file for it). With `customRelationships`, a
+    `repo.ds` that has no `genericMapping`, no mapping of a type or no `properties`
+    for it is no failure: the types are pulled without files of relationship
+    schemas. A tenant with no type (an empty list) gives a file set with no file that
+    owns the folder `managed-objects`, so that the folder is created empty.
+  - A push refuses a type alone (an error for its folder and no request) when the
+    JSON of its folder is not an object, holds no `name` or a `name` that is not a
+    text, or holds a name that an earlier folder holds (the later folder is
+    refused), where the commands sent them. The `name` of a type is the name that a
+    request carries, so a `name` that is not one name is refused in a merge and in a
+    replacement the same way: an empty name, `.`, `..`, a name that holds `/`, `\`,
+    `?`, `#`, `%` (so `a%2f` too), a control character or a lone surrogate, a name
+    that has no name before a `;` (`;x`) or that starts or ends with a blank, or any
+    other name that `isRequestSegment` refuses. The commands wrote a type with such a
+    name. A replacement that refuses one folder sends no write.
+  - A push ignores a file in `managed-objects` that is not a folder, and a file in
+    the folder `schema` of a type that is not named
+    `<folder name>.schema.<property>.json`.
+  - A script that has both a `file` and an inline `source` is pushed as it stands,
+    with both members.
+  - A push checks the ESV placeholders in a merge too, not only in a replacement: when
+    a type or a file of the schema names an ESV, it reads the ESVs of the tenant with
+    two requests (`GET /environment/variables` and `GET /environment/secrets`) once
+    for the whole push, the first time a type or a file of the schema names an ESV
+    (so a type that comes before it and names none is written before the two reads,
+    and stays written, as every type is its own outcome), and refuses a type or a
+    file that names an ESV that the tenant does not hold. In a replacement the check
+    of every type and file is made before the one write. No request for the ESVs is
+    sent when no file names one.
+  - A script whose `source` is a list of lines is written to its file with the lines
+    joined by a newline, and a push puts the text back as a text, so that the first
+    push after a pull changes such a source to a text (with the newline that the file
+    ends with).
+  - A push reads a reference to a file only at the three places that a pull writes
+    one. A reference to a file of the folder anywhere else, and a reference to a file
+    that is not there, refuse that type alone (an error for its folder and no
+    request), where the commands left the reference as it was. A reference to a file of
+    the server (`{ "type": "text/javascript", "file": "roles/onDelete-roles.js" }`)
+    passes untouched, in a pull and in a push, and is never looked for in the folder.
+  - Each type is its own outcome, in the order of the names of the folders: a failure
+    of one type is its error and the others are written. The id of the outcome of a
+    schema file is `<type>/schema/<file name>`.
+  - Every `${` in a JSON file that a pull writes is escaped (`\${`), and a push reads
+    it as text; the text of a script is written and read as it is.
+  - A key named `__proto__` in a type is not written to its JSON file (see the email
+    templates above for the reason).
+  - The type is in the registry (`managed-objects` 160 for a pull and 150 for a
+    push) and the two functions are left out of MCP for now.
+
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
   JavaScript scripts of every realm, or of one realm). They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests

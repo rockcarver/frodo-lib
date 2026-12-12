@@ -1,0 +1,1 @@
+object.touched = true;
