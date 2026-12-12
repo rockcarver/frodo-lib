@@ -4468,6 +4468,15 @@ describe('pushManagedObjectsConfig', () => {
         expect(Object.keys(files).some((path) => path.includes('%'))).toBe(
           false
         );
+        // with the option, the loop that reads the schema of each type reads it for every name that is one name: the file is there,
+        // under the name as it is, and no finding is the finding of such a type
+        if (customRelationships) {
+          for (const name of FINE) {
+            expect(Object.keys(files)).toContain(
+              `${FOLDER}/${name}/schema/${name}.schema.owner.json`
+            );
+          }
+        }
       }
     );
   });
