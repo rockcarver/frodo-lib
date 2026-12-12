@@ -400,7 +400,7 @@ export type ManagedObjectSchemaOps = {
   /**
    * Pull the managed objects as a file set. The managed objects are the list `objects` of the configuration `managed`, one entry for each type of object, known by its `name` (`alpha_user`). The file set has one folder for each type, `managed-objects/<name>/`, which holds `<name>.json` and one file for each script of the type that a person edits: a script that is a member of the top level (`onCreate`, `onUpdate`, `postCreate`, and the other scripts of the type) is `<name>.<member>.js`, one of `actions` is `<name>.actions.<action>.js`, and one of the hooks `onStore`, `onRetrieve` and `onValidate` of a property is `<name>.<property>.<hook>.js`. The JSON refers to each file with `file` in the place of `source`; a script with no source, and a script that names a file of the server by a path (`roles/onDelete-roles.js`), stay as they are. The text of a script is written as it is, with a newline at the end, and a source that is a list of texts is written with one text for each line. The keys of each JSON are in order, `_rev` and the modified properties are left out, and every `${` is escaped, so that a push reads it as text; a name that does not fit in a file name is cut and ends with a checksum, and every file of the type has the same cut name. The file set owns the folder `managed-objects`, unless a type of the tenant could not be written (see below), because a caller that cleans an owned folder would remove its folder. Nothing is written: the caller writes the file set where it wants it, and narrows it to the types it wants.
    * By default the pull reads the configuration `managed`, one request. With `customRelationships` it also writes the schema of the custom relationships of each type, one file each, `managed-objects/<name>/schema/<name>.schema.<property>.json`: the properties that the repository mapping maps as a reference to a custom attribute (a property whose mapping in the configuration `repo.ds` has the type `reference` and an attribute that starts with `fr-idm-reference-`). The schema of such a property is not part of the configuration `managed`, so the pull reads `repo.ds` first, then `managed`, then the schema of each custom relationship, one request for each. A tenant whose `repo.ds` cannot be read gives no file set (the call is rejected), so the option is for a deployment that has one. A type that has a custom relationship whose schema cannot be read (the tenant refuses the read, or the answer is not a JSON object) is a finding, and the other types are written. A custom relationship whose property name is not one name that a request can carry (it is empty, `.` or `..`, holds `/`, `\`, `?`, `#`, `%`, a control character or a lone surrogate, has no name before a `;`, starts or ends with a blank, or is any other name that `isRequestSegment` refuses) refuses its type alone, with a finding, and no request is sent for it. The managed system object types `svcacct` and `teammember` have no relationship schema that the library reads: with the option, such a type that has a custom relationship is a finding.
-   * What cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that has a `name` that is a text (`unreadable`), a name that a folder cannot have, a member or a property that holds a script and has a name that a file cannot have, a source that is not a text or a list of texts, and a custom relationship whose schema cannot be read (`refused`), and two entries with one folder name, also on a file system that ignores case (`collision`). The pull then owns no folder.
+   * What cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that has a `name` that is a text (`unreadable`), a name that a folder cannot have, a name that is not one name that a request can carry (the rule of the push, whatever the option: it is empty, `.` or `..`, holds `/`, `\`, `?`, `#`, `%`, a control character or a lone surrogate, has no name before a `;`, starts or ends with a blank, or is any other name that `isRequestSegment` refuses, so that the pull never writes a folder that the push refuses), a member or a property that holds a script and has a name that a file cannot have, a source that is not a text or a list of texts, and a custom relationship whose schema cannot be read (`refused`), and two entries with one folder name, also on a file system that ignores case (`collision`). The pull then owns no folder.
    * @param {boolean} customRelationships Optional. Also write the schema of the custom relationships of each type, which costs one request for each. Default: false
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
    * @throws {FrodoError} if the configuration `managed` cannot be read or holds no list of objects, or `customRelationships` is set and the configuration `repo.ds` cannot be read
@@ -3034,6 +3034,23 @@ function holdsOtherFileReference(
 type RelationshipSchemas = ReadonlyMap<string, ReadonlyMap<string, unknown>>;
 
 /**
+ * The one rule for the name of a type, for the pull (the split and the reads of the schema), the merge of the folders and so a
+ * replacement: the name is one name that a request can carry (see `assertOneName`). It is put into the path of the request that
+ * reads or writes a property of the schema of the type, and a name that is more than one name could address another type, so a type
+ * whose name is not one is left out of a pull and refused by a push, whatever the option.
+ * @param {unknown} name the name of the type, as its JSON holds it
+ * @returns {Error | undefined} why the name is not one name that a request can carry (a message that never holds the name), or undefined when it is
+ */
+function typeNameRefusal(name: unknown): Error | undefined {
+  try {
+    assertOneName(name, 'name of the managed object type');
+    return undefined;
+  } catch (error) {
+    return error as Error;
+  }
+}
+
+/**
  * What the engine for a folder for each object is told about the managed objects. The id of a type is its `name`. A type has its
  * scripts taken out of it, and the schema of the custom relationships that are handed in written to files of their own.
  * @param {RelationshipSchemas} relationshipSchemas Optional. The schema of the custom relationships of each type, which the pull read. Default: none
@@ -3044,13 +3061,19 @@ function managedObjectsSpec(
 ): ObjectFolderSpec {
   return {
     folder: MANAGED_OBJECTS_FOLDER,
-    // a name is any name that a folder can have; a name that reaches a request path is checked where the request is made
+    // a name is any name that a folder can have; the name of a type is one name that a request can carry too (`typeNameRefusal`), which
+    // the pull checks in `planOf` and the merge of the folders checks when it has read a folder
     idPrefix: null,
     idProperty: 'name',
     type: managedObjectsConfigType,
     keepRev: false,
     missingFileFails: true,
     planOf: (entry, name) => {
+      if (typeNameRefusal(name)) {
+        throw new ObjectFolderRefusal(
+          'its name is not one name that a request can carry'
+        );
+      }
       const sites = scriptSitesOf(entry);
       const schemas = relationshipSchemas?.get(name);
       const relationships = [...(schemas?.keys() ?? [])].sort(compareOrdinal);
@@ -3387,15 +3410,14 @@ export async function mergeManagedObjectsConfig({
       result.push({ ...read, schemas: [] });
       continue;
     }
-    try {
-      // the name of the type is put into the path of the request that writes a property of its schema, and a type whose name is more
-      // than one name could address another type: it is one name that a request can carry, whatever the file set says
-      assertOneName(read.id, 'name of the managed object type');
-    } catch (error) {
+    // the name of the type is put into the path of the request that writes a property of its schema, and a type whose name is more
+    // than one name could address another type: it is one name that a request can carry, whatever the file set says
+    const nameRefusal = typeNameRefusal(read.id);
+    if (nameRefusal) {
       result.push({
         id: read.path,
         path: read.path,
-        error: error as Error,
+        error: nameRefusal,
         schemas: [],
       });
       continue;
@@ -3510,10 +3532,12 @@ export async function pullManagedObjectsConfig({
   for (const entry of objects) {
     const name = isPlainObject(entry) ? entry.name : undefined;
     // of two entries with one name the first is the one that is written
+    // a type whose name is not one name that a request can carry is left out by the split, with a finding of its own: no schema is read
+    // for it, and no request carries its name
     if (
       !isPlainObject(entry) ||
       typeof name !== 'string' ||
-      name === '' ||
+      typeNameRefusal(name) ||
       schemas.has(name)
     ) {
       continue;

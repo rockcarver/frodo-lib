@@ -122,6 +122,61 @@ const jsonOf = (
 ): Record<string, unknown> =>
   JSON.parse(fileOf(fileSet, path) as string) as Record<string, unknown>;
 
+/** The message of a name that is not one name that a request can carry, as the library gives it. */
+const NOT_ONE_NAME = (what: string): string =>
+  `The ${what} is not one name (it is empty, \`.\` or \`..\`, or holds a slash, a backslash, \`?\`, \`#\`, \`%\`, a control character or a lone surrogate, or has no name before a \`;\` (\`;x\`, \`.;x\`, \`..;x\`), or starts or ends with a blank, also before a \`;\`).`;
+
+/** Names of a type that a request cannot carry as one name, with how a message says them. */
+const TYPE_NAMES_THAT_ARE_NOT_ONE_NAME: [string, string, string?][] = [
+  ['a name with a slash', 'a/b'],
+  ['the name `.`', '.'],
+  ['the name `..`', '..'],
+  ['a name with a backslash', 'a\\b'],
+  ['a name with `?`', 'a?b'],
+  ['a name with `#`', 'a#b'],
+  ['a name with a percent sign (`a%2fb`)', 'a%2fb'],
+  ['the name `%2f`, an escape of a slash', '%2f'],
+  ['a name that ends with an escape of a slash (`a%2f`)', 'a%2f'],
+  ['a name that ends with a percent sign', 'a%'],
+  ['the name `?`', '?'],
+  ['the name `#`', '#'],
+  ['a name with no name before a `;` behind a dot (`.;x`)', '.;x'],
+  ['a name that ends with a blank before a `;` (`a ;x`)', 'a ;x'],
+  ['a name that has no name before a `;`', ';x'],
+  ['a name that starts with a blank', ' x'],
+  ['a name that ends with a blank', 'x '],
+  // the engine of the folders refuses an id like these two before the module looks at it
+  [
+    'a name with a control character',
+    'x\u0001y',
+    `The file ${FOLDER}/zion_x/zion_x.json cannot be used: its id holds a control character or a character that is not text.`,
+  ],
+  [
+    'a name with a lone surrogate',
+    'x\ud800y',
+    `The file ${FOLDER}/zion_x/zion_x.json cannot be used: its id holds a control character or a character that is not text.`,
+  ],
+];
+
+/**
+ * The finding that a pull gives for a type whose name is not one name that a request can carry. The engine of the folders refuses a
+ * control character or a lone surrogate in an id first, with its own message.
+ * @param {string} name the name of the type
+ * @returns {string} the message of the finding
+ */
+const PULL_FINDING_OF = (name: string): string =>
+  /\p{Cc}/u.test(name) || !name.isWellFormed()
+    ? 'its id holds a control character or a character that is not text'
+    : 'its name is not one name that a request can carry';
+
+/** Names of a type that a request carries as one name, although they look like a path. */
+const TYPE_NAMES_THAT_ARE_ONE_NAME: [string, string][] = [
+  ['a blank inside the name', 'zion a'],
+  ['a colon', 'a:b'],
+  ['a dot inside the name', 'a..b'],
+  ['a `;` after a name', 'a;b'],
+];
+
 describe('splitManagedObjectsConfig', () => {
   it('gives the golden file set, byte for byte: a folder for each type with its JSON, its scripts and its relationship schemas, and the folder `managed-objects` owned', () => {
     const result = splitManagedObjectsConfig(entities(), schemaMaps());
@@ -552,12 +607,35 @@ describe('splitManagedObjectsConfig', () => {
       );
     });
 
-    it('writes a name with a slash with the slash as `%2F`', () => {
-      const result = splitManagedObjectsConfig([type('a/b')]);
+    it.each(
+      // a row of three, so that the third is not taken for the callback of the test
+      TYPE_NAMES_THAT_ARE_NOT_ONE_NAME.map(([label, name]) => [label, name])
+    )(
+      'refuses a type that has %s, with a finding that says its name is not one name, writes no folder for it and writes the other types',
+      (_label, name) => {
+        const result = splitManagedObjectsConfig([type(name), type('zion_a')]);
 
-      expect(pathsOf(result.fileSet)).toEqual([`${FOLDER}/a%2Fb/a%2Fb.json`]);
-      expect(result.findings).toEqual([]);
-    });
+        expect(result.findings).toEqual([
+          { kind: 'refused', id: name, message: PULL_FINDING_OF(name) },
+        ]);
+        expect(pathsOf(result.fileSet)).toEqual([
+          `${FOLDER}/zion_a/zion_a.json`,
+        ]);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+      }
+    );
+
+    it.each(TYPE_NAMES_THAT_ARE_ONE_NAME)(
+      'writes a type that has %s, with its folder',
+      (_label, name) => {
+        const result = splitManagedObjectsConfig([type(name)]);
+
+        expect(result.findings).toEqual([]);
+        expect(pathsOf(result.fileSet)).toEqual([
+          `${FOLDER}/${name}/${name}.json`,
+        ]);
+      }
+    );
 
     it.each(['.', '..'])(
       'refuses a type named `%s`: a folder cannot have the name',
@@ -1065,43 +1143,6 @@ const reference = (file: string) => ({ type: 'text/javascript', file });
 
 /** The state of a tenant of the tests, which makes no request of its own. */
 const stateOf = () => routedTenant({}).state;
-
-/** The message of a name that is not one name that a request can carry, as the library gives it. */
-const NOT_ONE_NAME = (what: string): string =>
-  `The ${what} is not one name (it is empty, \`.\` or \`..\`, or holds a slash, a backslash, \`?\`, \`#\`, \`%\`, a control character or a lone surrogate, or has no name before a \`;\` (\`;x\`, \`.;x\`, \`..;x\`), or starts or ends with a blank, also before a \`;\`).`;
-
-/** Names of a type that a request cannot carry as one name, with how a message says them. */
-const TYPE_NAMES_THAT_ARE_NOT_ONE_NAME: [string, string, string?][] = [
-  ['a name with a slash', 'a/b'],
-  ['the name `.`', '.'],
-  ['the name `..`', '..'],
-  ['a name with a backslash', 'a\\b'],
-  ['a name with `?`', 'a?b'],
-  ['a name with `#`', 'a#b'],
-  ['a name with a percent sign (`a%2fb`)', 'a%2fb'],
-  ['a name that has no name before a `;`', ';x'],
-  ['a name that starts with a blank', ' x'],
-  ['a name that ends with a blank', 'x '],
-  // the engine of the folders refuses an id like these two before the module looks at it
-  [
-    'a name with a control character',
-    'x\u0001y',
-    `The file ${FOLDER}/zion_x/zion_x.json cannot be used: its id holds a control character or a character that is not text.`,
-  ],
-  [
-    'a name with a lone surrogate',
-    'x\ud800y',
-    `The file ${FOLDER}/zion_x/zion_x.json cannot be used: its id holds a control character or a character that is not text.`,
-  ],
-];
-
-/** Names of a type that a request carries as one name, although they look like a path. */
-const TYPE_NAMES_THAT_ARE_ONE_NAME: [string, string][] = [
-  ['a blank inside the name', 'zion a'],
-  ['a colon', 'a:b'],
-  ['a dot inside the name', 'a..b'],
-  ['a `;` after a name', 'a;b'],
-];
 
 describe('mergeManagedObjectsConfig', () => {
   it('reads the golden folders in the order of their names: the type, with the text of each of its scripts in the place of its reference and its placeholders filled, and the files of its relationship schemas', async () => {
@@ -2549,6 +2590,108 @@ describe('pullManagedObjectsConfig', () => {
     });
   });
 
+  describe('a type whose name is not one name that a request can carry', () => {
+    const NAMES = TYPE_NAMES_THAT_ARE_NOT_ONE_NAME.map(([label, name]) => [
+      label,
+      name,
+    ]);
+    /** The type with a custom relationship `owner` under a name, and the mapping of the repository that says so. */
+    const withRelationship = (name: string) =>
+      type(name, {
+        schema: { properties: { owner: { type: 'relationship' } } },
+      });
+    const mappingFor = (names: string[]): unknown => ({
+      resourceMapping: {
+        genericMapping: Object.fromEntries(
+          names.map((name) => [
+            `managed/${name}`,
+            {
+              properties: {
+                owner: {
+                  type: 'reference',
+                  ldapAttribute: 'fr-idm-reference-owner',
+                },
+              },
+            },
+          ])
+        ),
+      },
+    });
+
+    it.each(NAMES)(
+      'is left out of a pull without the option when it has %s, with a finding that says its name is not one name, and the other types are pulled',
+      async (_label, name) => {
+        const tenant = pullTenant([withRelationship(name), type('zion_a')]);
+
+        const result = await pullManagedObjectsConfig({ state: tenant.state });
+
+        expect(tenant.seen()).toEqual([MANAGED]);
+        expect(result.findings).toEqual([
+          { kind: 'refused', id: name, message: PULL_FINDING_OF(name) },
+        ]);
+        expect(pathsOf(result.fileSet)).toEqual([
+          `${FOLDER}/zion_a/zion_a.json`,
+        ]);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+      }
+    );
+
+    it.each(NAMES)(
+      'is left out of a pull with the option when it has %s: no schema is read for it, and the finding is the one of its name and not of a schema that could not be read',
+      async (_label, name) => {
+        const tenant = pullTenant(
+          [withRelationship(name), type('zion_a')],
+          mappingFor([name, 'zion_a'])
+        );
+
+        const result = await pullManagedObjectsConfig({
+          customRelationships: true,
+          state: tenant.state,
+        });
+
+        // the two reads of the configurations, and not one request for a schema, not even the one of `zion_a`'s own relationship
+        expect(
+          tenant.seen().filter((line) => line.includes('/openidm/schema/'))
+        ).toEqual([]);
+        expect(result.findings).toEqual([
+          { kind: 'refused', id: name, message: PULL_FINDING_OF(name) },
+        ]);
+        expect(pathsOf(result.fileSet)).toEqual([
+          `${FOLDER}/zion_a/zion_a.json`,
+        ]);
+        expect(JSON.stringify(result.findings)).not.toContain(
+          'could not be read'
+        );
+      }
+    );
+
+    it('reads the schema of the types that are fine, and leaves out the types that are not, in one pull', async () => {
+      const tenant = pullTenant(
+        [withRelationship('a/b'), withRelationship('zion_a')],
+        mappingFor(['a/b', 'zion_a'])
+      );
+      tenant.route({
+        [GET_PROPERTY('zion_a', 'owner')]: { data: { type: 'relationship' } },
+      });
+
+      const result = await pullManagedObjectsConfig({
+        customRelationships: true,
+        state: tenant.state,
+      });
+
+      expect(
+        tenant.seen().filter((line) => line.includes('/openidm/schema/'))
+      ).toEqual([GET_PROPERTY('zion_a', 'owner')]);
+      expect(pathsOf(result.fileSet)).toEqual([
+        `${FOLDER}/zion_a/schema/zion_a.schema.owner.json`,
+        `${FOLDER}/zion_a/zion_a.json`,
+      ]);
+      expect(result.findings).toEqual([
+        { kind: 'refused', id: 'a/b', message: PULL_FINDING_OF('a/b') },
+      ]);
+    });
+  });
+
   describe('what it refuses to give', () => {
     it('rejects, and reads nothing else, when `repo.ds` cannot be read: the file set would lack the schema of the custom relationships without a word', async () => {
       const tenant = pullTenant();
@@ -3516,7 +3659,7 @@ describe('pushManagedObjectsConfig', () => {
       expect(outcomes).toEqual([{ id: 'zion_a' }]);
     });
 
-    it('reads the ESVs with two requests (the variables and the secrets) in a merge too, once for the whole push, and before the first write', async () => {
+    it('reads the ESVs with two requests (the variables and the secrets) in a merge too, once for the whole push, the first time a type names one and before the write of that type', async () => {
       const { tenant } = withEsv(['esv-example-name']);
 
       await pushManagedObjectsConfig({
@@ -3546,6 +3689,55 @@ describe('pushManagedObjectsConfig', () => {
           )
         )
       );
+    });
+
+    it('reads the ESVs the first time a type names one and not before it: a type that names none and comes first is written before the two reads, and stays written when a later type names an ESV that the tenant lacks', async () => {
+      const { tenant, stored } = withEsv(['esv-example-name']);
+
+      const outcomes = await pushManagedObjectsConfig({
+        reader: readerOf({
+          ...folderFiles('zion_a', type('zion_a')),
+          ...folderFiles('zion_b', type('zion_b', { note: MISSING })),
+          ...folderFiles('zion_c', type('zion_c', { note: MISSING })),
+        }),
+        state: tenant.state,
+      });
+
+      expect(tenant.seen()).toEqual([
+        MANAGED,
+        PUT_MANAGED,
+        'GET /environment/variables',
+        'GET /environment/secrets',
+        MANAGED,
+        PUT_MANAGED,
+        MANAGED,
+        PUT_MANAGED,
+      ]);
+      expect(outcomes.every(({ error }) => error === undefined)).toBe(true);
+      expect(namesOf(stored().objects)).toEqual(['zion_a', 'zion_b', 'zion_c']);
+    });
+
+    it('refuses only the later type that names an ESV that the tenant lacks, after it has written the types before it', async () => {
+      const { tenant, stored } = withEsv([]);
+
+      const outcomes = await pushManagedObjectsConfig({
+        reader: readerOf({
+          ...folderFiles('zion_a', type('zion_a')),
+          ...folderFiles('zion_b', type('zion_b', { note: MISSING })),
+          ...folderFiles('zion_c', type('zion_c')),
+        }),
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+        false,
+        true,
+        false,
+      ]);
+      expect(namesOf(stored().objects)).toEqual(['zion_a', 'zion_c']);
+      expect(
+        tenant.seen().filter((line) => line.includes('/environment/'))
+      ).toHaveLength(2);
     });
 
     it('checks a schema file as well: one that names an ESV the tenant does not hold is the error of its outcome, and no request writes it', async () => {
@@ -4087,8 +4279,8 @@ describe('pushManagedObjectsConfig', () => {
         expect(reachableTextOf(outcomes)).not.toContain(TOKEN);
       });
 
-      it('does not look at the files of the schema when a folder is refused: nothing is read for them from the tenant', async () => {
-        const { tenant } = managedTenant(
+      it('does not look at the files of the schema when a folder is refused: a file of a folder that is fine names an ESV, another folder is refused, and nothing is sent, not even the reads of the ESVs', async () => {
+        const { tenant, stored } = managedTenant(
           [type('zion_keep')],
           esvListRoutes([]),
           { scope: SCOPE_WITH_ESV_READ }
@@ -4096,20 +4288,109 @@ describe('pushManagedObjectsConfig', () => {
 
         const outcomes = await pushManagedObjectsConfig({
           reader: readerOf({
-            ...folderFiles('zion_a', {
-              name: 'zion_a',
+            ...folderFiles('zion_a', type('zion_a')),
+            [ownerFile]: jsonText({ title: '&{esv.example.name}' }),
+            ...folderFiles('zion_b', {
+              name: 'zion_b',
               onCreate: reference('missing.js'),
             }),
-            [ownerFile]: jsonText({ title: '&{esv.example.name}' }),
           }),
           replaceAll: true,
           state: tenant.state,
         });
 
         expect(tenant.seen()).toEqual([]);
+        expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+        // the folder that is fine and its file have the outcome that nothing was sent, and the other folder has its own error
         expect(outcomes.every(({ error }) => error !== undefined)).toBe(true);
       });
     });
+  });
+
+  describe('a pull then a push, with the names that a request cannot carry', () => {
+    const NAMES = TYPE_NAMES_THAT_ARE_NOT_ONE_NAME.map(([, name]) => name);
+    const FINE = ['zion_a', 'zion b', 'a;b'];
+    const objects = [
+      ...NAMES.map((name) =>
+        type(name, {
+          schema: { properties: { owner: { type: 'relationship' } } },
+        })
+      ),
+      ...FINE.map((name) =>
+        type(name, {
+          schema: { properties: { owner: { type: 'relationship' } } },
+        })
+      ),
+    ];
+    const mapping = {
+      resourceMapping: {
+        genericMapping: Object.fromEntries(
+          [...NAMES, ...FINE].map((name) => [
+            `managed/${name}`,
+            {
+              properties: {
+                owner: {
+                  type: 'reference',
+                  ldapAttribute: 'fr-idm-reference-owner',
+                },
+              },
+            },
+          ])
+        ),
+      },
+    };
+
+    it.each([
+      ['without the option', false, false],
+      ['with the option', true, false],
+      ['without the option, in a replacement', false, true],
+      ['with the option, in a replacement', true, true],
+    ])(
+      'a pull %s leaves out every such type, and every folder that it wrote is pushed back with no refusal',
+      async (_label, customRelationships, replaceAll) => {
+        const pulling = pullTenant(objects, mapping);
+        for (const name of FINE) {
+          pulling.route({
+            [GET_PROPERTY(name, 'owner')]: { data: { type: 'relationship' } },
+          });
+        }
+        const pulled = await pullManagedObjectsConfig({
+          customRelationships,
+          state: pulling.state,
+        });
+        const files = Object.fromEntries(
+          pulled.fileSet.files.map(({ path, content }) => [path, content])
+        );
+        // one routed tenant answers at a time: the second is made when the first has been read
+        const pushing = managedTenant([type('zion_keep')]);
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf(files),
+          replaceAll,
+          state: pushing.tenant.state,
+        });
+
+        expect(pulled.findings.map(({ id }) => id).sort()).toEqual(
+          [...NAMES].sort()
+        );
+        expect(pulled.findings.every(({ kind }) => kind === 'refused')).toBe(
+          true
+        );
+        expect(outcomes.filter(({ error }) => error !== undefined)).toEqual([]);
+        expect(
+          outcomes
+            .filter(({ id }) => !id.includes('/schema/'))
+            .map(({ id }) => id)
+            .sort()
+        ).toEqual([...FINE].sort());
+        expect(namesOf(pushing.stored().objects).sort()).toEqual(
+          (replaceAll ? [...FINE] : ['zion_keep', ...FINE]).sort()
+        );
+        expect(Object.keys(files).some((path) => path.includes('%'))).toBe(
+          false
+        );
+      }
+    );
   });
 
   describe('a pull then a push', () => {

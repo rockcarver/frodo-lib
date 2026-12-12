@@ -1946,8 +1946,11 @@ releases missed):
     when a file of the schema of a custom relationship cannot be used (it cannot be
     read, does not hold a JSON object, has a property that is not one name, or names
     an ESV that the tenant does not hold: that file has the error), and when the file
-    set holds no type at all (which would delete every type). The commands sent such
-    a file set without the checks. When the one write has been sent, a write of a
+    set holds no type at all (which would delete every type). The commands sent the
+    file set, and then failed the file, for three of these: a schema file that is not a
+    JSON object, a property that is not one name, and an ESV that the tenant lacks
+    (a schema file that cannot be read, or that is not JSON, sent nothing in the
+    commands either). When the one write has been sent, a write of a
     file of the schema that the tenant then refuses is the error of that file alone,
     and the types stay replaced.
   - The pull reads one configuration, `managed`. The option `customRelationships`
@@ -1973,9 +1976,14 @@ releases missed):
     them crash).
   - Two names that differ only in the Unicode normalization (`é` as one character or
     as `e` and a combining accent) are one folder name on some file systems: the one
-    that sorts first is written and the other is a `collision` finding. A name that
-    holds a control character or a lone surrogate is a `refused` finding and has no
-    file.
+    that sorts first is written and the other is a `collision` finding. A type whose
+    name is not one name that a request can carry (the rule of the push below: `a/b`,
+    `%2f`, `a%`, `?`, `#`, a backslash, `;x`, a blank at either end, and the others) is
+    a `refused` finding that says so, with and without `customRelationships`, and has
+    no folder, where the commands wrote a folder for it (`a%2Fb` for `a/b`), so that a
+    pull never writes a folder that a push refuses; no request for a schema is sent
+    for it. A name that holds a control character or a lone surrogate is a `refused`
+    finding with its own words and has no file.
   - A script whose `source` is neither a text nor a list of texts refuses its type at
     a pull (a `refused` finding and no file for it). With `customRelationships`, a
     `repo.ds` that has no `genericMapping`, no mapping of a type or no `properties`
@@ -2000,9 +2008,12 @@ releases missed):
   - A push checks the ESV placeholders in a merge too, not only in a replacement: when
     a type or a file of the schema names an ESV, it reads the ESVs of the tenant with
     two requests (`GET /environment/variables` and `GET /environment/secrets`) once
-    for the whole push, before the first write, and refuses a type or a file that
-    names an ESV that the tenant does not hold. No request for the ESVs is sent when
-    no file names one.
+    for the whole push, the first time a type or a file of the schema names an ESV
+    (so a type that comes before it and names none is written before the two reads,
+    and stays written, as every type is its own outcome), and refuses a type or a
+    file that names an ESV that the tenant does not hold. In a replacement the check
+    of every type and file is made before the one write. No request for the ESVs is
+    sent when no file names one.
   - A script whose `source` is a list of lines is written to its file with the lines
     joined by a newline, and a push puts the text back as a text, so that the first
     push after a pull changes such a source to a text (with the newline that the file
