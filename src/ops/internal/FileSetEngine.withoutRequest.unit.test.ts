@@ -43,7 +43,7 @@ import {
 const PLANTED = {
   header: 'planted-header-3b1c',
   body: 'planted-body-7e2d',
-  authorization: 'planted-config-authorization-9f41',
+  configAuth: 'planted-config-auth-9f41',
   request: 'planted-request-5a60',
   cause: 'planted-cause-c8d2',
   answer: 'planted-response-data-1e77',
@@ -87,7 +87,7 @@ const failedRequest = () => ({
   config: {
     url: 'https://openam-matrix.example.com/am/json/x',
     method: 'get',
-    headers: { Authorization: `Bearer ${PLANTED.authorization}` },
+    headers: { Authorization: `Bearer ${PLANTED.configAuth}` },
     data: JSON.stringify({ jwkSet: PLANTED.body }),
   },
   request: {
@@ -164,7 +164,7 @@ const octokitLike = () =>
         method: 'GET',
         url: 'https://api.example.com/repos/x/y',
         headers: {
-          authorization: `token ${PLANTED.authorization}`,
+          authorization: `token ${PLANTED.configAuth}`,
           'x-api-key': PLANTED.header,
         },
         body: PLANTED.body,
@@ -276,7 +276,7 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
         expect.arrayContaining([
           'header',
           'body',
-          'authorization',
+          'configAuth',
           'cause',
           'answer',
           'other',
