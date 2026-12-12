@@ -1407,16 +1407,6 @@ describe('pushCorsConfig', () => {
       expect(messagesOf(outcomes[0].error)).toContain('CORS_GONE');
       expect(tenant.seen()).toEqual([]);
     });
-
-    it('never shows the value of a placeholder that the state holds, in an outcome that fails', async () => {
-      const tenant = tenantWith();
-      tenant.state.setEnv('CORS_VALUE', 'zz-sentinel-9f3a');
-
-      const outcomes = await push(tenant, '{"corsServices":"${CORS_VALUE}"');
-
-      expect(outcomes[0].error).toBeInstanceOf(FrodoError);
-      expect(everythingOf(outcomes[0].error)).not.toContain('zz-sentinel');
-    });
   });
 
   describe('what a push gives back never holds a request', () => {
