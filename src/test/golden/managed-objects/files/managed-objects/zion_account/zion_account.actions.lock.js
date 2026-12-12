@@ -1,0 +1,2 @@
+object.locked = true;
+object;

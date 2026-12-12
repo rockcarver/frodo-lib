@@ -1,0 +1,212 @@
+{
+  "meta": {
+    "property": "_meta",
+    "resourceCollection": "managed/alpha_usermeta",
+    "trackedProperties": [
+      "createDate",
+      "lastChanged"
+    ]
+  },
+  "name": "alpha_user",
+  "notifications": {},
+  "onCreate": {
+    "file": "alpha_user.onCreate.js",
+    "type": "text/javascript"
+  },
+  "onUpdate": {
+    "file": "alpha_user.onUpdate.js",
+    "type": "text/javascript"
+  },
+  "schema": {
+    "$schema": "http://json-schema.org/draft-03/schema",
+    "icon": "fa-user",
+    "id": "urn:jsonschema:org:forgerock:openidm:managed:api:User",
+    "mat-icon": "people",
+    "order": [
+      "_id",
+      "userName",
+      "password",
+      "givenName",
+      "cn",
+      "sn",
+      "mail",
+      "description",
+      "accountStatus",
+      "telephoneNumber",
+      "postalAddress",
+      "city",
+      "postalCode",
+      "country",
+      "stateProvince",
+      "roles",
+      "manager",
+      "authzRoles",
+      "reports",
+      "effectiveRoles",
+      "effectiveAssignments",
+      "lastSync",
+      "kbaInfo",
+      "preferences",
+      "consentedMappings",
+      "ownerOfOrg",
+      "adminOfOrg",
+      "memberOfOrg",
+      "memberOfOrgIDs",
+      "frIndexedString1",
+      "frIndexedString2",
+      "frIndexedString3",
+      "frIndexedString4",
+      "frIndexedString5",
+      "frUnindexedString1",
+      "frUnindexedString2",
+      "frUnindexedString3",
+      "frUnindexedString4",
+      "frUnindexedString5",
+      "frIndexedMultivalued1",
+      "frIndexedMultivalued2",
+      "frIndexedMultivalued3",
+      "frIndexedMultivalued4",
+      "frIndexedMultivalued5",
+      "frUnindexedMultivalued1",
+      "frUnindexedMultivalued2",
+      "frUnindexedMultivalued3",
+      "frUnindexedMultivalued4",
+      "frUnindexedMultivalued5",
+      "frIndexedDate1",
+      "frIndexedDate2",
+      "frIndexedDate3",
+      "frIndexedDate4",
+      "frIndexedDate5",
+      "frUnindexedDate1",
+      "frUnindexedDate2",
+      "frUnindexedDate3",
+      "frUnindexedDate4",
+      "frUnindexedDate5",
+      "frIndexedInteger1",
+      "frIndexedInteger2",
+      "frIndexedInteger3",
+      "frIndexedInteger4",
+      "frIndexedInteger5",
+      "frUnindexedInteger1",
+      "frUnindexedInteger2",
+      "frUnindexedInteger3",
+      "frUnindexedInteger4",
+      "frUnindexedInteger5"
+    ],
+    "properties": {
+      "cn": {
+        "description": "Common Name",
+        "isPersonal": true,
+        "isVirtual": true,
+        "onStore": {
+          "file": "alpha_user.cn.onStore.js",
+          "type": "text/javascript"
+        },
+        "scope": "private",
+        "searchable": false,
+        "title": "Common Name",
+        "type": "string",
+        "userEditable": false,
+        "viewable": false
+      },
+      "roles": {
+        "description": "Provisioning Roles",
+        "id": "urn:jsonschema:org:forgerock:openidm:managed:api:User:roles",
+        "isPersonal": false,
+        "items": {
+          "id": "urn:jsonschema:org:forgerock:openidm:managed:api:User:roles:items",
+          "notifySelf": true,
+          "properties": {
+            "_ref": {
+              "description": "References a relationship from a managed object",
+              "type": "string"
+            },
+            "_refProperties": {
+              "description": "Supports metadata within the relationship",
+              "properties": {
+                "_grantType": {
+                  "description": "Grant Type",
+                  "label": "Grant Type",
+                  "type": "string"
+                },
+                "_id": {
+                  "description": "_refProperties object ID",
+                  "type": "string"
+                }
+              },
+              "title": "Provisioning Roles Items _refProperties",
+              "type": "object"
+            }
+          },
+          "resourceCollection": [
+            {
+              "conditionalAssociationField": "condition",
+              "label": "Role",
+              "path": "managed/alpha_role",
+              "query": {
+                "fields": [
+                  "name"
+                ],
+                "queryFilter": "true"
+              }
+            }
+          ],
+          "reversePropertyName": "members",
+          "reverseRelationship": true,
+          "title": "Provisioning Roles Items",
+          "type": "relationship",
+          "validate": true
+        },
+        "relationshipGrantTemporalConstraintsEnforced": true,
+        "returnByDefault": false,
+        "title": "Provisioning Roles",
+        "type": "array",
+        "usageDescription": "",
+        "userEditable": false,
+        "viewable": true
+      },
+      "userName": {
+        "description": "Username",
+        "isPersonal": true,
+        "minLength": 1,
+        "policies": [
+          {
+            "policyId": "valid-username"
+          },
+          {
+            "params": {
+              "forbiddenChars": [
+                "/"
+              ]
+            },
+            "policyId": "cannot-contain-characters"
+          },
+          {
+            "params": {
+              "minLength": 1
+            },
+            "policyId": "minimum-length"
+          },
+          {
+            "params": {
+              "maxLength": 255
+            },
+            "policyId": "maximum-length"
+          }
+        ],
+        "searchable": true,
+        "title": "Username",
+        "type": "string",
+        "usageDescription": "",
+        "userEditable": true,
+        "viewable": true
+      }
+    },
+    "required": [
+      "userName"
+    ],
+    "title": "Alpha realm - User",
+    "type": "object",
+    "viewable": true
+  }
+}

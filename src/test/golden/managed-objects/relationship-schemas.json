@@ -1,0 +1,36 @@
+{
+  "zion_account": {
+    "owner": {
+      "type": "relationship",
+      "title": "Owner",
+      "reverseRelationship": true,
+      "reversePropertyName": "accounts",
+      "validate": true,
+      "resourceCollection": [
+        {
+          "path": "managed/alpha_user",
+          "label": "User",
+          "query": {
+            "queryFilter": "true",
+            "fields": [
+              "userName"
+            ]
+          }
+        }
+      ],
+      "_rev": "zion-7"
+    },
+    "peer": {
+      "type": "relationship",
+      "title": "Peer ${tier}",
+      "reverseRelationship": false,
+      "validate": false,
+      "resourceCollection": [
+        {
+          "path": "managed/zion_account",
+          "label": "Account"
+        }
+      ]
+    }
+  }
+}

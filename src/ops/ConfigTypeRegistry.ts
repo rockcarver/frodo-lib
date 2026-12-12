@@ -34,6 +34,7 @@ import {
   uiConfigType,
 } from './IdmConfigOps';
 import { internalRolesConfigType } from './InternalRoleOps';
+import { managedObjectsConfigType } from './ManagedObjectSchemaOps';
 import { connectorMappingsConfigType } from './MappingOps';
 import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
@@ -65,6 +66,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   internalRolesConfigType,
   kbaConfigType,
   localesConfigType,
+  managedObjectsConfigType,
   orgPrivilegesConfigType,
   passwordPolicyConfigType,
   remoteProxiesConfigType,
