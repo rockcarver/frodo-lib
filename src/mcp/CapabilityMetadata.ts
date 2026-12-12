@@ -875,6 +875,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'idm.remoteProxy.pushRemoteProxiesConfig': { excluded: true },
   'idm.mapping.pullConnectorMappingsConfig': { excluded: true },
   'idm.mapping.pushConnectorMappingsConfig': { excluded: true },
+  'idm.managed.schema.pullManagedObjectsConfig': { excluded: true },
+  'idm.managed.schema.pushManagedObjectsConfig': { excluded: true },
   'theme.pullThemesConfig': { excluded: true },
   'theme.pushThemesConfig': { excluded: true },
   'service.pullServicesConfig': { excluded: true },

@@ -109,6 +109,11 @@ import {
   pushInternalRolesConfig,
 } from './InternalRoleOps';
 import {
+  managedObjectsConfigType,
+  pullManagedObjectsConfig,
+  pushManagedObjectsConfig,
+} from './ManagedObjectSchemaOps';
+import {
   connectorMappingsConfigType,
   pullConnectorMappingsConfig,
   pushConnectorMappingsConfig,
@@ -701,6 +706,23 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the managed objects, once, with the fields that their owner gave them: a global type, static, offered by Cloud and ForgeOps, bounded, between the locales and the organization privileges', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === managedObjectsConfigType)
+    ).toHaveLength(1);
+    expect(managedObjectsConfigType).toEqual({
+      key: 'managed-objects',
+      scope: 'global',
+      isStatic: true,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 160,
+      importOrder: 150,
+      volume: 'bounded',
+      pull: pullManagedObjectsConfig,
+      push: pushManagedObjectsConfig,
+    });
+  });
+
   it('lists the services, once, with the fields that their owner gave them: a type of every realm, static, offered by every deployment, and no volume', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === servicesConfigType)
@@ -950,7 +972,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -971,6 +993,7 @@ describe('the registry of configuration types', () => {
       ['internal-roles', 120, 1120],
       ['kba', 140, 130],
       ['locales', 150, 140],
+      ['managed-objects', 160, 150],
       ['org-privileges', 170, 160],
       ['password-policy', 180, 170],
       ['remote-proxies', 200, 180],
@@ -1177,6 +1200,7 @@ describe('the module stays pure', () => {
       './EmailTemplateOps',
       './IdmConfigOps',
       './InternalRoleOps',
+      './ManagedObjectSchemaOps',
       './MappingOps',
       './NodeOps',
       './OAuth2CIMDProfileOps',
@@ -1198,6 +1222,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./EmailTemplateOps');
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
+    expect(imports).toContain('./ManagedObjectSchemaOps');
     expect(imports).toContain('./MappingOps');
     expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');

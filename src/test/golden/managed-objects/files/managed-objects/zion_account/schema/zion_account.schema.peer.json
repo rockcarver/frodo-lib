@@ -1,0 +1,12 @@
+{
+  "resourceCollection": [
+    {
+      "label": "Account",
+      "path": "managed/zion_account"
+    }
+  ],
+  "reverseRelationship": false,
+  "title": "Peer \\${tier}",
+  "type": "relationship",
+  "validate": false
+}

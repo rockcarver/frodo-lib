@@ -35,6 +35,8 @@ const KEPT_CHECKS: Record<string, string> = {
     'the id contract of the parts of the file of an AI agent, which are written into IDM references, and the type of an agent of a file set',
   'ops/InternalRoleOps.ts':
     'the choice of the roles of a file set that have an id that a file can hold',
+  'ops/ManagedObjectSchemaOps.ts':
+    'the choice of the custom relationships that a pull can write and of the schema files that a push can send: a type or a property whose name cannot be one name of a request path is refused before any request, because the route of the schema of a property has no row in the guard, so that a `/` in the name would address a path below it',
   'ops/MappingOps.ts':
     'the choice of the new mappings of a file set that a pull can write: a name that cannot be one name of a request path is refused by the pull, because no push could send the file',
   'ops/cloud/EnvCertificatesOps.ts':
