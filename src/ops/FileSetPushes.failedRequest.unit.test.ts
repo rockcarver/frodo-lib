@@ -450,6 +450,7 @@ const ROWS: Row[] = [
         ],
         idmCorsConfig: {
           _id: 'servletfilter/cors',
+          initParams: {},
           note: BODY,
           filled: '${B1R3_FILLED}',
         },

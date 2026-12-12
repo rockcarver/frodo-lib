@@ -446,12 +446,12 @@ describe('splitCorsConfig', () => {
       [
         'a configuration without an _id',
         { corsServices: [{ _type: { _id: 't' } }] },
-        'holds no its _id that is a text',
+        'holds no _id that is a text',
       ],
       [
         'a configuration without a type',
         { corsServices: [{ _id: 'a' }] },
-        'holds no its _type._id that is a text',
+        'holds no _type._id that is a text',
       ],
       [
         'a duplicate _id',
@@ -871,6 +871,18 @@ describe('pushCorsConfig', () => {
       expect(sent).not.toMatch(/_rev|location|nextDescendents/);
     });
 
+    it('deletes nothing and sends no read: every request of a push is a PUT, and a configuration that the file lacks has no request', async () => {
+      const tenant = tenantWith();
+
+      await push(tenant, fileWith({ corsServices: [] }));
+
+      expect(lines(tenant)).toEqual([PUT_IDM, PUT_ENTRY]);
+      expect(tenant.requests().map(({ method }) => method)).toEqual([
+        'PUT',
+        'PUT',
+      ]);
+    });
+
     it('gives one outcome for each part, the IDM part first', async () => {
       const outcomes = await push(tenantWith());
 
@@ -1035,18 +1047,46 @@ describe('pushCorsConfig', () => {
       ['null', { idmCorsConfig: null }],
       ['a number', { idmCorsConfig: 5 }],
       ['an object without an _id', { idmCorsConfig: { initParams: {} } }],
-      ['an _id that is not a text', { idmCorsConfig: { _id: 5 } }],
+      [
+        'an _id that is not a text',
+        { idmCorsConfig: { _id: 5, initParams: {} } },
+      ],
       [
         'the _id of another configuration',
         { idmCorsConfig: { _id: 'servletfilter/other', initParams: {} } },
       ],
       [
         'the _id of the filter in another spelling',
-        { idmCorsConfig: { _id: 'ServletFilter/cors' } },
+        { idmCorsConfig: { _id: 'ServletFilter/cors', initParams: {} } },
+      ],
+      [
+        'a filter that holds an _id and no initParams',
+        { idmCorsConfig: { _id: 'servletfilter/cors' } },
+      ],
+      [
+        'a filter whose initParams is a text',
+        { idmCorsConfig: { _id: 'servletfilter/cors', initParams: 'text' } },
+      ],
+      [
+        'a filter whose initParams is a list',
+        { idmCorsConfig: { _id: 'servletfilter/cors', initParams: [] } },
+      ],
+      [
+        'a filter whose initParams is null',
+        { idmCorsConfig: { _id: 'servletfilter/cors', initParams: null } },
+      ],
+      [
+        'a filter whose initParams is a number',
+        { idmCorsConfig: { _id: 'servletfilter/cors', initParams: 5 } },
       ],
       [
         'the _id of a path out of the folder',
-        { idmCorsConfig: { _id: 'servletfilter/cors/../../managed/x' } },
+        {
+          idmCorsConfig: {
+            _id: 'servletfilter/cors/../../managed/x',
+            initParams: {},
+          },
+        },
       ],
     ])('for %s', async (_name, patch) => {
       const tenant = tenantWith();
@@ -1073,10 +1113,56 @@ describe('pushCorsConfig', () => {
       expect(await reasonOf({ idmCorsConfig: undefined })).toContain(
         'holds no idmCorsConfig that is a JSON object'
       );
-      expect(await reasonOf({ idmCorsConfig: { _id: 'other' } })).toContain(
-        'does not hold the id of the IDM configuration'
+      expect(
+        await reasonOf({ idmCorsConfig: { _id: 'other', initParams: {} } })
+      ).toContain('does not hold the id of the IDM configuration');
+      expect(
+        await reasonOf({ idmCorsConfig: { _id: 'servletfilter/cors' } })
+      ).toContain('holds no initParams that is a JSON object');
+    });
+
+    it('refuses a filter without initParams for what the push of it would do, with no request to IDM and no read of the tenant', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await push(
+        tenant,
+        fileWith({ idmCorsConfig: { _id: 'servletfilter/cors' } })
+      );
+
+      expect(outcomes[0].id).toBe('servletfilter/cors');
+      expect(messagesOf(outcomes[0].error)).toContain('written whole');
+      expect(tenant.seen().some((line) => line.includes('/openidm'))).toBe(
+        false
       );
     });
+
+    it.each([
+      ['an empty initParams', { _id: 'servletfilter/cors', initParams: {} }],
+      [
+        'the allowed origins only',
+        {
+          _id: 'servletfilter/cors',
+          initParams: { allowedOrigins: 'https://app.example.com' },
+        },
+      ],
+    ])(
+      'writes a filter that holds %s, as the file holds it and no more: the members that the file lacks are not taken from the tenant',
+      async (_name, filter) => {
+        const tenant = tenantWith();
+
+        const outcomes = await push(
+          tenant,
+          fileWith({ idmCorsConfig: filter })
+        );
+
+        expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+          ['servletfilter/cors', false],
+          ['CorsService', false],
+        ]);
+        expect(lines(tenant)).toEqual(ALL_PUTS);
+        expect(bodyOf(tenant, PUT_IDM)).toEqual(filter);
+      }
+    );
 
     it('writes a filter that holds a script with a syntax error as it is: the script hooks of the filter are not validated, as the import of the commands did not', async () => {
       const tenant = tenantWith();
@@ -1143,6 +1229,22 @@ describe('pushCorsConfig', () => {
         expect(lines(tenant)).toEqual([PUT_ENTRY, PUT_CORS, PUT_PARTNER]);
       }
     );
+
+    it('says skipped for a filter that holds no initParams as well: the filter is never sent, so nothing of it is checked', async () => {
+      const tenant = classic();
+
+      const outcomes = await push(
+        tenant,
+        fileWith({ idmCorsConfig: { _id: 'servletfilter/cors' } })
+      );
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['servletfilter/cors', false],
+        ['CorsService', false],
+      ]);
+      expect(outcomes[0].skipped).toEqual(expect.any(String));
+      expect(lines(tenant)).toEqual([PUT_ENTRY, PUT_CORS, PUT_PARTNER]);
+    });
 
     it('does not say skipped for another deployment type, or for none', async () => {
       const tenant = tenantWith();

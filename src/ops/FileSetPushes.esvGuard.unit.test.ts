@@ -219,7 +219,7 @@ const corsFile = (
         ...service,
       },
     ],
-    idmCorsConfig: { _id: 'servletfilter/cors', ...filter },
+    idmCorsConfig: { _id: 'servletfilter/cors', initParams: {}, ...filter },
   }),
 });
 
