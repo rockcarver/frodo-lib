@@ -1100,7 +1100,7 @@ describe('pushCorsConfig', () => {
       expect(lines(tenant)).toEqual(SERVICE_ONLY);
     });
 
-    it('says why: an empty filter, a part that is no object and an id that is not the id of the filter are three reasons', async () => {
+    it('says why: an empty filter, a part that is no object, an id that is not the id of the filter and a filter without initParams are four reasons', async () => {
       const reasonOf = async (patch: Record<string, unknown>) =>
         messagesOf((await push(tenantWith(), fileWith(patch)))[0].error);
 
@@ -1119,6 +1119,10 @@ describe('pushCorsConfig', () => {
       expect(
         await reasonOf({ idmCorsConfig: { _id: 'servletfilter/cors' } })
       ).toContain('holds no initParams that is a JSON object');
+      // a filter that fails two checks is refused for the first one: the id
+      expect(await reasonOf({ idmCorsConfig: { _id: 'other' } })).toContain(
+        'does not hold the id of the IDM configuration'
+      );
     });
 
     it('refuses a filter without initParams for what the push of it would do, with no request to IDM and no read of the tenant', async () => {
