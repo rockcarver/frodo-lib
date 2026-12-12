@@ -1940,16 +1940,18 @@ releases missed):
     is compared with the tenant first. A merge refuses the managed system types
     `svcacct` and `teammember` (no write is sent for them); a replacement may write
     them, because it is the replacement of the whole configuration. A replacement is
-    all or nothing: it sends nothing, and every folder has an outcome that says so,
-    when a folder cannot be used (see below), when the name of a type is not one name
+    all or nothing: it sends no write (when a type or a file of the schema names an
+    ESV, the two reads of the ESVs go out first), and every folder has an outcome that
+    says so, when a folder cannot be used (see below), when the name of a type is not one name
     that a request can carry, when a type names an ESV that the tenant does not hold,
     when a file of the schema of a custom relationship cannot be used (it cannot be
     read, does not hold a JSON object, has a property that is not one name, or names
     an ESV that the tenant does not hold: that file has the error), and when the file
     set holds no type at all (which would delete every type). The commands sent the
-    file set, and then failed the file, for three of these: a schema file that is not a
-    JSON object, a property that is not one name, and an ESV that the tenant lacks
-    (a schema file that cannot be read, or that is not JSON, sent nothing in the
+    file set, and then failed the file, for two of these: a schema file that is not a
+    JSON object and a property that is not one name. They checked no ESV, so for an ESV
+    that the tenant lacks they sent both writes with the placeholder as it stands (a
+    schema file that cannot be read, or that is not JSON, sent nothing in the
     commands either). When the one write has been sent, a write of a
     file of the schema that the tenant then refuses is the error of that file alone,
     and the types stay replaced.
@@ -1981,7 +1983,9 @@ releases missed):
     `%2f`, `a%`, `?`, `#`, a backslash, `;x`, a blank at either end, and the others) is
     a `refused` finding that says so, with and without `customRelationships`, and has
     no folder, where the commands wrote a folder for it (`a%2Fb` for `a/b`), so that a
-    pull never writes a folder that a push refuses; no request for a schema is sent
+    pull never writes a folder for a name that a push refuses (the managed system
+    types `svcacct` and `teammember` are the exception: a merge refuses them and a
+    pull writes them, as the commands did); no request for a schema is sent
     for it. A name that holds a control character or a lone surrogate is a `refused`
     finding with its own words and has no file.
   - A script whose `source` is neither a text nor a list of texts refuses its type at
@@ -1998,8 +2002,8 @@ releases missed):
     replacement the same way: an empty name, `.`, `..`, a name that holds `/`, `\`,
     `?`, `#`, `%` (so `a%2f` too), a control character or a lone surrogate, a name
     that has no name before a `;` (`;x`) or that starts or ends with a blank, or any
-    other name that `isRequestSegment` refuses. A replacement that refuses one folder
-    sends nothing.
+    other name that `isRequestSegment` refuses. The commands wrote a type with such a
+    name. A replacement that refuses one folder sends no write.
   - A push ignores a file in `managed-objects` that is not a folder, and a file in
     the folder `schema` of a type that is not named
     `<folder name>.schema.<property>.json`.

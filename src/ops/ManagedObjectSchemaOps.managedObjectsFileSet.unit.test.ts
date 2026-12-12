@@ -18,7 +18,7 @@
  * - The push reads the folders in the order of their names, puts each script file back at the three places that a pull writes one,
  *   and refuses a type alone for any other reference to a file, a file that is not there, or a reference that a placeholder made.
  *   It merges (one `GET` and one `PUT` of `config/managed` for each type, nothing deleted, the system types refused) or, with
- *   `replaceAll`, sends one `PUT` of `{ _id: 'managed', objects }`, and nothing when a folder cannot be used, a type names an ESV that
+ *   `replaceAll`, sends one `PUT` of `{ _id: 'managed', objects }`, and no write when a folder cannot be used, a type names an ESV that
  *   the tenant lacks, or the file set holds no type. Then each schema file is written, after the configuration, with one `PUT`.
  *
  * Hermetic: made-up data and the golden folder, no tenant, no recording. The sample host is `https://openam-matrix.example.com/am`.
@@ -175,6 +175,11 @@ const TYPE_NAMES_THAT_ARE_ONE_NAME: [string, string][] = [
   ['a colon', 'a:b'],
   ['a dot inside the name', 'a..b'],
   ['a `;` after a name', 'a;b'],
+  // names that a language, a file system or an object could take for something else, and that a request carries as they are
+  ['the name of a device of Windows (`CON`)', 'CON'],
+  ['the name of the prototype of an object (`__proto__`)', '__proto__'],
+  ['the name of a member of every object (`constructor`)', 'constructor'],
+  ['the name of a method of every object (`toString`)', 'toString'],
 ];
 
 describe('splitManagedObjectsConfig', () => {
@@ -3502,6 +3507,76 @@ describe('pushManagedObjectsConfig', () => {
         }
       }
     );
+
+    describe('a name that a placeholder fills', () => {
+      // the JSON of the folder holds a placeholder for the name, which looks fine; the state holds the value, which is not one name
+      const HOSTILE = [
+        ['a slash and a `?`', 'a/b?SECRET-ENV-VALUE'],
+        ['an escape of a slash', 'a%2fSECRET-ENV-VALUE'],
+        ['a blank at the start', ' SECRET-ENV-VALUE'],
+        ['no name before a `;`', ';SECRET-ENV-VALUE'],
+      ];
+      const MODES: [string, boolean][] = [
+        ['a merge', false],
+        ['a replacement', true],
+      ];
+      const placeholderFiles = () =>
+        folderFiles('zion_x', type('${HOSTILE}'), {
+          'schema/zion_x.schema.owner.json': '{}',
+        });
+
+      it.each(
+        MODES.flatMap(([mode, replaceAll]) =>
+          HOSTILE.map(([label, value]): [string, string, boolean, string] => [
+            mode,
+            label,
+            replaceAll,
+            value,
+          ])
+        )
+      )(
+        'is refused by %s after the placeholder is filled, when the value has %s: nothing is sent, the value is in no outcome and the stored configuration is as it was',
+        async (_mode, _label, replaceAll, value) => {
+          const { tenant, stored } = managedTenant([type('zion_keep')]);
+          tenant.state.setEnv('HOSTILE', value);
+
+          const outcomes = await pushManagedObjectsConfig({
+            reader: readerOf(placeholderFiles()),
+            replaceAll,
+            state: tenant.state,
+          });
+
+          expect(tenant.seen()).toEqual([]);
+          expect(outcomes.map(({ id }) => id)).toEqual([
+            `${FOLDER}/zion_x/zion_x.json`,
+          ]);
+          expect(outcomes[0].error).toBeDefined();
+          expect(reachableTextOf(outcomes)).not.toContain('SECRET-ENV-VALUE');
+          expect(everythingOf(outcomes[0].error)).toContain('is not one name');
+          expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+        }
+      );
+
+      it.each(MODES)(
+        'writes a type under the name that a placeholder filled, when the value is one name: %s (the control of the rows above)',
+        async (_mode, replaceAll) => {
+          const { tenant, stored } = managedTenant();
+          tenant.state.setEnv('HOSTILE', 'zion_filled');
+
+          const outcomes = await pushManagedObjectsConfig({
+            reader: readerOf(placeholderFiles()),
+            replaceAll,
+            state: tenant.state,
+          });
+
+          expect(outcomes.map(({ error }) => error)).toEqual([
+            undefined,
+            undefined,
+          ]);
+          expect(namesOf(stored().objects)).toEqual(['zion_filled']);
+        }
+      );
+    });
   });
 
   describe('a folder whose JSON the push cannot use as a type', () => {
@@ -4309,7 +4384,11 @@ describe('pushManagedObjectsConfig', () => {
 
   describe('a pull then a push, with the names that a request cannot carry', () => {
     const NAMES = TYPE_NAMES_THAT_ARE_NOT_ONE_NAME.map(([, name]) => name);
-    const FINE = ['zion_a', 'zion b', 'a;b'];
+    // every name that is one name although it looks like something else, and one that is plain
+    const FINE = [
+      'zion_a',
+      ...TYPE_NAMES_THAT_ARE_ONE_NAME.map(([, name]) => name),
+    ];
     const objects = [
       ...NAMES.map((name) =>
         type(name, {
