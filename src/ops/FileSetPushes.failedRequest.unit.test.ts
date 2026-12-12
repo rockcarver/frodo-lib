@@ -1287,12 +1287,15 @@ describe.each(ALL_ROWS)(
           fault.list
         ) {
           // the folder of the realms cannot be listed: the push rejects with the error of the reader and no message of its own, as a
-          // copy without the request, or as the very same error when it holds none
+          // copy without the request, and an error that holds none is a copy too (it was handed on as it was)
           expect(rejection).toBeInstanceOf(Error);
           expect((rejection as Error).message).toBe(
             (thrown[0] as Error).message
           );
-          if (!failure.holdsRequest) expect(rejection).toBe(thrown[0]);
+          if (!failure.holdsRequest) {
+            expect(rejection).not.toBe(thrown[0]);
+            expect((rejection as Error).name).toBe((thrown[0] as Error).name);
+          }
         }
         // the failure itself is still there: what the reader said, in the message and as data down the chain of the error
         const failures = failuresOfPush(rejection, outcomes);
@@ -1312,8 +1315,13 @@ describe.each(ALL_ROWS)(
           expect(request?.code).toBe(failure.code);
           expect(request?.response?.status).toBe(failure.status);
         } else {
-          // an error that is not the error of a request is kept as it is
-          expect(chain).toContain(thrown[0]);
+          // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it was)
+          expect(chain).not.toContain(thrown[0]);
+          const copy = chain.at(-1) as Error;
+          expect([copy.name, copy.message]).toEqual([
+            (thrown[0] as Error).name,
+            (thrown[0] as Error).message,
+          ]);
         }
       }
     );
@@ -1362,7 +1370,13 @@ describe('the push of the terms and conditions from a reader that fails on the f
       );
       expect(everythingOf(outcomes[0].error)).toContain(failure.shows);
       if (!failure.holdsRequest) {
-        expect(chainOf(outcomes[0].error)).toContain(thrown[0]);
+        // a copy that has its name and its message (it was kept as it was)
+        expect(chainOf(outcomes[0].error)).not.toContain(thrown[0]);
+        const copy = chainOf(outcomes[0].error).at(-1) as Error;
+        expect([copy.name, copy.message]).toEqual([
+          (thrown[0] as Error).name,
+          (thrown[0] as Error).message,
+        ]);
       }
     }
   );

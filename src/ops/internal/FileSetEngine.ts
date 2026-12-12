@@ -1916,28 +1916,137 @@ export async function readAndSplitRealmList({
 /**
  * An error as a caller of a push may keep it, without the request that failed. The error of a failed request holds the request:
  * its body and its headers (the bearer token), and the body of a write of an object that can hold a key set holds the key set,
- * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError`
- * keeps its message, its code and its transaction id and holds the copies of its errors; the error of a request keeps its name,
- * message and code, its status, the method and the url of the request, the answer of the server (its status, its text and its
- * body, which is the server's and not ours) and the two facts that the library attaches to a failure of the network (the proxy
- * that failed, why a name did not resolve), and nothing else. The error of a request is every error that axios made, which is
- * told by `isAxiosError` and not by the name: a failure with no answer (the connection was refused, the name did not resolve,
- * the connection was reset) has the name of the error of the system that axios wrapped, and holds the request and the headers
- * all the same. Its `cause`, the error of the system, is not kept. Any other error is kept as it is. The object that was passed
- * in is not changed.
- * @param {unknown} error what the write threw
+ * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain, and the
+ * object that was passed in is not changed:
+ * - A `FrodoError` keeps its message, its code and its transaction id and holds the copies of its errors.
+ * - The error of a request keeps its name, message and code, its status, the method and the url of the request, the answer of the
+ *   server (its status, its text and its body, which is the server's and not ours) and the two facts that the library attaches to
+ *   a failure of the network (the proxy that failed, why a name did not resolve), and nothing else. The error of a request is
+ *   every error that axios made, which is told by `isAxiosError` and not by the name: a failure with no answer (the connection
+ *   was refused, the name did not resolve, the connection was reset) has the name of the error of the system that axios wrapped,
+ *   and holds the request and the headers all the same.
+ * - An `AggregateError` is copied with the copies of its errors.
+ * - Any other error, whatever class it is and whatever it holds, is copied as a plain `Error` that holds only its name, message,
+ *   stack, code (a text or a number), status (a number: its `status`, its `statusCode` or the status of its `response`) and
+ *   transaction id (a text). That covers an error from a reader that is not the library's own: the error of an HTTP client, an
+ *   error with a `config`, a `request` or a `response`, an error with a `cause`.
+ *
+ * No copy holds the `cause` of an error: the cause of an error is the error that made it, which holds its request in turn. A
+ * value that is not an error is given as an error with the text of the value (the text that `String` gives, or a sentence when the
+ * value cannot be written as text). Beyond twelve errors deep, and for an error that holds itself, the error is copied without the
+ * errors that it holds. An error that cannot be read, because a getter throws, is copied with what can be read. This function
+ * does not throw.
+ * @param {unknown} error what the write or the read threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
  */
 export function withoutRequest(error: unknown, depth = 0): Error {
-  if (!(error instanceof Error)) return new Error(String(error));
-  if (depth > 12) return error;
+  return copyWithoutRequest(error, depth, { made: new Map(), open: new Set() });
+}
+
+/** How many errors deep `withoutRequest` follows the errors that an error holds. */
+const ERROR_COPY_DEPTH = 12;
+
+/** What `withoutRequest` says when a value that is not an error was thrown and cannot be written as text. */
+const UNREADABLE_THROWN_VALUE =
+  'A value that is not an error was thrown, and it cannot be written as text';
+
+/** The copies that one call of `withoutRequest` has made, and the errors that it is in the middle of copying. */
+type ErrorCopies = { made: Map<Error, Error>; open: Set<Error> };
+
+/** A member of an object, or nothing when reading it throws (a getter, a revoked proxy). */
+function memberOf(holder: unknown, name: string): unknown {
+  if (typeof holder !== 'object' || holder === null) return undefined;
+  try {
+    return Reflect.get(holder, name);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a value is an error; a value whose class cannot be told (a revoked proxy) is not. */
+function isErrorValue(value: unknown): value is Error {
+  try {
+    return value instanceof Error;
+  } catch {
+    return false;
+  }
+}
+
+/** The text of a thrown value that is not an error, or a sentence when the value cannot be written as text. */
+function textOfThrown(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return UNREADABLE_THROWN_VALUE;
+  }
+}
+
+/**
+ * A copy of an error that holds only what an allow list names: its name, message, stack, code (a text or a number), status (a
+ * number: its `status`, its `statusCode` or the status of its `response`) and the transaction id (a text). Whatever else the error
+ * holds (its `config`, `request`, `response`, `cause`, headers, body, parameters) is not looked at. A member that cannot be read is
+ * left out, and no constructor of the error is called.
+ */
+function allowedOf(error: Error, members?: Error[]): Error {
+  const message = memberOf(error, 'message');
+  const copy =
+    members === undefined
+      ? new Error(typeof message === 'string' ? message : '')
+      : new AggregateError(members, typeof message === 'string' ? message : '');
+  const name = memberOf(error, 'name');
+  if (typeof name === 'string') copy.name = name;
+  const stack = memberOf(error, 'stack');
+  if (typeof stack === 'string') copy.stack = stack;
+  const code = memberOf(error, 'code');
+  if (typeof code === 'string' || typeof code === 'number') {
+    Object.assign(copy, { code });
+  }
+  const status = [
+    memberOf(error, 'status'),
+    memberOf(error, 'statusCode'),
+    memberOf(memberOf(error, 'response'), 'status'),
+  ].find((found) => typeof found === 'number');
+  if (status !== undefined) Object.assign(copy, { status });
+  const transactionId = memberOf(error, 'httpTransactionId');
+  if (typeof transactionId === 'string') {
+    Object.assign(copy, { httpTransactionId: transactionId });
+  }
+  return copy;
+}
+
+function copyWithoutRequest(
+  error: unknown,
+  depth: number,
+  copies: ErrorCopies
+): Error {
+  if (!isErrorValue(error)) return new Error(textOfThrown(error));
+  const original = error as Error;
+  const made = copies.made.get(original);
+  if (made !== undefined) return made;
+  // too deep, or an error that holds itself: the error is kept without the errors that it holds
+  if (depth > ERROR_COPY_DEPTH || copies.open.has(original)) {
+    return allowedOf(original);
+  }
+  copies.open.add(original);
+  try {
+    const copy = copyOfOne(original, depth, copies);
+    copies.made.set(original, copy);
+    return copy;
+  } catch {
+    return allowedOf(original);
+  } finally {
+    copies.open.delete(original);
+  }
+}
+
+function copyOfOne(error: Error, depth: number, copies: ErrorCopies): Error {
   if (error instanceof FrodoError) {
     const copy = new FrodoError(
       error.message,
       error.originalErrors.length > 0
         ? error.originalErrors.map((original) =>
-            withoutRequest(original, depth + 1)
+            copyWithoutRequest(original, depth + 1, copies)
           )
         : undefined,
       error.code
@@ -1946,7 +2055,23 @@ export function withoutRequest(error: unknown, depth = 0): Error {
     if (error.httpTransactionId !== undefined) {
       copy.httpTransactionId = error.httpTransactionId;
     }
+    // the status of the answer was found in the error that was wrapped, and that error is a copy now that holds no answer
+    if (
+      typeof error.httpStatus === 'number' &&
+      typeof copy.httpStatus !== 'number'
+    ) {
+      copy.httpStatus = error.httpStatus;
+    }
     return copy;
+  }
+  if (error instanceof AggregateError) {
+    const members = memberOf(error, 'errors');
+    return allowedOf(
+      error,
+      Array.isArray(members)
+        ? members.map((member) => copyWithoutRequest(member, depth + 1, copies))
+        : []
+    );
   }
   const request = error as Error & {
     isAxiosError?: boolean;
@@ -1963,7 +2088,7 @@ export function withoutRequest(error: unknown, depth = 0): Error {
     nameResolutionDiagnosis?: unknown;
   };
   if (error.name !== 'AxiosError' && request.isAxiosError !== true) {
-    return error;
+    return allowedOf(error);
   }
   const config = {
     url: request.config?.url,
