@@ -170,6 +170,25 @@ const BAD_IDS = [
   '..;a',
 ];
 
+/**
+ * Values of a `nextDescendents` member of a service file that a push refuses: the member is accepted only as an empty list, so every
+ * other list, `null` and every value that a lazy test (`!length`, `== null`, a falsy value) would let through are here, one by one.
+ */
+const NOT_AN_EMPTY_LIST: [string, unknown][] = [
+  ['a list of one descendent', [descendent('d', 't')]],
+  ['a list of one empty list', [[]]],
+  ['a list of null', [null]],
+  ['null', null],
+  ['an object', {}],
+  ['an object that holds a descendent', { d: descendent('d', 't') }],
+  ['a text', 'x'],
+  ['an empty text', ''],
+  ['a number', 3],
+  ['zero', 0],
+  ['true', true],
+  ['false', false],
+];
+
 describe('the descriptor', () => {
   it('lists the services: a type of the realms, static, for every deployment, in the places of the full pull and of the static push that the plan names', () => {
     expect(servicesConfigType).toEqual({
@@ -927,6 +946,104 @@ describe('the merge', () => {
       expect(reads[0].service).toBeUndefined();
     });
 
+    it.each(NOT_AN_EMPTY_LIST)(
+      'that holds a nextDescendents member that is not an empty list (%s), with the message of the refusal and the other files read',
+      async (_name, value) => {
+        const reads = await refused(
+          files('alpha', { 'a.json': typed('a', { nextDescendents: value }) })
+        );
+
+        expect(reads.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+          ['realms/alpha/services/a.json', true],
+          ['good', false],
+        ]);
+        expect(reads[0].service).toBeUndefined();
+        expect(reads[0].error).toBeInstanceOf(FrodoError);
+        expect(everythingOf(reads[0].error)).toContain(
+          'The file realms/alpha/services/a.json holds a nextDescendents member: the next descendents of a service are the files of its folder.'
+        );
+      }
+    );
+
+    it('that holds a nextDescendents member that is not an empty list and has a folder of descendents: the file is the only error, and the folder is not an error of its own', async () => {
+      const reads = await refused(
+        files('alpha', {
+          'b.json': typed('b', { nextDescendents: null }),
+          'b/d.json': descendent('d', 't'),
+        })
+      );
+
+      expect(reads.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['realms/alpha/services/b.json', true],
+        ['good', false],
+      ]);
+    });
+
+    it('that holds a nextDescendents member that is not an empty list and fails an earlier check: it is the earlier check that says so', async () => {
+      const reads = await refused(
+        files('alpha', {
+          'a.json': typed('a/b', { nextDescendents: [descendent('d', 't')] }),
+          'b.json': typed('c'),
+          'c.json': typed('c', { nextDescendents: [descendent('d', 't')] }),
+        })
+      );
+
+      // the check of the id comes first, then the check that a service is not in two files, then the member
+      expect(reads.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['realms/alpha/services/a.json', true],
+        ['c', false],
+        ['realms/alpha/services/c.json', true],
+        ['good', false],
+      ]);
+      expect(everythingOf(reads[0].error)).not.toContain('nextDescendents');
+      expect(everythingOf(reads[2].error)).toContain(
+        'holds the service of the file realms/alpha/services/b.json'
+      );
+      expect(everythingOf(reads[2].error)).not.toContain('nextDescendents');
+    });
+
+    it('that holds a nextDescendents member that is an empty list: the service is read as the file without the member, and the member is not kept', async () => {
+      const reads = await refused(
+        files('alpha', {
+          'a.json': typed('a', { enabled: true, nextDescendents: [] }),
+          'b.json': typed('b', { nextDescendents: [] }),
+        })
+      );
+
+      expect(reads.map(({ id, error }) => [id, error])).toEqual([
+        ['a', undefined],
+        ['b', undefined],
+        ['good', undefined],
+      ]);
+      expect(reads[0].service).toEqual(typed('a', { enabled: true }));
+      expect(reads[1].service).toEqual(typed('b'));
+      for (const read of reads) {
+        expect(Object.hasOwn(read.service as Entity, 'nextDescendents')).toBe(
+          false
+        );
+      }
+    });
+
+    it('that holds a nextDescendents member that is an empty list and a folder of descendents: the descendents of the folder are attached, in the order of their names', async () => {
+      const reads = await refused(
+        files('alpha', {
+          'S.json': typed('S', { nextDescendents: [] }),
+          'S/two.json': descendent('two', 't'),
+          'S/one.json': descendent('one', 't'),
+        })
+      );
+
+      expect(reads.map(({ id, error }) => [id, error])).toEqual([
+        ['S', undefined],
+        ['good', undefined],
+      ]);
+      expect(reads[0].service).toEqual(
+        typed('S', {
+          nextDescendents: [descendent('one', 't'), descendent('two', 't')],
+        })
+      );
+    });
+
     it('that holds the service of a file before it', async () => {
       const reads = await refused(
         files('alpha', { 'a.json': typed('good'), 'b.json': typed('other') })
@@ -1190,6 +1307,146 @@ describe('the push', () => {
         ['realms/alpha/services/broken.json', true],
         ['alpha/good', false],
         ['realms/alpha/services/orphan', true],
+      ]);
+      expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
+    });
+  });
+
+  describe('a service file whose nextDescendents member is an empty list is pushed as if the member were absent, and any other value is refused', () => {
+    /** Push two file sets to two tenants, and give back what each tenant saw, request by request, with the outcomes. */
+    const pushBoth = async (
+      withMember: Record<string, string>,
+      withoutMember: Record<string, string>
+    ) => {
+      // a tenant is the adapter of axios, of which there is one at a time: each push goes to the tenant that was made last
+      const first = tenantWith();
+      const outcomesWith = await push(first, withMember, 'alpha');
+      const second = tenantWith();
+      const outcomesWithout = await push(second, withoutMember, 'alpha');
+      return { first, second, outcomesWith, outcomesWithout };
+    };
+
+    it('sends the same requests with the same bodies as the file without the member, request by request, and no body holds the member', async () => {
+      const { first, second, outcomesWith, outcomesWithout } = await pushBoth(
+        files('alpha', {
+          'a.json': typed('a', {
+            enabled: true,
+            fixedValue: 'x',
+            nextDescendents: [],
+          }),
+          'b.json': typed('b', { nextDescendents: [] }),
+        }),
+        files('alpha', {
+          'a.json': typed('a', { enabled: true, fixedValue: 'x' }),
+          'b.json': typed('b'),
+        })
+      );
+
+      expect(outcomesWith).toEqual([{ id: 'alpha/a' }, { id: 'alpha/b' }]);
+      expect(outcomesWith).toEqual(outcomesWithout);
+      expect(first.seen()).toEqual([PUT('alpha', 'a'), PUT('alpha', 'b')]);
+      expect(first.requests()).toEqual(second.requests());
+      expect(first.requests()).toHaveLength(2);
+      for (const { body } of first.requests()) {
+        expect(Object.hasOwn(body as Entity, 'nextDescendents')).toBe(false);
+      }
+      expect(writes(first)[0].body).toEqual({
+        _id: '',
+        _type: expect.any(Object),
+        enabled: true,
+        fixedValue: 'x',
+      });
+    });
+
+    it('writes the descendents of the folder of the service as the file without the member does, each with its own PUT, in the order of the names', async () => {
+      const { first, second, outcomesWith, outcomesWithout } = await pushBoth(
+        files('alpha', {
+          'S.json': typed('S', { nextDescendents: [] }),
+          'S/google.json': descendent('google', 'googleConfig'),
+          'S/apple.json': descendent('apple', 'appleConfig'),
+        }),
+        files('alpha', {
+          'S.json': typed('S'),
+          'S/google.json': descendent('google', 'googleConfig'),
+          'S/apple.json': descendent('apple', 'appleConfig'),
+        })
+      );
+
+      expect(outcomesWith).toEqual([{ id: 'alpha/S' }]);
+      expect(outcomesWith).toEqual(outcomesWithout);
+      expect(first.seen()).toEqual([
+        PUT('alpha', 'S'),
+        PUT_DESCENDENT('alpha', 'S', 'appleConfig', 'apple'),
+        PUT_DESCENDENT('alpha', 'S', 'googleConfig', 'google'),
+      ]);
+      expect(first.requests()).toEqual(second.requests());
+      expect(writes(first)[1].body).toMatchObject({ _id: 'apple' });
+      expect(writes(first)[2].body).toMatchObject({ _id: 'google' });
+    });
+
+    it('is the same for a realm that is asked for, for every realm folder of the file set, and for a file in the layout of the pull', async () => {
+      const golden = goldenFiles();
+      const withMember = Object.fromEntries(
+        Object.entries(golden).map(([path, content]) => {
+          // a file of a service (not a file of a descendent: those are in a folder below) holds the empty member
+          const isService = /^realms\/[^/]+\/services\/[^/]+\.json$/.test(path);
+          return [
+            path,
+            isService
+              ? file({ ...JSON.parse(content), nextDescendents: [] })
+              : content,
+          ];
+        })
+      );
+      const first = tenantWith();
+      const outcomesWith = await push(first, withMember);
+      const second = tenantWith();
+      const outcomesWithout = await push(second, golden);
+
+      expect(outcomesWith.filter(({ error }) => error)).toEqual([]);
+      expect(outcomesWith).toEqual(outcomesWithout);
+      expect(first.requests()).toEqual(second.requests());
+      expect(writes(first).length).toBeGreaterThan(5);
+    });
+
+    it.each(NOT_AN_EMPTY_LIST)(
+      'refuses any other value (%s) as its error, with the message of the refusal, and writes the other services',
+      async (_name, value) => {
+        const tenant = tenantWith();
+        const set = files('alpha', {
+          'a.json': typed('a', { nextDescendents: value }),
+          'good.json': typed('good'),
+        });
+
+        const outcomes = await push(tenant, set, 'alpha');
+
+        expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+          ['realms/alpha/services/a.json', true],
+          ['alpha/good', false],
+        ]);
+        expect(everythingOf(outcomes[0].error)).toContain(
+          'The file realms/alpha/services/a.json holds a nextDescendents member: the next descendents of a service are the files of its folder.'
+        );
+        expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
+      }
+    );
+
+    it('refuses any other value together with a folder of descendents, and sends nothing of the service or of the folder', async () => {
+      const tenant = tenantWith();
+      const set = files('alpha', {
+        'a.json': typed('a', { nextDescendents: null }),
+        'a/d.json': descendent('d', 't'),
+        'b.json': typed('b', { nextDescendents: [descendent('d', 't')] }),
+        'b/d.json': descendent('d', 't'),
+        'good.json': typed('good', { nextDescendents: [] }),
+      });
+
+      const outcomes = await push(tenant, set, 'alpha');
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['realms/alpha/services/a.json', true],
+        ['realms/alpha/services/b.json', true],
+        ['alpha/good', false],
       ]);
       expect(tenant.seen()).toEqual([PUT('alpha', 'good')]);
     });
