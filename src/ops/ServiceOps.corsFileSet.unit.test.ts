@@ -1004,6 +1004,37 @@ describe('pushCorsConfig', () => {
       expect(lines(tenant)).toEqual(SERVICE_ONLY);
     });
 
+    it('says why: an empty filter, a part that is no object and an id that is not the id of the filter are three reasons', async () => {
+      const reasonOf = async (patch: Record<string, unknown>) =>
+        messagesOf((await push(tenantWith(), fileWith(patch)))[0].error);
+
+      expect(await reasonOf({ idmCorsConfig: {} })).toContain(
+        'holds an empty idmCorsConfig'
+      );
+      expect(await reasonOf({ idmCorsConfig: [] })).toContain(
+        'holds no idmCorsConfig that is a JSON object'
+      );
+      expect(await reasonOf({ idmCorsConfig: undefined })).toContain(
+        'holds no idmCorsConfig that is a JSON object'
+      );
+      expect(await reasonOf({ idmCorsConfig: { _id: 'other' } })).toContain(
+        'does not hold the id of the IDM configuration'
+      );
+    });
+
+    it('writes a filter that holds a script with a syntax error as it is: the script hooks of the filter are not validated, as the import of the commands did not', async () => {
+      const tenant = tenantWith();
+      const filter = {
+        ...ENTITY.idmCorsConfig,
+        hook: { type: 'text/javascript', source: 'this is not ( valid' },
+      };
+
+      const outcomes = await push(tenant, fileWith({ idmCorsConfig: filter }));
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      expect(bodyOf(tenant, PUT_IDM).hook).toEqual(filter.hook);
+    });
+
     it('never shows the id that the file holds, which is what a placeholder was filled with', async () => {
       const tenant = tenantWith();
       tenant.state.setEnv('CORS_FILTER', 'zz-sentinel-9f3a');
@@ -1174,6 +1205,32 @@ describe('pushCorsConfig', () => {
 
       expect(lines(tenant)).toEqual([PUT_IDM]);
     });
+
+    it.each([
+      ['a text', 'text'],
+      ['null', null],
+      ['a list', []],
+    ])(
+      'says that a configuration that is %s is not a JSON object, and names its position',
+      async (_name, configuration) => {
+        const tenant = tenantWith();
+
+        const outcomes = await push(
+          tenant,
+          fileWith({
+            corsServices: [
+              { ...JSON.parse(goldenText()).corsServices[0] },
+              configuration,
+            ],
+          })
+        );
+
+        expect(messagesOf(outcomes[1].error)).toContain(
+          'configuration 2 of the global service CorsService is not a JSON object'
+        );
+        expect(lines(tenant)).toEqual([PUT_IDM]);
+      }
+    );
 
     it('names the position of the configuration and never holds its id', async () => {
       const tenant = tenantWith();
