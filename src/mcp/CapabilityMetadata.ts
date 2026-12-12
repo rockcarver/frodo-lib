@@ -881,6 +881,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'theme.pushThemesConfig': { excluded: true },
   'service.pullServicesConfig': { excluded: true },
   'service.pushServicesConfig': { excluded: true },
+  'service.pullCorsConfig': { excluded: true },
+  'service.pushCorsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

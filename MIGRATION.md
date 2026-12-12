@@ -1918,6 +1918,95 @@ releases missed):
   - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
     `services` 270 and 270) and are left out of MCP for now.
 
+- New in 5.x: `frodo.service.pullCorsConfig` and `pushCorsConfig` (the global CORS
+  configuration: the global service `CorsService` of Access Management with its
+  configurations, and the IDM configuration `servletfilter/cors`). They carry the logic
+  that the config-manager commands of frodo-cli had for this type, with the file that
+  the commands wrote: `cors/cors-config.json` with the members `corsServiceGlobal`,
+  `corsServices` and `idmCorsConfig`. Against a fake tenant, for a pull and for a push
+  on Cloud, ForgeOps and a classic deployment, the bytes of the file and the bodies of
+  the writes are the ones of the commands, with these differences, so a command line
+  that moves to the functions changes with them:
+  - A pull reads the one service `CorsService` (the entry, and its next descendents
+    with a second request) and then the IDM configuration. The commands listed every
+    global service, read each of them with its next descendents, and picked the CORS
+    service out of them, so an unrelated global service that could not be read failed
+    the pull, and a pull made one request for the list and two for each service. A
+    deployment without IDM (a classic one) is never asked for the IDM configuration,
+    and the member is `{}`, as before. A part that cannot be read (the service or the
+    IDM configuration is not there, a read fails, or the service holds something that
+    a push would refuse, see below) is an error that names the part and writes no
+    file, as the commands did not write one either; the message names `CorsService` or
+    the IDM configuration `servletfilter/cors` where the commands said that the service
+    was not found or that a config entity could not be read.
+  - The file escapes a `${` in a text (it is written `\${` and a push reads it back as
+    the text `${`), as every file of a file set does. The commands wrote the `${` as it
+    was, so that a push filled it as a placeholder. A text without `${` has the same
+    bytes as before. An escaped `${NAME}` stays text in the service part; in the IDM
+    part it stays text unless the state holds a value for `NAME`, because the import of
+    the IDM configuration (the one that the commands used) fills it in again.
+  - A pull refuses what a push would refuse for the service part (an entry that is not
+    of the type `CorsService`, a configuration without an `_id` or a `_type._id` that is
+    one name, two configurations with one `_id`), so that a file that a pull wrote is
+    never refused for its service part. A `nextDescendents` member of the entry is not
+    refused by a pull: it is taken out, as the configurations are the list; a push
+    refuses it (see below). The IDM part is another matter: the member of a file that a
+    pull of a deployment without IDM wrote is `{}`, and a pull of a tenant whose filter
+    holds no `initParams` object writes that filter as it is; a push to a deployment
+    that has IDM refuses both (see below). The commands wrote such a file and sent it as it
+    stood.
+  - A push writes the two parts one after the other (the IDM configuration, then the
+    entry of the service, then each configuration) and each part has an outcome of its
+    own (`servletfilter/cors` and `CorsService`): a part that fails does not stop the
+    other. The commands stopped at the first failure, so a failed write of the IDM
+    configuration left the service unwritten. A failure is the error of the outcome, as
+    data, without the request that failed (the request holds the bearer token and the
+    body); the commands printed it and returned `false`. A file that is not there, is
+    not JSON or is not an object is one outcome with the path of the file and nothing
+    is sent.
+  - On a deployment that has IDM, an IDM part that is missing, is `{}` (what a file
+    pulled from a classic deployment holds, so that this file pushed to Cloud gives an
+    error for the IDM part and writes the service), is not an object, holds another
+    `_id` than `servletfilter/cors`, or holds no `initParams` that is an object (an
+    empty one counts as an object) is the error of its outcome and nothing is sent to
+    IDM, and the service is still written. The filter is written whole, and one without
+    `initParams` would leave the tenant with a filter that has lost its allowed
+    origins. The commands sent the write to the config entity
+    that the member `_id` named, and `undefined` for a file with `{}` (the request
+    went to the path `/openidm/config/undefined`), failed with a type error for a
+    file with no such member, and sent a filter without `initParams` as it stood.
+  - A push deletes nothing and writes each part whole, as the commands did: the filter
+    and each configuration that the file holds replace what the tenant has (a member
+    that the file lacks is gone from the tenant's copy, and an `acceptedOrigins` that is
+    empty empties it), and a configuration that the tenant has and the file lacks is
+    left as it is.
+  - A classic deployment is never sent the IDM part, as before. When the file holds a
+    filter, the push says so in one outcome with `skipped`, where the commands said
+    nothing; a file with `{}` or no filter has no outcome for it.
+  - The id of the service is the id of its type, `CorsService`, and the push checks the
+    entry and each configuration before its first request: the entry is an object whose
+    `_type._id` is `CorsService` and that has no `nextDescendents` member (the
+    configurations are the list `corsServices`), each configuration has an `_id` and a
+    `_type._id` that are one name (not empty, not `.` or `..`, no `/`, `\`, `?`, `#`,
+    `%`, `${` or control character, no `;` at the start, no blank at an end), and no
+    `_id` is used twice. A file that fails a check is the error of the outcome of the
+    service, and the IDM part is still written. The commands took the id of the
+    service from the file (a file that named another type wrote that service), replaced
+    a `nextDescendents` member of the entry with the list, and put the ids into the
+    path of a request as they were (`a/b` was two segments).
+  - `enabled` is sent as the file holds it, `false` included, and nothing is retried
+    without it: a tenant that refuses an entry that is disabled (a 400 on Cloud, see
+    the item on `enabled` above) gives a failed outcome for the service, and the
+    configurations after the entry are not written. A file that has no `enabled` (one
+    that the commands wrote for a tenant that does not return it) is sent without it,
+    and the entry is never sent with its `_rev`.
+  - The type has no options (no `select`, no `clean`, no `overrides`, no per-part
+    callback), and the findings of a pull are always empty. The order of the
+    configurations in the file is the order that the tenant gave them.
+  - The type is in the registry (`cors` 60 for a pull and 70 for a push, for Cloud,
+    ForgeOps and a classic deployment) and is left out of MCP for now. A push changes
+    who may call the tenant from a browser: read the file before pushing it.
+
 - New in 5.x: `frodo.idm.managed.schema.pullManagedObjectsConfig` and
   `pushManagedObjectsConfig` (the managed objects of the tenant, one folder for each
   type). They carry the logic that the config-manager commands of frodo-cli had for

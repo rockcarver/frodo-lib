@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes and the managed objects. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -88,7 +88,7 @@ import { type PushOutcome } from './OpsTypes';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
 import { pushScriptsConfig } from './ScriptOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
-import { pushServicesConfig } from './ServiceOps';
+import { pushCorsConfig, pushServicesConfig } from './ServiceOps';
 import { pushThemesConfig } from './ThemeOps';
 
 afterEach(restoreAdapter);
@@ -414,6 +414,54 @@ const ROWS: Row[] = [
     push: ({ reader, state }) =>
       pushThemesConfig({ reader, realm: 'alpha', state }),
   },
+  ...(
+    [
+      ['the service', 'CorsService', 'servletfilter/cors'],
+      ['the IDM configuration', 'servletfilter/cors', 'CorsService'],
+    ] as const
+  ).map(([part, id, other]): Row => ({
+    // the CORS configuration is two parts that go to two places and have an outcome each, and the failing tenant fails both:
+    // a row stands for one part and takes the outcome of that part (an outcome of the file itself is kept)
+    type: `CORS configuration (${part})`,
+    id,
+    files: {
+      'cors/cors-config.json': `${JSON.stringify({
+        corsServiceGlobal: {
+          _id: '',
+          _type: {
+            _id: 'CorsService',
+            collection: false,
+            name: 'CORS Service',
+          },
+          enabled: true,
+          note: BODY,
+          filled: '${B1R3_FILLED}',
+        },
+        corsServices: [
+          {
+            _id: 'zion',
+            _type: {
+              _id: 'configuration',
+              collection: true,
+              name: 'Configuration',
+            },
+            note: BODY,
+            filled: '${B1R3_FILLED}',
+          },
+        ],
+        idmCorsConfig: {
+          _id: 'servletfilter/cors',
+          initParams: {},
+          note: BODY,
+          filled: '${B1R3_FILLED}',
+        },
+      })}\n`,
+    },
+    push: async ({ reader, state }) =>
+      (await pushCorsConfig({ reader, state })).filter(
+        (outcome) => outcome.id !== other
+      ),
+  })),
   {
     type: 'managed objects',
     id: 'zion_account',
@@ -1057,6 +1105,8 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   agents: 'agents',
   services: 'services',
   themes: 'themes',
+  'CORS configuration (the service)': 'cors',
+  'CORS configuration (the IDM configuration)': 'cors',
   'managed objects': 'managed-objects',
 };
 
