@@ -295,7 +295,9 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
     });
 
     it('keeps the name, the message, the code and the status', () => {
-      const copy = withoutRequest(make()) as Error & {
+      const original = make();
+
+      const copy = withoutRequest(original) as Error & {
         code?: string;
         status?: number;
       };
@@ -304,7 +306,7 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
       expect(copy.message).toBe(expected.message);
       expect(copy.code).toBe(expected.code);
       expect(copy.status).toBe(expected.status);
-      expect(copy.stack).toContain(expected.message);
+      expect(copy.stack).toBe(original.stack);
     });
 
     it('drops the config, the request, the response and the cause, and every member that is not on the allow list', () => {
