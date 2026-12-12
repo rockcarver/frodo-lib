@@ -1698,6 +1698,24 @@ describe('pushCorsConfig', () => {
       expect(esvReads(tenant)).toEqual([]);
     });
 
+    it('does not check the filter for an ESV before it is checked itself: a filter without initParams is refused for that, and no ESV is read', async () => {
+      const tenant = esvTenant([]);
+
+      const outcomes = await push(
+        tenant,
+        fileWith({ idmCorsConfig: { _id: 'servletfilter/cors', note: NAMED } })
+      );
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['servletfilter/cors', true],
+        ['CorsService', false],
+      ]);
+      expect(messagesOf(outcomes[0].error)).toContain(
+        'holds no initParams that is a JSON object'
+      );
+      expect(esvReads(tenant)).toEqual([]);
+    });
+
     it('is not told by its name because an earlier push of the same state wrote that name in plain text: each push has its own list of written names', async () => {
       const tenant = esvTenant([]);
       const first = await push(
