@@ -398,33 +398,89 @@ describe('splitCorsConfig', () => {
       splitCorsConfig(held as never);
 
     it.each([
-      ['an entry that is a list', { corsServiceGlobal: [] }],
-      ['an entry that is a text', { corsServiceGlobal: 'text' }],
-      ['an entry that is null', { corsServiceGlobal: null }],
-      ['no entry', { corsServiceGlobal: undefined }],
+      [
+        'an entry that is a list',
+        { corsServiceGlobal: [] },
+        'holds no entry of the global service CorsService that is a JSON object',
+      ],
+      [
+        'an entry that is a text',
+        { corsServiceGlobal: 'text' },
+        'holds no entry of the global service CorsService that is a JSON object',
+      ],
+      [
+        'an entry that is null',
+        { corsServiceGlobal: null },
+        'holds no entry of the global service CorsService that is a JSON object',
+      ],
+      [
+        'no entry',
+        { corsServiceGlobal: undefined },
+        'holds no entry of the global service CorsService that is a JSON object',
+      ],
       [
         'an entry of another service type',
         { corsServiceGlobal: { _type: { _id: 'Other' } } },
+        'does not hold the service type',
       ],
-      ['an entry with no type', { corsServiceGlobal: { _id: '' } }],
-      ['configurations that are not a list', { corsServices: {} }],
-      ['no list of configurations', { corsServices: undefined }],
-      ['a configuration that is a text', { corsServices: ['text'] }],
+      [
+        'an entry with no type',
+        { corsServiceGlobal: { _id: '' } },
+        'does not hold the service type',
+      ],
+      [
+        'configurations that are not a list',
+        { corsServices: {} },
+        'holds no list of the configurations',
+      ],
+      [
+        'no list of configurations',
+        { corsServices: undefined },
+        'holds no list of the configurations',
+      ],
+      [
+        'a configuration that is a text',
+        { corsServices: ['text'] },
+        'configuration 1 of the global service CorsService is not a JSON object',
+      ],
       [
         'a configuration without an _id',
         { corsServices: [{ _type: { _id: 't' } }] },
+        'holds no its _id that is a text',
       ],
-      ['a configuration without a type', { corsServices: [{ _id: 'a' }] }],
+      [
+        'a configuration without a type',
+        { corsServices: [{ _id: 'a' }] },
+        'holds no its _type._id that is a text',
+      ],
       [
         'a duplicate _id',
         { corsServices: [configuration('a'), configuration('a')] },
+        'holds an _id that configuration 1 holds as well',
       ],
-      ['an IDM member that is a list', { idmCorsConfig: [] }],
-      ['an IDM member that is a text', { idmCorsConfig: 'text' }],
-      ['an IDM member that is null', { idmCorsConfig: null }],
-      ['no IDM member', { idmCorsConfig: undefined }],
-    ])('for %s', (_name, patch) => {
+      [
+        'an IDM member that is a list',
+        { idmCorsConfig: [] },
+        'holds no IDM configuration servletfilter/cors that is a JSON object',
+      ],
+      [
+        'an IDM member that is a text',
+        { idmCorsConfig: 'text' },
+        'holds no IDM configuration servletfilter/cors that is a JSON object',
+      ],
+      [
+        'an IDM member that is null',
+        { idmCorsConfig: null },
+        'holds no IDM configuration servletfilter/cors that is a JSON object',
+      ],
+      [
+        'no IDM member',
+        { idmCorsConfig: undefined },
+        'holds no IDM configuration servletfilter/cors that is a JSON object',
+      ],
+    ])('for %s', (_name, patch, reason) => {
       expect(refused({ ...copy(ENTITY), ...patch })).toThrow(FrodoError);
+      expect(refused({ ...copy(ENTITY), ...patch })).toThrow(reason);
     });
 
     it.each(BAD_IDS)('for a configuration whose _id is %j', (id) => {
