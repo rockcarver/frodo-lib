@@ -1904,8 +1904,12 @@ releases missed):
     other failure to read one service is an `unreadable` finding for it, the other
     services are pulled and the folder of the realm is not owned by the pull; the
     command failed the whole realm.
-  - A service file that holds a `nextDescendents` member is refused: the next
-    descendents are the files of the folder of the service. A folder of next
+  - A service file that holds a `nextDescendents` member is refused, unless the member
+    is an empty list: the next descendents are the files of the folder of the service.
+    An empty list is accepted and ignored (the files that the commands wrote can hold
+    one), so the file is pushed as it would be without the member, and the descendents
+    of its folder are still written; any other value (a list that is not empty, `null`,
+    an object, a text, a number) is refused. A folder of next
     descendents that has no file for its service is an error of its own, and nothing is
     sent for it. A push
     of a service is not atomic (the service, then each next descendent, as
