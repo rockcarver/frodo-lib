@@ -399,7 +399,7 @@ export type ManagedObjectSchemaOps = {
   // File sets
   /**
    * Pull the managed objects as a file set. The managed objects are the list `objects` of the configuration `managed`, one entry for each type of object, known by its `name` (`alpha_user`). The file set has one folder for each type, `managed-objects/<name>/`, which holds `<name>.json` and one file for each script of the type that a person edits: a script that is a member of the top level (`onCreate`, `onUpdate`, `postCreate`, and the other scripts of the type) is `<name>.<member>.js`, one of `actions` is `<name>.actions.<action>.js`, and one of the hooks `onStore`, `onRetrieve` and `onValidate` of a property is `<name>.<property>.<hook>.js`. The JSON refers to each file with `file` in the place of `source`; a script with no source, and a script that names a file of the server by a path (`roles/onDelete-roles.js`), stay as they are. The text of a script is written as it is, with a newline at the end, and a source that is a list of texts is written with one text for each line. The keys of each JSON are in order, `_rev` and the modified properties are left out, and every `${` is escaped, so that a push reads it as text; a name that does not fit in a file name is cut and ends with a checksum, and every file of the type has the same cut name. The file set owns the folder `managed-objects`, unless a type of the tenant could not be written (see below), because a caller that cleans an owned folder would remove its folder. Nothing is written: the caller writes the file set where it wants it, and narrows it to the types it wants.
-   * By default the pull reads the configuration `managed`, one request. With `customRelationships` it also writes the schema of the custom relationships of each type, one file each, `managed-objects/<name>/schema/<name>.schema.<property>.json`: the properties that the repository mapping maps as a reference to a custom attribute (a property whose mapping in the configuration `repo.ds` has the type `reference` and an attribute that starts with `fr-idm-reference-`). The schema of such a property is not part of the configuration `managed`, so the pull reads `repo.ds` first, then `managed`, then the schema of each custom relationship, one request for each. A tenant whose `repo.ds` cannot be read gives no file set (the call is rejected), so the option is for a deployment that has one. A type that has a custom relationship whose schema cannot be read (the tenant refuses the read, or the answer is not a JSON object) is a finding, and the other types are written. The managed system object types `svcacct` and `teammember` have no relationship schema that the library reads: with the option, such a type that has a custom relationship is a finding.
+   * By default the pull reads the configuration `managed`, one request. With `customRelationships` it also writes the schema of the custom relationships of each type, one file each, `managed-objects/<name>/schema/<name>.schema.<property>.json`: the properties that the repository mapping maps as a reference to a custom attribute (a property whose mapping in the configuration `repo.ds` has the type `reference` and an attribute that starts with `fr-idm-reference-`). The schema of such a property is not part of the configuration `managed`, so the pull reads `repo.ds` first, then `managed`, then the schema of each custom relationship, one request for each. A tenant whose `repo.ds` cannot be read gives no file set (the call is rejected), so the option is for a deployment that has one. A type that has a custom relationship whose schema cannot be read (the tenant refuses the read, or the answer is not a JSON object) is a finding, and the other types are written. A custom relationship whose property name is not one name that a request can carry (it is empty, `.` or `..`, holds `/`, `\`, `?`, `#`, `%`, a control character or a lone surrogate, has no name before a `;`, starts or ends with a blank, or is any other name that `isRequestSegment` refuses) refuses its type alone, with a finding, and no request is sent for it. The managed system object types `svcacct` and `teammember` have no relationship schema that the library reads: with the option, such a type that has a custom relationship is a finding.
    * What cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that has a `name` that is a text (`unreadable`), a name that a folder cannot have, a member or a property that holds a script and has a name that a file cannot have, a source that is not a text or a list of texts, and a custom relationship whose schema cannot be read (`refused`), and two entries with one folder name, also on a file system that ignores case (`collision`). The pull then owns no folder.
    * @param {boolean} customRelationships Optional. Also write the schema of the custom relationships of each type, which costs one request for each. Default: false
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull
@@ -407,11 +407,11 @@ export type ManagedObjectSchemaOps = {
    */
   pullManagedObjectsConfig(customRelationships?: boolean): Promise<PullResult>;
   /**
-   * Push the managed objects from a file set: read the folders of `managed-objects` through the reader, in the order of their names, put the text of each script file in the place of its reference (a member of the top level, of `actions`, or a hook `onStore`, `onRetrieve` or `onValidate` of a property, that holds `{ type: 'text/javascript', file }` with a plain file name, no slash and no backslash in it, and no `source`; a script that is any other reference to a file passes as it is, because it names a file of the server), fill the placeholders (`${NAME}`) of each JSON with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each type. The name of a type is the `name` that its JSON holds and never the name of its folder, and two folders that hold one name make the later fail. A reference to a file of the folder anywhere else in the type, a reference that a pull did not write (one that a placeholder made), and a file that is not there refuse that type and no other: a pull never writes one. A `${NAME}` that a JSON holds escaped stays text, unless the state holds a value for `NAME`: the import of the configuration fills it in again, in the text of a script as well.
-   * By default each type is written one after the other, in the order of the folder names: one `GET config/managed` and one `PUT config/managed` of the configuration as it is stored, with this type put in the place of the entry that has its name, or added at the end, and every other type and every other property of the configuration written back as it was read. Nothing is deleted: a type that the tenant has and the file set lacks stays. The types `svcacct` and `teammember` are not written this way: the outcome of each is an error, and nothing is sent for it.
-   * With `replaceAll` the configuration is replaced with the types of the file set, in the order of the folder names, in one `PUT config/managed` of `{ _id: 'managed', objects }`. EVERY TYPE THAT THE FILE SET LACKS IS DELETED FROM THE TENANT, and every other property of the stored configuration is dropped. This way was never observed on a PingOne Advanced Identity Cloud tenant: use it only with a file set that holds every type that is to stay, and only after it was tried on a tenant that can be lost. It is a replacement and not an addition, so it is all or nothing: it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when a type names an ESV that the tenant does not hold (the check is of every type, before the one request: the type that is refused has the error, and each of the others the outcome that nothing was sent), and when the file set holds no type at all (the call is rejected, because an empty list would delete every type). It may write `svcacct` and `teammember`.
+   * Push the managed objects from a file set: read the folders of `managed-objects` through the reader, in the order of their names, put the text of each script file in the place of its reference (a member of the top level, of `actions`, or a hook `onStore`, `onRetrieve` or `onValidate` of a property, that holds `{ type: 'text/javascript', file }` with a plain file name, no slash and no backslash in it, and no `source`; a script that is any other reference to a file passes as it is, because it names a file of the server), fill the placeholders (`${NAME}`) of each JSON with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each type. The name of a type is the `name` that its JSON holds and never the name of its folder, and it is one name that a request can carry: a JSON whose `name` is not text, is empty, `.` or `..`, holds `/`, `\`, `?`, `#`, `%`, a control character or a lone surrogate, has no name before a `;` (`;x`), starts or ends with a blank, or is any other name that `isRequestSegment` refuses, refuses that folder and no other (an error for its folder, and nothing is sent for it). A JSON that is not an object, and two folders that hold one name (the later one fails), refuse a folder as well. A reference to a file of the folder anywhere else in the type, a reference that a pull did not write (one that a placeholder made), and a file that is not there refuse that type and no other: a pull never writes one. A `${NAME}` that a JSON holds escaped stays text, unless the state holds a value for `NAME`: the import of the configuration fills it in again, in the text of a script as well.
+   * By default each type is written one after the other, in the order of the folder names: one `GET config/managed` and one `PUT config/managed` of the configuration as it is stored, with this type put in the place of the entry that has its name, or added at the end, and every other type and every other property of the configuration written back as it was read. Nothing is deleted: a type that the tenant has and the file set lacks stays. A second push of the same files sends the same requests again: nothing is compared with the tenant, so that a push of N types is N reads and N writes. The types `svcacct` and `teammember` are not written this way: the outcome of each is an error, and no write is sent for it (when its file names an ESV that the tenant does not hold, the error says that, and the reads of the ESVs are sent first).
+   * With `replaceAll` the configuration is replaced with the types of the file set, in the order of the folder names, in one `PUT config/managed` of `{ _id: 'managed', objects }`. EVERY TYPE THAT THE FILE SET LACKS IS DELETED FROM THE TENANT, and every other property of the stored configuration is dropped. This way was never observed on a PingOne Advanced Identity Cloud tenant: use it only with a file set that holds every type that is to stay, and only after it was tried on a tenant that can be lost. It is a replacement and not an addition, so it is all or nothing: it is refused, and nothing is sent, when a folder of the file set cannot be read or used (each folder has an outcome: its own error, or that nothing was sent), when the name of a type is not one name that a request can carry, when a type names an ESV that the tenant does not hold (the check is of every type, before the one request: the type that is refused has the error, and each of the others the outcome that nothing was sent), when a file of the schema of a custom relationship cannot be used (it cannot be read, does not hold a JSON object, or its property is not one name) or names an ESV that the tenant does not hold (the file has the error as its outcome, and every folder the outcome that nothing was sent), and when the file set holds no type at all (the call is rejected, because an empty list would delete every type). It may write `svcacct` and `teammember`. Once the one request is sent, a write of a file of the schema that the tenant then refuses is the error of that file, and the types stay replaced.
    * Before a type is written, every string and every member name of it, with the text of its script files put in and its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a type that names an ESV that the tenant does not hold is the error of the outcome of its folder, with the code `ESV_PLACEHOLDER_UNRESOLVED` (`ESV_PLACEHOLDER_UNVERIFIED` when the ESVs of the tenant cannot be read, or the token lacks the scope that reads them), and no request writes it. A push whose files name no ESV sends no request for the ESVs, and the state option that allows unresolved ESV placeholders lifts the refusal.
-   * The files `managed-objects/<name>/schema/<name>.schema.<property>.json` are the definitions of custom relationships. After the configuration is written, each file is written as it holds it with one `PUT schema/managed/<name>/properties/<property>?waitForCompletion=true`, in the order of the folders and of the file names, and its placeholders are filled and its ESVs are checked like those of the JSON. The property is the property of the type whose name in a file name is the one of the file; a file that names no such property has the property that its name spells, decoded. The outcome of a file has the id `<name>/schema/<file name>`, after the outcomes of the types. A file is not attempted, and its outcome is an error that says so, when the type that it belongs to was not written (a type that failed, or every type when the replacement was not sent). A file that cannot be read, that does not hold a JSON object, or whose type or property is not one name (it is empty, `.` or `..`, or holds `/`, `\`, `?`, `#`, `%` or a control character), is the error of its outcome, and nothing is sent for it. A file whose write the tenant refuses is the error of its outcome as well. Every other file is written: the files of a type are not rolled back when another fails. Any other file or folder below `schema` is not read.
+   * The files `managed-objects/<name>/schema/<name>.schema.<property>.json` are the definitions of custom relationships. After the configuration is written, each file is written as it holds it with one `PUT schema/managed/<name>/properties/<property>?waitForCompletion=true`, in the order of the folders and of the file names, and its placeholders are filled and its ESVs are checked like those of the JSON. The property is the property of the type whose name in a file name is the one of the file; a file that names no such property has the property that its name spells, decoded. The outcome of a file has the id `<name>/schema/<file name>`, after the outcomes of the types. A file is not attempted, and its outcome is an error that says so, when the type that it belongs to was not written (a type that failed, or every type when the replacement was not sent). A file that cannot be read, that does not hold a JSON object, or whose property is not one name that a request can carry (see the name of a type), is the error of its outcome, and nothing is sent for it; with `replaceAll` nothing is sent for the types either. A file whose write the tenant refuses is the error of its outcome as well. Every other file is written: the files of a type are not rolled back when another fails. Any other file or folder below `schema` is not read.
    * A folder that cannot be read, a name that cannot be used, or a write that the tenant refuses is the error of the outcome of that folder, and the other types are written. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @param {boolean} replaceAll Optional. Replace the configuration `managed` with the types of the file set, which DELETES the types that it lacks (one request, never observed on a Cloud tenant). Default: false, which writes each type and deletes none
@@ -3262,7 +3262,6 @@ function schemaNameOf(property: string): string | undefined {
  * the JSON of the type holds the property); a file that names no property of the type has the property that its name spells,
  * decoded. A file that cannot be used is a result of its own with its error, and the others are read.
  * @param {string} folderName the name of the folder of the type
- * @param {string} name the name of the type, as its JSON holds it with its placeholders filled
  * @param {Record<string, unknown>} object the JSON of the type
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
@@ -3271,13 +3270,11 @@ function schemaNameOf(property: string): string | undefined {
  */
 async function readRelationshipSchemas({
   folderName,
-  name,
   object,
   reader,
   state,
 }: {
   folderName: string;
-  name: string;
   object: Record<string, unknown>;
   reader: FileSetReader;
   state: State;
@@ -3336,8 +3333,8 @@ async function readRelationshipSchemas({
       const path = `${schemaFolder}/${fileName}`;
       // a name that is not one name of a file would lead the reader out of the folder: the reader is never asked for it
       assertFileSetPath(path);
-      // the names reach the path of a request: the api of the schema guards the type only, not the property
-      assertOneName(name, 'name of the managed object type');
+      // the name reaches the path of a request: the api of the schema guards the type only, not the property (the merge has
+      // checked the name of the type before it reads a file)
       assertOneName(property, 'name of the property');
       const body = await readFileSetJson({ reader, path, state });
       if (body === undefined) {
@@ -3362,10 +3359,11 @@ async function readRelationshipSchemas({
  * `pushManagedObjectsConfig` for what is refused.
  *
  * The folders are read as the engine reads any folder of an object (see `mergeObjectFolders`): a folder that cannot be used is a
- * result of its own with the path of its JSON for an id and its error, and the others are read. A folder whose folder `schema`
- * cannot be listed cannot be used either, so that no half of a type is written. A file of the schema that cannot be used is a
- * result of its own (the type is still usable): the file cannot be read, is not a JSON object, or its type or its property is not
- * one name that a request can carry.
+ * result of its own with the path of its JSON for an id and its error, and the others are read. A folder whose type has a name
+ * that is not one name that a request can carry (the `name` of its JSON holds a slash, `?`, a control character, and so on) cannot
+ * be used, and its schema files are not read; nor can a folder whose folder `schema` cannot be listed, so that no half of a type
+ * is written. A file of the schema that cannot be used is a result of its own (the type is still usable): the file cannot be
+ * read, is not a JSON object, or its property is not one name that a request can carry.
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @returns {Promise<ManagedObjectFolderRead[]>} one result for each folder, in the order of the folder names
@@ -3389,6 +3387,19 @@ export async function mergeManagedObjectsConfig({
       result.push({ ...read, schemas: [] });
       continue;
     }
+    try {
+      // the name of the type is put into the path of the request that writes a property of its schema, and a type whose name is more
+      // than one name could address another type: it is one name that a request can carry, whatever the file set says
+      assertOneName(read.id, 'name of the managed object type');
+    } catch (error) {
+      result.push({
+        id: read.path,
+        path: read.path,
+        error: error as Error,
+        schemas: [],
+      });
+      continue;
+    }
     // `managed-objects/<folder name>/<folder name>.json`
     const folderName = read.path.slice(
       MANAGED_OBJECTS_FOLDER.length + 1,
@@ -3399,7 +3410,6 @@ export async function mergeManagedObjectsConfig({
         ...read,
         schemas: await readRelationshipSchemas({
           folderName,
-          name: read.id,
           object: read.object,
           reader,
           state,
@@ -3468,9 +3478,12 @@ export async function pullManagedObjectsConfig({
     try {
       repoMapping = await readConfigEntity({ entityId: 'repo.ds', state });
     } catch (error) {
-      throw new FrodoError(
-        'Error reading the mapping of the repository (repo.ds) of the managed objects',
-        error
+      // the error of the request holds its headers, which hold the bearer token
+      throw withoutRequest(
+        new FrodoError(
+          'Error reading the mapping of the repository (repo.ds) of the managed objects',
+          error
+        )
       );
     }
   }
@@ -3478,7 +3491,10 @@ export async function pullManagedObjectsConfig({
   try {
     managed = await readConfigEntity({ entityId: 'managed', state });
   } catch (error) {
-    throw new FrodoError('Error reading the managed objects', error);
+    // the error of the request holds its headers, which hold the bearer token
+    throw withoutRequest(
+      new FrodoError('Error reading the managed objects', error)
+    );
   }
   const objects = ownMember(managed, 'objects');
   if (!Array.isArray(objects)) {
@@ -3596,6 +3612,8 @@ export async function pushManagedObjectsConfig({
   // whether the type of each folder was written: a file of its schema is written only then
   const written = reads.map(() => false);
   let outcomes: PushOutcome[];
+  // the files of the schema that a replacement refused before it sent anything, with why
+  const schemaRefusals = new Map<RelationshipSchemaRead, Error>();
   if (!replaceAll) {
     outcomes = await runPerObject({
       objects: reads.map((read, place) => ({
@@ -3629,6 +3647,8 @@ export async function pushManagedObjectsConfig({
   } else {
     // what keeps each folder out of the replacement
     const refusals = reads.map(whyNotInReplacement);
+    // the files of the schema are decided on before the replacement is sent (a file cannot be used, or names an ESV that the
+    // tenant does not hold), so that nothing is deleted for a file that cannot be written afterwards
     // the replacement is one request for the whole file set: it is decided once, when the outcome of the first folder is made, and
     // the outcome of every folder tells what was decided
     let decision: Promise<void> | undefined;
@@ -3653,6 +3673,29 @@ export async function pushManagedObjectsConfig({
             }
           }
           if (refusals.every((refusal) => refusal === undefined)) {
+            for (const read of reads) {
+              for (const file of read.schemas) {
+                if (file.error) {
+                  schemaRefusals.set(file, file.error);
+                  continue;
+                }
+                try {
+                  await assertEsvPlaceholdersInDataBeforeWrite({
+                    data: file.body,
+                    fromFiles: true,
+                    state,
+                  });
+                } catch (error) {
+                  // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+                  schemaRefusals.set(file, withoutRequest(error));
+                }
+              }
+            }
+          }
+          if (
+            refusals.every((refusal) => refusal === undefined) &&
+            schemaRefusals.size === 0
+          ) {
             try {
               await importConfigEntities({
                 entityId: 'managed',
@@ -3686,6 +3729,11 @@ export async function pushManagedObjectsConfig({
             'Nothing was sent: the managed configuration is replaced only when every folder of the file set can be used, and another one cannot.'
           );
         }
+        if (schemaRefusals.size > 0) {
+          throw new FrodoError(
+            'Nothing was sent: the managed configuration is replaced only when every file of the schema of a custom relationship can be used too, and one cannot.'
+          );
+        }
         if (failure) throw failure;
         written[object.place] = true;
       },
@@ -3704,17 +3752,23 @@ export async function pushManagedObjectsConfig({
     objects: files,
     work: async ({ object }) => {
       if (object.file.error) throw object.file.error;
+      // a replacement has decided on the file before it was sent
+      const refused = schemaRefusals.get(object.file);
+      if (refused) throw refused;
       if (!written[object.place]) {
         throw new FrodoError(
           'Not attempted: the managed object that the file belongs to was not written, and a property can only be written to a type that exists.'
         );
       }
       try {
-        await assertEsvPlaceholdersInDataBeforeWrite({
-          data: object.file.body,
-          fromFiles: true,
-          state,
-        });
+        // a replacement has checked the ESVs of every file before the one request
+        if (!replaceAll) {
+          await assertEsvPlaceholdersInDataBeforeWrite({
+            data: object.file.body,
+            fromFiles: true,
+            state,
+          });
+        }
         await updateManagedObjectSchemaProperty({
           type: object.type,
           propertyName: object.file.property,

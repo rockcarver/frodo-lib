@@ -1935,12 +1935,21 @@ releases missed):
     the types of the files, and nothing else. Without the option (the default) a push
     merges: it reads the managed configuration and writes it back with one type of
     the files, one type after the other, so that nothing is deleted and a type that
-    fails does not stop the others. A merge refuses the managed system types
-    `svcacct` and `teammember`; a replacement may write them, because it is the
-    replacement of the whole configuration. A replacement that has a folder that
-    cannot be used, a type that names an ESV that the tenant does not hold, or no
-    type at all (which would delete every type) sends nothing, and every folder has
-    an outcome that says so.
+    fails does not stop the others. A merge of N types is N reads and N writes of the
+    managed configuration, and a second push of the same files writes again: nothing
+    is compared with the tenant first. A merge refuses the managed system types
+    `svcacct` and `teammember` (no write is sent for them); a replacement may write
+    them, because it is the replacement of the whole configuration. A replacement is
+    all or nothing: it sends nothing, and every folder has an outcome that says so,
+    when a folder cannot be used (see below), when the name of a type is not one name
+    that a request can carry, when a type names an ESV that the tenant does not hold,
+    when a file of the schema of a custom relationship cannot be used (it cannot be
+    read, does not hold a JSON object, has a property that is not one name, or names
+    an ESV that the tenant does not hold: that file has the error), and when the file
+    set holds no type at all (which would delete every type). The commands sent such
+    a file set without the checks. When the one write has been sent, a write of a
+    file of the schema that the tenant then refuses is the error of that file alone,
+    and the types stay replaced.
   - The pull reads one configuration, `managed`. The option `customRelationships`
     (off by default) also writes the schema of the custom relationships: it reads
     the configuration `repo.ds` first, and then the schema of each property that the
@@ -1949,16 +1958,51 @@ releases missed):
     schema that cannot be read (or that is not a JSON object) refuses its type alone,
     with a `refused` finding, and the folder of the managed objects is not owned by
     the pull. A property whose name is not one name of a request (it holds `/`, `\`,
-    `?`, `#`, `%` or a control character, or is `.` or `..`) refuses its type the same
-    way and sends no request for it, where the commands put the name in the path of
-    the request. A push writes the files of the schema after the configuration, one
+    `?`, `#`, `%`, a control character or a lone surrogate, is `.` or `..`, has no
+    name before a `;`, starts or ends with a blank, or is any other name that
+    `isRequestSegment` refuses) refuses its type the same way and sends no request
+    for it, where the commands put the name in the path of the request. A push writes the files of the schema after the configuration, one
     write for each, and does not try one for a type that was not written.
   - An entry of the managed configuration that has no `name` that is a text is not
     pulled (an `unreadable` finding), where the commands wrote
     `managed-objects/undefined/undefined.json`. Two entries that have one name are
     not both written: the first is written and the later one is a `collision`
     finding, where the commands wrote the later one over the first. A type that has
-    no `schema.properties` is written like any other, where the commands failed it.
+    no `schema.properties`, or a property that is `null` or not an object, is
+    written like any other, where the commands failed it (a `null` property made
+    them crash).
+  - Two names that differ only in the Unicode normalization (`é` as one character or
+    as `e` and a combining accent) are one folder name on some file systems: the one
+    that sorts first is written and the other is a `collision` finding. A name that
+    holds a control character or a lone surrogate is a `refused` finding and has no
+    file.
+  - A script whose `source` is neither a text nor a list of texts refuses its type at
+    a pull (a `refused` finding and no file for it). With `customRelationships`, a
+    `repo.ds` that has no `genericMapping`, no mapping of a type or no `properties`
+    for it is no failure: the types are pulled without files of relationship
+    schemas. A tenant with no type (an empty list) gives a file set with no file that
+    owns the folder `managed-objects`, so that the folder is created empty.
+  - A push refuses a type alone (an error for its folder and no request) when the
+    JSON of its folder is not an object, holds no `name` or a `name` that is not a
+    text, or holds a name that an earlier folder holds (the later folder is
+    refused), where the commands sent them. The `name` of a type is the name that a
+    request carries, so a `name` that is not one name is refused in a merge and in a
+    replacement the same way: an empty name, `.`, `..`, a name that holds `/`, `\`,
+    `?`, `#`, `%` (so `a%2f` too), a control character or a lone surrogate, a name
+    that has no name before a `;` (`;x`) or that starts or ends with a blank, or any
+    other name that `isRequestSegment` refuses. A replacement that refuses one folder
+    sends nothing.
+  - A push ignores a file in `managed-objects` that is not a folder, and a file in
+    the folder `schema` of a type that is not named
+    `<folder name>.schema.<property>.json`.
+  - A script that has both a `file` and an inline `source` is pushed as it stands,
+    with both members.
+  - A push checks the ESV placeholders in a merge too, not only in a replacement: when
+    a type or a file of the schema names an ESV, it reads the ESVs of the tenant with
+    two requests (`GET /environment/variables` and `GET /environment/secrets`) once
+    for the whole push, before the first write, and refuses a type or a file that
+    names an ESV that the tenant does not hold. No request for the ESVs is sent when
+    no file names one.
   - A script whose `source` is a list of lines is written to its file with the lines
     joined by a newline, and a push puts the text back as a text, so that the first
     push after a pull changes such a source to a text (with the newline that the file

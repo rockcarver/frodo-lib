@@ -395,6 +395,53 @@ describe('splitManagedObjectsConfig', () => {
   });
 
   describe('the names that a tenant chooses', () => {
+    it('keeps the names that `Object.prototype` has (`toString`, `hasOwnProperty`, `valueOf`) as the names of members, of actions and of properties that hold scripts: each is written to a file and its reference is in the JSON', () => {
+      const names = ['toString', 'hasOwnProperty', 'valueOf'];
+      const entry = {
+        name: 'zion_a',
+        ...Object.fromEntries(names.map((n) => [n, script(`${n}Top();`)])),
+        actions: Object.fromEntries(
+          names.map((n) => [n, script(`${n}Action();`)])
+        ),
+        schema: {
+          properties: Object.fromEntries(
+            names.map((n) => [n, { onStore: script(`${n}Hook();`) }])
+          ),
+        },
+      };
+
+      const result = splitManagedObjectsConfig([entry]);
+
+      expect(result.findings).toEqual([]);
+      const json = jsonOf(result.fileSet, `${FOLDER}/zion_a/zion_a.json`) as {
+        actions: Record<string, unknown>;
+        schema: { properties: Record<string, { onStore: unknown }> };
+      } & Record<string, unknown>;
+      for (const n of names) {
+        expect(json[n]).toEqual({
+          type: 'text/javascript',
+          file: `zion_a.${n}.js`,
+        });
+        expect(json.actions[n]).toEqual({
+          type: 'text/javascript',
+          file: `zion_a.actions.${n}.js`,
+        });
+        expect(json.schema.properties[n].onStore).toEqual({
+          type: 'text/javascript',
+          file: `zion_a.${n}.onStore.js`,
+        });
+        expect(fileOf(result.fileSet, `${FOLDER}/zion_a/zion_a.${n}.js`)).toBe(
+          `${n}Top();\n`
+        );
+        expect(
+          fileOf(result.fileSet, `${FOLDER}/zion_a/zion_a.actions.${n}.js`)
+        ).toBe(`${n}Action();\n`);
+        expect(
+          fileOf(result.fileSet, `${FOLDER}/zion_a/zion_a.${n}.onStore.js`)
+        ).toBe(`${n}Hook();\n`);
+      }
+    });
+
     it('keeps `__proto__` and `constructor` as the names of members, of actions and of properties, with their files', () => {
       const entry = JSON.parse(
         '{"name":"zion_a","__proto__":{"type":"text/javascript","source":"p();"},' +
@@ -637,6 +684,50 @@ describe('splitManagedObjectsConfig', () => {
         },
       ]);
     });
+
+    it('collides two types whose names differ only in the Unicode normalization: the first by name is written, the other is a finding', () => {
+      const composed = 'zion_\u00e9';
+      const decomposed = 'zion_e\u0301';
+
+      const result = splitManagedObjectsConfig([
+        type(decomposed),
+        type(composed),
+      ]);
+
+      expect(result.fileSet.files).toHaveLength(1);
+      expect(result.findings).toHaveLength(1);
+      expect(result.findings[0].kind).toBe('collision');
+      expect(result.findings[0].message).toBe(
+        'another object has the same folder name'
+      );
+      expect([composed, decomposed]).toContain(result.findings[0].id);
+      expect([composed, decomposed]).toContain(result.findings[0].firstId);
+      expect(result.findings[0].id).not.toBe(result.findings[0].firstId);
+      expect(result.fileSet.ownedFolders).toEqual([]);
+    });
+
+    it.each([
+      ['a control character', 'x\u0001y'],
+      ['a lone surrogate', 'x\ud800y'],
+    ])(
+      'refuses a type whose name has %s with a finding, writes no file for it, and writes the other types',
+      (_label, name) => {
+        const result = splitManagedObjectsConfig([type(name), type('zion_a')]);
+
+        expect(pathsOf(result.fileSet)).toEqual([
+          `${FOLDER}/zion_a/zion_a.json`,
+        ]);
+        expect(result.findings).toEqual([
+          {
+            kind: 'refused',
+            id: name,
+            message:
+              'its id holds a control character or a character that is not text',
+          },
+        ]);
+        expect(result.fileSet.ownedFolders).toEqual([]);
+      }
+    );
 
     it('collides two entries that have one name: the first of the answer is written', () => {
       const result = splitManagedObjectsConfig([
@@ -974,6 +1065,43 @@ const reference = (file: string) => ({ type: 'text/javascript', file });
 
 /** The state of a tenant of the tests, which makes no request of its own. */
 const stateOf = () => routedTenant({}).state;
+
+/** The message of a name that is not one name that a request can carry, as the library gives it. */
+const NOT_ONE_NAME = (what: string): string =>
+  `The ${what} is not one name (it is empty, \`.\` or \`..\`, or holds a slash, a backslash, \`?\`, \`#\`, \`%\`, a control character or a lone surrogate, or has no name before a \`;\` (\`;x\`, \`.;x\`, \`..;x\`), or starts or ends with a blank, also before a \`;\`).`;
+
+/** Names of a type that a request cannot carry as one name, with how a message says them. */
+const TYPE_NAMES_THAT_ARE_NOT_ONE_NAME: [string, string, string?][] = [
+  ['a name with a slash', 'a/b'],
+  ['the name `.`', '.'],
+  ['the name `..`', '..'],
+  ['a name with a backslash', 'a\\b'],
+  ['a name with `?`', 'a?b'],
+  ['a name with `#`', 'a#b'],
+  ['a name with a percent sign (`a%2fb`)', 'a%2fb'],
+  ['a name that has no name before a `;`', ';x'],
+  ['a name that starts with a blank', ' x'],
+  ['a name that ends with a blank', 'x '],
+  // the engine of the folders refuses an id like these two before the module looks at it
+  [
+    'a name with a control character',
+    'x\u0001y',
+    `The file ${FOLDER}/zion_x/zion_x.json cannot be used: its id holds a control character or a character that is not text.`,
+  ],
+  [
+    'a name with a lone surrogate',
+    'x\ud800y',
+    `The file ${FOLDER}/zion_x/zion_x.json cannot be used: its id holds a control character or a character that is not text.`,
+  ],
+];
+
+/** Names of a type that a request carries as one name, although they look like a path. */
+const TYPE_NAMES_THAT_ARE_ONE_NAME: [string, string][] = [
+  ['a blank inside the name', 'zion a'],
+  ['a colon', 'a:b'],
+  ['a dot inside the name', 'a..b'],
+  ['a `;` after a name', 'a;b'],
+];
 
 describe('mergeManagedObjectsConfig', () => {
   it('reads the golden folders in the order of their names: the type, with the text of each of its scripts in the place of its reference and its placeholders filled, and the files of its relationship schemas', async () => {
@@ -1765,23 +1893,56 @@ describe('mergeManagedObjectsConfig', () => {
       }
     );
 
-    it('gives an error to every file of a type whose name is not one name, and still reads the type', async () => {
-      const read = (
-        await mergeManagedObjectsConfig({
-          reader: readerOf({
-            ...folderFiles('a%2Fb', typeWithOwner('a/b')),
-            [`${FOLDER}/a%2Fb/schema/a%2Fb.schema.owner.json`]: '{}',
-          }),
-          state: stateOf(),
-        })
-      )[0];
+    it.each(
+      // a row of three, so that the third is the message and not the callback of the test
+      TYPE_NAMES_THAT_ARE_NOT_ONE_NAME.map(([label, name, message]) => [
+        label,
+        name,
+        message,
+      ])
+    )(
+      'refuses a folder whose type has %s: the error holds the path of its JSON for an id, and no file of its schema is read',
+      async (_name, name, message) => {
+        const { reader, asked } = countingReader({
+          ...folderFiles('zion_x', typeWithOwner(name)),
+          [`${FOLDER}/zion_x/schema/zion_x.schema.owner.json`]: '{}',
+        });
 
-      expect(read.error).toBeUndefined();
-      expect(read.id).toBe('a/b');
-      expect(read.schemas.map(({ error }) => error?.message)).toEqual([
-        'The name of the managed object type is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`).',
-      ]);
-    });
+        const [read] = await mergeManagedObjectsConfig({
+          reader,
+          state: stateOf(),
+        });
+
+        expect(read.error?.message).toBe(
+          message ?? NOT_ONE_NAME('name of the managed object type')
+        );
+        expect(read.id).toBe(`${FOLDER}/zion_x/zion_x.json`);
+        expect(read.schemas).toEqual([]);
+        expect(asked.listed).not.toContain(`${FOLDER}/zion_x/schema`);
+        expect(asked.read.filter((path) => path.includes('/schema/'))).toEqual(
+          []
+        );
+      }
+    );
+
+    it.each(TYPE_NAMES_THAT_ARE_ONE_NAME)(
+      'reads a folder whose type has %s, and its schema files',
+      async (_name, name) => {
+        const read = (
+          await mergeManagedObjectsConfig({
+            reader: readerOf({
+              ...folderFiles('zion_x', typeWithOwner(name)),
+              [`${FOLDER}/zion_x/schema/zion_x.schema.owner.json`]: '{}',
+            }),
+            state: stateOf(),
+          })
+        )[0];
+
+        expect(read.error).toBeUndefined();
+        expect(read.id).toBe(name);
+        expect(read.schemas.map(({ error }) => error)).toEqual([undefined]);
+      }
+    );
 
     it.each([
       ['a list', '[]\n', 'does not hold a JSON object'],
@@ -2409,6 +2570,45 @@ describe('pullManagedObjectsConfig', () => {
       );
       expect(tenant.seen()).toEqual([REPO]);
     });
+
+    it.each([
+      ['the mapping of the repository (repo.ds)', REPO, true],
+      ['the configuration `managed`', MANAGED, false],
+    ])(
+      'rejects with an error that holds no request when %s cannot be read, and the cause is in it',
+      async (_what, route, customRelationships) => {
+        const tenant = pullTenant();
+        tenant.route({
+          [route]: { status: 503, data: { message: 'answered-503' } },
+        });
+        const thrown: unknown[] = [];
+        const inner = axios.defaults.adapter as AxiosAdapter;
+        axios.defaults.adapter = async (config) => {
+          try {
+            return await inner(config);
+          } catch (error) {
+            thrown.push(error);
+            throw error;
+          }
+        };
+
+        const rejection = await pullManagedObjectsConfig({
+          customRelationships,
+          state: tenant.state,
+        }).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+
+        expect(rejection).toBeInstanceOf(FrodoError);
+        // what the adapter threw holds the token, so the walk finds it where it is; what the caller gets does not
+        expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+        expect(reachableTextOf(rejection)).not.toContain(TOKEN);
+        expect(reachableTextOf(rejection)).not.toContain('Bearer ');
+        expect(everythingOf(rejection)).toContain('503');
+        expect(everythingOf(rejection)).toContain('answered-503');
+      }
+    );
 
     it('does not read `repo.ds` without the option', async () => {
       const tenant = pullTenant();
@@ -3085,6 +3285,172 @@ describe('pushManagedObjectsConfig', () => {
     );
   });
 
+  describe('a type whose name is not one name that a request can carry', () => {
+    const rows = TYPE_NAMES_THAT_ARE_NOT_ONE_NAME.map(([label, name]) => [
+      label,
+      name,
+    ]);
+    const files = (name: string) => ({
+      ...folderFiles('zion_x', type(name)),
+      [`${FOLDER}/zion_x/schema/zion_x.schema.owner.json`]: '{}',
+      ...folderFiles('zion_y', type('zion_y')),
+    });
+
+    it.each(rows)(
+      'is refused by a merge when it has %s: the error is the outcome of its folder, nothing is sent for it or for its schema files, and the other type is written',
+      async (_label, name) => {
+        const { tenant, stored } = managedTenant();
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf(files(name)),
+          state: tenant.state,
+        });
+
+        expect(
+          outcomes.map(({ id, error }) => [id, error !== undefined])
+        ).toEqual([
+          [`${FOLDER}/zion_x/zion_x.json`, true],
+          ['zion_y', false],
+        ]);
+        expect(tenant.seen()).toEqual([MANAGED, PUT_MANAGED]);
+        expect(namesOf(stored().objects)).toEqual(['zion_y']);
+      }
+    );
+
+    it.each(rows)(
+      'is refused by a replacement when it has %s: nothing is sent, nothing is deleted, its folder has the error and the other folder the outcome that nothing was sent',
+      async (_label, name) => {
+        const { tenant, stored } = managedTenant([type('zion_keep')]);
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf(files(name)),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(tenant.seen()).toEqual([]);
+        expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+        expect(
+          outcomes.map(({ id, error }) => [id, error !== undefined])
+        ).toEqual([
+          [`${FOLDER}/zion_x/zion_x.json`, true],
+          ['zion_y', true],
+        ]);
+        expect(everythingOf(outcomes[1].error)).toContain(
+          'Nothing was sent: the managed configuration is replaced only when every folder of the file set can be used, and another one cannot.'
+        );
+      }
+    );
+
+    it.each(TYPE_NAMES_THAT_ARE_ONE_NAME)(
+      'is written by a merge and by a replacement when it has %s',
+      async (_label, name) => {
+        for (const replaceAll of [false, true]) {
+          const { tenant, stored } = managedTenant();
+
+          const outcomes = await pushManagedObjectsConfig({
+            reader: readerOf(folderFiles('zion_x', type(name))),
+            replaceAll,
+            state: tenant.state,
+          });
+
+          expect(outcomes).toEqual([{ id: name }]);
+          expect(namesOf(stored().objects)).toEqual([name]);
+        }
+      }
+    );
+  });
+
+  describe('a folder whose JSON the push cannot use as a type', () => {
+    const bad = [
+      ['a JSON that holds no name', { description: 'x' }],
+      ['a JSON that is a list', [1]],
+      ['a JSON whose name is not text', { name: 5 }],
+    ];
+
+    it.each(bad)(
+      'refuses %s in a merge, with no request for it, and writes the other type',
+      async (_label, json) => {
+        const { tenant, stored } = managedTenant();
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf({
+            ...folderFiles('zion_x', json),
+            ...folderFiles('zion_y', type('zion_y')),
+          }),
+          state: tenant.state,
+        });
+
+        expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+          true,
+          false,
+        ]);
+        expect(tenant.seen()).toEqual([MANAGED, PUT_MANAGED]);
+        expect(namesOf(stored().objects)).toEqual(['zion_y']);
+      }
+    );
+
+    it.each(bad)(
+      'refuses %s in a replacement, and sends nothing',
+      async (_label, json) => {
+        const { tenant, stored } = managedTenant([type('zion_keep')]);
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf({
+            ...folderFiles('zion_x', json),
+            ...folderFiles('zion_y', type('zion_y')),
+          }),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+          true,
+          true,
+        ]);
+        expect(tenant.seen()).toEqual([]);
+        expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+      }
+    );
+
+    it('refuses the later of two folders that hold one name in a merge: the first is written, the later has the error and no request', async () => {
+      const { tenant, stored } = managedTenant();
+
+      const outcomes = await pushManagedObjectsConfig({
+        reader: readerOf({
+          ...folderFiles('a', type('zion_a', { description: 'first' })),
+          ...folderFiles('b', type('zion_a', { description: 'second' })),
+        }),
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+        false,
+        true,
+      ]);
+      expect(tenant.seen()).toEqual([MANAGED, PUT_MANAGED]);
+      expect(stored().objects).toEqual([
+        type('zion_a', { description: 'first' }),
+      ]);
+    });
+
+    it('refuses two folders that hold one name in a replacement, and sends nothing', async () => {
+      const { tenant } = managedTenant([type('zion_keep')]);
+
+      const outcomes = await pushManagedObjectsConfig({
+        reader: readerOf({
+          ...folderFiles('a', type('zion_a')),
+          ...folderFiles('b', type('zion_a')),
+        }),
+        replaceAll: true,
+        state: tenant.state,
+      });
+
+      expect(tenant.seen()).toEqual([]);
+      expect(outcomes.every(({ error }) => error !== undefined)).toBe(true);
+    });
+  });
+
   describe('the check of the ESVs that a type names', () => {
     const MISSING = '&{esv.example.name}';
     const withEsv = (ids: string[] = [], more: Record<string, Route> = {}) =>
@@ -3148,6 +3514,38 @@ describe('pushManagedObjectsConfig', () => {
       });
 
       expect(outcomes).toEqual([{ id: 'zion_a' }]);
+    });
+
+    it('reads the ESVs with two requests (the variables and the secrets) in a merge too, once for the whole push, and before the first write', async () => {
+      const { tenant } = withEsv(['esv-example-name']);
+
+      await pushManagedObjectsConfig({
+        reader: readerOf({
+          ...folderFiles('zion_a', type('zion_a', { note: MISSING })),
+          ...folderFiles('zion_b', type('zion_b', { note: MISSING })),
+        }),
+        state: tenant.state,
+      });
+
+      const requests = tenant.seen();
+      expect(requests.filter((line) => line.includes('/environment/'))).toEqual(
+        expect.arrayContaining([
+          'GET /environment/variables',
+          'GET /environment/secrets',
+        ])
+      );
+      expect(
+        requests.filter((line) => line.includes('/environment/'))
+      ).toHaveLength(2);
+      expect(
+        requests.findIndex((line) => line === PUT_MANAGED)
+      ).toBeGreaterThan(
+        Math.max(
+          ...requests.map((line, index) =>
+            line.includes('/environment/') ? index : -1
+          )
+        )
+      );
     });
 
     it('checks a schema file as well: one that names an ESV the tenant does not hold is the error of its outcome, and no request writes it', async () => {
@@ -3442,6 +3840,14 @@ describe('pushManagedObjectsConfig', () => {
       expect(everythingOf(outcomes[0].error)).toContain(
         'Error replacing the managed objects'
       );
+      // the cause is in the chain, so that the person who runs the one destructive write can see why it failed: the status
+      // and the answer of the tenant, and only that of the request
+      expect(
+        chainOf(outcomes[0].error).some((error) =>
+          (error as Error).message.includes('500')
+        )
+      ).toBe(true);
+      expect(everythingOf(outcomes[0].error)).toContain('answered-500');
       expect(reachableTextOf(thrown[0])).toContain(TOKEN);
       expect(reachableTextOf(outcomes)).not.toContain(TOKEN);
       expect(reachableTextOf(outcomes)).not.toContain('Bearer ');
@@ -3466,27 +3872,242 @@ describe('pushManagedObjectsConfig', () => {
       });
     });
 
-    it('still writes a schema file that is its own error alone: the other files are written', async () => {
-      const { tenant } = managedTenant();
-
-      const outcomes = await pushManagedObjectsConfig({
-        reader: readerOf({
+    describe('the files of the schema, which are decided on before the one request', () => {
+      const ownerFile = `${FOLDER}/zion_a/schema/zion_a.schema.owner.json`;
+      const withSchemaFiles = (more: Record<string, string>) =>
+        readerOf({
           ...folderFiles('zion_a', type('zion_a')),
-          [`${FOLDER}/zion_a/schema/zion_a.schema.%2E%2E.json`]: '{}',
-          [`${FOLDER}/zion_a/schema/zion_a.schema.owner.json`]: '{}',
-        }),
-        replaceAll: true,
-        state: tenant.state,
+          [ownerFile]: '{}',
+          ...more,
+        });
+
+      it.each([
+        [
+          'a file that is not JSON',
+          `${FOLDER}/zion_a/schema/zion_a.schema.peer.json`,
+          '{not json',
+        ],
+        [
+          'a file that holds a list',
+          `${FOLDER}/zion_a/schema/zion_a.schema.peer.json`,
+          '[]\n',
+        ],
+        [
+          'a file of the property `..`',
+          `${FOLDER}/zion_a/schema/zion_a.schema.%2E%2E.json`,
+          '{}',
+        ],
+        [
+          'a file of a property with a slash',
+          `${FOLDER}/zion_a/schema/zion_a.schema.a%2Fb.json`,
+          '{}',
+        ],
+      ])(
+        'sends nothing when there is %s: it is the error of its own outcome, and every folder and every other file has the outcome that nothing was sent',
+        async (_name, path, text) => {
+          const { tenant, stored } = managedTenant([type('zion_keep')]);
+
+          const outcomes = await pushManagedObjectsConfig({
+            reader: withSchemaFiles({ [path]: text }),
+            replaceAll: true,
+            state: tenant.state,
+          });
+
+          expect(tenant.seen()).toEqual([]);
+          expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+          expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+            true,
+            true,
+            true,
+          ]);
+          expect(everythingOf(outcomes[0].error)).toContain(
+            'Nothing was sent: the managed configuration is replaced only when every file of the schema of a custom relationship can be used too, and one cannot.'
+          );
+          // the files come in the order of their names; the one that cannot be used says why, and the other says it was not tried
+          const [first, second] = outcomes.slice(1);
+          const bad = first.id.endsWith('owner.json') ? second : first;
+          const good = first.id.endsWith('owner.json') ? first : second;
+          expect(everythingOf(good.error)).toContain('Not attempted');
+          expect(everythingOf(bad.error)).not.toContain('Not attempted');
+        }
+      );
+
+      it('sends nothing when the reader cannot read a file of the schema, and the error of that file holds no request', async () => {
+        const { tenant, stored } = managedTenant([type('zion_keep')]);
+        const inner = withSchemaFiles({});
+        const reader: FileSetReader = {
+          listDirectory: (path) => inner.listDirectory(path),
+          async readFile(path) {
+            if (path === ownerFile) {
+              throw Object.assign(new Error('reader failed'), {
+                isAxiosError: true,
+                name: 'AxiosError',
+                config: { headers: { Authorization: `Bearer ${TOKEN}` } },
+                request: { _header: `Authorization: Bearer ${TOKEN}` },
+              });
+            }
+            return inner.readFile(path);
+          },
+        };
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader,
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(tenant.seen()).toEqual([]);
+        expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+        expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+          true,
+          true,
+        ]);
+        expect(everythingOf(outcomes[1].error)).toContain('reader failed');
+        expect(reachableTextOf(outcomes)).not.toContain(TOKEN);
       });
 
-      expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
-        false,
-        true,
-        false,
-      ]);
-      expect(tenant.seen().filter((line) => line.includes('/schema/'))).toEqual(
-        [PUT_PROPERTY('zion_a', 'owner')]
-      );
+      it('sends nothing when a file of the schema names an ESV that the tenant does not hold: the file has the error with its code, and nothing is deleted', async () => {
+        const { tenant, stored } = managedTenant(
+          [type('zion_keep')],
+          esvListRoutes([]),
+          { scope: SCOPE_WITH_ESV_READ }
+        );
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: withSchemaFiles({
+            [ownerFile]: jsonText({ title: '&{esv.example.name}' }),
+          }),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(tenant.seen().filter((line) => line.startsWith('PUT'))).toEqual(
+          []
+        );
+        expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+        expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+          true,
+          true,
+        ]);
+        expect(
+          chainOf(outcomes[1].error).some(
+            (error) =>
+              (error as FrodoError).code === 'ESV_PLACEHOLDER_UNRESOLVED'
+          )
+        ).toBe(true);
+        expect(everythingOf(outcomes[0].error)).toContain(
+          'every file of the schema of a custom relationship can be used too'
+        );
+      });
+
+      it('sends nothing when the ESVs cannot be read for a file of the schema, and no outcome holds the request that failed', async () => {
+        const { tenant, stored, thrown } = managedTenant(
+          [type('zion_keep')],
+          {
+            ...esvListRoutes([]),
+            'GET /environment/variables': {
+              status: 500,
+              data: { message: 'answered-500' },
+            },
+          },
+          { scope: SCOPE_WITH_ESV_READ }
+        );
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: withSchemaFiles({
+            [ownerFile]: jsonText({ title: '&{esv.example.name}' }),
+          }),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(tenant.seen().filter((line) => line.startsWith('PUT'))).toEqual(
+          []
+        );
+        expect(namesOf(stored().objects)).toEqual(['zion_keep']);
+        expect(outcomes.every(({ error }) => error !== undefined)).toBe(true);
+        // the control: the error as the adapter threw it holds what no outcome may
+        expect(reachableTextOf(thrown[0])).toContain(TOKEN);
+        expect(reachableTextOf(outcomes)).not.toContain(TOKEN);
+        expect(reachableTextOf(outcomes)).not.toContain('Bearer ');
+      });
+
+      it('replaces the types and writes the files when the tenant holds the ESVs that a type and a file name, and reads the ESVs once', async () => {
+        const { tenant, stored } = managedTenant(
+          [type('zion_keep')],
+          esvListRoutes(['esv-example-name']),
+          { scope: SCOPE_WITH_ESV_READ }
+        );
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf({
+            ...folderFiles(
+              'zion_a',
+              type('zion_a', { note: '&{esv.example.name}' })
+            ),
+            [ownerFile]: jsonText({ title: '&{esv.example.name}' }),
+          }),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(outcomes.every(({ error }) => error === undefined)).toBe(true);
+        expect(namesOf(stored().objects)).toEqual(['zion_a']);
+        expect(tenant.seen().filter((line) => line.startsWith('PUT'))).toEqual([
+          PUT_MANAGED,
+          PUT_PROPERTY('zion_a', 'owner'),
+        ]);
+        expect(
+          tenant.seen().filter((line) => line.includes('/environment/'))
+        ).toHaveLength(2);
+      });
+
+      it('does not undo the replacement when the tenant refuses the write of a file of the schema afterwards: the types stay replaced and the file has the error', async () => {
+        const { tenant, stored, thrown } = managedTenant([type('zion_keep')], {
+          [PUT_PROPERTY('zion_a', 'owner')]: {
+            status: 500,
+            data: { message: 'answered-500' },
+          },
+        });
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: withSchemaFiles({}),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(namesOf(stored().objects)).toEqual(['zion_a']);
+        expect(outcomes.map(({ error }) => error !== undefined)).toEqual([
+          false,
+          true,
+        ]);
+        expect(everythingOf(outcomes[1].error)).toContain('500');
+        expect(reachableTextOf(thrown.at(-1))).toContain(TOKEN);
+        expect(reachableTextOf(outcomes)).not.toContain(TOKEN);
+      });
+
+      it('does not look at the files of the schema when a folder is refused: nothing is read for them from the tenant', async () => {
+        const { tenant } = managedTenant(
+          [type('zion_keep')],
+          esvListRoutes([]),
+          { scope: SCOPE_WITH_ESV_READ }
+        );
+
+        const outcomes = await pushManagedObjectsConfig({
+          reader: readerOf({
+            ...folderFiles('zion_a', {
+              name: 'zion_a',
+              onCreate: reference('missing.js'),
+            }),
+            [ownerFile]: jsonText({ title: '&{esv.example.name}' }),
+          }),
+          replaceAll: true,
+          state: tenant.state,
+        });
+
+        expect(tenant.seen()).toEqual([]);
+        expect(outcomes.every(({ error }) => error !== undefined)).toBe(true);
+      });
     });
   });
 
