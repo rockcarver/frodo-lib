@@ -1222,6 +1222,22 @@ const READER_FAULTS = [
 ] as const;
 
 /** The failure of a push, as a caller finds it: the rejection, or the error of each outcome. */
+/** Whether a copy of an error that holds no request has what the error had: its name, message, code and stack. */
+const namedAs = (copy: unknown, original: unknown): boolean => {
+  const [a, b] = [copy, original] as {
+    name: string;
+    message: string;
+    code?: unknown;
+    stack?: string;
+  }[];
+  return (
+    a.name === b.name &&
+    a.message === b.message &&
+    a.code === b.code &&
+    a.stack === b.stack
+  );
+};
+
 const failuresOfPush = (
   rejection: unknown,
   outcomes: PushOutcome[]
@@ -1294,7 +1310,7 @@ describe.each(ALL_ROWS)(
           );
           if (!failure.holdsRequest) {
             expect(rejection).not.toBe(thrown[0]);
-            expect((rejection as Error).name).toBe((thrown[0] as Error).name);
+            expect(namedAs(rejection, thrown[0])).toBe(true);
           }
         }
         // the failure itself is still there: what the reader said, in the message and as data down the chain of the error
@@ -1317,11 +1333,7 @@ describe.each(ALL_ROWS)(
         } else {
           // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it was)
           expect(chain).not.toContain(thrown[0]);
-          const copy = chain.at(-1) as Error;
-          expect([copy.name, copy.message]).toEqual([
-            (thrown[0] as Error).name,
-            (thrown[0] as Error).message,
-          ]);
+          expect(namedAs(chain.at(-1), thrown[0])).toBe(true);
         }
       }
     );
@@ -1372,11 +1384,9 @@ describe('the push of the terms and conditions from a reader that fails on the f
       if (!failure.holdsRequest) {
         // a copy that has its name and its message (it was kept as it was)
         expect(chainOf(outcomes[0].error)).not.toContain(thrown[0]);
-        const copy = chainOf(outcomes[0].error).at(-1) as Error;
-        expect([copy.name, copy.message]).toEqual([
-          (thrown[0] as Error).name,
-          (thrown[0] as Error).message,
-        ]);
+        expect(namedAs(chainOf(outcomes[0].error).at(-1), thrown[0])).toBe(
+          true
+        );
       }
     }
   );
