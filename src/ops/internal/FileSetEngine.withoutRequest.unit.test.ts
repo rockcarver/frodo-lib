@@ -612,6 +612,83 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
 
       expect(copy.httpStatus).toBeNull();
     });
+
+    it('copies nothing that the answer said to the wrapper: not its message, detail, error text, reason or description', () => {
+      const answered = Object.assign(new Error('refused'), {
+        code: 'E_REFUSED',
+        response: {
+          status: 403,
+          data: {
+            message: PLANTED.answer,
+            detail: PLANTED.answer,
+            error: PLANTED.answer,
+            reason: PLANTED.answer,
+            error_description: PLANTED.answer,
+          },
+        },
+      });
+      const original = new FrodoError('wrapper', answered);
+      const fields = [
+        'httpMessage',
+        'httpDetail',
+        'httpErrorText',
+        'httpErrorReason',
+        'httpDescription',
+      ] as const;
+      for (const field of fields) {
+        expect(original[field]).toBe(PLANTED.answer);
+      }
+
+      const copy = withoutRequest(original) as FrodoError;
+
+      expect(copy.httpStatus).toBe(403);
+      for (const field of fields) {
+        expect(copy[field]).toBeNull();
+      }
+      expect(plantedIn(copy)).toEqual([]);
+    });
+
+    it.each([
+      [
+        'in the status of the answer of the error that it wraps',
+        () =>
+          new FrodoError(
+            'wrapper',
+            Object.assign(new Error('refused'), {
+              response: { status: PLANTED.other, data: {} },
+            })
+          ),
+      ],
+      [
+        'in the status of the wrapper itself',
+        () =>
+          Object.assign(new FrodoError('wrapper', new Error('plain')), {
+            httpStatus: PLANTED.other,
+          }),
+      ],
+    ])(
+      'keeps no status that is not a number: a text %s is not kept',
+      (_where, make) => {
+        const original = make();
+        expect(original.httpStatus).toBe(PLANTED.other);
+
+        const copy = withoutRequest(original) as FrodoError;
+
+        expect(copy.httpStatus).toBeNull();
+        expect(plantedIn(copy)).toEqual([]);
+      }
+    );
+
+    it('keeps a number that was set on the wrapper by hand (the error handed on before had no status of its own to keep)', () => {
+      const original = Object.assign(
+        new FrodoError('wrapper', new Error('plain')),
+        { httpStatus: 500 }
+      );
+
+      const copy = withoutRequest(original) as FrodoError;
+
+      expect(copy.httpStatus).toBe(500);
+    });
   });
 });
 
@@ -946,6 +1023,8 @@ describe('withoutRequest: the work is bounded for a list of errors', () => {
     });
   const numbered = (count: number) =>
     Array.from({ length: count }, (_, index) => plain(`e${index}`));
+  /** The message of the error that ends a copy of a list that was cut: how many errors are not copied. */
+  const isLeftOut = /^(One more error was|\d+ more errors were) not copied$/;
   /** The errors of a copy of an `AggregateError` or of a `FrodoError`. */
   const listOf = (copy: Error): Error[] =>
     copy instanceof FrodoError
@@ -1003,6 +1082,21 @@ describe('withoutRequest: the work is bounded for a list of errors', () => {
       expect(copy.message).toBe('listed');
     });
 
+    it('copies a list whose length cannot be read as no errors', () => {
+      const list = new Proxy(numbered(2), {
+        get(target, key, receiver) {
+          if (key === 'length') throw new Error(PLANTED.other);
+          return Reflect.get(target, key, receiver);
+        },
+      });
+
+      const copy = withoutRequest(make(list));
+
+      expect(listOf(copy)).toEqual([]);
+      expect(copy.message).toBe('listed');
+      expect(plantedIn(copy)).toEqual([]);
+    });
+
     it('copies a member whose read throws as an error that says so, and the other members as they are', () => {
       const list = numbered(3);
       Object.defineProperty(list, 1, {
@@ -1041,15 +1135,15 @@ describe('withoutRequest: the work is bounded for a list of errors', () => {
     ).toEqual(Array(10).fill(900));
     expect(groupsCopied.length).toBeLessThan(20);
     // what is left out of the list at the top is said at the end of it
-    expect(members.at(-1)?.message).toMatch(
-      /more errors? (was|were) not copied$/
-    );
+    expect(members.at(-1)?.message).toMatch(isLeftOut);
     expect(members.at(-1)).not.toBeInstanceOf(AggregateError);
+    // the budget is exact: the members of the lists that were copied are 10000, and not the errors that say what is left out
+    const copiedMembers = (list: Error[]) =>
+      list.filter((member) => !isLeftOut.test(member.message)).length;
     const total =
-      members.length +
-      groupsCopied.reduce((sum, group) => sum + group.errors.length, 0);
-    expect(total).toBeLessThan(10100);
-    expect(total).toBeGreaterThan(9000);
+      copiedMembers(members) +
+      groupsCopied.reduce((sum, group) => sum + copiedMembers(group.errors), 0);
+    expect(total).toBe(10000);
   });
 
   it('returns for an error that makes new errors every time its errors are read, which is cut off by the limit of the call', () => {

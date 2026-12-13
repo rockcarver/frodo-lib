@@ -1271,7 +1271,6 @@ const READER_FAULTS = [
   { name: 'read a file or list a folder', read: true, list: true },
 ] as const;
 
-/** The failure of a push, as a caller finds it: the rejection, or the error of each outcome. */
 /** Whether a copy of an error that holds no request has what the error had: its name, message, code and stack. */
 const namedAs = (copy: unknown, original: unknown): boolean => {
   const [a, b] = [copy, original] as {
@@ -1288,6 +1287,7 @@ const namedAs = (copy: unknown, original: unknown): boolean => {
   );
 };
 
+/** The failure of a push, as a caller finds it: the rejection, or the error of each outcome. */
 const failuresOfPush = (
   rejection: unknown,
   outcomes: PushOutcome[]

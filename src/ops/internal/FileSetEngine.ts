@@ -1918,7 +1918,10 @@ export async function readAndSplitRealmList({
  * its body and its headers (the bearer token), and the body of a write of an object that can hold a key set holds the key set,
  * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain, and the
  * object that was passed in is not changed:
- * - A `FrodoError` keeps its message, its code and its transaction id and holds the copies of its errors.
+ * - A `FrodoError` keeps its message, its code and its transaction id and holds the copies of its errors. It keeps its `httpStatus`
+ *   when that is a number, also when somebody set it by hand (the copy of a `FrodoError` that was built over an error of axios
+ *   has it from the answer), and not when it is anything else. Its other `http*` fields are made from the copy of the first error
+ *   that it holds, so they hold nothing of an answer unless that error is an error of axios.
  * - The error of a request keeps its name, message and code, its status, the method and the url of the request, the answer of the
  *   server (its status, its text and its body, which is the server's and not ours) and the two facts that the library attaches to
  *   a failure of the network (the proxy that failed, why a name did not resolve), and nothing else. The error of a request is
@@ -1937,10 +1940,12 @@ export async function readAndSplitRealmList({
  * errors that it holds. An error that cannot be read, because a getter throws, is copied with what can be read.
  *
  * The work is bounded, so that a hostile error cannot hold a push for ever: a list of errors (the `errors` of an `AggregateError`,
- * the `originalErrors` of a `FrodoError`) is copied up to its first 1000 errors, and one call copies at most 10000 errors in all. The
- * errors that are left out are replaced by one last error in the copy of the list, which says how many are not copied. A member of a
- * list that cannot be read is an error that says so. This function does not throw, and it returns for any error that holds a
- * fixed set of members. An error that makes new errors every time one of its members is read is cut off by the limit of 10000.
+ * the `originalErrors` of a `FrodoError`) is copied up to its first 1000 errors, and one call copies at most 10000 members of lists
+ * in all (the copy also holds the errors themselves and the errors that say how many are left out, so it can hold a few more than
+ * 10000 errors). The members that are left out are replaced by one last error in the copy of the list, which says how many are not
+ * copied. A member of a list that cannot be read is an error that says so, and so is a hole of a list (an error with the text
+ * `undefined`). This function does not throw, and it returns for any error that holds a fixed set of members. An error that makes
+ * new errors every time one of its members is read is cut off by the limit of 10000.
  * @param {unknown} error what the write or the read threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
@@ -1959,7 +1964,7 @@ const ERROR_COPY_DEPTH = 12;
 /** How many errors of one list (the `errors` of an `AggregateError`, the `originalErrors` of a `FrodoError`) `withoutRequest` copies. */
 const ERROR_COPY_MEMBERS = 1000;
 
-/** How many errors one call of `withoutRequest` copies in all, for the errors of the lists. */
+/** How many members of lists one call of `withoutRequest` copies in all (the errors that say what is left out are not counted). */
 const ERROR_COPY_BUDGET = 10000;
 
 /** What the copy of a list says in place of a member that cannot be read. */
