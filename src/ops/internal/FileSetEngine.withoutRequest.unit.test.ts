@@ -978,6 +978,22 @@ describe('withoutRequest: the work is bounded for a list of errors', () => {
       }
     );
 
+    it.each([
+      ['nothing', undefined],
+      ['null', null],
+      ['a text', 'planted-text-list'],
+      ['a number', 7],
+      [
+        'an object with a length and members (not an array)',
+        { length: 1, 0: new Error('not a list') },
+      ],
+    ])('copies a list that is %s as no errors', (_what, list) => {
+      const copy = withoutRequest(make(list));
+
+      expect(listOf(copy)).toEqual([]);
+      expect(copy.message).toBe('listed');
+    });
+
     it('copies a member whose read throws as an error that says so, and the other members as they are', () => {
       const list = numbered(3);
       Object.defineProperty(list, 1, {
