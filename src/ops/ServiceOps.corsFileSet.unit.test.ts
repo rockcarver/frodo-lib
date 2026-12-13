@@ -883,6 +883,27 @@ describe('pushCorsConfig', () => {
       ]);
     });
 
+    it('writes every configuration of a big file: 1200 distinct ones are 1200 PUTs, none is left out and none is sent twice', async () => {
+      const tenant = tenantWith();
+      const ids = Array.from({ length: 1200 }, (_, place) => `c${place}`);
+
+      const outcomes = await push(
+        tenant,
+        fileWith({ corsServices: ids.map((id) => configuration(id)) })
+      );
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        ['servletfilter/cors', false],
+        ['CorsService', false],
+      ]);
+      const sent = lines(tenant);
+      expect(sent).toHaveLength(2 + ids.length);
+      expect(sent.slice(0, 2)).toEqual([PUT_IDM, PUT_ENTRY]);
+      expect([...sent.slice(2)].sort()).toEqual(
+        ids.map((id) => `PUT ${CONFIGURATION(id)}`).sort()
+      );
+    });
+
     it('gives one outcome for each part, the IDM part first', async () => {
       const outcomes = await push(tenantWith());
 
@@ -1249,6 +1270,33 @@ describe('pushCorsConfig', () => {
       expect(outcomes[0].skipped).toEqual(expect.any(String));
       expect(lines(tenant)).toEqual([PUT_ENTRY, PUT_CORS, PUT_PARTNER]);
     });
+
+    it.each([
+      [
+        'another _id',
+        { _id: 'servletfilter/other', initParams: {}, note: 'x' },
+      ],
+      ['no _id', { initParams: {}, note: 'x' }],
+      ['an _id that is not a text', { _id: 5, initParams: {} }],
+      ['an _id in another spelling', { _id: 'ServletFilter/cors' }],
+    ])(
+      'says skipped for a filter that holds %s as well: the filter is never sent, so nothing of it is checked',
+      async (_name, filter) => {
+        const tenant = classic();
+
+        const outcomes = await push(
+          tenant,
+          fileWith({ idmCorsConfig: filter })
+        );
+
+        expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+          ['servletfilter/cors', false],
+          ['CorsService', false],
+        ]);
+        expect(outcomes[0].skipped).toEqual(expect.any(String));
+        expect(lines(tenant)).toEqual([PUT_ENTRY, PUT_CORS, PUT_PARTNER]);
+      }
+    );
 
     it('does not say skipped for another deployment type, or for none', async () => {
       const tenant = tenantWith();

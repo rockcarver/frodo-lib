@@ -1986,14 +1986,24 @@ releases missed):
   - The id of the service is the id of its type, `CorsService`, and the push checks the
     entry and each configuration before its first request: the entry is an object whose
     `_type._id` is `CorsService` and that has no `nextDescendents` member (the
-    configurations are the list `corsServices`), each configuration has an `_id` and a
-    `_type._id` that are one name (not empty, not `.` or `..`, no `/`, `\`, `?`, `#`,
-    `%`, `${` or control character, no `;` at the start, no blank at an end), and no
-    `_id` is used twice. A file that fails a check is the error of the outcome of the
-    service, and the IDM part is still written. The commands took the id of the
-    service from the file (a file that named another type wrote that service), replaced
-    a `nextDescendents` member of the entry with the list, and put the ids into the
-    path of a request as they were (`a/b` was two segments).
+    configurations are the list `corsServices`), `corsServices` is a list, each
+    configuration has an `_id` and a `_type._id` that are one name (not empty, not `.`
+    or `..`, no `/`, `\`, `?`, `#`, `%`, `${`, control character or lone surrogate, no
+    `;` at the start of the name, also after `.` or `..` (`.;x`, `..;x`) and after
+    blanks, no blank at either end: a space or another Unicode separator such as the
+    no-break space), and no `_id` is used twice. A file that fails a check is the error
+    of the outcome of the service, and the IDM part is still written. The commands took
+    the id of the service from the file (a file that named another type wrote that
+    service), replaced a `nextDescendents` member of the entry with the list, and put
+    the ids into the path of a request as they were (`a/b` was two segments).
+  - A file whose `corsServices` is missing, `null`, an object or a text is refused for
+    the service part (the message says that the file holds no list of the
+    configurations of the global service `CorsService`), and the IDM part is still
+    written. The commands sent the entry alone, with no configuration, for such a
+    file.
+  - A pull leaves out a `location` member of the entry (the commands kept it in the
+    file). The answer of a real tenant has none on the global entry, so a file that a
+    pull makes from a real tenant does not change.
   - `enabled` is sent as the file holds it, `false` included, and nothing is retried
     without it: a tenant that refuses an entry that is disabled (a 400 on Cloud, see
     the item on `enabled` above) gives a failed outcome for the service, and the
