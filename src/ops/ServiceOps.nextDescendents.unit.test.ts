@@ -51,6 +51,7 @@ jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
   findFailedRequest: jest.fn(),
   getErrorCallback: jest.fn(),
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
+  getResult: jest.fn(),
   notJson: jest.fn(),
   replaceEnvSpecificValues: jest.fn(),
 }));
