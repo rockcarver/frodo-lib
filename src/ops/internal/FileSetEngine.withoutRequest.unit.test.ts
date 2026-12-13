@@ -340,6 +340,13 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
       expect(copy.stack).toBe(original.stack);
     });
 
+    it('holds the name as an own member that is enumerable, so that it shows in Object.keys and in JSON (a difference from the error that was handed on before)', () => {
+      const copy = withoutRequest(make());
+
+      expect(Object.keys(copy)).toContain('name');
+      expect(JSON.parse(JSON.stringify(copy)).name).toBe(expected.name);
+    });
+
     it('drops the config, the request, the response and the cause, and every member that is not on the allow list', () => {
       const copy = withoutRequest(make());
 
