@@ -1,0 +1,83 @@
+{
+  "idmCorsConfig": {
+    "_id": "servletfilter/cors",
+    "filterClass": "org.eclipse.jetty.ee10.servlets.CrossOriginFilter",
+    "urlPatterns": [
+      "/*"
+    ],
+    "initParams": {
+      "allowedOrigins": "*",
+      "allowedMethods": "GET,POST,PUT,DELETE,PATCH",
+      "allowedHeaders": "authorization,accept,content-type,origin,x-requested-with,cache-control,accept-api-version,if-match,if-none-match",
+      "allowCredentials": false,
+      "chainPreflight": false,
+      "exposedHeaders": "WWW-Authenticate"
+    }
+  },
+  "corsServices": [
+    {
+      "_id": "cors",
+      "_type": {
+        "_id": "configuration",
+        "collection": true,
+        "name": "Cors Configuration"
+      },
+      "enabled": true,
+      "maxAge": 600,
+      "allowCredentials": true,
+      "acceptedOrigins": [
+        "https://app.example.com",
+        "https://réception.example.com",
+        "https://tenant-${sampleHost}.example.com"
+      ],
+      "acceptedMethods": [
+        "HEAD",
+        "DELETE",
+        "POST",
+        "GET",
+        "PUT",
+        "PATCH"
+      ],
+      "acceptedHeaders": [
+        "authorization",
+        "if-none-match",
+        "accept-api-version",
+        "content-type",
+        "if-match"
+      ],
+      "exposedHeaders": [
+        "WWW-Authenticate"
+      ],
+      "lastModifiedDate": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "_id": "partner",
+      "_type": {
+        "_id": "configuration",
+        "collection": true,
+        "name": "Cors Configuration"
+      },
+      "enabled": false,
+      "maxAge": 0,
+      "allowCredentials": false,
+      "acceptedOrigins": [
+        "https://partner.example.com"
+      ],
+      "acceptedMethods": [
+        "GET"
+      ],
+      "acceptedHeaders": [],
+      "exposedHeaders": []
+    }
+  ],
+  "corsServiceGlobal": {
+    "_id": "",
+    "_rev": "515901845",
+    "_type": {
+      "_id": "CorsService",
+      "collection": false,
+      "name": "CORS Service"
+    },
+    "enabled": true
+  }
+}

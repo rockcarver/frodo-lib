@@ -1,0 +1,82 @@
+{
+  "corsServiceGlobal": {
+    "_id": "",
+    "_rev": "515901845",
+    "_type": {
+      "_id": "CorsService",
+      "collection": false,
+      "name": "CORS Service"
+    },
+    "enabled": true
+  },
+  "corsServices": [
+    {
+      "_id": "cors",
+      "_type": {
+        "_id": "configuration",
+        "collection": true,
+        "name": "Cors Configuration"
+      },
+      "acceptedHeaders": [
+        "authorization",
+        "if-none-match",
+        "accept-api-version",
+        "content-type",
+        "if-match"
+      ],
+      "acceptedMethods": [
+        "HEAD",
+        "DELETE",
+        "POST",
+        "GET",
+        "PUT",
+        "PATCH"
+      ],
+      "acceptedOrigins": [
+        "https://app.example.com",
+        "https://réception.example.com",
+        "https://tenant-\\${sampleHost}.example.com"
+      ],
+      "allowCredentials": true,
+      "enabled": true,
+      "exposedHeaders": [
+        "WWW-Authenticate"
+      ],
+      "maxAge": 600
+    },
+    {
+      "_id": "partner",
+      "_type": {
+        "_id": "configuration",
+        "collection": true,
+        "name": "Cors Configuration"
+      },
+      "acceptedHeaders": [],
+      "acceptedMethods": [
+        "GET"
+      ],
+      "acceptedOrigins": [
+        "https://partner.example.com"
+      ],
+      "allowCredentials": false,
+      "enabled": false,
+      "exposedHeaders": [],
+      "maxAge": 0
+    }
+  ],
+  "idmCorsConfig": {
+    "_id": "servletfilter/cors",
+    "filterClass": "org.eclipse.jetty.ee10.servlets.CrossOriginFilter",
+    "initParams": {
+      "allowCredentials": false,
+      "allowedHeaders": "authorization,accept,content-type,origin,x-requested-with,cache-control,accept-api-version,if-match,if-none-match",
+      "allowedMethods": "GET,POST,PUT,DELETE,PATCH",
+      "allowedOrigins": "*",
+      "chainPreflight": false,
+      "exposedHeaders": "WWW-Authenticate"
+    },
+    "urlPatterns": [
+      "/*"
+    ]
+  }
+}

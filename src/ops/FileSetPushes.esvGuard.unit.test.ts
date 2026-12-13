@@ -9,10 +9,10 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the five pushes that
- * write without an engine (the organization privileges, the content security policies, the managed objects, the services and the
- * themes). The scripts are the one type whose push checks the text of the script and no other member (as the commands did): their
- * row is in the table that proves that every push is covered, and their cases are the block of their own below.
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the six pushes that
+ * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes
+ * and the CORS configuration). The scripts are the one type whose push checks the text of the script and no other member (as the
+ * commands did): their row is in the table that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
  */
@@ -192,6 +192,40 @@ type Row = {
     second: Record<string, unknown>
   ) => Record<string, string>;
 };
+
+/**
+ * The file of the CORS configuration: the filter of IDM, the entry of the global service and one configuration of it, with the
+ * members given for the filter, and for the entry and the configuration.
+ * @param {Record<string, unknown>} filter the members of the IDM configuration
+ * @param {Record<string, unknown>} service the members of the entry of the service and of its configuration
+ * @returns {Record<string, string>} the files of the set
+ */
+const corsFile = (
+  filter: Record<string, unknown>,
+  service: Record<string, unknown>
+): Record<string, string> => ({
+  'cors/cors-config.json': json({
+    corsServiceGlobal: {
+      _id: '',
+      _type: { _id: 'CorsService', collection: false, name: 'CORS Service' },
+      enabled: true,
+      ...service,
+    },
+    corsServices: [
+      {
+        _id: 'zion',
+        _type: {
+          _id: 'configuration',
+          collection: true,
+          name: 'Configuration',
+        },
+        enabled: true,
+        ...service,
+      },
+    ],
+    idmCorsConfig: { _id: 'servletfilter/cors', initParams: {}, ...filter },
+  }),
+});
 
 const single =
   (path: string, base: Record<string, unknown> = {}): Make =>
@@ -498,6 +532,16 @@ const ROWS: Row[] = [
         ...members,
       }),
     }),
+  },
+  {
+    // the CORS configuration is two parts in one file that go to two places and have an outcome each: the IDM configuration and the
+    // service. A file made with `make` names the reference in both, so that both are refused and nothing is written; the two
+    // objects of `both` are the IDM configuration (the first) and the entry of the service (the second)
+    key: 'cors',
+    engine: 'no engine',
+    names: ['idm', 'service'],
+    make: (_name, members) => corsFile(members, members),
+    both: (first, second) => corsFile(first, second),
   },
   {
     // a type of managed object: a folder for each type, written with a read and a write of its own (a merge)
