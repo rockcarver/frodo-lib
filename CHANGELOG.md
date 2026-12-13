@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-74] - 2026-12-13
+
+### Added
+- Added functionality to pull and push managed objects as a file set using `frodo.idm.managed.schema.pullManagedObjectsConfig(customRelationships?)`. This feature allows developers to manage tenant configurations with one folder per type of managed object (#1307).
+
+### Fixed
+- Resolved an issue where `pushServicesConfig` would reject a service file if it contained a `nextDescendents` member as an empty list. The function now correctly handles service files with `"nextDescendents": []`, aligning with the expected file layout (#1311).
+
 ## [v5.0.0-73] - 2026-12-11
 
 ### Added
@@ -3313,6 +3321,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-74]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-73...v5.0.0-74
 [v5.0.0-73]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-72...v5.0.0-73
 [v5.0.0-72]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-71...v5.0.0-72
 [v5.0.0-71]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-70...v5.0.0-71
