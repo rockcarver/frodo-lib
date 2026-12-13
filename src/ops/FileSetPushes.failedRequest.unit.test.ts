@@ -1271,6 +1271,22 @@ const READER_FAULTS = [
   { name: 'read a file or list a folder', read: true, list: true },
 ] as const;
 
+/** Whether a copy of an error that holds no request has what the error had: its name, message, code and stack. */
+const namedAs = (copy: unknown, original: unknown): boolean => {
+  const [a, b] = [copy, original] as {
+    name: string;
+    message: string;
+    code?: unknown;
+    stack?: string;
+  }[];
+  return (
+    a.name === b.name &&
+    a.message === b.message &&
+    a.code === b.code &&
+    a.stack === b.stack
+  );
+};
+
 /** The failure of a push, as a caller finds it: the rejection, or the error of each outcome. */
 const failuresOfPush = (
   rejection: unknown,
@@ -1337,12 +1353,15 @@ describe.each(ALL_ROWS)(
           fault.list
         ) {
           // the folder of the realms cannot be listed: the push rejects with the error of the reader and no message of its own, as a
-          // copy without the request, or as the very same error when it holds none
+          // copy without the request, and an error that holds none is a copy too (it was handed on as it was)
           expect(rejection).toBeInstanceOf(Error);
           expect((rejection as Error).message).toBe(
             (thrown[0] as Error).message
           );
-          if (!failure.holdsRequest) expect(rejection).toBe(thrown[0]);
+          if (!failure.holdsRequest) {
+            expect(rejection).not.toBe(thrown[0]);
+            expect(namedAs(rejection, thrown[0])).toBe(true);
+          }
         }
         // the failure itself is still there: what the reader said, in the message and as data down the chain of the error
         const failures = failuresOfPush(rejection, outcomes);
@@ -1362,8 +1381,9 @@ describe.each(ALL_ROWS)(
           expect(request?.code).toBe(failure.code);
           expect(request?.response?.status).toBe(failure.status);
         } else {
-          // an error that is not the error of a request is kept as it is
-          expect(chain).toContain(thrown[0]);
+          // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it was)
+          expect(chain).not.toContain(thrown[0]);
+          expect(namedAs(chain.at(-1), thrown[0])).toBe(true);
         }
       }
     );
@@ -1412,7 +1432,11 @@ describe('the push of the terms and conditions from a reader that fails on the f
       );
       expect(everythingOf(outcomes[0].error)).toContain(failure.shows);
       if (!failure.holdsRequest) {
-        expect(chainOf(outcomes[0].error)).toContain(thrown[0]);
+        // a copy that has its name and its message (it was kept as it was)
+        expect(chainOf(outcomes[0].error)).not.toContain(thrown[0]);
+        expect(namedAs(chainOf(outcomes[0].error).at(-1), thrown[0])).toBe(
+          true
+        );
       }
     }
   );

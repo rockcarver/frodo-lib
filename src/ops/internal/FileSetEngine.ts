@@ -1916,37 +1916,238 @@ export async function readAndSplitRealmList({
 /**
  * An error as a caller of a push may keep it, without the request that failed. The error of a failed request holds the request:
  * its body and its headers (the bearer token), and the body of a write of an object that can hold a key set holds the key set,
- * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain: a `FrodoError`
- * keeps its message, its code and its transaction id and holds the copies of its errors; the error of a request keeps its name,
- * message and code, its status, the method and the url of the request, the answer of the server (its status, its text and its
- * body, which is the server's and not ours) and the two facts that the library attaches to a failure of the network (the proxy
- * that failed, why a name did not resolve), and nothing else. The error of a request is every error that axios made, which is
- * told by `isAxiosError` and not by the name: a failure with no answer (the connection was refused, the name did not resolve,
- * the connection was reset) has the name of the error of the system that axios wrapped, and holds the request and the headers
- * all the same. Its `cause`, the error of the system, is not kept. Any other error is kept as it is. The object that was passed
- * in is not changed.
- * @param {unknown} error what the write threw
+ * which the error view redacts by the name of a member and not by what a string holds. A copy is made of the chain, and the
+ * object that was passed in is not changed:
+ * - A `FrodoError` keeps its message, its code and its transaction id and holds the copies of its errors. It keeps its `httpStatus`
+ *   when that is a number, also when somebody set it by hand (the copy of a `FrodoError` that was built over an error of axios
+ *   has it from the answer), and not when it is anything else. Its other `http*` fields are made from the copy of the first error
+ *   that it holds, so they hold nothing of an answer unless that error is an error of axios.
+ * - The error of a request keeps its name, message and code, its status, the method and the url of the request, the answer of the
+ *   server (its status, its text and its body, which is the server's and not ours) and the two facts that the library attaches to
+ *   a failure of the network (the proxy that failed, why a name did not resolve), and nothing else. The error of a request is
+ *   every error that axios made, which is told by `isAxiosError` and not by the name: a failure with no answer (the connection
+ *   was refused, the name did not resolve, the connection was reset) has the name of the error of the system that axios wrapped,
+ *   and holds the request and the headers all the same.
+ * - An `AggregateError` is copied with the copies of its errors.
+ * - Any other error, whatever class it is and whatever it holds, is copied as a plain `Error` that holds only its name, message,
+ *   stack, code (a text or a number), status (a number: its `status`, its `statusCode` or the status of its `response`) and
+ *   transaction id (a text). That covers an error from a reader that is not the library's own: the error of an HTTP client, an
+ *   error with a `config`, a `request` or a `response`, an error with a `cause`.
+ *
+ * No copy holds the `cause` of an error: the cause of an error is the error that made it, which holds its request in turn. A
+ * value that is not an error is given as an error with the text of the value (the text that `String` gives, or a sentence when the
+ * value cannot be written as text). Beyond twelve errors deep, and for an error that holds itself, the error is copied without the
+ * errors that it holds. An error that cannot be read, because a getter throws, is copied with what can be read.
+ *
+ * The work is bounded, so that a hostile error cannot hold a push for ever: a list of errors (the `errors` of an `AggregateError`,
+ * the `originalErrors` of a `FrodoError`) is copied up to its first 1000 errors, and one call copies at most 10000 members of lists
+ * in all (the copy also holds the errors themselves and the errors that say how many are left out, so it can hold a few more than
+ * 10000 errors). The members that are left out are replaced by one last error in the copy of the list, which says how many are not
+ * copied. A member of a list that cannot be read is an error that says so, and so is a hole of a list (an error with the text
+ * `undefined`). This function does not throw, and it returns for any error that holds a fixed set of members. An error that makes
+ * new errors every time one of its members is read is cut off by the limit of 10000.
+ * @param {unknown} error what the write or the read threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
  */
 export function withoutRequest(error: unknown, depth = 0): Error {
-  if (!(error instanceof Error)) return new Error(String(error));
-  if (depth > 12) return error;
+  return copyWithoutRequest(error, depth, {
+    made: new Map(),
+    open: new Set(),
+    left: ERROR_COPY_BUDGET,
+  });
+}
+
+/** How many errors deep `withoutRequest` follows the errors that an error holds. */
+const ERROR_COPY_DEPTH = 12;
+
+/** How many errors of one list (the `errors` of an `AggregateError`, the `originalErrors` of a `FrodoError`) `withoutRequest` copies. */
+const ERROR_COPY_MEMBERS = 1000;
+
+/** How many members of lists one call of `withoutRequest` copies in all (the errors that say what is left out are not counted). */
+const ERROR_COPY_BUDGET = 10000;
+
+/** What the copy of a list says in place of a member that cannot be read. */
+const UNREADABLE_MEMBER = 'An error of the list could not be read';
+
+/** What `withoutRequest` says when a value that is not an error was thrown and cannot be written as text. */
+const UNREADABLE_THROWN_VALUE =
+  'A value that is not an error was thrown, and it cannot be written as text';
+
+/**
+ * What one call of `withoutRequest` keeps: the copies that it has made, the errors that it is in the middle of copying, and how
+ * many more errors of lists it may copy.
+ */
+type ErrorCopies = {
+  made: Map<Error, Error>;
+  open: Set<Error>;
+  left: number;
+};
+
+/** A member of an object, or nothing when reading it throws (a getter, a revoked proxy). */
+function memberOf(holder: unknown, name: string): unknown {
+  if (typeof holder !== 'object' || holder === null) return undefined;
+  try {
+    return Reflect.get(holder, name);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a value is an error; a value whose class cannot be told (a revoked proxy) is not. */
+function isErrorValue(value: unknown): value is Error {
+  try {
+    return value instanceof Error;
+  } catch {
+    return false;
+  }
+}
+
+/** The text of a thrown value that is not an error, or a sentence when the value cannot be written as text. */
+function textOfThrown(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return UNREADABLE_THROWN_VALUE;
+  }
+}
+
+/**
+ * The copies of the errors of a list, for the `errors` of an `AggregateError` and the `originalErrors` of a `FrodoError`. Only the
+ * first indexes of the list are read, so that a list that claims a length of billions (a sparse array) costs no more than a short
+ * one. When errors are left out (more than the limit of a list, or the call has used its budget), the copy ends with one error that
+ * says how many. What is not a list is no errors.
+ */
+function copiesOfList(
+  list: unknown,
+  depth: number,
+  copies: ErrorCopies
+): Error[] {
+  if (!Array.isArray(list)) return [];
+  const length = memberOf(list, 'length');
+  const size = typeof length === 'number' && length > 0 ? length : 0;
+  const result: Error[] = [];
+  let index = 0;
+  while (
+    index < size &&
+    result.length < ERROR_COPY_MEMBERS &&
+    copies.left > 0
+  ) {
+    copies.left -= 1;
+    let member: unknown;
+    try {
+      member = Reflect.get(list, index);
+    } catch {
+      result.push(new Error(UNREADABLE_MEMBER));
+      index += 1;
+      continue;
+    }
+    result.push(copyWithoutRequest(member, depth + 1, copies));
+    index += 1;
+  }
+  if (index < size) {
+    const left = size - index;
+    result.push(
+      new Error(
+        left === 1
+          ? 'One more error was not copied'
+          : `${left} more errors were not copied`
+      )
+    );
+  }
+  return result;
+}
+
+/**
+ * A copy of an error that holds only what an allow list names: its name, message, stack, code (a text or a number), status (a
+ * number: its `status`, its `statusCode` or the status of its `response`) and the transaction id (a text). Whatever else the error
+ * holds (its `config`, `request`, `response`, `cause`, headers, body, parameters) is not looked at. A member that cannot be read is
+ * left out, and no constructor of the error is called.
+ */
+function allowedOf(error: Error, members?: Error[]): Error {
+  const message = memberOf(error, 'message');
+  const copy =
+    members === undefined
+      ? new Error(typeof message === 'string' ? message : '')
+      : new AggregateError(members, typeof message === 'string' ? message : '');
+  const name = memberOf(error, 'name');
+  if (typeof name === 'string') copy.name = name;
+  const stack = memberOf(error, 'stack');
+  if (typeof stack === 'string') copy.stack = stack;
+  const code = memberOf(error, 'code');
+  if (typeof code === 'string' || typeof code === 'number') {
+    Object.assign(copy, { code });
+  }
+  const status = [
+    memberOf(error, 'status'),
+    memberOf(error, 'statusCode'),
+    memberOf(memberOf(error, 'response'), 'status'),
+  ].find((found) => typeof found === 'number');
+  if (status !== undefined) Object.assign(copy, { status });
+  const transactionId = memberOf(error, 'httpTransactionId');
+  if (typeof transactionId === 'string') {
+    Object.assign(copy, { httpTransactionId: transactionId });
+  }
+  return copy;
+}
+
+/**
+ * The copy of one value that was thrown: a value that is not an error is an error with its text, an error that is already copied
+ * in this call is the same copy, and an error that is too deep or holds itself is copied without the errors it holds. The copy of
+ * an error that cannot be copied, because a member throws, is the allow-list copy of what can be read.
+ */
+function copyWithoutRequest(
+  error: unknown,
+  depth: number,
+  copies: ErrorCopies
+): Error {
+  if (!isErrorValue(error)) return new Error(textOfThrown(error));
+  const original = error as Error;
+  const made = copies.made.get(original);
+  if (made !== undefined) return made;
+  // too deep, or an error that holds itself: the error is kept without the errors that it holds
+  if (depth > ERROR_COPY_DEPTH || copies.open.has(original)) {
+    return allowedOf(original);
+  }
+  copies.open.add(original);
+  try {
+    const copy = copyOfOne(original, depth, copies);
+    copies.made.set(original, copy);
+    return copy;
+  } catch {
+    return allowedOf(original);
+  } finally {
+    copies.open.delete(original);
+  }
+}
+
+/** The copy of one error by its class: a `FrodoError`, an `AggregateError`, the error of axios, or any other error. */
+function copyOfOne(error: Error, depth: number, copies: ErrorCopies): Error {
   if (error instanceof FrodoError) {
+    const originals = copiesOfList(error.originalErrors, depth, copies);
     const copy = new FrodoError(
       error.message,
-      error.originalErrors.length > 0
-        ? error.originalErrors.map((original) =>
-            withoutRequest(original, depth + 1)
-          )
-        : undefined,
+      originals.length > 0 ? originals : undefined,
       error.code
     );
     copy.stack = error.stack;
     if (error.httpTransactionId !== undefined) {
       copy.httpTransactionId = error.httpTransactionId;
     }
+    // the status of the answer was found in the error that was wrapped, and that error is a copy now that holds no answer
+    if (
+      typeof error.httpStatus === 'number' &&
+      typeof copy.httpStatus !== 'number'
+    ) {
+      copy.httpStatus = error.httpStatus;
+    }
     return copy;
+  }
+  if (error instanceof AggregateError) {
+    return allowedOf(
+      error,
+      copiesOfList(memberOf(error, 'errors'), depth, copies)
+    );
   }
   const request = error as Error & {
     isAxiosError?: boolean;
@@ -1963,7 +2164,7 @@ export function withoutRequest(error: unknown, depth = 0): Error {
     nameResolutionDiagnosis?: unknown;
   };
   if (error.name !== 'AxiosError' && request.isAxiosError !== true) {
-    return error;
+    return allowedOf(error);
   }
   const config = {
     url: request.config?.url,

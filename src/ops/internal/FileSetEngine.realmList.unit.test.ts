@@ -1599,7 +1599,7 @@ describe('withoutRequest: the error of a failed write without the request', () =
       expect(copy.name).toBe('AxiosError');
     });
 
-    it('keeps the status of an error that has an answer under the name of the error of the system, and does not copy a plain error that is not an error of axios', () => {
+    it('keeps the status of an error that has an answer under the name of the error of the system, and copies a plain error that is not an error of axios without its config', () => {
       const answered = Object.assign(noAnswer(), {
         status: 502,
         response: {
@@ -1613,7 +1613,11 @@ describe('withoutRequest: the error of a failed write without the request', () =
       });
 
       expect((withoutRequest(answered) as AxiosError).status).toBe(502);
-      expect(withoutRequest(plain)).toBe(plain);
+      // an error that is not an error of axios is a plain copy too (it was handed on as it was, with its config)
+      const copy = withoutRequest(plain);
+      expect(copy).not.toBe(plain);
+      expect(copy.message).toBe('plain');
+      expect(copy).not.toHaveProperty('config');
     });
 
     it('takes the status of the copy from the answer when the error has none of its own', () => {
@@ -1665,7 +1669,7 @@ describe('withoutRequest: the error of a failed write without the request', () =
     });
   });
 
-  it('keeps the transaction id and the code of a FrodoError, and an error that holds no request as it is', () => {
+  it('keeps the transaction id and the code of a FrodoError, and holds a plain copy of an error that holds no request', () => {
     const plain = new Error('plain');
     const error = new FrodoError('wrapper', plain, 'AIR_GAPPED');
     error.httpTransactionId = 'transaction-1';
@@ -1674,7 +1678,10 @@ describe('withoutRequest: the error of a failed write without the request', () =
 
     expect(copy.code).toBe('AIR_GAPPED');
     expect(copy.httpTransactionId).toBe('transaction-1');
-    expect(copy.originalErrors[0]).toBe(plain);
+    // the error that it wraps was kept as it was; it is a copy now, with the same name and message
+    expect(copy.originalErrors[0]).not.toBe(plain);
+    expect(copy.originalErrors[0].name).toBe('Error');
+    expect(copy.originalErrors[0].message).toBe('plain');
     expect(withoutRequest('text').message).toBe('text');
   });
 
