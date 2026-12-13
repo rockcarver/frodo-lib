@@ -48,6 +48,8 @@ const PLANTED = {
   cause: 'planted-cause-c8d2',
   answer: 'planted-response-data-1e77',
   other: 'planted-other-member-d430',
+  hidden: 'planted-hidden-member-b7a3',
+  symbol: 'planted-symbol-key-4c19',
 } as const;
 const PLACES = Object.keys(PLANTED) as (keyof typeof PLANTED)[];
 
@@ -118,8 +120,8 @@ const axiosLike = () =>
   });
 
 /** An `Error` whose `cause` is the error of axios. */
-const withCause = () =>
-  Object.assign(
+const withCause = () => {
+  const error = Object.assign(
     new Error('the store could not be read', { cause: axiosLike() }),
     {
       code: 'E_STORE',
@@ -127,6 +129,17 @@ const withCause = () =>
       options: { token: PLANTED.other },
     }
   );
+  // a `config` and a `request` that are not enumerable: no copy of the enumerable members finds them
+  Object.defineProperty(error, 'config', {
+    value: { headers: { Authorization: `Bearer ${PLANTED.hidden}` } },
+    enumerable: false,
+  });
+  Object.defineProperty(error, 'request', {
+    value: { _header: `Authorization: Bearer ${PLANTED.hidden}` },
+    enumerable: false,
+  });
+  return error;
+};
 
 /** A plain `Error` that holds a `config`, a `request` and a `response`, and members of its own. */
 const withRequestMembers = () =>
@@ -138,6 +151,9 @@ const withRequestMembers = () =>
     body: PLANTED.body,
     params: { access_token: PLANTED.other },
     url: `https://store.example.com/x?access_token=${PLANTED.other}`,
+    // the body of the answer, as the error of an HTTP client of another library holds it
+    data: { echoed: PLANTED.other },
+    [Symbol('planted')]: PLANTED.symbol,
   });
 
 /** The error of an HTTP client of another library (the shape of an Octokit `RequestError`): a class of its own with the status and the request. */
@@ -181,6 +197,7 @@ const octokitLike = () =>
       code: 'E_NOT_FOUND',
       cause: new Error('inner', { cause: { headers: { x: PLANTED.cause } } }),
       other: PLANTED.other,
+      [Symbol('planted')]: PLANTED.symbol,
     }
   );
 
@@ -188,8 +205,8 @@ const octokitLike = () =>
  * An `AggregateError` of the other shapes and of a `FrodoError` that wraps an error, with members of its own. It holds no error of axios:
  * that copy keeps the answer of the server, as it always did, and a test of it is below.
  */
-const aggregated = () =>
-  Object.assign(
+const aggregated = () => {
+  const error = Object.assign(
     new AggregateError(
       [
         withCause(),
@@ -206,13 +223,22 @@ const aggregated = () =>
       ...failedRequest(),
       response: { ...failedRequest().response, status: 207 },
       other: PLANTED.other,
+      [Symbol('planted')]: PLANTED.symbol,
     }
   );
+  Object.defineProperty(error, 'details', {
+    value: { token: PLANTED.hidden },
+    enumerable: false,
+  });
+  return error;
+};
 
 type Shape = {
   label: string;
   make: () => Error;
   expected: { name: string; message: string; code?: string; status: number };
+  /** The places that only this shape plants a value in, besides the common ones. */
+  also: (keyof typeof PLANTED)[];
 };
 
 const SHAPES: Shape[] = [
@@ -225,6 +251,7 @@ const SHAPES: Shape[] = [
       code: 'E_STORE',
       status: 503,
     },
+    also: ['hidden'],
   },
   {
     label: 'a plain Error with a config, a request and a response',
@@ -235,6 +262,7 @@ const SHAPES: Shape[] = [
       code: 'E_REFUSED',
       status: 403,
     },
+    also: ['symbol'],
   },
   {
     label:
@@ -246,6 +274,7 @@ const SHAPES: Shape[] = [
       code: 'E_NOT_FOUND',
       status: 404,
     },
+    also: ['symbol'],
   },
   {
     label: 'an AggregateError of those',
@@ -256,6 +285,7 @@ const SHAPES: Shape[] = [
       code: 'E_MANY',
       status: 207,
     },
+    also: ['hidden', 'symbol'],
   },
 ];
 
@@ -270,7 +300,7 @@ const ALLOWED = [
 ];
 
 describe('withoutRequest: an error that is not an error of axios and not a FrodoError', () => {
-  describe.each(SHAPES)('$label', ({ make, expected }) => {
+  describe.each(SHAPES)('$label', ({ make, expected, also }) => {
     it('holds the planted values before the copy, so that the search for them proves something', () => {
       expect(plantedIn(make())).toEqual(
         expect.arrayContaining([
@@ -280,6 +310,7 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
           'cause',
           'answer',
           'other',
+          ...also,
         ])
       );
     });
@@ -326,6 +357,8 @@ describe('withoutRequest: an error that is not an error of axios and not a Frodo
         'options',
         'params',
         'url',
+        'data',
+        'details',
         'other',
       ]) {
         expect(copy).not.toHaveProperty(dropped);
@@ -794,14 +827,46 @@ describe('withoutRequest: it does not throw and does not hang, whatever it is gi
       expect(walk.at(-1)?.message).toBe('level 6');
     });
 
-    it('copies a chain of the depth that it is told to start at', () => {
+    it('copies a chain of the depth that it is told to start at: at twelve it still holds the errors, at thirteen it does not', () => {
       const error = Object.assign(new Error('deep'), failedRequest());
+      const wrapper = () => new FrodoError('wrapper', error);
 
-      const copy = withoutRequest(error, 13);
+      const atTwelve = withoutRequest(wrapper(), 12) as FrodoError;
+      const atThirteen = withoutRequest(wrapper(), 13);
 
-      expect(copy).not.toBe(error);
-      expect(copy.message).toBe('deep');
+      expect(atTwelve).toBeInstanceOf(FrodoError);
+      expect(atTwelve.originalErrors[0].message).toBe('deep');
+      expect(atThirteen).not.toBeInstanceOf(FrodoError);
+      expect(atThirteen.message).toBe('wrapper');
+      expect(plantedIn(atTwelve)).toEqual([]);
+      expect(plantedIn(atThirteen)).toEqual([]);
+    });
+
+    it('copies an error of axios that is deeper than twelve errors as the allow-list copy, not as it is', () => {
+      let chain: Error = axiosLike();
+      for (let level = 0; level < 13; level += 1) {
+        chain = new FrodoError(`level ${level}`, chain);
+      }
+
+      const copy = withoutRequest(chain);
+
       expect(plantedIn(copy)).toEqual([]);
+      const bottom = chainOf(copy).at(-1) as Error & { status?: number };
+      expect(bottom.name).toBe('AxiosError');
+      expect(bottom.status).toBe(401);
+      expect(bottom).not.toHaveProperty('config');
+    });
+
+    it('makes a new copy for each call, and the second follows a change of the error (nothing is kept between two calls)', () => {
+      const error = new Error('first');
+
+      const one = withoutRequest(error);
+      error.message = 'second';
+      const two = withoutRequest(error);
+
+      expect(two).not.toBe(one);
+      expect(one.message).toBe('first');
+      expect(two.message).toBe('second');
     });
 
     it('copies a FrodoError that holds itself, and an AggregateError that holds itself', () => {
@@ -851,6 +916,137 @@ describe('withoutRequest: it does not throw and does not hang, whatever it is gi
   });
 });
 
+describe('withoutRequest: the work is bounded for a list of errors', () => {
+  /** An `AggregateError` whose `errors` is the list, which the constructor of the class cannot take when it is hostile. */
+  const aggregateOf = (list: unknown): AggregateError => {
+    const aggregate = new AggregateError([], 'listed');
+    Object.defineProperty(aggregate, 'errors', { value: list });
+    return aggregate;
+  };
+  const frodoOf = (list: unknown): FrodoError => {
+    const frodo = new FrodoError('listed', new Error('first'));
+    frodo.originalErrors = list as Error[];
+    return frodo;
+  };
+  const numbered = (count: number) =>
+    Array.from({ length: count }, (_, index) => new Error(`e${index}`));
+  /** The errors of a copy of an `AggregateError` or of a `FrodoError`. */
+  const listOf = (copy: Error): Error[] =>
+    copy instanceof FrodoError
+      ? copy.originalErrors
+      : (copy as AggregateError).errors;
+
+  describe.each([
+    ['the errors of an AggregateError', aggregateOf],
+    ['the originalErrors of a FrodoError', frodoOf],
+  ] as const)('%s', (_label, make) => {
+    it('are copied in well under a second when the list claims a length of 2 to the 32 minus 1 (a sparse array), up to the first 1000, and one error says how many are left out', () => {
+      const started = Date.now();
+
+      const copy = withoutRequest(make(new Array(4294967295)));
+
+      expect(Date.now() - started).toBeLessThan(1000);
+      const errors = listOf(copy);
+      expect(errors).toHaveLength(1001);
+      expect(errors[0].message).toBe('undefined');
+      expect(errors[1000].message).toBe(
+        '4294966295 more errors were not copied'
+      );
+    });
+
+    it.each([
+      [999, 999, undefined],
+      [1000, 1000, undefined],
+      [1001, 1000, 'One more error was not copied'],
+      [1005, 1000, '5 more errors were not copied'],
+    ])(
+      'copies a list of %i errors as %i errors and the error that says what is left out (%s)',
+      (count, copied, last) => {
+        const errors = listOf(withoutRequest(make(numbered(count))));
+
+        expect(errors).toHaveLength(copied + (last === undefined ? 0 : 1));
+        expect(errors[0].message).toBe('e0');
+        expect(errors[copied - 1].message).toBe(`e${copied - 1}`);
+        if (last !== undefined) expect(errors[copied].message).toBe(last);
+      }
+    );
+
+    it('copies a member whose read throws as an error that says so, and the other members as they are', () => {
+      const list = numbered(3);
+      Object.defineProperty(list, 1, {
+        get() {
+          throw new Error(PLANTED.other);
+        },
+      });
+
+      const copy = withoutRequest(make(list));
+
+      expect(listOf(copy).map((member) => member.message)).toEqual([
+        'e0',
+        'An error of the list could not be read',
+        'e2',
+      ]);
+      expect(plantedIn(copy)).toEqual([]);
+    });
+  });
+
+  it('copies at most 10000 errors of lists in one call, however they are spread, and says how many are left out of the list that was cut', () => {
+    const groups = Array.from(
+      { length: 20 },
+      (_, group) => new AggregateError(numbered(900), `group ${group}`)
+    );
+    const started = Date.now();
+
+    const copy = withoutRequest(
+      new AggregateError(groups, 'all')
+    ) as AggregateError;
+
+    expect(Date.now() - started).toBeLessThan(2000);
+    const members = copy.errors;
+    const groupsCopied = members.filter(
+      (member): member is AggregateError => member instanceof AggregateError
+    );
+    // each group costs one of the budget at the top and one for each of its errors: ten groups are whole, then one is cut
+    expect(
+      groupsCopied.slice(0, 10).map((group) => group.errors.length)
+    ).toEqual(Array(10).fill(900));
+    expect(groupsCopied.length).toBeLessThan(20);
+    // what is left out of the list at the top is said at the end of it
+    expect(members.at(-1)?.message).toMatch(
+      /more errors? (was|were) not copied$/
+    );
+    expect(members.at(-1)).not.toBeInstanceOf(AggregateError);
+    const total =
+      members.length +
+      groupsCopied.reduce((sum, group) => sum + group.errors.length, 0);
+    expect(total).toBeLessThan(10100);
+    expect(total).toBeGreaterThan(9000);
+  });
+
+  it('returns for an error that makes new errors every time its errors are read, which is cut off by the limit of the call', () => {
+    const fresh = (): AggregateError => {
+      const aggregate = new AggregateError([], 'fresh');
+      Object.defineProperty(aggregate, 'errors', {
+        get: () => [fresh(), fresh(), fresh()],
+      });
+      return aggregate;
+    };
+    const countOf = (error: Error): number =>
+      1 +
+      ((error as AggregateError).errors ?? []).reduce(
+        (total, member) => total + countOf(member),
+        0
+      );
+    const started = Date.now();
+
+    const copy = withoutRequest(fresh());
+
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(countOf(copy)).toBeGreaterThan(1000);
+    expect(countOf(copy)).toBeLessThan(20000);
+  });
+});
+
 // ── Every caller path: the outcome of a push, and what a pull hands on, holds none of what a reader or a write threw ─────────────
 
 describe('withoutRequest: the outcome of a push whose reader or write throws such an error', () => {
@@ -874,10 +1070,47 @@ describe('withoutRequest: the outcome of a push whose reader or write throws suc
     referencesOf: () => [],
   };
 
+  /** A list whose objects keep a text in a file of their own: the type reads it itself, through the reader, as a type of the library does. */
+  const NOTES = {
+    folder: 'notes',
+    idPrefix: '',
+    type: { key: 'notes' },
+    companions: {
+      ownedFolders: [],
+      planOf: () => ({ notOfType: 'not used by a push' }),
+      readTexts: async ({
+        reader,
+      }: {
+        reader: FileSetReader;
+      }): Promise<void> => {
+        await reader.readFile('notes-text/a.txt');
+      },
+    },
+  };
+  /** Objects with a folder each, whose JSON refers to a text file next to it. */
+  const TEXTED: ObjectFolderSpec = {
+    ...TOYS,
+    referencesOf: (object) => {
+      const text = object.text as { file?: unknown } | undefined;
+      return typeof text?.file === 'string'
+        ? [
+            {
+              file: text.file,
+              at: ['text'],
+              label: 'the text',
+              put: (value: string) => {
+                object.text = value;
+              },
+            },
+          ]
+        : [];
+    },
+  };
+
   /** A reader over files that throws what it is told to, when asked to list a folder, to read a file, or both. */
   const readerThatThrows = (
     make: () => Error,
-    where: { list?: boolean; read?: boolean },
+    where: { list?: boolean; read?: boolean | ((path: string) => boolean) },
     files: Record<string, string> = {}
   ): FileSetReader => {
     const inner = readerOf(files);
@@ -887,7 +1120,9 @@ describe('withoutRequest: the outcome of a push whose reader or write throws suc
         return inner.listDirectory(path);
       },
       async readFile(path) {
-        if (where.read) throw make();
+        if (typeof where.read === 'function' ? where.read(path) : where.read) {
+          throw make();
+        }
         return inner.readFile(path);
       },
     };
@@ -1062,7 +1297,64 @@ describe('withoutRequest: the outcome of a push whose reader or write throws suc
       expect(innermost(writeFails[0].error).message).toBe(expected.message);
     });
 
+    it('holds nothing planted in the outcome of a file whose text is read by the type through the reader, when that read throws (the hook of the companions of a list)', async () => {
+      const files = {
+        'notes/a.json': '{"_id":"a"}',
+        'notes-text/a.txt': 'text',
+      };
+
+      const outcomes = await mergeAndWriteList({
+        ...NOTES,
+        reader: readerThatThrows(
+          make,
+          { read: (path) => path.endsWith('.txt') },
+          files
+        ),
+        state: newState(),
+        write: async () => ({}),
+      });
+
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].id).toBe('notes/a.json');
+      expect(plantedIn(outcomes)).toEqual([]);
+      expect(innermost(outcomes[0].error).message).toBe(expected.message);
+    });
+
+    it('holds nothing planted in the result of an object folder whose referenced text the reader cannot read', async () => {
+      const files = {
+        'toys/z/z.json': '{"_id":"toy/z","text":{"file":"z.txt"}}',
+        'toys/z/z.txt': 'text',
+      };
+      const reader = readerThatThrows(
+        make,
+        { read: (path) => path.endsWith('.txt') },
+        files
+      );
+
+      const reads = await mergeObjectFolders({
+        spec: TEXTED,
+        reader,
+        state: newState(),
+      });
+      const outcomes = await mergeAndWriteObjectFolders({
+        spec: TEXTED,
+        reader,
+        state: newState(),
+        write: async () => undefined,
+      });
+
+      expect(reads).toHaveLength(1);
+      expect(reads[0].error).toBeDefined();
+      expect(plantedIn(reads)).toEqual([]);
+      expect(innermost(reads[0].error).message).toBe(expected.message);
+      expect(outcomes).toHaveLength(1);
+      expect(plantedIn(outcomes)).toEqual([]);
+      expect(innermost(outcomes[0].error).message).toBe(expected.message);
+    });
+
     it('holds nothing planted in what a pull hands on when the read of the realms or of one realm throws: it says that it failed and never what the error held', async () => {
+      // a control of the pull code, not a proof of `withoutRequest`: a finding is text and never the error, and no mutant of
+      // `withoutRequest` can fail this row
       const state = newState();
       const realmsFail = await readAndSplitRealmList({
         realm: undefined,

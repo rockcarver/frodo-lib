@@ -1934,25 +1934,50 @@ export async function readAndSplitRealmList({
  * No copy holds the `cause` of an error: the cause of an error is the error that made it, which holds its request in turn. A
  * value that is not an error is given as an error with the text of the value (the text that `String` gives, or a sentence when the
  * value cannot be written as text). Beyond twelve errors deep, and for an error that holds itself, the error is copied without the
- * errors that it holds. An error that cannot be read, because a getter throws, is copied with what can be read. This function
- * does not throw.
+ * errors that it holds. An error that cannot be read, because a getter throws, is copied with what can be read.
+ *
+ * The work is bounded, so that a hostile error cannot hold a push for ever: a list of errors (the `errors` of an `AggregateError`,
+ * the `originalErrors` of a `FrodoError`) is copied up to its first 1000 errors, and one call copies at most 10000 errors in all. The
+ * errors that are left out are replaced by one last error in the copy of the list, which says how many are not copied. A member of a
+ * list that cannot be read is an error that says so. This function does not throw, and it returns for any error that holds a
+ * fixed set of members. An error that makes new errors every time one of its members is read is cut off by the limit of 10000.
  * @param {unknown} error what the write or the read threw
  * @param {number} depth how deep in the chain the error is, for the recursion
  * @returns {Error} the copy
  */
 export function withoutRequest(error: unknown, depth = 0): Error {
-  return copyWithoutRequest(error, depth, { made: new Map(), open: new Set() });
+  return copyWithoutRequest(error, depth, {
+    made: new Map(),
+    open: new Set(),
+    left: ERROR_COPY_BUDGET,
+  });
 }
 
 /** How many errors deep `withoutRequest` follows the errors that an error holds. */
 const ERROR_COPY_DEPTH = 12;
 
+/** How many errors of one list (the `errors` of an `AggregateError`, the `originalErrors` of a `FrodoError`) `withoutRequest` copies. */
+const ERROR_COPY_MEMBERS = 1000;
+
+/** How many errors one call of `withoutRequest` copies in all, for the errors of the lists. */
+const ERROR_COPY_BUDGET = 10000;
+
+/** What the copy of a list says in place of a member that cannot be read. */
+const UNREADABLE_MEMBER = 'An error of the list could not be read';
+
 /** What `withoutRequest` says when a value that is not an error was thrown and cannot be written as text. */
 const UNREADABLE_THROWN_VALUE =
   'A value that is not an error was thrown, and it cannot be written as text';
 
-/** The copies that one call of `withoutRequest` has made, and the errors that it is in the middle of copying. */
-type ErrorCopies = { made: Map<Error, Error>; open: Set<Error> };
+/**
+ * What one call of `withoutRequest` keeps: the copies that it has made, the errors that it is in the middle of copying, and how
+ * many more errors of lists it may copy.
+ */
+type ErrorCopies = {
+  made: Map<Error, Error>;
+  open: Set<Error>;
+  left: number;
+};
 
 /** A member of an object, or nothing when reading it throws (a getter, a revoked proxy). */
 function memberOf(holder: unknown, name: string): unknown {
@@ -1980,6 +2005,52 @@ function textOfThrown(value: unknown): string {
   } catch {
     return UNREADABLE_THROWN_VALUE;
   }
+}
+
+/**
+ * The copies of the errors of a list, for the `errors` of an `AggregateError` and the `originalErrors` of a `FrodoError`. Only the
+ * first indexes of the list are read, so that a list that claims a length of billions (a sparse array) costs no more than a short
+ * one. When errors are left out (more than the limit of a list, or the call has used its budget), the copy ends with one error that
+ * says how many. What is not a list is no errors.
+ */
+function copiesOfList(
+  list: unknown,
+  depth: number,
+  copies: ErrorCopies
+): Error[] {
+  if (!Array.isArray(list)) return [];
+  const length = memberOf(list, 'length');
+  const size = typeof length === 'number' && length > 0 ? length : 0;
+  const result: Error[] = [];
+  let index = 0;
+  while (
+    index < size &&
+    result.length < ERROR_COPY_MEMBERS &&
+    copies.left > 0
+  ) {
+    copies.left -= 1;
+    let member: unknown;
+    try {
+      member = Reflect.get(list, index);
+    } catch {
+      result.push(new Error(UNREADABLE_MEMBER));
+      index += 1;
+      continue;
+    }
+    result.push(copyWithoutRequest(member, depth + 1, copies));
+    index += 1;
+  }
+  if (index < size) {
+    const left = size - index;
+    result.push(
+      new Error(
+        left === 1
+          ? 'One more error was not copied'
+          : `${left} more errors were not copied`
+      )
+    );
+  }
+  return result;
 }
 
 /**
@@ -2015,6 +2086,11 @@ function allowedOf(error: Error, members?: Error[]): Error {
   return copy;
 }
 
+/**
+ * The copy of one value that was thrown: a value that is not an error is an error with its text, an error that is already copied
+ * in this call is the same copy, and an error that is too deep or holds itself is copied without the errors it holds. The copy of
+ * an error that cannot be copied, because a member throws, is the allow-list copy of what can be read.
+ */
 function copyWithoutRequest(
   error: unknown,
   depth: number,
@@ -2040,15 +2116,13 @@ function copyWithoutRequest(
   }
 }
 
+/** The copy of one error by its class: a `FrodoError`, an `AggregateError`, the error of axios, or any other error. */
 function copyOfOne(error: Error, depth: number, copies: ErrorCopies): Error {
   if (error instanceof FrodoError) {
+    const originals = copiesOfList(error.originalErrors, depth, copies);
     const copy = new FrodoError(
       error.message,
-      error.originalErrors.length > 0
-        ? error.originalErrors.map((original) =>
-            copyWithoutRequest(original, depth + 1, copies)
-          )
-        : undefined,
+      originals.length > 0 ? originals : undefined,
       error.code
     );
     copy.stack = error.stack;
@@ -2065,12 +2139,9 @@ function copyOfOne(error: Error, depth: number, copies: ErrorCopies): Error {
     return copy;
   }
   if (error instanceof AggregateError) {
-    const members = memberOf(error, 'errors');
     return allowedOf(
       error,
-      Array.isArray(members)
-        ? members.map((member) => copyWithoutRequest(member, depth + 1, copies))
-        : []
+      copiesOfList(memberOf(error, 'errors'), depth, copies)
     );
   }
   const request = error as Error & {
