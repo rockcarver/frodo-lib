@@ -1909,10 +1909,9 @@ releases missed):
     An empty list is accepted and ignored (the files that the commands wrote can hold
     one), so the file is pushed as it would be without the member, and the descendents
     of its folder are still written; any other value (a list that is not empty, `null`,
-    an object, a text, a number) is refused. A folder of next
-    descendents that has no file for its service is an error of its own, and nothing is
-    sent for it. A push
-    of a service is not atomic (the service, then each next descendent, as
+    an object, a text, a number, a boolean) is refused. A folder of next descendents
+    that has no file for its service is an error of its own, and nothing is sent for
+    it. A push of a service is not atomic (the service, then each next descendent, as
     `importService` does), and a failure in the middle is the failed outcome of that
     service.
   - Neither type has the options `select`, `clean` or `overrides`; a command line

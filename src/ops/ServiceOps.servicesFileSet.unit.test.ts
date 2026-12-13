@@ -172,7 +172,8 @@ const BAD_IDS = [
 
 /**
  * Values of a `nextDescendents` member of a service file that a push refuses: the member is accepted only as an empty list, so every
- * other list, `null` and every value that a lazy test (`!length`, `== null`, a falsy value) would let through are here, one by one.
+ * other list, `null` and every value that a lazy test (`!length`, `== null`, a falsy value, a `length` of 0) would let through are
+ * here, one by one.
  */
 const NOT_AN_EMPTY_LIST: [string, unknown][] = [
   ['a list of one descendent', [descendent('d', 't')]],
@@ -181,6 +182,7 @@ const NOT_AN_EMPTY_LIST: [string, unknown][] = [
   ['null', null],
   ['an object', {}],
   ['an object that holds a descendent', { d: descendent('d', 't') }],
+  ['an object with a length of 0', { length: 0 }],
   ['a text', 'x'],
   ['an empty text', ''],
   ['a number', 3],
@@ -1384,7 +1386,7 @@ describe('the push', () => {
       expect(writes(first)[2].body).toMatchObject({ _id: 'google' });
     });
 
-    it('is the same for a realm that is asked for, for every realm folder of the file set, and for a file in the layout of the pull', async () => {
+    it('is the same for every realm folder of the file set, and for a file in the layout of the pull', async () => {
       const golden = goldenFiles();
       const withMember = Object.fromEntries(
         Object.entries(golden).map(([path, content]) => {
