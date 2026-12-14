@@ -10,6 +10,15 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-75] - 2026-12-14
+
+### Added
+- Exported 22 IGA types from `src/index.ts`, including skeletons, export interfaces, and options for IGA events, certification templates, glossary schema, request forms, and request types. These are type-only exports, with no runtime changes (#1325).
+- Added functionality to pull and push the global CORS configuration as a file set. This includes the global service `CorsService`, its configurations, and the IDM configuration, all managed within `cors/cors-config.json` (#1309).
+
+### Fixed
+- Improved error handling in file-set operations by ensuring all errors are copied without their requests before being included in outcomes. This change affects the `withoutRequest` function in `FileSetEngine.ts` (#1313).
+
 ## [v5.0.0-74] - 2026-12-13
 
 ### Added
@@ -3321,6 +3330,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-75]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-74...v5.0.0-75
 [v5.0.0-74]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-73...v5.0.0-74
 [v5.0.0-73]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-72...v5.0.0-73
 [v5.0.0-72]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-71...v5.0.0-72
