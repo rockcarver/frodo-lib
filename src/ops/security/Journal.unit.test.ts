@@ -723,7 +723,7 @@ describe('a value that is no data, and a journal that cannot be read', () => {
       ['a text of a million characters', () => 'x'.repeat(1000000)],
       [
         'a text that looks like a bearer credential',
-        () => 'Bearer abcdefghijklmnopqrstuvwxyz0123456789',
+        () => 'Bearer placeholder0token',
       ],
       ['the number 2', () => 2],
       ['nothing', () => undefined],
