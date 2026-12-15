@@ -1004,6 +1004,81 @@ describe('two findings of one object', () => {
   });
 });
 
+describe('the seams that only a test has', () => {
+  /** What every seam would change, given as options of the facade where only a caller's options go. */
+  const seams = (calls: string[]) => ({
+    allowed: [
+      ...ALLOWED_SECURITY_WRITES,
+      { check: LOCKOUT, path: LOCKOUT_PATH, from: false, to: true },
+    ],
+    readEnvInfo: async () => {
+      calls.push('readEnvInfo');
+      return { immutable: false, locked: false };
+    },
+    writerFor: () => {
+      calls.push('writerFor');
+      return undefined;
+    },
+    now: () => {
+      calls.push('now');
+      return new Date(0);
+    },
+    newId: () => {
+      calls.push('newId');
+      return 'chosen-by-the-caller';
+    },
+  });
+
+  it('are not options of the facade: a locked tenant stays locked, the list is the list of the library, and the clock, the ids and the writer are the real ones', async () => {
+    const calls: string[] = [];
+    // the environment that a seam would call open is locked for the tenant
+    tenant.info = { answer: { ...OPEN_ENVIRONMENT, locked: true } };
+    const setup = await ready();
+    const [refused] = await setup.apply(seams(calls));
+    expect(refused.status).toBe('refused');
+    expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+    // the tenant is open again: the call writes with the real writer, clock and ids
+    tenant.info = { answer: OPEN_ENVIRONMENT };
+    const [applied] = await setup.apply(seams(calls));
+    expect(applied.status).toBe('applied');
+    expect(putsOf()).toHaveLength(1);
+    expect(applied.entry?.id).not.toBe('chosen-by-the-caller');
+    expect(applied.entry?.run).not.toBe('chosen-by-the-caller');
+    expect(Date.parse(applied.entry?.timestamp as string)).toBeGreaterThan(
+      Date.now() - 60_000
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it('are not options of the facade: a row that a caller adds does not put another check on the list', async () => {
+    const calls: string[] = [];
+    const setup = await ready(LOCKOUT);
+    const [result] = await setup.apply(seams(calls));
+    expect(result.status).toBe('refused');
+    expect(putsOf()).toHaveLength(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('are not reached when the facade is given the options of an internal call: the method takes one argument that the library reads by name', async () => {
+    const calls: string[] = [];
+    const setup = await ready();
+    const [result] = await setup.frodo.security.mitigate.apply(
+      [setup.finding],
+      {
+        versions: KIT_VERSIONS,
+        approvals: [setup.approval],
+        saveJournal: setup.probe.saveJournal,
+        // the second argument of the internal function, handed to the facade as a third argument and as members of the options
+        ...seams(calls),
+      } as never,
+      seams(calls) as never
+    );
+    expect(result.status).toBe('applied');
+    expect(calls).toEqual([]);
+    expect(setup.frodo.security.mitigate.apply.length).toBeLessThanOrEqual(2);
+  });
+});
+
 describe('the arguments of apply', () => {
   it('answers no findings with no results and no request', async () => {
     const setup = await ready();

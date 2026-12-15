@@ -604,6 +604,49 @@ describe('what the read-back says of a revert', () => {
   });
 });
 
+describe('the seams that only a test has', () => {
+  it('are not options of the facade: a locked tenant stays locked, and the clock, the ids and the writer are the real ones', async () => {
+    const calls: string[] = [];
+    const seams = {
+      allowed: [],
+      readEnvInfo: async () => {
+        calls.push('readEnvInfo');
+        return { immutable: false, locked: false };
+      },
+      writerFor: () => {
+        calls.push('writerFor');
+        return undefined;
+      },
+      now: () => {
+        calls.push('now');
+        return new Date(0);
+      },
+      newId: () => {
+        calls.push('newId');
+        return 'chosen-by-the-caller';
+      },
+    };
+    const setup = await applied();
+    tenant.info = { answer: { ...OPEN_ENVIRONMENT, locked: true } };
+    const [refused] = await setup.revert(seams);
+    expect(refused.status).toBe('refused');
+    expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+    tenant.info = { answer: OPEN_ENVIRONMENT };
+    const [reverted] = await setup.frodo.security.mitigate.revert({
+      journal: setup.journal,
+      run: setup.entry.run,
+      saveJournal: setup.probe.saveJournal,
+      ...seams,
+    } as never);
+    expect(reverted.status).toBe('reverted');
+    expect(
+      Date.parse(reverted.entry?.revertedTimestamp as string)
+    ).toBeGreaterThan(Date.now() - 60_000);
+    expect(calls).toEqual([]);
+    expect(setup.frodo.security.mitigate.revert.length).toBeLessThanOrEqual(1);
+  });
+});
+
 describe('the arguments of revert', () => {
   it.each([
     [
