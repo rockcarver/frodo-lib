@@ -1269,7 +1269,7 @@ describe('fileOfObject', () => {
       expect(leave.lastChanged._rev).toBeUndefined();
     });
 
-    it('leaves the ten modified properties out with `keepModifiedProperties: false`, and keeps them by default', () => {
+    it('leaves the modified properties out with `keepModifiedProperties: false`, and keeps them by default', () => {
       const leave = JSON.parse(
         fileOfObject({ path: 'x.json', object, keepModifiedProperties: false })
           .content

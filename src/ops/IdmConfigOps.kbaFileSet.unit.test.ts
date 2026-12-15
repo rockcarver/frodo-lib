@@ -148,7 +148,7 @@ describe('splitKbaConfig', () => {
     expect(content.startsWith('{\n  "_id": "selfservice.kba",\n')).toBe(true);
   });
 
-  it('keeps `createDate`, which is not one of the ten modified properties, and takes `modifiedDate` out of a question', () => {
+  it('keeps `createDate`, which is not one of the modified properties, and takes `modifiedDate` out of a question', () => {
     const written = JSON.parse(splitKbaConfig(entity()).files[0].content);
 
     expect(written.createDate).toBe('2026-01-15T10:00:00.000Z');
