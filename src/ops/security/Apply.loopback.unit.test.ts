@@ -1,0 +1,1167 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only Apply.loopback.unit
+ *
+ * Applying the mitigation of a finding, through the facade, against a loopback
+ * tenant that keeps the authentication settings of its realms and logs every
+ * request. What a write must do (one request with exactly one property
+ * changed, after the journal, read back) and what must cause no write at all
+ * (every refusal) are read from that log. No recording, no real tenant.
+ */
+import {
+  authenticationSettings,
+  COOKIE_PATH,
+  journalProbe,
+  KIT_VERSIONS,
+  LOCKOUT,
+  LOCKOUT_PATH,
+  OPEN_ENVIRONMENT,
+  prepareFinding,
+  sinceMark,
+  startSecurityLoopback,
+  TREE_COOKIE,
+  type LoopbackInfo,
+  type SecurityLoopback,
+} from '../../test/utils/SecurityLoopbackKit';
+import { FrodoError } from '../FrodoError';
+import { SECURITY_CAPABILITIES } from './Catalogue';
+import { checkSecurityEnvInfo } from './Environment';
+import { SECURITY_JOURNAL_MAX_ENTRIES, type SecurityJournal } from './Journal';
+import { applyMitigation } from './SecurityOps';
+import type { SecurityCatalogueDocument, SecurityCheck } from './SecurityTypes';
+import { ALLOWED_SECURITY_WRITES, type SecurityAllowedWrite } from './Writers';
+
+const CLEAR = 'placeholder-shared-secret-0005';
+const CHANGED = 'placeholder-changed-value-0006';
+let tenant: SecurityLoopback;
+beforeEach(async () => {
+  tenant = await startSecurityLoopback();
+});
+afterEach(async () => tenant.close());
+
+/** The authentication settings of the realm alpha as the tenant holds them now, as a copy. */
+const heldNow = (): Record<string, any> => structuredClone(tenant.held.alpha);
+/** What the settings are after the one planned change. */
+const withCookie = (settings: Record<string, any>, to = true) => {
+  const copy = structuredClone(settings);
+  copy.trees.authenticationTreeCookieHttpOnly = to;
+  return copy;
+};
+const putsOf = () =>
+  tenant.requests.filter((request) => request.method === 'PUT');
+
+/** Everything that a call of apply needs, for the realm alpha. */
+async function ready(check = TREE_COOKIE, extra: Record<string, unknown> = {}) {
+  const frodo = tenant.frodo();
+  const prepared = await prepareFinding(frodo, check, extra);
+  const probe = journalProbe(tenant);
+  const mark = tenant.requests.length;
+  const apply = (over: Record<string, unknown> = {}) =>
+    frodo.security.mitigate.apply([prepared.finding], {
+      versions: KIT_VERSIONS,
+      approvals: [prepared.approval],
+      saveJournal: probe.saveJournal,
+      ...extra,
+      ...over,
+    } as never);
+  return { frodo, ...prepared, probe, mark, apply };
+}
+
+describe('an approved finding of the tree cookie flag', () => {
+  it('is written with one request that holds the object that was read with exactly one property changed', async () => {
+    const before = heldNow();
+    const { apply, mark, finding } = await ready();
+    const [result] = await apply();
+    expect(result).toMatchObject({ findingId: finding.id, status: 'applied' });
+    expect(result.reason).toBeUndefined();
+    expect(putsOf()).toHaveLength(1);
+    // every member goes back as it was read: the secret reference, the other sections, the identity of the object
+    expect(putsOf()[0].body).toEqual(withCookie(before));
+    expect(putsOf()[0].body).toEqual({
+      ...before,
+      trees: { ...before.trees, authenticationTreeCookieHttpOnly: true },
+    });
+    expect((putsOf()[0].body as any).security.sharedSecret).toEqual({
+      $string: '&{am.authentication.shared.secret}',
+    });
+    expect(tenant.held.alpha).toEqual(withCookie(before));
+    // the request goes to the settings of the realm, never the global ones
+    expect(putsOf()[0].path).toBe(
+      '/am/json/realms/root/realms/alpha/realm-config/authentication'
+    );
+    expect(sinceMark(tenant, mark)).toEqual(['info', 'get', 'put', 'get']);
+  });
+
+  it('is journaled before the request, as pending, and after it, as applied', async () => {
+    const { apply, probe, finding } = await ready();
+    const [result] = await apply();
+    expect(probe.calls).toHaveLength(2);
+    const [first, second] = probe.calls;
+    // the hook had returned before anything was written
+    expect(first.puts).toBe(0);
+    expect(first.journal.entries.map((entry) => entry.status)).toEqual([
+      'pending',
+    ]);
+    expect(second.puts).toBe(1);
+    expect(second.journal.entries.map((entry) => entry.status)).toEqual([
+      'applied',
+    ]);
+    const entry = second.journal.entries[0];
+    expect(entry).toMatchObject({
+      findingId: finding.id,
+      realm: '/alpha',
+      check: TREE_COOKIE,
+      subject: { type: 'authn-settings', id: '/alpha' },
+      credential: 'service-account-1',
+      changes: [{ path: COOKIE_PATH, from: false, to: true }],
+      reversible: true,
+    });
+    expect(entry.versions.lib).toBe(KIT_VERSIONS.lib);
+    expect(first.journal.entries[0].id).toBe(entry.id);
+    expect(first.journal.entries[0].run).toBe(entry.run);
+    expect(result.entry).toEqual(entry);
+  });
+
+  it('puts no object and no secret in the journal', async () => {
+    const { apply, probe } = await ready();
+    await apply();
+    for (const call of probe.calls) {
+      const text = JSON.stringify(call.journal);
+      expect(text).not.toContain('am.authentication.shared.secret');
+      expect(text).not.toContain('alias-one');
+      expect(text).not.toContain('defaultAuthenticationChain');
+    }
+  });
+
+  it('waits for the hook before the request, whatever the hook takes', async () => {
+    const { apply } = await ready();
+    const seen: number[] = [];
+    await apply({
+      saveJournal: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        seen.push(putsOf().length);
+      },
+    });
+    // when the first call of the hook was over there was no request; when the second was, one
+    expect(seen).toEqual([0, 1]);
+  });
+
+  it('gives the hook a copy, so that what the hook does to it changes nothing of the call', async () => {
+    const { apply } = await ready();
+    const seen: number[] = [];
+    const [result] = await apply({
+      saveJournal: (journal: SecurityJournal) => {
+        seen.push(journal.entries.length);
+        journal.entries.length = 0;
+      },
+    });
+    expect(result.status).toBe('applied');
+    // the second call still got the entry that the first one had emptied
+    expect(seen).toEqual([1, 1]);
+  });
+
+  it('keeps the entries that the journal already holds, in front of its own, and does not change the journal it was given', async () => {
+    const { apply, probe } = await ready();
+    const earlier: SecurityJournal = {
+      schema: 1,
+      entries: [
+        {
+          id: 'earlier-1',
+          run: 'run-0',
+          findingId: 'SEC-ATH-0000AAAA',
+          realm: '/alpha',
+          check: TREE_COOKIE,
+          subject: { type: 'authn-settings', id: '/alpha' },
+          status: 'reverted',
+          timestamp: '2026-12-01T10:00:00.000Z',
+          credential: 'someone',
+          versions: { lib: '5.0.0-70', catalogue: '2026-12-01' },
+          changes: [{ path: COOKIE_PATH, from: false, to: true }],
+          reversible: true,
+          revertedTimestamp: '2026-12-02T10:00:00.000Z',
+          revertedCredential: 'someone',
+        },
+      ],
+    };
+    const given = structuredClone(earlier);
+    await apply({ journal: given });
+    expect(given).toEqual(earlier);
+    for (const call of probe.calls) {
+      expect(call.journal.entries[0]).toEqual(earlier.entries[0]);
+      expect(call.journal.entries).toHaveLength(2);
+    }
+  });
+
+  it('is written for the realm of the finding, and the realm of the state is left alone', async () => {
+    tenant.held.bravo = authenticationSettings(false);
+    const frodo = tenant.frodo({ realm: 'bravo' });
+    const prepared = await prepareFinding(frodo, TREE_COOKIE);
+    expect(prepared.finding.realm).toBe('/alpha');
+    const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+      versions: KIT_VERSIONS,
+      approvals: [prepared.approval],
+      saveJournal: () => undefined,
+    });
+    expect(result.status).toBe('applied');
+    expect(putsOf().map((request) => request.path)).toEqual([
+      '/am/json/realms/root/realms/alpha/realm-config/authentication',
+    ]);
+    expect(tenant.held.alpha.trees.authenticationTreeCookieHttpOnly).toBe(true);
+    expect(tenant.held.bravo.trees.authenticationTreeCookieHttpOnly).toBe(
+      false
+    );
+    expect(frodo.state.getRealm()).toBe('bravo');
+  });
+
+  it('is written from what the finding says and nothing else: the writes, the subject and the mitigation that a caller built are not read', async () => {
+    const { frodo, finding, approval } = await ready();
+    const forged = {
+      id: finding.id,
+      check: finding.check,
+      realm: finding.realm,
+      fingerprint: finding.fingerprint,
+      subject: { type: 'authn-settings', id: '/bravo' },
+      mitigation: {
+        strategy: 'automatic',
+        script: [
+          { op: 'set', path: 'accountlockout.loginFailureCount', to: 0 },
+        ],
+      },
+      writes: [{ op: 'set', path: 'accountlockout.loginFailureCount', to: 0 }],
+    };
+    const before = heldNow();
+    const [result] = await frodo.security.mitigate.apply([forged as never], {
+      versions: KIT_VERSIONS,
+      approvals: [approval],
+      saveJournal: () => undefined,
+    });
+    expect(result.status).toBe('applied');
+    expect(putsOf()).toHaveLength(1);
+    expect(putsOf()[0].body).toEqual(withCookie(before));
+  });
+
+  it('overwrites a change that someone else makes between the read and the request, and does not see it', async () => {
+    // the window that the documentation names: no revision precondition is sent
+    const { apply } = await ready();
+    tenant.beforeWrite = () => {
+      tenant.held.alpha.accountlockout.loginFailureCount = 9;
+    };
+    const [result] = await apply();
+    expect(result.status).toBe('applied');
+    expect(tenant.held.alpha.accountlockout.loginFailureCount).toBe(5);
+  });
+
+  it('is applied when the platform changes the revision of the object by itself, and not when it changes one that is deeper', async () => {
+    tenant.held.alpha._rev = 'rev-1';
+    const first = await ready();
+    tenant.writes.push({
+      stored: (body) => ({ ...body, _rev: 'rev-2' }),
+    });
+    const [result] = await first.apply();
+    expect(result.status).toBe('applied');
+    expect(tenant.held.alpha._rev).toBe('rev-2');
+
+    await tenant.close();
+    tenant = await startSecurityLoopback();
+    const second = await ready();
+    tenant.writes.push({
+      stored: (body) => ({
+        ...body,
+        trees: { ...(body.trees as object), _rev: 'rev-2' },
+      }),
+    });
+    const [other] = await second.apply();
+    expect(other.status).toBe('unexpected');
+    expect(other.differences).toEqual(['trees._rev']);
+  });
+});
+
+describe('what is refused with no request that writes', () => {
+  /** What the tenant saw, and what the hook was given, after a call that is refused. */
+  const refused = async (
+    prepare: () => Promise<Awaited<ReturnType<typeof ready>>>,
+    over: Record<string, unknown> = {}
+  ) => {
+    const setup = await prepare();
+    const [result] = await setup.apply(over);
+    return { ...setup, result, seen: sinceMark(tenant, setup.mark) };
+  };
+
+  describe('by the environment', () => {
+    const open = OPEN_ENVIRONMENT;
+    it.each<[string, LoopbackInfo]>([
+      ['immutable', { answer: { ...open, immutable: true } }],
+      ['locked', { answer: { ...open, locked: true } }],
+      ['immutable missing', { answer: { locked: false, region: 'eu' } }],
+      ['locked missing', { answer: { immutable: false, region: 'eu' } }],
+      ['immutable a text', { answer: { ...open, immutable: 'false' } }],
+      ['locked a number', { answer: { ...open, locked: 0 } }],
+      ['immutable null', { answer: { ...open, immutable: null } }],
+      ['a list', { answer: [] }],
+      ['null', { answer: null }],
+      ['a page that is not JSON', { text: '<html>login</html>' }],
+      ['a refusal of the account (401)', { status: 401 }],
+      ['a refusal of the account (403)', { status: 403 }],
+      ['a failure (500)', { status: 500 }],
+    ])('when the environment says %s', async (_what, info) => {
+      const setup = await ready();
+      tenant.info = info;
+      const [result] = await setup.apply();
+      expect(result.status).toBe('refused');
+      const expected = checkSecurityEnvInfo(
+        'answer' in info ? info.answer : undefined
+      );
+      expect(expected.writable).toBe(false);
+      expect(result.reason).toBe((expected as { reason: string }).reason);
+      // the environment was asked, and nothing else
+      expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+      expect(setup.probe.calls).toHaveLength(0);
+      expect(result.entry).toBeUndefined();
+    });
+
+    it('asks the environment again for every call: an environment that was open and is now locked is refused', async () => {
+      const setup = await ready();
+      const [again] = [await setup.apply(), tenant.requests.length];
+      expect(again[0].status).toBe('applied');
+      tenant.held.alpha.trees.authenticationTreeCookieHttpOnly = false;
+      tenant.info = { answer: { ...OPEN_ENVIRONMENT, locked: true } };
+      const [result] = await setup.apply();
+      expect(result.status).toBe('refused');
+      expect(putsOf()).toHaveLength(1);
+    });
+
+    it.each(['forgeops', 'classic'] as const)(
+      'when the deployment is %s: nothing is requested at all',
+      async (deployment) => {
+        const { finding, approval } = await ready();
+        const mark = tenant.requests.length;
+        const other = tenant.frodo({ deployment: deployment as never });
+        const probe = journalProbe(tenant);
+        const [result] = await other.security.mitigate.apply([finding], {
+          versions: KIT_VERSIONS,
+          approvals: [approval],
+          saveJournal: probe.saveJournal,
+        });
+        expect(result.status).toBe('refused');
+        expect(result.reason).toBe(
+          'Direct changes are made to a Cloud tenant only'
+        );
+        expect(sinceMark(tenant, mark)).toEqual([]);
+        expect(probe.calls).toHaveLength(0);
+      }
+    );
+  });
+
+  describe('by the approval', () => {
+    it.each([
+      ['no approval at all', () => []],
+      [
+        'an approval of another finding',
+        (a: any) => [{ ...a, findingId: 'SEC-ATH-0000FFFF' }],
+      ],
+      [
+        'a digest that is not the digest of the plan',
+        (a: any) => [
+          {
+            ...a,
+            writesDigest: `${a.writesDigest[0] === 'a' ? 'b' : 'a'}${a.writesDigest.slice(1)}`,
+          },
+        ],
+      ],
+      [
+        'an approval without a digest',
+        (a: any) => [{ findingId: a.findingId }],
+      ],
+      ['an approval that is not an object', () => ['yes']],
+      ['two approvals of the finding', (a: any) => [a, a]],
+    ])('given %s', async (_what, approvals) => {
+      const setup = await ready();
+      const [result] = await setup.apply({
+        approvals: approvals(setup.approval),
+      });
+      expect(result.status).toBe('refused');
+      expect(putsOf()).toHaveLength(0);
+      expect(setup.probe.calls).toHaveLength(0);
+      expect(result.entry).toBeUndefined();
+    });
+
+    it('given the digest of the plan of another finding', async () => {
+      const setup = await ready();
+      const other = await prepareFinding(setup.frodo, LOCKOUT);
+      const [result] = await setup.apply({
+        approvals: [
+          {
+            findingId: setup.finding.id,
+            writesDigest: other.approval.writesDigest,
+          },
+        ],
+      });
+      expect(result.status).toBe('refused');
+      expect(result.reason).toBe(
+        'What would be written is not what was approved'
+      );
+      expect(putsOf()).toHaveLength(0);
+    });
+
+    it('asks for no request when there is no approval, and for no write when the digest is wrong', async () => {
+      const none = await ready();
+      await none.apply({ approvals: [] });
+      expect(sinceMark(tenant, none.mark)).toEqual([]);
+      const wrong = await ready();
+      await wrong.apply({
+        approvals: [
+          { findingId: wrong.finding.id, writesDigest: 'a'.repeat(64) },
+        ],
+      });
+      expect(sinceMark(tenant, wrong.mark)).toEqual(['info', 'get']);
+    });
+
+    it('given the finding as it was before it changed', async () => {
+      const setup = await ready();
+      const [result] = await setup.frodo.security.mitigate.apply(
+        [{ ...setup.finding, fingerprint: 'ffffffffffff' }],
+        {
+          versions: KIT_VERSIONS,
+          approvals: [setup.approval],
+          saveJournal: setup.probe.saveJournal,
+        }
+      );
+      expect(result.status).toBe('changed');
+      expect(result.reason).toBe(
+        'What the finding shows is not what it showed before'
+      );
+      expect(putsOf()).toHaveLength(0);
+      expect(setup.probe.calls).toHaveLength(0);
+    });
+  });
+
+  describe('by what the finding is now', () => {
+    it('given a finding that is not there any more', async () => {
+      const setup = await ready();
+      tenant.held.alpha.trees.authenticationTreeCookieHttpOnly = true;
+      const [result] = await setup.apply();
+      expect(result.status).toBe('gone');
+      expect(result.reason).toBe('The finding is not there any more');
+      expect(putsOf()).toHaveLength(0);
+    });
+
+    it('given a source that cannot be read', async () => {
+      const setup = await ready();
+      tenant.readFailure = { status: 500 };
+      const [result] = await setup.apply();
+      expect(result.status).toBe('unreadable');
+      expect(result.reason).toBe('The source of the finding could not be read');
+      expect(putsOf()).toHaveLength(0);
+      expect(setup.probe.calls).toHaveLength(0);
+    });
+
+    it('given a finding that names another check than the one its id belongs to', async () => {
+      const setup = await ready();
+      const lockout = await prepareFinding(setup.frodo, LOCKOUT);
+      const [result] = await setup.frodo.security.mitigate.apply(
+        [{ ...lockout.finding, check: TREE_COOKIE }],
+        {
+          versions: KIT_VERSIONS,
+          approvals: [setup.approval],
+          saveJournal: setup.probe.saveJournal,
+        }
+      );
+      expect(result.status).not.toBe('applied');
+      expect(putsOf()).toHaveLength(0);
+    });
+  });
+
+  describe('by the list of writes', () => {
+    it('given a check that is not on it, even though it is a check of the library and has an approval', async () => {
+      const setup = await ready(LOCKOUT);
+      expect(setup.plan.status).toBe('ready');
+      const [result] = await setup.apply();
+      expect(result.status).toBe('refused');
+      expect(result.reason).toBe(
+        'The check is not on the list of checks that the library may write'
+      );
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      expect(setup.probe.calls).toHaveLength(0);
+    });
+
+    it('given a check of a customer layer that reads the same source and writes the same path', async () => {
+      const layers = [customCookieLayer()];
+      const setup = await ready('xx.cookie', {
+        layers,
+        allowCustomAutomatic: true,
+      });
+      expect(setup.plan.status).toBe('ready');
+      const [result] = await setup.apply();
+      expect(result.status).toBe('refused');
+      expect(result.reason).toBe(
+        'A check of a customer layer is never written by the library'
+      );
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      expect(putsOf()).toHaveLength(0);
+    });
+
+    it('given a check that is not loaded (the layer is left out of the call)', async () => {
+      const layers = [customCookieLayer()];
+      const setup = await ready('xx.cookie', {
+        layers,
+        allowCustomAutomatic: true,
+      });
+      const [result] = await setup.frodo.security.mitigate.apply(
+        [setup.finding],
+        {
+          versions: KIT_VERSIONS,
+          approvals: [setup.approval],
+          saveJournal: setup.probe.saveJournal,
+        }
+      );
+      expect(result.status).toBe('refused');
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    });
+  });
+
+  describe('by what would be sent', () => {
+    it('given a shared secret in the clear: no journal entry is made either', async () => {
+      tenant.held.alpha.security.sharedSecret = CLEAR;
+      const setup = await ready();
+      const [result] = await setup.apply();
+      expect(result.status).toBe('refused');
+      expect(result.reason).toContain('never written in the clear');
+      expect(result.reason).not.toContain(CLEAR);
+      expect(putsOf()).toHaveLength(0);
+      expect(setup.probe.calls).toHaveLength(0);
+      expect(result.entry).toBeUndefined();
+      // the secret is not in anything the call hands back
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
+    });
+  });
+
+  describe('by the journal', () => {
+    const entryOf = (position: number) => ({
+      id: `entry-${position}`,
+      run: 'run-0',
+      findingId: `SEC-ATH-${String(position).padStart(8, '0')}`,
+      realm: '/alpha',
+      check: TREE_COOKIE,
+      subject: { type: 'authn-settings', id: '/alpha' },
+      status: 'reverted' as const,
+      timestamp: '2026-12-01T10:00:00.000Z',
+      credential: 'someone',
+      versions: { lib: '5.0.0-70', catalogue: '2026-12-01' },
+      changes: [{ path: COOKIE_PATH, from: false, to: true }],
+      reversible: true,
+      revertedTimestamp: '2026-12-02T10:00:00.000Z',
+      revertedCredential: 'someone',
+    });
+    const journalOf = (count: number): SecurityJournal => ({
+      schema: 1,
+      entries: Array.from({ length: count }, (_value, position) =>
+        entryOf(position)
+      ),
+    });
+
+    it('that is full: refused with a clear message before any request', async () => {
+      const setup = await ready();
+      const [result] = await setup.apply({
+        journal: journalOf(SECURITY_JOURNAL_MAX_ENTRIES),
+      });
+      expect(result.status).toBe('refused');
+      expect(result.reason).toContain(String(SECURITY_JOURNAL_MAX_ENTRIES));
+      expect(result.reason).toContain('most that a journal may hold');
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      expect(setup.probe.calls).toHaveLength(0);
+    });
+
+    it('that has room for exactly one more entry: applied, and the journal the hook gets is the largest that a journal may be', async () => {
+      const setup = await ready();
+      const [result] = await setup.apply({
+        journal: journalOf(SECURITY_JOURNAL_MAX_ENTRIES - 1),
+      });
+      expect(result.status).toBe('applied');
+      expect(setup.probe.calls[0].journal.entries).toHaveLength(
+        SECURITY_JOURNAL_MAX_ENTRIES
+      );
+    });
+
+    it.each([
+      ['not a journal', 'journal'],
+      ['a journal of another schema', { schema: 2, entries: [] }],
+      [
+        'a journal with an entry that is not usable',
+        { schema: 1, entries: [{}] },
+      ],
+      [
+        'a journal that holds itself',
+        (() => {
+          const journal: any = { schema: 1, entries: [] };
+          journal.entries.push(journal);
+          return journal;
+        })(),
+      ],
+    ])(
+      'given %s: an error before anything is requested',
+      async (_what, journal) => {
+        const setup = await ready();
+        await expect(
+          setup.frodo.security.mitigate.apply([setup.finding], {
+            versions: KIT_VERSIONS,
+            approvals: [setup.approval],
+            saveJournal: setup.probe.saveJournal,
+            journal: journal as never,
+          })
+        ).rejects.toBeInstanceOf(FrodoError);
+        expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['no hook', undefined],
+      ['a hook that is not a function', 'save'],
+    ])(
+      'given %s: an error before anything is requested',
+      async (_what, hook) => {
+        const setup = await ready();
+        await expect(
+          setup.frodo.security.mitigate.apply([setup.finding], {
+            versions: KIT_VERSIONS,
+            approvals: [setup.approval],
+            saveJournal: hook as never,
+          })
+        ).rejects.toThrow('A journal hook (saveJournal) is required');
+        expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      }
+    );
+
+    it('whose hook rejects before the write: nothing is written', async () => {
+      const setup = await ready();
+      const [result] = await setup.apply({
+        saveJournal: async () => {
+          throw new Error(CLEAR);
+        },
+      });
+      expect(result.status).toBe('refused');
+      expect(result.reason).toBe(
+        'The journal could not be saved, so nothing was written'
+      );
+      // what the hook threw is not said
+      expect(JSON.stringify(result)).not.toContain(CLEAR);
+      expect(putsOf()).toHaveLength(0);
+      expect(result.entry).toBeUndefined();
+    });
+
+    it('whose hook throws before the write: nothing is written', async () => {
+      const setup = await ready();
+      const [result] = await setup.apply({
+        saveJournal: () => {
+          throw new Error('disk full');
+        },
+      });
+      expect(result.status).toBe('refused');
+      expect(putsOf()).toHaveLength(0);
+    });
+
+    it('whose hook failed once: the entry that was not saved is not in the journal of the next call', async () => {
+      const setup = await ready();
+      const journals: SecurityJournal[] = [];
+      let calls = 0;
+      const saveJournal = (journal: SecurityJournal) => {
+        journals.push(structuredClone(journal));
+        if (++calls === 1) throw new Error('disk full');
+      };
+      const [first] = await setup.apply({ saveJournal });
+      expect(first.status).toBe('refused');
+      const [second] = await setup.apply({ saveJournal, journal: null });
+      expect(second.status).toBe('applied');
+      expect(journals.map((journal) => journal.entries.length)).toEqual([
+        1, 1, 1,
+      ]);
+      expect(journals[1].entries[0].id).not.toBe(journals[0].entries[0].id);
+      expect(putsOf()).toHaveLength(1);
+    });
+  });
+});
+
+describe('what the read-back says', () => {
+  /** The object of the tenant with a member that the platform changes on its own when it stores. */
+  const platform: [
+    string,
+    (body: Record<string, any>) => Record<string, any>,
+    string[],
+  ][] = [
+    [
+      'changes another number',
+      (body) => ({
+        ...body,
+        accountlockout: { ...body.accountlockout, loginFailureCount: 6 },
+      }),
+      ['accountlockout.loginFailureCount'],
+    ],
+    [
+      'changes a text, which no report may hold',
+      (body) => ({ ...body, core: { ...body.core, orgConfig: CHANGED } }),
+      ['core.orgConfig'],
+    ],
+    [
+      'drops a section',
+      (body) => {
+        const { postauthprocess: _dropped, ...rest } = body;
+        return rest;
+      },
+      ['postauthprocess'],
+    ],
+    [
+      'drops the shared secret',
+      (body) => ({ ...body, security: { keyAlias: 'alias-one' } }),
+      ['security.sharedSecret'],
+    ],
+    [
+      'turns the reference of the shared secret into another',
+      (body) => ({
+        ...body,
+        security: { ...body.security, sharedSecret: { $string: '&{other}' } },
+      }),
+      ['security.sharedSecret.$string'],
+    ],
+    ['adds a member', (body) => ({ ...body, added: 1 }), ['added']],
+    [
+      'adds an item to a list',
+      (body) => ({
+        ...body,
+        postauthprocess: { loginSuccessUrl: ['/console', '/more'] },
+      }),
+      ['postauthprocess.loginSuccessUrl[1]'],
+    ],
+    ['ignores the write', (body) => body, [COOKIE_PATH]],
+    [
+      'stores the opposite of the planned value',
+      (body) => ({
+        ...body,
+        trees: { ...body.trees, authenticationTreeCookieHttpOnly: false },
+      }),
+      [COOKIE_PATH],
+    ],
+  ];
+
+  it.each(platform)(
+    'is unexpected, and put right by nobody, when the platform %s',
+    async (what, stored, differences) => {
+      const setup = await ready();
+      const before = heldNow();
+      tenant.writes.push(
+        what === 'ignores the write' ? { ignore: true } : { stored }
+      );
+      const [result] = await setup.apply();
+      expect(result.status).toBe('unexpected');
+      expect(result.differences).toEqual(differences);
+      expect(result.entry?.status).toBe('unexpected');
+      expect(setup.probe.calls.at(-1)?.journal.entries[0].status).toBe(
+        'unexpected'
+      );
+      // one request that writes, and nothing after it that puts things back
+      expect(putsOf()).toHaveLength(1);
+      expect(sinceMark(tenant, setup.mark)).toEqual([
+        'info',
+        'get',
+        'put',
+        'get',
+      ]);
+      expect(tenant.held.alpha).toEqual(
+        what === 'ignores the write' ? before : stored(withCookie(before))
+      );
+      // paths only: no value of the object is in the result
+      expect(JSON.stringify(result)).not.toContain(CHANGED);
+    }
+  );
+
+  it('is failed, and the run goes on, when the platform refuses the request and nothing changed', async () => {
+    const setup = await ready();
+    const before = heldNow();
+    tenant.writes.push({ status: 500 });
+    const [result] = await setup.apply();
+    expect(result).toMatchObject({
+      status: 'failed',
+      reason: 'The platform did not take the change',
+    });
+    expect(result.entry?.status).toBe('failed');
+    expect(
+      setup.probe.calls.map((call) => call.journal.entries[0].status)
+    ).toEqual(['pending', 'failed']);
+    expect(tenant.held.alpha).toEqual(before);
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('is applied, with the reason, when the request failed and the read-back shows the change', async () => {
+    const setup = await ready();
+    tenant.writes.push({ status: 500, storeAnyway: true });
+    const [result] = await setup.apply();
+    expect(result).toMatchObject({
+      status: 'applied',
+      reason: 'The request failed, but the read-back shows the change',
+    });
+    expect(result.entry?.status).toBe('applied');
+  });
+
+  it('is unexpected when the request failed and the read-back shows something else than the change', async () => {
+    const setup = await ready();
+    tenant.writes.push({
+      status: 500,
+      storeAnyway: true,
+      stored: (body) => ({ ...body, added: 1 }),
+    });
+    const [result] = await setup.apply();
+    expect(result.status).toBe('unexpected');
+    expect(result.differences).toEqual(['added']);
+  });
+
+  it.each([
+    ['a refusal', { status: 500 }],
+    ['a page that is not the settings', { text: '<html>login</html>' }],
+  ])(
+    'is unreadable, with the entry left pending, when the read-back gets %s',
+    async (_what, failure) => {
+      const setup = await ready();
+      tenant.beforeWrite = () => {
+        tenant.readFailure = failure;
+      };
+      const [result] = await setup.apply();
+      expect(result.status).toBe('unreadable');
+      expect(result.reason).toBe(
+        'The change was sent, but the object could not be read back, so what the write did is not known'
+      );
+      expect(result.entry?.status).toBe('pending');
+      // the hook was called before the request and not again: what the write did is not known
+      expect(setup.probe.calls).toHaveLength(1);
+      expect(putsOf()).toHaveLength(1);
+    }
+  );
+
+  it('keeps the result of the write and says so when the hook fails after it', async () => {
+    const setup = await ready();
+    let calls = 0;
+    const [result] = await setup.apply({
+      saveJournal: () => {
+        if (++calls === 2) throw new Error('disk full');
+      },
+    });
+    expect(result.status).toBe('applied');
+    expect(result.reason).toBe(
+      'The journal could not be saved with how the write went'
+    );
+    expect(putsOf()).toHaveLength(1);
+    expect(tenant.held.alpha.trees.authenticationTreeCookieHttpOnly).toBe(true);
+  });
+});
+
+describe('two findings of one object', () => {
+  const lockoutRow: SecurityAllowedWrite = {
+    check: LOCKOUT,
+    path: LOCKOUT_PATH,
+    from: false,
+    to: true,
+  };
+  const allowed = [...ALLOWED_SECURITY_WRITES, lockoutRow];
+  async function both() {
+    const frodo = tenant.frodo();
+    const cookie = await prepareFinding(frodo, TREE_COOKIE);
+    const lockout = await prepareFinding(frodo, LOCKOUT);
+    const probe = journalProbe(tenant);
+    const mark = tenant.requests.length;
+    const apply = (over: Record<string, unknown> = {}) =>
+      applyMitigation(
+        {
+          findings: [cookie.finding, lockout.finding],
+          approvals: [cookie.approval, lockout.approval],
+          versions: KIT_VERSIONS,
+          saveJournal: probe.saveJournal,
+          state: frodo.state,
+          ...over,
+        } as never,
+        { allowed }
+      );
+    return { frodo, cookie, lockout, probe, mark, apply };
+  }
+
+  it('writes the second from what the first left, so that the second does not undo the first', async () => {
+    const setup = await both();
+    const before = heldNow();
+    const results = await setup.apply();
+    expect(results.map((result) => result.status)).toEqual([
+      'applied',
+      'applied',
+    ]);
+    expect(sinceMark(tenant, setup.mark)).toEqual([
+      'info',
+      'get',
+      'put',
+      'get',
+      'info',
+      'get',
+      'put',
+      'get',
+    ]);
+    const [first, second] = putsOf();
+    expect(first.body).toEqual(withCookie(before));
+    // the second request holds the change of the first and its own, and nothing else
+    const expected = withCookie(before);
+    expected.accountlockout.loginFailureLockoutMode = true;
+    expect(second.body).toEqual(expected);
+    expect(tenant.held.alpha).toEqual(expected);
+    // the entries of one call share the run, and have an id each
+    const entries = setup.probe.calls.at(-1)!.journal.entries;
+    expect(entries.map((entry) => entry.status)).toEqual([
+      'applied',
+      'applied',
+    ]);
+    expect(new Set(entries.map((entry) => entry.run)).size).toBe(1);
+    expect(new Set(entries.map((entry) => entry.id)).size).toBe(2);
+    expect(entries.map((entry) => entry.check)).toEqual([TREE_COOKIE, LOCKOUT]);
+  });
+
+  it('asks the environment before each finding, not once for the call', async () => {
+    const setup = await both();
+    await setup.apply();
+    expect(tenant.count('GET', '/environment/info')).toBe(2);
+  });
+
+  it('stops at the first read-back that is not as expected: the second is skipped and not touched, and nothing is put back', async () => {
+    const setup = await both();
+    const before = heldNow();
+    tenant.writes.push({ stored: (body) => ({ ...body, added: 1 }) });
+    const results = await setup.apply();
+    expect(results[0].status).toBe('unexpected');
+    expect(results[1]).toEqual({
+      findingId: setup.lockout.finding.id,
+      status: 'skipped',
+      reason: 'An earlier finding stopped the run',
+    });
+    expect(putsOf()).toHaveLength(1);
+    expect(sinceMark(tenant, setup.mark)).toEqual([
+      'info',
+      'get',
+      'put',
+      'get',
+    ]);
+    expect(tenant.held.alpha.accountlockout.loginFailureLockoutMode).toBe(
+      false
+    );
+    expect(tenant.held.alpha).toEqual({ ...withCookie(before), added: 1 });
+    expect(setup.probe.calls.at(-1)!.journal.entries).toHaveLength(1);
+  });
+
+  it('stops when the read-back cannot be made, and leaves the second alone', async () => {
+    const setup = await both();
+    tenant.beforeWrite = () => {
+      tenant.readFailure = { status: 500 };
+    };
+    const results = await setup.apply();
+    expect(results.map((result) => result.status)).toEqual([
+      'unreadable',
+      'skipped',
+    ]);
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('goes on after a write that the platform refused and that changed nothing', async () => {
+    const setup = await both();
+    tenant.writes.push({ status: 500 });
+    const results = await setup.apply();
+    expect(results.map((result) => result.status)).toEqual([
+      'failed',
+      'applied',
+    ]);
+    expect(putsOf()).toHaveLength(2);
+    expect(tenant.held.alpha.trees.authenticationTreeCookieHttpOnly).toBe(
+      false
+    );
+    expect(tenant.held.alpha.accountlockout.loginFailureLockoutMode).toBe(true);
+  });
+
+  it('refuses the second and applies the first when only the first is approved', async () => {
+    const setup = await both();
+    const results = await setup.apply({ approvals: [setup.cookie.approval] });
+    expect(results.map((result) => result.status)).toEqual([
+      'applied',
+      'refused',
+    ]);
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('gives one result for each finding, in the order of the findings', async () => {
+    const setup = await both();
+    const results = await setup.apply({
+      findings: [setup.lockout.finding, setup.cookie.finding],
+    });
+    expect(results.map((result) => result.findingId)).toEqual([
+      setup.lockout.finding.id,
+      setup.cookie.finding.id,
+    ]);
+    expect(
+      putsOf().map(
+        (request) =>
+          (request.body as any).accountlockout.loginFailureLockoutMode
+      )
+    ).toEqual([true, true]);
+  });
+});
+
+describe('the arguments of apply', () => {
+  it('answers no findings with no results and no request', async () => {
+    const setup = await ready();
+    const results = await setup.frodo.security.mitigate.apply([], {
+      saveJournal: setup.probe.saveJournal,
+    });
+    expect(results).toEqual([]);
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    expect(setup.probe.calls).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      'findings that are not a list',
+      'findings',
+      'The findings to apply are not a list',
+    ],
+    [
+      'an entry that is not a finding',
+      [{ id: 'x' }],
+      'The entry 0 of the findings to apply is not a finding',
+    ],
+  ])(
+    'refuses %s with an error and no request',
+    async (_what, findings, message) => {
+      const setup = await ready();
+      await expect(
+        setup.frodo.security.mitigate.apply(findings as never, {
+          saveJournal: setup.probe.saveJournal,
+        })
+      ).rejects.toThrow(message);
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    }
+  );
+
+  it('refuses findings of more than one realm, and findings of another realm than the one asked for', async () => {
+    const setup = await ready();
+    await expect(
+      setup.frodo.security.mitigate.apply(
+        [setup.finding, { ...setup.finding, realm: '/bravo' }],
+        { saveJournal: setup.probe.saveJournal }
+      )
+    ).rejects.toThrow('The findings are from more than one realm');
+    await expect(setup.apply({ realm: 'bravo' })).rejects.toThrow(
+      'is not the realm of the findings'
+    );
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+  });
+
+  it.each([
+    ['approvals that are not a list', 'yes', 'The approvals are not a list'],
+    [
+      'approvals that cannot be read',
+      new Proxy([], {
+        get() {
+          throw new Error(CLEAR);
+        },
+      }),
+      'The approvals cannot be read',
+    ],
+  ])(
+    'refuses %s with an error and no request',
+    async (_what, approvals, message) => {
+      const setup = await ready();
+      const failure = await setup.apply({ approvals }).then(
+        () => undefined,
+        (error: unknown) => error as FrodoError
+      );
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure?.message).toBe(message);
+      expect(JSON.stringify(failure?.message)).not.toContain(CLEAR);
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    }
+  );
+
+  it('refuses findings that cannot be read, with an error and no request', async () => {
+    const setup = await ready();
+    const hostile = {
+      id: setup.finding.id,
+      check: setup.finding.check,
+      realm: setup.finding.realm,
+      get fingerprint(): string {
+        throw new Error(CLEAR);
+      },
+    };
+    await expect(
+      setup.frodo.security.mitigate.apply([hostile as never], {
+        approvals: [setup.approval],
+        saveJournal: setup.probe.saveJournal,
+      })
+    ).rejects.toThrow('The findings cannot be read');
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+  });
+
+  it('refuses a journal that cannot be read, with an error and no request', async () => {
+    const setup = await ready();
+    await expect(
+      setup.apply({
+        journal: new Proxy(
+          {},
+          {
+            get() {
+              throw new Error(CLEAR);
+            },
+          }
+        ),
+      })
+    ).rejects.toThrow('The security journal cannot be read');
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+  });
+});
+
+/** A check of a customer layer, made like the one of the tree cookie flag. */
+function customCookieLayer(): SecurityCatalogueDocument {
+  const check = {
+    id: 'xx.cookie',
+    family: 'XCK',
+    title: 'The journey cookie of {realm} is not HttpOnly',
+    name: 'A cookie',
+    risk: 'medium',
+    explanation: 'The journey cookie can be read by a script.',
+    riskRationale: 'A made-up check for a unit test.',
+    applies: { deployments: ['cloud'] },
+    read: 'authn-settings',
+    evaluate: { type: 'property', path: COOKIE_PATH, op: 'eq', value: false },
+    subject: { type: 'authn-settings', id: '{realm}' },
+    evidence: [COOKIE_PATH],
+    mitigation: {
+      strategy: 'guarded',
+      summary: 'Enable the flag.',
+      preconditions: [{ kind: 'confirm', message: 'Scripts stop working.' }],
+      reversible: true,
+      manual: { console: 'Settings' },
+      script: [
+        { op: 'set', path: COOKIE_PATH, to: true },
+        {
+          op: 'assert',
+          that: { path: COOKIE_PATH, op: 'eq', value: true },
+        },
+      ],
+    },
+    requires: { lib: SECURITY_CAPABILITIES.baseline },
+    tests: [
+      {
+        name: 'the flag is off',
+        data: { trees: { authenticationTreeCookieHttpOnly: false } },
+        expect: 'finding',
+      },
+    ],
+  } as unknown as SecurityCheck;
+  return {
+    schema: 1,
+    catalogue: 'cust',
+    namespace: 'xx',
+    allowAutomatic: true,
+    checks: [check],
+  };
+}
+
+void LOCKOUT_PATH;
+void CHANGED;

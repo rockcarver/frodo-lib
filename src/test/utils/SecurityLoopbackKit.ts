@@ -8,6 +8,13 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import FrodoLib, { type Frodo } from '../../lib/FrodoLib';
+import type { SecurityJournal } from '../../ops/security/Journal';
+import type {
+  SecurityFinding,
+  SecurityWriteApproval,
+  SecurityWritePlan,
+} from '../../ops/security/SecurityTypes';
+import { NEWEST_VERSION } from './SecurityCatalogueKit';
 
 /** One request that the tenant saw. The body of a write is kept as the tenant parsed it. */
 export type LoopbackRequest = {
@@ -214,4 +221,75 @@ export async function startSecurityLoopback(
     await new Promise((resolve) => server.close(resolve));
   };
   return tenant;
+}
+
+/** The check of the one write that the library may make, the path it writes, and a second check that a test can add to the list. */
+export const TREE_COOKIE = 'authn.tree-cookie-not-httponly';
+export const COOKIE_PATH = 'trees.authenticationTreeCookieHttpOnly';
+export const LOCKOUT = 'authn.lockout-disabled';
+export const LOCKOUT_PATH = 'accountlockout.loginFailureLockoutMode';
+/** The versions that a test passes: the newest that the bundled catalogue is made for. */
+export const KIT_VERSIONS = { lib: NEWEST_VERSION };
+
+/** What a request was, in one word: `info`, `get` or `put`. */
+export const labelOf = (request: LoopbackRequest): string =>
+  request.path === '/environment/info' ? 'info' : request.method.toLowerCase();
+
+/** The requests that the tenant saw after a mark (a length of the request log), as words. */
+export const sinceMark = (tenant: SecurityLoopback, mark: number): string[] =>
+  tenant.requests.slice(mark).map(labelOf);
+
+/** A finding, its plan and the approval of that plan, as a person would have them before they approve. */
+export type PreparedFinding = {
+  finding: SecurityFinding;
+  plan: SecurityWritePlan;
+  approval: SecurityWriteApproval;
+};
+
+/** Scan the realm alpha for one check, and plan its mitigation, through the facade and the tenant. */
+export async function prepareFinding(
+  frodo: Frodo,
+  check: string = TREE_COOKIE,
+  extra: Record<string, unknown> = {}
+): Promise<PreparedFinding> {
+  const report = await frodo.security.scan({
+    realm: 'alpha',
+    versions: KIT_VERSIONS,
+    checks: [check],
+    ...extra,
+  });
+  const [finding] = report.findings;
+  const [plan] = await frodo.security.mitigate.plan([finding], {
+    versions: KIT_VERSIONS,
+    ...extra,
+  });
+  return {
+    finding,
+    plan,
+    approval: { findingId: finding.id, writesDigest: plan.writesDigest },
+  };
+}
+
+/** One call of the journal hook: the journal it got, and what the tenant had seen when it was called. */
+export type JournalCall = {
+  journal: SecurityJournal;
+  /** how many writes of the settings the tenant had seen */
+  puts: number;
+  /** how many requests the tenant had seen */
+  requests: number;
+};
+
+/** A journal hook that records every call, with what the tenant had seen by then. */
+export function journalProbe(tenant: SecurityLoopback) {
+  const calls: JournalCall[] = [];
+  return {
+    calls,
+    saveJournal: (journal: SecurityJournal): void => {
+      calls.push({
+        journal,
+        puts: tenant.count('PUT', '/authentication'),
+        requests: tenant.requests.length,
+      });
+    },
+  };
 }
