@@ -85,3 +85,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0022 | [A platform-defined object that regular functions must not touch has its own system modules and a hard-coded list](0022-a-platform-defined-object-has-its-own-system-modules-and-a-hard-coded-list.md) | accepted |
 | 0023 | [A request path that leaves its route is refused in one place, before the request is sent](0023-a-request-path-that-leaves-its-route-is-refused-in-one-place-before-it-is-sent.md) | proposed |
 | 0024 | [A read does not hide a refusal, and the export skips it](0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md) | proposed |
+| 0025 | [A security mitigation is written only by an allow-listed writer that journals before the write and reads back after it](0025-a-security-mitigation-is-written-only-by-an-allow-listed-writer-that-journals-before-the-write-and-reads-back-after-it.md) | proposed |
