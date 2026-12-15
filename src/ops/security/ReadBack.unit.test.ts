@@ -200,7 +200,7 @@ describe('an object that was read back with a difference', () => {
   });
 
   it('cuts and masks a name the way a report cuts a text', () => {
-    const name = `https://user:placeholder-password-0010@host.example/${'x'.repeat(5000)}`;
+    const name = `https://user:placeholder-password-0010@a/${'x'.repeat(5000)}`;
     const answer = securityReadBackDifferences({}, { [name]: 1 });
     expect(answer.total).toBe(1);
     expect(answer.paths[0]).not.toContain('placeholder-password');

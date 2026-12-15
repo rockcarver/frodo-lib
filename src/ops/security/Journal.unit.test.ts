@@ -326,7 +326,7 @@ describe('the entry that a plan makes', () => {
     });
 
     it.each([
-      ['a URL with user info', 'https://user:pass@host.example/path'],
+      ['a URL with user info', 'https://user:pass@a/path'],
       ['a bearer credential', 'Bearer abcdefgh12345678'],
       ['a token that starts like a JSON web token', 'eyJhbGciOiJIUzI1NiJ9abc'],
       ['a text that is longer than a report keeps', 'x'.repeat(5000)],
@@ -356,7 +356,7 @@ describe('the entry that a plan makes', () => {
       const { finding, plan } = await planWith((copy) => {
         copy.writes[0] = {
           ...copy.writes[0],
-          to: 'https://user:placeholder-password-0004@host.example/',
+          to: 'https://user:placeholder-password-0004@a/',
         };
       });
       const result = build(finding, plan);
@@ -438,7 +438,7 @@ describe('the value that a journal may hold', () => {
     ['a list with a hole', [1, undefined], 'is not plain data'],
     [
       'user info in an address',
-      'ldap://admin:placeholder-password-0005@host.example',
+      'ldap://admin:placeholder-password-0005@a',
       'would be changed by the limits of a report: it may hold a secret or be too large',
     ],
     [
@@ -453,7 +453,7 @@ describe('the value that a journal may hold', () => {
     ],
     [
       'a secret in a member of an object',
-      { deep: { url: 'https://u:placeholder-password-0006@h.example' } },
+      { deep: { url: 'https://u:placeholder-password-0006@a' } },
       'would be changed by the limits of a report: it may hold a secret or be too large',
     ],
     [
@@ -723,7 +723,7 @@ describe('the journal as it is checked on read', () => {
   });
 
   it.each([
-    ['from', 'ldap://u:placeholder-password-0007@h.example'],
+    ['from', 'ldap://u:placeholder-password-0007@a'],
     ['to', 'Bearer placeholder0token'],
   ])(
     'refuses a secret in the %s of a change, on read as well as on build',
