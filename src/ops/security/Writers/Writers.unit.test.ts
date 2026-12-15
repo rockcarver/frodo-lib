@@ -16,7 +16,12 @@ import type {
   SecurityResolvedWrite,
   SecuritySourceName,
 } from '../SecurityTypes';
-import { ALLOWED_SECURITY_WRITES, securityWritesProblem } from './index';
+import {
+  ALLOWED_SECURITY_WRITES,
+  securityRevertProblem,
+  securityWritesProblem,
+  type SecurityAllowedWrite,
+} from './index';
 
 const versions = { lib: NEWEST_VERSION };
 const state = StateImpl({
@@ -147,6 +152,14 @@ describe('the writes of a plan against the list', () => {
     ['the same path from nothing', [set(PATH, undefined, true)]],
     ['the same path from null', [set(PATH, null, true)]],
     ['the same path written to a list', [set(PATH, false, [true])]],
+    ...[0, '', '0', [], 'false', null].map((from) => [
+      `the same path from ${JSON.stringify(from)}, which is not false`,
+      [set(PATH, from, true)],
+    ]),
+    ...[1, '1', 'true', ['true'], [1], {}].map((to) => [
+      `the same path to ${JSON.stringify(to)}, which is not true`,
+      [set(PATH, false, to)],
+    ]),
     [
       'the right write and a second one',
       [set(PATH, false, true), set('security.keyAlias', 'a', 'b')],
@@ -159,7 +172,7 @@ describe('the writes of a plan against the list', () => {
         set('accountlockout.loginFailureCount', 0, 5),
       ],
     ],
-  ])('refuses %s', (_name, writes) => {
+  ] as [string, SecurityResolvedWrite[]][])('refuses %s', (_name, writes) => {
     expect(problem(writes)).toBe(NOT_ALLOWED);
   });
 
@@ -178,17 +191,18 @@ describe('the writes of a plan against the list', () => {
     }
   );
 
-  it('refuses a set that addresses an element of a list', () => {
-    expect(
-      problem([
-        {
-          ...set(PATH, false, true),
-          list: 'trees',
-          index: 0,
-        } as SecurityResolvedWrite,
-      ])
-    ).toBe(NOT_ALLOWED);
-  });
+  it.each([
+    ['a list', { list: 'trees' }],
+    ['an index', { index: 0 }],
+    ['a list and an index', { list: 'trees', index: 0 }],
+  ])(
+    'refuses a set that carries %s, with the path and the values of the row',
+    (_name, address) => {
+      expect(problem([{ ...set(PATH, false, true), ...address }])).toBe(
+        NOT_ALLOWED
+      );
+    }
+  );
 
   it.each([
     ['no step', []],
@@ -202,5 +216,132 @@ describe('the writes of a plan against the list', () => {
     const answer = problem([set(secret, secret, `${secret}-next`)]);
     expect(answer).toBe(NOT_ALLOWED);
     expect(answer).not.toContain(secret);
+  });
+});
+
+describe('the list cannot be changed while the library runs', () => {
+  it('is frozen, with its rows', () => {
+    expect(Object.isFrozen(ALLOWED_SECURITY_WRITES)).toBe(true);
+    for (const row of ALLOWED_SECURITY_WRITES)
+      expect(Object.isFrozen(row)).toBe(true);
+  });
+
+  it('refuses a row that is added, and a row that is changed', () => {
+    expect(() =>
+      (ALLOWED_SECURITY_WRITES as SecurityAllowedWrite[]).push({
+        check: CHECK,
+        path: 'trees.other',
+        from: 1,
+        to: 2,
+      })
+    ).toThrow(TypeError);
+    expect(() => {
+      (ALLOWED_SECURITY_WRITES[0] as SecurityAllowedWrite).to = false;
+    }).toThrow(TypeError);
+    expect(ALLOWED_SECURITY_WRITES).toEqual([
+      { check: CHECK, path: PATH, from: false, to: true },
+    ]);
+  });
+});
+
+describe('the changes of a journal entry that the library may revert', () => {
+  const NOT_REVERTED_CUSTOM =
+    'A check of a customer layer is never reverted by the library';
+  const NOT_REVERTED_LISTED =
+    'The check of this entry is not on the list of checks that the library may write';
+  const NO_CHANGE = 'There is no change to revert';
+  const NOT_A_ROW =
+    'A change of this entry is not a write that is on the list of writes that the library may make';
+  const change = (path: string, from: unknown, to: unknown) => ({
+    path,
+    from,
+    to,
+  });
+  const revert = (
+    changes: { path: string; from: unknown; to: unknown }[],
+    check = CHECK,
+    origin: 'frodo' | 'custom' | undefined = 'frodo'
+  ) => securityRevertProblem({ check, origin, changes });
+
+  it('is the change of a row, as it was written', () => {
+    expect(revert([change(PATH, false, true)])).toBeNull();
+    expect(
+      revert([change(PATH, false, true), change(PATH, false, true)])
+    ).toBeNull();
+  });
+
+  it('refuses an entry of a check of a customer layer, or of no known origin, before the list', () => {
+    expect(revert([change(PATH, false, true)], CHECK, 'custom')).toBe(
+      NOT_REVERTED_CUSTOM
+    );
+    expect(
+      securityRevertProblem({
+        check: CHECK,
+        origin: undefined,
+        changes: [change(PATH, false, true)],
+      })
+    ).toBe(NOT_REVERTED_CUSTOM);
+    expect(revert([change(PATH, false, true)], 'xx.other', 'custom')).toBe(
+      NOT_REVERTED_CUSTOM
+    );
+  });
+
+  it.each([
+    ['another check', 'authn.demo-key-alias'],
+    ['a check that does not exist', 'xx.nothing'],
+    ['the id of the check in another case', CHECK.toUpperCase()],
+    ['the id of the check with a space', `${CHECK} `],
+  ])(
+    'refuses an entry of %s, with the path and the values of the row',
+    (_name, check) => {
+      expect(revert([change(PATH, false, true)], check)).toBe(
+        NOT_REVERTED_LISTED
+      );
+    }
+  );
+
+  it.each([
+    [
+      'another path of the same source',
+      [change('security.keyAlias', false, true)],
+    ],
+    ['another path of the same object', [change('trees.other', false, true)]],
+    ['a path that is a prefix', [change('trees', false, true)]],
+    ['a path that is longer', [change(`${PATH}.x`, false, true)]],
+    [
+      'the old value of the row written back to something else',
+      [change(PATH, false, 'attacker')],
+    ],
+    ['another old value', [change(PATH, 'attacker', true)]],
+    ['the row turned round', [change(PATH, true, false)]],
+    ['the same value twice', [change(PATH, true, true)]],
+    ['values that are only loosely the same', [change(PATH, 0, 1)]],
+    ['values of another type', [change(PATH, '', 'true')]],
+    ['no old value', [{ path: PATH, to: true } as never]],
+    ['no path', [{ from: false, to: true } as never]],
+    [
+      'the change of the row and a second one',
+      [change(PATH, false, true), change('security.keyAlias', 'a', 'b')],
+    ],
+    [
+      'a second change first',
+      [change('security.keyAlias', 'a', 'b'), change(PATH, false, true)],
+    ],
+  ])('refuses an entry with %s', (_name, changes) => {
+    expect(revert(changes)).toBe(NOT_A_ROW);
+  });
+
+  it('refuses an entry with no change', () => {
+    expect(revert([])).toBe(NO_CHANGE);
+  });
+
+  it('never names a check, a path or a value in a refusal', () => {
+    const secret = 'placeholder-secret-value-0012';
+    for (const answer of [
+      revert([change(secret, secret, `${secret}-next`)]),
+      revert([change(PATH, false, true)], secret),
+      revert([change(PATH, false, true)], secret, 'custom'),
+    ])
+      expect(answer).not.toContain(secret);
   });
 });
