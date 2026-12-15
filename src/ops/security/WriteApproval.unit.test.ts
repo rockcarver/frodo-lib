@@ -10,7 +10,7 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
-import { loadSecurityCatalogue } from './Catalogue';
+import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
   planMitigation,
@@ -431,6 +431,81 @@ describe('the digest on the plans of the library', () => {
     );
     expect(found.status).toBe('manual');
     expect('writesDigest' in found).toBe(false);
+  });
+
+  describe('on a plan of a customer check, with the same script', () => {
+    /** A customer check on the settings of the realm; `to` is what its script sets the flag to. */
+    const layerWith = (to: boolean) => ({
+      schema: 1,
+      catalogue: 'cust',
+      namespace: 'xx',
+      allowAutomatic: true,
+      checks: [
+        {
+          id: 'xx.cookie',
+          family: 'XCK',
+          title: 'The journey cookie of {realm} is readable',
+          name: 'A cookie',
+          risk: 'medium',
+          explanation: 'The cookie is readable.',
+          riskRationale: 'A made-up check for a unit test.',
+          applies: { deployments: ['cloud'] },
+          read: 'authn-settings',
+          evaluate: {
+            type: 'property',
+            path: 'trees.authenticationTreeCookieHttpOnly',
+            op: 'eq',
+            value: false,
+          },
+          subject: { type: 'authn-settings', id: '{realm}' },
+          evidence: ['trees.authenticationTreeCookieHttpOnly'],
+          mitigation: {
+            strategy: 'guarded',
+            summary: 'Set the flag.',
+            manual: { console: 'Settings' },
+            reversible: true,
+            preconditions: [{ kind: 'confirm', message: 'Scripts may break.' }],
+            script: [
+              { op: 'set', path: 'trees.authenticationTreeCookieHttpOnly', to },
+            ],
+          },
+          requires: { lib: SECURITY_CAPABILITIES.baseline },
+          tests: [
+            { name: 'readable', data: treeCookie(false), expect: 'finding' },
+          ],
+        },
+      ],
+    });
+    const planOf = async (to: boolean) => {
+      const layers = [layerWith(to)] as ScanSecurityOptions['layers'];
+      const readSource = readerOf(tree());
+      const findings = await scan(['xx.cookie'], readSource, {
+        layers,
+        allowCustomAutomatic: true,
+      });
+      expect(findings).toHaveLength(1);
+      return (
+        await plan(findings, readSource, { layers, allowCustomAutomatic: true })
+      )[0];
+    };
+
+    it('has the digest when the writes make the finding go away', async () => {
+      const found = await planOf(true);
+      expect(found.status).toBe('ready');
+      expect(found.writesDigest).toBe(
+        securityWritesDigest(found.writes, found.report?.preconditions)
+      );
+    });
+
+    it('has none when the simulation says that the finding stays, and the plan is refused', async () => {
+      const found = await planOf(false);
+      expect(found).toMatchObject({
+        status: 'refused',
+        writes: [],
+        simulation: { clears: false, remaining: 1 },
+      });
+      expect('writesDigest' in found).toBe(false);
+    });
   });
 
   it('gives an approval that holds against a fresh plan, and that stops holding when a parameter changes what would be written', async () => {

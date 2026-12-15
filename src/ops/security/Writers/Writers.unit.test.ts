@@ -163,30 +163,20 @@ describe('the writes of a plan against the list', () => {
     expect(problem(writes)).toBe(NOT_ALLOWED);
   });
 
-  it.each([
-    ['remove-values', { op: 'remove-values' as const, from: [1], to: [] }],
-    [
-      'add-element',
-      { op: 'add-element' as const, path: 'trees', from: null, to: {} },
-    ],
-    [
-      'set-in-element',
-      {
-        op: 'set-in-element' as const,
-        list: 'trees',
-        index: 0,
+  it.each(['remove-values', 'add-element', 'set-in-element'] as const)(
+    'refuses the operation %s, even with the path and the two values of the row',
+    (op) => {
+      const write = {
+        op,
+        path: PATH,
         from: false,
         to: true,
-      },
-    ],
-  ])('refuses an operation that is %s', (_name, change) => {
-    const write = {
-      path: PATH,
-      writes: true,
-      ...change,
-    } as SecurityResolvedWrite;
-    expect(problem([write])).toBe(NOT_ALLOWED);
-  });
+        writes: true,
+      } as SecurityResolvedWrite;
+      expect(problem([write])).toBe(NOT_ALLOWED);
+      expect(problem([{ ...write, op: 'set' }])).toBeNull();
+    }
+  );
 
   it('refuses a set that addresses an element of a list', () => {
     expect(
