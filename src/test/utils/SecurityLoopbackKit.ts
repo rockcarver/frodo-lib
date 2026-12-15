@@ -1,0 +1,217 @@
+/**
+ * What the tests of the security writers share: a loopback tenant on 127.0.0.1 that keeps the authentication settings
+ * of its realms and answers the environment information, an instance of the library that uses it without a login, and a
+ * log of every request the tenant saw. Its failures are programmable (an answer that is a refusal, a write that is
+ * ignored, a platform that changes more than it was told, a change by someone else between the read and the write).
+ * Unit test support: no recording, no tenant, and none is ever written by hand.
+ */
+import http from 'http';
+import { AddressInfo } from 'net';
+import FrodoLib, { type Frodo } from '../../lib/FrodoLib';
+
+/** One request that the tenant saw. The body of a write is kept as the tenant parsed it. */
+export type LoopbackRequest = {
+  method: string;
+  /** the path without the query, `/am/json/realms/root/realms/alpha/realm-config/authentication` */
+  path: string;
+  /** the parsed body of a write, `undefined` for a read */
+  body?: unknown;
+};
+
+/** What the tenant answers to the environment information. */
+export type LoopbackInfo =
+  { answer: unknown } | { status: number; body?: unknown } | { text: string };
+
+/** What a write does at the tenant: the default is to store the body and answer it with 200. */
+export type LoopbackWrite = {
+  /** answer with this status and a small error body */
+  status?: number;
+  /** store the body even though the answer is `status` (a write whose answer was lost) */
+  storeAnyway?: boolean;
+  /** do not store anything and answer 200 (a platform that ignores the write) */
+  ignore?: boolean;
+  /** what the platform stores in place of the body it was sent (it normalises, it bumps a revision, it drops a member) */
+  stored?: (body: Record<string, unknown>) => Record<string, unknown>;
+};
+
+export type SecurityLoopbackOptions = {
+  /** the answer to the environment information, a tenant that is neither immutable nor locked when it is not given */
+  info?: LoopbackInfo;
+  /** the authentication settings of each realm (a copy is kept), those of the realm alpha when it is not given */
+  settings?: Record<string, Record<string, unknown>>;
+};
+
+export type SecurityLoopback = {
+  /** the base address of the instance that the tenant answers for, `http://127.0.0.1:<port>/am` */
+  host: string;
+  /** every request, in order */
+  requests: LoopbackRequest[];
+  /** the settings that the tenant holds now, by realm: a test may change them between two requests */
+  held: Record<string, Record<string, unknown>>;
+  /** the answer to the environment information, changed by a test */
+  info: LoopbackInfo;
+  /** what the next writes do, one entry for each write, `undefined` for the default; the entries are used up */
+  writes: (LoopbackWrite | undefined)[];
+  /** the answer to the reads of the settings: a refusal, or text that is not the settings; `undefined` for the settings */
+  readFailure?: { status: number } | { text: string };
+  /** called with the realm before the tenant answers a read of the settings: it may change `held` */
+  beforeRead?: (realm: string) => void;
+  /** called with the realm and the body before the tenant stores a write: it may change `held` */
+  beforeWrite?: (realm: string, body: unknown) => void;
+  /** the number of requests of the library that the tenant saw, by `METHOD path`, for a test that counts */
+  count: (method: string, pathPart: string) => number;
+  /** an instance of the library that logs in to this tenant without a login, as a service account */
+  frodo: (options?: {
+    realm?: string;
+    deployment?: 'cloud' | 'forgeops';
+  }) => Frodo;
+  close: () => Promise<void>;
+};
+
+/** What a Cloud tenant says about itself when it takes direct changes. */
+export const OPEN_ENVIRONMENT = {
+  immutable: false,
+  locked: false,
+  region: 'eu',
+  tier: 'development',
+  config_promotion_done: false,
+};
+
+/** The authentication settings of a realm, with every member that a write must send back unchanged. */
+export const authenticationSettings = (
+  httpOnly: boolean | undefined = false
+): Record<string, unknown> => ({
+  _id: '',
+  _type: { _id: 'EMPTY', name: 'Core', collection: false },
+  core: { orgConfig: 'defaultAuthenticationChain', adminAuthModule: 'x' },
+  trees: {
+    authenticationTreeCookieHttpOnly: httpOnly,
+    authenticationTreeCookieMaxAge: 20,
+  },
+  security: {
+    keyAlias: 'alias-one',
+    sharedSecret: { $string: '&{am.authentication.shared.secret}' },
+  },
+  accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+  postauthprocess: { loginSuccessUrl: ['/console'] },
+});
+
+const AUTHENTICATION_PATH =
+  /^\/am\/json\/realms\/root\/realms\/([^/]+)\/realm-config\/authentication$/;
+
+export async function startSecurityLoopback(
+  options: SecurityLoopbackOptions = {}
+): Promise<SecurityLoopback> {
+  const requests: LoopbackRequest[] = [];
+  const tenant = {
+    requests,
+    held: structuredClone(
+      options.settings ?? { alpha: authenticationSettings() }
+    ),
+    info: options.info ?? ({ answer: OPEN_ENVIRONMENT } as LoopbackInfo),
+    writes: [] as (LoopbackWrite | undefined)[],
+  } as SecurityLoopback;
+
+  const json = (
+    response: http.ServerResponse,
+    status: number,
+    body: unknown
+  ): void => {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(body));
+  };
+
+  const server = http.createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const path = new URL(request.url ?? '/', 'http://x').pathname;
+      const text = Buffer.concat(chunks).toString('utf8');
+      const body = text ? (JSON.parse(text) as unknown) : undefined;
+      requests.push({
+        method: request.method ?? '',
+        path,
+        ...(body === undefined ? {} : { body }),
+      });
+      if (request.method === 'GET' && path === '/environment/info') {
+        const info = tenant.info;
+        if ('text' in info) {
+          response.writeHead(200, { 'content-type': 'text/html' });
+          response.end(info.text);
+        } else if ('status' in info)
+          json(response, info.status, info.body ?? {});
+        else json(response, 200, info.answer);
+        return;
+      }
+      const match = AUTHENTICATION_PATH.exec(path);
+      if (!match) {
+        json(response, 404, { code: 404, message: 'Not found' });
+        return;
+      }
+      const realm = match[1];
+      if (request.method === 'GET') {
+        tenant.beforeRead?.(realm);
+        const failure = tenant.readFailure;
+        if (failure && 'status' in failure)
+          json(response, failure.status, {
+            code: failure.status,
+            message: 'No',
+          });
+        else if (failure) {
+          response.writeHead(200, { 'content-type': 'text/html' });
+          response.end((failure as { text: string }).text);
+        } else if (!tenant.held[realm])
+          json(response, 404, { code: 404, message: 'No such realm' });
+        else json(response, 200, tenant.held[realm]);
+        return;
+      }
+      if (request.method === 'PUT') {
+        tenant.beforeWrite?.(realm, body);
+        const write = tenant.writes.shift() ?? {};
+        const given = body as Record<string, unknown>;
+        const stored = write.stored ? write.stored(given) : given;
+        if (!write.ignore && (!write.status || write.storeAnyway))
+          tenant.held[realm] = structuredClone(stored);
+        if (write.status)
+          json(response, write.status, { code: write.status, message: 'No' });
+        else json(response, 200, tenant.held[realm] ?? given);
+        return;
+      }
+      json(response, 405, { code: 405, message: 'Method not allowed' });
+    });
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve())
+  );
+  tenant.host = `http://127.0.0.1:${(server.address() as AddressInfo).port}/am`;
+  tenant.count = (method, pathPart) =>
+    requests.filter(
+      (request) => request.method === method && request.path.includes(pathPart)
+    ).length;
+  tenant.frodo = ({ realm = 'alpha', deployment = 'cloud' } = {}) => {
+    const instance = FrodoLib({
+      host: tenant.host,
+      deploymentType: deployment,
+      realm,
+    });
+    instance.state.setUseTokenCache(false);
+    instance.state.setUseBearerTokenForAmApis(true);
+    instance.state.setServiceAccountId('service-account-1');
+    instance.state.setBearerTokenMeta({
+      access_token: 'MARKER-A-0001',
+      token_type: 'Bearer',
+      scope: 'fr:am:* fr:idm:*',
+      expires_in: 3600,
+      expires: Date.now() + 3600 * 1000,
+    } as never);
+    (
+      instance.login as unknown as { getTokens: () => Promise<void> }
+    ).getTokens = async () => undefined;
+    return instance;
+  };
+  tenant.close = async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  };
+  return tenant;
+}

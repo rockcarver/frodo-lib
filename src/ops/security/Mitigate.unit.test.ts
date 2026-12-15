@@ -1559,9 +1559,10 @@ describe('what a plan can reach', () => {
     }));
   };
 
-  it('imports from the api and ops layers only the readers on a pinned list, and no writer', () => {
+  /** What a file imports from the api and ops layers outside this folder, by the name that is imported. */
+  const importedFromOutside = (files: string[]): Set<string> => {
     const names = new Set<string>();
-    for (const file of sourcesOf(securityDir))
+    for (const file of files)
       for (const { from, names: imported } of importsOf(file)) {
         if (!from.startsWith('.')) continue;
         const target = relative(
@@ -1573,6 +1574,16 @@ describe('what a plan can reach', () => {
           !target.startsWith(`ops${sep}security${sep}`);
         if (outside) for (const name of imported) names.add(name);
       }
+    return names;
+  };
+  const writerFiles = sourcesOf(securityDir).filter((file) =>
+    file.includes(`${sep}Writers${sep}`)
+  );
+
+  it('imports from the api and ops layers only the readers on a pinned list, and no writer, outside the writers', () => {
+    const names = importedFromOutside(
+      sourcesOf(securityDir).filter((file) => !writerFiles.includes(file))
+    );
     expect([...names].sort()).toEqual(
       [
         'FrodoError',
@@ -1593,6 +1604,24 @@ describe('what a plan can reach', () => {
       expect(name).not.toMatch(
         /^(update|create|delete|put|import|remove|set|add|save|write|apply|restart)/i
       );
+  });
+
+  it('reaches the api and ops layers from the writers only for the write of the authentication settings, and the one rule that refuses a secret', () => {
+    expect(writerFiles.length).toBeGreaterThan(1);
+    const byFile = writerFiles.filter(
+      (file) => importedFromOutside([file]).size > 0
+    );
+    expect(byFile.map((file) => relative(securityDir, file))).toEqual([
+      join('Writers', 'AuthenticationSettings.ts'),
+    ]);
+    expect([...importedFromOutside(byFile)].sort()).toEqual(
+      [
+        'AuthenticationSettingsSkeleton',
+        'FrodoError',
+        'refuseSharedSecretInTheClear',
+        'updateAuthenticationSettings',
+      ].sort()
+    );
   });
 
   it('has a plan module that imports nothing from outside its own folder, and no file system', () => {

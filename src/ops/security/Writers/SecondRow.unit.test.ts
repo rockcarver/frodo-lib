@@ -24,6 +24,7 @@ import type {
 } from '../SecurityTypes';
 import {
   ALLOWED_SECURITY_WRITES,
+  securityCheckProblem,
   securityRevertProblem,
   securityWritesProblem,
   type SecurityAllowedWrite,
@@ -61,6 +62,39 @@ const set = (path: string, from: unknown, to: unknown) =>
 const writesOf = (row: SecurityAllowedWrite) => [
   set(row.path, row.from, row.to),
 ];
+
+describe('the check of a check alone, with a list that has more than one row', () => {
+  const problem = (
+    check: string,
+    over: {
+      origin?: SecurityOrigin | undefined;
+      allowed?: readonly SecurityAllowedWrite[] | undefined;
+    } = {}
+  ) =>
+    securityCheckProblem({
+      check,
+      origin: 'origin' in over ? over.origin : 'frodo',
+      allowed: 'allowed' in over ? over.allowed : ROWS,
+    });
+
+  it('accepts the check of any row, for the library only', () => {
+    expect(problem(SECOND.check)).toBeNull();
+    expect(problem(OTHER.check)).toBeNull();
+    expect(problem(SECOND.check, { origin: 'custom' })).toBe(NOT_CUSTOM);
+    expect(problem(SECOND.check, { origin: undefined })).toBe(NOT_CUSTOM);
+  });
+
+  it('refuses a check that has no row in the list it is given, and asks the list of the library when none is given', () => {
+    expect(problem('xx.unknown')).toBe(NOT_LISTED);
+    expect(problem(REAL.check)).toBe(NOT_LISTED);
+    expect(problem(REAL.check, { allowed: undefined })).toBeNull();
+    expect(problem(SECOND.check, { allowed: undefined })).toBe(NOT_LISTED);
+  });
+
+  it('asks the origin before the list: a check of a layer that is not on the list is a check of a layer', () => {
+    expect(problem('xx.unknown', { origin: 'custom' })).toBe(NOT_CUSTOM);
+  });
+});
 
 describe('the checks of the writes, with a list that has more than one row', () => {
   /** `over` can say `origin: undefined` and `allowed: undefined`, which a default parameter could not tell from a member that is left out. */
