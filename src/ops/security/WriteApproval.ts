@@ -22,8 +22,8 @@ const canonicalJson = (value: unknown): string =>
  * The digest that an approval is bound to: SHA-256, in lower case hexadecimal,
  * of the raw writes (assertions included) and of the messages of the `confirm`
  * preconditions that a person is shown, in order. The members of an object do
- * not count in their order, the items of a list do. A precondition of another
- * kind is not part of it: no write is made for one (it refuses).
+ * not count in their order, the items of a list do. Only the confirmations are
+ * part of it: any other precondition of the plan is not.
  *
  * @internal
  * @param writes - The raw writes of a plan.
@@ -46,13 +46,20 @@ export function securityWritesDigest(
  * Whether an approval is an approval of this plan, as the plan comes from a
  * fresh read. It is, only when: there is an approval of a well formed shape;
  * it is for this finding; the plan is `ready`; the finding still shows what
- * the caller saw (the `fingerprint` it holds is the fresh one); and the digest
- * of what the plan would write and ask now is the digest that was approved. The
- * digest is worked out again from the writes of the plan and never read from
- * its `writesDigest`. Every refusal has a fixed text that names no value.
+ * the caller saw (the fingerprint of the fresh plan is the fingerprint that
+ * the caller was given with the finding); and the digest of what the plan
+ * would write and ask now is the digest that was approved. The digest is worked
+ * out again from the writes of the plan and never read from its
+ * `writesDigest`. Every refusal has a fixed text that names no value.
+ *
+ * The `fingerprint` that the caller passes is the one of the finding it was
+ * given, never `plan.fingerprint`: that would compare the plan with itself.
+ * `planMitigation` already answers `changed` when the finding that it is given
+ * no longer shows what it showed, so this comparison is defence in depth, for
+ * a caller that keeps a plan for longer than one call.
  *
  * @internal
- * @param options - The fresh plan, the approval the caller gave for the finding (if any), and the fingerprint of the finding as the caller saw it.
+ * @param options - The fresh plan, the approval the caller gave for the finding (if any), and the fingerprint of the finding as the caller was given it.
  * @returns Whether the approval holds, else why not.
  */
 export function checkSecurityWriteApproval({

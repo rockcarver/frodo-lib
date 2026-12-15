@@ -38,6 +38,25 @@ const members = (file: string, name: string): string[] => {
   return found.members.map((member) => (member.name as ts.Identifier).text);
 };
 
+/** The interface of a file, or a failure that names it. */
+const interfaceOf = (file: string, name: string): ts.InterfaceDeclaration => {
+  const found = parsedSource(file).statements.find(
+    (statement): statement is ts.InterfaceDeclaration =>
+      ts.isInterfaceDeclaration(statement) && statement.name.text === name
+  );
+  if (!found) throw new Error(`no interface ${name} in ${file}`);
+  return found;
+};
+
+/** Whether a member of an interface may be left out (`name?: ...`). */
+const isOptional = (file: string, name: string, member: string): boolean => {
+  const found = interfaceOf(file, name).members.find(
+    (item) => (item.name as ts.Identifier).text === member
+  );
+  if (!found) throw new Error(`no member ${member} in ${name}`);
+  return found.questionToken !== undefined;
+};
+
 describe('the words of the status types', () => {
   it('has the ten words of the result of a write', () => {
     expect(
@@ -129,6 +148,45 @@ describe('the members of the shared types', () => {
     expect(
       members('ops/security/SecurityOps.ts', 'RevertSecurityMitigationOptions')
     ).toEqual(['journal', 'run', 'findingIds', 'saveJournal']);
+  });
+
+  it.each([
+    'ApplySecurityMitigationOptions',
+    'RevertSecurityMitigationOptions',
+  ])('does not let %s leave out the hook that saves the journal', (name) => {
+    expect(isOptional('ops/security/SecurityOps.ts', name, 'saveJournal')).toBe(
+      false
+    );
+  });
+
+  it('leaves out only members that may be left out', () => {
+    const optional = (file: string, name: string): string[] =>
+      interfaceOf(file, name)
+        .members.filter((member) => member.questionToken !== undefined)
+        .map((member) => (member.name as ts.Identifier).text);
+    expect(
+      optional('ops/security/SecurityOps.ts', 'ApplySecurityMitigationOptions')
+    ).toEqual(['approvals', 'journal']);
+    expect(
+      optional('ops/security/SecurityOps.ts', 'RevertSecurityMitigationOptions')
+    ).toEqual(['run', 'findingIds']);
+  });
+
+  it.each([
+    ['ops/security/SecurityOps.ts', 'ApplySecurityMitigationOptions'],
+    ['ops/security/SecurityOps.ts', 'RevertSecurityMitigationOptions'],
+    ['ops/security/SecurityOps.ts', 'SecurityWriteResult'],
+    ['ops/security/SecurityTypes.ts', 'SecurityWriteApproval'],
+    ['ops/security/Journal.ts', 'SecurityJournal'],
+    ['ops/security/Journal.ts', 'SecurityJournalEntry'],
+    ['ops/security/Journal.ts', 'SecurityJournalChange'],
+  ])('describes every member of %s %s in TSDoc', (file, name) => {
+    const bare = interfaceOf(file, name)
+      .members.filter(
+        (member) => ((member as { jsDoc?: unknown[] }).jsDoc ?? []).length === 0
+      )
+      .map((member) => (member.name as ts.Identifier).text);
+    expect(bare).toEqual([]);
   });
 
   it('does not let applying take the source reader of a plan', () => {

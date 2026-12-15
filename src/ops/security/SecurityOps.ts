@@ -191,13 +191,14 @@ export interface ApplySecurityMitigationOptions extends Omit<
   /** The journal that the caller holds, or `null` for a new one. It is checked before anything else. */
   journal?: SecurityJournal | null;
   /**
-   * Called with the whole next journal, and awaited, before each write (the
+   * Required: a write is never made without a place for its journal. It is
+   * called with the whole next journal, and awaited, before each write (the
    * entry of the write is `pending` in it) and after it (the entry says how it
    * went). When it rejects or throws before a write, that write is not made.
    * The library never reads or writes a file: this is where the caller stores
    * the journal.
    */
-  saveJournal?: (next: SecurityJournal) => void | Promise<void>;
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
 }
 
 /**
@@ -215,11 +216,12 @@ export interface RevertSecurityMitigationOptions {
   /** Revert the entries of these findings (within the run, when a run is given). At least one of `run` and `findingIds` is required. */
   findingIds?: string[];
   /**
-   * Called with the whole next journal, and awaited, before each write and
-   * after it, as for applying. When it rejects or throws before a write, that
-   * write is not made.
+   * Required, as for applying: a write is never made without a place for its
+   * journal. It is called with the whole next journal, and awaited, before each
+   * write and after it. When it rejects or throws before a write, that write
+   * is not made.
    */
-  saveJournal?: (next: SecurityJournal) => void | Promise<void>;
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
 }
 
 /**
@@ -233,6 +235,7 @@ export interface RevertSecurityMitigationOptions {
 export interface SecurityWriteResult {
   /** The id of the finding. */
   findingId: string;
+  /** What became of it: one of the words of {@link SecurityWriteResultStatus}. */
   status: SecurityWriteResultStatus;
   /** Why nothing was written, or what went wrong. A fixed text that names no value of the configuration. */
   reason?: string;

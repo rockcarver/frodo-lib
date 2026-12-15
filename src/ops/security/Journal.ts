@@ -27,8 +27,11 @@ export type SecurityJournalEntryStatus =
 /**
  * One property that a mitigation changes: where it is, the value it had and
  * the value it was given. Both values are raw (whole and unmasked), because a
- * revert writes `from` back; the journal refuses a value that the limits of a
- * report would change, so it never holds a secret.
+ * revert writes `from` back. The journal refuses a value that the limits of a
+ * report would change (a URL with user info, a bearer credential, text or a
+ * list over the limits). It does not recognise any other secret in plain text:
+ * what keeps one out is that a change is the write of a row of the list of
+ * writes the library may make, whose property is on the safe list of paths.
  *
  * @experimental
  */
@@ -43,7 +46,7 @@ export interface SecurityJournalChange {
 
 /**
  * One write of one finding. An entry holds the properties that were changed
- * and nothing else: never a whole object, and never a secret.
+ * and nothing else: never a whole object.
  *
  * @experimental
  */
@@ -60,6 +63,7 @@ export interface SecurityJournalEntry {
   check: string;
   /** What the finding is about, as the fresh read showed it. */
   subject: SecuritySubject;
+  /** Where the entry stands: one of the words of {@link SecurityJournalEntryStatus}. */
   status: SecurityJournalEntryStatus;
   /** When the entry was made, as an ISO 8601 date and time in UTC. */
   timestamp: string;
@@ -86,7 +90,9 @@ export interface SecurityJournalEntry {
  * @experimental
  */
 export interface SecurityJournal {
+  /** The version of the format; this library reads and writes version 1. */
   schema: 1;
+  /** One entry for each write of one finding, oldest first. */
   entries: SecurityJournalEntry[];
 }
 
