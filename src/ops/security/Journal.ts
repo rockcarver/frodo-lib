@@ -1,11 +1,17 @@
 import { FrodoError } from '../FrodoError';
 import { canonicalSecurityRealm } from './Baseline';
-import { safeSecurityPlanValue, securityPathProblem } from './Safety';
+import {
+  safeSecurityPlanValue,
+  SECURITY_EVIDENCE_MAX_DEPTH,
+  securityPathProblem,
+} from './Safety';
 import type {
   SecurityFinding,
+  SecurityOrigin,
   SecuritySubject,
   SecurityWritePlan,
 } from './SecurityTypes';
+import { securityRevertProblem } from './Writers';
 
 /**
  * Where a journal entry stands.
@@ -174,6 +180,25 @@ const hasOnly = (value: Record<string, unknown>, members: string[]): boolean =>
   Object.keys(value).every((key) => members.includes(key));
 
 /**
+ * Whether data nests deeper than a limit, worked out with a list of the nodes
+ * still to look at and no recursion, so that no depth can overflow the stack.
+ * The data must be a tree, as JSON data is.
+ */
+function isNestedDeeperThan(value: unknown, limit: number): boolean {
+  const todo: [unknown, number][] = [[value, 0]];
+  for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
+    const [node, depth] = next;
+    if (node === null || typeof node !== 'object') continue;
+    if (depth >= limit) return true;
+    for (const child of Object.values(node)) todo.push([child, depth + 1]);
+  }
+  return false;
+}
+
+const TOO_MUCH =
+  'would be changed by the limits of a report: it may hold a secret or be too large';
+
+/**
  * Whether a value may be kept in a journal. It must be data that survives a
  * trip through JSON unchanged, and the limits of a report must leave it as it
  * is: text is not cut and holds no URL with user info and no bearer
@@ -186,16 +211,19 @@ const hasOnly = (value: Record<string, unknown>, members: string[]): boolean =>
  * @returns Why the value cannot be journaled, or null when it can.
  */
 export function securityJournalValueProblem(value: unknown): string | null {
-  let wire: unknown;
   try {
-    wire = JSON.parse(JSON.stringify(value));
+    const wire: unknown = JSON.parse(JSON.stringify(value));
+    // A value that nests deeper than a report shows is changed by the limits
+    // below anyway; say so before the comparisons, which recurse.
+    if (isNestedDeeperThan(wire, SECURITY_EVIDENCE_MAX_DEPTH + 1))
+      return TOO_MUCH;
+    if (!isSameData(wire, value)) return 'is not plain data';
+    if (!isSameData(safeSecurityPlanValue(wire), wire)) return TOO_MUCH;
+    return null;
   } catch {
+    // a cycle, a depth that no stack can walk, a getter that throws: no data
     return 'is not data that a journal can hold';
   }
-  if (!isSameData(wire, value)) return 'is not plain data';
-  if (!isSameData(safeSecurityPlanValue(wire), wire))
-    return 'would be changed by the limits of a report: it may hold a secret or be too large';
-  return null;
 }
 
 /**
@@ -421,14 +449,19 @@ export function buildSecurityJournalEntry({
 /**
  * Why an entry cannot be reverted, or null when it can. Only an entry that was
  * applied, as read back, and whose mitigation is reversible, can; an entry
- * that was reverted already, or whose result is not certain, cannot.
+ * that was reverted already, or whose result is not certain, cannot. And only
+ * an entry whose changes are a row of the list of writes the library may make,
+ * for a check of the library: the journal is data that the caller hands back,
+ * so that what an entry says is not enough to write it back.
  *
  * @internal
  * @param entry - A journal entry.
+ * @param origin - The origin of the check of the entry as the loaded catalogue says it, or `undefined` when the catalogue has no such check.
  * @returns A fixed text, or null.
  */
 export function securityJournalRevertProblem(
-  entry: SecurityJournalEntry
+  entry: SecurityJournalEntry,
+  origin: SecurityOrigin | undefined
 ): string | null {
   switch (entry.status) {
     case 'reverted':
@@ -441,7 +474,11 @@ export function securityJournalRevertProblem(
       return 'The write was not read back as expected';
     default:
       return entry.reversible
-        ? null
+        ? securityRevertProblem({
+            check: entry.check,
+            origin,
+            changes: entry.changes,
+          })
         : 'The mitigation of this entry cannot be reverted';
   }
 }
@@ -495,19 +532,24 @@ export function selectSecurityJournalEntries(
 
 /**
  * The entries that a selector names and that can be reverted: those that were
- * applied, as read back, and whose mitigation is reversible.
+ * applied, as read back, whose mitigation is reversible, and whose changes are
+ * a row of the list of writes the library may make (see
+ * {@link securityJournalRevertProblem}).
  *
  * @internal
  * @param journal - The journal read by the caller.
  * @param selector - The run and the finding ids.
+ * @param originOf - The origin of a check as the loaded catalogue says it, `undefined` for a check that it does not have.
  * @returns The entries to revert, as copies, in the order of the journal.
  * @throws FrodoError if the journal is not usable, or the selector names nothing.
  */
 export function findRevertibleSecurityJournalEntries(
   journal: unknown,
-  selector: SecurityJournalSelector
+  selector: SecurityJournalSelector,
+  originOf: (check: string) => SecurityOrigin | undefined
 ): SecurityJournalEntry[] {
   return selectSecurityJournalEntries(journal, selector).filter(
-    (entry) => securityJournalRevertProblem(entry) === null
+    (entry) =>
+      securityJournalRevertProblem(entry, originOf(entry.check)) === null
   );
 }

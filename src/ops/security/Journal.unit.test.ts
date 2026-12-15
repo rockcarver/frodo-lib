@@ -468,7 +468,113 @@ describe('the value that a journal may hold', () => {
   });
 });
 
+describe('data that no stack can walk', () => {
+  const TOO_MUCH =
+    'would be changed by the limits of a report: it may hold a secret or be too large';
+  const deepObject = (depth: number): unknown => {
+    let value: unknown = {};
+    for (let level = 0; level < depth; level++) value = { n: value };
+    return value;
+  };
+  const deepList = (depth: number): unknown => {
+    let value: unknown = [];
+    for (let level = 0; level < depth; level++) value = [value];
+    return value;
+  };
+  const cyclicObject = (): unknown => {
+    const value: Record<string, unknown> = { a: 1 };
+    value.self = value;
+    return value;
+  };
+  const cyclicList = (): unknown => {
+    const value: unknown[] = [1];
+    value.push(value);
+    return value;
+  };
+  const hostile: [string, () => unknown, string][] = [
+    ['an object nested 3000 levels deep', () => deepObject(3000), TOO_MUCH],
+    ['a list nested 20000 levels deep', () => deepList(20000), TOO_MUCH],
+    ['a list nested 200000 levels deep', () => deepList(200000), TOO_MUCH],
+    [
+      'an object that holds itself',
+      cyclicObject,
+      'is not data that a journal can hold',
+    ],
+    [
+      'a list that holds itself',
+      cyclicList,
+      'is not data that a journal can hold',
+    ],
+  ];
+
+  it('keeps a value that nests as deep as a report shows, and refuses one level more', () => {
+    expect(securityJournalValueProblem(deepObject(6))).toBeNull();
+    expect(securityJournalValueProblem(deepList(6))).toBeNull();
+    expect(securityJournalValueProblem(deepObject(8))).toBe(TOO_MUCH);
+    expect(securityJournalValueProblem(deepList(8))).toBe(TOO_MUCH);
+    expect(securityJournalValueProblem(deepObject(12))).toBe(TOO_MUCH);
+  });
+
+  it.each(hostile)('refuses %s, and does not throw', (_name, make, problem) => {
+    expect(securityJournalValueProblem(make())).toBe(problem);
+  });
+
+  it.each(hostile)(
+    'refuses a journal whose change holds %s with an error that names the entry, and never a RangeError',
+    (_name, make) => {
+      for (const member of ['from', 'to']) {
+        const entry = entryOf({
+          changes: [{ path: 'a.b', from: 1, to: 2, [member]: make() }],
+        });
+        let thrown: unknown;
+        try {
+          validateSecurityJournal(journalOf(entryOf(), entry));
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(FrodoError);
+        expect(thrown).not.toBeInstanceOf(RangeError);
+        expect((thrown as FrodoError).message).toBe(
+          'The security journal entry 1 has a change with a value that a journal may not hold'
+        );
+        expect(securityJournalEntryProblem(entry)).toBe(
+          'has a change with a value that a journal may not hold'
+        );
+      }
+    }
+  );
+
+  it.each(hostile)(
+    'makes no entry for a plan that would write %s, and gives a reason',
+    async (_name, make) => {
+      const { finding, plan } = await treeCookiePlan();
+      const hostilePlan = {
+        ...plan,
+        writes: [{ ...plan.writes[0], to: make() }],
+      };
+      const built = build(finding, hostilePlan);
+      expect(built).toEqual({
+        reason: expect.stringMatching(/^The value that is written /),
+      });
+    }
+  );
+});
+
 describe('the journal as it is checked on read', () => {
+  it('accepts a text and a list of changes of exactly the limit', () => {
+    const full = entryOf({
+      run: 'r'.repeat(SECURITY_JOURNAL_MAX_TEXT),
+      credential: 'c'.repeat(SECURITY_JOURNAL_MAX_TEXT),
+      changes: new Array(SECURITY_JOURNAL_MAX_CHANGES).fill({
+        path: 'a.b',
+        from: 1,
+        to: 2,
+      }),
+    });
+    expect(securityJournalEntryProblem(full)).toBeNull();
+    expect(() => validateSecurityJournal(journalOf(full))).not.toThrow();
+  });
+
   it('accepts an empty journal, a journal of every status, and one with a reverted entry', () => {
     expect(() => validateSecurityJournal(journalOf())).not.toThrow();
     const statuses: SecurityJournalEntryStatus[] = [
@@ -779,7 +885,8 @@ describe('the entries that a revert may take', () => {
   ])('says for a status %s %j: %s', (status, over, problem) => {
     expect(
       securityJournalRevertProblem(
-        entryOf({ status: status as SecurityJournalEntryStatus, ...over })
+        entryOf({ status: status as SecurityJournalEntryStatus, ...over }),
+        'frodo'
       )
     ).toBe(problem);
   });
@@ -865,7 +972,8 @@ describe('the entries that a revert may take', () => {
     expect(() =>
       findRevertibleSecurityJournalEntries(
         { schema: 1, entries: [{ id: 'x' }] },
-        { run: 'r' }
+        { run: 'r' },
+        () => 'frodo'
       )
     ).toThrow(FrodoError);
   });
@@ -896,9 +1004,11 @@ describe('the entries that a revert may take', () => {
       entryOf({ id: 'other', findingId: 'F2' }),
     ];
     expect(
-      findRevertibleSecurityJournalEntries(journalOf(...entries), {
-        findingIds: ['F1'],
-      }).map((entry) => entry.id)
+      findRevertibleSecurityJournalEntries(
+        journalOf(...entries),
+        { findingIds: ['F1'] },
+        () => 'frodo'
+      ).map((entry) => entry.id)
     ).toEqual(['ok-1', 'ok-2']);
     // the entries that it leaves out are still there to be told why
     expect(
@@ -906,5 +1016,142 @@ describe('the entries that a revert may take', () => {
         findingIds: ['F1'],
       })
     ).toHaveLength(7);
+  });
+
+  describe('an entry that the caller forged or edited', () => {
+    const NOT_A_ROW =
+      'A change of this entry is not a write that is on the list of writes that the library may make';
+    const forged: [string, Partial<SecurityJournalEntry>, string][] = [
+      [
+        'another check',
+        { check: 'authn.demo-key-alias' },
+        'The check of this entry is not on the list of checks that the library may write',
+      ],
+      [
+        'a check that does not exist',
+        { check: 'xx.nothing' },
+        'The check of this entry is not on the list of checks that the library may write',
+      ],
+      [
+        'another path',
+        {
+          changes: [{ path: 'security.keyAlias', from: false, to: true }],
+        },
+        NOT_A_ROW,
+      ],
+      [
+        'another old value, which a revert would write',
+        {
+          changes: [
+            {
+              path: 'trees.authenticationTreeCookieHttpOnly',
+              from: 'x',
+              to: true,
+            },
+          ],
+        },
+        NOT_A_ROW,
+      ],
+      [
+        'another new value, which a revert would expect to find',
+        {
+          changes: [
+            {
+              path: 'trees.authenticationTreeCookieHttpOnly',
+              from: false,
+              to: 'x',
+            },
+          ],
+        },
+        NOT_A_ROW,
+      ],
+      [
+        'the right change and one more',
+        {
+          changes: [
+            {
+              path: 'trees.authenticationTreeCookieHttpOnly',
+              from: false,
+              to: true,
+            },
+            { path: 'security.keyAlias', from: 'a', to: 'b' },
+          ],
+        },
+        NOT_A_ROW,
+      ],
+    ];
+
+    it.each(forged)(
+      'is not reverted when it names %s, whatever its status and reversible say',
+      (_name, over, problem) => {
+        expect(securityJournalRevertProblem(entryOf(over), 'frodo')).toBe(
+          problem
+        );
+        expect(
+          findRevertibleSecurityJournalEntries(
+            journalOf(entryOf({ ...over, id: 'forged', findingId: 'F1' })),
+            { findingIds: ['F1'] },
+            () => 'frodo'
+          )
+        ).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['a customer layer', 'custom' as const],
+      ['no origin', undefined],
+    ])(
+      'is not reverted when the catalogue says the check belongs to %s',
+      (_name, origin) => {
+        expect(securityJournalRevertProblem(entryOf(), origin)).toBe(
+          'A check of a customer layer is never reverted by the library'
+        );
+        expect(
+          findRevertibleSecurityJournalEntries(
+            journalOf(entryOf({ findingId: 'F1' })),
+            { findingIds: ['F1'] },
+            () => origin
+          )
+        ).toEqual([]);
+      }
+    );
+
+    it('asks the catalogue about the check of each entry that can be reverted, and about no other', () => {
+      const asked: string[] = [];
+      const found = findRevertibleSecurityJournalEntries(
+        journalOf(
+          entryOf({ id: 'ok', findingId: 'F1' }),
+          entryOf({ id: 'was', findingId: 'F1', status: 'failed' }),
+          entryOf({ id: 'other', findingId: 'F2' })
+        ),
+        { findingIds: ['F1'] },
+        (check) => {
+          asked.push(check);
+          return 'frodo';
+        }
+      );
+      expect(found.map((entry) => entry.id)).toEqual(['ok']);
+      expect(asked).toEqual([TREE_COOKIE, TREE_COOKIE]);
+    });
+
+    it('does not let the status or reversible of a forged entry decide first', () => {
+      expect(
+        securityJournalRevertProblem(
+          entryOf({
+            check: 'xx.nothing',
+            status: 'reverted',
+            revertedTimestamp: '2026-12-16T00:00:00.000Z',
+            revertedCredential: 'u',
+          }),
+          'frodo'
+        )
+      ).toBe('The change was reverted already');
+      expect(
+        securityJournalRevertProblem(
+          entryOf({ check: 'xx.nothing', reversible: false }),
+          'frodo'
+        )
+      ).toBe('The mitigation of this entry cannot be reverted');
+    });
   });
 });
