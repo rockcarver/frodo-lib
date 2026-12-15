@@ -114,6 +114,7 @@ function setup(journal: SecurityJournal) {
   const options: RevertSecurityMitigationsOptions = {
     journal,
     selector: { run: 'run-1' },
+    realm: '/alpha',
     loaded: loadSecurityCatalogue({ policy, versions }),
     deployment: 'cloud',
     versions: {
@@ -290,14 +291,27 @@ describe('what comes from the library and not from the journal', () => {
     };
     const { options } = setup(journalOf(entry));
     const asked: unknown[] = [];
+    // the call is for the realm of the entry: an entry of another realm is not asked for at all
+    await revertSecurityMitigations(
+      { ...options, realm: '/bravo' },
+      {
+        readEnvInfo: open,
+        writerFor: (request) => {
+          asked.push({ source: request.source, realm: request.realm });
+          return memoryWriter();
+        },
+      }
+    );
+    expect(asked).toEqual([{ source: 'authn-settings', realm: '/bravo' }]);
+    const other: unknown[] = [];
     await revertSecurityMitigations(options, {
       readEnvInfo: open,
       writerFor: (request) => {
-        asked.push({ source: request.source, realm: request.realm });
+        other.push(request);
         return memoryWriter();
       },
     });
-    expect(asked).toEqual([{ source: 'authn-settings', realm: '/bravo' }]);
+    expect(other).toEqual([]);
   });
 
   it('takes the time of the revert from the clock and the identity from the connection', async () => {

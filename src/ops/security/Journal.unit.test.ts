@@ -1728,3 +1728,42 @@ describe('the entries that a revert may take', () => {
     });
   });
 });
+
+describe('the realm of an entry', () => {
+  it.each([
+    '/alpha',
+    'alpha',
+    ' alpha ',
+    'alpha\n',
+    '/alpha/',
+    '/',
+    '/parent/child',
+    '/Team_1.a-b',
+  ])('is usable as %j', (realm) => {
+    expect(securityJournalEntryProblem(entryOf({ realm }))).toBeNull();
+  });
+
+  it.each([
+    'bravo?x=1',
+    'bravo#',
+    '%2e%2e/bravo',
+    'alpha/../bravo',
+    'bravo/realms/x',
+    'a b',
+    '..',
+    '.',
+    'a\\b',
+    'bravo\u202e',
+    'ünïcode',
+  ])(
+    'is not usable as %j, because it would be part of a request path',
+    (realm) => {
+      expect(securityJournalEntryProblem(entryOf({ realm }))).toBe(
+        'has no usable realm'
+      );
+      expect(() =>
+        validateSecurityJournal(journalOf(entryOf({ realm })))
+      ).toThrow('The security journal entry 0 has no usable realm');
+    }
+  );
+});

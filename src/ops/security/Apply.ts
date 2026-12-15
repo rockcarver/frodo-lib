@@ -58,6 +58,39 @@ export interface SecurityWriteInternals {
   newId?: () => string;
 }
 
+/** What a call has when no seams are given: nothing, as an object that inherits nothing. */
+const NO_SEAMS: SecurityWriteInternals = Object.freeze(
+  Object.create(null) as SecurityWriteInternals
+);
+
+/**
+ * The seams of a call, each read as a member that the object has itself and
+ * never as one that it inherits, so that a polluted `Object.prototype` can
+ * reach none of them, with the real thing for every seam that is not given.
+ *
+ * @internal
+ * @param internals - The seams of the tests, or nothing.
+ * @returns The five seams.
+ */
+export function securityWriteSeams(
+  internals: SecurityWriteInternals = NO_SEAMS
+): Pick<
+  SecurityWriteContext,
+  'allowed' | 'readEnvInfo' | 'writerFor' | 'now' | 'newId'
+> {
+  const given = <K extends keyof SecurityWriteInternals>(
+    name: K
+  ): SecurityWriteInternals[K] =>
+    Object.hasOwn(internals, name) ? internals[name] : undefined;
+  return {
+    allowed: given('allowed'),
+    readEnvInfo: given('readEnvInfo') ?? ((state) => getEnvInfo({ state })),
+    writerFor: given('writerFor') ?? createSecuritySourceWriter,
+    now: given('now') ?? (() => new Date()),
+    newId: given('newId') ?? randomUUID,
+  };
+}
+
 /** What the code that writes needs from a call: what the methods work out first, the same for apply and revert. */
 export interface SecurityWriteContext {
   loaded: SecurityLoadedCatalogue;
@@ -310,8 +343,9 @@ export interface ApplySecurityMitigationsOptions {
  */
 export async function applySecurityMitigations(
   options: ApplySecurityMitigationsOptions,
-  internals: SecurityWriteInternals = {}
+  internals?: SecurityWriteInternals
 ): Promise<SecurityWriteResult[]> {
+  const seams = securityWriteSeams(internals);
   const context: SecurityWriteContext = {
     loaded: options.loaded,
     deployment: options.deployment,
@@ -319,12 +353,8 @@ export async function applySecurityMitigations(
     state: options.state,
     journal: structuredClone(options.journal),
     saveJournal: options.saveJournal,
-    run: (internals.newId ?? randomUUID)(),
-    allowed: internals.allowed,
-    readEnvInfo: internals.readEnvInfo ?? ((state) => getEnvInfo({ state })),
-    writerFor: internals.writerFor ?? createSecuritySourceWriter,
-    now: internals.now ?? (() => new Date()),
-    newId: internals.newId ?? randomUUID,
+    run: seams.newId(),
+    ...seams,
   };
   const results: SecurityWriteResult[] = [];
   let stopped = false;

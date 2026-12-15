@@ -21,6 +21,7 @@ import {
   sinceMark,
   startSecurityLoopback,
   TREE_COOKIE,
+  withPollutedPrototype,
   type LoopbackInfo,
   type SecurityLoopback,
 } from '../../test/utils/SecurityLoopbackKit';
@@ -274,6 +275,84 @@ describe('an approved finding of the tree cookie flag', () => {
     const [other] = await second.apply();
     expect(other.status).toBe('unexpected');
     expect(other.differences).toEqual(['trees._rev']);
+  });
+});
+
+describe('what the read-back compares', () => {
+  it.each<[string, (body: Record<string, unknown>) => object, string[]]>([
+    [
+      'the identity of the object',
+      (body) => ({ ...body, _id: 'other' }),
+      ['_id'],
+    ],
+    [
+      'the type of the object',
+      (body) => ({ ...body, _type: { _id: 'EMPTY', name: 'Other' } }),
+      ['_type.name', '_type.collection'],
+    ],
+    [
+      'a member that the platform adds',
+      (body) => ({ ...body, added: 1 }),
+      ['added'],
+    ],
+    [
+      'a member of a section',
+      (body) => ({
+        ...body,
+        accountlockout: { loginFailureLockoutMode: false },
+      }),
+      ['accountlockout.loginFailureCount'],
+    ],
+  ])(
+    'is not applied when the platform changes %s, and only the top-level revision is left out',
+    async (_what, stored, differences) => {
+      const { apply } = await ready();
+      tenant.writes.push({ stored: stored as never });
+      const [result] = await apply();
+      expect(result.status).toBe('unexpected');
+      expect([...(result.differences ?? [])].sort()).toEqual(
+        [...differences].sort()
+      );
+    }
+  );
+});
+
+describe('the realm of the findings and the realm of the connection', () => {
+  it('writes to the realm of the findings, whatever realm the connection was made for', async () => {
+    await tenant.close();
+    tenant = await startSecurityLoopback({
+      settings: {
+        alpha: authenticationSettings(false),
+        bravo: authenticationSettings(false),
+      },
+    });
+    // the connection is set to the realm alpha: the findings are of the realm bravo
+    const frodo = tenant.frodo({ realm: 'alpha' });
+    const report = await frodo.security.scan({
+      realm: 'bravo',
+      versions: KIT_VERSIONS,
+      checks: [TREE_COOKIE],
+    });
+    const [finding] = report.findings;
+    expect(finding.realm).toBe('/bravo');
+    const [plan] = await frodo.security.mitigate.plan([finding], {
+      versions: KIT_VERSIONS,
+    });
+    const alpha = structuredClone(tenant.held.alpha);
+    const [result] = await frodo.security.mitigate.apply([finding], {
+      versions: KIT_VERSIONS,
+      approvals: [{ findingId: finding.id, writesDigest: plan.writesDigest }],
+      saveJournal: () => undefined,
+    });
+    expect(result.status).toBe('applied');
+    expect(result.entry?.realm).toBe('/bravo');
+    expect(putsOf()).toHaveLength(1);
+    expect(putsOf()[0].path).toBe(
+      '/am/json/realms/root/realms/bravo/realm-config/authentication'
+    );
+    expect(tenant.held.bravo.trees.authenticationTreeCookieHttpOnly).toBe(true);
+    expect(tenant.held.alpha).toEqual(alpha);
+    expect(frodo.state.getRealm()).toBe('alpha');
   });
 });
 
@@ -1079,6 +1158,120 @@ describe('the seams that only a test has', () => {
   });
 });
 
+describe('what a caller cannot replace', () => {
+  it('ignores a state and a findings member of the options: the call is made for the findings that were passed and the connection it was made on', async () => {
+    const setup = await ready();
+    const [result] = await setup.apply({ state: null, findings: [] });
+    expect(result).toMatchObject({
+      findingId: setup.finding.id,
+      status: 'applied',
+    });
+    expect(putsOf()).toHaveLength(1);
+    expect(putsOf()[0].path).toBe(
+      '/am/json/realms/root/realms/alpha/realm-config/authentication'
+    );
+  });
+});
+
+describe('a polluted Object.prototype', () => {
+  /** A writer that would be used if a caller's member of the prototype could choose it. */
+  const spyWriter = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      writer: {
+        read: async () => {
+          calls.push('read');
+          return authenticationSettings(false);
+        },
+        refuse: () => undefined,
+        write: async () => {
+          calls.push('write');
+        },
+      },
+    };
+  };
+
+  it('does not open a tenant that is locked: the environment is the one of the tenant', async () => {
+    tenant.info = { answer: { ...OPEN_ENVIRONMENT, locked: true } };
+    const setup = await ready();
+    const [result] = await withPollutedPrototype(
+      {
+        readEnvInfo: async () => ({ immutable: false, locked: false }),
+      },
+      () => setup.apply()
+    );
+    expect(result.status).toBe('refused');
+    expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+    expect(putsOf()).toHaveLength(0);
+    expect(setup.probe.calls).toHaveLength(0);
+  });
+
+  it('does not put another check on the list: the list is the list of the library', async () => {
+    const setup = await ready(LOCKOUT);
+    const [result] = await withPollutedPrototype(
+      {
+        allowed: [
+          ...ALLOWED_SECURITY_WRITES,
+          { check: LOCKOUT, path: LOCKOUT_PATH, from: false, to: true },
+        ],
+      },
+      () => setup.apply()
+    );
+    expect(result.status).toBe('refused');
+    expect(putsOf()).toHaveLength(0);
+    expect(setup.probe.calls).toHaveLength(0);
+  });
+
+  it('does not choose the writer: the request is made by the writer of the library', async () => {
+    const spy = spyWriter();
+    const setup = await ready();
+    const [result] = await withPollutedPrototype(
+      { writerFor: () => spy.writer },
+      () => setup.apply()
+    );
+    expect(result.status).toBe('applied');
+    expect(putsOf()).toHaveLength(1);
+    expect(spy.calls).toEqual([]);
+  });
+
+  it('does not set the clock or the ids: the entry has the time of now and ids of its own', async () => {
+    const setup = await ready();
+    const [result] = await withPollutedPrototype(
+      {
+        now: () => new Date('1999-01-01T00:00:00.000Z'),
+        newId: () => 'chosen-from-the-prototype',
+      },
+      () => setup.apply()
+    );
+    expect(result.status).toBe('applied');
+    expect(result.entry?.id).not.toBe('chosen-from-the-prototype');
+    expect(result.entry?.run).not.toBe('chosen-from-the-prototype');
+    expect(Date.parse(result.entry?.timestamp as string)).toBeGreaterThan(
+      Date.now() - 60_000
+    );
+  });
+
+  it('does not supply the options of a call that the caller left out: no hook, no approval and no journal come from the prototype', async () => {
+    const setup = await ready();
+    await expect(
+      withPollutedPrototype(
+        {
+          saveJournal: setup.probe.saveJournal,
+          approvals: [setup.approval],
+          journal: { schema: 1, entries: [] },
+        },
+        () =>
+          setup.frodo.security.mitigate.apply([setup.finding], {
+            versions: KIT_VERSIONS,
+          } as never)
+      )
+    ).rejects.toThrow('A journal hook (saveJournal) is required');
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    expect(setup.probe.calls).toHaveLength(0);
+  });
+});
+
 describe('the arguments of apply', () => {
   it('answers no findings with no results and no request', async () => {
     const setup = await ready();
@@ -1188,6 +1381,205 @@ describe('the arguments of apply', () => {
       })
     ).rejects.toThrow('The security journal cannot be read');
     expect(sinceMark(tenant, setup.mark)).toEqual([]);
+  });
+});
+
+describe('the options of apply that cannot be used', () => {
+  /** The error of a call, which must be a FrodoError with a fixed text that holds nothing the caller wrote. */
+  const failureOf = async (
+    setup: Awaited<ReturnType<typeof ready>>,
+    findings: unknown,
+    options: unknown
+  ) => {
+    const failure = await setup.frodo.security.mitigate
+      .apply(findings as never, options as never)
+      .then(
+        () => undefined,
+        (error: unknown) => error as FrodoError
+      );
+    expect(failure).toBeInstanceOf(FrodoError);
+    expect(JSON.stringify(failure?.message)).not.toContain(CLEAR);
+    expect(failure?.originalErrors ?? []).toHaveLength(0);
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    expect(setup.probe.calls).toHaveLength(0);
+    return failure!.message;
+  };
+  const base = (setup: Awaited<ReturnType<typeof ready>>) => ({
+    versions: KIT_VERSIONS,
+    approvals: [setup.approval],
+    saveJournal: setup.probe.saveJournal,
+  });
+
+  it.each([
+    ['a number', 5],
+    ['a text', 'text'],
+    ['an object', { checks: [] }],
+  ])('refuses layers that are %s, with a fixed text', async (_what, layers) => {
+    const setup = await ready();
+    expect(
+      await failureOf(setup, [setup.finding], { ...base(setup), layers })
+    ).toBe('The layers are not a list');
+  });
+
+  it('refuses options that cannot be read (a getter that throws, a proxy that throws), with a fixed text', async () => {
+    const setup = await ready();
+    const withGetter = Object.defineProperty({ ...base(setup) }, 'params', {
+      enumerable: true,
+      get(): never {
+        throw new Error(CLEAR);
+      },
+    });
+    expect(await failureOf(setup, [setup.finding], withGetter)).toBe(
+      'The options cannot be read'
+    );
+    for (const trap of ['ownKeys', 'get', 'getOwnPropertyDescriptor']) {
+      const proxy = new Proxy(
+        { ...base(setup) },
+        {
+          [trap]() {
+            throw new Error(CLEAR);
+          },
+        }
+      );
+      expect(await failureOf(setup, [setup.finding], proxy)).toBe(
+        'The options cannot be read'
+      );
+    }
+  });
+
+  it('refuses parameters that cannot be read, with a fixed text', async () => {
+    const setup = await ready();
+    const params = {
+      get [TREE_COOKIE](): never {
+        throw new Error(CLEAR);
+      },
+    };
+    expect(
+      await failureOf(setup, [setup.finding], { ...base(setup), params })
+    ).toBe('The parameters cannot be read');
+  });
+
+  const throwing = (member = 'lib'): object =>
+    Object.defineProperty({}, member, {
+      enumerable: true,
+      get(): never {
+        throw new Error(CLEAR);
+      },
+    });
+  it.each<[string, string, () => unknown, string]>([
+    [
+      'a proxy as the policy',
+      'policy',
+      () =>
+        new Proxy(
+          {},
+          {
+            ownKeys() {
+              throw new Error(CLEAR);
+            },
+          }
+        ),
+      'The policy cannot be read',
+    ],
+    ['a getter in the policy', 'policy', throwing, 'The policy cannot be read'],
+    [
+      'a getter in the versions',
+      'versions',
+      throwing,
+      'An option of the call is not usable',
+    ],
+  ])(
+    'refuses %s, with a fixed text and not the error of the caller',
+    async (_what, option, make, expected) => {
+      const setup = await ready();
+      expect(
+        await failureOf(setup, [setup.finding], {
+          ...base(setup),
+          [option]: make(),
+        })
+      ).toBe(expected);
+    }
+  );
+
+  it.each([
+    'alpha?x=1',
+    'alpha#',
+    '%2e%2e/alpha',
+    'alpha/../bravo',
+    'alpha/realms/x',
+    'a b',
+    '..',
+    5,
+    {},
+    null,
+  ])(
+    'refuses the realm %j that is not a realm name, with a fixed text that does not show it',
+    async (realm) => {
+      const setup = await ready();
+      expect(
+        await failureOf(setup, [setup.finding], { ...base(setup), realm })
+      ).toBe('The realm is not a realm name');
+    }
+  );
+
+  it('refuses a realm of another name than the one of the findings, and says neither of them', async () => {
+    const setup = await ready();
+    const message = await failureOf(setup, [setup.finding], {
+      ...base(setup),
+      realm: 'bravo',
+    });
+    expect(message).toBe('The realm is not the realm of the findings');
+    expect(message).not.toContain('bravo');
+    expect(message).not.toContain('alpha');
+  });
+
+  it.each([
+    'alpha?x=1',
+    'alpha#',
+    '%2e%2e/alpha',
+    'alpha/../bravo',
+    'alpha/realms/x',
+    'a b',
+  ])(
+    'refuses a finding of the realm %j that is not a realm name',
+    async (realm) => {
+      const setup = await ready();
+      expect(
+        await failureOf(setup, [{ ...setup.finding, realm }], base(setup))
+      ).toBe('The entry 0 of the findings to apply is not a finding');
+    }
+  );
+
+  it('refuses findings of more than one realm without saying which', async () => {
+    const setup = await ready();
+    const message = await failureOf(
+      setup,
+      [setup.finding, { ...setup.finding, realm: '/bravo' }],
+      base(setup)
+    );
+    expect(message).toBe('The findings are from more than one realm');
+  });
+
+  it('refuses findings that cannot be read, whichever member throws, with a fixed text', async () => {
+    const setup = await ready();
+    const hostile = {
+      get id(): string {
+        throw new Error(CLEAR);
+      },
+      check: setup.finding.check,
+      realm: setup.finding.realm,
+    };
+    expect(await failureOf(setup, [hostile], base(setup))).toBe(
+      'The findings cannot be read'
+    );
+    const proxy = new Proxy([setup.finding], {
+      get() {
+        throw new Error(CLEAR);
+      },
+    });
+    expect(await failureOf(setup, proxy, base(setup))).toBe(
+      'The findings cannot be read'
+    );
   });
 });
 

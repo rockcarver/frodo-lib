@@ -293,3 +293,28 @@ export function journalProbe(tenant: SecurityLoopback) {
     },
   };
 }
+
+/**
+ * Run a function while `Object.prototype` has members, and take them away
+ * afterwards, whatever the function does. The members are not enumerable, so
+ * that nothing else that runs meanwhile sees them in a loop. It is what a
+ * program in the same process that pollutes the prototype would do.
+ */
+export async function withPollutedPrototype<T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> {
+  for (const [name, value] of Object.entries(members))
+    Object.defineProperty(Object.prototype, name, {
+      value,
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+  try {
+    return await run();
+  } finally {
+    for (const name of Object.keys(members))
+      delete (Object.prototype as unknown as Record<string, unknown>)[name];
+  }
+}

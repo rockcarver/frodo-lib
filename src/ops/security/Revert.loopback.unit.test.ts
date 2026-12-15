@@ -15,15 +15,18 @@ import {
   journalProbe,
   KIT_VERSIONS,
   LOCKOUT,
+  LOCKOUT_PATH,
   OPEN_ENVIRONMENT,
   prepareFinding,
   sinceMark,
   startSecurityLoopback,
   TREE_COOKIE,
+  withPollutedPrototype,
   type SecurityLoopback,
 } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
 import type { SecurityJournal, SecurityJournalEntry } from './Journal';
+import { ALLOWED_SECURITY_WRITES } from './Writers';
 
 const SECRET = 'placeholder-shared-secret-0008';
 let tenant: SecurityLoopback;
@@ -414,12 +417,49 @@ describe('what is refused with no request that writes', () => {
       );
     });
 
-    it('with a realm that the tenant does not have: no request that writes', async () => {
+    it.each(['/bravo', 'bravo', ' bravo ', '/bravo/'])(
+      'with the realm %j and no realm option: the realm of the call is the default realm, so nothing is requested and the other realm is not written',
+      async (realm) => {
+        const setup = await base();
+        tenant.held.bravo = authenticationSettings(true);
+        const before = structuredClone(tenant.held);
+        const result = await revertOf(setup, { ...setup.entry, realm });
+        expect(result).toMatchObject({
+          status: 'refused',
+          reason: 'The entry is of another realm than the one asked for',
+        });
+        expect(sinceMark(tenant, setup.mark)).toEqual([]);
+        expect(tenant.held).toEqual(before);
+        expect(setup.probe.calls).toHaveLength(0);
+      }
+    );
+
+    it('with another realm than the default one, when the call is for that realm: that realm is written, and only that one', async () => {
       const setup = await base();
-      const result = await revertOf(setup, {
-        ...setup.entry,
-        realm: '/nowhere',
-      });
+      tenant.held.bravo = authenticationSettings(true);
+      const alpha = heldNow();
+      const result = await revertOf(
+        setup,
+        { ...setup.entry, realm: '/bravo' },
+        { realm: 'bravo' }
+      );
+      expect(result.status).toBe('reverted');
+      expect(putsOf().at(-1)!.path).toBe(
+        '/am/json/realms/root/realms/bravo/realm-config/authentication'
+      );
+      expect(tenant.held.bravo.trees.authenticationTreeCookieHttpOnly).toBe(
+        false
+      );
+      expect(tenant.held.alpha).toEqual(alpha);
+    });
+
+    it('with a realm that the tenant does not have, when the call is for that realm: no request that writes', async () => {
+      const setup = await base();
+      const result = await revertOf(
+        setup,
+        { ...setup.entry, realm: '/nowhere' },
+        { realm: 'nowhere' }
+      );
       expect(result.status).toBe('unreadable');
       expect(putsOf()).toHaveLength(1);
     });
@@ -659,6 +699,123 @@ describe('the seams that only a test has', () => {
   });
 });
 
+describe('what a caller cannot replace', () => {
+  it('ignores a state member of the options: the call is made on the connection it was made on', async () => {
+    const setup = await applied();
+    const [result] = await setup.revert({ state: null });
+    expect(result.status).toBe('reverted');
+    expect(putsOf()).toHaveLength(2);
+  });
+});
+
+describe('a polluted Object.prototype', () => {
+  /** A writer that would be used if a caller's member of the prototype could choose it. */
+  const spyWriter = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      writer: {
+        read: async () => {
+          calls.push('read');
+          return authenticationSettings(true);
+        },
+        refuse: () => undefined,
+        write: async () => {
+          calls.push('write');
+        },
+      },
+    };
+  };
+
+  it('does not open a tenant that is locked: the environment is the one of the tenant', async () => {
+    const setup = await applied();
+    tenant.info = { answer: { ...OPEN_ENVIRONMENT, locked: true } };
+    const [result] = await withPollutedPrototype(
+      { readEnvInfo: async () => ({ immutable: false, locked: false }) },
+      () => setup.revert()
+    );
+    expect(result.status).toBe('refused');
+    expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+    expect(putsOf()).toHaveLength(1);
+    expect(setup.probe.calls).toHaveLength(0);
+  });
+
+  it('does not put another check on the list: an entry of a check that is not on the list stays refused', async () => {
+    const setup = await applied();
+    tenant.held.alpha.accountlockout.loginFailureLockoutMode = true;
+    const forged = {
+      ...setup.entry,
+      check: LOCKOUT,
+      changes: [{ path: LOCKOUT_PATH, from: false, to: true }],
+    };
+    const [result] = await withPollutedPrototype(
+      {
+        allowed: [
+          ...ALLOWED_SECURITY_WRITES,
+          { check: LOCKOUT, path: LOCKOUT_PATH, from: false, to: true },
+        ],
+      },
+      () =>
+        setup.frodo.security.mitigate.revert({
+          journal: journalWith(forged),
+          run: forged.run,
+          saveJournal: setup.probe.saveJournal,
+        })
+    );
+    expect(result.status).toBe('refused');
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('does not choose the writer: the request is made by the writer of the library', async () => {
+    const spy = spyWriter();
+    const setup = await applied();
+    const [result] = await withPollutedPrototype(
+      { writerFor: () => spy.writer },
+      () => setup.revert()
+    );
+    expect(result.status).toBe('reverted');
+    expect(putsOf()).toHaveLength(2);
+    expect(spy.calls).toEqual([]);
+  });
+
+  it('does not set the clock: the time of the revert is now', async () => {
+    const setup = await applied();
+    const [result] = await withPollutedPrototype(
+      { now: () => new Date('1999-01-01T00:00:00.000Z') },
+      () => setup.revert()
+    );
+    expect(result.status).toBe('reverted');
+    expect(
+      Date.parse(result.entry?.revertedTimestamp as string)
+    ).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('does not supply the options of a call that the caller left out: no run, hook or realm come from the prototype', async () => {
+    const setup = await applied();
+    await expect(
+      withPollutedPrototype(
+        { run: setup.entry.run, saveJournal: setup.probe.saveJournal },
+        () =>
+          setup.frodo.security.mitigate.revert({
+            journal: setup.journal,
+            saveJournal: () => undefined,
+          })
+      )
+    ).rejects.toThrow('Name the run or the findings');
+    await expect(
+      withPollutedPrototype({ saveJournal: setup.probe.saveJournal }, () =>
+        setup.frodo.security.mitigate.revert({
+          journal: setup.journal,
+          run: setup.entry.run,
+        } as never)
+      )
+    ).rejects.toThrow('A journal hook (saveJournal) is required');
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    expect(setup.probe.calls).toHaveLength(0);
+  });
+});
+
 describe('the arguments of revert', () => {
   it.each([
     [
@@ -719,4 +876,94 @@ describe('the arguments of revert', () => {
       })
     ).rejects.toThrow('The selector cannot be read');
   });
+
+  it('refuses options that cannot be read (a getter that throws, a proxy that throws), with a fixed text and no request', async () => {
+    const setup = await applied();
+    const fixed = {
+      journal: setup.journal,
+      run: setup.entry.run,
+      saveJournal: setup.probe.saveJournal,
+    };
+    const withGetter = Object.defineProperty({ ...fixed }, 'realm', {
+      enumerable: true,
+      get(): never {
+        throw new Error(SECRET);
+      },
+    });
+    const hostile = [
+      withGetter,
+      ...['ownKeys', 'get', 'getOwnPropertyDescriptor'].map(
+        (trap) =>
+          new Proxy(
+            { ...fixed },
+            {
+              [trap]() {
+                throw new Error(SECRET);
+              },
+            }
+          )
+      ),
+    ];
+    for (const options of hostile) {
+      const failure = await setup.frodo.security.mitigate
+        .revert(options as never)
+        .then(
+          () => undefined,
+          (error: unknown) => error as FrodoError
+        );
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure?.message).toBe('The options cannot be read');
+      expect(failure?.originalErrors ?? []).toHaveLength(0);
+    }
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+  });
+
+  it.each([
+    'alpha?x=1',
+    'alpha#',
+    '%2e%2e/alpha',
+    'alpha/../bravo',
+    'alpha/realms/x',
+    'a b',
+    '..',
+    5,
+    {},
+    null,
+  ])(
+    'refuses the realm %j that is not a realm name, with a fixed text that does not show it',
+    async (realm) => {
+      const setup = await applied();
+      const failure = await setup.revert({ realm }).then(
+        () => undefined,
+        (error: unknown) => error as FrodoError
+      );
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure?.message).toBe('The realm is not a realm name');
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    }
+  );
+
+  it.each([
+    'bravo?x=1',
+    'bravo#',
+    '%2e%2e/bravo',
+    'alpha/../bravo',
+    'bravo/realms/x',
+    'a b',
+    '..',
+    'a\\b',
+  ])(
+    'refuses a journal with an entry of the realm %j, which is not a realm name, with an error and no request',
+    async (realm) => {
+      const setup = await applied();
+      await expect(
+        setup.frodo.security.mitigate.revert({
+          journal: journalWith({ ...setup.entry, realm }),
+          run: setup.entry.run,
+          saveJournal: setup.probe.saveJournal,
+        })
+      ).rejects.toThrow('has no usable realm');
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+    }
+  );
 });

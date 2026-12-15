@@ -42,6 +42,37 @@ export function canonicalSecurityRealm(realm: string): string {
     .join('/')}`;
 }
 
+/** The characters of one element of a realm path: letters, digits, underscore, dot and hyphen. */
+const REALM_ELEMENT = /^[A-Za-z0-9_.-]+$/;
+
+/**
+ * Why a value cannot be the realm of a call or of a journal entry, or null
+ * when it can. It must be text whose elements (the parts between slashes, as
+ * {@link canonicalSecurityRealm} reads them) are made only of the characters of
+ * a realm name, so that caller text can never end a request path early, climb
+ * out of it (`..`) or add to it: no query, fragment, escape, space or backslash,
+ * no element that is only dots, and no element `realms`, the word that the
+ * library puts between the elements of a realm when it builds a request path.
+ * The answer is a fixed text and never names the value. The root realm (`/`, or
+ * an empty text) is a realm.
+ *
+ * @internal
+ * @param realm - The value to inspect.
+ * @returns A fixed reason, or null.
+ */
+export function securityRealmProblem(realm: unknown): string | null {
+  if (typeof realm !== 'string') return 'is not text';
+  const elements = canonicalSecurityRealm(realm).split('/').filter(Boolean);
+  return elements.every(
+    (element) =>
+      REALM_ELEMENT.test(element) &&
+      !/^\.+$/.test(element) &&
+      element !== 'realms'
+  )
+    ? null
+    : 'is not a realm name';
+}
+
 /**
  * Refuse a value that is not one of the six risks.
  *

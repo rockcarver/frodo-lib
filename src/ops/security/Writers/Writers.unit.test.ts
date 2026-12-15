@@ -9,6 +9,7 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../../shared/State';
 import { NEWEST_VERSION } from '../../../test/utils/SecurityCatalogueKit';
+import { withPollutedPrototype } from '../../../test/utils/SecurityLoopbackKit';
 import { BUILTIN_SECURITY_CATALOGUE } from '../Catalogue';
 import { SAFE_SECURITY_PATHS } from '../Safety';
 import { planMitigation, scanSecurity } from '../SecurityOps';
@@ -18,6 +19,7 @@ import type {
 } from '../SecurityTypes';
 import {
   ALLOWED_SECURITY_WRITES,
+  securityCheckProblem,
   securityRevertProblem,
   securityWritesProblem,
   type SecurityAllowedWrite,
@@ -241,6 +243,54 @@ describe('the list cannot be changed while the library runs', () => {
     expect(ALLOWED_SECURITY_WRITES).toEqual([
       { check: CHECK, path: PATH, from: false, to: true },
     ]);
+  });
+});
+
+describe('a polluted Object.prototype', () => {
+  const OTHER = 'authn.lockout-disabled';
+  const OTHER_PATH = 'accountlockout.loginFailureLockoutMode';
+  const row = { check: OTHER, path: OTHER_PATH, from: false, to: true };
+
+  it('does not put a row on the list: a call that names no list is made against the list of the library', async () => {
+    await withPollutedPrototype(
+      { allowed: [...ALLOWED_SECURITY_WRITES, row] },
+      async () => {
+        expect(securityCheckProblem({ check: OTHER, origin: 'frodo' })).toBe(
+          NOT_LISTED
+        );
+        expect(
+          securityWritesProblem({
+            check: OTHER,
+            origin: 'frodo',
+            writes: [set(OTHER_PATH, false, true)],
+          })
+        ).toBe(NOT_LISTED);
+        expect(
+          securityRevertProblem({
+            check: OTHER,
+            origin: 'frodo',
+            changes: [{ path: OTHER_PATH, from: false, to: true }],
+          })
+        ).toBe(
+          'The check of this entry is not on the list of checks that the library may write'
+        );
+        // and the row of the library is still the one row
+        expect(problem([set(PATH, false, true)])).toBeNull();
+      }
+    );
+  });
+
+  it('does not take a list away either: an own list is the list', async () => {
+    await withPollutedPrototype({ allowed: [] }, async () => {
+      expect(problem([set(PATH, false, true)])).toBeNull();
+    });
+    expect(
+      securityCheckProblem({
+        check: OTHER,
+        origin: 'frodo',
+        allowed: [...ALLOWED_SECURITY_WRITES, row],
+      })
+    ).toBeNull();
   });
 });
 

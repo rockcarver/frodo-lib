@@ -99,6 +99,17 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
   },
 ]);
 
+/**
+ * The list of writes that a call is made against: the list that the options
+ * have themselves, or the list of the library. Read as an own member only, so
+ * that a polluted `Object.prototype` cannot put a list there.
+ */
+const listOf = (options: {
+  allowed?: readonly SecurityAllowedWrite[];
+}): readonly SecurityAllowedWrite[] =>
+  (Object.hasOwn(options, 'allowed') ? options.allowed : undefined) ??
+  ALLOWED_SECURITY_WRITES;
+
 /** Whether two values are the same, with no conversion of one into the other: `0` is not `false`, and `[]` is not `''`. */
 const sameValue = (left: unknown, right: unknown): boolean =>
   securityReadBackDifferences(left, right).total === 0;
@@ -126,15 +137,13 @@ const isRow = (
  * @param options - The id of the check, its origin as the loaded catalogue says it, and `allowed`, a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
-export function securityCheckProblem({
-  check,
-  origin,
-  allowed = ALLOWED_SECURITY_WRITES,
-}: {
+export function securityCheckProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
+  const { check, origin } = options;
+  const allowed = listOf(options);
   if (origin !== 'frodo')
     return 'A check of a customer layer is never written by the library';
   return allowed.some((row) => row.check === check)
@@ -155,17 +164,14 @@ export function securityCheckProblem({
  * @param options - The id and origin of the check of the finding, and the raw writes of its plan; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
-export function securityWritesProblem({
-  check,
-  origin,
-  writes,
-  allowed = ALLOWED_SECURITY_WRITES,
-}: {
+export function securityWritesProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   writes: SecurityResolvedWrite[];
   allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
+  const { check, origin, writes } = options;
+  const allowed = listOf(options);
   const checkProblem = securityCheckProblem({ check, origin, allowed });
   if (checkProblem) return checkProblem;
   const rows = allowed.filter((row) => row.check === check);
@@ -196,17 +202,14 @@ export function securityWritesProblem({
  * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, and the changes of the entry; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
-export function securityRevertProblem({
-  check,
-  origin,
-  changes,
-  allowed = ALLOWED_SECURITY_WRITES,
-}: {
+export function securityRevertProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   changes: { path: string; from: unknown; to: unknown }[];
   allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
+  const { check, origin, changes } = options;
+  const allowed = listOf(options);
   if (origin !== 'frodo')
     return 'A check of a customer layer is never reverted by the library';
   const rows = allowed.filter((row) => row.check === check);

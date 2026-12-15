@@ -13,8 +13,10 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import { withPollutedPrototype } from '../../test/utils/SecurityLoopbackKit';
 import {
   applySecurityMitigations,
+  securityWriteSeams,
   SKIPPED_REASON,
   UNKNOWN_ERROR,
   type ApplySecurityMitigationsOptions,
@@ -467,6 +469,136 @@ describe('what comes from the library and not from the caller', () => {
       writerFor: () => memoryWriter().writer,
     });
     expect(other.entry?.credential).toBe('service-account-1');
+  });
+});
+
+describe('the identity of the credential', () => {
+  /** What an entry names as its credential, for a connection with these members. */
+  const credentialFor = async (
+    members: {
+      bearer: boolean;
+      serviceAccount?: string;
+      username?: string;
+    },
+    check = TREE_COOKIE
+  ) => {
+    const state = stateOf(false);
+    state.setUseBearerTokenForAmApis(members.bearer);
+    if (members.serviceAccount !== undefined)
+      state.setServiceAccountId(members.serviceAccount);
+    if (members.username !== undefined) state.setUsername(members.username);
+    const { call } = await setup([check], { state });
+    const { writer } = memoryWriter();
+    const [result] = await call({ readEnvInfo: open, writerFor: () => writer });
+    return result;
+  };
+
+  it('is the service account when the connection is a service account, even when a user name is also set', async () => {
+    const result = await credentialFor({
+      bearer: true,
+      serviceAccount: 'sa-1',
+      username: 'someone',
+    });
+    expect(result.entry?.credential).toBe('sa-1');
+  });
+
+  it('is the user name when the connection is not a service account, even when a service account id is also set', async () => {
+    const result = await credentialFor({
+      bearer: false,
+      serviceAccount: 'sa-1',
+      username: 'someone',
+    });
+    expect(result.entry?.credential).toBe('someone');
+  });
+
+  it('is nothing, and nothing is written, when a service account is used and only a user name is set', async () => {
+    const result = await credentialFor({ bearer: true, username: 'someone' });
+    expect(result.status).toBe('refused');
+    expect(result.reason).toBe(
+      'There is no identity of the credential to record'
+    );
+  });
+
+  it('is nothing, and nothing is written, when a user is used and only a service account id is set', async () => {
+    const result = await credentialFor({
+      bearer: false,
+      serviceAccount: 'sa-1',
+    });
+    expect(result.status).toBe('refused');
+  });
+});
+
+describe('the seams of a call, read as members that the object has itself', () => {
+  const mine = {
+    allowed: [LOCKOUT_ROW],
+    readEnvInfo: open,
+    writerFor: () => undefined,
+    now: () => NOW,
+    newId: () => 'mine',
+  } as SecurityWriteInternals;
+
+  it('are the real ones when none is given', () => {
+    for (const given of [undefined, {}, Object.create(null)]) {
+      const seams = securityWriteSeams(given);
+      expect(seams.allowed).toBeUndefined();
+      expect(seams.readEnvInfo).not.toBe(open);
+      expect(typeof seams.readEnvInfo).toBe('function');
+      expect(typeof seams.writerFor).toBe('function');
+      expect(seams.now()).toBeInstanceOf(Date);
+      expect(Date.now() - seams.now().getTime()).toBeLessThan(60_000);
+      expect(seams.newId()).toMatch(/^[0-9a-f-]{36}$/);
+    }
+  });
+
+  it('are the ones that the object has', () => {
+    expect(securityWriteSeams(mine)).toEqual({
+      allowed: mine.allowed,
+      readEnvInfo: mine.readEnvInfo,
+      writerFor: mine.writerFor,
+      now: mine.now,
+      newId: mine.newId,
+    });
+  });
+
+  it('are never the ones of the prototype, whether an object is given or not', async () => {
+    await withPollutedPrototype({ ...mine }, async () => {
+      for (const given of [undefined, {}]) {
+        const seams = securityWriteSeams(given as never);
+        expect(seams.allowed).toBeUndefined();
+        expect(seams.readEnvInfo).not.toBe(mine.readEnvInfo);
+        expect(seams.writerFor).not.toBe(mine.writerFor);
+        expect(seams.now()).not.toEqual(NOW);
+        expect(seams.newId()).not.toBe('mine');
+      }
+      // an own member still counts, next to the polluted ones
+      const own = securityWriteSeams({ newId: () => 'own' });
+      expect(own.newId()).toBe('own');
+      expect(own.now()).not.toEqual(NOW);
+    });
+  });
+
+  it('are not taken from the prototype by a call that is given none', async () => {
+    const { call, journals } = await setup();
+    const { writer } = memoryWriter();
+    const calls: string[] = [];
+    const [result] = await withPollutedPrototype(
+      {
+        readEnvInfo: async () => {
+          calls.push('readEnvInfo');
+          return { immutable: false, locked: false };
+        },
+        writerFor: () => {
+          calls.push('writerFor');
+          return writer;
+        },
+      },
+      () => call()
+    );
+    // the real environment of an instance that is not connected cannot be read: nothing is written
+    expect(result.status).toBe('refused');
+    expect(calls).toEqual([]);
+    expect(writer.write).not.toHaveBeenCalled();
+    expect(journals).toHaveLength(0);
   });
 });
 

@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { getEnvInfo } from '../../api/cloud/EnvInfoApi';
 import type { State } from '../../shared/State';
 import {
   readWhole,
@@ -7,6 +5,7 @@ import {
   securityCredentialOf,
   securityDiffersExactlyBy,
   securityEnvironmentRefusal,
+  securityWriteSeams,
   SKIPPED_REASON,
   UNKNOWN_ERROR,
   withEntryStatus,
@@ -35,7 +34,6 @@ import type {
   SecurityOrigin,
   SecurityWriteResultStatus,
 } from './SecurityTypes';
-import { createSecuritySourceWriter } from './Writers';
 
 const NOT_LOADED = 'The check of the entry is not loaded';
 const NO_WRITER = 'The library has no writer for the source of this check';
@@ -62,8 +60,8 @@ export interface RevertSecurityMitigationsOptions {
   journal: SecurityJournal;
   /** Which entries: the run, the findings, or both. */
   selector: SecurityJournalSelector;
-  /** The canonical realm that the call is for, or `undefined` for every realm. */
-  realm?: string;
+  /** The realm that the call is for: an entry of another realm is refused, with nothing requested for it. */
+  realm: string;
   /** The catalogue of the library: where the origin of the check of an entry comes from. */
   loaded: SecurityLoadedCatalogue;
   deployment: SecurityDeployment;
@@ -95,8 +93,9 @@ export interface RevertSecurityMitigationsOptions {
  */
 export async function revertSecurityMitigations(
   options: RevertSecurityMitigationsOptions,
-  internals: SecurityWriteInternals = {}
+  internals?: SecurityWriteInternals
 ): Promise<SecurityWriteResult[]> {
+  const seams = securityWriteSeams(internals);
   const journal = structuredClone(options.journal);
   const originOf = (check: string): SecurityOrigin | undefined =>
     options.loaded.checks.find((item) => item.id === check)?.origin;
@@ -106,7 +105,7 @@ export async function revertSecurityMitigations(
       journal,
       options.selector,
       originOf,
-      internals.allowed
+      seams.allowed
     ).map((entry) => entry.id)
   );
   const context: SecurityWriteContext = {
@@ -117,16 +116,9 @@ export async function revertSecurityMitigations(
     journal,
     saveJournal: options.saveJournal,
     run: '',
-    allowed: internals.allowed,
-    readEnvInfo: internals.readEnvInfo ?? ((state) => getEnvInfo({ state })),
-    writerFor: internals.writerFor ?? createSecuritySourceWriter,
-    now: internals.now ?? (() => new Date()),
-    newId: internals.newId ?? randomUUID,
+    ...seams,
   };
-  const realm =
-    options.realm === undefined
-      ? undefined
-      : canonicalSecurityRealm(options.realm);
+  const realm = canonicalSecurityRealm(options.realm);
   const results: SecurityWriteResult[] = [];
   let stopped = false;
   for (const entry of selected) {
@@ -151,13 +143,13 @@ export async function revertSecurityMitigations(
           securityJournalRevertProblem(
             entry,
             originOf(entry.check),
-            internals.allowed
+            seams.allowed
           ) ?? 'The entry cannot be reverted'
         )
       );
       continue;
     }
-    if (realm !== undefined && canonicalSecurityRealm(entry.realm) !== realm) {
+    if (canonicalSecurityRealm(entry.realm) !== realm) {
       results.push(refused(OTHER_REALM));
       continue;
     }

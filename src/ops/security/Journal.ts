@@ -1,5 +1,5 @@
 import { FrodoError } from '../FrodoError';
-import { canonicalSecurityRealm } from './Baseline';
+import { canonicalSecurityRealm, securityRealmProblem } from './Baseline';
 import {
   safeSecurityPlanValue,
   SECURITY_EVIDENCE_MAX_DEPTH,
@@ -265,6 +265,8 @@ export function securityJournalEntryProblem(entry: unknown): string | null {
     return 'has a member that a journal entry does not have';
   for (const member of ['id', 'run', 'findingId', 'realm', 'check'])
     if (!isText(own(entry, member))) return `has no usable ${member}`;
+  // the realm becomes part of a request path, so it must be a realm name
+  if (securityRealmProblem(own(entry, 'realm'))) return 'has no usable realm';
   const subject = own(entry, 'subject');
   if (
     !isPlainObject(subject) ||
