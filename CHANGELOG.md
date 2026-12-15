@@ -10,6 +10,11 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-76] - 2026-12-15
+
+### Removed
+- Removed additional modified properties from exports unless `keepModifiedProperties` is set. The properties `lastUpdated`, `updatedBy`, and `updatedByFullName` are now excluded by default, joining the existing list of `MODIFIED_PROPERTY_KEYS` in `src/utils/ExportFileFormatUtils.ts` (#1326).
+
 ## [v5.0.0-75] - 2026-12-14
 
 ### Added
@@ -3330,6 +3335,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-76]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-75...v5.0.0-76
 [v5.0.0-75]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-74...v5.0.0-75
 [v5.0.0-74]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-73...v5.0.0-74
 [v5.0.0-73]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-72...v5.0.0-73
