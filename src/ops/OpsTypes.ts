@@ -36,9 +36,10 @@ export type LeftOutAttributesCallback = (
  *   that is visited by realm gives `<realm folder>/<id>`, and `<realm folder>` for an outcome about the realm itself.
  * - `error`: why the object was not pushed, with the cause nested. It is not there when the push of the object succeeded.
  * - `skipped`: why nothing was pushed for the object, or for the realm that the id names, although nothing failed: the realm does
- *   not offer the type, so its files were not sent. It is a notice and never an error: the object was not pushed, and the run does
- *   not fail for it (a tree that was made for a newer deployment can be pushed to an older one). An outcome has either an `error`
- *   or `skipped`, never both, and an outcome of an object that was pushed has neither.
+ *   not offer the type, so its files were not sent; or, for a push that was given a selection, the file could not be used, and the
+ *   object that was selected was found in another file of its realm, so the file is left alone. It is a notice and never an error:
+ *   the object was not pushed, and the run does not fail for it (a tree that was made for a newer deployment can be pushed to an
+ *   older one). An outcome has either an `error` or `skipped`, never both, and an outcome of an object that was pushed has neither.
  */
 export type PushOutcome = {
   id: string;
@@ -102,14 +103,37 @@ export type ConfigType = string;
  *   gives `<realm folder>/<id>` for an object, and `<realm folder>` for a finding about the realm itself (`root` for the root
  *   realm).
  * - `firstId`: only for a `collision`, the id of the object that has the file name.
- * - `message`: the reason, without the id.
+ * - `name`: only in a pull that was given a selection (see {@link ObjectSelector}): the name of the object that the finding is
+ *   about, as the tenant gave it, when the object has a name that is a text; for the finding of a selection by name that matched
+ *   no object, the name that was asked for (and the finding has no `id`). Like the id it is text that came from the tenant or
+ *   from the caller, so a caller shows it in the form that is safe for its output. A pull that was given no selection never
+ *   sets it.
+ * - `message`: the reason, without the id and without the name.
  */
 export type PullFinding = {
   kind: 'collision' | 'refused' | 'unreadable' | 'not-of-type' | 'notice';
   id?: string;
   firstId?: string;
+  name?: string;
   message: string;
 };
+
+/**
+ * Which object or objects of a type a pull or a push is for, when it is not for all of them: exactly one of the members. A
+ * selection that has none, two or more of them, an empty text, a member of another type than the one named here, or a member that
+ * is not one of these three is refused: a pull answers it with one `refused` finding and sends no request, and a push throws a
+ * `FrodoError` before it reads a file. A type can take fewer members than the three (the type says which); a member that it does
+ * not take is refused in the same way.
+ * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
+ * - `name`: the object whose name is exactly this text.
+ * - `prefixes`: the objects whose name starts with one of these texts; the list holds at least one text, and no text is empty.
+ * The selection is applied in each realm that the pull or the push visits, to the objects that it reads anyway. It is a way to
+ * leave objects out of a pull or a push that was going to read them; it never adds an object.
+ */
+export type ObjectSelector =
+  | { id: string; name?: never; prefixes?: never }
+  | { name: string; id?: never; prefixes?: never }
+  | { prefixes: string[]; id?: never; name?: never };
 
 /**
  * What a pull gives: the file set, and what it found that is not in it. A pull of a type that has one object has nothing to

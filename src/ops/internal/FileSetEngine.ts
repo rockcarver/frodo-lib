@@ -32,6 +32,7 @@ import { FrodoError } from '../FrodoError';
 import {
   type ConfigTypeDescriptor,
   type LeftOutAttributesCallback,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -724,6 +725,178 @@ export function withoutMembers(
   );
 }
 
+// ── The selection of one object, or of some ────────────────────────────────────────────────────────────────────────
+
+/** The members that a selection can hold (see {@link ObjectSelector}). */
+const SELECTOR_MEMBERS = ['id', 'name', 'prefixes'] as const;
+
+/** A member of a selection. */
+export type SelectorMember = (typeof SELECTOR_MEMBERS)[number];
+
+/** The words that name the members that a type takes, for a message. */
+const wordsOfMembers = (takes: readonly SelectorMember[]): string =>
+  takes.length === 1
+    ? `the member ${takes[0]}`
+    : `one of the members ${takes.slice(0, -1).join(', ')} and ${takes[takes.length - 1]}`;
+
+/** Whether a value is a text that is not empty. */
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '';
+
+/**
+ * Check a selection that a caller gave, and make the copy of it that the engine works with, so that nothing the caller changes
+ * afterwards, and no getter that it holds, reaches a later step. A selection is an object that has exactly one of the members
+ * that the type takes: `id` and `name` are texts that are not empty, `prefixes` is a list of texts that are not empty and holds
+ * at least one. A member that is `undefined` is a member that is left out, so that a caller can pass what it was given as it
+ * is. Anything else is refused, and the reason is a sentence that holds nothing of what the caller gave.
+ * @param {unknown} select what the caller gave
+ * @param {readonly SelectorMember[]} takes the members that the type takes. Default: all three
+ * @returns {{ selector: ObjectSelector } | { refusal: string }} the copy, or why the selection is refused
+ */
+export function checkSelector(
+  select: unknown,
+  takes: readonly SelectorMember[] = SELECTOR_MEMBERS
+): { selector: ObjectSelector } | { refusal: string } {
+  if (typeof select !== 'object' || select === null || Array.isArray(select)) {
+    return { refusal: 'the selection is not an object' };
+  }
+  const given: Partial<Record<SelectorMember, unknown>> = {};
+  try {
+    for (const key of Object.keys(select)) {
+      if (!(SELECTOR_MEMBERS as readonly string[]).includes(key)) {
+        return {
+          refusal: `the selection has a member that no selection has: it can hold ${wordsOfMembers(takes)}`,
+        };
+      }
+    }
+    for (const member of SELECTOR_MEMBERS) {
+      const value = (select as Record<string, unknown>)[member];
+      if (value !== undefined) given[member] = value;
+    }
+  } catch {
+    return { refusal: 'the selection could not be read' };
+  }
+  const present = SELECTOR_MEMBERS.filter((member) => member in given);
+  if (present.some((member) => !takes.includes(member))) {
+    return {
+      refusal: `the selection has a member that this type does not take: it can hold ${wordsOfMembers(takes)}`,
+    };
+  }
+  if (present.length !== 1) {
+    return {
+      refusal: `the selection has to hold exactly one member: it can hold ${wordsOfMembers(takes)}`,
+    };
+  }
+  const { id, name, prefixes } = given;
+  if (present[0] === 'id') {
+    return isText(id)
+      ? { selector: { id } }
+      : { refusal: 'the id of the selection is not a text that is not empty' };
+  }
+  if (present[0] === 'name') {
+    return isText(name)
+      ? { selector: { name } }
+      : {
+          refusal: 'the name of the selection is not a text that is not empty',
+        };
+  }
+  return Array.isArray(prefixes) &&
+    prefixes.length > 0 &&
+    prefixes.every(isText)
+    ? { selector: { prefixes: [...prefixes] } }
+    : {
+        refusal:
+          'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
+      };
+}
+
+/**
+ * Check a selection for a push, which throws where a pull gives a finding.
+ * @param {unknown} select what the caller gave
+ * @param {readonly SelectorMember[]} takes the members that the type takes
+ * @returns {ObjectSelector} the copy that the engine works with
+ * @throws {FrodoError} if the selection is refused (see {@link checkSelector}); the message holds nothing of what the caller gave
+ */
+function selectorOrThrow(
+  select: unknown,
+  takes?: readonly SelectorMember[]
+): ObjectSelector {
+  const checked = checkSelector(select, takes);
+  if ('refusal' in checked) {
+    throw new FrodoError(
+      `${checked.refusal[0].toUpperCase()}${checked.refusal.slice(1)}.`
+    );
+  }
+  return checked.selector;
+}
+
+/**
+ * Whether an object is one that a selection names. The comparison is exact: no case is folded, no form of Unicode is changed, and
+ * a value that is not a text never matches.
+ * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
+ * @param {{ id?: unknown; name?: unknown }} candidate the id and the name of the object, as it holds them
+ * @returns {boolean} true if the id is the id of the selection, the name is its name, or the name starts with one of its prefixes
+ */
+export function isSelected(
+  selector: ObjectSelector,
+  candidate: { id?: unknown; name?: unknown }
+): boolean {
+  if (selector.id !== undefined) return candidate.id === selector.id;
+  const name = candidate.name;
+  if (typeof name !== 'string') return false;
+  if (selector.name !== undefined) return name === selector.name;
+  return (selector.prefixes ?? []).some((prefix) => name.startsWith(prefix));
+}
+
+/**
+ * Whether an entry of the answer of a tenant is an object that a selection names.
+ * @param {ObjectSelector} selector the selection
+ * @param {unknown} entry one entry of the answer
+ * @returns {boolean} true if the entry is an object whose `_id` or `name` the selection names
+ */
+function isSelectedEntry(selector: ObjectSelector, entry: unknown): boolean {
+  return (
+    isJsonObject(entry) &&
+    isSelected(selector, { id: entry._id, name: entry.name })
+  );
+}
+
+/**
+ * The finding for a selection that matched no object of a realm that was read. A selection by prefix has none: a prefix that
+ * names nothing is an empty answer, not a failure.
+ * @param {ObjectSelector} selector the selection
+ * @param {string} realmFolder the folder of the realm
+ * @returns {PullFinding | undefined} the finding, or undefined for a selection by prefix
+ */
+function notFoundFinding(
+  selector: ObjectSelector,
+  realmFolder: string
+): PullFinding | undefined {
+  if (selector.id !== undefined) {
+    return {
+      kind: 'unreadable',
+      id: `${realmFolder}/${selector.id}`,
+      message: 'the realm has no object with this id',
+    };
+  }
+  if (selector.name !== undefined) {
+    return {
+      kind: 'unreadable',
+      name: selector.name,
+      message: `the realm has no object with this name (in the realm ${realmFolder})`,
+    };
+  }
+  return undefined;
+}
+
+/** Why a file that cannot be used is left alone by a push that was given a selection: the object that it names was found elsewhere. */
+const LEFT_ALONE =
+  'the file cannot be used, and the object that was selected is in another file of its realm, so this one is left alone';
+
+/** Why a push that was given a selection fails for a realm in which no file holds the object that it names. */
+const NO_FILE_HOLDS_THE_SELECTION =
+  'No file of the realm holds the object that was selected.';
+
 // ── A type with a list of objects ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -807,12 +980,16 @@ function dataToCheckForEsvs(
  * @property {string} path the path of the file
  * @property {Record<string, unknown>} object the object with its placeholders filled; not there when the file cannot be used
  * @property {Error} error why the file cannot be used; never holds the id that the file holds, which can be the value of a placeholder
+ * @property {boolean} selected Optional. Only for a read that was given a selection and failed: true when the file holds an object that the selection names and failed after that (its text could not be read, or its id is the id of an earlier selected file), so that the error is about the selected object. Never set otherwise
+ * @property {string} skipped Optional. Only for a read of a realm that was given a selection: why a file that could not be used is left alone, because the object that was selected was found in another file of the realm; the push gives the outcome `skipped` and not its error. Never set otherwise
  */
 export type ListRead = {
   id: string;
   path: string;
   object?: Record<string, unknown>;
   error?: Error;
+  selected?: boolean;
+  skipped?: string;
 };
 
 /**
@@ -1029,6 +1206,7 @@ function clashOfPaths(
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects. The type plans each object first (before any name is made): an entry that it says is not an object of the type is a `not-of-type` finding and one that it refuses is a `refused` finding, and neither takes a name; of two objects whose files are the same file on a file system that ignores case or Unicode form (the one whose id sorts first keeps its files) the other is a `collision` finding and writes no file at all, not even its JSON. The folders that the type names are owned besides the folder of the objects. Default: none, and an object is its one file
+ * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. The split runs on every entry of the answer, so that the file names and the collisions are decided as they are for the whole list, and the result keeps only what is about the selected objects: their files, the findings whose `id` is one of theirs, the `collision` findings whose `firstId` is one of theirs (another object has the file name of a selected one), and the entries that have no usable id and whose name the selection names. Each finding that is about an object that has a name gets that name as its `name`. The file set still owns the folders that it owns for the whole list: a caller that selects says whether it keeps them. Default: none, and nothing of this applies
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if the type is unbounded
  * @throws {Error} if the folder is not a path of a file set, or the name function gives a name that is not one
@@ -1044,25 +1222,49 @@ export function splitList({
   overridesFor,
   afterOverrides,
   companions,
+  select,
 }: ListSpec & {
   objects: unknown[];
   keepRev: boolean | ((id: string) => boolean);
   keepModifiedProperties: boolean;
   overridesFor?: (id: string) => Record<string, unknown> | undefined;
   afterOverrides?: AfterOverrides;
+  select?: ObjectSelector;
 }): PullResult {
   assertBounded(type);
   const unreadable: PullFinding[] = [];
   const entries: { id: string; object: Record<string, unknown> }[] = [];
+  // what a selection needs to know about the entries: the ids it names, and the name of each id for the findings
+  const selectedIds = new Set<string>();
+  const namesOfIds = new Map<string, string>();
   for (const entry of objects) {
     const id = isJsonObject(entry) ? entry._id : undefined;
+    const entryName =
+      isJsonObject(entry) && typeof entry.name === 'string'
+        ? entry.name
+        : undefined;
+    const isMine = select !== undefined && isSelectedEntry(select, entry);
     if (typeof id !== 'string' || id === '') {
-      unreadable.push({
-        kind: 'unreadable',
-        message: 'the entry is not an object that holds an id that is a text',
-      });
+      // a selection keeps an entry that holds no usable id only when it names the entry by its name
+      if (select === undefined || isMine) {
+        unreadable.push({
+          kind: 'unreadable',
+          ...(select !== undefined && entryName !== undefined
+            ? { name: entryName }
+            : {}),
+          message: 'the entry is not an object that holds an id that is a text',
+        });
+      }
     } else {
       entries.push({ id, object: entry as Record<string, unknown> });
+      if (isMine) selectedIds.add(id);
+      if (
+        select !== undefined &&
+        entryName !== undefined &&
+        !namesOfIds.has(id)
+      ) {
+        namesOfIds.set(id, entryName);
+      }
     }
   }
   // a stable sort: of two entries with one id the first of the answer is the one that is kept
@@ -1138,6 +1340,8 @@ export function splitList({
         return [];
       }
     }
+    // the names and the paths of every object are claimed, as for the whole list; only the files of the selected ones are made
+    if (select !== undefined && !selectedIds.has(entry.id)) return [];
     const { file, notices } = fileAndNoticesOfObject({
       path,
       id: entry.id,
@@ -1161,13 +1365,27 @@ export function splitList({
     ];
   });
   others.sort((a, b) => compareOrdinal(a.id as string, b.id as string));
-  return {
-    fileSet: buildFileSet({
-      files,
-      ownedFolders: [folder, ...(companions?.ownedFolders ?? [])],
-    }),
-    findings: [...unreadable, ...others],
-  };
+  const fileSet = buildFileSet({
+    files,
+    ownedFolders: [folder, ...(companions?.ownedFolders ?? [])],
+  });
+  if (select === undefined) {
+    return { fileSet, findings: [...unreadable, ...others] };
+  }
+  // a selection keeps the findings about the selected objects, and says which object each is about
+  const aboutSelected = others
+    .filter(
+      (finding) =>
+        selectedIds.has(finding.id as string) ||
+        (finding.kind === 'collision' &&
+          finding.firstId !== undefined &&
+          selectedIds.has(finding.firstId))
+    )
+    .map((finding) => {
+      const name = namesOfIds.get(finding.id as string);
+      return name === undefined ? finding : { ...finding, name };
+    });
+  return { fileSet, findings: [...unreadable, ...aboutSelected] };
 }
 
 /**
@@ -1298,6 +1516,7 @@ function assertListedName(folder: string, name: string, path: string): void {
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled, which gives the values for the names that stand for more than a plain value (see {@link FillValuesOf}). Default: none, and every placeholder takes the value of the state
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects: for each object that was read, `readTexts` of the type reads the files that its JSON refers to and puts their text into the object. When it throws, the file that holds the object is a file that cannot be used, and its error is kept as a copy without the request that failed. Default: none
+ * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. Every file is read, its placeholders are filled and its id is checked as they are for the whole folder, and then its object is matched: a file whose object the selection does not name has no result, is not looked at for a duplicate id, and its texts are not read. The error of a file that fails after its object was matched has `selected` set, as it is about the selected object. Default: none, and every file has its result
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject. The error of a reader is kept as a copy without the request that failed (`withoutRequest`)
  */
@@ -1309,10 +1528,12 @@ export async function mergeList({
   state,
   fillValuesOf,
   companions,
+  select,
 }: ListSpec & {
   reader: FileSetReader;
   state: State;
   fillValuesOf?: FillValuesOf;
+  select?: ObjectSelector;
 }): Promise<ListRead[]> {
   assertBounded(type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
@@ -1333,6 +1554,8 @@ export async function mergeList({
   // the id of each object that was read, and the file it was read from
   const holders = new Map<string, string>();
   for (const { name, path } of listed) {
+    // whether the object of the file is one that the selection names; set only when a selection was given
+    let isMine = false;
     try {
       // a name that is not one name of a file would lead the reader out of the folder (`../x.json`) or into another one
       // (`a/b.json`): it is a file that cannot be used, and the reader is never asked for it
@@ -1351,6 +1574,11 @@ export async function mergeList({
         fillValuesOf
       );
       const id = object._id as string;
+      if (select !== undefined) {
+        // a file that holds an object that is not selected is read as every file is, and then left out: nothing is done for it
+        if (!isSelected(select, { id, name: object.name })) continue;
+        isMine = true;
+      }
       const earlier = holders.get(id);
       if (earlier !== undefined) {
         throw new FrodoError(
@@ -1372,6 +1600,7 @@ export async function mergeList({
         id: path,
         path,
         error: error instanceof Error ? error : new Error(String(error)),
+        ...(isMine ? { selected: true } : {}),
       });
     }
   }
@@ -1665,6 +1894,7 @@ export type RealmAnswer =
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named: the file set owns no folder then, for a realm that was read or one that was not. Default: false
  * @param {boolean} findRealmCollisions Optional. True when a realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form (`Alpha` and `alpha`, or `alpha` and `/alpha`) is a finding of the kind `collision` for the later realm, which leaves nothing in the set, as the engine for a type with one object in every realm does it. Default: false, and the set is built with both realms, which the builder of file sets refuses by throwing
+ * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it, applied to the list of every realm that was read (see {@link splitList}): only the selected objects have files and findings, and the findings that are about an object say its `name`. A realm that was read and has no object that the selection names by id or by name is one finding of the kind `unreadable` (`<realm folder>/<id>` for an id; the name, and no id, for a name; none for prefixes). The findings about a realm are kept as they are. A selection owns no folder, as a read that was narrowed (`partial`), and the entries of the overrides that matched no object are not reported, as the objects that were not selected did not look for them. Default: none, and nothing of this applies
  * @returns {PullResult} the file set of every realm that was read, and the findings
  */
 export function splitRealmList({
@@ -1676,6 +1906,7 @@ export function splitRealmList({
   afterOverrides,
   partial = false,
   findRealmCollisions = false,
+  select,
 }: {
   answers: RealmAnswer[];
   specOf: RealmSpecOf;
@@ -1685,6 +1916,7 @@ export function splitRealmList({
   afterOverrides?: AfterOverrides;
   partial?: boolean;
   findRealmCollisions?: boolean;
+  select?: ObjectSelector;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
@@ -1764,6 +1996,7 @@ export function splitRealmList({
               realm: realmFolder,
               group: list.group,
             })),
+        select,
       });
       files.push(...result.fileSet.files);
       ownedFolders.push(...result.fileSet.ownedFolders);
@@ -1776,12 +2009,20 @@ export function splitRealmList({
     for (const failed of answer.read.failed ?? []) {
       findings.push(failureFinding(failed, realmFolder));
     }
+    // a realm that was read and holds no object that the selection names is told so; the realms that were not read have said why
+    if (
+      select !== undefined &&
+      !answer.read.lists.some((list) =>
+        list.objects.some((entry) => isSelectedEntry(select, entry))
+      )
+    ) {
+      const missing = notFoundFinding(select, realmFolder);
+      if (missing) findings.push(missing);
+    }
   }
-  for (const { realm: entryRealm, id } of unmatchedOverrides(
-    overrides,
-    matched,
-    visited
-  )) {
+  for (const { realm: entryRealm, id } of select === undefined
+    ? unmatchedOverrides(overrides, matched, visited)
+    : []) {
     findings.push({
       kind: 'notice',
       id: `${folderOfVisited.get(entryRealm)}/${id}`,
@@ -1792,7 +2033,10 @@ export function splitRealmList({
   // a read that was narrowed to the objects that were named cannot say what the tenant no longer has: it owns no folder, so that a
   // caller that cleans owned folders removes nothing that the selection did not name
   return {
-    fileSet: buildFileSet({ files, ownedFolders: partial ? [] : ownedFolders }),
+    fileSet: buildFileSet({
+      files,
+      ownedFolders: partial || select !== undefined ? [] : ownedFolders,
+    }),
     findings,
   };
 }
@@ -1818,6 +2062,8 @@ export function splitRealmList({
  * @param {AfterOverrides} afterOverrides Optional. A step after the overrides of an object are merged in, which says what it did (see {@link splitList})
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named (a selection): the file set owns no folder then (see {@link splitRealmList}). Default: false
  * @param {boolean} findRealmCollisions Optional. True when two realms whose folders are one folder on a file system that ignores case or Unicode form are a finding of the kind `collision` and not a failure of the pull (see {@link splitRealmList}). Default: false
+ * @param {ObjectSelector} select Optional. A selection of the objects to put into the file set (see {@link splitRealmList}). It is checked first, with {@link checkSelector}: a selection that is refused is one finding of the kind `refused`, an empty file set and no request, before the root realm of a Cloud deployment or any other realm is looked at. The reads are the reads of a pull of every object, and the realms are visited as they are for it. Default: none, and the pull is the pull of every object
+ * @param {SelectorMember[]} selectMembers Optional. The members of a selection that the type takes. Default: `id`, `name` and `prefixes`
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
  */
@@ -1833,6 +2079,8 @@ export async function readAndSplitRealmList({
   afterOverrides,
   partial = false,
   findRealmCollisions = false,
+  select,
+  selectMembers,
   state,
 }: {
   realm?: string;
@@ -1846,8 +2094,21 @@ export async function readAndSplitRealmList({
   afterOverrides?: AfterOverrides;
   partial?: boolean;
   findRealmCollisions?: boolean;
+  select?: ObjectSelector;
+  selectMembers?: SelectorMember[];
   state: State;
 }): Promise<PullResult> {
+  let selector: ObjectSelector | undefined;
+  if (select !== undefined) {
+    const checked = checkSelector(select, selectMembers);
+    if ('refusal' in checked) {
+      return {
+        fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+        findings: [{ kind: 'refused', message: checked.refusal }],
+      };
+    }
+    selector = checked.selector;
+  }
   if (isCloudRootRealm({ realm, state })) {
     return {
       fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -1910,6 +2171,7 @@ export async function readAndSplitRealmList({
     afterOverrides,
     partial,
     findRealmCollisions,
+    select: selector,
   });
 }
 
@@ -2217,6 +2479,8 @@ export type RealmFiles = {
  * @property {RealmSpecOf} specOf tells the engine the folder of a list in a realm
  * @property {(parameters: { realmFolder: string; reader: FileSetReader }) => Promise<string[]>} groupsOf Optional. The groups of the objects that the realm holds folders for, when it holds several (the folders of the files are `specOf` of each). Default: one folder, with no group
  * @property {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
+ * @property {ObjectSelector} select Optional. A selection of the objects to push (see {@link mergeRealmList}). It is checked before the realms are listed or a file is read. Default: none, and every file is used
+ * @property {SelectorMember[]} selectMembers Optional. The members of a selection that the type takes. Default: `id`, `name` and `prefixes`
  * @property {State} state the state
  */
 export type RealmFolders = {
@@ -2228,6 +2492,8 @@ export type RealmFolders = {
     reader: FileSetReader;
   }) => Promise<string[]>;
   fillValuesOf?: FillValuesOf;
+  select?: ObjectSelector;
+  selectMembers?: SelectorMember[];
   state: State;
 };
 
@@ -2258,9 +2524,10 @@ export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
  * place, and each later one becomes a result with an error that names the path of the first (and its own), never an id. A file
  * that could not be used is left as it is.
  * @param {ListRead[]} reads the files of a folder, in the order of their paths
+ * @param {boolean} selecting true when the files are those of a selection: the failure of a file is then about an object that was selected (`selected`). Default: false
  * @returns {ListRead[]} the same results, with the later of two files of one id in different case replaced by a failure
  */
-function refuseIdsOfOneCase(reads: ListRead[]): ListRead[] {
+function refuseIdsOfOneCase(reads: ListRead[], selecting = false): ListRead[] {
   const first = new Map<string, string>();
   return reads.map((read) => {
     if (read.error || !read.object) return read;
@@ -2276,6 +2543,7 @@ function refuseIdsOfOneCase(reads: ListRead[]): ListRead[] {
       error: new FrodoError(
         `The file ${read.path} holds an _id that differs from the _id of the file ${earlier} only in case, which the server takes for one object: the file is not pushed.`
       ),
+      ...(selecting ? { selected: true } : {}),
     };
   });
 }
@@ -2289,9 +2557,14 @@ function refuseIdsOfOneCase(reads: ListRead[]): ListRead[] {
  *   visited, and gives nothing.
  * - A realm that is not a name or a path of names reaches nothing: its result has the error. A realm whose folder the reader
  *   cannot list is a result with the error, and the other realms are still read.
+ * - Given a selection, every file of a realm is listed and read as it is without one, and only the files of the selected objects
+ *   are used (see {@link mergeList}): the texts that a file refers to are read only for those. A file that cannot be used is
+ *   left as it is, with its error, unless the object that was selected is in another file of the realm (a file of it that failed
+ *   is not that one: its error is about the object), and then it has `skipped`. A realm in which no file holds the object that
+ *   an id or a name selects, and none failed, is a result with an error, which says so; a selection by prefix has none.
  * @param {RealmFolders} folders where the files are
  * @returns {Promise<RealmFiles[]>} one result for each realm that was visited
- * @throws {FrodoError} if the reader cannot list the folder `realms`
+ * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is refused (it is checked before anything is listed or read; see {@link checkSelector})
  */
 export async function mergeRealmList({
   reader,
@@ -2299,8 +2572,12 @@ export async function mergeRealmList({
   specOf,
   groupsOf,
   fillValuesOf,
+  select,
+  selectMembers,
   state,
 }: RealmFolders): Promise<RealmFiles[]> {
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, selectMembers);
   const results: RealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
@@ -2331,7 +2608,14 @@ export async function mergeRealmList({
           const spec = specOf({ realmFolder, group });
           folder = spec.folder;
           reads = refuseIdsOfOneCase(
-            await mergeList({ ...spec, reader, state, fillValuesOf })
+            await mergeList({
+              ...spec,
+              reader,
+              state,
+              fillValuesOf,
+              select: selector,
+            }),
+            selector !== undefined
           );
         } catch (error) {
           // a folder that is not a folder of the type, or cannot be listed, is one failed result of its own (its path, the cause
@@ -2348,6 +2632,37 @@ export async function mergeRealmList({
           ];
         }
         lists.push({ group, reads });
+      }
+      if (selector !== undefined) {
+        const all = lists.flatMap((list) => list.reads);
+        // a file of the selected object that failed is the answer for that object, so the object was found
+        const found = all.some(
+          (read) => read.object !== undefined || read.selected === true
+        );
+        // a file that cannot be used and holds no selected object: whose it is, nobody can tell
+        const unattributed = all.filter(
+          (read) => read.error !== undefined && read.selected !== true
+        );
+        if (found) {
+          for (const list of lists) {
+            list.reads = list.reads.map((read) =>
+              read.error !== undefined && read.selected !== true
+                ? { ...read, skipped: LEFT_ALONE }
+                : read
+            );
+          }
+        } else if (
+          unattributed.length === 0 &&
+          selector.prefixes === undefined
+        ) {
+          results.push({
+            realm: visit,
+            realmFolder,
+            lists,
+            error: new FrodoError(NO_FILE_HOLDS_THE_SELECTION),
+          });
+          continue;
+        }
       }
       results.push({ realm: visit, realmFolder, lists });
     } catch (error) {
@@ -2384,6 +2699,13 @@ export async function mergeRealmList({
  *   of its outcome (a copy without the request that failed), and no write is sent for it. An object that names none sends no
  *   request for the check. The members that the list says its write checks itself (`esvCheckedByWrite` of the companions of
  *   the spec of its folder) are left out of that check, and so is every member when the companions say `esvCheckedByWriteOnly`.
+ * - Given a selection (`select` of the folders, see {@link mergeRealmList}), only the files of the selected objects are pushed,
+ *   and nothing else is checked or written: a file of another object has no outcome, and its text is not read. The selected
+ *   objects go through the same steps as without a selection, in the same order, with the same check of the ESVs that each
+ *   names before its write. A file that cannot be used has its error as its outcome, unless the selected object was found in
+ *   another file of its realm: then its outcome is `skipped` and has no error. A realm in which no file holds the object that
+ *   an id or a name selects, and none failed, has one outcome with an error, with the realm folder for its id. A selection that
+ *   is refused throws before anything is listed or read.
  * - `beforeWrites` is asked once for each realm that offers the type and has a file that can be used, with the state set to the
  *   realm, after the question about the type and before the first write, with the objects of those files (in the order of the
  *   writes). A type that needs something of all the files of a realm at once (the ids of the names that all its files use) finds it
@@ -2474,9 +2796,11 @@ export async function mergeAndWriteRealmList<R>({
               // the step keeps for itself what it could not do: the writes go on
             }
           }
-          return runPerObject({
-            objects: reads
-              .filter(({ read }) => offered || read.error)
+          // a file that is left alone has its outcome here, among the others in the order of the ids, and nothing is done for it
+          const considered = reads.filter(({ read }) => offered || read.error);
+          const ran = await runPerObject({
+            objects: considered
+              .filter(({ read }) => read.skipped === undefined)
               .map(({ group, read }) => ({
                 id: read.object ? `${realmFolder}/${read.id}` : read.path,
                 group,
@@ -2509,6 +2833,12 @@ export async function mergeAndWriteRealmList<R>({
               }
             },
           });
+          let next = 0;
+          return considered.map(({ read }) =>
+            read.skipped === undefined
+              ? ran[next++]
+              : { id: read.path, skipped: read.skipped }
+          );
         },
       })),
       ...failures,
