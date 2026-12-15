@@ -341,9 +341,14 @@ describe('an object that was read back with a difference', () => {
     it('tells a list of another length, a member of another name and another type below the walk', () => {
       for (const [left, right] of [
         [[1, 2], [1]],
+        [[1, undefined], [1]],
+        [[1], [1, undefined]],
         [{ a: 1 }, { b: 1 }],
         [{ a: 1 }, { a: 1, b: 2 }],
         [{ a: [] }, { a: {} }],
+        [{ a: {} }, { a: [] }],
+        [{ a: [] }, { a: { length: 0 } }],
+        [{ a: { length: 0 } }, { a: [] }],
         [{ a: null }, { a: 0 }],
       ])
         expect(

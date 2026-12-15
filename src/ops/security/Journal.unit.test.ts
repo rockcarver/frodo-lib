@@ -661,6 +661,8 @@ describe('data that no stack can walk', () => {
 
 describe('a value that is no data, and a journal that cannot be read', () => {
   const NO_DATA = 'is not data that a journal can hold';
+  const TOO_MUCH =
+    'would be changed by the limits of a report: it may hold a secret or be too large';
   const deepList = (depth: number): unknown => {
     let value: unknown = [];
     for (let level = 0; level < depth; level++) value = [value];
@@ -700,6 +702,29 @@ describe('a value that is no data, and a journal that cannot be read', () => {
     ['a list that holds one', () => [throwing()]],
   ])('says that %s is no data, and does not throw', (_name, make) => {
     expect(securityJournalValueProblem(make())).toBe(NO_DATA);
+  });
+
+  it('looks at a bounded number of nodes of a value that shares one node over and over', () => {
+    let visits = 0;
+    const leaf = new Proxy(
+      {},
+      {
+        ownKeys(target) {
+          visits++;
+          return Reflect.ownKeys(target);
+        },
+      }
+    );
+    // eight levels of six members each: 1.7 million visits of the leaf, if
+    // nothing stopped the measure; it is no deeper than a report shows
+    let value: unknown = leaf;
+    for (let level = 0; level < 8; level++) {
+      const next: Record<string, unknown> = {};
+      for (let member = 0; member < 6; member++) next[`m${member}`] = value;
+      value = next;
+    }
+    expect(securityJournalValueProblem(value)).toBe(TOO_MUCH);
+    expect(visits).toBeLessThan(200000);
   });
 
   describe('a schema that is hostile', () => {
