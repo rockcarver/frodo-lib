@@ -9,7 +9,9 @@
 import {
   SECURITY_READBACK_MAX_DEPTH,
   SECURITY_READBACK_MAX_PATHS,
+  SECURITY_STORED_OBJECT_REVISION,
   securityReadBackDifferences,
+  securityStoredObjectDifferences,
 } from './ReadBack';
 
 const none = { paths: [], total: 0 };
@@ -366,5 +368,86 @@ describe('an object that was read back with a difference', () => {
       right.n = right;
       expect(securityReadBackDifferences(left, right).total).toBe(1);
     });
+  });
+});
+
+describe('a stored object, whose top-level revision is not compared', () => {
+  const stored = () => ({ _rev: '1', ...settings() });
+
+  it('names the revision member, once, and leaves out nothing else', () => {
+    expect(SECURITY_STORED_OBJECT_REVISION).toBe('_rev');
+  });
+
+  it('has no difference when only the revision of the object changed, in either direction', () => {
+    const bumped = { ...stored(), _rev: '2' };
+    expect(securityStoredObjectDifferences(stored(), bumped)).toEqual(none);
+    expect(securityStoredObjectDifferences(bumped, stored())).toEqual(none);
+  });
+
+  it('has none when only one side has a revision', () => {
+    expect(securityStoredObjectDifferences(settings(), stored())).toEqual(none);
+    expect(securityStoredObjectDifferences(stored(), settings())).toEqual(none);
+  });
+
+  it('still tells every other difference of an object whose revision changed', () => {
+    const changed = {
+      ...stored(),
+      _rev: '2',
+      trees: { authenticationTreeCookieHttpOnly: false, other: 'kept' },
+    };
+    expect(securityStoredObjectDifferences(stored(), changed)).toEqual(
+      only('trees.authenticationTreeCookieHttpOnly')
+    );
+  });
+
+  it('counts a member `_rev` anywhere else as data', () => {
+    const deeper = { ...stored(), trees: { ...stored().trees, _rev: 'x' } };
+    expect(securityStoredObjectDifferences(stored(), deeper)).toEqual(
+      only('trees._rev')
+    );
+    const inList = { list: [{ _rev: '1' }] };
+    expect(
+      securityStoredObjectDifferences(inList, { list: [{ _rev: '2' }] })
+    ).toEqual(only('list[0]._rev'));
+  });
+
+  it('counts a member whose name is a revision of another spelling', () => {
+    expect(securityStoredObjectDifferences({ rev: 1 }, { rev: 2 })).toEqual(
+      only('rev')
+    );
+    expect(securityStoredObjectDifferences({ _Rev: 1 }, { _Rev: 2 })).toEqual(
+      only('_Rev')
+    );
+  });
+
+  it('compares what is not an object as the plain comparison does', () => {
+    expect(securityStoredObjectDifferences(true, true)).toEqual(none);
+    expect(securityStoredObjectDifferences(true, false)).toEqual(only('.'));
+    expect(securityStoredObjectDifferences([1], [2])).toEqual(only('[0]'));
+    expect(securityStoredObjectDifferences({ a: 1 }, null)).toEqual(only('.'));
+  });
+
+  it('keeps a member named `__proto__` as data on both sides', () => {
+    const parsed = (text: string) => JSON.parse(text) as unknown;
+    expect(
+      securityStoredObjectDifferences(
+        parsed('{"a":1,"__proto__":{"x":1}}'),
+        parsed('{"a":1,"__proto__":{"x":2}}')
+      )
+    ).toEqual(only('__proto__.x'));
+    expect(
+      securityStoredObjectDifferences(
+        parsed('{"a":1,"__proto__":{"x":1}}'),
+        parsed('{"a":1}')
+      )
+    ).toEqual(only('__proto__'));
+  });
+
+  it('does not change the objects that it is given', () => {
+    const left = stored();
+    const right = { ...stored(), _rev: '2' };
+    securityStoredObjectDifferences(left, right);
+    expect(left).toEqual(stored());
+    expect(right).toEqual({ ...stored(), _rev: '2' });
   });
 });
