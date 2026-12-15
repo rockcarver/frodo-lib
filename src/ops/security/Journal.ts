@@ -562,32 +562,59 @@ export interface SecurityJournalSelector {
  * @param journal - The journal read by the caller.
  * @param selector - The run and the finding ids.
  * @returns The selected entries, whatever their status.
- * @throws FrodoError if the journal is not usable, or the selector names nothing.
+ * @throws FrodoError if the journal is not usable, or the selector cannot be read or names nothing.
  */
 export function selectSecurityJournalEntries(
   journal: unknown,
-  { run, findingIds }: SecurityJournalSelector
+  selector: SecurityJournalSelector
 ): SecurityJournalEntry[] {
   validateSecurityJournal(journal);
-  if (run !== undefined && typeof run !== 'string')
-    throw new FrodoError('The run to select is not text');
-  if (
-    findingIds !== undefined &&
-    (!Array.isArray(findingIds) ||
-      findingIds.some((findingId) => typeof findingId !== 'string'))
-  )
-    throw new FrodoError('The finding ids to select are not a list of text');
+  const { run, findingIds } = readSecurityJournalSelector(selector);
   if (!run && !findingIds?.length)
     throw new FrodoError(
       'Name the run or the findings whose entries to select'
     );
-  return journal.entries
-    .filter(
-      (entry) =>
-        (!run || entry.run === run) &&
-        (!findingIds?.length || findingIds.includes(entry.findingId))
-    )
-    .map((entry) => structuredClone(entry));
+  try {
+    return journal.entries
+      .filter(
+        (entry) =>
+          (!run || entry.run === run) &&
+          (!findingIds?.length || findingIds.includes(entry.findingId))
+      )
+      .map((entry) => structuredClone(entry));
+  } catch {
+    // a journal that validation passed but that is not data to copy, such as a proxy as a change
+    throw new FrodoError('The security journal cannot be read');
+  }
+}
+
+/**
+ * The run and the finding ids of a selector, as plain values: the selector is
+ * the caller's, so reading it may throw, and only a `FrodoError` leaves.
+ */
+function readSecurityJournalSelector(selector: unknown): {
+  run?: string;
+  findingIds?: string[];
+} {
+  if (typeof selector !== 'object' || selector === null)
+    throw new FrodoError('The selector is not an object');
+  let run: unknown;
+  let findingIds: unknown;
+  let ids: string[] | undefined;
+  try {
+    ({ run, findingIds } = selector as SecurityJournalSelector);
+    if (Array.isArray(findingIds)) ids = [...findingIds];
+  } catch {
+    throw new FrodoError('The selector cannot be read');
+  }
+  if (run !== undefined && typeof run !== 'string')
+    throw new FrodoError('The run to select is not text');
+  if (
+    findingIds !== undefined &&
+    (!ids || ids.some((findingId) => typeof findingId !== 'string'))
+  )
+    throw new FrodoError('The finding ids to select are not a list of text');
+  return { run: run as string | undefined, findingIds: ids };
 }
 
 /**
@@ -602,7 +629,7 @@ export function selectSecurityJournalEntries(
  * @param originOf - The origin of a check as the loaded catalogue says it, `undefined` for a check that it does not have. Required, and never a constant: a catalogue that cannot answer reverts nothing.
  * @param allowed - A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns The entries to revert, as copies, in the order of the journal.
- * @throws FrodoError if the journal is not usable, or the selector names nothing.
+ * @throws FrodoError if the journal is not usable, or the selector cannot be read or names nothing.
  */
 export function findRevertibleSecurityJournalEntries(
   journal: unknown,

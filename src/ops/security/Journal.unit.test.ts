@@ -893,6 +893,83 @@ describe('a value that is no data, and a journal that cannot be read', () => {
       );
     });
 
+    describe('every member of an entry, inherited and not its own', () => {
+      const reverted = {
+        status: 'reverted' as const,
+        revertedTimestamp: '2026-12-16T00:00:00.000Z',
+        revertedCredential: 'service-account-2',
+      };
+      const whole = entryOf(reverted) as Record<string, unknown>;
+      /** The entry with every member its own, but one that it only inherits. */
+      const inheritingOnly = (member: string) => {
+        const { [member]: value, ...own } = whole;
+        return inheriting(own, { [member]: value });
+      };
+      it.each([
+        ['id', 'has no usable id'],
+        ['run', 'has no usable run'],
+        ['findingId', 'has no usable findingId'],
+        ['realm', 'has no usable realm'],
+        ['check', 'has no usable check'],
+        ['subject', 'has no usable subject'],
+        ['status', 'has a status that is not known'],
+        ['timestamp', 'has no usable timestamp'],
+        ['credential', 'has no usable credential'],
+        ['versions', 'has no usable versions'],
+        ['changes', 'has no usable changes'],
+        ['reversible', 'has no usable reversible'],
+        [
+          'revertedTimestamp',
+          'is reverted but has no usable revertedTimestamp',
+        ],
+        [
+          'revertedCredential',
+          'is reverted but has no usable revertedCredential',
+        ],
+      ])('refuses an entry that inherits only its %s', (member, problem) => {
+        expect(securityJournalEntryProblem(inheritingOnly(member))).toBe(
+          problem
+        );
+        // the control: the same entry with the member its own is usable
+        expect(securityJournalEntryProblem(whole)).toBeNull();
+      });
+
+      it.each([
+        ['type', 'subject', 'has no usable subject'],
+        ['id', 'subject', 'has no usable subject'],
+        ['lib', 'versions', 'has no usable versions'],
+        ['catalogue', 'versions', 'has no usable versions'],
+      ])(
+        'refuses an entry whose %s of its %s is only inherited',
+        (member, holder, problem) => {
+          const inner = whole[holder] as Record<string, unknown>;
+          const { [member]: value, ...own } = inner;
+          const entry = {
+            ...whole,
+            [holder]: inheriting(own, { [member]: value }),
+          };
+          expect(securityJournalEntryProblem(entry)).toBe(problem);
+        }
+      );
+
+      it('does not see a reverted member that an entry which was not reverted only inherits, and does not copy it into a selection', () => {
+        const { revertedTimestamp, revertedCredential, ...own } = whole;
+        const entry = inheriting(
+          { ...own, status: 'applied' },
+          { revertedTimestamp, revertedCredential }
+        );
+        const selected = selectSecurityJournalEntries(
+          { schema: 1, entries: [entry] },
+          { run: 'run-1' }
+        );
+        expect(selected).toHaveLength(1);
+        expect(Object.keys(selected[0])).not.toContain('revertedTimestamp');
+        expect(
+          (selected[0] as { revertedTimestamp?: string }).revertedTimestamp
+        ).toBeUndefined();
+      });
+    });
+
     it('refuses a journal that inherits its schema or its entries', () => {
       expect(
         catchOf(() =>
@@ -1330,6 +1407,104 @@ describe('the entries that a revert may take', () => {
         () => 'frodo'
       )
     ).toThrow(FrodoError);
+  });
+
+  describe('a selector or a journal that is not data', () => {
+    const selectors: [string, () => unknown][] = [
+      ['nothing', () => undefined],
+      ['null', () => null],
+      ['a text', () => 'run-1'],
+      ['a number', () => 7],
+    ];
+    it.each(selectors)(
+      'refuses a selector that is %s, with an error of the library',
+      (_name, make) => {
+        const selector = make() as never;
+        const message = new FrodoError('The selector is not an object');
+        expect(() => selectSecurityJournalEntries(journal, selector)).toThrow(
+          message
+        );
+        expect(() =>
+          findRevertibleSecurityJournalEntries(journal, selector, () => 'frodo')
+        ).toThrow(message);
+      }
+    );
+
+    it.each([
+      [
+        'a run that is a getter that throws',
+        () => ({
+          get run(): string {
+            throw new Error(SECRET);
+          },
+        }),
+      ],
+      [
+        'finding ids that are a proxy that throws',
+        () => ({
+          findingIds: new Proxy([], {
+            get() {
+              throw new Error(SECRET);
+            },
+          }),
+        }),
+      ],
+    ])(
+      'refuses a selector with %s, and does not repeat its message',
+      (_n, make) => {
+        const thrown = (() => {
+          try {
+            selectSecurityJournalEntries(journal, make() as never);
+          } catch (error) {
+            return error;
+          }
+          return undefined;
+        })();
+        expect(thrown).toEqual(new FrodoError('The selector cannot be read'));
+        expect(JSON.stringify(thrown)).not.toContain(SECRET);
+      }
+    );
+
+    it('reads the selector once, so that a getter that answers differently cannot choose the entries after the check', () => {
+      let reads = 0;
+      const selector = {
+        get run(): string {
+          return ++reads === 1 ? 'run-1' : 'run-2';
+        },
+      };
+      expect(
+        selectSecurityJournalEntries(journal, selector).map((entry) => entry.id)
+      ).toEqual(['a1', 'a2']);
+      expect(reads).toBe(1);
+    });
+
+    it('refuses a journal whose change is a proxy, which validation passes and a copy cannot take, with an error of the library', () => {
+      const proxied = journalOf(
+        entryOf({
+          changes: [
+            new Proxy(
+              {
+                path: 'trees.authenticationTreeCookieHttpOnly',
+                from: false,
+                to: true,
+              },
+              {}
+            ),
+          ],
+        })
+      );
+      const message = new FrodoError('The security journal cannot be read');
+      expect(() =>
+        selectSecurityJournalEntries(proxied, { run: 'run-1' })
+      ).toThrow(message);
+      expect(() =>
+        findRevertibleSecurityJournalEntries(
+          proxied,
+          { run: 'run-1' },
+          () => 'frodo'
+        )
+      ).toThrow(message);
+    });
   });
 
   it('returns copies, so that a caller cannot change the journal through them', () => {
