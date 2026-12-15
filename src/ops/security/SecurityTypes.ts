@@ -327,7 +327,8 @@ export interface SecurityWritePlan {
 /**
  * What a caller approved for one finding: the digest of the plan that it was
  * shown. An approval is for one finding and for exactly what its plan said at
- * the time, and nothing else.
+ * the time, and nothing else. No method takes an approval yet: it is the
+ * input of the method that applies a mitigation, which a later change adds.
  *
  * @experimental
  */
@@ -359,6 +360,9 @@ export interface SecurityWriteApproval {
  *   stops.
  * - `skipped`: not tried, because an earlier finding of the run was
  *   `unexpected`.
+ *
+ * No method returns these words yet: they belong to the methods that apply and
+ * revert a mitigation, which a later change adds.
  *
  * @experimental
  */

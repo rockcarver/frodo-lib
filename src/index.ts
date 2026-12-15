@@ -393,13 +393,24 @@ export type {
   SecuritySourceFailure,
   SecuritySourceReader,
   SecurityVersions,
+  SecurityWriteApproval,
   SecurityWritePlan,
   SecurityWritePlanStatus,
+  SecurityWriteResultStatus,
 } from './ops/security/SecurityTypes';
 export type {
+  ApplySecurityMitigationOptions,
   PlanSecurityMitigationOptions,
+  RevertSecurityMitigationOptions,
   ScanSecurityOptions,
+  SecurityWriteResult,
 } from './ops/security/SecurityOps';
+export type {
+  SecurityJournal,
+  SecurityJournalChange,
+  SecurityJournalEntry,
+  SecurityJournalEntryStatus,
+} from './ops/security/Journal';
 export type { LoadSecurityCatalogueOptions } from './ops/security/Catalogue';
 export type {
   AcceptSecurityBaselineOptions,
