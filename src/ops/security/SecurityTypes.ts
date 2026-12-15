@@ -327,8 +327,8 @@ export interface SecurityWritePlan {
 /**
  * What a caller approved for one finding: the digest of the plan that it was
  * shown. An approval is for one finding and for exactly what its plan said at
- * the time, and nothing else. No method takes an approval yet: it is the
- * input of the method that applies a mitigation, which a later change adds.
+ * the time, and nothing else. It is the input of the method that applies a
+ * mitigation.
  *
  * @experimental
  */
@@ -351,18 +351,22 @@ export interface SecurityWriteApproval {
  *   precondition, a customer layer).
  * - `changed`: nothing was written; the finding (apply) or the property
  *   (revert) is not what was seen or journaled.
- * - `gone`, `unreadable` and `manual`: as in {@link SecurityWritePlanStatus};
- *   nothing was written.
+ * - `gone` and `manual`: as in {@link SecurityWritePlanStatus}; nothing was
+ *   written.
+ * - `unreadable`: nothing was written because the source could not be read, as
+ *   in {@link SecurityWritePlanStatus}; or a request was sent and the object
+ *   could not be read back afterwards, so that what the write did is not
+ *   known: the entry stays `pending`, and the run stops.
  * - `failed`: the platform refused the write, or the request failed, and the
  *   read-back shows no change.
  * - `unexpected`: the read-back differs from what was expected in any path,
  *   the planned one included; `differences` lists the paths, and the run
  *   stops.
- * - `skipped`: not tried, because an earlier finding of the run was
- *   `unexpected`.
+ * - `skipped`: not tried, because an earlier finding of the run stopped it (an
+ *   `unexpected` read-back, or a read-back that could not be made).
  *
- * No method returns these words yet: they belong to the methods that apply and
- * revert a mitigation, which a later change adds.
+ * They are the words of the results of the methods that apply and revert a
+ * mitigation.
  *
  * @experimental
  */

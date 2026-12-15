@@ -1,0 +1,322 @@
+import { randomUUID } from 'node:crypto';
+import { getEnvInfo } from '../../api/cloud/EnvInfoApi';
+import type { State } from '../../shared/State';
+import {
+  readWhole,
+  saveSecurityJournal,
+  securityCredentialOf,
+  securityDiffersExactlyBy,
+  securityEnvironmentRefusal,
+  SKIPPED_REASON,
+  UNKNOWN_ERROR,
+  withEntryStatus,
+  type SecurityWriteContext,
+  type SecurityWriteInternals,
+  type SecurityWriteStep,
+} from './Apply';
+import { canonicalSecurityRealm } from './Baseline';
+import { securityGet, securitySetPath } from './Evaluate';
+import {
+  findRevertibleSecurityJournalEntries,
+  securityJournalRevertProblem,
+  selectSecurityJournalEntries,
+  type SecurityJournal,
+  type SecurityJournalEntry,
+  type SecurityJournalSelector,
+} from './Journal';
+import {
+  securityReadBackDifferences,
+  securityStoredObjectDifferences,
+} from './ReadBack';
+import type { SecurityWriteResult } from './SecurityOps';
+import type {
+  SecurityDeployment,
+  SecurityLoadedCatalogue,
+  SecurityOrigin,
+  SecurityWriteResultStatus,
+} from './SecurityTypes';
+import { createSecuritySourceWriter } from './Writers';
+
+const NOT_LOADED = 'The check of the entry is not loaded';
+const NO_WRITER = 'The library has no writer for the source of this check';
+const OTHER_REALM = 'The entry is of another realm than the one asked for';
+const NOT_READ = 'The object could not be read, so nothing was written';
+const NOT_AFTER_THE_WRITE =
+  'The property is not what it was after the write, so it is left as it is';
+const PROOF_FAILED =
+  'The object to write is not the object that was read with exactly the journaled change';
+const NOT_SAVED_BEFORE =
+  'The journal could not be saved, so nothing was written';
+const NOT_SAVED_AFTER =
+  'The journal could not be saved with how the write went';
+const NOT_READ_BACK =
+  'The change was sent, but the object could not be read back, so what the write did is not known';
+const REQUEST_FAILED_BUT_WRITTEN =
+  'The request failed, but the read-back shows the change';
+const REQUEST_FAILED = 'The platform did not take the change';
+const NO_IDENTITY = 'There is no identity of the credential to record';
+
+/** The options of {@link revertSecurityMitigations}. */
+export interface RevertSecurityMitigationsOptions {
+  /** The journal of the caller, already checked. It is copied, never changed. */
+  journal: SecurityJournal;
+  /** Which entries: the run, the findings, or both. */
+  selector: SecurityJournalSelector;
+  /** The canonical realm that the call is for, or `undefined` for every realm. */
+  realm?: string;
+  /** The catalogue of the library: where the origin of the check of an entry comes from. */
+  loaded: SecurityLoadedCatalogue;
+  deployment: SecurityDeployment;
+  versions: { lib: string; catalogue: string };
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
+  state: State;
+}
+
+/**
+ * Revert the changes that a journal records, one entry at a time, in the order
+ * of the journal. Only an entry that {@link findRevertibleSecurityJournalEntries}
+ * returns is reverted, with the origin of its check taken from the loaded
+ * catalogue; any other entry of the selection is `refused` with the reason,
+ * and nothing is requested for it. For an entry that can be reverted: the
+ * environment, a fresh read of the object of the realm of the entry, and the
+ * test that every property it names is still what the entry says it was given
+ * (else `changed`, nothing is written), then the object to write (the object
+ * that was read, with only those properties set to what they had, proven), the
+ * entry that is `pending` in the journal before the request, the request, the
+ * read-back, and the entry as the read-back says. A change that someone made
+ * to another property since is kept. The first read-back that is not as
+ * expected, or that cannot be made, stops the run: the entries after it are
+ * `skipped`, and nothing is ever written to put things back.
+ *
+ * @internal
+ * @param options - What the call works from.
+ * @param internals - The seams of the tests.
+ * @returns One result for each selected entry, in the order of the journal.
+ */
+export async function revertSecurityMitigations(
+  options: RevertSecurityMitigationsOptions,
+  internals: SecurityWriteInternals = {}
+): Promise<SecurityWriteResult[]> {
+  const journal = structuredClone(options.journal);
+  const originOf = (check: string): SecurityOrigin | undefined =>
+    options.loaded.checks.find((item) => item.id === check)?.origin;
+  const selected = selectSecurityJournalEntries(journal, options.selector);
+  const revertible = new Set(
+    findRevertibleSecurityJournalEntries(
+      journal,
+      options.selector,
+      originOf,
+      internals.allowed
+    ).map((entry) => entry.id)
+  );
+  const context: SecurityWriteContext = {
+    loaded: options.loaded,
+    deployment: options.deployment,
+    versions: options.versions,
+    state: options.state,
+    journal,
+    saveJournal: options.saveJournal,
+    run: '',
+    allowed: internals.allowed,
+    readEnvInfo: internals.readEnvInfo ?? ((state) => getEnvInfo({ state })),
+    writerFor: internals.writerFor ?? createSecuritySourceWriter,
+    now: internals.now ?? (() => new Date()),
+    newId: internals.newId ?? randomUUID,
+  };
+  const realm =
+    options.realm === undefined
+      ? undefined
+      : canonicalSecurityRealm(options.realm);
+  const results: SecurityWriteResult[] = [];
+  let stopped = false;
+  for (const entry of selected) {
+    if (stopped) {
+      results.push({
+        findingId: entry.findingId,
+        status: 'skipped',
+        reason: SKIPPED_REASON,
+        entry,
+      });
+      continue;
+    }
+    const refused = (reason: string): SecurityWriteResult => ({
+      findingId: entry.findingId,
+      status: 'refused',
+      reason,
+      entry,
+    });
+    if (!revertible.has(entry.id)) {
+      results.push(
+        refused(
+          securityJournalRevertProblem(
+            entry,
+            originOf(entry.check),
+            internals.allowed
+          ) ?? 'The entry cannot be reverted'
+        )
+      );
+      continue;
+    }
+    if (realm !== undefined && canonicalSecurityRealm(entry.realm) !== realm) {
+      results.push(refused(OTHER_REALM));
+      continue;
+    }
+    const step = await revertOne(context, entry).catch(
+      (): SecurityWriteStep => ({
+        // Nothing here is meant to throw. If something does, what was written
+        // is not known, so this is said, and the run stops.
+        result: {
+          findingId: entry.findingId,
+          status: 'unexpected',
+          reason: UNKNOWN_ERROR,
+          differences: [],
+          entry: structuredClone(
+            context.journal.entries.find((item) => item.id === entry.id) ??
+              entry
+          ),
+        },
+        stop: true,
+      })
+    );
+    results.push(step.result);
+    stopped = step.stop === true;
+  }
+  return results;
+}
+
+/** Revert one entry that may be reverted. */
+async function revertOne(
+  context: SecurityWriteContext,
+  entry: SecurityJournalEntry
+): Promise<SecurityWriteStep> {
+  const result = (
+    status: SecurityWriteResultStatus,
+    reason?: string,
+    shown: SecurityJournalEntry = entry
+  ): SecurityWriteResult => ({
+    findingId: entry.findingId,
+    status,
+    ...(reason ? { reason } : {}),
+    entry: structuredClone(shown),
+  });
+  const refuse = (reason: string): SecurityWriteStep => ({
+    result: result('refused', reason),
+  });
+  // the source is the one of the check of the loaded catalogue, never what the entry says
+  const check = context.loaded.checks.find((item) => item.id === entry.check);
+  if (!check) return refuse(NOT_LOADED);
+  const credential = securityCredentialOf(context.state);
+  if (!credential) return refuse(NO_IDENTITY);
+  const writer = context.writerFor({
+    source: check.read,
+    realm: canonicalSecurityRealm(entry.realm),
+    state: context.state,
+  });
+  if (!writer) return refuse(NO_WRITER);
+  const environment = await securityEnvironmentRefusal(context);
+  if (environment) return refuse(environment);
+
+  const read = await readWhole(writer);
+  if (!read.ok) return { result: result('unreadable', NOT_READ) };
+  const current = read.value;
+  // every property must still be what the entry says it was given
+  if (
+    entry.changes.some(
+      (change) =>
+        securityReadBackDifferences(
+          securityGet(current, change.path),
+          change.to
+        ).total !== 0
+    )
+  )
+    return { result: result('changed', NOT_AFTER_THE_WRITE) };
+
+  let body: unknown;
+  try {
+    body = structuredClone(current);
+    for (const change of entry.changes)
+      securitySetPath(body, change.path, structuredClone(change.from));
+  } catch {
+    return refuse(PROOF_FAILED);
+  }
+  if (
+    !securityDiffersExactlyBy(
+      current,
+      body,
+      entry.changes.map((change) => ({ path: change.path, to: change.from }))
+    )
+  )
+    return refuse(PROOF_FAILED);
+  const unfit = writer.refuse(body);
+  if (unfit) return refuse(unfit);
+
+  // the entry is `pending` in the journal before the request: a revert that
+  // is interrupted leaves an entry that says that what it did is not known
+  const position = context.journal.entries.findIndex(
+    (item) => item.id === entry.id
+  );
+  const before = context.journal.entries[position];
+  context.journal.entries[position] = withEntryStatus(entry, 'pending');
+  if (!(await saveSecurityJournal(context))) {
+    context.journal.entries[position] = before;
+    return refuse(NOT_SAVED_BEFORE);
+  }
+
+  let requestFailed = false;
+  try {
+    await writer.write(body);
+  } catch {
+    requestFailed = true;
+  }
+  const back = await readWhole(writer);
+  if (!back.ok)
+    return {
+      result: result(
+        'unreadable',
+        NOT_READ_BACK,
+        context.journal.entries[position]
+      ),
+      stop: true,
+    };
+  const fromBody = securityStoredObjectDifferences(body, back.value);
+
+  let status: SecurityWriteResultStatus;
+  let reason: string | undefined;
+  let differences: string[] | undefined;
+  let journaled: SecurityJournalEntry;
+  if (fromBody.total === 0) {
+    status = 'reverted';
+    if (requestFailed) reason = REQUEST_FAILED_BUT_WRITTEN;
+    journaled = {
+      ...withEntryStatus(entry, 'reverted'),
+      revertedTimestamp: context.now().toISOString(),
+      revertedCredential: credential,
+    };
+  } else if (
+    requestFailed &&
+    securityStoredObjectDifferences(current, back.value).total === 0
+  ) {
+    // nothing changed: the entry is what it was before the revert
+    status = 'failed';
+    reason = REQUEST_FAILED;
+    journaled = structuredClone(before);
+  } else {
+    status = 'unexpected';
+    differences = fromBody.paths;
+    journaled = withEntryStatus(entry, 'unexpected');
+  }
+  context.journal.entries[position] = journaled;
+  const saved = await saveSecurityJournal(context);
+  const reasons = [reason, saved ? undefined : NOT_SAVED_AFTER].filter(Boolean);
+  return {
+    result: {
+      ...result(
+        status,
+        reasons.length ? reasons.join('. ') : undefined,
+        journaled
+      ),
+      ...(differences ? { differences } : {}),
+    },
+    stop: status === 'unexpected',
+  };
+}

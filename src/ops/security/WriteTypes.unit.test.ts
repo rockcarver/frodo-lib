@@ -160,13 +160,13 @@ describe('the members of the shared types', () => {
     );
   });
 
-  it('gives applying the approvals, the journal and the hook, and reverting the journal, the selection and the hook', () => {
+  it('gives applying the approvals, the journal and the hook, and reverting the journal, the selection, the realm and the hook', () => {
     expect(
       members('ops/security/SecurityOps.ts', 'ApplySecurityMitigationOptions')
     ).toEqual(['approvals', 'journal', 'saveJournal']);
     expect(
       members('ops/security/SecurityOps.ts', 'RevertSecurityMitigationOptions')
-    ).toEqual(['journal', 'run', 'findingIds', 'saveJournal']);
+    ).toEqual(['journal', 'run', 'findingIds', 'realm', 'saveJournal']);
   });
 
   it.each([
@@ -211,7 +211,7 @@ describe('the members of the shared types', () => {
     ).toEqual(['approvals', 'journal']);
     expect(
       optional('ops/security/SecurityOps.ts', 'RevertSecurityMitigationOptions')
-    ).toEqual(['run', 'findingIds']);
+    ).toEqual(['run', 'findingIds', 'realm']);
   });
 
   it.each([

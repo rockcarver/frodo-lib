@@ -94,8 +94,8 @@ export interface SecurityJournalEntry {
 /**
  * The journal of the changes that mitigations make: pure data that a caller
  * stores and hands back, like a baseline. The library never reads or writes a
- * file. Nothing writes a journal yet: the methods that apply and revert a
- * mitigation, which a later change adds, will.
+ * file: the methods that apply and revert a mitigation hand each next journal
+ * to the hook of the caller.
  *
  * @experimental
  */

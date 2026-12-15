@@ -288,9 +288,9 @@ describe('the planning of mitigations on the facade', () => {
     accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
   });
 
-  it('is the function that the module exports, and is the only method that the facade adds', async () => {
+  it('is the function that the module exports, and the facade has plan, apply and revert', async () => {
     const security = Security(state);
-    expect(Object.keys(security.mitigate)).toEqual(['plan']);
+    expect(Object.keys(security.mitigate)).toEqual(['plan', 'apply', 'revert']);
     const { findings } = await security.scan({
       realm: 'alpha',
       versions: { lib: NEWEST_VERSION },

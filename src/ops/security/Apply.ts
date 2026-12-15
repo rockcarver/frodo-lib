@@ -1,0 +1,620 @@
+import { randomUUID } from 'node:crypto';
+import { getEnvInfo } from '../../api/cloud/EnvInfoApi';
+import type { State } from '../../shared/State';
+import { FrodoError } from '../FrodoError';
+import { checkSecurityDeployment, checkSecurityEnvInfo } from './Environment';
+import {
+  applySecurityWrites,
+  runSecurityChecks,
+  securityGet,
+} from './Evaluate';
+import {
+  buildSecurityJournalEntry,
+  SECURITY_JOURNAL_MAX_ENTRIES,
+  type SecurityJournal,
+  type SecurityJournalEntry,
+} from './Journal';
+import { resolveSecurityWritePlansDetailed } from './Mitigate';
+import {
+  securityReadBackDifferences,
+  securityStoredObjectDifferences,
+} from './ReadBack';
+import type { SecurityWriteResult } from './SecurityOps';
+import type {
+  SecurityCheck,
+  SecurityDeployment,
+  SecurityFinding,
+  SecurityLoadedCatalogue,
+  SecurityWriteApproval,
+  SecurityWritePlanStatus,
+  SecurityWriteResultStatus,
+} from './SecurityTypes';
+import { checkSecurityWriteApproval } from './WriteApproval';
+import {
+  createSecuritySourceWriter,
+  securityCheckProblem,
+  securityWritesProblem,
+  type SecurityAllowedWrite,
+  type SecuritySourceWriter,
+} from './Writers';
+
+/**
+ * Seams of the code that writes, for tests only. The public methods never
+ * pass them: what a caller can change is what its options say, and nothing
+ * else. Every seam has a default that is the real thing.
+ *
+ * @internal
+ */
+export interface SecurityWriteInternals {
+  /** A list of writes other than the list of the library, for a test that needs a second row. */
+  allowed?: readonly SecurityAllowedWrite[];
+  /** What the environment answers about itself. Default: the environment information of the tenant. */
+  readEnvInfo?: (state: State) => Promise<unknown>;
+  /** The writer of a source. Default: the writer of the library. */
+  writerFor?: typeof createSecuritySourceWriter;
+  /** The clock. Default: the system clock. */
+  now?: () => Date;
+  /** The ids of runs and entries. Default: random ids. */
+  newId?: () => string;
+}
+
+/** What the code that writes needs from a call: what the methods work out first, the same for apply and revert. */
+export interface SecurityWriteContext {
+  loaded: SecurityLoadedCatalogue;
+  deployment: SecurityDeployment;
+  versions: { lib: string; catalogue: string };
+  state: State;
+  /** The working journal: the journal of the caller with the entries of this call, which grows and changes as the call goes on. */
+  journal: SecurityJournal;
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
+  /** The id that the entries of this call share. */
+  run: string;
+  allowed: readonly SecurityAllowedWrite[] | undefined;
+  readEnvInfo: (state: State) => Promise<unknown>;
+  writerFor: typeof createSecuritySourceWriter;
+  now: () => Date;
+  newId: () => string;
+}
+
+/** What a step of a call hands back: the result, and whether the run goes on. */
+export interface SecurityWriteStep {
+  result: SecurityWriteResult;
+  /** True when the findings after this one are not tried. */
+  stop?: boolean;
+}
+
+/** The fixed text of every result that is `skipped`. */
+export const SKIPPED_REASON = 'An earlier finding stopped the run';
+const NO_WRITER = 'The library has no writer for the source of this check';
+const NOT_LOADED = 'The check of the finding is not loaded';
+const JOURNAL_FULL = `The journal holds ${SECURITY_JOURNAL_MAX_ENTRIES} entries, the most that a journal may hold`;
+const ID_TAKEN = 'The id of the new journal entry is already taken';
+const NOT_SAVED_BEFORE =
+  'The journal could not be saved, so nothing was written';
+const NOT_SAVED_AFTER =
+  'The journal could not be saved with how the write went';
+const NOT_READ_BACK =
+  'The change was sent, but the object could not be read back, so what the write did is not known';
+const STILL_THERE = 'The finding is still there after the write';
+const REQUEST_FAILED_BUT_WRITTEN =
+  'The request failed, but the read-back shows the change';
+const REQUEST_FAILED = 'The platform did not take the change';
+const NOT_CHECKED_AFTER = 'The finding could not be checked on the read-back';
+const PROOF_FAILED =
+  'The object to write is not the object that was read with exactly the planned change';
+const DATA_NOT_SOURCE =
+  'The data of the plan is not the object that the source answered';
+const NOT_CONFIRMATION =
+  'The mitigation has a condition that the library cannot check, so the change is made by a person';
+const CANNOT_PLAN = 'The finding could not be planned';
+/** The fixed text of a result that an unexpected error made: what was written, if anything, is not known. */
+export const UNKNOWN_ERROR =
+  'An unexpected error stopped the finding, so what was written, if anything, is not known';
+
+const planResultStatus: Record<
+  Exclude<SecurityWritePlanStatus, 'ready'>,
+  SecurityWriteResultStatus
+> = {
+  manual: 'manual',
+  changed: 'changed',
+  gone: 'gone',
+  unreadable: 'unreadable',
+  refused: 'refused',
+};
+const planResultReason: Record<
+  Exclude<SecurityWritePlanStatus, 'ready'>,
+  string | undefined
+> = {
+  manual: 'The mitigation of this finding is a manual task',
+  // the reasons of these two are fixed texts of the plan
+  changed: undefined,
+  gone: undefined,
+  unreadable: 'The source of the finding could not be read',
+  refused: 'The plan of the finding is refused',
+};
+
+/**
+ * Who writes: the identity of the credential, taken from the state with no
+ * request. A service account is named by its id, a user by the name they
+ * signed in with. `undefined` when the state names none, and then nothing is
+ * written, because a journal entry says who wrote.
+ *
+ * @internal
+ * @param state - The state of the connection.
+ * @returns The identity, or `undefined`.
+ */
+export function securityCredentialOf(state: State): string | undefined {
+  const identity = state.getUseBearerTokenForAmApis()
+    ? state.getServiceAccountId()
+    : state.getUsername();
+  return typeof identity === 'string' && identity ? identity : undefined;
+}
+
+/**
+ * Why the environment does not take a direct change now, or `undefined` when
+ * it does: the deployment is looked at first, with no request, and then the
+ * environment information of the tenant is asked, every time, with no
+ * memory of an earlier answer. An information that cannot be read is an
+ * environment that does not take a change.
+ *
+ * @internal
+ * @param context - The deployment, the state and the reader of the environment information.
+ * @returns A fixed reason, or `undefined`.
+ */
+export async function securityEnvironmentRefusal({
+  deployment,
+  state,
+  readEnvInfo,
+}: Pick<SecurityWriteContext, 'deployment' | 'state' | 'readEnvInfo'>): Promise<
+  string | undefined
+> {
+  const deployed = checkSecurityDeployment(deployment);
+  if ('reason' in deployed) return deployed.reason;
+  let info: unknown;
+  try {
+    info = await readEnvInfo(state);
+  } catch {
+    info = undefined;
+  }
+  const answer = checkSecurityEnvInfo(info);
+  return 'reason' in answer ? answer.reason : undefined;
+}
+
+/**
+ * Give the journal to the hook of the caller and wait for it. The hook gets a
+ * copy, so that what it does with the journal cannot change the one that the
+ * call works on. Whatever the hook does wrong (it rejects, it throws) is an
+ * answer, never an error of the call.
+ *
+ * @internal
+ * @param context - The journal and the hook.
+ * @returns Whether the hook took the journal.
+ */
+export async function saveSecurityJournal({
+  journal,
+  saveJournal,
+}: Pick<SecurityWriteContext, 'journal' | 'saveJournal'>): Promise<boolean> {
+  try {
+    await saveJournal(structuredClone(journal));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A copy of an entry that has another status, and nothing else different. */
+export const withEntryStatus = (
+  entry: SecurityJournalEntry,
+  status: SecurityJournalEntry['status']
+): SecurityJournalEntry => ({ ...structuredClone(entry), status });
+
+/** Read the whole object of a source; `undefined` in the first place of the pair when it cannot be read. */
+export async function readWhole(
+  writer: SecuritySourceWriter
+): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  try {
+    return { ok: true, value: await writer.read() };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Whether two lists of paths are the same set, which is how a proof that an
+ * object differs from another in exactly the planned places reads.
+ */
+export const sameSecurityPaths = (left: string[], right: string[]): boolean => {
+  const one = [...new Set(left)].sort();
+  const other = [...new Set(right)].sort();
+  return (
+    one.length === other.length &&
+    one.every((path, position) => path === other[position])
+  );
+};
+
+/**
+ * Prove that an object is another object with exactly some properties
+ * changed, each to the value it is meant to have: no other path differs, and
+ * each changed path holds its value. The proof is made on the two objects
+ * themselves, by the same comparison that reads a write back, and never on
+ * what the plan says.
+ *
+ * @internal
+ * @param before - The object that was read.
+ * @param after - The object that would be written.
+ * @param changes - The paths that change and the value each gets.
+ * @returns Whether `after` is `before` with exactly these changes.
+ */
+export function securityDiffersExactlyBy(
+  before: unknown,
+  after: unknown,
+  changes: { path: string; to: unknown }[]
+): boolean {
+  const differences = securityReadBackDifferences(before, after);
+  if (
+    differences.total !== differences.paths.length ||
+    !sameSecurityPaths(
+      differences.paths,
+      changes.map((change) => change.path)
+    )
+  )
+    return false;
+  return changes.every(
+    (change) =>
+      securityReadBackDifferences(securityGet(after, change.path), change.to)
+        .total === 0
+  );
+}
+
+/** The options of {@link applySecurityMitigations}. */
+export interface ApplySecurityMitigationsOptions {
+  /** The findings, of one realm, as a scan returned them. */
+  findings: SecurityFinding[];
+  /** The catalogue the checks of the findings come from. */
+  loaded: SecurityLoadedCatalogue;
+  policy: Record<string, unknown>;
+  deployment: SecurityDeployment;
+  /** The canonical realm of the findings. */
+  realm: string;
+  versions: { lib: string; catalogue: string };
+  params?: Record<string, Record<string, unknown>>;
+  approvals: SecurityWriteApproval[];
+  /** The journal of the caller, already checked. It is copied, never changed. */
+  journal: SecurityJournal;
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
+  state: State;
+}
+
+/**
+ * Apply the mitigation of findings, one at a time, in the order that they
+ * were given. For each finding: the checks that need no request (the check
+ * is a check of the library and is on the list of writes, the finding has
+ * one approval, the journal has room), then the environment, then a fresh
+ * read and a fresh plan made by the same code that makes the plan the caller
+ * saw, the checks of that plan against the list, the approval and the
+ * preconditions, the object to write (the object that was read, with exactly
+ * the planned change, proven), the entry that is `pending` in the journal
+ * before the request, the request, the read-back, and the entry as the
+ * read-back says. The first read-back that is not as expected, or that
+ * cannot be made, stops the run: the findings after it are `skipped`, and
+ * nothing is ever written to put things back.
+ *
+ * Whatever is wrong with one finding is the answer for it, with a fixed text
+ * that names no value of the configuration. Only what the caller got wrong
+ * (see the method) is an error, and it is raised before the first request.
+ *
+ * @internal
+ * @param options - What the call works from.
+ * @param internals - The seams of the tests.
+ * @returns One result for each finding, in the order of the findings.
+ */
+export async function applySecurityMitigations(
+  options: ApplySecurityMitigationsOptions,
+  internals: SecurityWriteInternals = {}
+): Promise<SecurityWriteResult[]> {
+  const context: SecurityWriteContext = {
+    loaded: options.loaded,
+    deployment: options.deployment,
+    versions: options.versions,
+    state: options.state,
+    journal: structuredClone(options.journal),
+    saveJournal: options.saveJournal,
+    run: (internals.newId ?? randomUUID)(),
+    allowed: internals.allowed,
+    readEnvInfo: internals.readEnvInfo ?? ((state) => getEnvInfo({ state })),
+    writerFor: internals.writerFor ?? createSecuritySourceWriter,
+    now: internals.now ?? (() => new Date()),
+    newId: internals.newId ?? randomUUID,
+  };
+  const results: SecurityWriteResult[] = [];
+  let stopped = false;
+  for (const finding of options.findings) {
+    if (stopped) {
+      results.push({
+        findingId: finding.id,
+        status: 'skipped',
+        reason: SKIPPED_REASON,
+      });
+      continue;
+    }
+    const step = await applyOne(context, options, finding).catch(
+      (): SecurityWriteStep => {
+        // Nothing here is meant to throw. If something does, what was written
+        // is not known, so this is said, the entry (if one was made) stays as
+        // it is, and the run stops.
+        const entry = context.journal.entries.find(
+          (item) => item.run === context.run && item.findingId === finding.id
+        );
+        return {
+          result: {
+            findingId: finding.id,
+            status: 'unexpected',
+            reason: UNKNOWN_ERROR,
+            differences: [],
+            ...(entry ? { entry: structuredClone(entry) } : {}),
+          },
+          stop: true,
+        };
+      }
+    );
+    results.push(step.result);
+    stopped = step.stop === true;
+  }
+  return results;
+}
+
+/** Apply the mitigation of one finding. */
+async function applyOne(
+  context: SecurityWriteContext,
+  options: ApplySecurityMitigationsOptions,
+  finding: SecurityFinding
+): Promise<SecurityWriteStep> {
+  const refuse = (reason: string): SecurityWriteStep => ({
+    result: { findingId: finding.id, status: 'refused', reason },
+  });
+  const check = context.loaded.checks.find((item) => item.id === finding.check);
+  if (!check) return refuse(NOT_LOADED);
+  // what needs no request comes first
+  const listed = securityCheckProblem({
+    check: finding.check,
+    origin: check.origin,
+    allowed: context.allowed,
+  });
+  if (listed) return refuse(listed);
+  const approvals = options.approvals.filter(
+    (approval) =>
+      approval !== null &&
+      typeof approval === 'object' &&
+      approval.findingId === finding.id
+  );
+  if (approvals.length > 1)
+    return refuse('The finding has more than one approval');
+  if (!approvals.length) return refuse('The finding has no approval');
+  if (context.journal.entries.length >= SECURITY_JOURNAL_MAX_ENTRIES)
+    return refuse(JOURNAL_FULL);
+  const writer = context.writerFor({
+    source: check.read,
+    realm: options.realm,
+    state: context.state,
+  });
+  if (!writer) return refuse(NO_WRITER);
+
+  const environment = await securityEnvironmentRefusal(context);
+  if (environment) return refuse(environment);
+
+  // a fresh read and a fresh plan, by the code that makes the plan
+  let whole: unknown;
+  let resolved;
+  try {
+    [resolved] = await resolveSecurityWritePlansDetailed({
+      findings: [finding],
+      loaded: context.loaded,
+      policy: options.policy,
+      deployment: context.deployment,
+      realm: options.realm,
+      readSource: async () => {
+        whole = await writer.read();
+        return whole;
+      },
+      params: options.params,
+    });
+  } catch (error) {
+    return refuse(error instanceof FrodoError ? error.message : CANNOT_PLAN);
+  }
+  const { plan } = resolved;
+  if (plan.status !== 'ready')
+    return {
+      result: {
+        findingId: finding.id,
+        status: planResultStatus[plan.status],
+        ...(plan.status === 'changed' || plan.status === 'gone'
+          ? { reason: plan.reason }
+          : { reason: planResultReason[plan.status] }),
+      },
+    };
+  const live: SecurityCheck | undefined = resolved.check;
+  if (!live || resolved.data === undefined || resolved.data !== whole)
+    return refuse(DATA_NOT_SOURCE);
+
+  // the origin is the one of the loaded catalogue, never what a caller says
+  const writes = securityWritesProblem({
+    check: finding.check,
+    origin: live.origin,
+    writes: plan.writes,
+    allowed: context.allowed,
+  });
+  if (writes) return refuse(writes);
+  const preconditions = [
+    ...(plan.report?.preconditions ?? []),
+    ...(live.mitigation.preconditions ?? []),
+  ];
+  if (preconditions.some((precondition) => precondition.kind !== 'confirm'))
+    return refuse(NOT_CONFIRMATION);
+  const approved = checkSecurityWriteApproval({
+    plan,
+    approval: approvals[0],
+    fingerprint: finding.fingerprint,
+  });
+  if ('reason' in approved) return refuse(approved.reason);
+
+  // the object to write: the object that was read, with exactly the planned change
+  const changing = plan.writes.filter((write) => write.writes);
+  let body: unknown;
+  try {
+    body = structuredClone(whole);
+    applySecurityWrites(body, structuredClone(plan.writes));
+  } catch {
+    return refuse(PROOF_FAILED);
+  }
+  if (
+    !securityDiffersExactlyBy(
+      whole,
+      body,
+      changing.map((write) => ({
+        path: write.path as string,
+        to: write.to,
+      }))
+    )
+  )
+    return refuse(PROOF_FAILED);
+  const unfit = writer.refuse(body);
+  if (unfit) return refuse(unfit);
+
+  // the entry is written to the journal before the request
+  const built = buildSecurityJournalEntry({
+    // the finding that the plan found again, never the one that the caller built
+    finding: { id: plan.findingId, check: live.id, realm: options.realm },
+    plan,
+    id: context.newId(),
+    run: context.run,
+    status: 'pending',
+    now: context.now(),
+    credential: securityCredentialOf(context.state),
+    versions: context.versions,
+    origin: live.origin,
+    allowed: context.allowed,
+  });
+  if ('reason' in built) return refuse(built.reason);
+  const pending = built.entry;
+  if (context.journal.entries.some((entry) => entry.id === pending.id))
+    return refuse(ID_TAKEN);
+  context.journal.entries.push(pending);
+  if (!(await saveSecurityJournal(context))) {
+    context.journal.entries.pop();
+    return refuse(NOT_SAVED_BEFORE);
+  }
+
+  // the request, and then a read whatever it answered
+  let requestFailed = false;
+  try {
+    await writer.write(body);
+  } catch {
+    requestFailed = true;
+  }
+  const back = await readWhole(writer);
+  if (!back.ok)
+    return {
+      result: {
+        findingId: finding.id,
+        status: 'unreadable',
+        reason: NOT_READ_BACK,
+        entry: structuredClone(pending),
+      },
+      stop: true,
+    };
+  const actual = back.value;
+
+  let status: SecurityWriteResultStatus;
+  let reason: string | undefined;
+  let differences: string[] | undefined;
+  const fromBody = securityStoredObjectDifferences(body, actual);
+  if (fromBody.total === 0) {
+    const remains = await findingRemains({
+      options,
+      check: live,
+      finding,
+      subject: plan.subject,
+      actual,
+    });
+    if (remains === 'no') {
+      status = 'applied';
+      if (requestFailed) reason = REQUEST_FAILED_BUT_WRITTEN;
+    } else {
+      status = 'unexpected';
+      differences = [];
+      reason = remains === 'yes' ? STILL_THERE : NOT_CHECKED_AFTER;
+    }
+  } else if (
+    requestFailed &&
+    securityStoredObjectDifferences(whole, actual).total === 0
+  ) {
+    status = 'failed';
+    reason = REQUEST_FAILED;
+  } else {
+    status = 'unexpected';
+    differences = fromBody.paths;
+  }
+
+  const journaled = withEntryStatus(
+    pending,
+    status === 'applied'
+      ? 'applied'
+      : status === 'failed'
+        ? 'failed'
+        : 'unexpected'
+  );
+  context.journal.entries[context.journal.entries.length - 1] = journaled;
+  const saved = await saveSecurityJournal(context);
+  const reasons = [reason, saved ? undefined : NOT_SAVED_AFTER].filter(Boolean);
+  return {
+    result: {
+      findingId: finding.id,
+      status,
+      ...(reasons.length ? { reason: reasons.join('. ') } : {}),
+      entry: structuredClone(journaled),
+      ...(differences ? { differences } : {}),
+    },
+    stop: status === 'unexpected',
+  };
+}
+
+/**
+ * Whether the finding is still there on what was read back: the check is run
+ * again on that object, and nothing else is read.
+ */
+async function findingRemains({
+  options,
+  check,
+  finding,
+  subject,
+  actual,
+}: {
+  options: ApplySecurityMitigationsOptions;
+  check: SecurityCheck;
+  finding: SecurityFinding;
+  subject: { type: string; id: string } | undefined;
+  actual: unknown;
+}): Promise<'yes' | 'no' | 'unknown'> {
+  try {
+    const after = await runSecurityChecks({
+      checks: [check],
+      policy: options.policy,
+      deployment: options.deployment,
+      realm: options.realm,
+      params: options.params ?? {},
+      readSource: () => structuredClone(actual),
+    });
+    if (!after.evaluatedChecks.includes(check.id)) return 'unknown';
+    return after.findings.some(
+      (item) =>
+        item.id === finding.id ||
+        (subject !== undefined &&
+          item.subject.type === subject.type &&
+          item.subject.id === subject.id)
+    )
+      ? 'yes'
+      : 'no';
+  } catch {
+    return 'unknown';
+  }
+}

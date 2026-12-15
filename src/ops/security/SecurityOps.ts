@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import Constants from '../../shared/Constants';
 import type { State } from '../../shared/State';
 import { FrodoError } from '../FrodoError';
+import { applySecurityMitigations, type SecurityWriteInternals } from './Apply';
 import {
   acceptSecurityBaseline,
   assertSecurityRisk,
@@ -24,8 +25,13 @@ import {
   securityPolicyProblems,
   simulateSecurityMitigation,
 } from './Evaluate';
-import type { SecurityJournal, SecurityJournalEntry } from './Journal';
+import {
+  validateSecurityJournal,
+  type SecurityJournal,
+  type SecurityJournalEntry,
+} from './Journal';
 import { resolveSecurityWritePlans } from './Mitigate';
+import { revertSecurityMitigations } from './Revert';
 import type {
   SecurityBaseline,
   SecurityCatalogueInput,
@@ -110,6 +116,28 @@ export type SecurityMitigations = {
     findings: SecurityFinding[],
     options?: PlanSecurityMitigationOptions
   ): Promise<SecurityWritePlan[]>;
+  /**
+   * EXPERIMENTAL: write the mitigation of findings to a Cloud tenant, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (today one: the HttpOnly flag of the journey cookie of a realm, from `false` to `true`); the deployment is a Cloud tenant whose environment information says that it is neither immutable nor locked (asked again for every finding, and an answer that cannot be read is a refusal); the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object of the source back, as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration. The `saveJournal` hook is called again, with the entry as it ended, after the write.
+   * @experimental
+   * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
+   * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, realm, policy, layers and runtime versions of the plan
+   * @returns {Promise<SecurityWriteResult[]>} a promise resolving to one result for each finding, in the order of the findings
+   * @throws {FrodoError} before anything is read or written, if `saveJournal` is not a function, the journal or the approvals are not usable, an entry of the findings is not a finding, the findings are from more than one realm or from another realm than the one given, or an option is not usable
+   */
+  apply(
+    findings: SecurityFinding[],
+    options: ApplySecurityMitigationOptions
+  ): Promise<SecurityWriteResult[]>;
+  /**
+   * EXPERIMENTAL: write back the values that a journal says a mitigation replaced, for the entries that a run or finding ids select, one entry at a time, in the order of the journal. An entry is reverted only when it is an applied, reversible entry of a check of the library whose changes are exactly the inverse of a write on the list of writes that the library may make (the journal is data that a caller hands back, so what an entry says is never enough: the origin of its check comes from the catalogue, and the source of its writer from the check, never from the entry). Any other selected entry is refused with the reason, and a second revert of an entry is such a refusal. For an entry that can be reverted the environment is asked again, the object of the realm of the entry is read again, and every property of the entry must still be what the entry says it was given (otherwise the result is `changed` and nothing is written); the object that is sent is the object that was read with only those properties set to what they had, so that a change that someone made to another property since is kept. The entry is `pending` in the journal, through `saveJournal`, before the request, and the object is read back and compared as `apply` does; an `unexpected` read-back stops the run and is never put back. The same limits hold: no revision precondition is sent, so a change made between the read and the request is overwritten and not seen.
+   * @experimental
+   * @param {RevertSecurityMitigationOptions} options The journal, the run or the finding ids that select the entries, the realm that the call is for (optional), and the `saveJournal` hook (required)
+   * @returns {Promise<SecurityWriteResult[]>} a promise resolving to one result for each selected entry, in the order of the journal; each result carries the entry, with its realm, in the state it ended in
+   * @throws {FrodoError} before anything is read or written, if `saveJournal` is not a function, the journal is not usable, or the selector names nothing
+   */
+  revert(
+    options: RevertSecurityMitigationOptions
+  ): Promise<SecurityWriteResult[]>;
 };
 
 /**
@@ -176,9 +204,7 @@ export interface PlanSecurityMitigationOptions {
 /**
  * The options that apply the mitigation of findings: what a plan is made from,
  * what the caller approved, and where the journal of the changes goes. The
- * source is read by the library itself. No method takes these options yet:
- * they are the options of the method that applies a mitigation, which a later
- * change adds.
+ * source is read by the library itself, so there is no `readSource`.
  *
  * @experimental
  */
@@ -202,9 +228,7 @@ export interface ApplySecurityMitigationOptions extends Omit<
 }
 
 /**
- * The options that revert changes that a journal records. No method takes
- * these options yet: they are the options of the method that reverts a
- * mitigation, which a later change adds.
+ * The options that revert changes that a journal records.
  *
  * @experimental
  */
@@ -215,6 +239,8 @@ export interface RevertSecurityMitigationOptions {
   run?: string;
   /** Revert the entries of these findings (within the run, when a run is given). At least one of `run` and `findingIds` is required. */
   findingIds?: string[];
+  /** The realm that the call is for. When it is given, an entry of another realm is refused and nothing is requested for it; when it is left out, every realm that the selected entries name is written, and each result carries the realm of its entry, so that a caller can ask before it calls. */
+  realm?: string;
   /**
    * Required, as for applying: a write is never made without a place for its
    * journal. It is called with the whole next journal, and awaited, before each
@@ -227,8 +253,7 @@ export interface RevertSecurityMitigationOptions {
 /**
  * What became of one finding when its mitigation was applied, or of one entry
  * of a journal when it was reverted. One result for each, in the order of the
- * input. No method returns it yet: it is the result of the methods that apply
- * and revert a mitigation, which a later change adds.
+ * input.
  *
  * @experimental
  */
@@ -239,9 +264,9 @@ export interface SecurityWriteResult {
   status: SecurityWriteResultStatus;
   /** Why nothing was written, or what went wrong. A fixed text that names no value of the configuration. */
   reason?: string;
-  /** The journal entry of the write, in the state it ended in. */
+  /** The journal entry of the write, in the state it ended in; present when an entry was made (apply) or selected (revert). */
   entry?: SecurityJournalEntry;
-  /** The paths where the read-back differs from what was expected: names only, never values. Present when the status is `unexpected`. */
+  /** The paths where the read-back differs from what was expected: names only, never values. Present when the status is `unexpected`, and then empty when the object is as expected but the finding is still there. */
   differences?: string[];
 }
 
@@ -478,6 +503,47 @@ function mergePolicy(
   }
 }
 
+/**
+ * What the methods that take findings check first: the findings are a list of
+ * findings (each with a text `id`, `check` and `realm`), they are of one realm,
+ * and it is the realm that was asked for, if one was. Returns the canonical
+ * realm, or `undefined` for no findings. The verb only says which method
+ * asked, in the messages.
+ */
+function realmOfFindings(
+  findings: SecurityFinding[],
+  realm: string | undefined,
+  verb: 'plan' | 'apply'
+): string | undefined {
+  if (!Array.isArray(findings))
+    throw new FrodoError(`The findings to ${verb} are not a list`);
+  for (const [position, finding] of findings.entries())
+    if (
+      !finding ||
+      typeof finding !== 'object' ||
+      typeof finding.id !== 'string' ||
+      typeof finding.check !== 'string' ||
+      typeof finding.realm !== 'string'
+    )
+      throw new FrodoError(
+        `The entry ${position} of the findings to ${verb} is not a finding`
+      );
+  if (!findings.length) return undefined;
+  const realms = new Set(
+    findings.map((finding) => canonicalSecurityRealm(finding.realm))
+  );
+  if (realms.size > 1)
+    throw new FrodoError(
+      `The findings are from more than one realm: ${[...realms].join(', ')}`
+    );
+  const [findingsRealm] = realms;
+  if (realm && canonicalSecurityRealm(realm) !== findingsRealm)
+    throw new FrodoError(
+      `The realm ${canonicalSecurityRealm(realm)} is not the realm of the findings (${findingsRealm})`
+    );
+  return findingsRealm;
+}
+
 /** Plan the mitigation of findings of one realm on live data; nothing is written. */
 export async function planMitigation({
   findings,
@@ -493,32 +559,8 @@ export async function planMitigation({
   findings: SecurityFinding[];
   state: State;
 }): Promise<SecurityWritePlan[]> {
-  if (!Array.isArray(findings))
-    throw new FrodoError('The findings to plan are not a list');
-  for (const [position, finding] of findings.entries())
-    if (
-      !finding ||
-      typeof finding !== 'object' ||
-      typeof finding.id !== 'string' ||
-      typeof finding.check !== 'string' ||
-      typeof finding.realm !== 'string'
-    )
-      throw new FrodoError(
-        `The entry ${position} of the findings to plan is not a finding`
-      );
-  if (!findings.length) return [];
-  const realms = new Set(
-    findings.map((finding) => canonicalSecurityRealm(finding.realm))
-  );
-  if (realms.size > 1)
-    throw new FrodoError(
-      `The findings are from more than one realm: ${[...realms].join(', ')}`
-    );
-  const [findingsRealm] = realms;
-  if (realm && canonicalSecurityRealm(realm) !== findingsRealm)
-    throw new FrodoError(
-      `The realm ${canonicalSecurityRealm(realm)} is not the realm of the findings (${findingsRealm})`
-    );
+  const findingsRealm = realmOfFindings(findings, realm, 'plan');
+  if (findingsRealm === undefined) return [];
   const { deployment, targetRealm, policy, loaded } = prepareSecurity({
     realm: findingsRealm,
     policy: policyOverride,
@@ -545,6 +587,131 @@ export async function planMitigation({
       `Error planning security mitigations in ${targetRealm}`,
       error
     );
+  }
+}
+
+/** A copy of caller data, or the error that says it cannot be read: data that does not come from JSON (a proxy, a getter that throws) is refused before the first request. */
+function copyOfCallerData<T>(value: T, what: string): T {
+  try {
+    return structuredClone(value);
+  } catch {
+    throw new FrodoError(`${what} cannot be read`);
+  }
+}
+
+const NO_JOURNAL_HOOK =
+  'A journal hook (saveJournal) is required: a write is never made without a place for its journal';
+
+/** Apply the mitigation of findings of one realm; the seams are for tests only. */
+export async function applyMitigation(
+  {
+    findings,
+    approvals = [],
+    journal = null,
+    saveJournal,
+    params,
+    realm,
+    policy: policyOverride,
+    layers,
+    versions,
+    allowCustomAutomatic,
+    state,
+  }: ApplySecurityMitigationOptions & {
+    findings: SecurityFinding[];
+    state: State;
+  },
+  internals?: SecurityWriteInternals
+): Promise<SecurityWriteResult[]> {
+  if (typeof saveJournal !== 'function') throw new FrodoError(NO_JOURNAL_HOOK);
+  // the journal first, and as data: what is checked is what is used
+  const held: SecurityJournal =
+    journal === null
+      ? { schema: 1, entries: [] }
+      : copyOfCallerData(journal, 'The security journal');
+  validateSecurityJournal(held);
+  if (!Array.isArray(approvals))
+    throw new FrodoError('The approvals are not a list');
+  const approved = copyOfCallerData(approvals, 'The approvals');
+  const findingsRealm = realmOfFindings(findings, realm, 'apply');
+  if (findingsRealm === undefined) return [];
+  const asked = copyOfCallerData(findings, 'The findings');
+  const { deployment, targetRealm, runtimeVersions, policy, loaded } =
+    prepareSecurity({
+      realm: findingsRealm,
+      policy: policyOverride,
+      layers,
+      versions,
+      allowCustomAutomatic,
+      state,
+    });
+  try {
+    return await applySecurityMitigations(
+      {
+        findings: asked,
+        loaded,
+        policy,
+        deployment,
+        realm: targetRealm,
+        versions: {
+          lib: runtimeVersions.lib,
+          catalogue: BUILTIN_SECURITY_CATALOGUE.catalogue,
+        },
+        params,
+        approvals: approved,
+        journal: held,
+        saveJournal,
+        state,
+      },
+      internals
+    );
+  } catch (error) {
+    if (error instanceof FrodoError) throw error;
+    throw new FrodoError(
+      `Error applying security mitigations in ${targetRealm}`,
+      error
+    );
+  }
+}
+
+/** Revert the changes that a journal records; the seams are for tests only. */
+export async function revertMitigation(
+  {
+    journal,
+    run,
+    findingIds,
+    realm,
+    saveJournal,
+    state,
+  }: RevertSecurityMitigationOptions & { state: State },
+  internals?: SecurityWriteInternals
+): Promise<SecurityWriteResult[]> {
+  if (typeof saveJournal !== 'function') throw new FrodoError(NO_JOURNAL_HOOK);
+  const held = copyOfCallerData(journal, 'The security journal');
+  validateSecurityJournal(held);
+  const { deployment, runtimeVersions, loaded } = prepareSecurity({
+    realm,
+    state,
+  });
+  try {
+    return await revertSecurityMitigations(
+      {
+        journal: held,
+        selector: copyOfCallerData({ run, findingIds }, 'The selector'),
+        realm,
+        loaded,
+        deployment,
+        versions: {
+          lib: runtimeVersions.lib,
+          catalogue: BUILTIN_SECURITY_CATALOGUE.catalogue,
+        },
+        saveJournal,
+        state,
+      },
+      internals
+    );
+  } catch (error) {
+    if (error instanceof FrodoError) throw error;
+    throw new FrodoError('Error reverting security mitigations', error);
   }
 }
 
@@ -735,6 +902,15 @@ export default (state: State): Security => ({
       options: PlanSecurityMitigationOptions = {}
     ) {
       return planMitigation({ ...options, findings, state });
+    },
+    apply(
+      findings: SecurityFinding[],
+      options: ApplySecurityMitigationOptions
+    ) {
+      return applyMitigation({ ...options, findings, state });
+    },
+    revert(options: RevertSecurityMitigationOptions) {
+      return revertMitigation({ ...options, state });
     },
   },
 });

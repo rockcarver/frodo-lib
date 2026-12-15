@@ -1589,6 +1589,7 @@ describe('what a plan can reach', () => {
         'FrodoError',
         'OAuth2ClientSkeleton',
         'PagedResult',
+        'getEnvInfo',
         'getOAuth2Clients',
         'getService',
         'readAuthenticationSettings',
