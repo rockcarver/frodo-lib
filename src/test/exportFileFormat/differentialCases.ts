@@ -49,7 +49,11 @@ export function makeFixedState(): ReturnType<typeof State> {
   return state;
 }
 
-/** The ten keys that are removed unless `keepModifiedProperties` is set (`_rev` has its own switch). */
+/**
+ * The ten keys that the writers removed when the frozen outputs were made, unless `keepModifiedProperties` is set (`_rev`
+ * has its own switch). The list of `ExportFileFormatUtils.ts` has three more since (`lastUpdated`, `updatedBy` and
+ * `updatedByFullName`); they are not here because the frozen outputs were written without them.
+ */
 export const MODIFIED_KEYS = [
   'lastModifiedBy',
   'lastModifiedDate',
