@@ -24,6 +24,7 @@ import {
   securityPolicyProblems,
   simulateSecurityMitigation,
 } from './Evaluate';
+import type { SecurityJournal, SecurityJournalEntry } from './Journal';
 import { resolveSecurityWritePlans } from './Mitigate';
 import type {
   SecurityBaseline,
@@ -39,7 +40,9 @@ import type {
   SecuritySourceNotApplicable,
   SecuritySourceReader,
   SecurityVersions,
+  SecurityWriteApproval,
   SecurityWritePlan,
+  SecurityWriteResultStatus,
 } from './SecurityTypes';
 import { createSecuritySourceReader } from './Sources';
 
@@ -168,6 +171,78 @@ export interface PlanSecurityMitigationOptions {
   versions?: SecurityVersions;
   allowCustomAutomatic?: boolean;
   readSource?: SecuritySourceReader;
+}
+
+/**
+ * The options that apply the mitigation of findings: what a plan is made from,
+ * what the caller approved, and where the journal of the changes goes. The
+ * source is read by the library itself. No method takes these options yet:
+ * they are the options of the method that applies a mitigation, which a later
+ * change adds.
+ *
+ * @experimental
+ */
+export interface ApplySecurityMitigationOptions extends Omit<
+  PlanSecurityMitigationOptions,
+  'readSource'
+> {
+  /** What the caller approved, one entry for each finding it approved: a finding without an approval is refused. */
+  approvals?: SecurityWriteApproval[];
+  /** The journal that the caller holds, or `null` for a new one. It is checked before anything else. */
+  journal?: SecurityJournal | null;
+  /**
+   * Required: a write is never made without a place for its journal. It is
+   * called with the whole next journal, and awaited, before each write (the
+   * entry of the write is `pending` in it) and after it (the entry says how it
+   * went). When it rejects or throws before a write, that write is not made.
+   * The library never reads or writes a file: this is where the caller stores
+   * the journal.
+   */
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
+}
+
+/**
+ * The options that revert changes that a journal records. No method takes
+ * these options yet: they are the options of the method that reverts a
+ * mitigation, which a later change adds.
+ *
+ * @experimental
+ */
+export interface RevertSecurityMitigationOptions {
+  /** The journal that holds the entries to revert. It is checked before anything else. */
+  journal: SecurityJournal;
+  /** Revert the entries of this run. */
+  run?: string;
+  /** Revert the entries of these findings (within the run, when a run is given). At least one of `run` and `findingIds` is required. */
+  findingIds?: string[];
+  /**
+   * Required, as for applying: a write is never made without a place for its
+   * journal. It is called with the whole next journal, and awaited, before each
+   * write and after it. When it rejects or throws before a write, that write
+   * is not made.
+   */
+  saveJournal: (next: SecurityJournal) => void | Promise<void>;
+}
+
+/**
+ * What became of one finding when its mitigation was applied, or of one entry
+ * of a journal when it was reverted. One result for each, in the order of the
+ * input. No method returns it yet: it is the result of the methods that apply
+ * and revert a mitigation, which a later change adds.
+ *
+ * @experimental
+ */
+export interface SecurityWriteResult {
+  /** The id of the finding. */
+  findingId: string;
+  /** What became of it: one of the words of {@link SecurityWriteResultStatus}. */
+  status: SecurityWriteResultStatus;
+  /** Why nothing was written, or what went wrong. A fixed text that names no value of the configuration. */
+  reason?: string;
+  /** The journal entry of the write, in the state it ended in. */
+  entry?: SecurityJournalEntry;
+  /** The paths where the read-back differs from what was expected: names only, never values. Present when the status is `unexpected`. */
+  differences?: string[];
 }
 
 /**
