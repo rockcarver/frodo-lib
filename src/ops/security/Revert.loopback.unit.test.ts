@@ -559,6 +559,18 @@ describe('what the read-back says of a revert', () => {
     });
   });
 
+  it('is unexpected when the request failed and the read-back shows something else than the change', async () => {
+    const setup = await applied();
+    tenant.writes.push({
+      status: 500,
+      storeAnyway: true,
+      stored: (body) => ({ ...body, added: 1 }),
+    });
+    const [result] = await setup.revert();
+    expect(result.status).toBe('unexpected');
+    expect(result.differences).toEqual(['added']);
+  });
+
   it('is unreadable, with the entry left pending, when the read-back cannot be made', async () => {
     const setup = await applied();
     tenant.beforeWrite = () => {

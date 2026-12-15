@@ -356,6 +356,49 @@ describe('what comes from the library and not from the journal', () => {
   });
 });
 
+describe('what the call carries from one entry to the next', () => {
+  it('puts the entry back as it was in the working journal when the hook fails before its request', async () => {
+    const { options } = setup(journalOf(cookieEntry('a'), cookieEntry('b')));
+    const seen: string[][] = [];
+    let calls = 0;
+    options.saveJournal = (journal) => {
+      seen.push(journal.entries.map((entry) => entry.status));
+      if (++calls === 1) throw new Error(SECRET);
+    };
+    const results = await revertSecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => memoryWriter(),
+    });
+    expect(results.map((result) => result.status)).toEqual([
+      'refused',
+      'reverted',
+    ]);
+    // the second call of the hook (the entry b, pending) shows the entry a as it was
+    expect(seen[1]).toEqual(['applied', 'pending']);
+  });
+
+  it('stops at an object that cannot be read back: the entries after it are skipped and nothing more is written', async () => {
+    const { options } = setup(journalOf(cookieEntry('a'), cookieEntry('b')));
+    const writer = memoryWriter();
+    const real = writer.read;
+    let reads = 0;
+    writer.read = jest.fn(async () => {
+      if (++reads === 2) throw new Error(SECRET);
+      return real();
+    }) as never;
+    const results = await revertSecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => writer,
+    });
+    expect(results.map((result) => result.status)).toEqual([
+      'unreadable',
+      'skipped',
+    ]);
+    expect(writer.write).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(results)).not.toContain(SECRET);
+  });
+});
+
 describe('what the writer is asked before it writes', () => {
   it('may say that the object is not to be sent, and then nothing is written and the entry is what it was', async () => {
     const { options, journals } = setup(journalOf(cookieEntry()));

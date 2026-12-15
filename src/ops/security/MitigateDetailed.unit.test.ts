@@ -183,6 +183,23 @@ describe('the plan with what it was resolved from', () => {
   });
 });
 
+describe('the plan of a finding whose simulation does not clear it', () => {
+  it('gives no check, data or parameters: only a plan that is ready is handed on to what writes', async () => {
+    const answers = { 'authn-settings': settings(false) };
+    const findings = await scan([TREE_COOKIE], readerOf(answers));
+    const changed = structuredClone(loaded);
+    (
+      changed.checks.find((check) => check.id === TREE_COOKIE) as SecurityCheck
+    ).mitigation.script = [];
+    const [detail] = await resolveSecurityWritePlansDetailed(
+      resolveOptions(findings, readerOf(answers), { loaded: changed })
+    );
+    expect(detail.plan.status).toBe('refused');
+    expect(detail.plan.writesDigest).toBeUndefined();
+    expect(Object.keys(detail)).toEqual(['plan']);
+  });
+});
+
 describe('the digest of the raw writes of a plan, for writes that cannot be written out', () => {
   const grants = 'advancedOAuth2ClientConfig.grantTypes';
   const grantCheck = (): SecurityCheck =>

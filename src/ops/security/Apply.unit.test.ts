@@ -499,6 +499,67 @@ describe('the environment, asked of the seam', () => {
   });
 });
 
+describe('what the call carries from one finding to the next', () => {
+  const allowed = [...ALLOWED_SECURITY_WRITES, LOCKOUT_ROW];
+
+  it('takes the entry of a finding out of the working journal when the hook fails before its request, so that the next finding does not carry it', async () => {
+    const data = settings();
+    const { options } = await setup([TREE_COOKIE, LOCKOUT], { data });
+    const { writer } = memoryWriter(data);
+    const seen: string[][] = [];
+    let calls = 0;
+    options.saveJournal = (journal) => {
+      seen.push(journal.entries.map((entry) => entry.findingId));
+      if (++calls === 1) throw new Error(SECRET);
+    };
+    const results = await applySecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => writer,
+      allowed,
+    });
+    expect(results.map((result) => result.status)).toEqual([
+      'refused',
+      'applied',
+    ]);
+    expect(seen).toEqual([
+      [options.findings[0].id],
+      [options.findings[1].id],
+      [options.findings[1].id],
+    ]);
+  });
+
+  it('takes the credential and the realm of the call, never a member of the finding that the caller could have changed', async () => {
+    const { options } = await setup();
+    options.findings = options.findings.map((finding) => ({
+      ...finding,
+      realm: '/bravo',
+    }));
+    const { writer } = memoryWriter();
+    const asked: string[] = [];
+    const [result] = await applySecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: (request) => {
+        asked.push(request.realm);
+        return writer;
+      },
+    });
+    expect(asked).toEqual(['/alpha']);
+    expect(result.status).toBe('applied');
+    expect(result.entry?.realm).toBe('/alpha');
+  });
+
+  it('refuses an identity of the credential that is an empty text', async () => {
+    const state = stateOf();
+    state.setServiceAccountId('');
+    const { call, journals } = await setup([TREE_COOKIE], { state });
+    const { writer } = memoryWriter();
+    const [result] = await call({ readEnvInfo: open, writerFor: () => writer });
+    expect(result.status).toBe('refused');
+    expect(writer.write).not.toHaveBeenCalled();
+    expect(journals).toHaveLength(0);
+  });
+});
+
 describe('what goes wrong inside the code itself', () => {
   it('is said as unexpected, stops the run, and is never a reason to write', async () => {
     const data = settings();
@@ -617,6 +678,68 @@ describe('what goes wrong inside the code itself', () => {
       expect(result.differences).toEqual([]);
     }
   );
+});
+
+describe('what goes wrong after the request', () => {
+  it('is said as unexpected, with the entry left pending, when the object that was read back cannot be compared', async () => {
+    const data = settings();
+    const { options } = await setup([TREE_COOKIE, LOCKOUT], { data });
+    const { writer } = memoryWriter(data);
+    const real = writer.read;
+    let reads = 0;
+    writer.read = jest.fn(async () => {
+      if (++reads === 2)
+        return {
+          get trees(): unknown {
+            throw new Error(SECRET);
+          },
+        };
+      return real();
+    }) as never;
+    const results = await applySecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => writer,
+      allowed: [...ALLOWED_SECURITY_WRITES, LOCKOUT_ROW],
+    });
+    expect(results[0]).toMatchObject({
+      status: 'unexpected',
+      reason: UNKNOWN_ERROR,
+      differences: [],
+    });
+    expect(results[0].entry?.status).toBe('pending');
+    expect(results[1]).toMatchObject({ status: 'skipped' });
+    expect(JSON.stringify(results)).not.toContain(SECRET);
+  });
+
+  it('says that the finding could not be checked when the check throws on the read-back', async () => {
+    const { options } = await setup();
+    const { writer } = memoryWriter();
+    let broken = false;
+    const { policy: real } = options;
+    // the option is read again when the check is run on the read-back, and then it fails
+    Object.defineProperty(options, 'policy', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (broken) throw new Error(SECRET);
+        return real;
+      },
+    });
+    const write = writer.write;
+    writer.write = jest.fn(async (whole: unknown) => {
+      await write(whole);
+      broken = true;
+    }) as never;
+    const [result] = await applySecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => writer,
+    });
+    expect(result.status).toBe('unexpected');
+    expect(result.reason).toBe(
+      'The finding could not be checked on the read-back'
+    );
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+  });
 });
 
 describe('the list of writes, as the call is given it', () => {
