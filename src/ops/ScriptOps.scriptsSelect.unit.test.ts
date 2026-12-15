@@ -1013,7 +1013,10 @@ describe('pushScriptsConfig with select', () => {
         ['alpha/a1', undefined, undefined],
         [CONFIG('alpha', 'a2'), 'error', undefined],
       ]);
-      expect(everythingOf(outcomes[1].error)).toContain(CONFIG('alpha', 'a1'));
+      expect(everythingOf(outcomes[1].error)).toContain(
+        `holds the same _id as the file ${CONFIG('alpha', 'a1')}`
+      );
+      expect(everythingOf(outcomes[1].error)).not.toContain('only in case');
       expect(everythingOf(outcomes[1].error)).not.toContain('"a1"');
       expect(requestsOf(tenant)).toEqual([
         READ('alpha', 'a1'),

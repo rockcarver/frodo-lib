@@ -894,8 +894,9 @@ describe('the selected push', () => {
         ['alpha/x', undefined, undefined],
       ]);
       expect(everythingOf(outcomes[0].error)).toContain(
-        'realms/alpha/toys/a-first.json'
+        'holds the same _id as the file realms/alpha/toys/a-first.json'
       );
+      expect(everythingOf(outcomes[0].error)).not.toContain('only in case');
     });
 
     it('does not count a file of an object that was not selected as the holder of an id: only the files of the selected objects are compared', async () => {
@@ -919,6 +920,9 @@ describe('the selected push', () => {
         ['realms/alpha/toys/c-case.json', 'error'],
         ['alpha/x', undefined],
       ]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'differs from the _id of the file realms/alpha/toys/b-second.json only in case'
+      );
     });
   });
 
