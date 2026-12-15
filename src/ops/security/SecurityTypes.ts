@@ -313,7 +313,66 @@ export interface SecurityWritePlan {
   };
   /** Why the status is `refused`, `unreadable`, `gone` or `changed`. */
   reason?: string;
+  /**
+   * A digest of what a person is asked to approve: the raw `writes` and the
+   * `confirm` messages of the `report`, as they are now. Present only when the
+   * status is `ready`. It is lower case hexadecimal text (SHA-256) and holds
+   * none of the values it covers. A caller that approves the plan passes it
+   * back in a {@link SecurityWriteApproval}; a plan whose writes or `confirm`
+   * messages differ has another digest, and the approval no longer matches.
+   */
+  writesDigest?: string;
 }
+
+/**
+ * What a caller approved for one finding: the digest of the plan that it was
+ * shown. An approval is for one finding and for exactly what its plan said at
+ * the time, and nothing else.
+ *
+ * @experimental
+ */
+export interface SecurityWriteApproval {
+  /** The id of the finding that is approved. */
+  findingId: string;
+  /** The `writesDigest` of the plan that was shown. */
+  writesDigest: string;
+}
+
+/**
+ * What became of one finding (when its mitigation was applied) or one journal
+ * entry (when it was reverted).
+ *
+ * - `applied`: the change was written, read back as expected, and the finding
+ *   is gone on the read-back.
+ * - `reverted`: the revert was written and read back as expected.
+ * - `refused`: nothing was written; the `reason` names the cause (the
+ *   environment, the list of writes the library may make, the approval, a
+ *   precondition, a customer layer).
+ * - `changed`: nothing was written; the finding (apply) or the property
+ *   (revert) is not what was seen or journaled.
+ * - `gone`, `unreadable` and `manual`: as in {@link SecurityWritePlanStatus};
+ *   nothing was written.
+ * - `failed`: the platform refused the write, or the request failed, and the
+ *   read-back shows no change.
+ * - `unexpected`: the read-back differs from what was expected in any path,
+ *   the planned one included; `differences` lists the paths, and the run
+ *   stops.
+ * - `skipped`: not tried, because an earlier finding of the run was
+ *   `unexpected`.
+ *
+ * @experimental
+ */
+export type SecurityWriteResultStatus =
+  | 'applied'
+  | 'reverted'
+  | 'refused'
+  | 'changed'
+  | 'gone'
+  | 'unreadable'
+  | 'manual'
+  | 'failed'
+  | 'unexpected'
+  | 'skipped';
 
 export interface SecurityFinding {
   id: string;

@@ -16,6 +16,7 @@ import type {
   SecuritySourceReader,
   SecurityWritePlan,
 } from './SecurityTypes';
+import { securityWritesDigest } from './WriteApproval';
 
 type DataObject = Record<string, unknown>;
 
@@ -338,6 +339,9 @@ export async function resolveSecurityWritePlans({
       report,
       simulation,
       ...(reason ? { reason } : {}),
+      ...(simulation.clears
+        ? { writesDigest: securityWritesDigest(writes, report.preconditions) }
+        : {}),
     };
   }
   return plans;

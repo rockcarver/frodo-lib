@@ -1,0 +1,489 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only WriteApproval.unit
+ *
+ * The digest of what a plan would write and ask, and the check of an approval
+ * against a fresh plan. No tenant and no recording: the sources are answered
+ * by `readSource`, as in a scan.
+ */
+import { jest } from '@jest/globals';
+import StateImpl from '../../shared/State';
+import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import { loadSecurityCatalogue } from './Catalogue';
+import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import {
+  planMitigation,
+  scanSecurity,
+  type PlanSecurityMitigationOptions,
+  type ScanSecurityOptions,
+} from './SecurityOps';
+import type {
+  SecurityCheck,
+  SecurityFinding,
+  SecurityResolvedWrite,
+  SecuritySourceName,
+  SecurityWriteApproval,
+  SecurityWritePlan,
+} from './SecurityTypes';
+import {
+  checkSecurityWriteApproval,
+  securityWritesDigest,
+} from './WriteApproval';
+
+const policy = policyJson as Record<string, unknown>;
+const versions = { lib: NEWEST_VERSION };
+const state = StateImpl({
+  deploymentType: 'cloud',
+  host: 'https://example.invalid/am',
+  realm: 'alpha',
+});
+const loaded = loadSecurityCatalogue({ policy, versions, mode: 'author' });
+const TREE_COOKIE = 'authn.tree-cookie-not-httponly';
+
+type Answers = Partial<Record<SecuritySourceName, unknown>>;
+/** A source reader that answers from the data (a copy each time) and fails on a source that nobody expects. */
+const readerOf = (answers: Answers) =>
+  jest.fn((name: SecuritySourceName) => {
+    if (!(name in answers))
+      throw new Error(`the source ${name} was read, and nobody expected it`);
+    return structuredClone(answers[name]);
+  });
+const scan = async (
+  checks: string[],
+  readSource: ScanSecurityOptions['readSource'],
+  extra: Partial<ScanSecurityOptions> = {}
+): Promise<SecurityFinding[]> =>
+  (
+    await scanSecurity({
+      state,
+      realm: 'alpha',
+      versions,
+      checks,
+      readSource,
+      ...extra,
+    })
+  ).findings;
+const plan = (
+  findings: SecurityFinding[],
+  readSource: ScanSecurityOptions['readSource'],
+  extra: PlanSecurityMitigationOptions = {}
+): Promise<SecurityWritePlan[]> =>
+  planMitigation({ state, findings, versions, readSource, ...extra });
+
+const treeCookie = (httpOnly: boolean) => ({
+  trees: { authenticationTreeCookieHttpOnly: httpOnly },
+});
+const setStep = (path: string, from: unknown, to: unknown) =>
+  ({ op: 'set', path, from, to, writes: true }) as SecurityResolvedWrite;
+const assertStep = (path: string, value: unknown) =>
+  ({
+    op: 'assert',
+    that: { path, op: 'eq', value },
+    writes: false,
+  }) as SecurityResolvedWrite;
+
+/** A plan that is ready, with the digest that the library would give it. */
+const readyPlan = (
+  writes: SecurityResolvedWrite[],
+  confirm: string[],
+  over: Partial<SecurityWritePlan> = {}
+): SecurityWritePlan => {
+  const preconditions = confirm.map((message) => ({
+    kind: 'confirm' as const,
+    message,
+  }));
+  return {
+    findingId: 'SEC-ATH-0123ABCD',
+    status: 'ready',
+    fingerprint: 'abcdef012345',
+    writes,
+    report: {
+      strategy: 'guarded',
+      summary: 'Fix it.',
+      params: {},
+      steps: [],
+      preconditions,
+      reversible: true,
+    },
+    writesDigest: securityWritesDigest(writes, preconditions),
+    ...over,
+  };
+};
+
+describe('the digest of what a plan would write and ask', () => {
+  const writes = [
+    setStep('trees.flag', false, true),
+    assertStep('trees.flag', true),
+  ];
+  const messages = ['One thing may stop working.'];
+  const confirm = (list: string[]) =>
+    list.map((message) => ({ kind: 'confirm' as const, message }));
+  const digest = securityWritesDigest(writes, confirm(messages));
+
+  it('is lower case hexadecimal SHA-256 text, the same for the same input every time', () => {
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      securityWritesDigest(structuredClone(writes), confirm(messages))
+    ).toBe(digest);
+  });
+
+  it('does not depend on the order of the members of an object', () => {
+    const reordered = [
+      {
+        writes: true,
+        to: true,
+        from: false,
+        path: 'trees.flag',
+        op: 'set',
+      } as SecurityResolvedWrite,
+      {
+        writes: false,
+        that: { value: true, op: 'eq', path: 'trees.flag' },
+        op: 'assert',
+      } as SecurityResolvedWrite,
+    ];
+    expect(securityWritesDigest(reordered, confirm(messages))).toBe(digest);
+  });
+
+  it.each([
+    [
+      'the value that would be written',
+      [setStep('trees.flag', false, 'yes'), writes[1]],
+      messages,
+    ],
+    [
+      'the value that it replaces',
+      [setStep('trees.flag', null, true), writes[1]],
+      messages,
+    ],
+    [
+      'the path that would be written',
+      [setStep('trees.other', false, true), writes[1]],
+      messages,
+    ],
+    [
+      'an assertion that has to hold afterwards',
+      [writes[0], assertStep('trees.flag', false)],
+      messages,
+    ],
+    ['a step that is added', [...writes, setStep('a.b', 1, 2)], messages],
+    ['the order of the steps', [writes[1], writes[0]], messages],
+    ['a step that is left out', [writes[0]], messages],
+    ['the text of a confirm message', writes, ['One thing may stop working!']],
+    ['a confirm message that is added', writes, [...messages, 'Another.']],
+    ['no confirm message', writes, []],
+    [
+      'the order of two confirm messages',
+      writes,
+      ['One thing may stop working.', 'Another.'].reverse(),
+    ],
+  ])('changes with %s', (_name, otherWrites, otherMessages) => {
+    const other = securityWritesDigest(
+      otherWrites as SecurityResolvedWrite[],
+      confirm(otherMessages as string[])
+    );
+    expect(other).toMatch(/^[0-9a-f]{64}$/);
+    expect(other).not.toBe(digest);
+  });
+
+  it('counts the confirm messages and nothing else of the preconditions', () => {
+    const preconditions = [
+      ...confirm(messages),
+      { kind: 'references' as const, message: 'Check who uses it.' },
+      { kind: 'traffic' as const, message: 'Look at the traffic.' },
+    ];
+    expect(securityWritesDigest(writes, preconditions)).toBe(digest);
+    expect(securityWritesDigest(writes, undefined)).toBe(
+      securityWritesDigest(writes, [])
+    );
+  });
+
+  it('holds none of the values that it covers', () => {
+    const secret = 'placeholder-secret-value-0001';
+    const text = securityWritesDigest(
+      [setStep('a.b', secret, `${secret}-next`)],
+      confirm([secret])
+    );
+    expect(text).not.toContain(secret);
+  });
+});
+
+describe('the check of an approval against a fresh plan', () => {
+  const writes = [
+    setStep('trees.flag', false, true),
+    assertStep('trees.flag', true),
+  ];
+  const messages = ['One thing may stop working.'];
+  const fresh = readyPlan(writes, messages);
+  const approved: SecurityWriteApproval = {
+    findingId: fresh.findingId,
+    writesDigest: fresh.writesDigest as string,
+  };
+  const check = (
+    approval: SecurityWriteApproval | undefined,
+    over: Partial<SecurityWritePlan> = {},
+    fingerprint = 'abcdef012345'
+  ) =>
+    checkSecurityWriteApproval({
+      plan: { ...fresh, ...over },
+      approval,
+      fingerprint,
+    });
+
+  it('approves the plan whose digest it holds, for the finding that the caller saw', () => {
+    expect(check(approved)).toEqual({ approved: true });
+  });
+
+  it.each([
+    ['no approval', undefined, 'The finding has no approval'],
+    [
+      'a null approval',
+      null as unknown as SecurityWriteApproval,
+      'The finding has no approval',
+    ],
+    [
+      'an approval that is not an object',
+      'yes' as unknown as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval without a finding id',
+      { writesDigest: approved.writesDigest } as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval with an empty finding id',
+      { ...approved, findingId: '' },
+      'The approval is not well formed',
+    ],
+    [
+      'an approval without a digest',
+      { findingId: approved.findingId } as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval with a digest that is not text',
+      { ...approved, writesDigest: 42 as unknown as string },
+      'The approval is not well formed',
+    ],
+    [
+      'an approval with an empty digest',
+      { ...approved, writesDigest: '' },
+      'The approval is not well formed',
+    ],
+    [
+      'an approval for another finding',
+      { ...approved, findingId: 'SEC-ATH-FFFFFFFF' },
+      'The approval is for another finding',
+    ],
+    [
+      'a digest that is another digest',
+      { ...approved, writesDigest: 'a'.repeat(64) },
+      'What would be written is not what was approved',
+    ],
+  ])('refuses %s', (_name, approval, reason) => {
+    expect(check(approval)).toEqual({ approved: false, reason });
+  });
+
+  it('refuses when the finding shows something else than the caller saw, with the right digest', () => {
+    expect(check(approved, {}, 'ffffffffffff')).toEqual({
+      approved: false,
+      reason: 'What the finding shows is not what it showed when it was seen',
+    });
+    expect(check(approved, { fingerprint: undefined })).toEqual({
+      approved: false,
+      reason: 'What the finding shows is not what it showed when it was seen',
+    });
+  });
+
+  it.each(['manual', 'changed', 'gone', 'unreadable', 'refused'] as const)(
+    'refuses a plan that is %s, even with the digest of a plan that was ready',
+    (status) => {
+      expect(check(approved, { status })).toEqual({
+        approved: false,
+        reason: 'The plan is not ready, so there is nothing to approve',
+      });
+    }
+  );
+
+  it('refuses when what the plan would write is not what was approved, whatever the plan says its digest is', () => {
+    const other = [setStep('trees.flag', false, 'yes'), writes[1]];
+    expect(
+      check(approved, { writes: other, writesDigest: approved.writesDigest })
+    ).toEqual({
+      approved: false,
+      reason: 'What would be written is not what was approved',
+    });
+  });
+
+  it('works the digest out again: an approval of the right digest holds even if the plan carries another one', () => {
+    expect(check(approved, { writesDigest: 'b'.repeat(64) })).toEqual({
+      approved: true,
+    });
+  });
+
+  it('refuses when a confirm message that the person was shown has changed', () => {
+    const report = fresh.report as NonNullable<SecurityWritePlan['report']>;
+    expect(
+      check(approved, {
+        report: {
+          ...report,
+          preconditions: [{ kind: 'confirm', message: 'Something else.' }],
+        },
+      })
+    ).toEqual({
+      approved: false,
+      reason: 'What would be written is not what was approved',
+    });
+  });
+
+  it('never names a value in a refusal', () => {
+    const secret = 'placeholder-secret-value-0002';
+    const plain = readyPlan([setStep('a.b', secret, `${secret}-x`)], [secret]);
+    const result = checkSecurityWriteApproval({
+      plan: plain,
+      approval: { findingId: plain.findingId, writesDigest: 'c'.repeat(64) },
+      fingerprint: 'abcdef012345',
+    });
+    expect(result.approved).toBe(false);
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+});
+
+describe('the digest on the plans of the library', () => {
+  const tree = () => ({ 'authn-settings': treeCookie(false) }) as Answers;
+
+  it('is on a plan that is ready, and is the digest of its writes and confirm messages', async () => {
+    const readSource = readerOf(tree());
+    const [found] = await plan(
+      await scan([TREE_COOKIE], readSource),
+      readSource
+    );
+    expect(found.status).toBe('ready');
+    expect(found.writesDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(found.writesDigest).toBe(
+      securityWritesDigest(found.writes, found.report?.preconditions)
+    );
+    expect(found.report?.preconditions?.map((item) => item.kind)).toEqual([
+      'confirm',
+    ]);
+  });
+
+  it('is on every plan that is ready and on no other, for every bundled check on its own fixtures', async () => {
+    const seen = { ready: 0, notReady: 0 };
+    for (const check of loaded.checks)
+      for (const fixture of check.tests ?? []) {
+        if (fixture.expect !== 'finding') continue;
+        const readSource = readerOf({ [check.read]: fixture.data });
+        const findings = await scan([check.id], readSource);
+        const plans = await plan(findings, readSource, {
+          params: { [check.id]: fixture.params ?? {} },
+        });
+        for (const found of plans) {
+          if (found.status === 'ready') {
+            seen.ready++;
+            expect(found.writesDigest).toBe(
+              securityWritesDigest(found.writes, found.report?.preconditions)
+            );
+          } else {
+            seen.notReady++;
+            expect('writesDigest' in found).toBe(false);
+          }
+        }
+      }
+    expect(seen.ready).toBeGreaterThan(0);
+    expect(seen.notReady).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['gone', treeCookie(true), 'gone'],
+    ['changed', treeCookie(false), 'changed'],
+  ])('is not on a plan that is %s', async (_name, now, status) => {
+    const before = readerOf(tree());
+    const findings = await scan([TREE_COOKIE], before);
+    const readSource = readerOf({ 'authn-settings': now });
+    const [found] = await plan(
+      status === 'changed'
+        ? findings.map((finding) => ({ ...finding, fingerprint: 'stale' }))
+        : findings,
+      status === 'gone' ? readSource : before
+    );
+    expect(found.status).toBe(status);
+    expect('writesDigest' in found).toBe(false);
+  });
+
+  it('is not on a plan that is refused or manual', async () => {
+    const readSource = readerOf(tree());
+    const [finding] = await scan([TREE_COOKIE], readSource);
+    const [refused] = await plan(
+      [{ ...finding, id: 'SEC-JRN-0123ABCD' }],
+      readSource
+    );
+    expect(refused.status).toBe('refused');
+    expect('writesDigest' in refused).toBe(false);
+    const manualSource = readerOf({
+      'authn-settings': { security: { keyAlias: 'test' } },
+    });
+    const [found] = await plan(
+      await scan(['authn.demo-key-alias'], manualSource),
+      manualSource
+    );
+    expect(found.status).toBe('manual');
+    expect('writesDigest' in found).toBe(false);
+  });
+
+  it('gives an approval that holds against a fresh plan, and that stops holding when a parameter changes what would be written', async () => {
+    const data = {
+      validator: [
+        { type: 'length-based', minPasswordLength: 8, enabled: true },
+      ],
+    };
+    const readSource = readerOf({ 'password-policy': data });
+    const findings = await scan(['password.min-length'], readSource);
+    const [first] = await plan(findings, readSource);
+    expect(first.status).toBe('ready');
+    const approval = {
+      findingId: first.findingId,
+      writesDigest: first.writesDigest as string,
+    };
+    const again = (await plan(findings, readSource))[0];
+    expect(
+      checkSecurityWriteApproval({
+        plan: again,
+        approval,
+        fingerprint: findings[0].fingerprint,
+      })
+    ).toEqual({ approved: true });
+    const stricter = (
+      await plan(findings, readSource, {
+        params: { 'password.min-length': { minLength: 14 } },
+      })
+    )[0];
+    expect(stricter.status).toBe('ready');
+    expect(stricter.writesDigest).not.toBe(first.writesDigest);
+    expect(
+      checkSecurityWriteApproval({
+        plan: stricter,
+        approval,
+        fingerprint: findings[0].fingerprint,
+      })
+    ).toEqual({
+      approved: false,
+      reason: 'What would be written is not what was approved',
+    });
+  });
+
+  it('stops an approval when the policy changes what would be written', async () => {
+    const data = { validator: [] };
+    const readSource = readerOf({ 'password-policy': data });
+    const findings = await scan(['password.min-length'], readSource);
+    const [first] = await plan(findings, readSource);
+    const [other] = await plan(findings, readSource, {
+      policy: { password: { minLength: 20 } },
+    });
+    expect(first.status).toBe('ready');
+    expect(other.status).toBe('ready');
+    expect(other.writesDigest).not.toBe(first.writesDigest);
+  });
+});
