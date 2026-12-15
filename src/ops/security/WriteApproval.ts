@@ -94,10 +94,14 @@ export function checkSecurityWriteApproval({
     return refuse(
       'What the finding shows is not what it showed when it was seen'
     );
-  if (
-    approval.writesDigest !==
-    securityWritesDigest(plan.writes, plan.report?.preconditions)
-  )
+  let digest: string;
+  try {
+    digest = securityWritesDigest(plan.writes, plan.report?.preconditions);
+  } catch {
+    // writes that cannot be written out (a cycle, a nest too deep for any stack) are not what was approved
+    return refuse('What would be written is not what was approved');
+  }
+  if (approval.writesDigest !== digest)
     return refuse('What would be written is not what was approved');
   return { approved: true };
 }

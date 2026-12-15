@@ -374,6 +374,44 @@ describe('the check of an approval against a fresh plan', () => {
     });
   });
 
+  it.each([
+    [
+      'a value that holds itself',
+      () => {
+        const value: Record<string, unknown> = {};
+        value.self = value;
+        return value;
+      },
+    ],
+    ['a BigInt', () => 10n],
+    [
+      'a list nested 200000 levels deep',
+      () => {
+        let value: unknown = [];
+        for (let level = 0; level < 200000; level++) value = [value];
+        return value;
+      },
+    ],
+    [
+      'a value that throws when it is turned into JSON',
+      () => ({
+        toJSON() {
+          throw new Error('placeholder failure');
+        },
+      }),
+    ],
+  ])(
+    'refuses, and does not throw, when the plan holds %s that cannot be written out',
+    (_name, make) => {
+      expect(
+        check(approved, { writes: [setStep('trees.flag', false, make())] })
+      ).toEqual({
+        approved: false,
+        reason: 'What would be written is not what was approved',
+      });
+    }
+  );
+
   it('refuses when a confirm message that the person was shown has changed', () => {
     const report = fresh.report as NonNullable<SecurityWritePlan['report']>;
     expect(

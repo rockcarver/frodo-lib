@@ -296,6 +296,64 @@ describe('an object that was read back with a difference', () => {
       );
     });
 
+    it('gives the same answer for data nested 20000 levels deep on every version of Node: the same, or one difference at the leaf', () => {
+      expect(
+        securityReadBackDifferences(nested(20000, 1), nested(20000, 1))
+      ).toEqual(none);
+      const other = securityReadBackDifferences(
+        nested(20000, 1),
+        nested(20000, 2)
+      );
+      expect(other.total).toBe(1);
+      expect(other.paths[0].split('.')).toHaveLength(
+        SECURITY_READBACK_MAX_DEPTH + 1
+      );
+    });
+
+    it('fails closed for data with more levels than any answer has: one difference, the same on every version of Node', () => {
+      for (const right of [1, 2]) {
+        const answer = securityReadBackDifferences(
+          nested(200000, 1),
+          nested(200000, right)
+        );
+        expect(answer.total).toBe(1);
+        expect(answer.paths[0].split('.')).toHaveLength(
+          SECURITY_READBACK_MAX_DEPTH + 1
+        );
+      }
+    });
+
+    it('counts a member that is undefined as no member below the walk, as above it', () => {
+      expect(
+        securityReadBackDifferences(
+          nested(levels, { a: 1, b: undefined }),
+          nested(levels, { a: 1 })
+        )
+      ).toEqual(none);
+      expect(
+        securityReadBackDifferences(
+          nested(levels, { a: 1, b: 2 }),
+          nested(levels, { a: 1 })
+        ).total
+      ).toBe(1);
+    });
+
+    it('tells a list of another length, a member of another name and another type below the walk', () => {
+      for (const [left, right] of [
+        [[1, 2], [1]],
+        [{ a: 1 }, { b: 1 }],
+        [{ a: 1 }, { a: 1, b: 2 }],
+        [{ a: [] }, { a: {} }],
+        [{ a: null }, { a: 0 }],
+      ])
+        expect(
+          securityReadBackDifferences(
+            nested(levels, left),
+            nested(levels, right)
+          ).total
+        ).toBe(1);
+    });
+
     it('differs, and does not throw, when the data has a cycle', () => {
       const left: Record<string, unknown> = {};
       left.n = left;
