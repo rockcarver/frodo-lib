@@ -38,7 +38,11 @@ import {
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { FrodoError } from './FrodoError';
 import { assertEsvPlaceholdersInDataBeforeWrite } from './internal/EsvPlaceholderPrecondition';
-import { type FileSetPush, type PushOutcome } from './OpsTypes';
+import {
+  type FileSetPush,
+  type ObjectSelector,
+  type PushOutcome,
+} from './OpsTypes';
 
 afterEach(restoreAdapter);
 
@@ -591,13 +595,16 @@ const TESTED_APART = ['aiagents'];
  * @param {Row} row the row
  * @param {Record<string, string>} files the files of the set
  * @param {RoutedTenant} tenant the tenant
+ * @param {boolean} everyObject true to push every object of a file with more than one object (the policies). Default: false
+ * @param {ObjectSelector} select the object or objects to push, for a type that takes a selection. Default: every object
  * @returns {Promise<PushOutcome[]>} the outcomes
  */
 function pushRow(
   row: Row,
   files: Record<string, string>,
   tenant: RoutedTenant,
-  everyObject: boolean = false
+  everyObject: boolean = false,
+  select?: ObjectSelector
 ): Promise<PushOutcome[]> {
   const push = ConfigTypeRegistry.find(({ key }) => key === row.key)
     ?.push as FileSetPush;
@@ -610,6 +617,7 @@ function pushRow(
     state: tenant.state,
     ...(row.realm ? { realm: row.realm } : {}),
     ...(everyObject ? {} : (row.only ?? {})),
+    ...(select ? { select } : {}),
   });
 }
 
@@ -1354,6 +1362,118 @@ describe('the push of scripts checks the text that its write checks as script te
     expect(outcomes.filter(({ error }) => error)).toEqual([]);
     expect(writes(tenant)).toHaveLength(1);
     expect(JSON.stringify(writes(tenant)[0])).toContain('&{esv.other.name}');
+  });
+});
+
+describe('the push of scripts with a selection checks the text of the selected scripts only, as the push of every script checks it', () => {
+  const scripts = ROWS.find(({ key }) => key === 'scripts') as Row;
+  const named = (name: string, text: string) => ({
+    ...scripts.make(name, {}),
+    [`realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/${name}.js`]:
+      text,
+  });
+  const both = (first: string, second: string) => ({
+    ...named('a', first),
+    ...named('b', second),
+  });
+
+  it('refuses a selected script that names a missing ESV, with the same error as the push of every script, and writes nothing', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushRow(
+      scripts,
+      both(`// ${MISSING}\n`, '// plain\n'),
+      tenant,
+      false,
+      { id: 'a' }
+    );
+
+    expect(outcomes.map(({ id }) => id)).toEqual(['alpha/a']);
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(guardErrorOf(outcomes[0])?.message).toBe(
+      'Script text names an ESV that does not exist in this tenant: &{esv.example.name} (id esv-example-name).'
+    );
+    expect(writes(tenant)).toEqual([]);
+    expect(esvReads(tenant).map(({ path }) => path)).toEqual([
+      '/environment/variables',
+      '/environment/secrets',
+    ]);
+  });
+
+  it('neither checks nor writes a script that names a missing ESV when it was not selected, and writes the selected one', async () => {
+    const tenant = tenantWith();
+
+    const outcomes = await pushRow(
+      scripts,
+      both(`// ${MISSING}\n`, '// plain\n'),
+      tenant,
+      false,
+      { name: 'b' }
+    );
+
+    expect(outcomes).toEqual([{ id: 'alpha/b' }]);
+    expect(writes(tenant)).toHaveLength(1);
+    expect(JSON.stringify(writes(tenant)[0])).toContain('/scripts/b');
+    // no selected script names an ESV, so the ESVs are not asked for
+    expect(esvReads(tenant)).toEqual([]);
+  });
+
+  it('writes the selected scripts when the tenant holds the ESV, after one read of each list, and refuses only the one whose ESV is missing', async () => {
+    const tenant = tenantWith(['esv-example-name']);
+    const other = '&{esv.other.name}';
+
+    const outcomes = await pushRow(
+      scripts,
+      both(`// ${MISSING}\n`, `// ${other}\n`),
+      tenant,
+      false,
+      { prefixes: ['a', 'b'] }
+    );
+
+    expect(
+      outcomes.map(({ id, error }) => [id, error ? 'error' : 'ok'])
+    ).toEqual([
+      ['alpha/a', 'ok'],
+      ['alpha/b', 'error'],
+    ]);
+    expect(guardErrorOf(outcomes[1])?.code).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+    expect(writes(tenant)).toHaveLength(1);
+    expect(esvReads(tenant)).toHaveLength(2);
+  });
+
+  it('with the override, checks the text of each selected script once as script text, and not the text of the others', async () => {
+    const tenant = tenantWith();
+    tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    const debugged: string[] = [];
+    tenant.state.setDebugHandler((message) => debugged.push(String(message)));
+
+    const outcomes = await pushRow(
+      scripts,
+      both(`// ${MISSING}\n`, `// ${MISSING}\n`),
+      tenant,
+      false,
+      { id: 'a' }
+    );
+
+    expect(outcomes).toEqual([{ id: 'alpha/a' }]);
+    const checks = debugged.filter((line) => line.includes('ESV placeholder'));
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toContain('in script text');
+  });
+
+  it('refuses the selected script when the ESVs cannot be read, as the push of every script does', async () => {
+    const tenant = tenantWith([], SCOPE_WITHOUT_ESV);
+
+    const outcomes = await pushRow(
+      scripts,
+      both(`// ${MISSING}\n`, '// plain\n'),
+      tenant,
+      false,
+      { id: 'a' }
+    );
+
+    expect(guardErrorOf(outcomes[0])?.code).toBe('ESV_PLACEHOLDER_UNVERIFIED');
+    expect(writes(tenant)).toEqual([]);
   });
 });
 
