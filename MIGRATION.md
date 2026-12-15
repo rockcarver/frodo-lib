@@ -2169,13 +2169,33 @@ releases missed):
     there, where the commands wrote it as it was: a description that holds
     `${NAME}` is written as `\${NAME}`. The text files are written as they are,
     and a push reads them as they are, with no placeholder filled.
-  - A pull cannot be narrowed to one script, by its name, its id or the start of
-    its name, and a push has no name, id or filter for the names of the text
-    files: the caller narrows the file set that a pull gave, and a push pushes
-    every script that the file set holds. A pull of one script by its name was the
-    request `scripts?_queryFilter=name eq "<name>"`; it is now the one list
-    request, and the recordings of a command line that pulls one script by its
-    name have to be made again.
+  - A pull and a push can be narrowed to one script, or to some, with the new
+    last argument `select` of `pullScriptsConfig` and `pushScriptsConfig` (on the
+    facade and as the functions of the module): exactly one of `{ id }` (the
+    script with that id), `{ name }` (the script with that name) and
+    `{ prefixes }` (the scripts whose name starts with one of the texts of a
+    list). Without it nothing changes: a pull pulls and a push pushes every
+    script. A pull of one script by its name was the request
+    `scripts?_queryFilter=name eq "<name>"`; it is now the one list request that
+    the pull of every script sends, and the recordings of a caller that pulls one
+    script by its name have to be made again. The pull splits the whole list, so
+    that the file names and the collisions are those of the pull of every script,
+    and keeps the files and the findings of the selected scripts, with the `name`
+    that a finding now has (a new, optional member of `PullFinding`); a realm that
+    was read and holds no script with the id or the name is an `unreadable`
+    finding, and a selection by prefix that matches nothing gives none. The push
+    reads and fills every file of the folder as it does for every script, and
+    matches the script that a file holds, as the file holds it after the
+    placeholders are filled: only a selected script is read for its text, checked
+    for the ESVs that its text names and written, and the files of the other
+    scripts have no outcome. A file that cannot be used is the error of its
+    outcome, unless a selected script was found in another file of its realm: its
+    outcome is then `skipped`. A realm that has no file for an id or a name that
+    was selected, and no file that failed, has one outcome whose error says so
+    and whose id is the realm folder. A selection that is not exactly one of the
+    three, holds an empty text or an empty list, or has any other member is one
+    `refused` finding of a pull, which sends nothing, and the error of a push,
+    which lists and reads nothing.
   - A script that is not a JavaScript script is a `not-of-type` finding of its own
     and has no file, where the commands left it out without a word. A script that
     cannot be written is a `refused` finding and no file is written for it: a text
