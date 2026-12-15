@@ -89,21 +89,23 @@ const isRow = (
  * never written. The answer is a fixed text that names no check, path or value.
  *
  * @internal
- * @param options - The id and origin of the check of the finding, and the raw writes of its plan.
+ * @param options - The id and origin of the check of the finding, and the raw writes of its plan; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
 export function securityWritesProblem({
   check,
   origin,
   writes,
+  allowed = ALLOWED_SECURITY_WRITES,
 }: {
   check: string;
   origin: SecurityOrigin | undefined;
   writes: SecurityResolvedWrite[];
+  allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
   if (origin !== 'frodo')
     return 'A check of a customer layer is never written by the library';
-  const rows = ALLOWED_SECURITY_WRITES.filter((row) => row.check === check);
+  const rows = allowed.filter((row) => row.check === check);
   if (!rows.length)
     return 'The check is not on the list of checks that the library may write';
   const changing = writes.filter((write) => write.writes);
@@ -130,21 +132,23 @@ export function securityWritesProblem({
  * check, path or value.
  *
  * @internal
- * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, and the changes of the entry.
+ * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, and the changes of the entry; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
 export function securityRevertProblem({
   check,
   origin,
   changes,
+  allowed = ALLOWED_SECURITY_WRITES,
 }: {
   check: string;
   origin: SecurityOrigin | undefined;
   changes: { path: string; from: unknown; to: unknown }[];
+  allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
   if (origin !== 'frodo')
     return 'A check of a customer layer is never reverted by the library';
-  const rows = ALLOWED_SECURITY_WRITES.filter((row) => row.check === check);
+  const rows = allowed.filter((row) => row.check === check);
   if (!rows.length)
     return 'The check of this entry is not on the list of checks that the library may write';
   if (!changes.length) return 'There is no change to revert';

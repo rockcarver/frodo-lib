@@ -11,7 +11,11 @@ import type {
   SecuritySubject,
   SecurityWritePlan,
 } from './SecurityTypes';
-import { securityRevertProblem, securityWritesProblem } from './Writers';
+import {
+  securityRevertProblem,
+  securityWritesProblem,
+  type SecurityAllowedWrite,
+} from './Writers';
 
 /**
  * Where a journal entry stands.
@@ -403,6 +407,8 @@ export interface BuildSecurityJournalEntryOptions {
   versions: { lib: string; catalogue: string };
   /** The origin of the check of the finding as the loaded catalogue says it, or `undefined` when the catalogue has no such check: an entry is made only for a check of the library. */
   origin: SecurityOrigin | undefined;
+  /** A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it. */
+  allowed?: readonly SecurityAllowedWrite[];
 }
 
 /**
@@ -432,6 +438,7 @@ export function buildSecurityJournalEntry({
   credential,
   versions,
   origin,
+  allowed,
 }: BuildSecurityJournalEntryOptions):
   { entry: SecurityJournalEntry } | { reason: string } {
   const refuse = (reason: string) => ({ reason });
@@ -474,6 +481,7 @@ export function buildSecurityJournalEntry({
     check: finding.check,
     origin,
     writes: plan.writes,
+    allowed,
   });
   if (unlisted) return refuse(unlisted);
   const entry: SecurityJournalEntry = {
@@ -506,11 +514,13 @@ export function buildSecurityJournalEntry({
  * @internal
  * @param entry - A journal entry.
  * @param origin - The origin of the check of the entry as the loaded catalogue says it, or `undefined` when the catalogue has no such check.
+ * @param allowed - A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed text, or null.
  */
 export function securityJournalRevertProblem(
   entry: SecurityJournalEntry,
-  origin: SecurityOrigin | undefined
+  origin: SecurityOrigin | undefined,
+  allowed?: readonly SecurityAllowedWrite[]
 ): string | null {
   switch (entry.status) {
     case 'reverted':
@@ -527,6 +537,7 @@ export function securityJournalRevertProblem(
             check: entry.check,
             origin,
             changes: entry.changes,
+            allowed,
           })
         : 'The mitigation of this entry cannot be reverted';
   }
@@ -589,13 +600,15 @@ export function selectSecurityJournalEntries(
  * @param journal - The journal read by the caller.
  * @param selector - The run and the finding ids.
  * @param originOf - The origin of a check as the loaded catalogue says it, `undefined` for a check that it does not have. Required, and never a constant: a catalogue that cannot answer reverts nothing.
+ * @param allowed - A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns The entries to revert, as copies, in the order of the journal.
  * @throws FrodoError if the journal is not usable, or the selector names nothing.
  */
 export function findRevertibleSecurityJournalEntries(
   journal: unknown,
   selector: SecurityJournalSelector,
-  originOf: (check: string) => SecurityOrigin | undefined
+  originOf: (check: string) => SecurityOrigin | undefined,
+  allowed?: readonly SecurityAllowedWrite[]
 ): SecurityJournalEntry[] {
   // A catalogue that cannot answer (no function, or one that throws) knows no
   // check of the library: nothing is reverted.
@@ -608,6 +621,7 @@ export function findRevertibleSecurityJournalEntries(
   };
   return selectSecurityJournalEntries(journal, selector).filter(
     (entry) =>
-      securityJournalRevertProblem(entry, originOfEntry(entry)) === null
+      securityJournalRevertProblem(entry, originOfEntry(entry), allowed) ===
+      null
   );
 }
