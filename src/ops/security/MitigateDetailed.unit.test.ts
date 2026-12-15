@@ -190,11 +190,15 @@ describe('the plan of a finding whose simulation does not clear it', () => {
     const changed = structuredClone(loaded);
     (
       changed.checks.find((check) => check.id === TREE_COOKIE) as SecurityCheck
-    ).mitigation.script = [];
+    ).mitigation.script = [
+      { op: 'set', path: 'trees.authenticationTreeCookieHttpOnly', to: false },
+    ] as never;
     const [detail] = await resolveSecurityWritePlansDetailed(
       resolveOptions(findings, readerOf(answers), { loaded: changed })
     );
     expect(detail.plan.status).toBe('refused');
+    // the simulation ran and did not clear the finding
+    expect(detail.plan.simulation?.clears).toBe(false);
     expect(detail.plan.writesDigest).toBeUndefined();
     expect(Object.keys(detail)).toEqual(['plan']);
   });
