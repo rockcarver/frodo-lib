@@ -152,6 +152,53 @@ describe('an object that was read back with a difference', () => {
     expect(securityReadBackDifferences(undefined, {})).toEqual(only('.'));
   });
 
+  describe('a member named like a member of every object', () => {
+    const plain = { a: 1 };
+    const withProto = () => JSON.parse('{"a":1,"__proto__":{}}');
+
+    it('lists a member named __proto__ that one side has and the other has not, even when it is empty', () => {
+      expect(securityReadBackDifferences(plain, withProto())).toEqual(
+        only('__proto__')
+      );
+      expect(securityReadBackDifferences(withProto(), plain)).toEqual(
+        only('__proto__')
+      );
+    });
+
+    it('lists a nested member named __proto__ with the path to it', () => {
+      expect(
+        securityReadBackDifferences(
+          { outer: { a: 1 } },
+          JSON.parse('{"outer":{"a":1,"__proto__":{}}}')
+        )
+      ).toEqual(only('outer.__proto__'));
+    });
+
+    it('has no difference when both sides have the member with the same value, and lists a value that differs', () => {
+      expect(securityReadBackDifferences(withProto(), withProto())).toEqual(
+        none
+      );
+      expect(
+        securityReadBackDifferences(
+          withProto(),
+          JSON.parse('{"a":1,"__proto__":{"x":1}}')
+        )
+      ).toEqual(only('__proto__.x'));
+    });
+
+    it.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf'])(
+      'lists a member named %s that only one side has',
+      (name) => {
+        expect(
+          securityReadBackDifferences(plain, { a: 1, [name]: 'x' })
+        ).toEqual(only(name));
+        expect(
+          securityReadBackDifferences({ a: 1, [name]: 'x' }, plain)
+        ).toEqual(only(name));
+      }
+    );
+  });
+
   it('treats null as a value and undefined as none', () => {
     expect(securityReadBackDifferences({ a: null }, {})).toEqual(only('a'));
     expect(securityReadBackDifferences({ a: null }, { a: undefined })).toEqual(

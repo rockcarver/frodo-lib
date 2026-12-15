@@ -18,6 +18,12 @@ const IMMUTABLE =
 const NO_LOCKED = 'The environment did not say whether it is locked';
 const LOCKED = 'The environment is locked and does not accept direct changes';
 
+/** A member that the object has itself: one that it only inherits is no answer. */
+const ownMember = (info: object, name: string): unknown =>
+  Object.prototype.hasOwnProperty.call(info, name)
+    ? (info as Record<string, unknown>)[name]
+    : undefined;
+
 /**
  * Whether a deployment is one that a direct change can be made to: a Cloud
  * tenant. It needs no request, so a caller asks it before it asks the
@@ -42,7 +48,8 @@ export function checkSecurityDeployment(
  * exactly `false`. Fail closed: an answer that is not an object (a request
  * that failed or was refused is passed as `undefined`), a member that is
  * missing, and a member that is not a boolean (the text `"false"`, `0`, `null`)
- * are all refused, each with its own reason. Nothing else of the answer is
+ * are all refused, each with its own reason. A member counts only when the
+ * answer has it itself, not when it inherits it. Nothing else of the answer is
  * read.
  *
  * @internal
@@ -52,7 +59,8 @@ export function checkSecurityDeployment(
 export function checkSecurityEnvInfo(info: unknown): SecurityEnvironmentAnswer {
   if (info === null || typeof info !== 'object' || Array.isArray(info))
     return { writable: false, reason: NO_ANSWER };
-  const { immutable, locked } = info as Record<string, unknown>;
+  const immutable = ownMember(info, 'immutable');
+  const locked = ownMember(info, 'locked');
   if (typeof immutable !== 'boolean')
     return { writable: false, reason: NO_IMMUTABLE };
   if (immutable) return { writable: false, reason: IMMUTABLE };

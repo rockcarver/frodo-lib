@@ -50,6 +50,29 @@ describe('the answer of the environment information', () => {
     );
   });
 
+  it('counts a member that the answer has itself and not one that it inherits', () => {
+    const inherited = Object.create({ immutable: false, locked: false });
+    expect(checkSecurityEnvInfo(inherited)).toEqual(refused(NO_IMMUTABLE));
+    expect(
+      checkSecurityEnvInfo(
+        Object.assign(Object.create({ locked: false }), { immutable: false })
+      )
+    ).toEqual(refused(NO_LOCKED));
+    expect(
+      checkSecurityEnvInfo(
+        Object.assign(Object.create({ immutable: false }), { locked: false })
+      )
+    ).toEqual(refused(NO_IMMUTABLE));
+    expect(
+      checkSecurityEnvInfo(
+        Object.assign(Object.create({ immutable: true }), {
+          immutable: false,
+          locked: false,
+        })
+      )
+    ).toEqual(OPEN);
+  });
+
   it('reads nothing else of the answer', () => {
     expect(
       checkSecurityEnvInfo({

@@ -30,9 +30,18 @@ const shapeOf = (value: unknown): Shape =>
 const sameScalar = (left: unknown, right: unknown): boolean =>
   left === right || (left !== left && right !== right);
 
+/**
+ * The value of an own member of an object, `undefined` when there is none. A
+ * member that an object does not have is never read through its prototype: a
+ * member named `__proto__` (which JSON data can have) must not be taken for the
+ * prototype of the object that does not have it.
+ */
+const own = (value: Record<string, unknown>, name: string): unknown =>
+  Object.prototype.hasOwnProperty.call(value, name) ? value[name] : undefined;
+
 /** The members of an object that hold a value: a member that is `undefined` is none, as it is none in JSON. */
 const membersOf = (value: Record<string, unknown>): string[] =>
-  Object.keys(value).filter((key) => value[key] !== undefined);
+  Object.keys(value).filter((key) => own(value, key) !== undefined);
 
 function sameJson(left: unknown, right: unknown): boolean {
   try {
@@ -103,10 +112,10 @@ export function securityReadBackDifferences(
       ].sort();
       for (const name of names) {
         const item = named(path, name);
-        const inBefore = before[name] !== undefined;
-        const inAfter = after[name] !== undefined;
+        const inBefore = own(before, name) !== undefined;
+        const inAfter = own(after, name) !== undefined;
         if (inBefore !== inAfter) differ(item);
-        else walk(before[name], after[name], item, depth + 1);
+        else walk(own(before, name), own(after, name), item, depth + 1);
       }
       return;
     }
