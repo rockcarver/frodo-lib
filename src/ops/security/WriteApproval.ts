@@ -86,7 +86,11 @@ export function checkSecurityWriteApproval({
     return refuse('The approval is for another finding');
   if (plan.status !== 'ready')
     return refuse('The plan is not ready, so there is nothing to approve');
-  if (plan.fingerprint !== fingerprint)
+  if (
+    typeof fingerprint !== 'string' ||
+    !fingerprint ||
+    plan.fingerprint !== fingerprint
+  )
     return refuse(
       'What the finding shows is not what it showed when it was seen'
     );

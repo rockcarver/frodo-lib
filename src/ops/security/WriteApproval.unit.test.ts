@@ -173,11 +173,6 @@ describe('the digest of what a plan would write and ask', () => {
     ['the text of a confirm message', writes, ['One thing may stop working!']],
     ['a confirm message that is added', writes, [...messages, 'Another.']],
     ['no confirm message', writes, []],
-    [
-      'the order of two confirm messages',
-      writes,
-      ['One thing may stop working.', 'Another.'].reverse(),
-    ],
   ])('changes with %s', (_name, otherWrites, otherMessages) => {
     const other = securityWritesDigest(
       otherWrites as SecurityResolvedWrite[],
@@ -185,6 +180,20 @@ describe('the digest of what a plan would write and ask', () => {
     );
     expect(other).toMatch(/^[0-9a-f]{64}$/);
     expect(other).not.toBe(digest);
+  });
+
+  it('changes with the order of two confirm messages, which a person is shown in that order', () => {
+    const forward = securityWritesDigest(
+      writes,
+      confirm(['First.', 'Second.'])
+    );
+    const backward = securityWritesDigest(
+      writes,
+      confirm(['Second.', 'First.'])
+    );
+    expect(forward).toMatch(/^[0-9a-f]{64}$/);
+    expect(backward).toMatch(/^[0-9a-f]{64}$/);
+    expect(forward).not.toBe(backward);
   });
 
   it('counts the confirm messages and nothing else of the preconditions', () => {
@@ -282,6 +291,29 @@ describe('the check of an approval against a fresh plan', () => {
       { ...approved, writesDigest: 'a'.repeat(64) },
       'What would be written is not what was approved',
     ],
+    [
+      'a digest whose last character is another one',
+      {
+        ...approved,
+        writesDigest: `${approved.writesDigest.slice(0, -1)}${approved.writesDigest.endsWith('0') ? '1' : '0'}`,
+      },
+      'What would be written is not what was approved',
+    ],
+    [
+      'the right digest in upper case',
+      { ...approved, writesDigest: approved.writesDigest.toUpperCase() },
+      'What would be written is not what was approved',
+    ],
+    [
+      'the right digest with a space around it',
+      { ...approved, writesDigest: ` ${approved.writesDigest} ` },
+      'What would be written is not what was approved',
+    ],
+    [
+      'the first half of the right digest',
+      { ...approved, writesDigest: approved.writesDigest.slice(0, 32) },
+      'What would be written is not what was approved',
+    ],
   ])('refuses %s', (_name, approval, reason) => {
     expect(check(approval)).toEqual({ approved: false, reason });
   });
@@ -296,6 +328,25 @@ describe('the check of an approval against a fresh plan', () => {
       reason: 'What the finding shows is not what it showed when it was seen',
     });
   });
+
+  it.each([
+    ['both missing', undefined, undefined],
+    ['both empty', '', ''],
+  ])(
+    'refuses when the plan and the caller have no fingerprint: %s',
+    (_name, held, given) => {
+      expect(
+        checkSecurityWriteApproval({
+          plan: { ...fresh, fingerprint: held },
+          approval: approved,
+          fingerprint: given as unknown as string,
+        })
+      ).toEqual({
+        approved: false,
+        reason: 'What the finding shows is not what it showed when it was seen',
+      });
+    }
+  );
 
   it.each(['manual', 'changed', 'gone', 'unreadable', 'refused'] as const)(
     'refuses a plan that is %s, even with the digest of a plan that was ready',
@@ -435,7 +486,7 @@ describe('the digest on the plans of the library', () => {
 
   describe('on a plan of a customer check, with the same script', () => {
     /** A customer check on the settings of the realm; `to` is what its script sets the flag to. */
-    const layerWith = (to: boolean) => ({
+    const layerWith = (to: unknown) => ({
       schema: 1,
       catalogue: 'cust',
       namespace: 'xx',
@@ -476,7 +527,7 @@ describe('the digest on the plans of the library', () => {
         },
       ],
     });
-    const planOf = async (to: boolean) => {
+    const planOf = async (to: unknown) => {
       const layers = [layerWith(to)] as ScanSecurityOptions['layers'];
       const readSource = readerOf(tree());
       const findings = await scan(['xx.cookie'], readSource, {
@@ -495,6 +546,89 @@ describe('the digest on the plans of the library', () => {
       expect(found.writesDigest).toBe(
         securityWritesDigest(found.writes, found.report?.preconditions)
       );
+    });
+
+    describe('is the digest of the raw writes and not of what is printed', () => {
+      const urlWith = (password: string) => `https://user:${password}@a/cb`;
+      const wrong = {
+        approved: false,
+        reason: 'What would be written is not what was approved',
+      };
+
+      /** The grant check of the bundled catalogue, planned for a client that also has one more grant type, which is where a long text comes from: the data. */
+      const grantPlanWith = async (extra: string) => {
+        const grantCheck = loaded.checks.find(
+          (item) => item.id === 'oauth2.client.password-grant'
+        ) as SecurityCheck;
+        const fixture = grantCheck.tests?.find(
+          (item) => item.expect === 'finding'
+        );
+        const data = structuredClone(fixture?.data) as Record<string, any>;
+        const client = (Array.isArray(data) ? data : [data]).find((item) =>
+          JSON.stringify(item).includes('password')
+        );
+        client.advancedOAuth2ClientConfig.grantTypes.push(extra);
+        const readSource = readerOf({ [grantCheck.read]: data });
+        const findings = await scan([grantCheck.id], readSource);
+        expect(findings).toHaveLength(1);
+        return (await plan(findings, readSource))[0];
+      };
+
+      /** Two plans that print the same and write something else: their digests, and the approval of the one for the other. */
+      const expectApart = (a: SecurityWritePlan, b: SecurityWritePlan) => {
+        expect([a.status, b.status]).toEqual(['ready', 'ready']);
+        // what a person is shown is the same, what would be written is not
+        expect(JSON.stringify(a.report?.steps)).toBe(
+          JSON.stringify(b.report?.steps)
+        );
+        expect(JSON.stringify(a.writes)).not.toBe(JSON.stringify(b.writes));
+        expect(a.writesDigest).not.toBe(b.writesDigest);
+        expect(a.writesDigest).toBe(
+          securityWritesDigest(a.writes, a.report?.preconditions)
+        );
+        // so the approval of the one is refused for the other
+        expect(
+          checkSecurityWriteApproval({
+            plan: b,
+            approval: {
+              findingId: a.findingId,
+              writesDigest: a.writesDigest as string,
+            },
+            fingerprint: a.fingerprint as string,
+          })
+        ).toEqual(wrong);
+      };
+
+      it('tells two plans apart that print the same because a report cuts a long text', async () => {
+        const long = (tail: string) => `${'g'.repeat(5000)}${tail}`;
+        expectApart(
+          await grantPlanWith(long('AAAA')),
+          await grantPlanWith(long('BBBB'))
+        );
+      });
+
+      it('tells two plans apart that print the same because a report masks the user info of a URL', async () => {
+        expectApart(
+          await planOf(urlWith('placeholder-one')),
+          await planOf(urlWith('placeholder-two'))
+        );
+      });
+
+      it('refuses an approval that was made from the printed steps', async () => {
+        const found = await planOf(urlWith('placeholder-one'));
+        const printed = securityWritesDigest(
+          found.report?.steps as unknown as SecurityResolvedWrite[],
+          found.report?.preconditions
+        );
+        expect(printed).not.toBe(found.writesDigest);
+        expect(
+          checkSecurityWriteApproval({
+            plan: found,
+            approval: { findingId: found.findingId, writesDigest: printed },
+            fingerprint: found.fingerprint as string,
+          })
+        ).toEqual(wrong);
+      });
     });
 
     it('has none when the simulation says that the finding stays, and the plan is refused', async () => {
