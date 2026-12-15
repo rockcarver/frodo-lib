@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { FrodoError } from '../FrodoError';
 import type {
   SecurityPrecondition,
   SecurityResolvedWrite,
   SecurityWriteApproval,
   SecurityWritePlan,
 } from './SecurityTypes';
+
+const WRITES_NOT_WRITTEN_OUT =
+  'The raw writes of a plan cannot be written out, so no approval can be bound to them';
 
 /** JSON text in which the members of every object are in sorted order, so that equal data gives equal text. */
 const canonicalJson = (value: unknown): string =>
@@ -29,6 +33,7 @@ const canonicalJson = (value: unknown): string =>
  * @param writes - The raw writes of a plan.
  * @param preconditions - The preconditions of the printable plan of the same finding.
  * @returns The digest.
+ * @throws FrodoError if the writes cannot be written out (a value that holds itself, that no stack can walk, or that JSON cannot hold): no approval can be bound to them. The message is fixed and holds none of the values.
  */
 export function securityWritesDigest(
   writes: SecurityResolvedWrite[],
@@ -37,9 +42,14 @@ export function securityWritesDigest(
   const confirm = (preconditions ?? [])
     .filter((precondition) => precondition.kind === 'confirm')
     .map((precondition) => precondition.message);
-  return createHash('sha256')
-    .update(canonicalJson({ v: 1, writes, confirm }))
-    .digest('hex');
+  let text: string;
+  try {
+    text = canonicalJson({ v: 1, writes, confirm });
+  } catch {
+    // never the cause: it can hold a value, and its class depends on the engine
+    throw new FrodoError(WRITES_NOT_WRITTEN_OUT);
+  }
+  return createHash('sha256').update(text).digest('hex');
 }
 
 /**

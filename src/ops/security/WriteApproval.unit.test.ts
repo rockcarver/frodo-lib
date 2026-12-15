@@ -10,6 +10,7 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
@@ -215,6 +216,76 @@ describe('the digest of what a plan would write and ask', () => {
       confirm([secret])
     );
     expect(text).not.toContain(secret);
+  });
+
+  describe('for writes that cannot be written out', () => {
+    const NOT_WRITTEN_OUT =
+      'The raw writes of a plan cannot be written out, so no approval can be bound to them';
+    const refusal = (writes: SecurityResolvedWrite[]): unknown => {
+      try {
+        securityWritesDigest(writes, undefined);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    const hold = () => {
+      const list: unknown[] = ['a'];
+      list.push(list);
+      return list;
+    };
+
+    it.each([
+      ['a list that holds itself', () => [setStep('a.b', hold(), true)]],
+      [
+        'an object that holds itself',
+        () => {
+          const self: Record<string, unknown> = {};
+          self.self = self;
+          return [setStep('a.b', self, true)];
+        },
+      ],
+      ['a BigInt', () => [setStep('a.b', 1n, true)]],
+      [
+        'a member that throws when it is read',
+        () => [
+          setStep(
+            'a.b',
+            Object.defineProperty({}, 'x', {
+              enumerable: true,
+              get() {
+                throw new Error('placeholder-secret-value-0002');
+              },
+            }),
+            true
+          ),
+        ],
+      ],
+    ])('refuses %s with a FrodoError of a fixed text', (_what, make) => {
+      const error = refusal(make());
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).message).toBe(NOT_WRITTEN_OUT);
+    });
+
+    it('does not carry the cause, which can hold a value', () => {
+      const error = refusal([
+        setStep(
+          'a.b',
+          Object.defineProperty({}, 'x', {
+            enumerable: true,
+            get() {
+              throw new Error('placeholder-secret-value-0003');
+            },
+          }),
+          true
+        ),
+      ]) as FrodoError;
+      expect(JSON.stringify(error.message)).not.toContain('placeholder');
+      expect(JSON.stringify(error.getCombinedMessage())).not.toContain(
+        'placeholder'
+      );
+      expect(error.originalErrors ?? []).toEqual([]);
+    });
   });
 });
 
