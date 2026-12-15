@@ -188,6 +188,17 @@ async function setup(
 
 const open = async () => ({ immutable: false, locked: false });
 
+describe('the journal of the call', () => {
+  it('is left as it was given, and handed back only through the hook', async () => {
+    const { call, options, journals } = await setup();
+    const given = structuredClone(options.journal);
+    const { writer } = memoryWriter();
+    await call({ readEnvInfo: open, writerFor: () => writer });
+    expect(options.journal).toEqual(given);
+    expect(journals.at(-1)!.entries).toHaveLength(1);
+  });
+});
+
 describe('the conditions of a mitigation', () => {
   const withKind = (kind: string) =>
     loadedWith((check) => {

@@ -220,6 +220,52 @@ describe('the entries of a journal, with a list that has a second row', () => {
   });
 });
 
+describe('the journal and the catalogue of the call', () => {
+  it('leaves the journal that it was given as it was, and hands back the next one only through the hook', async () => {
+    const { options, journals } = setup(journalOf(cookieEntry()));
+    const given = structuredClone(options.journal);
+    await revertSecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => memoryWriter(),
+    });
+    expect(options.journal).toEqual(given);
+    expect(journals.at(-1)!.entries[0].status).toBe('reverted');
+  });
+
+  it('takes the origin of the check of an entry from the loaded catalogue: a check that the catalogue says is a customer check is not reverted', async () => {
+    const { options, journals } = setup(journalOf(cookieEntry()));
+    const check = options.loaded.checks.find(
+      (item) => item.id === TREE_COOKIE
+    ) as { origin: string };
+    check.origin = 'custom';
+    const writer = memoryWriter();
+    const [result] = await revertSecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => writer,
+    });
+    expect(result).toMatchObject({
+      status: 'refused',
+      reason: 'A check of a customer layer is never reverted by the library',
+    });
+    expect(writer.read).not.toHaveBeenCalled();
+    expect(journals).toHaveLength(0);
+  });
+
+  it('refuses an entry whose check the loaded catalogue does not have', async () => {
+    const { options } = setup(journalOf(cookieEntry()));
+    options.loaded.checks = options.loaded.checks.filter(
+      (item) => item.id !== TREE_COOKIE
+    );
+    const writer = memoryWriter();
+    const [result] = await revertSecurityMitigations(options, {
+      readEnvInfo: open,
+      writerFor: () => writer,
+    });
+    expect(result.status).toBe('refused');
+    expect(writer.write).not.toHaveBeenCalled();
+  });
+});
+
 describe('what comes from the library and not from the journal', () => {
   it('has no writer for the source of the check: refused, and nothing is read', async () => {
     const { options, journals } = setup(journalOf(cookieEntry()));
