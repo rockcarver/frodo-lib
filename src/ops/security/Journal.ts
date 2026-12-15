@@ -11,7 +11,7 @@ import type {
   SecuritySubject,
   SecurityWritePlan,
 } from './SecurityTypes';
-import { securityRevertProblem } from './Writers';
+import { securityRevertProblem, securityWritesProblem } from './Writers';
 
 /**
  * Where a journal entry stands.
@@ -179,18 +179,35 @@ function isSameData(left: unknown, right: unknown): boolean {
 const hasOnly = (value: Record<string, unknown>, members: string[]): boolean =>
   Object.keys(value).every((key) => members.includes(key));
 
+/** The value of a member that an object has itself, `undefined` for one that it only inherits. */
+const own = (value: Record<string, unknown>, member: string): unknown =>
+  Object.prototype.hasOwnProperty.call(value, member)
+    ? value[member]
+    : undefined;
+
+/** Most objects and lists of one value that are looked at; no report shows more, and a journal holds a few. */
+const MAX_NODES = 100000;
+
 /**
- * Whether data nests deeper than a limit, worked out with a list of the nodes
- * still to look at and no recursion, so that no depth can overflow the stack.
- * The data must be a tree, as JSON data is.
+ * Whether a value nests deeper than a limit, or holds more objects and lists
+ * than a report ever shows. It is worked out with a list of the nodes still to
+ * look at and no recursion, and it is the first thing done with a value that
+ * a caller hands over: nothing here depends on how deep the stack of the
+ * engine is, so the answer is the same on every version of Node. A value that
+ * holds itself reaches the depth limit and is answered like a deep one, and so
+ * is a value that shares one node many times over.
  */
-function isNestedDeeperThan(value: unknown, limit: number): boolean {
-  const todo: [unknown, number][] = [[value, 0]];
+function exceedsReportShape(value: unknown, depthLimit: number): boolean {
+  const todo: [object, number][] = [];
+  const push = (node: unknown, depth: number): void => {
+    if (node !== null && typeof node === 'object') todo.push([node, depth]);
+  };
+  push(value, 0);
+  let seen = 0;
   for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
     const [node, depth] = next;
-    if (node === null || typeof node !== 'object') continue;
-    if (depth >= limit) return true;
-    for (const child of Object.values(node)) todo.push([child, depth + 1]);
+    if (depth >= depthLimit || ++seen > MAX_NODES) return true;
+    for (const child of Object.values(node)) push(child, depth + 1);
   }
   return false;
 }
@@ -204,7 +221,10 @@ const TOO_MUCH =
  * is: text is not cut and holds no URL with user info and no bearer
  * credential, and a list or an object is not cut or nested too deep. A value
  * that fails the second test may hold a secret or be too large, and a journal
- * never holds either. The answer never names the value.
+ * never holds either. A value that nests deeper than a report shows, that
+ * holds itself or that is far larger than a report shows is answered first,
+ * without recursion and before anything else is done with it, so that the
+ * answer does not depend on the engine. The answer never names the value.
  *
  * @internal
  * @param value - The value of a change.
@@ -212,16 +232,17 @@ const TOO_MUCH =
  */
 export function securityJournalValueProblem(value: unknown): string | null {
   try {
-    const wire: unknown = JSON.parse(JSON.stringify(value));
-    // A value that nests deeper than a report shows is changed by the limits
-    // below anyway; say so before the comparisons, which recurse.
-    if (isNestedDeeperThan(wire, SECURITY_EVIDENCE_MAX_DEPTH + 1))
+    // Such a value is changed by the limits below anyway. Say so first: the
+    // native JSON functions and the comparisons recurse, and how deep they can
+    // go differs between versions of Node.
+    if (exceedsReportShape(value, SECURITY_EVIDENCE_MAX_DEPTH + 1))
       return TOO_MUCH;
+    const wire: unknown = JSON.parse(JSON.stringify(value));
     if (!isSameData(wire, value)) return 'is not plain data';
     if (!isSameData(safeSecurityPlanValue(wire), wire)) return TOO_MUCH;
     return null;
   } catch {
-    // a cycle, a depth that no stack can walk, a getter that throws: no data
+    // a function, a BigInt, a getter that throws: no data that a journal can hold
     return 'is not data that a journal can hold';
   }
 }
@@ -239,40 +260,41 @@ export function securityJournalEntryProblem(entry: unknown): string | null {
   if (!hasOnly(entry, [...ENTRY_MEMBERS]))
     return 'has a member that a journal entry does not have';
   for (const member of ['id', 'run', 'findingId', 'realm', 'check'])
-    if (!isText(entry[member])) return `has no usable ${member}`;
-  const subject = entry.subject;
+    if (!isText(own(entry, member))) return `has no usable ${member}`;
+  const subject = own(entry, 'subject');
   if (
     !isPlainObject(subject) ||
     !hasOnly(subject, ['type', 'id']) ||
-    !isText(subject.type) ||
-    !isText(subject.id)
+    !isText(own(subject, 'type')) ||
+    !isText(own(subject, 'id'))
   )
     return 'has no usable subject';
-  if (!STATUSES.includes(entry.status as SecurityJournalEntryStatus))
+  const status = own(entry, 'status');
+  if (!STATUSES.includes(status as SecurityJournalEntryStatus))
     return 'has a status that is not known';
-  if (!isTimestamp(entry.timestamp)) return 'has no usable timestamp';
-  if (!isText(entry.credential)) return 'has no usable credential';
-  const versions = entry.versions;
+  if (!isTimestamp(own(entry, 'timestamp'))) return 'has no usable timestamp';
+  if (!isText(own(entry, 'credential'))) return 'has no usable credential';
+  const versions = own(entry, 'versions');
   if (
     !isPlainObject(versions) ||
     !hasOnly(versions, ['lib', 'catalogue']) ||
-    !isText(versions.lib) ||
-    !isText(versions.catalogue)
+    !isText(own(versions, 'lib')) ||
+    !isText(own(versions, 'catalogue'))
   )
     return 'has no usable versions';
-  if (typeof entry.reversible !== 'boolean') return 'has no usable reversible';
-  const reverted = entry.status === 'reverted';
-  if (reverted) {
-    if (!isTimestamp(entry.revertedTimestamp))
+  if (typeof own(entry, 'reversible') !== 'boolean')
+    return 'has no usable reversible';
+  if (status === 'reverted') {
+    if (!isTimestamp(own(entry, 'revertedTimestamp')))
       return 'is reverted but has no usable revertedTimestamp';
-    if (!isText(entry.revertedCredential))
+    if (!isText(own(entry, 'revertedCredential')))
       return 'is reverted but has no usable revertedCredential';
   } else if (
-    entry.revertedTimestamp !== undefined ||
-    entry.revertedCredential !== undefined
+    own(entry, 'revertedTimestamp') !== undefined ||
+    own(entry, 'revertedCredential') !== undefined
   )
     return 'is not reverted but says when and by whom it was';
-  const changes = entry.changes;
+  const changes = own(entry, 'changes');
   if (
     !Array.isArray(changes) ||
     !changes.length ||
@@ -283,10 +305,10 @@ export function securityJournalEntryProblem(entry: unknown): string | null {
     if (
       !isPlainObject(change) ||
       !hasOnly(change, ['path', 'from', 'to']) ||
-      !('from' in change) ||
-      !('to' in change) ||
-      securityPathProblem(change.path) !== null ||
-      !isText(change.path)
+      !Object.prototype.hasOwnProperty.call(change, 'from') ||
+      !Object.prototype.hasOwnProperty.call(change, 'to') ||
+      securityPathProblem(own(change, 'path')) !== null ||
+      !isText(own(change, 'path'))
     )
       return 'has a change that is not usable';
     if (
@@ -307,7 +329,10 @@ export function securityJournalEntryProblem(entry: unknown): string | null {
  * a report would change (a secret, or too much). The ids of the entries are
  * unique. A journal that was damaged or edited by hand is refused here, not
  * read as if it were sound. The messages name the position of an entry and
- * its member, never a value.
+ * its member, never a value, and the message about the schema names none: the
+ * member is the caller's, of any size and shape. Members are read as the
+ * object's own, never through its prototype. Whatever the document is, the
+ * only thing thrown is a `FrodoError`.
  *
  * @internal
  * @param journal - The document read by the caller.
@@ -316,17 +341,28 @@ export function securityJournalEntryProblem(entry: unknown): string | null {
 export function validateSecurityJournal(
   journal: unknown
 ): asserts journal is SecurityJournal {
+  try {
+    checkSecurityJournal(journal);
+  } catch (error) {
+    if (error instanceof FrodoError) throw error;
+    // a getter or a proxy of a journal that did not come from JSON data
+    throw new FrodoError('The security journal cannot be read');
+  }
+}
+
+function checkSecurityJournal(journal: unknown): void {
   if (!isPlainObject(journal))
     throw new FrodoError('The security journal is not an object');
   if (!hasOnly(journal, ['schema', 'entries']))
     throw new FrodoError(
       'The security journal has a member that a journal does not have'
     );
-  if (journal.schema !== 1)
+  // The member is not echoed: it is caller data, of any size and shape.
+  if (own(journal, 'schema') !== 1)
     throw new FrodoError(
-      `Unsupported security journal schema ${JSON.stringify(journal.schema) ?? 'missing'}; this library reads schema 1`
+      'Unsupported security journal schema; this library reads schema 1'
     );
-  const entries = journal.entries;
+  const entries = own(journal, 'entries');
   if (!Array.isArray(entries))
     throw new FrodoError('The entries of a security journal must be a list');
   if (entries.length > SECURITY_JOURNAL_MAX_ENTRIES)
@@ -365,6 +401,8 @@ export interface BuildSecurityJournalEntryOptions {
   credential: string | undefined;
   /** The versions of the library and of the catalogue. */
   versions: { lib: string; catalogue: string };
+  /** The origin of the check of the finding as the loaded catalogue says it, or `undefined` when the catalogue has no such check: an entry is made only for a check of the library. */
+  origin: SecurityOrigin | undefined;
 }
 
 /**
@@ -372,9 +410,13 @@ export interface BuildSecurityJournalEntryOptions {
  * nothing else of it. Only a plan that is `ready`, for the finding that it is
  * asked for, and made of writes that set a property, has an entry. None is made
  * for a plan that holds a value that a journal may not hold, or when there is
- * no credential to name. Whatever is wrong is the answer for that finding,
- * with a fixed reason that names no value, and never an error. The entry that
- * is returned is a valid journal entry, and shares nothing with the plan.
+ * no credential to name. And none is made for a plan whose writes are not the
+ * writes of the list of writes the library may make (see
+ * {@link securityWritesProblem}) for a check of the library: an entry is never
+ * made for what the library would not write. Whatever is wrong is the answer
+ * for that finding, with a fixed reason that names no value, and never an
+ * error. The entry that is returned is a valid journal entry, and shares
+ * nothing with the plan.
  *
  * @internal
  * @param options - The finding, its plan, and what the entry says about the call.
@@ -389,6 +431,7 @@ export function buildSecurityJournalEntry({
   now,
   credential,
   versions,
+  origin,
 }: BuildSecurityJournalEntryOptions):
   { entry: SecurityJournalEntry } | { reason: string } {
   const refuse = (reason: string) => ({ reason });
@@ -427,6 +470,12 @@ export function buildSecurityJournalEntry({
       to: structuredClone(write.to),
     });
   }
+  const unlisted = securityWritesProblem({
+    check: finding.check,
+    origin,
+    writes: plan.writes,
+  });
+  if (unlisted) return refuse(unlisted);
   const entry: SecurityJournalEntry = {
     id,
     run,
@@ -539,7 +588,7 @@ export function selectSecurityJournalEntries(
  * @internal
  * @param journal - The journal read by the caller.
  * @param selector - The run and the finding ids.
- * @param originOf - The origin of a check as the loaded catalogue says it, `undefined` for a check that it does not have.
+ * @param originOf - The origin of a check as the loaded catalogue says it, `undefined` for a check that it does not have. Required, and never a constant: a catalogue that cannot answer reverts nothing.
  * @returns The entries to revert, as copies, in the order of the journal.
  * @throws FrodoError if the journal is not usable, or the selector names nothing.
  */
@@ -548,8 +597,17 @@ export function findRevertibleSecurityJournalEntries(
   selector: SecurityJournalSelector,
   originOf: (check: string) => SecurityOrigin | undefined
 ): SecurityJournalEntry[] {
+  // A catalogue that cannot answer (no function, or one that throws) knows no
+  // check of the library: nothing is reverted.
+  const originOfEntry = (entry: SecurityJournalEntry) => {
+    try {
+      return originOf(entry.check);
+    } catch {
+      return undefined;
+    }
+  };
   return selectSecurityJournalEntries(journal, selector).filter(
     (entry) =>
-      securityJournalRevertProblem(entry, originOf(entry.check)) === null
+      securityJournalRevertProblem(entry, originOfEntry(entry)) === null
   );
 }

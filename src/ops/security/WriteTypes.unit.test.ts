@@ -57,6 +57,25 @@ const isOptional = (file: string, name: string, member: string): boolean => {
   return found.questionToken !== undefined;
 };
 
+/** A parameter of a function of a file, as the source declares it. */
+const parameterOf = (
+  file: string,
+  functionName: string,
+  parameter: string
+): ts.ParameterDeclaration => {
+  const found = parsedSource(file).statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) &&
+      statement.name?.text === functionName
+  );
+  if (!found) throw new Error(`no function ${functionName} in ${file}`);
+  const named = found.parameters.find(
+    (item) => ts.isIdentifier(item.name) && item.name.text === parameter
+  );
+  if (!named) throw new Error(`no parameter ${parameter} in ${functionName}`);
+  return named;
+};
+
 describe('the words of the status types', () => {
   it('has the ten words of the result of a write', () => {
     expect(
@@ -157,6 +176,29 @@ describe('the members of the shared types', () => {
     expect(isOptional('ops/security/SecurityOps.ts', name, 'saveJournal')).toBe(
       false
     );
+  });
+
+  it.each([
+    ['securityJournalRevertProblem', 'origin'],
+    ['findRevertibleSecurityJournalEntries', 'originOf'],
+  ])(
+    'does not let %s leave out %s, or give it a value of its own',
+    (name, parameter) => {
+      const found = parameterOf('ops/security/Journal.ts', name, parameter);
+      expect(found.questionToken).toBeUndefined();
+      expect(found.initializer).toBeUndefined();
+      expect(found.dotDotDotToken).toBeUndefined();
+    }
+  );
+
+  it('does not let the builder of an entry leave out the origin of the check', () => {
+    expect(
+      isOptional(
+        'ops/security/Journal.ts',
+        'BuildSecurityJournalEntryOptions',
+        'origin'
+      )
+    ).toBe(false);
   });
 
   it('leaves out only members that may be left out', () => {

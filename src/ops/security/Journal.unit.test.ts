@@ -90,6 +90,7 @@ const build = (
     now: NOW,
     credential: 'service-account-1',
     versions: { lib: '5.0.0-77', catalogue: '1.0.0' },
+    origin: 'frodo',
     ...over,
   } as Parameters<typeof buildSecurityJournalEntry>[0]);
 
@@ -202,15 +203,18 @@ describe('the entry that a plan makes', () => {
 
   it('shares nothing with the plan', async () => {
     const { finding, plan } = await treeCookiePlan();
-    const object = { nested: ['a'] };
     const own = structuredClone(plan);
-    own.writes[0] = { ...own.writes[0], from: object, to: { nested: ['b'] } };
     const result = build(finding, own);
     expect(result).toHaveProperty('entry');
     const { entry } = result as { entry: SecurityJournalEntry };
-    (entry.changes[0].from as { nested: string[] }).nested.push('changed');
-    expect(object.nested).toEqual(['a']);
-    expect((own.writes[0].from as { nested: string[] }).nested).toEqual(['a']);
+    expect(entry.changes).not.toBe(own.writes);
+    expect(entry.changes[0]).not.toBe(own.writes[0]);
+    entry.changes[0].to = 'changed';
+    entry.changes[0].path = 'changed';
+    expect(own.writes[0]).toMatchObject({
+      path: 'trees.authenticationTreeCookieHttpOnly',
+      to: true,
+    });
     entry.subject.id = 'other';
     expect(own.subject?.id).not.toBe('other');
   });
@@ -250,6 +254,98 @@ describe('the entry that a plan makes', () => {
       ).toBe(status);
     }
   );
+
+  describe('refuses a plan whose writes are not the writes of the list', () => {
+    const NOT_CUSTOM =
+      'A check of a customer layer is never written by the library';
+    const NOT_LISTED =
+      'The check is not on the list of checks that the library may write';
+    const NOT_ALLOWED =
+      'A write is not on the list of writes that the library may make';
+    const withWrite = (
+      plan: SecurityWritePlan,
+      over: Record<string, unknown>
+    ): SecurityWritePlan => ({
+      ...plan,
+      writes: [{ ...plan.writes[0], ...over }, ...plan.writes.slice(1)],
+    });
+
+    it.each([
+      ['a customer layer', 'custom' as const, NOT_CUSTOM],
+      ['an origin that is not known', undefined, NOT_CUSTOM],
+    ])('for a check of %s', async (_name, origin, reason) => {
+      const { finding, plan } = await treeCookiePlan();
+      expect(
+        buildSecurityJournalEntry({
+          finding,
+          plan,
+          id: 'entry-1',
+          run: 'run-1',
+          status: 'pending',
+          now: NOW,
+          credential: 'service-account-1',
+          versions: { lib: '5.0.0-77', catalogue: '1.0.0' },
+          origin,
+        })
+      ).toEqual({ reason });
+    });
+
+    it('for another check, with the path and the values of the row', async () => {
+      const { finding, plan } = await treeCookiePlan();
+      expect(
+        build({ ...finding, check: 'authn.demo-key-alias' }, plan)
+      ).toEqual({ reason: NOT_LISTED });
+    });
+
+    it.each([
+      ['another path', { path: 'trees.other' }],
+      ['another path of the same source', { path: 'security.keyAlias' }],
+      ['another old value', { from: 'x' }],
+      ['another new value', { to: 'x' }],
+      ['the row turned round', { from: true, to: false }],
+      ["values that are only loosely the row's", { from: 0, to: 1 }],
+      ['a list', { list: 'trees' }],
+    ])('for %s', async (_name, over) => {
+      const { finding, plan } = await treeCookiePlan();
+      expect(build(finding, withWrite(plan, over))).toEqual({
+        reason: NOT_ALLOWED,
+      });
+    });
+
+    it('for an operation that is not a set, with the path and the values of the row', async () => {
+      const { finding, plan } = await treeCookiePlan();
+      expect(build(finding, withWrite(plan, { op: 'remove-values' }))).toEqual({
+        reason: 'The journal holds only writes that set a property',
+      });
+    });
+
+    it('for the write of the row and one more', async () => {
+      const { finding, plan } = await treeCookiePlan();
+      const more = {
+        ...plan,
+        writes: [
+          ...plan.writes,
+          { ...plan.writes[0], path: 'security.keyAlias' },
+        ],
+      };
+      expect(build(finding, more)).toEqual({ reason: NOT_ALLOWED });
+    });
+
+    it('and so keeps a plain secret out, which the limits of a report would not', async () => {
+      const { finding, plan } = await treeCookiePlan();
+      const secret = 'placeholder-shared-secret-0013';
+      const leaking = withWrite(plan, {
+        path: 'security.sharedSecret',
+        from: SECRET,
+        to: secret,
+      });
+      // a plain text is no secret to the limits of a report
+      expect(securityJournalValueProblem(secret)).toBeNull();
+      const built = build(finding, leaking);
+      expect(built).toEqual({ reason: NOT_ALLOWED });
+      expect(JSON.stringify(built)).not.toContain(secret);
+    });
+  });
 
   describe('refuses, with a fixed reason and no throw', () => {
     const planWith = async (
@@ -491,20 +587,23 @@ describe('data that no stack can walk', () => {
     value.push(value);
     return value;
   };
+  /** Eight levels, each holding the level below six times: shallow, and 1.7 million nodes. */
+  const sharedNodes = (): unknown => {
+    let value: unknown = {};
+    for (let level = 0; level < 8; level++) {
+      const next: Record<string, unknown> = {};
+      for (let member = 0; member < 6; member++) next[`m${member}`] = value;
+      value = next;
+    }
+    return value;
+  };
   const hostile: [string, () => unknown, string][] = [
     ['an object nested 3000 levels deep', () => deepObject(3000), TOO_MUCH],
     ['a list nested 20000 levels deep', () => deepList(20000), TOO_MUCH],
     ['a list nested 200000 levels deep', () => deepList(200000), TOO_MUCH],
-    [
-      'an object that holds itself',
-      cyclicObject,
-      'is not data that a journal can hold',
-    ],
-    [
-      'a list that holds itself',
-      cyclicList,
-      'is not data that a journal can hold',
-    ],
+    ['an object that holds itself', cyclicObject, TOO_MUCH],
+    ['a list that holds itself', cyclicList, TOO_MUCH],
+    ['a value that shares one node over and over', sharedNodes, TOO_MUCH],
   ];
 
   it('keeps a value that nests as deep as a report shows, and refuses one level more', () => {
@@ -560,6 +659,236 @@ describe('data that no stack can walk', () => {
   );
 });
 
+describe('a value that is no data, and a journal that cannot be read', () => {
+  const NO_DATA = 'is not data that a journal can hold';
+  const deepList = (depth: number): unknown => {
+    let value: unknown = [];
+    for (let level = 0; level < depth; level++) value = [value];
+    return value;
+  };
+  const cyclicObject = (): unknown => {
+    const value: Record<string, unknown> = { a: 1 };
+    value.self = value;
+    return value;
+  };
+  const cyclicList = (): unknown => {
+    const value: unknown[] = [1];
+    value.push(value);
+    return value;
+  };
+  const throwing = (): unknown =>
+    Object.defineProperty({}, 'a', {
+      enumerable: true,
+      get() {
+        throw new Error('placeholder failure');
+      },
+    });
+  const catchOf = (call: () => unknown): unknown => {
+    try {
+      call();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+
+  it.each([
+    ['a BigInt', () => 10n],
+    ['a function', () => () => 1],
+    ['a symbol', () => Symbol('x')],
+    ['an object whose member throws when it is read', throwing],
+    ['a list that holds one', () => [throwing()]],
+  ])('says that %s is no data, and does not throw', (_name, make) => {
+    expect(securityJournalValueProblem(make())).toBe(NO_DATA);
+  });
+
+  describe('a schema that is hostile', () => {
+    const FIXED =
+      'Unsupported security journal schema; this library reads schema 1';
+    const schemas: [string, () => unknown][] = [
+      ['a cyclic object', cyclicObject],
+      ['a cyclic list', cyclicList],
+      ['a BigInt', () => 10n],
+      [
+        'an object whose toJSON throws',
+        () => ({
+          toJSON() {
+            throw new Error('placeholder failure');
+          },
+        }),
+      ],
+      ['an object whose member throws when it is read', throwing],
+      ['a list nested 5000 levels deep', () => deepList(5000)],
+      ['a list nested 200000 levels deep', () => deepList(200000)],
+      ['a text of a million characters', () => 'x'.repeat(1000000)],
+      [
+        'a text that looks like a bearer credential',
+        () => 'Bearer abcdefghijklmnopqrstuvwxyz0123456789',
+      ],
+      ['the number 2', () => 2],
+      ['nothing', () => undefined],
+    ];
+
+    it.each(schemas)(
+      'is refused with a FrodoError that says nothing of it, for %s',
+      (_name, make) => {
+        const thrown = catchOf(() =>
+          validateSecurityJournal({ schema: make(), entries: [] })
+        );
+        expect(thrown).toBeInstanceOf(FrodoError);
+        expect(thrown).not.toBeInstanceOf(RangeError);
+        expect(thrown).not.toBeInstanceOf(TypeError);
+        expect((thrown as FrodoError).message).toBe(FIXED);
+      }
+    );
+
+    it('is refused in the same way by the selection and by the search for what a revert may take', () => {
+      for (const call of [
+        () =>
+          selectSecurityJournalEntries(
+            { schema: cyclicObject(), entries: [] },
+            { run: 'r' }
+          ),
+        () =>
+          findRevertibleSecurityJournalEntries(
+            { schema: deepList(200000), entries: [] },
+            { run: 'r' },
+            () => 'frodo'
+          ),
+      ])
+        expect(catchOf(call)).toEqual(new FrodoError(FIXED));
+    });
+  });
+
+  describe('a journal whose members cannot be read', () => {
+    const CANNOT = 'The security journal cannot be read';
+    const getter = (target: object, member: string) =>
+      Object.defineProperty(target, member, {
+        enumerable: true,
+        get() {
+          throw new Error('placeholder failure');
+        },
+      });
+
+    it.each([
+      [
+        'a schema that throws when it is read',
+        () => getter({ entries: [] }, 'schema'),
+      ],
+      [
+        'entries that throw when they are read',
+        () => getter({ schema: 1 }, 'entries'),
+      ],
+      [
+        'an entry whose member throws when it is read',
+        () => ({ schema: 1, entries: [getter({ ...entryOf() }, 'id')] }),
+      ],
+      [
+        'a change whose value throws when it is read',
+        () => ({
+          schema: 1,
+          entries: [
+            entryOf({
+              changes: [getter({ path: 'a.b', from: 1 }, 'to') as never],
+            }),
+          ],
+        }),
+      ],
+      [
+        'a proxy that throws when its members are listed',
+        () =>
+          new Proxy(
+            {},
+            {
+              ownKeys() {
+                throw new Error('placeholder failure');
+              },
+            }
+          ),
+      ],
+    ])('is refused with a FrodoError, for %s', (_name, make) => {
+      const thrown = catchOf(() => validateSecurityJournal(make()));
+      expect(thrown).toBeInstanceOf(FrodoError);
+      expect((thrown as FrodoError).message).toBe(CANNOT);
+    });
+  });
+
+  describe('members that an object only inherits', () => {
+    const inheriting = (own: object, inherited: object) =>
+      Object.assign(Object.create(inherited), own);
+    const { reversible, subject, versions, changes, ...rest } = entryOf();
+
+    it.each([
+      [
+        'a change that inherits its path, from and to',
+        { changes: [Object.create({ path: 'a.b', from: 1, to: 2 })] },
+        'has a change that is not usable',
+      ],
+      [
+        'a change that inherits its from',
+        { changes: [inheriting({ path: 'a.b', to: 2 }, { from: 1 })] },
+        'has a change that is not usable',
+      ],
+      [
+        'a change that inherits its to',
+        { changes: [inheriting({ path: 'a.b', from: 1 }, { to: 2 })] },
+        'has a change that is not usable',
+      ],
+      [
+        'a change that inherits its path',
+        { changes: [inheriting({ from: 1, to: 2 }, { path: 'a.b' })] },
+        'has a change that is not usable',
+      ],
+      [
+        'a subject that inherits its type',
+        { subject: inheriting({ id: '/alpha' }, { type: 'authn-settings' }) },
+        'has no usable subject',
+      ],
+      [
+        'versions that inherit the library version',
+        {
+          versions: inheriting({ catalogue: '1.0.0' }, { lib: '5.0.0-77' }),
+        },
+        'has no usable versions',
+      ],
+    ])('refuses an entry with %s', (_name, over, problem) => {
+      expect(securityJournalEntryProblem({ ...entryOf(), ...over })).toBe(
+        problem
+      );
+    });
+
+    it('refuses an entry that inherits a member, and one that inherits everything', () => {
+      expect(
+        securityJournalEntryProblem(
+          inheriting({ ...rest, subject, versions, changes }, { reversible })
+        )
+      ).toBe('has no usable reversible');
+      expect(securityJournalEntryProblem(Object.create(entryOf()))).toBe(
+        'has no usable id'
+      );
+    });
+
+    it('refuses a journal that inherits its schema or its entries', () => {
+      expect(
+        catchOf(() =>
+          validateSecurityJournal(Object.create({ schema: 1, entries: [] }))
+        )
+      ).toEqual(
+        new FrodoError(
+          'Unsupported security journal schema; this library reads schema 1'
+        )
+      );
+      expect(
+        catchOf(() =>
+          validateSecurityJournal(inheriting({ schema: 1 }, { entries: [] }))
+        )
+      ).toEqual(
+        new FrodoError('The entries of a security journal must be a list')
+      );
+    });
+  });
+});
+
 describe('the journal as it is checked on read', () => {
   it('accepts a text and a list of changes of exactly the limit', () => {
     const full = entryOf({
@@ -609,17 +938,17 @@ describe('the journal as it is checked on read', () => {
     [
       '2',
       2,
-      'Unsupported security journal schema 2; this library reads schema 1',
+      'Unsupported security journal schema; this library reads schema 1',
     ],
     [
       'the text 1',
       '1',
-      'Unsupported security journal schema "1"; this library reads schema 1',
+      'Unsupported security journal schema; this library reads schema 1',
     ],
     [
       'no schema',
       undefined,
-      'Unsupported security journal schema missing; this library reads schema 1',
+      'Unsupported security journal schema; this library reads schema 1',
     ],
   ])('refuses the schema %s', (_name, schema, message) => {
     expect(messageOf({ schema, entries: [] })).toBe(message);
@@ -966,7 +1295,7 @@ describe('the entries that a revert may take', () => {
       selectSecurityJournalEntries({ schema: 2, entries: [] }, { run: 'r' })
     ).toThrow(
       new FrodoError(
-        'Unsupported security journal schema 2; this library reads schema 1'
+        'Unsupported security journal schema; this library reads schema 1'
       )
     );
     expect(() =>
@@ -1116,13 +1445,23 @@ describe('the entries that a revert may take', () => {
       }
     );
 
-    it('asks the catalogue about the check of each entry that can be reverted, and about no other', () => {
+    it('asks the catalogue about the check of each selected entry, its own, and about no other', () => {
       const asked: string[] = [];
       const found = findRevertibleSecurityJournalEntries(
         journalOf(
           entryOf({ id: 'ok', findingId: 'F1' }),
-          entryOf({ id: 'was', findingId: 'F1', status: 'failed' }),
-          entryOf({ id: 'other', findingId: 'F2' })
+          entryOf({
+            id: 'second',
+            findingId: 'F1',
+            check: 'authn.demo-key-alias',
+          }),
+          entryOf({
+            id: 'was',
+            findingId: 'F1',
+            status: 'failed',
+            check: 'xx.failed-one',
+          }),
+          entryOf({ id: 'other', findingId: 'F2', check: 'xx.another' })
         ),
         { findingIds: ['F1'] },
         (check) => {
@@ -1130,8 +1469,42 @@ describe('the entries that a revert may take', () => {
           return 'frodo';
         }
       );
+      // the second is a check that is not on the list: asked, and not reverted
       expect(found.map((entry) => entry.id)).toEqual(['ok']);
-      expect(asked).toEqual([TREE_COOKIE, TREE_COOKIE]);
+      expect(asked).toEqual([
+        TREE_COOKIE,
+        'authn.demo-key-alias',
+        'xx.failed-one',
+      ]);
+    });
+
+    it('reverts nothing when the catalogue is missing or cannot answer', () => {
+      const journal = journalOf(entryOf({ findingId: 'F1' }));
+      const call = findRevertibleSecurityJournalEntries as unknown as (
+        journal: unknown,
+        selector: unknown,
+        originOf?: unknown
+      ) => unknown;
+      expect(call(journal, { findingIds: ['F1'] })).toEqual([]);
+      expect(call(journal, { findingIds: ['F1'] }, 'frodo')).toEqual([]);
+      expect(
+        call(journal, { findingIds: ['F1'] }, () => {
+          throw new Error('placeholder failure');
+        })
+      ).toEqual([]);
+      // the same entry, with a catalogue that answers, is the one that is reverted
+      expect(call(journal, { findingIds: ['F1'] }, () => 'frodo')).toHaveLength(
+        1
+      );
+    });
+
+    it('refuses an entry when no origin is given', () => {
+      const call = securityJournalRevertProblem as unknown as (
+        entry: unknown
+      ) => string | null;
+      expect(call(entryOf())).toBe(
+        'A check of a customer layer is never reverted by the library'
+      );
     });
 
     it('does not let the status or reversible of a forged entry decide first', () => {
