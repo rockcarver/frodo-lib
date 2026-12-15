@@ -18,9 +18,9 @@ export interface SecurityReadBackDifferences {
   total: number;
 }
 
-type Kind = 'list' | 'object' | 'other';
+type Shape = 'list' | 'object' | 'other';
 
-const kindOf = (value: unknown): Kind =>
+const shapeOf = (value: unknown): Shape =>
   Array.isArray(value)
     ? 'list'
     : Object.prototype.toString.call(value) === '[object Object]'
@@ -79,9 +79,9 @@ export function securityReadBackDifferences(
       if (!sameJson(left, right)) differ(path);
       return;
     }
-    const kind = kindOf(left);
-    if (kind !== kindOf(right)) return differ(path);
-    if (kind === 'list') {
+    const shape = shapeOf(left);
+    if (shape !== shapeOf(right)) return differ(path);
+    if (shape === 'list') {
       const before = left as unknown[];
       const after = right as unknown[];
       for (
@@ -95,7 +95,7 @@ export function securityReadBackDifferences(
       }
       return;
     }
-    if (kind === 'object') {
+    if (shape === 'object') {
       const before = left as Record<string, unknown>;
       const after = right as Record<string, unknown>;
       const names = [

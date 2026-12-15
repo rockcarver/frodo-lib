@@ -765,7 +765,7 @@ describe('the entries that a revert may take', () => {
       { reversible: false },
       'The mitigation of this entry cannot be reverted',
     ],
-    ['pending', {}, 'The outcome of the write is not known'],
+    ['pending', {}, 'What the write did is not known'],
     ['failed', {}, 'The write did not change anything'],
     ['unexpected', {}, 'The write was not read back as expected'],
     [

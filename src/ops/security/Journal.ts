@@ -12,7 +12,7 @@ import type {
  *
  * - `pending`: written to the journal before the request that makes the
  *   change. An entry that is still `pending` when the journal is read later
- *   says that the outcome is not known.
+ *   says that what the write did is not known.
  * - `applied`: the change was written and read back as expected.
  * - `failed`: the platform refused the change, or the request failed, and the
  *   read-back shows no change.
@@ -415,7 +415,7 @@ export function buildSecurityJournalEntry({
 /**
  * Why an entry cannot be reverted, or null when it can. Only an entry that was
  * applied, as read back, and whose mitigation is reversible, can; an entry
- * that was reverted already, or whose outcome is not certain, cannot.
+ * that was reverted already, or whose result is not certain, cannot.
  *
  * @internal
  * @param entry - A journal entry.
@@ -428,7 +428,7 @@ export function securityJournalRevertProblem(
     case 'reverted':
       return 'The change was reverted already';
     case 'pending':
-      return 'The outcome of the write is not known';
+      return 'What the write did is not known';
     case 'failed':
       return 'The write did not change anything';
     case 'unexpected':

@@ -22,7 +22,7 @@ A scan only reads, but a mitigation changes the configuration of a tenant, mostl
 - **A write changes exactly the planned property.** The body is the object that was just read with that one property set; a secret that would travel in the clear refuses.
 - **After every write the object is read again and compared in every path.** A difference anywhere, the planned property included, is `unexpected`: it is reported by path and never by value, the run stops, and nothing is restored automatically. The check is run again on the read-back, and the finding must be gone.
 - **A journal holds the changed properties and nothing else.** It never holds a whole object, and it refuses a value that the limits of a report would change, so it never holds a secret. A revert writes the old value back only while the property still has the value that was written.
-- **An outcome is a result, not an error.** Only a wrong argument throws.
+- **What happens to a write is a result, not an error.** Only a wrong argument throws.
 - **A method that writes has a reviewed capability entry of the highest risk class and stays off the tool surface until a maintainer opens it.**
 
 ## Consequences
