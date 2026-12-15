@@ -46,7 +46,12 @@ import {
   type RealmSpecOf,
 } from './internal/FileSetEngine';
 import { readReferencedTexts } from './internal/ObjectFolderEngine';
-import type { ConfigTypeDescriptor, PullResult, PushOutcome } from './OpsTypes';
+import type {
+  ConfigTypeDescriptor,
+  ObjectSelector,
+  PullResult,
+  PushOutcome,
+} from './OpsTypes';
 import { getRealms } from './RealmOps';
 
 export type Script = {
@@ -206,19 +211,25 @@ export type Script = {
   /**
    * Pull the JavaScript scripts of every realm (or of one realm) as a file set. For each script the file set holds its configuration, `realms/<realm folder>/scripts/scripts-config/<id>.json`, with `{ "file": "scripts-content/<context>/<name>.js" }` in the place of the script text, and the text itself in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`, where the folder of a realm is its name (`root` for the root realm). The text is written as the tenant holds it: tabs and line ends are kept, a `${` is not escaped, and a newline is added at the end when the text has none. The file set owns the folders `scripts-config` and `scripts-content` of every realm that was read, also when the realm has no script. The pull reads the list of realms when no realm was asked for, and then the list of the scripts of each realm, which is one request for each realm: a script, or a library of a script, is never read a second time. The configuration is the script as the tenant has it, with the modified properties and without its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of the configuration file is the id of the script and the name of the text file is the name of the script, each made into a name that a file can have (the characters of a path are written as `%XX`, and a name that is too long is cut and ends with a checksum of the whole name). What cannot be written is a finding and not an error, so one bad entry does not stop the others: a script in another language than JavaScript is a `not-of-type` finding and has no file; a script whose id is not one name or holds `${`, whose name or context is not a name that a file can have, or whose text is not a text, is a `refused` finding; a script whose files are files of an earlier script on a file system that ignores case or Unicode form (the id that sorts first keeps them) is a `collision` finding that names that script, and none of its files is written. A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form is a `collision` finding. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The root realm of a Cloud deployment has no scripts and no request is made for it: it is left out of the list of realms, and answered with a `notice` finding when it was asked for. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {ObjectSelector} select Optional. Pull only the scripts that this names: the script with an id (`{ id }`), the script with a name (`{ name }`) or the scripts whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; every script when it is left out. The pull sends the same requests as the pull of every script (the list of realms when no realm was asked for, and the list of the scripts of each realm), splits the whole list, so that the names of the files and the collisions are decided as they are for every script, and keeps what is about the selected scripts: their files, and the findings about them. A finding about a script that was selected has its `name` when the script has one, as it has its `id`; a finding about another script is not in the result, except a `collision` that names a selected script as the one that has the file name. A realm that was read and holds no script with the selected id is one `unreadable` finding, `<realm folder>/<id>`; one that holds none with the selected name is an `unreadable` finding that has the `name` and no `id`; a selection by prefix that matches nothing gives no finding. A script that is not a JavaScript script is a `not-of-type` finding, whether it was selected by id, name or prefix. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (none of the three, more than one, a text that is empty, a list that is empty or holds an empty text, a member that is none of the three) is one `refused` finding that holds neither an id nor a name, and nothing is sent. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every script.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
-  pullScriptsConfig(realm?: string): Promise<PullResult>;
+  pullScriptsConfig(
+    realm?: string,
+    select?: ObjectSelector
+  ): Promise<PullResult>;
   /**
    * Push the scripts from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/scripts/scripts-config` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), read the text file that the `script` of the configuration refers to, and write each script with `updateScript`, with the state set to its realm. The text is read as it is: no placeholder in it is filled, and it is encoded by the push, so a text that happens to be valid base64 is still a text. The reference has to be the one that a pull wrote: a reference that a placeholder made, or that leaves `realms/<realm folder>/scripts`, makes the file one that cannot be used, and so does a script without a name that is a text and is not blank. The id of a script is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. The scripts of a realm are written in the order of their ids, realm by realm, and a script that is identical to the tenant's is not written (a script that the tenant already holds with another script's name is written under a name with a number, as `updateScript` does). The root realm of a Cloud deployment is not visited. Two files of one folder whose ids differ only in case are not both pushed: the later file (in the order of the paths) fails with an error that names the path of the earlier one. A script is never deleted. Whatever fails for a script (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other scripts are pushed. A script whose text names an ESV placeholder (`&{esv.<name>}`, no default) for an ESV that the tenant does not hold is refused before any request writes it, with the error of the check (code `ESV_PLACEHOLDER_UNRESOLVED`, or `ESV_PLACEHOLDER_UNVERIFIED` when the ESVs cannot be read); the text is checked only for a script that differs from the tenant's, and the switch `allowUnresolvedEsvPlaceholders` of the state allows such a script. No other member is checked, as the commands did not: a description that names such an ESV is written as it stands in the file. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @param {ObjectSelector} select Optional. Push only the scripts that this names: the script whose `_id` is an id (`{ id }`), the script with a name (`{ name }`) or the scripts whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; every script when it is left out. The files are listed and read as they are for every script (the placeholders are filled and the id is checked), and the script that a file holds, as it holds it after the placeholders are filled, is matched. The file of a script that was not selected is not used: it has no outcome, nothing is sent for it, its text is not read and its ESVs are not checked. A selected script goes through every step that it goes through when every script is pushed, in the same order: the text, the check of the ESVs that its text names, and the write. Of two files with one id only the selected ones count, so that a file of another script with that id is no reason to refuse the selected one. A file that cannot be used (it is not JSON, holds no id, refers to a text that is not there) has its error as its outcome, as it does when every script is pushed, unless a script that was selected was found in another file of its realm: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. The error of a file that holds a selected script is always the error of its outcome. A realm in which no file holds the script that an id or a name selects, and no file failed, has one outcome with an error whose id is the realm folder; a selection by prefix that matches nothing has none. A selection that is refused (none of the three, more than one, a text that is empty, a list that is empty or holds an empty text, a member that is none of the three) throws before a file is listed or read.
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm, in the order of the ids, each with the id and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is refused
    */
   pushScriptsConfig(
     reader: FileSetReader,
-    realm?: string
+    realm?: string,
+    select?: ObjectSelector
   ): Promise<PushOutcome[]>;
 };
 
@@ -331,11 +342,11 @@ export default (state: State): Script => {
         state,
       });
     },
-    async pullScriptsConfig(realm) {
-      return pullScriptsConfig({ realm, state });
+    async pullScriptsConfig(realm, select) {
+      return pullScriptsConfig({ realm, select, state });
     },
-    async pushScriptsConfig(reader, realm) {
-      return pushScriptsConfig({ reader, realm, state });
+    async pushScriptsConfig(reader, realm, select) {
+      return pushScriptsConfig({ reader, realm, select, state });
     },
   };
 };
@@ -1500,14 +1511,17 @@ async function readScriptsOfRealm({
  * for one script. A read that fails is the finding of its realm and gives no file set for it: an empty file set would own the
  * folders, and a caller that cleans an owned folder would remove every script that it holds.
  * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {ObjectSelector} select Optional. The script or scripts to put into the file set (see `Script.pullScriptsConfig` of the facade); every script when it is left out. The requests are those of the pull of every script
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and the findings
  */
 export async function pullScriptsConfig({
   realm,
+  select,
   state,
 }: {
   realm?: string;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
   return readAndSplitRealmList({
@@ -1518,6 +1532,7 @@ export async function pullScriptsConfig({
     keepRev: false,
     keepModifiedProperties: true,
     findRealmCollisions: true,
+    select,
     state,
   });
 }
@@ -1529,22 +1544,26 @@ export async function pullScriptsConfig({
  * encoded one. The push takes no result callback: the outcomes say how it ended.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {ObjectSelector} select Optional. The script or scripts to push (see `Script.pushScriptsConfig` of the facade); every script when it is left out
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file
- * @throws {FrodoError} if the reader cannot list the folder `realms`
+ * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is refused
  */
 export async function pushScriptsConfig({
   reader,
   realm,
+  select,
   state,
 }: {
   reader: FileSetReader;
   realm?: string;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
   return mergeAndWriteRealmList({
     reader,
     realm,
+    select,
     specOf: scriptsSpecOf,
     state,
     write: async ({ id, object }) => {
