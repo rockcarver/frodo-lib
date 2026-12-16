@@ -121,10 +121,12 @@ export type PullFinding = {
 /**
  * Which object or objects of a type a pull or a push is for, when it is not for all of them: exactly one of the members. A
  * selection that has none, two or more of them, an empty text, a member of another type than the one named here, a list with a
- * hole, or a member that is not one of these three is refused, and so is one whose member is not a plain value of the object
- * itself (a getter, one that only its prototype holds, one that is not enumerable): a pull answers it with one `refused` finding
- * and sends no request, and a push throws a `FrodoError` before it reads a file. The selection is read once, and what it does
- * when it is read (a getter or a `Proxy` that throws) is a refusal too.
+ * hole, or a member that is not one of these three is refused, and so is one that holds a member that is not a plain value of the
+ * object itself (a getter, one that is not enumerable): a pull answers it with one `refused` finding and sends no request, and a
+ * push throws a `FrodoError` before it reads a file. Only the members that the selection holds itself count: one that only its
+ * prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none
+ * itself is refused as one that holds none (a changed `Object.prototype` selects nothing and changes nothing). The selection is
+ * read once, and what it does when it is read (a getter or a `Proxy` that throws) is a refusal too.
  * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
  * - `name`: the object whose name is exactly this text.
  * - `prefixes`: the objects whose name starts with one of these texts; the list holds at least one text, and no text is empty.

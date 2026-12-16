@@ -33,7 +33,9 @@ import {
 import { FrodoError } from '../FrodoError';
 import {
   checkSelector,
+  isFoundRead,
   isSelected,
+  isUnattributedFailure,
   mergeAndWriteRealmList,
   mergeList,
   mergeRealmList,
@@ -195,13 +197,14 @@ const REFUSALS = [
 async function withPolluted<T>(
   member: string,
   value: unknown,
-  run: () => T | Promise<T>
+  run: () => T | Promise<T>,
+  enumerable = false
 ): Promise<T> {
   Object.defineProperty(Object.prototype, member, {
     value,
     configurable: true,
     writable: true,
-    enumerable: false,
+    enumerable,
   });
   try {
     return await run();
@@ -332,26 +335,75 @@ describe('checkSelector with a selection that the caller controls beyond its dat
     expect(asked.filter((key) => key === 'length')).toHaveLength(1);
   });
 
-  it.each(['id', 'name', 'prefixes'])(
-    'is not changed by a `%s` in Object.prototype: no selection is made of nothing, and the one that is given is the one that is used',
-    async (member) => {
+  it.each(
+    ['id', 'name', 'prefixes'].flatMap((member) =>
+      [false, true].map((enumerable) => [member, enumerable] as const)
+    )
+  )(
+    'is not changed by a `%s` in Object.prototype (enumerable: %p): no selection is made of nothing, and the one that is given is the one that is used',
+    async (member, enumerable) => {
       const polluted = member === 'prefixes' ? ['polluted'] : 'polluted';
       const other = member === 'id' ? { name: 'a' } : { id: 'a' };
 
-      await withPolluted(member, polluted, () => {
+      await withPolluted(
+        member,
+        polluted,
+        () => {
+          expect(checkSelector({})).toEqual({
+            refusal:
+              'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+          });
+          expect(checkSelector({ [member]: undefined })).toEqual({
+            refusal:
+              'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+          });
+          expect(checkSelector(other)).toEqual({ selector: other });
+          expect(checkSelector(Object.create(null))).toEqual({
+            refusal:
+              'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+          });
+        },
+        enumerable
+      );
+    }
+  );
+
+  it('is not changed by an enumerable member of Object.prototype that is none of the three: it is no member of the selection', async () => {
+    await withPolluted(
+      'zz-unrelated',
+      'x',
+      () => {
+        expect(checkSelector({ id: 'a' })).toEqual({ selector: { id: 'a' } });
+        expect(checkSelector({ prefixes: ['a'] })).toEqual({
+          selector: { prefixes: ['a'] },
+        });
         expect(checkSelector({})).toEqual({
           refusal:
             'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
         });
-        expect(checkSelector({ [member]: undefined })).toEqual({
-          refusal:
-            'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
-        });
-        expect(checkSelector(other)).toEqual({ selector: other });
-        expect(checkSelector(Object.create(null))).toEqual({
-          refusal:
-            'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
-        });
+      },
+      true
+    );
+  });
+
+  it.each([
+    ['id', 'a', { name: 'x' }],
+    ['name', 'A name', { id: 'x' }],
+    ['prefixes', ['a'], { id: 'x' }],
+  ] as const)(
+    'ignores a %s that only the prototype holds when the selection holds one member itself, and refuses the selection as one that holds none when it holds none itself',
+    (member, value, inherited) => {
+      const beside = Object.assign(Object.create(inherited), {
+        [member]: value,
+      });
+      const alone = Object.create({ [member]: value });
+
+      expect(checkSelector(beside)).toEqual({
+        selector: { [member]: value },
+      });
+      expect(checkSelector(alone)).toEqual({
+        refusal:
+          'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
       });
     }
   );
@@ -414,6 +466,22 @@ describe('isSelected', () => {
         expect(isSelected({ prefixes: ['Ma'] }, { name: 'Zion' })).toBe(false);
         expect(isSelected({ prefixes: ['Ma'] }, { name: 'Matrix' })).toBe(true);
       });
+    }
+  );
+
+  it.each([
+    ['id', 'Zion'],
+    ['name', 'Zion'],
+    ['prefixes', ['Zion']],
+  ] as const)(
+    'selects nothing with a %s that only the prototype of the selection holds: a selection that holds no member itself holds no selection',
+    (member, value) => {
+      const selection = Object.create({ [member]: value });
+
+      expect(isSelected(selection, { id: 'Zion', name: 'Zion' })).toBe(false);
+      expect(isSelected(selection, { id: 'a', name: 'Zion Login' })).toBe(
+        false
+      );
     }
   );
 
@@ -1483,6 +1551,193 @@ describe('every function of the engine that takes a selection, given none, with 
       expect(JSON.stringify(expected)).toMatch(/Matrix|alpha\/b/);
     }
   );
+});
+
+describe('a member that the engine sets on its own results, in Object.prototype', () => {
+  const file = (id: string, name: string) =>
+    `${JSON.stringify({ _id: id, name })}\n`;
+  // two realms; alpha has a file that cannot be used (no id) next to the good ones
+  const tree = {
+    'realms/alpha/toys/a0-no-id.json': '{ "name": "No id" }\n',
+    'realms/alpha/toys/a1.json': file('a1', 'Zion'),
+    'realms/alpha/toys/a2.json': file('a2', 'Matrix'),
+    'realms/bravo/toys/b1.json': file('b1', 'Zion'),
+  };
+  const push = async (select: unknown, realm?: string) => {
+    const written: string[] = [];
+    const outcomes = await mergeAndWriteRealmList({
+      reader: readerOf(tree),
+      realm,
+      specOf: toySpecOf,
+      select: select as never,
+      state: newState(),
+      write: async ({ realm: r, id }) => {
+        written.push(`${r}/${id}`);
+      },
+    }).catch((caught: unknown) => (caught as Error).message);
+    return { outcomes, written };
+  };
+  const pull = async (select: unknown) =>
+    readAndSplitRealmList({
+      realmNames: async () => ['alpha', 'bravo'],
+      readRealm: async (realm) =>
+        lists(
+          ...(realm === 'alpha'
+            ? [
+                { _id: 'a1', name: 'Zion' },
+                { _id: 'a2', name: 'Matrix' },
+              ]
+            : [{ _id: 'b1', name: 'Zion' }])
+        ),
+      specOf: toySpecOf,
+      keepRev: false,
+      keepModifiedProperties: true,
+      select: select as never,
+      state: newState(),
+    });
+  const merge = async (select: unknown) =>
+    mergeRealmList({
+      reader: readerOf(tree),
+      specOf: toySpecOf,
+      select: select as never,
+      state: newState(),
+    }).catch((caught: unknown) => (caught as Error).message);
+  const scenarios: [string, () => Promise<unknown>][] = [
+    ['a push of every object', () => push(undefined)],
+    ['a push of every object of one realm', () => push(undefined, 'alpha')],
+    [
+      'a push of an id, with a file that cannot be used next to it',
+      () => push({ id: 'a2' }, 'alpha'),
+    ],
+    [
+      'a push of a name, with a file that cannot be used next to it',
+      () => push({ name: 'Zion' }),
+    ],
+    [
+      'a push of prefixes, with a file that cannot be used next to it',
+      () => push({ prefixes: ['Mat'] }),
+    ],
+    [
+      'a push of an id that no file holds, in a realm with a file that cannot be used',
+      () => push({ id: 'zz' }, 'alpha'),
+    ],
+    [
+      'a push of an id that no file holds, in realms without one',
+      () => push({ id: 'zz' }, 'bravo'),
+    ],
+    ['a push of a name that no file holds', () => push({ name: 'Nobody' })],
+    ['a push with a selection that is refused', () => push({})],
+    ['a push with a selection that is not an object', () => push('a1')],
+    ['the files of a selection of an id', () => merge({ id: 'a2' })],
+    [
+      'the files of a selection of an id that no file holds',
+      () => merge({ id: 'zz' }),
+    ],
+    ['the files of a selection that is refused', () => merge({ ids: ['a1'] })],
+    ['a pull of an id', () => pull({ id: 'a2' })],
+    ['a pull of a name that no object has', () => pull({ name: 'Nobody' })],
+    ['a pull of prefixes', () => pull({ prefixes: ['Zi'] })],
+    ['a pull with a selection that is refused', () => pull({})],
+    ['a pull with a selection that is not an object', () => pull(null)],
+  ];
+
+  const kinds: [string, () => unknown][] = [
+    ['a text', () => 'POLLUTED-TEXT'],
+    ['true', () => true],
+    ['a list', () => ['Zion']],
+    [
+      'an object that looks like a selection',
+      () => ({ id: 'a1', name: 'Zion', prefixes: ['Zion'] }),
+    ],
+  ];
+  const polluters = [
+    'skipped',
+    'selected',
+    'refusal',
+    'id',
+    'name',
+    'prefixes',
+    'select',
+    'selector',
+  ].flatMap((name) =>
+    kinds.flatMap(([kind, make]) =>
+      [false, true].map((enumerable) => [name, kind, make, enumerable] as const)
+    )
+  );
+
+  it.each(polluters)(
+    'with `%s` set to %s (enumerable: %p), every push, pull and read of the files gives what it gives without it',
+    async (name, _kind, make, enumerable) => {
+      for (const [label, run] of scenarios) {
+        const clean = await run();
+        const polluted = await withPolluted(name, make(), run, enumerable);
+
+        expect([label, polluted]).toEqual([label, clean]);
+      }
+    }
+  );
+
+  // `object` and `error` are read by the engine at other places too, as on main (a read that holds an object and a read that holds an error are told apart by them): the decisions that the selection adds are pinned on the reads themselves
+  it.each(
+    ['object', 'error', 'selected'].flatMap((name) =>
+      [false, true].map((enumerable) => [name, enumerable] as const)
+    )
+  )(
+    'decides for a read of a file from what the read holds itself, with `%s` in Object.prototype (enumerable: %p)',
+    async (name, enumerable) => {
+      const read = (own: Record<string, unknown>) =>
+        ({ path: 'realms/alpha/toys/a.json', ...own }) as never;
+      const decisions = () => ({
+        failed: [
+          isFoundRead(read({ error: new Error('no') })),
+          isUnattributedFailure(read({ error: new Error('no') })),
+        ],
+        failedAndSelected: [
+          isFoundRead(read({ error: new Error('no'), selected: true })),
+          isUnattributedFailure(
+            read({ error: new Error('no'), selected: true })
+          ),
+        ],
+        good: [
+          isFoundRead(read({ object: { _id: 'a' } })),
+          isUnattributedFailure(read({ object: { _id: 'a' } })),
+        ],
+        nothing: [isFoundRead(read({})), isUnattributedFailure(read({}))],
+      });
+      const clean = decisions();
+      const polluted = await withPolluted(
+        name,
+        name === 'selected' ? true : 'POLLUTED-TEXT',
+        decisions,
+        enumerable
+      );
+
+      expect(clean).toEqual({
+        failed: [false, true],
+        failedAndSelected: [true, false],
+        good: [true, false],
+        nothing: [false, false],
+      });
+      expect(polluted).toEqual(clean);
+    }
+  );
+
+  it('has a file that was left alone, and the error of one that was not, as the engine set them: the scenarios do show both', async () => {
+    const left = (await push({ id: 'a2' }, 'alpha')).outcomes as {
+      id: string;
+      skipped?: string;
+      error?: Error;
+    }[];
+    const kept = (await push({ id: 'zz' }, 'alpha')).outcomes as {
+      id: string;
+      skipped?: string;
+      error?: Error;
+    }[];
+
+    expect(left.filter((o) => Object.hasOwn(o, 'skipped'))).toHaveLength(1);
+    expect(kept.filter((o) => Object.hasOwn(o, 'error'))).toHaveLength(1);
+    expect(kept.filter((o) => Object.hasOwn(o, 'skipped'))).toHaveLength(0);
+  });
 });
 
 describe('an object that has no name, with a `name` in Object.prototype', () => {

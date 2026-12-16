@@ -786,9 +786,11 @@ function copyOfPrefixes(list: unknown[]): string[] | undefined {
  * Check a selection that a caller gave, and make the copy of it that the engine works with, so that nothing the caller changes
  * afterwards reaches a later step. A selection is an object that holds exactly one of the members `id`, `name` and `prefixes`
  * as a plain value of its own: `id` and `name` are texts that are not empty, `prefixes` is a list of at least one text that is not
- * empty. A member that is `undefined` is a member that is left out, so that a caller can pass what it was given as it is. A member
- * that the prototype of the selection holds, a getter, a member that is not enumerable, a list with a hole or a getter, and a
- * member that no selection has are refused, and nothing is read through them. Every step is guarded: whatever the caller's
+ * empty. A member that is `undefined` is a member that is left out, so that a caller can pass what it was given as it is. Only
+ * the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the
+ * selection holds one member itself, and a selection that holds none itself is refused as one that holds none. A getter, a member
+ * that is not enumerable, a list with a hole or a getter, and a member that no selection has are refused, and nothing is read
+ * through them. Every step is guarded: whatever the caller's
  * object does when it is asked (a getter or a trap that throws, a revoked `Proxy`) is a refusal too. The reason is a fixed
  * sentence that holds nothing of what the caller gave.
  * @param {unknown} select what the caller gave
@@ -869,7 +871,7 @@ export function checkSelector(
  */
 function selectorOrThrow(select: unknown): ObjectSelector {
   const checked = checkSelector(select);
-  if ('refusal' in checked) {
+  if (isRefusal(checked)) {
     throw new FrodoError(
       `${checked.refusal[0].toUpperCase()}${checked.refusal.slice(1)}.`
     );
@@ -904,15 +906,38 @@ function ownSelectorMember(
 }
 
 /**
- * The name that an object holds itself. A `name` that only the prototype chain holds (a changed `Object.prototype`) is none, so
- * that it cannot make an object that has no name one that a selection names.
+ * A member that an object holds itself. One that only the prototype chain holds (a changed `Object.prototype`) is none. The
+ * engine reads what it set on its own results (the flags of a read, the refusal of a check) and what it takes from an answer to
+ * a selection only through this, so that a name that was put on `Object.prototype` cannot make a flag true that nothing set.
+ * @param {object} holder the object that should hold the member
+ * @param {string} key the name of the member
+ * @returns {unknown} the value of its own member, or undefined
+ */
+function ownMemberOf(holder: object, key: string): unknown {
+  return Object.hasOwn(holder, key)
+    ? (holder as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * The name that an object holds itself. A `name` that only the prototype chain holds is none, so that it cannot make an object
+ * that has no name one that a selection names.
  * @param {object} holder the object of the answer of a tenant, or of a file
  * @returns {unknown} the value of its own member `name`, or undefined
  */
 function ownNameOf(holder: object): unknown {
-  return Object.hasOwn(holder, 'name')
-    ? (holder as { name?: unknown }).name
-    : undefined;
+  return ownMemberOf(holder, 'name');
+}
+
+/**
+ * Whether the result of {@link checkSelector} is a refusal: the member `refusal` is its own, never one of the prototype chain.
+ * @param {{ selector: ObjectSelector } | { refusal: string }} checked the result of the check
+ * @returns {boolean} true if it is a refusal
+ */
+function isRefusal(
+  checked: { selector: ObjectSelector } | { refusal: string }
+): checked is { refusal: string } {
+  return Object.hasOwn(checked, 'refusal');
 }
 
 /**
@@ -985,6 +1010,27 @@ function notFoundFinding(
 /** Why a file that cannot be used is left alone by a push that was given a selection: the object that it names was found elsewhere. */
 const LEFT_ALONE =
   'the file cannot be used, and the object that was selected is in another file of its realm, so this one is left alone';
+
+/** Whether a file failed and holds no selected object (whose it is, nobody can tell): what the engine set on the read is read as members of the read itself. */
+export function isUnattributedFailure(read: ListRead): boolean {
+  return (
+    ownMemberOf(read, 'error') !== undefined &&
+    ownMemberOf(read, 'selected') !== true
+  );
+}
+
+/** Whether a read answers for the selected object: it holds an object, or it is the file of the selected object that failed. */
+export function isFoundRead(read: ListRead): boolean {
+  return (
+    ownMemberOf(read, 'object') !== undefined ||
+    ownMemberOf(read, 'selected') === true
+  );
+}
+
+/** The reason why the engine left a read alone, when it did: set only as a member of the read itself. */
+function skippedOf(read: ListRead): string | undefined {
+  return ownMemberOf(read, 'skipped') as string | undefined;
+}
 
 /** Why a push that was given a selection fails for a realm in which no file holds the object that it names. */
 const NO_FILE_HOLDS_THE_SELECTION =
@@ -1476,15 +1522,17 @@ export function splitList(
   }
   // a selection keeps the findings about the selected objects, and says which object each is about
   const aboutSelected = others
-    .filter(
-      (finding) =>
-        selectedIds.has(finding.id as string) ||
-        (finding.kind === 'collision' &&
-          finding.firstId !== undefined &&
-          selectedIds.has(finding.firstId))
-    )
+    .filter((finding) => {
+      const firstId = ownMemberOf(finding, 'firstId');
+      return (
+        selectedIds.has(ownMemberOf(finding, 'id') as string) ||
+        (ownMemberOf(finding, 'kind') === 'collision' &&
+          firstId !== undefined &&
+          selectedIds.has(firstId as string))
+      );
+    })
     .map((finding) => {
-      const name = namesOfIds.get(finding.id as string);
+      const name = namesOfIds.get(ownMemberOf(finding, 'id') as string);
       return name === undefined ? finding : { ...finding, name };
     });
   return { fileSet, findings: [...unreadable, ...aboutSelected] };
@@ -2201,7 +2249,7 @@ export async function readAndSplitRealmList(options: {
   let selector: ObjectSelector | undefined;
   if (select !== undefined) {
     const checked = checkSelector(select);
-    if ('refusal' in checked) {
+    if (isRefusal(checked)) {
       return {
         fileSet: buildFileSet({ files: [], ownedFolders: [] }),
         findings: [{ kind: 'refused', message: checked.refusal }],
@@ -2729,17 +2777,13 @@ export async function mergeRealmList(
       if (selector !== undefined) {
         const all = lists.flatMap((list) => list.reads);
         // a file of the selected object that failed is the answer for that object, so the object was found
-        const found = all.some(
-          (read) => read.object !== undefined || read.selected === true
-        );
+        const found = all.some(isFoundRead);
         // a file that cannot be used and holds no selected object: whose it is, nobody can tell
-        const unattributed = all.filter(
-          (read) => read.error !== undefined && read.selected !== true
-        );
+        const unattributed = all.filter(isUnattributedFailure);
         if (found) {
           for (const list of lists) {
             list.reads = list.reads.map((read) =>
-              read.error !== undefined && read.selected !== true
+              isUnattributedFailure(read)
                 ? { ...read, skipped: LEFT_ALONE }
                 : read
             );
@@ -2893,7 +2937,7 @@ export async function mergeAndWriteRealmList<R>({
           const considered = reads.filter(({ read }) => offered || read.error);
           const ran = await runPerObject({
             objects: considered
-              .filter(({ read }) => read.skipped === undefined)
+              .filter(({ read }) => skippedOf(read) === undefined)
               .map(({ group, read }) => ({
                 id: read.object ? `${realmFolder}/${read.id}` : read.path,
                 group,
@@ -2927,11 +2971,12 @@ export async function mergeAndWriteRealmList<R>({
             },
           });
           let next = 0;
-          return considered.map(({ read }) =>
-            read.skipped === undefined
+          return considered.map(({ read }) => {
+            const skipped = skippedOf(read);
+            return skipped === undefined
               ? ran[next++]
-              : { id: read.path, skipped: read.skipped }
-          );
+              : { id: read.path, skipped };
+          });
         },
       })),
       ...failures,

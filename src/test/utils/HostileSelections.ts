@@ -28,6 +28,30 @@ const withAHole = (list: string[], index: number): string[] => {
   return copy;
 };
 
+/**
+ * A list of prefixes (a `Proxy`, as only a `Proxy` can) whose own `length` is what a caller says, whatever the list holds.
+ * A read that goes on past the first hole would run for as long as the length says (billions of reads), so a read of the
+ * hundredth entry throws: a regression then fails the test and does not hang it.
+ */
+const listOfLength = (length: number): { prefixes: string[] } => ({
+  prefixes: new Proxy(['a'], {
+    getOwnPropertyDescriptor: (target, key) => {
+      if (key === 'length') {
+        return {
+          value: length,
+          writable: true,
+          enumerable: false,
+          configurable: false,
+        };
+      }
+      if (typeof key === 'string' && /^\d+$/.test(key) && Number(key) >= 100) {
+        throw new Error('the list was read on past its first hole');
+      }
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  }),
+});
+
 /** The members of a selection, and a value that each of them may take. */
 const MEMBERS: [string, unknown][] = [
   ['id', 'a'],
@@ -100,6 +124,12 @@ const hostile: HostileSelection[] = [
     () => ({ prefixes: { 0: 'a', length: 1 } }),
   ],
   ['prefixes that are a Set', () => ({ prefixes: new Set(['a']) })],
+  ...([NaN, Infinity, -1, 1.5, 2 ** 32] as number[]).map(
+    (length): HostileSelection => [
+      `a list of prefixes whose own length is ${String(length)}`,
+      () => listOfLength(length),
+    ]
+  ),
 ];
 
 // every member that a caller controls, in every form that is not a plain value of the object itself
@@ -187,6 +217,29 @@ export const ODD_BUT_FINE_SELECTIONS: readonly (readonly [
     'a Proxy as the list of prefixes whose get trap throws (it is never asked)',
     () => ({ prefixes: new Proxy(['a'], { get: throwing }) }),
     { prefixes: ['a'] },
+  ],
+  [
+    'a member that only the prototype holds, next to the one member that the selection holds itself (it is not read)',
+    () => Object.assign(Object.create({ name: 'x' }), { id: 'a' }),
+    { id: 'a' },
+  ],
+  [
+    'a getter of the class for another member, next to the one member that the selection holds itself',
+    () => {
+      class Holder {
+        id = 'a';
+        get name(): string {
+          return throwing();
+        }
+      }
+      return new Holder();
+    },
+    { id: 'a' },
+  ],
+  [
+    'a list of prefixes that only the prototype holds, next to an id of its own',
+    () => Object.assign(Object.create({ prefixes: ['x'] }), { id: 'a' }),
+    { id: 'a' },
   ],
   [
     'a frozen list of prefixes',

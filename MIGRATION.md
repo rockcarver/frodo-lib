@@ -2196,12 +2196,15 @@ releases missed):
     and whose id is the realm folder. A selection that is not exactly one of the
     three, holds an empty text, an empty list or a list with a hole, has any other
     member, or holds a member that is not a plain value of the object itself (a
-    getter, one that only the prototype holds) is one `refused` finding of a
-    pull, which sends nothing, and the error of a push, which lists and reads
-    nothing; a getter or a `Proxy` that throws when it is read is refused in the
-    same way. An id that the answer of the tenant holds twice stands for the
-    script that comes first, the one whose files are written: a selection that
-    names only a later script with that id gives no file.
+    getter, one that is not enumerable) is one `refused` finding of a pull, which
+    sends nothing, and the error of a push, which lists and reads nothing; a
+    getter or a `Proxy` that throws when it is read is refused in the same way.
+    A member that only the prototype of the selection holds is not read: it is
+    ignored when the selection holds one member itself, and a selection that
+    holds none itself is refused as one that holds none. An id that the answer
+    of the tenant holds twice stands for the script that comes first, the one
+    whose files are written: a selection that names only a later script with
+    that id gives no file.
   - A script that is not a JavaScript script is a `not-of-type` finding of its own
     and has no file, where the commands left it out without a word. A script that
     cannot be written is a `refused` finding and no file is written for it: a text

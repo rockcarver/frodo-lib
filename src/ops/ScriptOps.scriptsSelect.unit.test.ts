@@ -1396,6 +1396,52 @@ describe('pushScriptsConfig with select', () => {
       });
     });
 
+    it.each(['skipped', 'selected', 'refusal'])(
+      'is not changed by a `%s` in Object.prototype, which the engine sets on its own results: a push of every script writes them all, and a selection is refused with its own sentence',
+      async (name) => {
+        // the tenant that is made last gets every request, so each is made right before the call that uses it
+        const run = async () => {
+          const every = writingTenant();
+          const outcomes = await pushScriptsConfig({
+            reader: readerOf(goldenFiles()),
+            realm: 'alpha',
+            state: every.state,
+          });
+          const one = writingTenant();
+          await pushScriptsConfig({
+            reader: readerOf(goldenFiles()),
+            realm: 'alpha',
+            select: { id: CRLF_HANDLER },
+            state: one.state,
+          });
+          const refusedPush = await pushScriptsConfig({
+            reader: readerOf(goldenFiles()),
+            select: {} as never,
+            state: writingTenant().state,
+          }).catch((caught: unknown) => (caught as Error).message);
+          const refusedPull = await pullScriptsConfig({
+            select: { ids: ['a'] } as never,
+            state: routedTenant(goldenRoutes()).state,
+          });
+          return {
+            outcomes: outcomes.length,
+            every: requestsOf(every),
+            one: requestsOf(one),
+            refusedPush,
+            refusedPull: refusedPull.findings,
+          };
+        };
+        const clean = await run();
+        const polluted = await withPolluted(name, 'POLLUTED', run);
+
+        expect(clean.every.length).toBeGreaterThan(2);
+        expect(clean.refusedPull).toEqual([
+          { kind: 'refused', message: expect.stringMatching(/member that no/) },
+        ]);
+        expect(polluted).toEqual(clean);
+      }
+    );
+
     it('is copied once: what the caller changes while the folder is listed changes nothing', async () => {
       const select = { id: CRLF_HANDLER };
       const counting = countingReader(goldenFiles());
