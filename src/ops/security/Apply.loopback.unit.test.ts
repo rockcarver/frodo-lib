@@ -240,7 +240,8 @@ describe('an approved finding of the tree cookie flag', () => {
           { op: 'set', path: 'accountlockout.loginFailureCount', to: 0 },
         ],
       },
-      writes: [{ op: 'set', path: 'accountlockout.loginFailureCount', to: 0 }],
+      // writes that differ from the plan, and that a request would show
+      writes: [{ op: 'set', path: 'accountlockout.loginFailureCount', to: 99 }],
     };
     const before = heldNow();
     const [result] = await frodo.security.mitigate.apply([forged as never], {
