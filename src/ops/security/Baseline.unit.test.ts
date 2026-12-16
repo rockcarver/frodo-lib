@@ -317,6 +317,8 @@ describe('security realm form', () => {
     'alpha/../bravo',
     '../alpha',
     'alpha/.',
+    'alpha/...',
+    '....',
     'alpha/realms/x',
     'realms',
     'a b',
