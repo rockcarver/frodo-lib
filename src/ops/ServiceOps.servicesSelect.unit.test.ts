@@ -607,6 +607,8 @@ describe('pushServicesConfig with select', () => {
 
   describe('a file that cannot be used', () => {
     const FILES: Record<string, string> = {
+      // sorts before the selected service, so that the outcome of the selected one is not the next one that ran
+      [`${FOLDER('alpha')}/0-noid.json`]: jsonOf({ _id: '', _rev: '1' }),
       [`${FOLDER('alpha')}/a-ok.json`]: jsonOf(service('a-ok')),
       [`${FOLDER('alpha')}/b-noid.json`]: jsonOf({ _id: '', _rev: '1' }),
       [`${FOLDER('alpha')}/d-bad.json`]: jsonOf(service('a%2Fb')),
@@ -627,6 +629,7 @@ describe('pushServicesConfig with select', () => {
       });
 
       expect(summaryOf(outcomes)).toEqual([
+        [`${FOLDER('alpha')}/0-noid.json`, undefined, 'skipped'],
         ['alpha/a-ok', undefined, undefined],
         [`${FOLDER('alpha')}/b-noid.json`, undefined, 'skipped'],
         [`${FOLDER('alpha')}/d-bad.json`, undefined, 'skipped'],
@@ -646,6 +649,7 @@ describe('pushServicesConfig with select', () => {
       });
 
       expect(summaryOf(outcomes)).toEqual([
+        [`${FOLDER('alpha')}/0-noid.json`, 'error', undefined],
         [`${FOLDER('alpha')}/b-noid.json`, 'error', undefined],
         [`${FOLDER('alpha')}/d-bad.json`, 'error', undefined],
         [`${FOLDER('alpha')}/f-orphan`, 'error', undefined],
