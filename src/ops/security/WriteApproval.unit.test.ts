@@ -335,6 +335,14 @@ describe('the check of an approval against a fresh plan', () => {
         approved: false,
         reason: 'The approval is not well formed',
       });
+      expect(
+        check({
+          writesDigest: approved.writesDigest,
+        } as SecurityWriteApproval)
+      ).toEqual({
+        approved: false,
+        reason: 'The approval is not well formed',
+      });
       expect(check(approved)).toEqual({ approved: true });
     } finally {
       for (const name of Object.keys(polluted))

@@ -1248,6 +1248,32 @@ describe('what a caller hands over is read once', () => {
     expect(putsOf()).toHaveLength(1);
   });
 
+  it('refuses a list of findings or approvals whose entry is a getter, which is never called', async () => {
+    const setup = await ready();
+    let reads = 0;
+    const indexGetter = <T>(item: T): T[] =>
+      Object.defineProperty([item], 0, {
+        enumerable: true,
+        get: () => (reads++, item),
+      });
+    await expect(
+      setup.frodo.security.mitigate.apply(indexGetter(setup.finding), {
+        versions: KIT_VERSIONS,
+        approvals: [setup.approval],
+        saveJournal: setup.probe.saveJournal,
+      })
+    ).rejects.toThrow('The findings cannot be read');
+    await expect(
+      setup.frodo.security.mitigate.apply([setup.finding], {
+        versions: KIT_VERSIONS,
+        approvals: indexGetter(setup.approval),
+        saveJournal: setup.probe.saveJournal,
+      })
+    ).rejects.toThrow('The approvals cannot be read');
+    expect(reads).toBe(0);
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
+  });
+
   it('refuses a finding or an approval whose member is a getter, since a getter is never called', async () => {
     const setup = await ready();
     let reads = 0;
