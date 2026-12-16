@@ -8,7 +8,7 @@ import type { readConfigEntity } from '../../IdmConfigOps';
 import { readConfigEntity as readEntity } from '../../IdmConfigOps';
 import { SecuritySourceNotApplicableError } from '../Evaluate';
 import { securityIsNotFound, securityReadFailure } from './Cause';
-import { isCloudRootRealm, securityNotApplicable } from './NotApplicable';
+import { isSecurityCloudRoot, securityNotApplicable } from './NotApplicable';
 
 /**
  * The reason that the scan lists when the root realm of a Cloud deployment has no password policy. The library says so
@@ -77,7 +77,7 @@ function noRootPolicy(
   state: State
 ): SecuritySourceNotApplicableError | null {
   return entityId === 'fieldPolicy/user' &&
-    isCloudRootRealm(state) &&
+    isSecurityCloudRoot(state) &&
     securityIsNotFound(error)
     ? new SecuritySourceNotApplicableError(NO_ROOT_POLICY)
     : null;

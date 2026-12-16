@@ -33,10 +33,13 @@ function isRefusal(error: unknown, depth = 0): boolean {
  * Cloud). A state that cannot name its deployment or its realm is no such realm, so that a failure is never hidden
  * because of it.
  *
+ * It is the question of the rules of the scan; the file-set engine asks a stricter one under another name (it does not
+ * count a deployment that does not say what it is as Cloud, and it does not canonicalise the realm).
+ *
  * @param state - The state view of the scan, which names the deployment and the realm.
  * @returns True for the root realm of a Cloud deployment.
  */
-export function isCloudRootRealm(state: State): boolean {
+export function isSecurityCloudRoot(state: State): boolean {
   try {
     return (
       (state.getDeploymentType() || 'cloud') === 'cloud' &&
@@ -66,7 +69,7 @@ export function securityNotApplicable(
   state: State
 ): SecuritySourceNotApplicableError | null {
   try {
-    if (!isCloudRootRealm(state)) return null;
+    if (!isSecurityCloudRoot(state)) return null;
     if (!isRefusal(error)) return null;
   } catch {
     // a state that cannot name its realm is never a reason to hide the failure
