@@ -312,9 +312,9 @@ describe('authentication settings and the OAuth2 provider reject answers that ar
 });
 
 describe('sources that a deployment does not offer', () => {
-  // the fixed text, then the answer that failed when the failure carries one
+  // the fixed text, then the answer that failed: every failure of these tests carries one
   const UNREADABLE_AUTHENTICATION =
-    /^Error reading security authentication settings( \([A-Z0-9_, ]+\))?$/;
+    /^Error reading security authentication settings \([A-Z0-9_, ]+\)$/;
   const cloud = (realm: string, deploymentType = 'cloud') =>
     StateImpl({ deploymentType, realm, host: 'https://example.invalid/am' });
   const answer = (status: number, message?: string) =>
@@ -399,21 +399,21 @@ describe('sources that a deployment does not offer', () => {
   );
 
   it.each([
-    ['an HTTP 500', answer(500)],
-    ['an HTTP 401', answer(401)],
-    ['an HTTP 404', answer(404)],
-    ['a plain error', new Error('socket closed')],
-    ['text', 'forbidden'],
-    ['null', null],
+    ['an HTTP 500', answer(500), ' (HTTP 500)'],
+    ['an HTTP 401', answer(401), ' (HTTP 401)'],
+    ['an HTTP 404', answer(404), ' (HTTP 404)'],
+    ['a plain error', new Error('socket closed'), ''],
+    ['text', 'forbidden', ''],
+    ['null', null, ''],
   ])(
     'does not treat %s in the root realm as not applicable',
-    async (_name, failure) => {
+    async (_name, failure, cause) => {
       const result = readAuthenticationSecuritySource(
         { state: cloud('/') },
         authnReader(failure)
       );
       await expect(result).rejects.toMatchObject({
-        message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
+        message: `Error reading security authentication settings${cause}`,
       });
       await expect(result).rejects.not.toBeInstanceOf(
         SecuritySourceNotApplicableError
@@ -491,8 +491,9 @@ describe('sources that a deployment does not offer', () => {
           { state: cloud('/') },
           authnReader(wrappedIn(levels))
         );
+        // the answer lies deeper than the search goes, so the text names none
         await expect(authn).rejects.toMatchObject({
-          message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
+          message: 'Error reading security authentication settings',
         });
         await expect(authn).rejects.not.toBeInstanceOf(
           SecuritySourceNotApplicableError

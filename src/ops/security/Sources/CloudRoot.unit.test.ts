@@ -3,6 +3,9 @@ import StateImpl, { type State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import { canonicalSecurityRealm } from '../Baseline';
 import { SecuritySourceNotApplicableError } from '../Evaluate';
+import { readAuthenticationSecuritySource } from './AuthenticationSettings';
+import { readJourneysSecuritySource } from './Journeys';
+import { readClientsSecuritySource } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
 import { readSessionSecuritySource } from './SessionService';
@@ -28,12 +31,37 @@ const failing = (failure: unknown) =>
     throw failure;
   }) as never;
 
-/** The three sources that the root realm of a Cloud deployment may refuse, each read with a reader that fails. */
+/** The six sources, each read with a reader that fails: the root realm of a Cloud deployment may refuse every one of them. */
 const SOURCES: {
   name: string;
   text: string;
   read: (state: State, failure: unknown) => Promise<unknown>;
 }[] = [
+  {
+    name: 'authn-settings',
+    text: 'Error reading security authentication settings',
+    read: (state, failure) =>
+      readAuthenticationSecuritySource({ state }, failing(failure)),
+  },
+  {
+    name: 'oauth2-clients',
+    text: 'Error reading security OAuth2 clients',
+    read: (state, failure) =>
+      readClientsSecuritySource({ state }, failing(failure)),
+  },
+  {
+    name: 'journeys',
+    text: 'Error reading security journeys',
+    read: (state, failure) =>
+      readJourneysSecuritySource(
+        { state },
+        {
+          readJourneys: failing(failure),
+          readNodes: (async () => []) as never,
+          readNode: (async () => ({})) as never,
+        }
+      ),
+  },
   {
     name: 'session-service',
     text: 'Error reading security session service',
@@ -103,11 +131,14 @@ const unreadable = async (
   );
   expect(failure).toBeInstanceOf(FrodoError);
   expect(failure).not.toBeInstanceOf(SecuritySourceNotApplicableError);
-  expect((failure as FrodoError).message.startsWith(text)).toBe(true);
-  if (cause) expect((failure as FrodoError).message).toContain(cause);
+  const message = (failure as FrodoError).message;
+  expect(message.startsWith(text)).toBe(true);
+  // the answer that failed ends the text when the failure carries one, and nothing else ends it
+  if (cause) expect(message.endsWith(` ${cause}`)).toBe(true);
+  else expect(message.endsWith(')')).toBe(false);
 };
 
-describe('the root realm of a Cloud deployment, for the session service, the OAuth2 provider and the password policy', () => {
+describe('the root realm of a Cloud deployment, for each of the six sources', () => {
   describe.each(SOURCES)('$name', ({ text, read }) => {
     it.each(refusals)(
       'is not applicable when the root realm answers %s',
@@ -139,10 +170,10 @@ describe('the root realm of a Cloud deployment, for the session service, the OAu
     );
 
     it.each([
-      ['an HTTP 500', answer(500), 'HTTP 500'],
-      ['an HTTP 401', answer(401), 'HTTP 401'],
-      ['an HTTP 404', answer(404), 'HTTP 404'],
-      ['an HTTP 502', answer(502), 'HTTP 502'],
+      ['an HTTP 500', answer(500), '(HTTP 500)'],
+      ['an HTTP 401', answer(401), '(HTTP 401)'],
+      ['an HTTP 404', answer(404), '(HTTP 404)'],
+      ['an HTTP 502', answer(502), '(HTTP 502)'],
       ['a plain error', new Error('socket closed'), ''],
       ['text', 'forbidden', ''],
       ['null', null, ''],
@@ -155,17 +186,20 @@ describe('the root realm of a Cloud deployment, for the session service, the OAu
 
     it('stays unreadable when a failure wraps a refusal and another failure', async () => {
       const wrapped = (...causes: Error[]) => new FrodoError('wrapped', causes);
-      for (const failure of [
-        wrapped(answer(403), answer(500)),
-        wrapped(answer(500), answer(403)),
-        wrapped(answer(403), new Error('socket closed')),
-        Object.assign(wrapped(answer(403), answer(500)), { httpStatus: 403 }),
-      ])
-        await unreadable(read(cloud('/'), failure), text);
+      for (const [failure, cause] of [
+        [wrapped(answer(403), answer(500)), '(HTTP 403)'],
+        [wrapped(answer(500), answer(403)), '(HTTP 500)'],
+        [wrapped(answer(403), new Error('socket closed')), '(HTTP 403)'],
+        [
+          Object.assign(wrapped(answer(403), answer(500)), { httpStatus: 403 }),
+          '(HTTP 403)',
+        ],
+      ] as [Error, string][])
+        await unreadable(read(cloud('/'), failure), text, cause);
     });
 
     it('does not let a state that cannot name its realm hide a failure', async () => {
-      await unreadable(read({} as State, answer(403)), text);
+      await unreadable(read({} as State, answer(403)), text, '(HTTP 403)');
     });
 
     it('does not let a state that throws when asked hide a failure', async () => {
@@ -175,7 +209,7 @@ describe('the root realm of a Cloud deployment, for the session service, the OAu
         },
         getRealm: () => '/',
       } as unknown as State;
-      await unreadable(read(throwing, answer(403)), text);
+      await unreadable(read(throwing, answer(403)), text, '(HTTP 403)');
     });
   });
 
