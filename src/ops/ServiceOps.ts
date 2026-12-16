@@ -42,16 +42,27 @@ import {
   fileOfObject,
   inRealm,
   isCloudRootRealm,
+  isSelected,
+  isSelectedEntry,
   mergeSingleton,
+  notFoundInRealm,
+  ownMemberOf,
   readFileSetJson,
   realmFolderIfName,
+  realmOrderOf,
   realmsOfTree,
   realmsToVisit,
   refusalOfListId,
   runPerObject,
+  selectionOf,
+  selectionOfPull,
+  selectorOrThrow,
+  settleSelectionOfRealm,
+  skippedOf,
   splitSingleton,
   statusWords,
   withoutRequest,
+  type RealmOrder,
 } from './internal/FileSetEngine';
 import { isJsonObject } from './internal/ObjectFolderEngine';
 import {
@@ -62,6 +73,7 @@ import {
 import {
   type ConfigTypeDescriptor,
   type ExportMetaData,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -181,19 +193,27 @@ export type Service = {
   /**
    * Pull the services of the realms as a file set: one JSON file for each service, `realms/<realm folder>/services/<service id>.json`, and one for each next descendent of a service, `realms/<realm folder>/services/<service id>/<descendent id>.json`. The id of a service is the id of its type, `_type._id`, which is what the tenant lists it by (the `_id` member of a service is empty in the answer of the tenant and stays as the tenant gave it). The folder of the root realm is `root`, and the id of a service and of a descendent is the name of a file as the library writes every name of a file (a character that a path has is written as `%XX`, a name that is too long is cut and ends with a checksum). The JSON of a service has every `${` escaped, so that a push reads it as text, the keys in order, and the `_rev` as the tenant gave it; `location` and the modified properties are left out, and the descendents are the files of the folder of the service and not a member of its JSON. A pull reads the list of realms first (unless one realm was asked for), then the services of each realm in the order of the list: the list of the services, and for each service one read of the service and one of its descendents. What cannot be read or written is a finding and not an error, so that one realm or one service does not stop the others: a realm that cannot be read is an `unreadable` finding with the status, and the realm leaves no file and no owned folder; a realm that does not offer services is a `notice` finding; a service that cannot be read is an `unreadable` finding with the status; a service that PingOne Advanced Identity Cloud does not offer in the realm (the tenant answers that the operation is not available) is left out without a finding, and `DataStoreService` is never written (a `notice` finding). A service that holds no `_type._id` that is a text is `unreadable`, an id that is not an id of a service is `refused` (an id of a service, or the `_id` or `_type._id` of a next descendent, that is not one name that a request path can hold is refused by the rule that a push uses, so that no file is written that a push would refuse: see `pushServicesConfig`), and two services or descendents whose names are one name on a file system that ignores case are a `collision` finding for the later one. A realm that is not a name is `refused`, and no request is sent for it. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`), and nothing else is read. The root realm of a Cloud deployment has no services: it is left out of the list of realms, and when it was asked for the answer is one `notice` finding and no request. The id of a finding is `<realm folder>/<service id>`, `<realm folder>/<service id>/<descendent id>` for a descendent, and the realm folder for a finding about the realm. The file set owns the folder of the services of every realm that was read without a finding that says a service or a descendent is missing from it. The global services are not part of a pull. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @param {ObjectSelector} select Optional. Pull only the service that this names: the service whose `_type._id` is an id (`{ id }`); every service when it is left out. The services take an id only, so a selection by name or by prefix is refused. The pull reads the list of realms when no realm was asked for and the list of the services of each realm, as the pull of every service does, and then, in each realm, only the service that the selection names (one read of the service and one of its descendents): the list holds the id of every service, which is the id that a service is read by. The files and the findings are those that the pull of every service gives for that service. Only the selected service is read, so the pull does not see that its file name is, on a file system that ignores case, the file name of another service: that finding is made by the pull of every service. No finding has a `name`: a service is named by its id. A realm that was read and lists no service with the selected id is one `unreadable` finding, `<realm folder>/<id>`; a realm that does not offer services is the `notice` of the pull of every service. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and nothing is sent. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: nothing that the caller does to it afterwards reaches the pull, and what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every service.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
-  pullServicesConfig(realm?: string): Promise<PullResult>;
+  pullServicesConfig(
+    realm?: string,
+    select?: ObjectSelector
+  ): Promise<PullResult>;
   /**
    * Push the services of the realms from a file set: for each realm, read the files `realms/<realm folder>/services/*.json` in the order of their names, attach to each the descendents of the folder with the name of the file (`<name>/*.json`, in the order of their names), fill the placeholders of the JSON (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each service with `putFullService`: the service with its own `PUT`, then each descendent with its own `PUT`. The services are written as the files hold them: the `enabled` member of a service and of a descendent is sent as it is in the file (`false` too, and none is added to a file that has none), and nothing is retried without it; the `_rev` of the file of a service is not sent (a descendent is sent as its file holds it). The id of a service is the `_type._id` that its JSON holds, never the name of its file, and no service is removed or cleaned first. The realms are the realm that was asked for, or every realm folder of the file set: no request asks the tenant for its realms. A file that cannot be used (it is not JSON, it holds no `_type._id` that is a text, the `_type._id` of a service or the `_id` or `_type._id` of a descendent is not one name because it would reach the tenant as more than one segment of a path, a query or an escape (it is `.` or `..`, begins with `;`, holds a slash, a backslash, `?`, `#`, `%`, `${` or a control character, or has a blank at an end; a descendent that is refused keeps its whole service from being written, with the other descendents of the service), it holds a `nextDescendents` member that is not an empty list (an empty list is read as no member, and the descendents of a service are the files of its folder), a descendent holds no `_id` and `_type._id` that are texts, two descendents are one, another file holds the same service, or a folder of descendents has no file of its service), and a service that names an ESV that the tenant does not hold (the service is refused before anything is written, and the others are written), are the error of their outcome, and the push does not throw for it. A service that the tenant refuses (a `PUT` that answers with a status of 400, the `CorsService` of a Cloud tenant that is written as disabled, say) is a failed outcome with the answer of the tenant, and the other services are still written: a service that fails after its own `PUT` has its descendents written in part, because a service is not written atomically. The root realm of a Cloud deployment is never pushed. The id of an outcome is `<realm folder>/<service id>`, the path of the file when it could not be used, and the realm folder for a realm that failed as a whole.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
-   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each service file, in the order of the realm folders and of the file names
-   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   * @param {ObjectSelector} select Optional. Push only the service that this names: the service whose `_type._id` is an id (`{ id }`); every service when it is left out. The services take an id only, so a selection by name or by prefix is refused. The files are listed and read as they are for every service (the placeholders are filled and the id is checked), and the service that a file holds, as it holds it after the placeholders are filled, is matched. The file of a service that was not selected is not used: it has no outcome, nothing is sent for it, the files of its descendents are not read and its ESVs are not checked. A selected service goes through every step that it goes through when every service is pushed, in the same order: its descendents, the check of the ESVs that it names, and the writes. Of two files with one selected id only the selected ones count, so that a file of another service with that id is no reason to refuse the selected one. A file that cannot be used (it is not JSON, it holds no `_type._id`, a descendent of it cannot be used) has its error as its outcome, as it does when every service is pushed, unless a service that was selected was found in another file of its realm: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. The error of a file that holds a selected service is always the error of its outcome. A realm in which no file holds the service that the selection names, and no file failed, has one outcome with an error whose id is the realm folder. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) throws before a file is listed or read, with a message that holds nothing of what the caller gave. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too.
+   * @param {'realm-name' | 'folder-name'} realmOrder Optional. The order in which the realms of the file set are visited when no one realm was asked for: `realm-name` is the order of the names of the realms, in which the root realm (`/`) comes first, and `folder-name` is the order of the names of the folders below `realms` (the folder of the root realm is `root`, so with the folders `alpha`, `bravo` and `root` the root realm comes last). Both are ordinal: no case is folded and no form of Unicode is changed. It changes the order of the outcomes and of the requests, and nothing else. Default: `realm-name`, the order that the push has always had. A text that is none of the two throws before a file is listed or read
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each service file, realm by realm in the order given by `realmOrder` (the order of the names of the realms unless it says otherwise) and, in a realm, in the order of the file names
+   * @throws {FrodoError} if the reader cannot list the folder `realms`, the selection is refused, or `realmOrder` is none of the two orders
    */
   pushServicesConfig(
     reader: FileSetReader,
-    realm?: string
+    realm?: string,
+    select?: ObjectSelector,
+    realmOrder?: 'realm-name' | 'folder-name'
   ): Promise<PushOutcome[]>;
   /**
    * Pull the global CORS configuration as a file set: one file, `cors/cors-config.json`, and the folder `cors`, which the file set owns. The file holds three members: `corsServiceGlobal`, the entry of the global service `CorsService` (its `enabled` switch and its `_rev` as the tenant gave them; `location` and the next descendents are left out), `corsServices`, the configurations of that service in the order that the tenant gives them, and `idmCorsConfig`, the IDM configuration `servletfilter/cors`, which is the CORS filter of IDM. The JSON has the keys in order, every `${` escaped so that a push reads it as text (a `${NAME}` that the file holds escaped stays text in the service part; in the IDM part it stays text unless the state holds a value for `NAME`, because the import of the IDM configuration fills it in again, see `pushCorsConfig`), and a newline at the end. A pull reads only the one service `CorsService` with `readFullService`, as the entry and its next descendents (two requests), and then, on every deployment that has IDM, the IDM configuration `servletfilter/cors` with `readConfigEntity` (one request, as the tenant has it): a classic deployment has no IDM, so nothing is requested from it and `idmCorsConfig` is `{}`. An unset deployment type is not a classic one. The service is read before the IDM configuration. A part that cannot be read (the service is not there or is not available in PingOne Advanced Identity Cloud, the IDM configuration is not there, either read fails, the entry is not of the service type `CorsService`, or a configuration is one that a push would refuse: it holds no `_id` or `_type._id` that is one name, or its `_id` is the one of another configuration, see `pushCorsConfig`) ends the pull with an error that names the part and never holds the request that failed: no file set is made from half of the parts, because it would be written over a whole file. A `nextDescendents` member of the entry is not refused: the configurations are the list `corsServices`. The findings are always empty: the type has one file. Nothing is written: the caller writes the file set where it wants it.
@@ -374,15 +394,20 @@ export default (state: State): Service => {
       });
     },
 
-    async pullServicesConfig(realm?: string): Promise<PullResult> {
-      return pullServicesConfig({ realm, state });
+    async pullServicesConfig(
+      realm?: string,
+      select?: ObjectSelector
+    ): Promise<PullResult> {
+      return pullServicesConfig({ realm, select, state });
     },
 
     async pushServicesConfig(
       reader: FileSetReader,
-      realm?: string
+      realm?: string,
+      select?: ObjectSelector,
+      realmOrder?: RealmOrder
     ): Promise<PushOutcome[]> {
-      return pushServicesConfig({ reader, realm, state });
+      return pushServicesConfig({ reader, realm, select, realmOrder, state });
     },
 
     async pullCorsConfig(): Promise<PullResult> {
@@ -1331,6 +1356,9 @@ export const servicesConfigType: ConfigTypeDescriptor = {
 /** The services that a pull never writes: the tenant keeps what they hold in the realm itself. */
 const SERVICES_NOT_PULLED = ['DataStoreService'];
 
+/** The members of a selection that the services take: a service is named by its id, and it has no name that a selection can match. */
+const ID_ONLY = ['id'] as const;
+
 /** A service that a realm listed and that could not be read: its id, and why. */
 type ServiceFailure = { id: string; error: unknown };
 
@@ -1344,6 +1372,8 @@ type ServicesOfRealm =
       services: unknown[];
       failed?: ServiceFailure[];
       offered?: boolean;
+      /** the entries of the list of the realm, which a selection looks at to tell whether the realm lists the service that it names */
+      listed?: unknown[];
     }
   | { realm: string; error: unknown };
 
@@ -1616,10 +1646,17 @@ function splitServicesOfRealm({
  *   case or Unicode form is a `collision` finding and leaves nothing.
  * - The services of a realm are split by `splitServicesOfRealm`. The realm owns its folder of services only when every service
  *   that it listed has its files.
+ * - Given a selection, the answers hold only the service that it names, so the split keeps what it gives for that service, and a
+ *   realm that was read and lists no service that the selection names is one `unreadable` finding (see `notFoundInRealm`). The
+ *   file set owns no folder, as a read that was narrowed to the services that were named cannot say what the tenant no longer has.
  * @param {ServicesOfRealm[]} answers what the tenant answered, realm by realm
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of the engine made it. Default: none, and the pull is the pull of every service
  * @returns {PullResult} the file set of every realm that was read, and the findings, realm by realm in the order given
  */
-function splitServicesOfRealms(answers: ServicesOfRealm[]): PullResult {
+function splitServicesOfRealms(
+  answers: ServicesOfRealm[],
+  select?: ObjectSelector
+): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
@@ -1670,8 +1707,15 @@ function splitServicesOfRealms(answers: ServicesOfRealm[]): PullResult {
       failed: answer.failed ?? [],
     });
     files.push(...result.files);
-    if (result.complete) ownedFolders.push(`realms/${realmFolder}/services`);
+    if (result.complete && select === undefined) {
+      ownedFolders.push(`realms/${realmFolder}/services`);
+    }
     findings.push(...result.findings);
+    // a realm that was read and lists no service that the selection names is told so; the realms that were not read have said why
+    if (select !== undefined) {
+      const missing = notFoundInRealm(select, realmFolder, answer.listed ?? []);
+      if (missing) findings.push(missing);
+    }
   }
   return { fileSet: buildFileSet({ files, ownedFolders }), findings };
 }
@@ -1703,12 +1747,16 @@ export function splitServicesConfig({
  * @property {string} path the path of the file (or of the folder, for a folder of descendents without a file)
  * @property {FullService} service Optional. The service with its next descendents attached, with the placeholders filled; not there when the file could not be used
  * @property {Error} error Optional. Why the file could not be used; never holds the id or a value of the file
+ * @property {boolean} selected Optional. Only for a read that was given a selection and failed: true when the file holds the service that the selection names and failed after that (a file of its descendents could not be used, or another selected file holds its id), so that the error is about the selected service. Never set otherwise
+ * @property {string} skipped Optional. Only for a read of a realm that was given a selection: why a file that could not be used is left alone, because the service that was selected was found in another file of the realm. Never set otherwise
  */
 type ServiceRead = {
   id: string;
   path: string;
   service?: FullService;
   error?: Error;
+  selected?: boolean;
+  skipped?: string;
 };
 
 /**
@@ -1767,6 +1815,7 @@ function refuseIdThatIsNotOneName(id: string, path: string): void {
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realmFolder the folder of the realm below `realms`
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {ObjectSelector} select Optional. A selection, as `selectorOrThrow` of the engine made it. Every file is read, its placeholders are filled and its id is checked as they are for the whole folder, and then the service that it holds is matched: a file whose service the selection does not name has no result, is not looked at for a duplicate id, and the files of its descendents are not read. The error of a file that fails after its service was matched has `selected` set, as it is about the selected service. Default: none, and every file has its result
  * @returns {Promise<ServiceRead[]>} one result for each file of a service, and one for each folder of descendents without a file of its service
  * @throws {Error} if the reader cannot list the folder of the services: the error of the reader, as a copy without the request that failed
  */
@@ -1774,10 +1823,12 @@ async function readServicesOfRealmFolder({
   reader,
   realmFolder,
   state,
+  select,
 }: {
   reader: FileSetReader;
   realmFolder: string;
   state: State;
+  select?: ObjectSelector;
 }): Promise<ServiceRead[]> {
   const folder = `realms/${realmFolder}/services`;
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
@@ -1803,6 +1854,8 @@ async function readServicesOfRealmFolder({
     const path = `${folder}/${file}`;
     const stem = file.slice(0, -'.json'.length);
     fileStems.add(stem);
+    // whether the service of the file is the one that the selection names; set only when a selection was given
+    let isMine = false;
     try {
       const service = (await readServiceFile({
         reader,
@@ -1816,6 +1869,11 @@ async function readServicesOfRealmFolder({
         );
       }
       refuseIdThatIsNotOneName(id, path);
+      if (select !== undefined) {
+        // a file that holds a service that is not selected is read as every file is, and then left out: nothing is done for it
+        if (!isSelected(select, { id })) continue;
+        isMine = true;
+      }
       const earlier = idsSeen.get(id);
       if (earlier !== undefined) {
         throw new FrodoError(
@@ -1876,7 +1934,12 @@ async function readServicesOfRealmFolder({
       reads.push({ id, path, service });
     } catch (error) {
       // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
-      reads.push({ id: path, path, error: withoutRequest(error) });
+      reads.push({
+        id: path,
+        path,
+        error: withoutRequest(error),
+        ...(isMine ? { selected: true } : {}),
+      });
     }
   }
   for (const name of folders) {
@@ -1923,9 +1986,16 @@ type ServiceRealmFiles = {
  * Read the files of the services of the realms of a file set: the realm that was asked for, or every folder below `realms`. The root
  * realm of a Cloud deployment is never visited. A realm that is not a name reaches nothing, and a realm whose folder the reader cannot
  * list is a result with the error; the other realms are still read.
+ *
+ * Given a selection, every file of a realm is listed and read as it is without one, and only the file of the selected service is used
+ * (see `readServicesOfRealmFolder`): the files of its descendents are read only for it. A file that cannot be used is left as it is,
+ * with its error, unless the service that was selected is in another file of the realm, and then it has `skipped`. A realm in which
+ * no file holds the service that the selection names, and none failed, is a result with an error, which says so.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} realm Optional. The one realm to read; none, or the default key, means every realm that the file set has a folder for
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {ObjectSelector} select Optional. A selection of the service to read, as `selectorOrThrow` of the engine made it. Default: none, and every file is used
+ * @param {RealmOrder} order Optional. The order of the realms when no one realm was asked for (see `realmsOfTree`). Default: the order of the names of the realms
  * @returns {Promise<ServiceRealmFiles[]>} one result for each realm that was visited
  * @throws {Error} if the reader cannot list the folder `realms`: the error of the reader, as a copy without the request that failed
  */
@@ -1933,15 +2003,19 @@ async function readServiceRealms({
   reader,
   realm,
   state,
+  select,
+  order,
 }: {
   reader: FileSetReader;
   realm?: string;
   state: State;
+  select?: ObjectSelector;
+  order?: RealmOrder;
 }): Promise<ServiceRealmFiles[]> {
   const results: ServiceRealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
-    realmNames: () => realmsOfTree(reader),
+    realmNames: () => realmsOfTree(reader, order),
     state,
   })) {
     const realmFolder = realmFolderIfName(visit);
@@ -1956,11 +2030,29 @@ async function readServiceRealms({
       continue;
     }
     try {
-      results.push({
-        realm: visit,
-        realmFolder,
-        reads: await readServicesOfRealmFolder({ reader, realmFolder, state }),
-      });
+      const lists = [
+        {
+          reads: await readServicesOfRealmFolder({
+            reader,
+            realmFolder,
+            state,
+            select,
+          }),
+        },
+      ];
+      if (select !== undefined) {
+        const why = settleSelectionOfRealm(lists, select, 'service');
+        if (why !== undefined) {
+          results.push({
+            realm: visit,
+            realmFolder,
+            reads: lists[0].reads,
+            error: why,
+          });
+          continue;
+        }
+      }
+      results.push({ realm: visit, realmFolder, reads: lists[0].reads });
     } catch (error) {
       // readServicesOfRealmFolder leaves the request out of every error that it throws
       results.push({
@@ -2022,17 +2114,23 @@ export async function mergeServicesConfig({
  * service and one of its descendents) and split them (see the facade method `pullServicesConfig`). A realm whose read fails is the
  * finding of that realm and gives no file set for it: an empty file set would own the folder, and a caller that cleans an owned folder
  * would remove every service that it holds.
- * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
- * @param {State} state the state
+ * Given a selection, the list of the services of each realm is read as it is, and only the service that the selection names is read
+ * (one read of the service and one of its descendents), by the id that the list holds for it.
+ * @param {object} options the options
+ * @param {string} options.realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {ObjectSelector} options.select Optional. The service to put into the file set (see the facade method `pullServicesConfig`); every service when it is left out. It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings
  */
-export async function pullServicesConfig({
-  realm,
-  state,
-}: {
+export async function pullServicesConfig(options: {
   realm?: string;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
+  const { realm, state } = options;
+  // the selection is checked first: one that is refused is the whole answer, and nothing is sent. The services take an id only
+  const { selector, refused } = selectionOfPull(options, ID_ONLY);
+  if (refused !== undefined) return refused;
   if (isCloudRootRealm({ realm, state })) {
     return {
       fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -2092,20 +2190,26 @@ export async function pullServicesConfig({
             const services: unknown[] = [];
             const failed: ServiceFailure[] = [];
             await Promise.all(
-              list.map(async (item) => {
-                try {
-                  const full = await readFullService({
-                    serviceId: item._id,
-                    globalConfig: false,
-                    state,
-                  });
-                  if (full) services.push(full);
-                } catch (error) {
-                  failed.push({ id: item._id, error });
-                }
-              })
+              // a selection reads only the service that it names: the list holds the id that a service is read by
+              list
+                .filter(
+                  (item) =>
+                    selector === undefined || isSelectedEntry(selector, item)
+                )
+                .map(async (item) => {
+                  try {
+                    const full = await readFullService({
+                      serviceId: item._id,
+                      globalConfig: false,
+                      state,
+                    });
+                    if (full) services.push(full);
+                  } catch (error) {
+                    failed.push({ id: item._id, error });
+                  }
+                })
             );
-            return { realm: visit, services, failed };
+            return { realm: visit, services, failed, listed: list };
           },
         })
       );
@@ -2113,7 +2217,7 @@ export async function pullServicesConfig({
       answers.push({ realm: visit, error });
     }
   }
-  return splitServicesOfRealms(answers);
+  return splitServicesOfRealms(answers, selector);
 }
 
 /**
@@ -2121,64 +2225,91 @@ export async function pullServicesConfig({
  * service that names one that the tenant does not hold is refused, and the others are written), and write each service with
  * `putFullService`, as its file holds it. A service that cannot be written is the error of its own outcome, a realm that cannot be
  * read as a whole and a file that cannot be used are the error of theirs. Nothing is thrown for them, and the other services and
- * realms are written.
- * @param {FileSetReader} reader the reader of the file set
- * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
- * @param {State} state the state
+ * realms are written. Given a selection, only the file of the selected service is used (see the facade method
+ * `pushServicesConfig`): a file of another service has no outcome and nothing is read, checked or written for it.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {string} options.realm Optional. The one realm to push; every realm folder of the file set when it is left out
+ * @param {ObjectSelector} options.select Optional. The service to push (see the facade method `pushServicesConfig`); every service when it is left out. It counts only when the options hold it themselves
+ * @param {RealmOrder} options.realmOrder Optional. The order of the realms when no one realm was asked for (see the facade method `pushServicesConfig`). It counts only when the options hold it themselves
+ * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file of a service, realm by realm
- * @throws {Error} if the reader cannot list the folder `realms`
+ * @throws {Error} if the reader cannot list the folder `realms`, the selection is refused, or `realmOrder` is none of the two orders
  */
-export async function pushServicesConfig({
-  reader,
-  realm,
-  state,
-}: {
+export async function pushServicesConfig(options: {
   reader: FileSetReader;
   realm?: string;
+  select?: ObjectSelector;
+  realmOrder?: RealmOrder;
   state: State;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
-  resetEsvNamesWrittenInFiles(state);
+  resetEsvNamesWrittenInFiles(options.state);
+  const { reader, realm, state } = options;
+  // a selection and an order that are refused throw before a file is listed or read; both count only as members of the options.
+  // The services take an id only
+  const select = selectionOf(options);
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, ID_ONLY);
+  const order = realmOrderOf(options);
   const outcomes: PushOutcome[] = [];
-  for (const files of await readServiceRealms({ reader, realm, state })) {
+  for (const files of await readServiceRealms({
+    reader,
+    realm,
+    state,
+    select: selector,
+    order,
+  })) {
     const { realm: visit, realmFolder, reads } = files;
     if (files.error) {
       outcomes.push({ id: realmFolder ?? visit, error: files.error });
       continue;
     }
-    outcomes.push(
-      ...(await runPerObject({
-        objects: reads.map((read, place) => ({
-          id: read.service ? `${realmFolder}/${read.id}` : read.path,
+    // a file that is left alone (a selection found the service in another file) has its outcome here, among the others in the
+    // order of the files, and nothing is done for it
+    const ran = await runPerObject({
+      objects: reads
+        .map((read, place) => ({ read, place }))
+        .filter(({ read }) => skippedOf(read) === undefined)
+        .map(({ read, place }) => ({
+          id: ownMemberOf(read, 'service')
+            ? `${realmFolder}/${read.id}`
+            : read.path,
           place,
         })),
-        work: async ({ object }) => {
-          const read = reads[object.place];
-          if (read.error) throw read.error;
-          try {
-            await assertEsvPlaceholdersInDataBeforeWrite({
-              data: read.service,
-              fromFiles: true,
-              state,
-            });
-            await inRealm({
-              realm: visit,
-              state,
-              work: () =>
-                putFullService({
-                  serviceId: read.id,
-                  fullServiceData: read.service,
-                  clean: false,
-                  globalConfig: false,
-                  state,
-                }),
-            });
-          } catch (error) {
-            // the request that failed holds its headers, which hold the bearer token, and its body, which holds the service
-            throw withoutRequest(error);
-          }
-        },
-      }))
+      work: async ({ object }) => {
+        const read = reads[object.place];
+        if (read.error) throw read.error;
+        try {
+          await assertEsvPlaceholdersInDataBeforeWrite({
+            data: read.service,
+            fromFiles: true,
+            state,
+          });
+          await inRealm({
+            realm: visit,
+            state,
+            work: () =>
+              putFullService({
+                serviceId: read.id,
+                fullServiceData: read.service,
+                clean: false,
+                globalConfig: false,
+                state,
+              }),
+          });
+        } catch (error) {
+          // the request that failed holds its headers, which hold the bearer token, and its body, which holds the service
+          throw withoutRequest(error);
+        }
+      },
+    });
+    let next = 0;
+    outcomes.push(
+      ...reads.map((read) => {
+        const skipped = skippedOf(read);
+        return skipped === undefined ? ran[next++] : { id: read.path, skipped };
+      })
     );
   }
   return outcomes;

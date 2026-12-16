@@ -107,7 +107,7 @@ export type ConfigType = string;
  *   about, as the tenant gave it, when the object has a name that is a text; for the finding of a selection by name that matched
  *   no object, the name that was asked for (and the finding has no `id`). Like the id it is text that came from the tenant or
  *   from the caller, so a caller shows it in the form that is safe for its output. A pull that was given no selection never
- *   sets it.
+ *   sets it. The services have none that their list or their files hold, so a finding about a service never has it.
  * - `message`: the reason, without the id and without the name.
  */
 export type PullFinding = {
@@ -120,12 +120,13 @@ export type PullFinding = {
 
 /**
  * Which object or objects of a type a pull or a push is for, when it is not for all of them: exactly one of the members. A
- * selection that has none, two or more of them, an empty text, a member of another type than the one named here, a list with a
+ * selection that has none, two or more of them, an empty text, a member that the type of the objects does not take (the services take `id` only), a list with a
  * hole, or a member that is not one of these three is refused, and so is one that holds a member that is not a plain value of the
  * object itself (a getter, one that is not enumerable): a pull answers it with one `refused` finding and sends no request, and a
  * push throws a `FrodoError` before it reads a file. Only the members that the selection holds itself count: one that only its
  * prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none
- * itself is refused as one that holds none (a changed `Object.prototype` selects nothing and changes nothing). The selection is
+ * itself is refused as one that holds none (a changed `Object.prototype` cannot make a selection select something; other names on
+ * it can still change what the engines of the file sets do, with a selection or without). The selection is
  * read once, and what it does when it is read (a getter or a `Proxy` that throws) is a refusal too.
  * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
  * - `name`: the object whose name is exactly this text.
