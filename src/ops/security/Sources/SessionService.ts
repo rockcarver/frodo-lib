@@ -6,7 +6,8 @@ import { securityNotApplicable } from './NotApplicable';
 
 /**
  * The name of the note that a source adds to the session times of a realm that has no session service of its own: the
- * times are those of the global service. The two session checks list it as evidence, so that a finding says so.
+ * times are those of the global service. The checks do not list it as evidence yet, so a finding does not show it; it is
+ * there for a later change that lists it.
  */
 const INHERITED_NOTE = 'inheritedFrom';
 
@@ -69,8 +70,8 @@ function inheritedTimes(
  * level is not read. A realm that has not added the session service answers
  * 404 and inherits the global service: the source then reads the global
  * service, and its times carry the note `inheritedFrom` with the value
- * `global`, so that a finding names them as inherited. A realm that has its
- * own service never reads the global one. If the global service cannot be read
+ * `global`. The checks do not show the note in a finding yet. A realm that has
+ * its own service never reads the global one. If the global service cannot be read
  * either, the source is unreadable. A failure other than 404 of the realm is
  * an unreadable source, and an answer that is not the session configuration
  * (an empty body, a login page, a list, a text) is refused the same way. The
