@@ -50,12 +50,28 @@ function isOwnAccessor(holder: unknown, name: string): boolean {
 }
 
 /**
- * True when the `FrodoError` constructor would run an accessor of the cause: it reads the name, the code and the response
- * of the first error that it wraps, and the status and the text members of the data of that response.
+ * True when the `FrodoError` constructor would run an accessor of the cause. It reads the name, the code and the response
+ * of the first error that it wraps, the status and the data of that response and the text members of the data, and, of
+ * every error that it wraps, the proxy failure and the code of it. A list that is longer than the search goes is not
+ * looked at and counts as one that would.
  */
 function wouldRunAccessor(cause: unknown): boolean {
-  const first = Array.isArray(cause) ? own(cause, '0') : cause;
-  if (isOwnAccessor(cause, '0')) return true;
+  const wrapped: unknown[] = [];
+  if (Array.isArray(cause)) {
+    const length = own(cause, 'length');
+    if (typeof length !== 'number' || length > MAX_NODES) return true;
+    for (let index = 0; index < length; index++) {
+      if (isOwnAccessor(cause, String(index))) return true;
+      wrapped.push(own(cause, String(index)));
+    }
+  } else wrapped.push(cause);
+  for (const error of wrapped)
+    if (
+      isOwnAccessor(error, 'proxyFailure') ||
+      isOwnAccessor(own(error, 'proxyFailure'), 'code')
+    )
+      return true;
+  const first = wrapped[0];
   if (['name', 'code', 'response'].some((name) => isOwnAccessor(first, name)))
     return true;
   const response = own(first, 'response');
@@ -198,7 +214,7 @@ function causeOf(failure: unknown): string {
 
 /**
  * The error of a security source that could not be read. It names the read, keeps the failure as its cause (except a
- * failure with an accessor that the error would run, which is left out), and ends with the answer that the failure
+ * failure with an accessor on a member that the error reads, which is left out), and ends with the answer that the failure
  * carries when it carries one (` (HTTP 404)`), so that a scan that lists the source as unreadable says why without a
  * verbose log. The text holds a number and a code and nothing else of the failure.
  *

@@ -306,6 +306,154 @@ describe('the failure of a security read', () => {
       expect(runs).toBe(0);
     });
 
+    describe('leaves the cause out when an accessor sits on a member that the FrodoError constructor reads', () => {
+      let runs = 0;
+      beforeEach(() => {
+        runs = 0;
+      });
+      /** Replace the member of the holder by an accessor that counts how often it runs. */
+      const trap = <T extends object>(holder: T, name: string): T =>
+        Object.defineProperty(holder, name, {
+          enumerable: true,
+          configurable: true,
+          get() {
+            runs++;
+            return undefined;
+          },
+        });
+      /** A failure that carries the answer as plain values: the text is the same with or without it as the cause. */
+      const plain = (): Error & {
+        response: { status: number; data: Record<string, string> };
+        proxyFailure: { code: string };
+      } =>
+        Object.assign(new Error('x'), {
+          httpStatus: 500,
+          response: {
+            status: 500,
+            data: {
+              message: 'm',
+              detail: 'd',
+              error: 'e',
+              reason: 'r',
+              error_description: 'ed',
+            },
+          },
+          proxyFailure: { code: 'PROXY_FAILURE' },
+        });
+
+      it.each([
+        ['name', () => trap(plain(), 'name')],
+        ['code', () => trap(plain(), 'code')],
+        ['response', () => trap(plain(), 'response')],
+        [
+          'status of the response',
+          () => {
+            const failure = plain();
+            trap(failure.response, 'status');
+            return failure;
+          },
+        ],
+        [
+          'data of the response',
+          () => {
+            const failure = plain();
+            trap(failure.response, 'data');
+            return failure;
+          },
+        ],
+        ...['message', 'detail', 'error', 'reason', 'error_description'].map(
+          (member): [string, () => Error] => [
+            `${member} of the data of the response`,
+            () => {
+              const failure = plain();
+              trap(failure.response.data, member);
+              return failure;
+            },
+          ]
+        ),
+        ['proxyFailure', () => trap(plain(), 'proxyFailure')],
+        [
+          'code of the proxyFailure',
+          () => {
+            const failure = plain();
+            trap(failure.proxyFailure, 'code');
+            return failure;
+          },
+        ],
+      ])('of a single failure: %s', (_member, make) => {
+        const failure = securityReadFailure(BASE, make());
+        // the text comes from the plain values, and the failure is not kept
+        expect(failure.message).toBe(`${BASE} (HTTP 500)`);
+        expect(failure.originalErrors).toEqual([]);
+        expect(runs).toBe(0);
+      });
+
+      it.each([
+        [
+          'the first of a list',
+          () => {
+            const list = [plain(), plain()];
+            trap(list, '0');
+            return list;
+          },
+        ],
+        [
+          'a later one of a list',
+          () => {
+            const list = [plain(), plain(), plain()];
+            trap(list, '2');
+            return list;
+          },
+        ],
+        [
+          'the proxyFailure of a later one of a list',
+          () => [plain(), trap(plain(), 'proxyFailure')],
+        ],
+        [
+          'the code of the proxyFailure of a later one of a list',
+          () => {
+            const later = plain();
+            trap(later.proxyFailure, 'code');
+            return [plain(), later];
+          },
+        ],
+        [
+          'the proxyFailure of the first of a list',
+          () => [trap(plain(), 'proxyFailure'), plain()],
+        ],
+        [
+          'a list that is longer than the search goes',
+          () => {
+            const list = Array.from({ length: 40 }, plain);
+            trap(list[39], 'proxyFailure');
+            return list;
+          },
+        ],
+      ])('of a list of failures: %s', (_member, make) => {
+        const failure = securityReadFailure(BASE, make());
+        expect(failure.originalErrors).toEqual([]);
+        expect(runs).toBe(0);
+      });
+
+      it('does not keep a list that is longer than the search goes, whatever it holds, and keeps one that is not', () => {
+        const long = Array.from({ length: 33 }, plain);
+        expect(securityReadFailure(BASE, long).originalErrors).toEqual([]);
+        const sparse = new Array(2 ** 32 - 1);
+        expect(securityReadFailure(BASE, sparse).originalErrors).toEqual([]);
+        const limit = Array.from({ length: 32 }, plain);
+        expect(securityReadFailure(BASE, limit).originalErrors).toEqual(limit);
+      });
+
+      it('keeps a list and a failure whose members are all plain values', () => {
+        const list = [plain(), plain()];
+        expect(securityReadFailure(BASE, list).originalErrors).toEqual(list);
+        const single = plain();
+        expect(securityReadFailure(BASE, single).originalErrors).toEqual([
+          single,
+        ]);
+      });
+    });
+
     it('still reads the members that are plain values next to an accessor', () => {
       let runs = 0;
       const failure = Object.defineProperty(
