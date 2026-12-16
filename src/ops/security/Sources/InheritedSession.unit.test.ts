@@ -385,6 +385,106 @@ describe('a realm that has not added the session service', () => {
   });
 });
 
+/**
+ * Run `run` while `Object.prototype` carries the given enumerable members, and take them away again, whatever happens.
+ * What `run` returns must be plain data: nothing is asserted while the prototype is polluted.
+ */
+const withPollutedPrototype = async <T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> => {
+  const names = Object.keys(members);
+  try {
+    for (const name of names)
+      Object.defineProperty(Object.prototype, name, {
+        value: members[name],
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    return await run();
+  } finally {
+    for (const name of names)
+      delete (Object.prototype as Record<string, unknown>)[name];
+  }
+};
+
+describe('a copy of the global times never takes a member that only a prototype holds', () => {
+  const read = (global: unknown) =>
+    readSessionSecuritySource(
+      { state: cloud('/bravo') },
+      reading(fails(notFound()), global)
+    );
+
+  it('ignores an enumerable member of Object.prototype', async () => {
+    const outcome = await withPollutedPrototype(
+      { maxIdleTime: 999, maxSessionTime: 9999, inheritedFrom: 'polluted' },
+      async () => {
+        const times = (await read({ dynamic: {} })) as Record<string, unknown>;
+        return {
+          times,
+          keys: Object.keys(times),
+          idle: Object.hasOwn(times, 'maxIdleTime'),
+          session: Object.hasOwn(times, 'maxSessionTime'),
+        };
+      }
+    );
+    expect(outcome.keys).toEqual(['inheritedFrom']);
+    expect(outcome.idle).toBe(false);
+    expect(outcome.session).toBe(false);
+    expect(outcome.times.inheritedFrom).toBe('global');
+    expect(Object.prototype).not.toHaveProperty('maxIdleTime');
+    expect(Object.prototype).not.toHaveProperty('inheritedFrom');
+  });
+
+  it('ignores an enumerable member that the dynamic section only inherits', async () => {
+    const times = (await read({
+      dynamic: Object.assign(Object.create({ maxIdleTime: 999 }), {
+        maxSessionTime: 120,
+      }),
+    })) as Record<string, unknown>;
+    expect(Object.keys(times).sort()).toEqual([
+      'inheritedFrom',
+      'maxSessionTime',
+    ]);
+    expect(times.maxIdleTime).toBeUndefined();
+  });
+
+  it('does not evaluate a polluted time as the value of the realm', async () => {
+    const versions = { lib: NEWEST_VERSION };
+    const outcome = await withPollutedPrototype(
+      { maxIdleTime: 999, maxSessionTime: 9999 },
+      async () => {
+        const result = await scanSecurity({
+          state: StateImpl({
+            deploymentType: 'cloud',
+            host: 'https://example.invalid/am',
+          }),
+          realm: '/bravo',
+          versions,
+          checks: ['session.idle-timeout-long', 'session.max-time-long'],
+          readSource: () => read({ dynamic: {} }),
+        });
+        return {
+          findings: result.findings.map((finding) => finding.check),
+          unreadable: result.coverage.sourcesUnreadable.length,
+          run: result.coverage.checksRun,
+        };
+      }
+    );
+    expect(outcome).toEqual({ findings: [], unreadable: 0, run: 2 });
+  });
+
+  it('puts every pollution back, also when the read fails', async () => {
+    await expect(
+      withPollutedPrototype({ maxIdleTime: 1 }, async () => {
+        throw new Error('stop');
+      })
+    ).rejects.toThrow('stop');
+    expect(Object.prototype).not.toHaveProperty('maxIdleTime');
+  });
+});
+
 describe('a scan of a realm that has not added the session service', () => {
   const versions = { lib: NEWEST_VERSION };
   const scanState = StateImpl({
