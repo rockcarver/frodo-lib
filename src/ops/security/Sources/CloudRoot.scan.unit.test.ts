@@ -155,4 +155,50 @@ describe('the root realm of a Cloud deployment, read through the real sources', 
     );
     expect(JSON.stringify(result)).not.toContain('a body that is not shown');
   });
+
+  it('lists the password policy of the root realm that is not found as not applicable, with a reason of its own', async () => {
+    const notFound = Object.assign(new Error('not found'), {
+      response: { status: 404, data: { message: 'a body that is not shown' } },
+    });
+    const result = await scan({
+      realm: '/',
+      checks: CHECKS,
+      readSource: (source: SecuritySourceName) =>
+        source === 'password-policy'
+          ? reading(targetOf('/'), notFound)(source)
+          : {},
+    });
+    expect(result.coverage.sourcesUnreadable).toEqual([]);
+    expect(result.exitCode).toBe(0);
+    expect(
+      result.coverage.sourcesNotApplicable.map(({ source, reason }) => [
+        source,
+        reason,
+      ])
+    ).toEqual([
+      [
+        'password-policy',
+        'Not offered in the root realm of a Cloud deployment: the root realm has no password policy',
+      ],
+    ]);
+    expect(JSON.stringify(result)).not.toContain('a body that is not shown');
+  });
+
+  it('keeps the password policy of another realm that is not found an incomplete scan', async () => {
+    const notFound = Object.assign(new Error('not found'), {
+      response: { status: 404 },
+    });
+    const result = await scan({
+      realm: '/alpha',
+      checks: ['password.min-length'],
+      readSource: reading(targetOf('/alpha'), notFound),
+    });
+    expect(result.coverage.sourcesNotApplicable).toEqual([]);
+    expect(result.exitCode).toBe(2);
+    expect(result.coverage.sourcesUnreadable.map(({ error }) => error)).toEqual(
+      [
+        'Error reading security password policy fieldPolicy/alpha_user (HTTP 404)',
+      ]
+    );
+  });
 });

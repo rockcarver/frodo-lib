@@ -146,6 +146,42 @@ export function securityFailureStatus(failure: unknown): number | undefined {
 }
 
 /**
+ * True when the failure is an HTTP 404 and nothing else: it, or every failure that it wraps, answered 404. A failure that
+ * wraps a 404 and another failure is not one, because the other failure would be hidden by it. A source asks it before
+ * it takes a failure for a thing that the deployment does not have. Only the members that each error has itself, as
+ * values, are read, a few layers deep and a few errors wide; anything that cannot be read says no.
+ *
+ * @param failure - What a read threw.
+ * @returns True for a confirmed not-found.
+ */
+export function securityIsNotFound(failure: unknown): boolean {
+  const budget = { left: MAX_NODES };
+  const check = (node: unknown, depth: number): boolean => {
+    if (node === null || typeof node !== 'object' || depth > MAX_DEPTH)
+      return false;
+    if (budget.left-- <= 0) return false;
+    const causes = own(node, 'originalErrors');
+    const length = Array.isArray(causes) ? own(causes, 'length') : 0;
+    if (typeof length !== 'number') return false;
+    if (
+      length <= 1 &&
+      (own(own(node, 'response'), 'status') === 404 ||
+        own(node, 'httpStatus') === 404)
+    )
+      return true;
+    if (length < 1 || length > MAX_NODES) return false;
+    for (let index = 0; index < length; index++)
+      if (!check(own(causes, String(index)), depth + 1)) return false;
+    return true;
+  };
+  try {
+    return check(failure, 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The answer that a failed read carries, as a short fixed text such as ` (HTTP 404)`: the status and, when the library
  * names the condition, its code. Without a status, a code of the transport stands in. Nothing else of the failure enters
  * the text: not its message, not the body of the answer, not the URL, the host or the credential of the request.

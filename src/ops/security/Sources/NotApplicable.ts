@@ -29,6 +29,25 @@ function isRefusal(error: unknown, depth = 0): boolean {
 }
 
 /**
+ * True when the scan reads the root realm of a Cloud deployment (a deployment that does not say what it is counts as
+ * Cloud). A state that cannot name its deployment or its realm is no such realm, so that a failure is never hidden
+ * because of it.
+ *
+ * @param state - The state view of the scan, which names the deployment and the realm.
+ * @returns True for the root realm of a Cloud deployment.
+ */
+export function isCloudRootRealm(state: State): boolean {
+  try {
+    return (
+      (state.getDeploymentType() || 'cloud') === 'cloud' &&
+      canonicalSecurityRealm(state.getRealm()) === '/'
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Decide whether a refused read means that the deployment does not offer the
  * source here: the root realm of a Cloud deployment is restricted, and a read
  * that it refuses (HTTP 403 or the code OPERATION_NOT_AVAILABLE) is a source
@@ -46,8 +65,7 @@ export function securityNotApplicable(
   state: State
 ): SecuritySourceNotApplicableError | null {
   try {
-    if ((state.getDeploymentType() || 'cloud') !== 'cloud') return null;
-    if (canonicalSecurityRealm(state.getRealm()) !== '/') return null;
+    if (!isCloudRootRealm(state)) return null;
     if (!isRefusal(error)) return null;
   } catch {
     // a state that cannot name its realm is never a reason to hide the failure

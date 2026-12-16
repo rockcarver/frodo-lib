@@ -139,7 +139,7 @@ const unreadable = async (
 };
 
 describe('the root realm of a Cloud deployment, for each of the six sources', () => {
-  describe.each(SOURCES)('$name', ({ text, read }) => {
+  describe.each(SOURCES)('$name', ({ name, text, read }) => {
     it.each(refusals)(
       'is not applicable when the root realm answers %s',
       async (_name, failure) => {
@@ -172,7 +172,6 @@ describe('the root realm of a Cloud deployment, for each of the six sources', ()
     it.each([
       ['an HTTP 500', answer(500), '(HTTP 500)'],
       ['an HTTP 401', answer(401), '(HTTP 401)'],
-      ['an HTTP 404', answer(404), '(HTTP 404)'],
       ['an HTTP 502', answer(502), '(HTTP 502)'],
       ['a plain error', new Error('socket closed'), ''],
       ['text', 'forbidden', ''],
@@ -183,6 +182,12 @@ describe('the root realm of a Cloud deployment, for each of the six sources', ()
         await unreadable(read(cloud('/'), failure), text, cause);
       }
     );
+
+    // the password policy of the root realm of a Cloud deployment answers 404, and it has a section of its own below
+    if (name !== 'password-policy')
+      it('stays unreadable in the root realm of Cloud when it answers HTTP 404', async () => {
+        await unreadable(read(cloud('/'), answer(404)), text, '(HTTP 404)');
+      });
 
     it('stays unreadable when a failure wraps a refusal and another failure', async () => {
       const wrapped = (...causes: Error[]) => new FrodoError('wrapped', causes);
@@ -225,5 +230,187 @@ describe('the root realm of a Cloud deployment, for each of the six sources', ()
       entityId: 'fieldPolicy/user',
       state: expect.anything(),
     });
+  });
+});
+
+/**
+ * The root realm of a Cloud deployment has no password policy (the library says so in IdmConfigOps), so reading the
+ * entity of the root realm answers 404 there. Three things have to hold together: Cloud, the root realm, and a 404 that is
+ * nothing but a 404. Each one is taken away in turn below.
+ */
+describe('the password policy of the root realm of a Cloud deployment', () => {
+  const NO_POLICY =
+    'Not offered in the root realm of a Cloud deployment: the root realm has no password policy';
+  const policy = (
+    failure: unknown,
+    state: State = cloud('/'),
+    realm = canonicalSecurityRealm(state.getRealm())
+  ) => readPasswordSecuritySource({ realm, state }, failing(failure));
+
+  const notFound = async (read: Promise<unknown>) => {
+    const failure = await read.then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect(failure).toBeInstanceOf(SecuritySourceNotApplicableError);
+    expect((failure as Error).message).toBe(NO_POLICY);
+    // it says what is true: the realm has no policy, and nothing was refused
+    expect((failure as Error).message).not.toMatch(/refus/i);
+  };
+
+  const readable = async (
+    read: Promise<unknown>,
+    cause: string,
+    entity = 'fieldPolicy/user'
+  ) =>
+    unreadable(read, `Error reading security password policy ${entity}`, cause);
+
+  it('is not applicable when the entity of the root realm is not found', async () => {
+    await notFound(policy(answer(404)));
+  });
+
+  it.each([
+    ['an error with the response', answer(404)],
+    [
+      'an error with only an httpStatus',
+      Object.assign(new Error('x'), { httpStatus: 404 }),
+    ],
+    [
+      'a FrodoError that wraps the answer',
+      new FrodoError('wrapped', answer(404)),
+    ],
+    [
+      'a FrodoError of a FrodoError that wraps the answer',
+      new FrodoError('outer', new FrodoError('wrapped', answer(404))),
+    ],
+    [
+      'a failure that wraps two answers of 404',
+      new FrodoError('wrapped', [answer(404), answer(404)]),
+    ],
+  ])('is not applicable for %s', async (_name, failure) => {
+    await notFound(policy(failure));
+  });
+
+  it('asks for the entity of the root realm, once', async () => {
+    const reader = jest.fn(async () => {
+      throw answer(404);
+    }) as never;
+    await expect(
+      readPasswordSecuritySource({ realm: '/', state: cloud('/') }, reader)
+    ).rejects.toBeInstanceOf(SecuritySourceNotApplicableError);
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveBeenCalledWith({
+      entityId: 'fieldPolicy/user',
+      state: expect.anything(),
+    });
+  });
+
+  it('counts a deployment that does not say what it is as Cloud, as the refusals do', async () => {
+    await notFound(policy(answer(404), cloud('/', '')));
+  });
+
+  describe('is unreadable when one of the three is missing', () => {
+    it.each(['classic', 'forgeops'])(
+      'not Cloud: the root realm of a %s deployment',
+      async (deployment) => {
+        await readable(
+          policy(answer(404), cloud('/', deployment)),
+          '(HTTP 404)'
+        );
+      }
+    );
+
+    it.each(['alpha', '/alpha', '/alpha/child'])(
+      'not the root realm: the realm %s',
+      async (realm) => {
+        await readable(
+          policy(answer(404), cloud(realm)),
+          '(HTTP 404)',
+          `fieldPolicy/${realm.split('/').pop()}_user`
+        );
+      }
+    );
+
+    it('not the root realm: the realm that is read is another one than the state names', async () => {
+      await readable(
+        policy(answer(404), cloud('/'), 'alpha'),
+        '(HTTP 404)',
+        'fieldPolicy/alpha_user'
+      );
+      await readable(policy(answer(404), cloud('alpha'), '/'), '(HTTP 404)');
+    });
+
+    it.each([
+      ['an HTTP 500', answer(500), '(HTTP 500)'],
+      ['an HTTP 401', answer(401), '(HTTP 401)'],
+      ['an HTTP 400', answer(400), '(HTTP 400)'],
+      ['an HTTP 410', answer(410), '(HTTP 410)'],
+      ['an HTTP 502', answer(502), '(HTTP 502)'],
+      ['a plain error', new Error('socket closed'), ''],
+      ['a plain error that names a 404', new Error('404 Not Found'), ''],
+      ['text', 'Not Found', ''],
+      ['null', null, ''],
+    ])('not a 404: %s', async (_name, failure, cause) => {
+      await readable(policy(failure), cause);
+    });
+
+    it('not a 404 alone: a failure that wraps a 404 and another failure', async () => {
+      for (const [failure, cause] of [
+        [new FrodoError('wrapped', [answer(404), answer(500)]), '(HTTP 404)'],
+        [new FrodoError('wrapped', [answer(500), answer(404)]), '(HTTP 500)'],
+        [
+          new FrodoError('wrapped', [answer(404), new Error('x')]),
+          '(HTTP 404)',
+        ],
+        [
+          Object.assign(new FrodoError('wrapped', [answer(404), answer(500)]), {
+            httpStatus: 404,
+          }),
+          '(HTTP 404)',
+        ],
+      ] as [Error, string][])
+        await readable(policy(failure), cause);
+    });
+
+    it('not a 404 that the failure has itself, as a value: inherited, text, accessor, too deep, hostile', async () => {
+      const accessor = Object.defineProperty(new Error('x'), 'httpStatus', {
+        enumerable: true,
+        get: () => 404,
+      });
+      const revoked = Proxy.revocable({}, {});
+      revoked.revoke();
+      let deep: Error = answer(404);
+      for (let layer = 0; layer < 7; layer++)
+        deep = Object.assign(new Error('layer'), { originalErrors: [deep] });
+      for (const failure of [
+        Object.create({ httpStatus: 404 }),
+        Object.create({ response: { status: 404 } }),
+        Object.assign(new Error('x'), { httpStatus: '404' }),
+        Object.assign(new Error('x'), { response: { status: '404' } }),
+        Object.assign(new Error('x'), { httpStatus: 404.5 }),
+        accessor,
+        revoked.proxy,
+        deep,
+      ]) {
+        const outcome = await policy(failure).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        expect(outcome).toBeInstanceOf(FrodoError);
+        expect(outcome).not.toBeInstanceOf(SecuritySourceNotApplicableError);
+        expect((outcome as FrodoError).message).toMatch(
+          /^Error reading security password policy fieldPolicy\/user/
+        );
+      }
+    });
+  });
+
+  it('keeps the refusal of the root realm as it is: not applicable, and the reason says refused', async () => {
+    const failure = await policy(answer(403)).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect(failure).toBeInstanceOf(SecuritySourceNotApplicableError);
+    expect((failure as Error).message).toBe(NOT_OFFERED);
   });
 });
