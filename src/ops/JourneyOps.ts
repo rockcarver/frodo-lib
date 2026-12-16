@@ -65,6 +65,19 @@ import {
   notJson,
 } from '../utils/ExportImportUtils';
 import {
+  assertFileSetPath,
+  encodedName,
+  nameInFolder,
+  sameOnAnyFileSystem,
+  shownInMessage,
+} from '../utils/FileSetPathUtils';
+import {
+  buildFileSet,
+  compareOrdinal,
+  type FileSetReader,
+  type VirtualFile,
+} from '../utils/FileSetUtils';
+import {
   getCurrentRealmManagedUser,
   getCurrentRealmName,
 } from '../utils/ForgeRockUtils';
@@ -94,6 +107,25 @@ import {
   readSocialIdentityProviders,
 } from './IdpOps';
 import { isAgentTypeOffered } from './internal/AgentTypeHelpers';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from './internal/EsvPlaceholderPrecondition';
+import {
+  assignFileNames,
+  fileOfObject,
+  inRealm,
+  isCloudRootRealm,
+  readFileSetJson,
+  realmFolderIfName,
+  realmsOfTree,
+  realmsToVisit,
+  refusalOfListId,
+  runPerObject,
+  statusWords,
+  withoutRequest,
+} from './internal/FileSetEngine';
+import { isJsonObject } from './internal/ObjectFolderEngine';
 import { skipWhenNotAvailable } from './internal/OperationNotAvailable';
 import {
   defineReferenceSource as defineSource,
@@ -116,10 +148,15 @@ import { readOAuth2Clients } from './OAuth2ClientOps';
 import { readOAuth2Provider } from './OAuth2ProviderOps';
 import {
   ResultCallback,
+  type ConfigTypeDescriptor,
   type ExportMetaData,
+  type PullFinding,
+  type PullResult,
+  type PushOutcome,
   type ReferenceDependency,
 } from './OpsTypes';
 import { forEachLeafCondition } from './PolicyOps';
+import { getRealms } from './RealmOps';
 import { readSaml2ProviderStubs } from './Saml2Ops';
 import {
   getLibraryScriptNames,
@@ -486,6 +523,30 @@ export type Journey = {
    * @returns {Promise<TreeSkeleton>} the updated tree/journey object
    */
   disableJourney(journeyId: string): Promise<TreeSkeleton>;
+  /**
+   * Pull the journeys of the realms as a file set: for each journey a folder, `realms/<realm folder>/journeys/<journey id>/`, which holds the tree of the journey, `<journey id>.json`, and a file for each of its nodes in `nodes/`, `<display name> - <node id>.json`; the inner nodes of a page node (`PageNode`, `CustomPageNode`) are in a folder of `nodes/` that has the name of the page node. A node that the journey gives no display name is named by its id. The files are the files that the config-manager commands write for the journeys.
+   *
+   * The journeys are read as `exportJourneys` reads them, with no dependencies (no scripts, themes, e-mail templates, SAML entities, social identity providers or custom nodes, which have a type of their own or none yet), the coordinates of the nodes kept and no scripts as lists of lines: for each realm that is visited, the list of the journeys, and for each journey its tree and its nodes. The export prints what it prints (a count of the journeys with validation findings, a progress indicator) through the console of the library.
+   *
+   * Every `${` of a value is written escaped, so that a push reads it as text and not as a placeholder, `_rev` and the modified properties are kept, and the keys of every file are in order. Everything is written as the tenant holds it: a journey that holds a secret in a node is not changed.
+   *
+   * What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`.
+   * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   */
+  pullJourneys(realm?: string): Promise<PullResult>;
+  /**
+   * Push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with no dependencies, the ids of the nodes kept and the journeys validated. The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
+   *
+   * The id of a journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file, and it has to be one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, control character or `${`, no blank at an end): a folder that holds one that is not, or a node of a type that is not, is the failed outcome of that folder and nothing is sent for it. Two folders that hold one id, or ids that differ only in case, are not both written: the first is written and the second is a failed outcome that names the path of the first.
+   *
+   * A journey that names an ESV placeholder, in the tree or in a node, for an ESV that the tenant does not hold is refused alone, unless the state allows unresolved ESV placeholders, and the others are written. A journey that does not validate (a node that its tree names is missing, a connection leads nowhere) is a failed outcome whose error is the validation error of the import. A failed write is the error of its journey, without its request (the request holds the bearer token and the body). A folder that cannot be used (its file is missing, is not JSON, holds no `_id`, or a node file cannot be used) is the failed outcome of that folder; the other folders are still written. A realm folder that holds no folder of a journey is left alone: no request is sent for it and it gives no outcome.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder of a journey, realm by realm in the order of the names of the realms and, in a realm, in the order of the folder names
+   * @throws {FrodoError} if the reader cannot list the folder `realms`
+   */
+  pushJourneys(reader: FileSetReader, realm?: string): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Journey => {
@@ -632,6 +693,15 @@ export default (state: State): Journey => {
     },
     async disableJourney(journeyId: string): Promise<TreeSkeleton> {
       return disableJourney({ journeyId, state });
+    },
+    async pullJourneys(realm?: string): Promise<PullResult> {
+      return pullJourneys({ realm, state });
+    },
+    async pushJourneys(
+      reader: FileSetReader,
+      realm?: string
+    ): Promise<PushOutcome[]> {
+      return pushJourneys({ reader, realm, state });
     },
   };
 };
@@ -5169,4 +5239,991 @@ export async function disableJourney({
       error
     );
   }
+}
+
+// ── The journeys as a file set ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The journeys in the registry of the configuration types. A type of the realms, static, offered by every deployment. The order
+ * numbers are the place of the type in the list of the types of the full pull (after the internal roles and before the KBA
+ * configuration) and in the list of the static types that the full static push uses (after the services), in tens.
+ */
+export const journeysConfigType: ConfigTypeDescriptor = {
+  key: 'journeys',
+  scope: 'realm',
+  isStatic: true,
+  deployments: ['cloud', 'forgeops', 'classic'],
+  exportOrder: 130,
+  importOrder: 280,
+  volume: 'bounded',
+  pull: pullJourneys,
+  push: pushJourneys,
+};
+
+/** What a pull of the journeys asks the export for: no dependencies, the coordinates of the nodes kept, no scripts as lists of lines. */
+const JOURNEY_PULL_OPTIONS: TreeExportOptions = {
+  deps: false,
+  useStringArrays: false,
+  coords: true,
+};
+
+/** What a push of the journeys asks the import for: no dependencies, the ids of the nodes kept, and the journeys validated. */
+const JOURNEY_PUSH_OPTIONS: TreeImportOptions = {
+  deps: false,
+  reUuid: false,
+  validate: true,
+};
+
+/** A journey that a realm listed and that could not be read: its id (none when the error does not say which journey it is about), and why. */
+type JourneyFailure = { id?: string; error: unknown };
+
+/**
+ * What the tenant answered for one realm of a pull of the journeys: the export of each journey of the realm by its id and the
+ * journeys that could not be read, or why the realm could not be read.
+ */
+type JourneysOfRealm =
+  | { realm: string; trees: unknown; failed?: JourneyFailure[] }
+  | { realm: string; error: unknown };
+
+/** A journey that cannot be turned into files: why, in words that never hold an id. */
+class JourneyRefused extends Error {}
+
+/**
+ * A member that an object holds itself. One that only the prototype chain holds (a changed `Object.prototype`) is none, so that it
+ * cannot give an export or a file an id or a node that it does not hold.
+ * @param {unknown} holder the object
+ * @param {string} key the name of the member
+ * @returns {unknown} the value of the member, or undefined when the holder is not an object or holds no such member itself
+ */
+function journeyMemberOf(holder: unknown, key: string): unknown {
+  return isJsonObject(holder) && Object.hasOwn(holder, key)
+    ? holder[key]
+    : undefined;
+}
+
+/**
+ * A member that holds a text that is not empty.
+ * @param {unknown} holder the object
+ * @param {string} key the name of the member
+ * @returns {string | undefined} the text, or undefined
+ */
+function journeyTextOf(holder: unknown, key: string): string | undefined {
+  const value = journeyMemberOf(holder, key);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * The words that refuse an id of a journey or of a node, for a pull and a push alike, so that a pull never writes a file that a push
+ * would refuse. The id is put into the path of the request that writes it, so it is one name: a slash, a backslash, `?`, `#`, `%`,
+ * `.`, `..`, a name that begins with `;`, a control character or a blank at an end would reach the tenant as more than one segment,
+ * a query or an escape, and an id that holds `${` would be read as a placeholder.
+ * @param {string} id the id of a journey, the `_id` of a node, or the id of the type of a node
+ * @returns {string | undefined} the reason, which never holds the id, or undefined when the id is one name that a request can hold
+ */
+function refusalOfJourneyId(id: string): string | undefined {
+  return refusalOfListId(id, '')?.message;
+}
+
+/**
+ * The map of a member of the export of a journey that holds objects by their ids (`nodes`, `innerNodes`). A map that is left out is
+ * empty. The ids are the own names of the member.
+ * @param {unknown} holder the export of the journey, or its tree
+ * @param {string} key the name of the member
+ * @returns {Map<string, unknown>} the entries, in the order of the member
+ * @throws {JourneyRefused} if the member is there and is not an object
+ */
+function journeyEntriesOf(holder: unknown, key: string): Map<string, unknown> {
+  const value = journeyMemberOf(holder, key);
+  if (value === undefined) return new Map();
+  if (!isJsonObject(value)) {
+    throw new JourneyRefused(`its ${key} are not an object`);
+  }
+  return new Map(Object.entries(value));
+}
+
+/**
+ * The name of the file of a node, without the extension: the display name that the journey gives the node and the id of the node, or
+ * the id alone when the journey names none.
+ * @param {string} id the id of the node
+ * @param {string | undefined} displayName the display name
+ * @returns {string} the name, which a file name function turns into a file name
+ */
+function journeyNodeStem(id: string, displayName: string | undefined): string {
+  return displayName === undefined ? id : `${displayName} - ${id}`;
+}
+
+/**
+ * Check a node that a file set holds or a split writes: an object that holds its own id and the id of its type, both of which are
+ * one name.
+ * @param {unknown} node the node
+ * @param {string} id the id that the node is kept under
+ * @returns {string} the id of the type of the node
+ * @throws {JourneyRefused} if the node is not an object, holds another id, or holds an id that is not one name
+ */
+function journeyNodeTypeOf(node: unknown, id: string): string {
+  if (!isJsonObject(node) || journeyMemberOf(node, '_id') !== id) {
+    throw new JourneyRefused(
+      'one of its nodes does not hold the id it is kept under'
+    );
+  }
+  const type = journeyTextOf(journeyMemberOf(node, '_type'), '_id');
+  if (type === undefined) {
+    throw new JourneyRefused('one of its nodes holds no type that is a text');
+  }
+  if (
+    refusalOfJourneyId(id) !== undefined ||
+    refusalOfJourneyId(type) !== undefined
+  ) {
+    throw new JourneyRefused(
+      'the id of one of its nodes, or of its type, is not one name'
+    );
+  }
+  return type;
+}
+
+/**
+ * The files of one journey: its tree, and a file for each node, with the inner nodes of a page node (`PageNode` and `CustomPageNode`)
+ * in a folder that has the name of the node. The files are the files that the config-manager commands wrote:
+ * `<journey>/<journey>.json`, `<journey>/nodes/<display name> - <node id>.json` and
+ * `<journey>/nodes/<display name> - <node id>/<display name> - <inner node id>.json`. A node that the journey gives no display name is
+ * named by its id.
+ * @param {string} realmFolder the folder of the realm below `realms`
+ * @param {string} id the id of the journey
+ * @param {string} name the name of the folder of the journey, which `assignFileNames` gave it
+ * @param {unknown} journey the export of the journey, as `exportJourneys` gives it (its tree and its nodes)
+ * @returns {VirtualFile[]} the files
+ * @throws {JourneyRefused} if the export cannot be turned into files; the message never holds an id
+ */
+function filesOfJourney(
+  realmFolder: string,
+  id: string,
+  name: string,
+  journey: unknown
+): VirtualFile[] {
+  if (!isJsonObject(journey)) {
+    throw new JourneyRefused('its export is not an object');
+  }
+  const tree = journeyMemberOf(journey, 'tree');
+  if (!isJsonObject(tree) || journeyMemberOf(tree, '_id') !== id) {
+    throw new JourneyRefused(
+      'its export holds no tree with the id of the journey'
+    );
+  }
+  const nodes = journeyEntriesOf(journey, 'nodes');
+  const innerNodes = journeyEntriesOf(journey, 'innerNodes');
+  const treeNodes = journeyEntriesOf(tree, 'nodes');
+  for (const nodeId of treeNodes.keys()) {
+    if (!nodes.has(nodeId)) {
+      throw new JourneyRefused(
+        'its export lacks a node that the journey names'
+      );
+    }
+  }
+  const folder = `realms/${realmFolder}/journeys/${name}`;
+  const fileOf = (path: string, object: object): VirtualFile =>
+    fileOfObject({
+      path,
+      object,
+      keepRev: true,
+      keepModifiedProperties: true,
+    });
+  const files: VirtualFile[] = [fileOf(`${folder}/${name}.json`, tree)];
+  for (const [nodeId, node] of [...nodes].sort(([a], [b]) =>
+    compareOrdinal(a, b)
+  )) {
+    const type = journeyNodeTypeOf(node, nodeId);
+    const nodeName = encodedName(
+      journeyNodeStem(
+        nodeId,
+        journeyTextOf(treeNodes.get(nodeId), 'displayName')
+      )
+    );
+    files.push(fileOf(`${folder}/nodes/${nodeName}.json`, node as object));
+    if (!JOURNEY_CONTAINER_NODE_TYPES.includes(type)) continue;
+    const references = journeyMemberOf(node, 'nodes');
+    if (!Array.isArray(references)) {
+      throw new JourneyRefused(
+        'one of its page nodes holds no list of its nodes'
+      );
+    }
+    // a list with a hole is read as it is: the entry that is not there is not an object that names a node
+    for (let index = 0; index < references.length; index += 1) {
+      const reference: unknown = references[index];
+      const innerId = journeyTextOf(reference, '_id');
+      if (innerId === undefined) {
+        throw new JourneyRefused(
+          'one of its page nodes names a node that has no id'
+        );
+      }
+      const inner = innerNodes.get(innerId);
+      if (inner === undefined) {
+        throw new JourneyRefused(
+          'one of its page nodes names a node that the export lacks'
+        );
+      }
+      journeyNodeTypeOf(inner, innerId);
+      const innerName = encodedName(
+        journeyNodeStem(innerId, journeyTextOf(reference, 'displayName'))
+      );
+      files.push(
+        fileOf(`${folder}/nodes/${nodeName}/${innerName}.json`, inner as object)
+      );
+    }
+  }
+  try {
+    buildFileSet({ files, ownedFolders: [] });
+  } catch {
+    throw new JourneyRefused(
+      'two of its files have the same name, or a name is not the name of a file'
+    );
+  }
+  return files;
+}
+
+/**
+ * Say, for a journey that was split, whether its validation found anything. The same validation that the export prints a count of.
+ * @param {string} realmFolder the folder of the realm
+ * @param {string} id the id of the journey
+ * @param {unknown} journey the export of the journey
+ * @returns {PullFinding | undefined} one `notice` for the journey, or undefined when the validation found nothing
+ */
+function validationNoticeOfJourney(
+  realmFolder: string,
+  id: string,
+  journey: unknown
+): PullFinding | undefined {
+  const notice = (message: string): PullFinding => ({
+    kind: 'notice',
+    id: `${realmFolder}/${id}`,
+    message,
+  });
+  let findings: JourneyValidationFinding[];
+  try {
+    findings = validateJourneysExport({
+      trees: { [id]: journey as SingleTreeExportInterface },
+    });
+  } catch {
+    return notice('its validation could not be run');
+  }
+  if (findings.length === 0) return undefined;
+  const errors = findings.filter((found) => found.severity === 'error').length;
+  const warnings = findings.length - errors;
+  return notice(
+    `its validation found ${errors} ${errors === 1 ? 'error' : 'errors'} and ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`
+  );
+}
+
+/** The first line of the error of a node that could not be read: the type and the id of the node. */
+const NODE_READ_TITLE = /^Error reading (\S+) node (.+)$/;
+
+/** How many errors deep the search for the nodes of a failed journey goes, and how many errors it looks at. */
+const NODE_SEARCH_DEPTH = 12;
+const NODE_SEARCH_ERRORS = 1000;
+
+/**
+ * The ids of the nodes that an error of the export of a journey says could not be read. The export reads every node of a journey, and
+ * names each one that fails in an error of its own: a node of the tree in an error that wraps the answer of the tenant, a node
+ * inside a page node in an error that holds that error as text. The error is a copy without the requests (see `withoutRequest`).
+ * @param {Error} copy the error of the journey, without its requests
+ * @returns {string[]} the ids, each once, in ordinal order
+ */
+function nodeIdsOfFailure(copy: Error): string[] {
+  const ids = new Set<string>();
+  let looked = 0;
+  const visit = (error: unknown, depth: number): void => {
+    if (!(error instanceof Error) || depth > NODE_SEARCH_DEPTH) return;
+    looked += 1;
+    if (looked > NODE_SEARCH_ERRORS) return;
+    const found = NODE_READ_TITLE.exec(error.message.split('\n', 1)[0]);
+    if (found) ids.add(found[2]);
+    const inner = (error as { originalErrors?: unknown }).originalErrors;
+    if (Array.isArray(inner)) {
+      for (const next of inner) visit(next, depth + 1);
+    }
+  };
+  visit(copy, 0);
+  return [...ids].sort(compareOrdinal);
+}
+
+/**
+ * The finding of a journey that the export could not read. When the error names nodes that could not be read (a node that the
+ * tenant does not have is the usual case), the finding names them, so that a person can find them; it never holds a request, a
+ * token or a value that the tenant answered.
+ * @param {string} realmFolder the folder of the realm
+ * @param {JourneyFailure} failure the journey and the error
+ * @returns {PullFinding} the `unreadable` finding, with `<realm folder>/<id>` for its id (the realm folder when the error names no journey)
+ */
+function findingOfJourneyFailure(
+  realmFolder: string,
+  failure: JourneyFailure
+): PullFinding {
+  const copy = withoutRequest(failure.error);
+  const status = statusWords(copy);
+  if (failure.id === undefined) {
+    return {
+      kind: 'unreadable',
+      id: realmFolder,
+      message: `a journey of the realm could not be read${status}`,
+    };
+  }
+  const nodes = nodeIdsOfFailure(copy);
+  const shown = nodes.slice(0, 10).map(shownInMessage).join(', ');
+  const more = nodes.length > 10 ? ` and ${nodes.length - 10} more` : '';
+  return {
+    kind: 'unreadable',
+    id: `${realmFolder}/${failure.id}`,
+    message:
+      nodes.length === 0
+        ? `the journey could not be read${status}`
+        : `${nodes.length === 1 ? 'a node' : 'nodes'} of the journey could not be read${status}: ${shown}${more}`,
+  };
+}
+
+/** What `splitJourneysOfRealm` leaves of one realm. */
+type JourneysSplit = {
+  files: VirtualFile[];
+  findings: PullFinding[];
+  /** true when every journey that the realm listed has its files: the folder is owned only then */
+  complete: boolean;
+};
+
+/**
+ * Split the journeys of one realm into the files of a file set, and say what could not be written. The journeys are taken in the
+ * ordinal order of their ids, so that the same export gives the same files whatever order the tenant answered in, and of two
+ * journeys that have one folder name (their ids differ only in case or Unicode form) the one that sorts first keeps the name.
+ * Pure: the journeys are not changed.
+ * @param {string} realmFolder the folder of the realm below `realms`
+ * @param {unknown} trees what the export gave for the realm, the export of each journey by the id of the journey
+ * @param {JourneyFailure[]} failed the journeys that the realm listed and that could not be read
+ * @returns {JourneysSplit} the files, the findings (the ids are `<realm folder>/<id>`), and whether nothing is missing
+ */
+function splitJourneysOfRealm({
+  realmFolder,
+  trees,
+  failed,
+}: {
+  realmFolder: string;
+  trees: unknown;
+  failed: JourneyFailure[];
+}): JourneysSplit {
+  const files: VirtualFile[] = [];
+  const findings: PullFinding[] = failed.map((failure) =>
+    findingOfJourneyFailure(realmFolder, failure)
+  );
+  let complete = failed.length === 0;
+  let entries: [string, unknown][];
+  try {
+    if (!isJsonObject(trees)) throw new Error('not an object');
+    entries = Object.entries(trees).sort(([a], [b]) => compareOrdinal(a, b));
+  } catch {
+    findings.push({
+      kind: 'unreadable',
+      id: realmFolder,
+      message: 'the journeys of the realm are not an object that can be read',
+    });
+    return { files, findings, complete: false };
+  }
+  const refusals = new Map<string, PullFinding>();
+  const ids: string[] = [];
+  for (const [id] of entries) {
+    const why = refusalOfJourneyId(id);
+    if (why === undefined) {
+      ids.push(id);
+    } else {
+      refusals.set(id, {
+        kind: 'refused',
+        id: `${realmFolder}/${id}`,
+        message: why,
+      });
+    }
+  }
+  const { names, collisions, refused } = assignFileNames(ids, nameInFolder);
+  const collided = new Map(
+    collisions.map((collision) => [collision.id, collision.firstId])
+  );
+  const unnamed = new Set(refused.map((one) => one.id));
+  for (const [id, journey] of entries) {
+    const refusal = refusals.get(id);
+    if (refusal) {
+      findings.push(refusal);
+      complete = false;
+      continue;
+    }
+    const first = collided.get(id);
+    if (first !== undefined) {
+      findings.push({
+        kind: 'collision',
+        id: `${realmFolder}/${id}`,
+        firstId: `${realmFolder}/${first}`,
+        message: 'another journey has the same file name',
+      });
+      complete = false;
+      continue;
+    }
+    const name = names.get(id);
+    if (name === undefined || unnamed.has(id)) {
+      findings.push({
+        kind: 'refused',
+        id: `${realmFolder}/${id}`,
+        message: 'its id leaves no name of a folder',
+      });
+      complete = false;
+      continue;
+    }
+    try {
+      files.push(...filesOfJourney(realmFolder, id, name, journey));
+    } catch (error) {
+      findings.push({
+        kind: 'refused',
+        id: `${realmFolder}/${id}`,
+        message:
+          error instanceof JourneyRefused
+            ? error.message
+            : 'its export cannot be read',
+      });
+      complete = false;
+      continue;
+    }
+    const notice = validationNoticeOfJourney(realmFolder, id, journey);
+    if (notice) findings.push(notice);
+  }
+  return { files, findings, complete };
+}
+
+/**
+ * Split what the tenant answered for each realm into a file set, and say what could not be written. Pure: no tenant, no file, no
+ * output, and the answers are not changed.
+ * - A realm that is not a name or a path of names (`..`, `a%2fb`, `;x`, `${x}`) is a `refused` finding and leaves no file. A realm
+ *   whose read failed is an `unreadable` finding with the status of the answer and leaves no file and no owned folder, so that a
+ *   caller that cleans owned folders has nothing to remove for it. A realm whose folder is the folder of an earlier realm on a file
+ *   system that ignores case or Unicode form is a `collision` finding and leaves nothing.
+ * - The journeys of a realm are split by `splitJourneysOfRealm`. The realm owns its folder of journeys only when every journey that
+ *   it listed has its files.
+ * @param {JourneysOfRealm[]} answers what the tenant answered, realm by realm
+ * @returns {PullResult} the file set of every realm that was read, and the findings, realm by realm in the order given
+ */
+function splitJourneysOfRealms(answers: JourneysOfRealm[]): PullResult {
+  const files: VirtualFile[] = [];
+  const ownedFolders: string[] = [];
+  const findings: PullFinding[] = [];
+  const firstOfFolder = new Map<string, string>();
+  for (const answer of answers) {
+    const realmFolder = realmFolderIfName(answer.realm);
+    if (realmFolder === undefined) {
+      findings.push({
+        kind: 'refused',
+        id: answer.realm,
+        message:
+          'it is not the name of a realm: a request is never sent for it',
+      });
+      continue;
+    }
+    if (Object.hasOwn(answer, 'error')) {
+      findings.push({
+        kind: 'unreadable',
+        id: realmFolder,
+        message: `the realm could not be read${statusWords((answer as { error: unknown }).error)}`,
+      });
+      continue;
+    }
+    const key = sameOnAnyFileSystem(`realms/${realmFolder}`);
+    const first = firstOfFolder.get(key);
+    if (first !== undefined) {
+      findings.push({
+        kind: 'collision',
+        id: realmFolder,
+        firstId: first,
+        message: 'another realm has the same file name',
+      });
+      continue;
+    }
+    firstOfFolder.set(key, realmFolder);
+    const read = answer as { trees: unknown; failed?: JourneyFailure[] };
+    const result = splitJourneysOfRealm({
+      realmFolder,
+      trees: read.trees,
+      failed: read.failed ?? [],
+    });
+    files.push(...result.files);
+    if (result.complete) ownedFolders.push(`realms/${realmFolder}/journeys`);
+    findings.push(...result.findings);
+  }
+  return { fileSet: buildFileSet({ files, ownedFolders }), findings };
+}
+
+/**
+ * Split the journeys that a tenant answered into a file set: a folder for each journey with its tree and a file for each of its
+ * nodes, in the folder of its realm. Pure: it reads no tenant and no file, and prints nothing. See `pullJourneys` for what the files
+ * hold and what a finding is.
+ * @param {object} options the options
+ * @param {Record<string, unknown>} options.journeys what the export gave for each realm, by the name of the realm: the export of each journey by its id, as `exportJourneys` gives it (its `trees`); the answers are not changed
+ * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<id>`)
+ */
+export function splitJourneys({
+  journeys,
+}: {
+  journeys: Record<string, unknown>;
+}): PullResult {
+  return splitJourneysOfRealms(
+    Object.entries(journeys).map(([realm, trees]) => ({ realm, trees }))
+  );
+}
+
+/**
+ * Pull the journeys: for every realm that is visited, export the journeys of the realm as the export of the library does it, without
+ * their dependencies (see the facade method `pullJourneys`), and split them. A realm whose read fails is the finding of that realm
+ * and gives no file set for it: an empty file set would own the folder, and a caller that cleans an owned folder would remove every
+ * journey that it holds. A journey that cannot be read is the finding of that journey, and the others of its realm are still
+ * pulled.
+ * @param {object} options the options
+ * @param {string} options.realm Optional. The one realm to pull; every realm of the deployment when it is left out
+ * @param {State} options.state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ */
+export async function pullJourneys(options: {
+  realm?: string;
+  state: State;
+}): Promise<PullResult> {
+  const { realm, state } = options;
+  if (isCloudRootRealm({ realm, state })) {
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [
+        {
+          kind: 'notice',
+          id: 'root',
+          message:
+            'the root realm of a Cloud deployment has no objects of this type',
+        },
+      ],
+    };
+  }
+  let visits: string[];
+  try {
+    visits = await realmsToVisit({
+      realm,
+      realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+      state,
+    });
+  } catch (error) {
+    // the list of realms is the one read that no realm can stand for: the finding names the list, and nothing was read
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [
+        {
+          kind: 'unreadable',
+          id: 'realms',
+          message: `the list of realms could not be read${statusWords(error)}`,
+        },
+      ],
+    };
+  }
+  const answers: JourneysOfRealm[] = [];
+  for (const visit of visits) {
+    // a realm that is not a name is not read: the split says so
+    if (realmFolderIfName(visit) === undefined) {
+      answers.push({ realm: visit, error: undefined });
+      continue;
+    }
+    try {
+      answers.push(
+        await inRealm({
+          realm: visit,
+          state,
+          work: async (): Promise<JourneysOfRealm> => {
+            const failed: JourneyFailure[] = [];
+            const title = `Error exporting the ${getCurrentRealmName(state)} realm journey `;
+            const exported = await exportJourneys({
+              options: JOURNEY_PULL_OPTIONS,
+              resultCallback: (error) => {
+                if (!error) return;
+                // the export names the journey in the message of its error, and in nothing that a caller could take for a field
+                failed.push({
+                  id: error.message.startsWith(title)
+                    ? error.message.slice(title.length)
+                    : undefined,
+                  error,
+                });
+              },
+              state,
+            });
+            return { realm: visit, trees: exported.trees, failed };
+          },
+        })
+      );
+    } catch (error) {
+      answers.push({ realm: visit, error });
+    }
+  }
+  return splitJourneysOfRealms(answers);
+}
+
+/**
+ * The journeys of one realm of a file set, read for a push: one result for each folder of a journey.
+ * @property {string} id the id of the journey: the `_id` of its file; the path of the file when the folder could not be used
+ * @property {string} path the path of the file of the journey
+ * @property {SingleTreeExportInterface} journey Optional. What the import takes for the journey: the tree, and its nodes and inner nodes, with the placeholders filled; not there when the folder could not be used
+ * @property {Error} error Optional. Why the folder could not be used; never holds the id or a value of a file
+ */
+export type JourneyRead = {
+  id: string;
+  path: string;
+  journey?: SingleTreeExportInterface;
+  error?: Error;
+};
+
+/** The journeys of one realm of a file set, read for a push. */
+export type JourneyRealmFiles = {
+  realm: string;
+  realmFolder?: string;
+  reads: JourneyRead[];
+  error?: FrodoError;
+};
+
+/**
+ * Read one JSON file of the folder of a journey as an object, or say why it cannot be used.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} path the path of the file
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<Record<string, unknown>>} the data of the file, with the placeholders filled
+ * @throws {FrodoError} if the file cannot be read or parsed, is gone, or is not a JSON object
+ */
+async function readJourneyFile(
+  reader: FileSetReader,
+  path: string,
+  state: State
+): Promise<Record<string, unknown>> {
+  assertFileSetPath(path);
+  const data = await readFileSetJson({ reader, path, state });
+  if (data === undefined) {
+    throw new FrodoError(`The file ${path} is gone.`);
+  }
+  if (!isJsonObject(data)) {
+    throw new FrodoError(`The file ${path} does not hold a JSON object.`);
+  }
+  return data;
+}
+
+/**
+ * The `*.json` files of a folder, and the folders of a folder, in the order of their names.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} path the path of the folder
+ * @returns {Promise<{ files: string[]; folders: string[] }>} the names; none when the folder does not exist
+ */
+async function listJourneyFolder(
+  reader: FileSetReader,
+  path: string
+): Promise<{ files: string[]; folders: string[] }> {
+  const entries = (await reader.listDirectory(path)) ?? [];
+  const named = entries.map((entry) => ({
+    name: entry.name,
+    isDirectory: entry.isDirectory,
+  }));
+  return {
+    files: named
+      .filter((entry) => !entry.isDirectory && entry.name.endsWith('.json'))
+      .map((entry) => entry.name)
+      .sort(compareOrdinal),
+    folders: named
+      .filter((entry) => entry.isDirectory)
+      .map((entry) => entry.name)
+      .sort(compareOrdinal),
+  };
+}
+
+/**
+ * Read the folder of one journey: the file of the journey, `<name>/<name>.json`, and the files of its nodes, `<name>/nodes/*.json`, with
+ * the files of the inner nodes of each page node in a folder of `<name>/nodes`. The id of the journey and of each node is the `_id` that
+ * its file holds, never a part of a file name, and every id is one name. The id of a journey that is held by another folder is refused
+ * by `readJourneysOfRealmFolder`.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} folder the folder of the journeys of the realm
+ * @param {string} name the name of the folder of the journey
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<JourneyRead>} the journey, or the path and the error of the file that cannot be used
+ */
+async function readJourneyFolder(
+  reader: FileSetReader,
+  folder: string,
+  name: string,
+  state: State
+): Promise<JourneyRead> {
+  const path = `${folder}/${name}/${name}.json`;
+  try {
+    const tree = await readJourneyFile(reader, path, state);
+    const id = journeyTextOf(tree, '_id');
+    if (id === undefined) {
+      throw new FrodoError(`The file ${path} holds no _id that is a text.`);
+    }
+    const why = refusalOfJourneyId(id);
+    if (why !== undefined) throw new FrodoError(`The file ${path}: ${why}.`);
+    const journey = createSingleTreeExportTemplate({ state });
+    journey.tree = tree as unknown as TreeSkeleton;
+    // keyed by ids that the files choose: an id such as `__proto__` or `toString` is an id like any other
+    journey.nodes = Object.create(null);
+    journey.innerNodes = Object.create(null);
+    const seen = new Map<string, string>();
+    const readNode = async (
+      nodePath: string,
+      into: Record<string, NodeSkeleton>
+    ): Promise<void> => {
+      const node = await readJourneyFile(reader, nodePath, state);
+      const nodeId = journeyTextOf(node, '_id');
+      if (nodeId === undefined) {
+        throw new FrodoError(
+          `The file ${nodePath} holds no _id that is a text.`
+        );
+      }
+      try {
+        journeyNodeTypeOf(node, nodeId);
+      } catch (error) {
+        throw new FrodoError(
+          `The file ${nodePath}: ${(error as Error).message}.`
+        );
+      }
+      const earlier = seen.get(nodeId);
+      if (earlier !== undefined) {
+        throw new FrodoError(
+          `The file ${nodePath} holds the node of the file ${earlier}: a node is not pushed twice.`
+        );
+      }
+      seen.set(nodeId, nodePath);
+      into[nodeId] = node as unknown as NodeSkeleton;
+    };
+    const nodesFolder = `${folder}/${name}/nodes`;
+    const top = await listJourneyFolder(reader, nodesFolder);
+    for (const file of top.files) {
+      await readNode(`${nodesFolder}/${file}`, journey.nodes);
+    }
+    for (const inner of top.folders) {
+      const innerFolder = `${nodesFolder}/${inner}`;
+      for (const file of (await listJourneyFolder(reader, innerFolder)).files) {
+        await readNode(`${innerFolder}/${file}`, journey.innerNodes);
+      }
+    }
+    return { id, path, journey };
+  } catch (error) {
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    return { id: path, path, error: withoutRequest(error) };
+  }
+}
+
+/**
+ * Read the journeys of one realm of a file set: the folders of `realms/<realm folder>/journeys`, in the order of their names. A folder
+ * that cannot be used is a result of its own with the path and the error, which never holds an id; the other folders are still read.
+ * A journey whose id is the id of an earlier folder, or differs from it only in case (the server holds one journey for both), is
+ * refused: the first keeps its place, and the later one is a result with an error that names the path of the first.
+ * @param {FileSetReader} reader the reader of the file set
+ * @param {string} realmFolder the folder of the realm below `realms`
+ * @param {State} state the state, which holds the values of the placeholders
+ * @returns {Promise<JourneyRead[]>} one result for each folder of a journey
+ * @throws {Error} if the reader cannot list the folder of the journeys: the error of the reader, as a copy without the request that failed
+ */
+async function readJourneysOfRealmFolder(
+  reader: FileSetReader,
+  realmFolder: string,
+  state: State
+): Promise<JourneyRead[]> {
+  const folder = `realms/${realmFolder}/journeys`;
+  let folders: string[];
+  try {
+    folders = (await listJourneyFolder(reader, folder)).folders;
+  } catch (error) {
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+    throw withoutRequest(error);
+  }
+  const reads: JourneyRead[] = [];
+  const first = new Map<string, string>();
+  for (const name of folders) {
+    const read = await readJourneyFolder(reader, folder, name, state);
+    if (read.error || !read.journey) {
+      reads.push(read);
+      continue;
+    }
+    const key = read.id.toLowerCase();
+    const earlier = first.get(key);
+    if (earlier !== undefined) {
+      reads.push({
+        id: read.path,
+        path: read.path,
+        error: new FrodoError(
+          `The file ${read.path} holds a journey whose id is the id of the file ${earlier}, or differs from it only in case, which the server takes for one journey: the journey is not pushed twice.`
+        ),
+      });
+      continue;
+    }
+    first.set(key, read.path);
+    reads.push(read);
+  }
+  return reads;
+}
+
+/**
+ * Merge a file set back into the journeys of every realm that it has a folder for: each folder of `realms/<realm folder>/journeys` is
+ * read as one journey, with its nodes and the inner nodes of its page nodes, as the import of the library takes it. The id of a
+ * journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file. A folder that cannot be
+ * used is a result of its own, with its path and the error, which never holds an id; the other folders are still read. Pure but for
+ * what the reader reads.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {string} options.realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out. The root realm of a Cloud deployment is never visited
+ * @param {State} options.state the state, which holds the values of the placeholders
+ * @returns {Promise<JourneyRealmFiles[]>} the journeys of each realm, with the journey of each folder that could be used; a realm that could not be read as a whole has its error
+ * @throws {Error} if the reader cannot list the folder `realms`: the error of the reader, as a copy without the request that failed
+ */
+export async function mergeJourneys({
+  reader,
+  realm,
+  state,
+}: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<JourneyRealmFiles[]> {
+  const results: JourneyRealmFiles[] = [];
+  for (const visit of await realmsToVisit({
+    realm,
+    realmNames: () => realmsOfTree(reader),
+    state,
+  })) {
+    const realmFolder = realmFolderIfName(visit);
+    if (realmFolder === undefined) {
+      results.push({
+        realm: visit,
+        reads: [],
+        error: new FrodoError(
+          'It is not the name of a realm: a request is never sent for it.'
+        ),
+      });
+      continue;
+    }
+    try {
+      results.push({
+        realm: visit,
+        realmFolder,
+        reads: await readJourneysOfRealmFolder(reader, realmFolder, state),
+      });
+    } catch (error) {
+      // readJourneysOfRealmFolder leaves the request out of every error that it throws
+      results.push({
+        realm: visit,
+        realmFolder,
+        reads: [],
+        error: new FrodoError(
+          `Error reading the files of the realm ${realmFolder}`,
+          error
+        ),
+      });
+    }
+  }
+  return results;
+}
+
+/**
+ * Push the journeys: read the folders of every realm (see `mergeJourneys`), check each journey for the ESVs that it names (a journey
+ * that names one that the tenant does not hold is refused, and the others are written), and write the journeys of a realm with one
+ * call of `importJourneys`, which orders them by what they need and validates them. A journey that cannot be written is the error of
+ * its own outcome, a realm that cannot be read as a whole and a folder that cannot be used are the error of theirs. Nothing is thrown
+ * for them, and the other journeys and realms are written.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {string} options.realm Optional. The one realm to push; every realm folder of the file set when it is left out
+ * @param {State} options.state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder of a journey, realm by realm
+ * @throws {Error} if the reader cannot list the folder `realms`
+ */
+export async function pushJourneys(options: {
+  reader: FileSetReader;
+  realm?: string;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(options.state);
+  const { reader, realm, state } = options;
+  const outcomes: PushOutcome[] = [];
+  for (const files of await mergeJourneys({ reader, realm, state })) {
+    const { realm: visit, realmFolder, reads } = files;
+    if (files.error) {
+      outcomes.push({ id: realmFolder ?? visit, error: files.error });
+      continue;
+    }
+    // why a folder is not written: its own error, then (below) what the check of the ESVs says of it
+    const refusals: (Error | undefined)[] = reads.map((read) => read.error);
+    // the journeys of a realm are written with one call of the import, which orders them by what they need: it is decided once, when
+    // the outcome of the first folder is made, and the outcome of every folder tells what was decided
+    let decision: Promise<void> | undefined;
+    let failure: Error | undefined;
+    const imported = new Set<string>();
+    const failed = new Map<string, Error>();
+    const outcomesOfRealm = await runPerObject({
+      objects: reads.map((read, place) => ({
+        id: read.journey ? `${realmFolder}/${read.id}` : read.path,
+        place,
+      })),
+      work: async ({ object }) => {
+        decision ??= (async () => {
+          // keyed by ids that the files choose: an id such as `__proto__` or `toString` is an id like any other
+          const trees: Record<string, SingleTreeExportInterface> =
+            Object.create(null);
+          for (const [place, read] of reads.entries()) {
+            if (refusals[place] || !read.journey) continue;
+            try {
+              await assertEsvPlaceholdersInDataBeforeWrite({
+                data: read.journey,
+                fromFiles: true,
+                state,
+              });
+              trees[read.id] = read.journey;
+            } catch (error) {
+              // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+              refusals[place] = withoutRequest(error);
+            }
+          }
+          if (Object.keys(trees).length === 0) return;
+          try {
+            await inRealm({
+              realm: visit,
+              state,
+              work: () => {
+                const title = `Error importing the ${getCurrentRealmName(state)} realm journey `;
+                return importJourneys({
+                  importData: { trees },
+                  options: JOURNEY_PUSH_OPTIONS,
+                  resultCallback: (error, journey) => {
+                    if (!error) {
+                      if (journey) imported.add(journey._id);
+                      return;
+                    }
+                    // the import names the journey in the message of its error, and in nothing that a caller could take for a field
+                    const id = error.message.startsWith(title)
+                      ? error.message.slice(title.length)
+                      : undefined;
+                    if (id !== undefined && id in trees) {
+                      failed.set(id, withoutRequest(error));
+                    }
+                  },
+                  state,
+                });
+              },
+            });
+          } catch (error) {
+            // the request that failed holds its headers, which hold the bearer token, and its body, which holds the journeys
+            failure = withoutRequest(error);
+          }
+        })();
+        await decision;
+        const own = refusals[object.place];
+        if (own) throw own;
+        if (failure) throw failure;
+        const id = reads[object.place].id;
+        const rejected = failed.get(id);
+        if (rejected) throw rejected;
+        if (!imported.has(id)) {
+          throw new FrodoError('The journey was not reported as imported.');
+        }
+      },
+    });
+    outcomes.push(...outcomesOfRealm);
+  }
+  return outcomes;
 }

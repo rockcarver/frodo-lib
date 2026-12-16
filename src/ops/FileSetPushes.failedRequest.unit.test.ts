@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -79,6 +79,7 @@ import {
   pushUiConfig,
 } from './IdmConfigOps';
 import { pushInternalRolesConfig } from './InternalRoleOps';
+import { pushJourneys } from './JourneyOps';
 import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
@@ -112,6 +113,9 @@ const canariesIn = (text: string) => ({
 
 /** What `canariesIn` says of a text that holds none of them. */
 const NO_CANARIES = canariesIn('');
+
+/** The id of the one node of the journey of the row of the journeys. */
+const JOURNEY_NODE = '0b0b0b0b-0000-4000-8000-000000000001';
 
 /** What a type needs to be pushed, and how its failed write is named in the outcome. */
 type Row = {
@@ -413,6 +417,36 @@ const ROWS: Row[] = [
     },
     push: ({ reader, state }) =>
       pushThemesConfig({ reader, realm: 'alpha', state }),
+  },
+  {
+    // a journey is a tree and a file for each of its nodes: the nodes are written first, so the failure is the write of the node
+    type: 'journeys',
+    id: 'alpha/Zion',
+    files: {
+      'realms/alpha/journeys/Zion/Zion.json': textOf({
+        _id: 'Zion',
+        enabled: true,
+        entryNodeId: JOURNEY_NODE,
+        nodes: {
+          [JOURNEY_NODE]: {
+            connections: { true: 'success-node', false: 'failure-node' },
+            displayName: 'Decision',
+            nodeType: 'DataStoreDecisionNode',
+          },
+        },
+        staticNodes: { startNode: {}, 'success-node': {}, 'failure-node': {} },
+      }),
+      [`realms/alpha/journeys/Zion/nodes/Decision - ${JOURNEY_NODE}.json`]:
+        textOf({
+          _id: JOURNEY_NODE,
+          _type: { _id: 'DataStoreDecisionNode', collection: true },
+          _outcomes: [{ id: 'true' }, { id: 'false' }],
+        }),
+    },
+    // the push asks the tenant for the journeys that it has installed, and the failure is the failure of the write that follows
+    reads: { '/trees?_queryFilter=true': { result: [], resultCount: 0 } },
+    push: ({ reader, state }) =>
+      pushJourneys({ reader, realm: 'alpha', state }),
   },
   ...(
     [
@@ -1105,6 +1139,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   agents: 'agents',
   services: 'services',
   themes: 'themes',
+  journeys: 'journeys',
   'CORS configuration (the service)': 'cors',
   'CORS configuration (the IDM configuration)': 'cors',
   'managed objects': 'managed-objects',
@@ -1153,6 +1188,7 @@ const TYPES_THAT_LIST = new Set([
   'AI agents',
   'services',
   'themes',
+  'journeys',
   'managed objects',
 ]);
 

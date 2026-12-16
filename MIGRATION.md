@@ -2183,6 +2183,86 @@ releases missed):
   - The type is in the registry (`managed-objects` 160 for a pull and 150 for a
     push) and the two functions are left out of MCP for now.
 
+- New in 5.x: `frodo.authn.journey.pullJourneys` and `pushJourneys` (the journeys of
+  every realm, or of one realm). They carry the logic that the config-manager
+  commands of frodo-cli had for the journeys of a realm, with the files that the
+  commands wrote: `realms/<realm>/journeys/<id>/<id>.json` for the tree,
+  `realms/<realm>/journeys/<id>/nodes/<display name> - <node id>.json` for each
+  node, and the inner nodes of a page node in
+  `.../nodes/<display name> - <node id>/<display name> - <inner node id>.json`.
+  They have no `Config` in their names, so that they sit beside `exportJourneys` and
+  `importJourneys`. A pull is `exportJourneys` with no dependencies (no scripts,
+  themes, e-mail templates, SAML entities, social identity providers or custom
+  nodes), and a push is `importJourneys` with no dependencies, with the ids of the
+  nodes kept and with the journeys validated. Neither function has a `select` or a
+  way to pull or push dependencies yet, so a command line that moves to them keeps
+  its own code for the scripts of a journey and for a journey that is named. The
+  functions differ in these ways, so a command line that moves to them changes with
+  them:
+  - A journey that cannot be read does not stop the others. When a node of its tree
+    cannot be read (a node that the tenant does not have is the usual case) the pull
+    gives one `unreadable` finding for the journey, which has the id of the journey
+    and the ids of the nodes in its message, and no files for it; the other journeys
+    are pulled, and the folder of the realm is not owned by the pull. A journey whose
+    validation finds anything is pulled all the same, with one `notice` finding that
+    counts its errors and its warnings.
+  - A push gives one outcome for each folder of a journey. A journey that does not
+    validate (a node that its tree names is missing, a connection leads nowhere) is a
+    failed outcome whose cause holds the validation errors of the import, and nothing
+    of it is written; a journey that needs a journey that is neither installed nor in
+    the files fails alone; a failed write is the error of its journey, without its
+    request (the request holds the bearer token and the body). The other journeys are
+    written, whatever the order of the folders: the import writes a journey that is
+    needed before the journey that needs it. A realm folder that holds no folder of a
+    journey is left alone: no request is sent for it, and it gives no outcome.
+  - The id of a journey is the `_id` that the file of its tree holds, and the id of a
+    node is the `_id` of its file, never a part of the name of a folder or of a file:
+    a folder that was renamed still pushes the journey under its own id. The id of a
+    journey, of a node and of the type of a node is put into the path of a request, so
+    a push refuses (a failed outcome for its folder, no request) an id that is not one
+    name: `.` or `..`, an id that begins with `;`, holds `/`, `\`, `?`, `#`, `%`, `${`
+    or a control character, or begins or ends with a blank. A pull judges the same ids
+    with the same rule and does not write a file for one: it is a `refused` finding
+    for the journey (the other journeys are written, and the folder of the realm is
+    not owned by the pull), so that a file that a pull wrote can always be pushed. The
+    commands wrote a file for such an id and sent it as it stood. Ids that a tenant has
+    (`Progressive Profiling`, `a.b-c_d:e`) are not changed.
+  - Two journeys whose folders are one (ids that differ only in case, on a file system
+    that ignores case) are not both written by a pull: the first is written and the
+    later one is a `collision` finding. In a push, two folders that hold one id, or ids
+    that differ only in case, are not both written either: the first is written and
+    the second is a failed outcome that names the path of the first. A node that is
+    held twice in one journey is a failed outcome for the folder, and so is a file of
+    a node that holds no `_id` or no type that is a text.
+  - A journey that names an ESV placeholder (`&{esv.<name>}`), in its tree or in one
+    of its nodes, for an ESV that the tenant does not hold is refused, as every other
+    push of a file set refuses an object that does so (see the item about the ESV
+    check above, and
+    https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+    ): its outcome has the error with the code `ESV_PLACEHOLDER_UNRESOLVED`, nothing
+    of it is written, and the other journeys are written. The commands wrote it.
+  - The inner nodes of a `CustomPageNode` are written to a folder, and read from it,
+    as the inner nodes of a `PageNode` are; the commands wrote the inner nodes of a
+    `PageNode` only. A node that the tree gives no display name is named by its id
+    alone (`<node id>.json`), where the commands wrote `undefined - <node id>.json`.
+    The name of a file is made as every other name of a file of the file sets: a
+    character that a file name cannot hold is written as `%XX`, and a name that is too
+    long is cut and ends with a checksum of the whole name, so that two long ids that
+    begin alike have two folders. A push never reads the name of a folder or of a file
+    as an id.
+  - Every `${` of a value is written escaped by a pull and read as text by a push (as
+    for every file set); `_rev` and the modified properties of the tree and of each
+    node are kept in the files, as the commands kept them; a secret that a node holds
+    is written as the tenant holds it, as the commands wrote it.
+  - The export and the import print what they print (a count of the journeys with
+    validation findings, a progress indicator, the warnings of the validation)
+    through the console of the library, as they do for every caller; `pullJourneys`
+    and `pushJourneys` print nothing of their own.
+  - The type is in the registry (`journeys` 130 for a pull and 280 for a push) and is
+    left out of MCP for now. Not part of these two functions: the dependencies of a
+    journey, a selection of journeys, the delete of journeys, enable and disable, and
+    the guard that a replace-all or a delete of journeys needs.
+
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
   JavaScript scripts of every realm, or of one realm). They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests
