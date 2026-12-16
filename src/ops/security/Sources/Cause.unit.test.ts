@@ -1,5 +1,5 @@
 import { FrodoError } from '../../FrodoError';
-import { securityReadFailure } from './Cause';
+import { securityFailureStatus, securityReadFailure } from './Cause';
 
 const BASE = 'Error reading security session service';
 
@@ -194,5 +194,49 @@ describe('the failure of a security read', () => {
       });
       expect(messageOf(wide)).toBe(BASE);
     });
+  });
+});
+
+describe('the status of a failure', () => {
+  it('is the status of the first request that failed, and nothing else', () => {
+    expect(securityFailureStatus(answer(404))).toBe(404);
+    expect(securityFailureStatus(new FrodoError('wrapped', answer(500)))).toBe(
+      500
+    );
+    expect(
+      securityFailureStatus(
+        new FrodoError('wrapped', [answer(500), answer(404)])
+      )
+    ).toBe(500);
+    expect(
+      securityFailureStatus(
+        Object.assign(new Error('x'), { code: 'ECONNREFUSED' })
+      )
+    ).toBeUndefined();
+    for (const nothing of [
+      null,
+      undefined,
+      'forbidden',
+      404,
+      {},
+      [],
+      new Error('Not Found 404'),
+    ])
+      expect(securityFailureStatus(nothing)).toBeUndefined();
+  });
+
+  it('reads own members only and survives a hostile error', () => {
+    expect(
+      securityFailureStatus(Object.create({ httpStatus: 404 }))
+    ).toBeUndefined();
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    expect(securityFailureStatus(revoked.proxy)).toBeUndefined();
+    const getter = Object.defineProperty(new Error('x'), 'httpStatus', {
+      get() {
+        throw new Error('boom');
+      },
+    });
+    expect(securityFailureStatus(getter)).toBeUndefined();
   });
 });

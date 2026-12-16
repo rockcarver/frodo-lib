@@ -25,15 +25,20 @@ function isHttpStatus(value: unknown): value is number {
   );
 }
 
+/** What a failure carries of the answer to the request that failed. */
+interface Answer {
+  status?: number;
+  libraryCode?: string;
+  transportCode?: string;
+}
+
 /**
- * The answer that a failed read carries, as a short fixed text such as ` (HTTP 404)`: the HTTP status of the first
- * request that failed and, when the library names the condition, its code. Without a status, a code of the transport
- * (for example `ECONNREFUSED`) stands in. The failure is searched through the errors it wraps, a few layers deep, and
- * only the members that each error has itself are read. Nothing else of the failure enters the text: not its message,
- * not the body of the answer, not the URL, the host or the credential of the request. A failure that says nothing of
- * these, or that cannot be read safely, adds no text.
+ * The answer that a failure carries: the HTTP status of the first request that failed, the code that the library gave
+ * the condition, and a code of the transport (for example `ECONNREFUSED`). The failure is searched through the errors it
+ * wraps, a few layers deep, and only the members that each error has itself are read. A failure that says nothing of
+ * these, or that cannot be read safely, carries nothing.
  */
-function causeOf(failure: unknown): string {
+function answerOf(failure: unknown): Answer {
   let status: number | undefined;
   let libraryCode: string | undefined;
   let transportCode: string | undefined;
@@ -70,6 +75,27 @@ function causeOf(failure: unknown): string {
       // an error that cannot be read is no answer; the others are still looked at
     }
   }
+  return { status, libraryCode, transportCode };
+}
+
+/**
+ * The HTTP status of the first request that failed, as a failure carries it, or undefined when it carries none. A source
+ * asks it to tell a confirmed 404 from every other failure.
+ *
+ * @param failure - What a read threw.
+ * @returns The status, a whole number from 100 to 599.
+ */
+export function securityFailureStatus(failure: unknown): number | undefined {
+  return answerOf(failure).status;
+}
+
+/**
+ * The answer that a failed read carries, as a short fixed text such as ` (HTTP 404)`: the status and, when the library
+ * names the condition, its code. Without a status, a code of the transport stands in. Nothing else of the failure enters
+ * the text: not its message, not the body of the answer, not the URL, the host or the credential of the request.
+ */
+function causeOf(failure: unknown): string {
+  const { status, libraryCode, transportCode } = answerOf(failure);
   const parts: string[] = [];
   if (status !== undefined) parts.push(`HTTP ${status}`);
   const code =
