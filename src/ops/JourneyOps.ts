@@ -67,6 +67,7 @@ import {
 import {
   assertFileSetPath,
   encodedName,
+  isOneSafeSegment,
   nameInFolder,
   sameOnAnyFileSystem,
   shownInMessage,
@@ -524,7 +525,7 @@ export type Journey = {
    */
   disableJourney(journeyId: string): Promise<TreeSkeleton>;
   /**
-   * Pull the journeys of the realms as a file set: for each journey a folder, `realms/<realm folder>/journeys/<journey id>/`, which holds the tree of the journey, `<journey id>.json`, and a file for each of its nodes in `nodes/`, `<display name> - <node id>.json`; the inner nodes of a page node (`PageNode`, `CustomPageNode`) are in a folder of `nodes/` that has the name of the page node. A node that the journey gives no display name is named by its id. The files are the files that the config-manager commands write for the journeys.
+   * Pull the journeys of the realms as a file set: for each journey a folder, `realms/<realm folder>/journeys/<journey id>/`, which holds the tree of the journey, `<journey id>.json`, and a file for each of its nodes in `nodes/`, `<display name> - <node id>.json`; the inner nodes of a page node (`PageNode`, `CustomPageNode`) are in a folder of `nodes/` that has the name of the page node. A node that the journey gives no display name is named by its id. The files are the files that the command line wrote for the journeys.
    *
    * The journeys are read as `exportJourneys` reads them, with no dependencies (no scripts, themes, e-mail templates, SAML entities, social identity providers or custom nodes, which have a type of their own or none yet), the coordinates of the nodes kept and no scripts as lists of lines: for each realm that is visited, the list of the journeys, and for each journey its tree and its nodes. The export prints what it prints (a count of the journeys with validation findings, a progress indicator) through the console of the library.
    *
@@ -5313,6 +5314,21 @@ function journeyTextOf(holder: unknown, key: string): string | undefined {
 }
 
 /**
+ * A member that an object of this module holds itself. The results and the reads that this module builds leave a member out when it
+ * has no value (a read that has no `error`, a result that has no `realmFolder`): one that only the prototype chain holds (a changed
+ * `Object.prototype`) is none, so that a read that failed for no reason never exists and a result never has an error that nobody made.
+ * @param {object} holder the object that this module built
+ * @param {string} key the name of the member
+ * @returns {unknown} the value of the member, or undefined when the holder holds no such member itself
+ */
+function ownOf<T extends object, K extends keyof T>(
+  holder: T,
+  key: K
+): T[K] | undefined {
+  return Object.hasOwn(holder, key) ? holder[key] : undefined;
+}
+
+/**
  * The words that refuse an id of a journey or of a node, for a pull and a push alike, so that a pull never writes a file that a push
  * would refuse. The id is put into the path of the request that writes it, so it is one name: a slash, a backslash, `?`, `#`, `%`,
  * `.`, `..`, a name that begins with `;`, a control character or a blank at an end would reach the tenant as more than one segment,
@@ -5383,7 +5399,7 @@ function journeyNodeTypeOf(node: unknown, id: string): string {
 
 /**
  * The files of one journey: its tree, and a file for each node, with the inner nodes of a page node (`PageNode` and `CustomPageNode`)
- * in a folder that has the name of the node. The files are the files that the config-manager commands wrote:
+ * in a folder that has the name of the node. The files are the files that the command line wrote:
  * `<journey>/<journey>.json`, `<journey>/nodes/<display name> - <node id>.json` and
  * `<journey>/nodes/<display name> - <node id>/<display name> - <inner node id>.json`. A node that the journey gives no display name is
  * named by its id.
@@ -5739,10 +5755,11 @@ function splitJourneysOfRealms(answers: JourneysOfRealm[]): PullResult {
     }
     firstOfFolder.set(key, realmFolder);
     const read = answer as { trees: unknown; failed?: JourneyFailure[] };
+    const failed = ownOf(read, 'failed');
     const result = splitJourneysOfRealm({
       realmFolder,
       trees: read.trees,
-      failed: read.failed ?? [],
+      failed: Array.isArray(failed) ? failed : [],
     });
     files.push(...result.files);
     if (result.complete) ownedFolders.push(`realms/${realmFolder}/journeys`);
@@ -5865,7 +5882,7 @@ export async function pullJourneys(options: {
  * @property {SingleTreeExportInterface} journey Optional. What the import takes for the journey: the tree, and its nodes and inner nodes, with the placeholders filled; not there when the folder could not be used
  * @property {Error} error Optional. Why the folder could not be used; never holds the id or a value of a file
  */
-export type JourneyRead = {
+type JourneyRead = {
   id: string;
   path: string;
   journey?: SingleTreeExportInterface;
@@ -5873,7 +5890,7 @@ export type JourneyRead = {
 };
 
 /** The journeys of one realm of a file set, read for a push. */
-export type JourneyRealmFiles = {
+type JourneyRealmFiles = {
   realm: string;
   realmFolder?: string;
   reads: JourneyRead[];
@@ -5902,6 +5919,22 @@ async function readJourneyFile(
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
   }
   return data;
+}
+
+/**
+ * Refuse a name that a reader listed and that is not one name of a file or of a folder (`..`, `.`, a name with `/` or `\`, an empty
+ * name, a control character). Such a name would lead the reader out of the folder, or into another one, so the reader is never asked
+ * for it. The message shows the name with the characters of a path made harmless.
+ * @param {string} folder the folder that was listed
+ * @param {string} name the name in the list
+ * @throws {FrodoError} if the name is not one safe name
+ */
+function assertListedName(folder: string, name: string): void {
+  if (!isOneSafeSegment(name)) {
+    throw new FrodoError(
+      `The reader listed an entry of ${folder} whose name is not one name of a file: "${shownInMessage(name)}".`
+    );
+  }
 }
 
 /**
@@ -5950,6 +5983,8 @@ async function readJourneyFolder(
 ): Promise<JourneyRead> {
   const path = `${folder}/${name}/${name}.json`;
   try {
+    // a name that is not one name would lead the reader out of the folder or into another one: the reader is never asked for it
+    assertListedName(folder, name);
     const tree = await readJourneyFile(reader, path, state);
     const id = journeyTextOf(tree, '_id');
     if (id === undefined) {
@@ -5993,11 +6028,14 @@ async function readJourneyFolder(
     const nodesFolder = `${folder}/${name}/nodes`;
     const top = await listJourneyFolder(reader, nodesFolder);
     for (const file of top.files) {
+      assertListedName(nodesFolder, file);
       await readNode(`${nodesFolder}/${file}`, journey.nodes);
     }
     for (const inner of top.folders) {
+      assertListedName(nodesFolder, inner);
       const innerFolder = `${nodesFolder}/${inner}`;
       for (const file of (await listJourneyFolder(reader, innerFolder)).files) {
+        assertListedName(innerFolder, file);
         await readNode(`${innerFolder}/${file}`, journey.innerNodes);
       }
     }
@@ -6036,7 +6074,7 @@ async function readJourneysOfRealmFolder(
   const first = new Map<string, string>();
   for (const name of folders) {
     const read = await readJourneyFolder(reader, folder, name, state);
-    if (read.error || !read.journey) {
+    if (ownOf(read, 'error') || !ownOf(read, 'journey')) {
       reads.push(read);
       continue;
     }
@@ -6142,13 +6180,17 @@ export async function pushJourneys(options: {
   const { reader, realm, state } = options;
   const outcomes: PushOutcome[] = [];
   for (const files of await mergeJourneys({ reader, realm, state })) {
-    const { realm: visit, realmFolder, reads } = files;
-    if (files.error) {
-      outcomes.push({ id: realmFolder ?? visit, error: files.error });
+    const { realm: visit, reads } = files;
+    const realmFolder = ownOf(files, 'realmFolder');
+    const realmError = ownOf(files, 'error');
+    if (realmError) {
+      outcomes.push({ id: realmFolder ?? visit, error: realmError });
       continue;
     }
     // why a folder is not written: its own error, then (below) what the check of the ESVs says of it
-    const refusals: (Error | undefined)[] = reads.map((read) => read.error);
+    const refusals: (Error | undefined)[] = reads.map((read) =>
+      ownOf(read, 'error')
+    );
     // the journeys of a realm are written with one call of the import, which orders them by what they need: it is decided once, when
     // the outcome of the first folder is made, and the outcome of every folder tells what was decided
     let decision: Promise<void> | undefined;
@@ -6157,7 +6199,7 @@ export async function pushJourneys(options: {
     const failed = new Map<string, Error>();
     const outcomesOfRealm = await runPerObject({
       objects: reads.map((read, place) => ({
-        id: read.journey ? `${realmFolder}/${read.id}` : read.path,
+        id: ownOf(read, 'journey') ? `${realmFolder}/${read.id}` : read.path,
         place,
       })),
       work: async ({ object }) => {
@@ -6166,14 +6208,15 @@ export async function pushJourneys(options: {
           const trees: Record<string, SingleTreeExportInterface> =
             Object.create(null);
           for (const [place, read] of reads.entries()) {
-            if (refusals[place] || !read.journey) continue;
+            const journey = ownOf(read, 'journey');
+            if (refusals[place] || !journey) continue;
             try {
               await assertEsvPlaceholdersInDataBeforeWrite({
-                data: read.journey,
+                data: journey,
                 fromFiles: true,
                 state,
               });
-              trees[read.id] = read.journey;
+              trees[read.id] = journey;
             } catch (error) {
               // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
               refusals[place] = withoutRequest(error);
@@ -6198,7 +6241,7 @@ export async function pushJourneys(options: {
                     const id = error.message.startsWith(title)
                       ? error.message.slice(title.length)
                       : undefined;
-                    if (id !== undefined && id in trees) {
+                    if (id !== undefined && Object.hasOwn(trees, id)) {
                       failed.set(id, withoutRequest(error));
                     }
                   },

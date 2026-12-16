@@ -122,11 +122,11 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/ThemeOps.ts#function pushThemesConfig': ['updateThemes'],
   // a service is written with its own write and one for each of its next descendents, after the check of the whole service
   'ops/ServiceOps.ts#function pushServicesConfig': ['putFullService'],
-  // the CORS configuration is two parts that go to two places, so the push asks for the ESVs of each part before it sends it: the
-  // IDM configuration with one write, the service with its own write and one for each of its configurations
   // the journeys of a realm are written with one call of the import, which orders them by what they need, so the push asks for the
   // ESVs of each journey (its tree, its nodes and its inner nodes) before it makes that call
   'ops/JourneyOps.ts#function pushJourneys': ['importJourneys'],
+  // the CORS configuration is two parts that go to two places, so the push asks for the ESVs of each part before it sends it: the
+  // IDM configuration with one write, the service with its own write and one for each of its configurations
   'ops/ServiceOps.ts#function pushCorsConfig': [
     'importConfigEntities',
     'putFullService',
