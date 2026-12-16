@@ -9,8 +9,9 @@
  *
  * - A selection that is refused, or that the caller controls beyond its data (a getter, a revoked Proxy, a list with a hole),
  *   is a finding for the pull and a throw for the push, with a fixed sentence and before anything is requested, listed or read.
- * - A name on `Object.prototype` (the names that the options, a selection, a read or a result of the engine have) changes
- *   nothing, whatever it holds: the results are those of a clean run.
+ * - A name on `Object.prototype` that the options, a selection, or a read or a result of the engines have of their own (the
+ *   13 names of the table below) does not change the results, whatever it holds. Other names (`error`, `headers`, `realm`, ...)
+ *   still change what the engines do, with a selection or without, as they do on `origin/main`.
  * - The selection is copied once; the facade passes the arguments on; the realm of the state is left as it was.
  * - `realmOrder` is the order of the names of the realms (the default) or of the folders; it changes the order and nothing else,
  *   and a value that is none of the two is refused.
