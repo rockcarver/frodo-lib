@@ -53,8 +53,9 @@ export function isCloudRootRealm(state: State): boolean {
  * that it refuses (HTTP 403 or the code OPERATION_NOT_AVAILABLE) is a source
  * that it does not offer. Every source reads through this one rule. The same
  * answer in any other realm, or on another deployment type, is an unreadable
- * source, and so is every other failure in the root realm (a 404, a server
- * error, a network failure).
+ * source, and so is every other failure in the root realm (a server error, a
+ * network failure, a 404). The password policy has a rule of its own for a 404
+ * of the root realm, see `PasswordPolicy`.
  *
  * @param error - What the read threw.
  * @param state - The state view of the scan, which names the realm.
