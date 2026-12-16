@@ -37,7 +37,7 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import { CALLER_SECRET, revoked } from '../test/utils/HostileOptions';
-import { type FileSetReader } from '../utils/FileSetUtils';
+import { type FileSetEntry, type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
 import {
   journeysConfigType,
@@ -657,7 +657,31 @@ describe('the layout of a journey', () => {
       /^its validation found 2 errors and \d+ warnings?$/
     );
   });
+
+  it('says in one notice, and writes the files all the same, that the validation of a journey could not be run', () => {
+    const journey = journeyOf('Odd');
+    // the split reads no member of a SAML node, and the validation of the dependencies splits the alias of one
+    journey.nodes[uuid(1)]._type._id = 'product-Saml2Node';
+    journey.nodes[uuid(1)].metaAlias = 5;
+    journey.tree.nodes[uuid(1)].nodeType = 'product-Saml2Node';
+    journey.saml2Entities = { e: { entityId: 'e' } };
+
+    const result = split({ Odd: journey });
+
+    expect(result.findings).toEqual([
+      {
+        kind: 'notice',
+        id: 'alpha/Odd',
+        message: 'its validation could not be run',
+      },
+    ]);
+    expect(pathsOf(result)).toHaveLength(2);
+    expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/journeys']);
+  });
 });
+
+/** Realms whose name is more than one name of a request path, or an escape, a query or a placeholder: no request is sent for one. */
+const BAD_REALMS = ['..', '.', 'a%2fb', ';x', '${x}', 'a\\b', 'a/../b'];
 
 /**
  * Run work while `Object.prototype` holds the members given, and put it back as it was.
@@ -929,6 +953,23 @@ describe('hostile exports of the tenant', () => {
     expect(Object.hasOwn(Object.prototype, '_id')).toBe(false);
   });
 
+  it.each([
+    ['a list of failed journeys', [{ id: 'ok', error: new Error('invented') }]],
+    ['a text', 'oops'],
+  ])(
+    'reads the members that the split leaves out as none: %s on Object.prototype is no failed journey of a realm',
+    async (_label, failed) => {
+      const result = await withPollutedPrototype({ failed }, () =>
+        split({ ok: journeyOf('ok') })
+      );
+
+      expect(result.findings).toEqual([]);
+      expect(pathsOf(result)).toEqual(OK_PATHS);
+      expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/journeys']);
+      expect(Object.hasOwn(Object.prototype, 'failed')).toBe(false);
+    }
+  );
+
   it.each(['__proto__', 'constructor', 'toString'])(
     'writes a journey whose id is %j, and a node whose id is, as any other',
     (id) => {
@@ -1078,6 +1119,40 @@ describe('the pull', () => {
     ]);
   });
 
+  it('names ten of the nodes of a page node that cannot be read and counts the others', async () => {
+    const journey = pageJourneyOf('Many', 'PageNode');
+    const ids = Array.from({ length: 12 }, (_unused, n) => uuid(100 + n));
+    journey.nodes[uuid(1)].nodes = ids.map((id) => ({
+      _id: id,
+      displayName: id,
+      nodeType: 'ValidatedUsernameNode',
+      nodeVersion: '1.0',
+    }));
+    journey.innerNodes = Object.fromEntries(
+      ids.map((id) => [id, nodeOf(id, 'ValidatedUsernameNode')])
+    );
+    const tenant = pullTenant(
+      { alpha: { Many: journey } },
+      Object.fromEntries(
+        ids.map((id) => [
+          GET_NODE('alpha', 'ValidatedUsernameNode', id),
+          failing(404),
+        ])
+      )
+    );
+
+    const result = await pullJourneys({ realm: 'alpha', state: tenant.state });
+
+    expect(result.findings).toEqual([
+      {
+        kind: 'unreadable',
+        id: 'alpha/Many',
+        message: `nodes of the journey could not be read: ${ids.slice(0, 10).join(', ')} and 2 more`,
+      },
+    ]);
+    expect(pathsOf(result)).toEqual([]);
+  });
+
   it('is a finding of the journey, with its status, when its tree cannot be read: the others are pulled', async () => {
     const tenant = pullTenant(ENTITIES, {
       [GET_TREE('alpha', 'Progressive Profiling')]: failing(500),
@@ -1124,16 +1199,20 @@ describe('the pull', () => {
     expect(tenant.state.getRealm()).toBe('bravo');
   });
 
-  it('sends no request for a realm that is not a name', async () => {
-    const tenant = pullTenant();
+  it.each(BAD_REALMS)(
+    'sends no request for the realm %j, which is not a name',
+    async (realm) => {
+      const tenant = pullTenant();
 
-    const result = await pullJourneys({ realm: '..', state: tenant.state });
+      const result = await pullJourneys({ realm, state: tenant.state });
 
-    expect(tenant.seen()).toEqual([]);
-    expect(result.findings).toEqual([
-      { kind: 'refused', id: '..', message: expect.any(String) },
-    ]);
-  });
+      expect(tenant.seen()).toEqual([]);
+      expect(result.findings).toEqual([
+        { kind: 'refused', id: realm, message: expect.any(String) },
+      ]);
+      expect(result.fileSet.files).toEqual([]);
+    }
+  );
 
   it('never names the id of a journey in the message of a finding', async () => {
     const tenant = pullTenant(
@@ -1299,11 +1378,25 @@ describe('the merge', () => {
         (files) => void (files[BAD_NODE] = '{ not json'),
         BAD_NODE,
       ],
+      ...[5, ['bad'], { _id: 'bad' }, true, null, ''].map(
+        (id): [string, (files: Record<string, string>) => void, string] => [
+          `a tree whose _id is ${JSON.stringify(id)}, which is no text that is not empty`,
+          change(BAD_TREE, (held) => ({ ...held, _id: id })),
+          `The file ${BAD_TREE} holds no _id that is a text.`,
+        ]
+      ),
       [
         'a node with no _id',
         change(BAD_NODE, (held) => without(held, '_id')),
         `The file ${BAD_NODE} holds no _id that is a text.`,
       ],
+      ...[5, [uuid(3)], { _id: uuid(3) }, true, null, ''].map(
+        (id): [string, (files: Record<string, string>) => void, string] => [
+          `a node whose _id is ${JSON.stringify(id)}, which is no text that is not empty`,
+          change(BAD_NODE, (held) => ({ ...held, _id: id })),
+          `The file ${BAD_NODE} holds no _id that is a text.`,
+        ]
+      ),
       [
         'a node with no type',
         change(BAD_NODE, (held) => without(held, '_type')),
@@ -1350,6 +1443,130 @@ describe('the merge', () => {
       expect(reads[0].error?.message).toContain(inner);
     });
 
+    describe('a name that the reader lists and that is not one name of a file or of a folder is the error of its folder, and the reader is never asked for it', () => {
+      const INNER_FOLDER = `realms/alpha/journeys/ok/nodes/Decision - ${uuid(1)}`;
+      const FILES = () =>
+        filesOf({
+          ok: pageJourneyOf('ok', 'PageNode'),
+          other: journeyOf('other', { nodeId: uuid(10) }),
+        });
+      const FOLDER_NAMES = ['..', '.', 'a/b', 'a\\b', '', 'a\u0000b'];
+      const FILE_NAMES = ['a/b.json', 'a\\b.json', 'a\u0000b.json'];
+      const entry = (name: string, isDirectory: boolean): FileSetEntry => ({
+        name,
+        isDirectory,
+      });
+      /** A reader that lists one more entry in a folder, and counts what it is asked for. */
+      const readerWith = (folder: string, extra: FileSetEntry) => {
+        const { reader: inner, asked } = countingReader(FILES());
+        const reader: FileSetReader = {
+          listDirectory: async (path) => [
+            ...((await inner.listDirectory(path)) ?? []),
+            ...(path === folder ? [extra] : []),
+          ],
+          readFile: inner.readFile,
+        };
+        return { reader, asked };
+      };
+      const baseline = async () => {
+        const { reader, asked } = countingReader(FILES());
+        await mergeJourneys({ reader, realm: 'alpha', state: newState() });
+        return asked;
+      };
+      const listing = async (
+        folder: string,
+        extra: FileSetEntry,
+        kept: string[],
+        message: string
+      ) => {
+        const clean = await baseline();
+        const { reader, asked } = readerWith(folder, extra);
+
+        const [{ reads }] = await mergeJourneys({
+          reader,
+          realm: 'alpha',
+          state: newState(),
+        });
+
+        const refused = reads.filter(({ error }) => error);
+        expect(refused).toHaveLength(1);
+        expect(refused[0].error?.message).toContain(message);
+        expect(reads.filter(({ error }) => !error).map(({ id }) => id)).toEqual(
+          kept
+        );
+        // the reader was asked for nothing that a clean listing would not have made it read or list
+        expect(asked.read.every((path) => clean.read.includes(path))).toBe(
+          true
+        );
+        expect(asked.listed.every((path) => clean.listed.includes(path))).toBe(
+          true
+        );
+      };
+
+      it.each([
+        ...FOLDER_NAMES.map(
+          (name): [string, string, FileSetEntry, string[]] => [
+            'a folder of the journeys',
+            'realms/alpha/journeys',
+            entry(name, true),
+            ['ok', 'other'],
+          ]
+        ),
+        ...FILE_NAMES.map((name): [string, string, FileSetEntry, string[]] => [
+          'a file of the nodes',
+          'realms/alpha/journeys/ok/nodes',
+          entry(name, false),
+          ['other'],
+        ]),
+        ...FOLDER_NAMES.map(
+          (name): [string, string, FileSetEntry, string[]] => [
+            'a folder of the nodes',
+            'realms/alpha/journeys/ok/nodes',
+            entry(name, true),
+            ['other'],
+          ]
+        ),
+        ...FILE_NAMES.map((name): [string, string, FileSetEntry, string[]] => [
+          'a file of the folder of the inner nodes',
+          INNER_FOLDER,
+          entry(name, false),
+          ['other'],
+        ]),
+      ])('lists %s: %j', async (_label, folder, extra, kept) => {
+        await listing(
+          folder,
+          extra,
+          kept,
+          'whose name is not one name of a file'
+        );
+      });
+
+      // a name that is one name by its characters, and that is not text or is too long for a file name: the path of the file is refused
+      it.each(
+        ['a\uD800b', 'x'.repeat(300)].flatMap(
+          (name): [string, string, FileSetEntry, string[]][] => [
+            [
+              'a folder of the journeys',
+              'realms/alpha/journeys',
+              entry(name, true),
+              ['ok', 'other'],
+            ],
+            [
+              'a file of the nodes',
+              'realms/alpha/journeys/ok/nodes',
+              entry(`${name}.json`, false),
+              ['other'],
+            ],
+          ]
+        )
+      )(
+        'lists %s: a name that makes no path inside a file set',
+        async (_label, folder, extra, kept) => {
+          await listing(folder, extra, kept, 'is not a path inside a file set');
+        }
+      );
+    });
+
     it('with a file that is not JSON by its name: it is left out, as a file of another kind is', async () => {
       const files = {
         ...filesOf({ ok: journeyOf('ok') }),
@@ -1364,11 +1581,23 @@ describe('the merge', () => {
   });
 
   it.each([
-    ['one id', 'same', 'same'],
-    ['two ids that differ only in case', 'Same', 'same'],
+    ['one id', 'same', 'same', {}],
+    ['two ids that differ only in case', 'Same', 'same', {}],
+    [
+      'one id, and an error on Object.prototype',
+      'same',
+      'same',
+      { error: new Error('invented') },
+    ],
+    [
+      'two ids that differ only in case, and a journey on Object.prototype',
+      'Same',
+      'same',
+      { journey: { tree: { _id: 'invented' } } },
+    ],
   ])(
     'refuses the journey of a later folder that has %s: the first keeps its place, and the error names its path',
-    async (_label, first, second) => {
+    async (_label, first, second, polluted) => {
       const files = filesOf({ a: journeyOf('a'), b: journeyOf('b') });
       files['realms/alpha/journeys/a/a.json'] = text({
         ...JSON.parse(files['realms/alpha/journeys/a/a.json']),
@@ -1379,7 +1608,9 @@ describe('the merge', () => {
         _id: second,
       });
 
-      const [{ reads }] = await merged(files);
+      const [{ reads }] = await withPollutedPrototype(polluted, () =>
+        merged(files)
+      );
 
       expect(reads.map(({ id }) => id)).toEqual([
         first,
@@ -1442,16 +1673,29 @@ describe('the merge', () => {
     ]);
   });
 
-  it('refuses a realm that is not a name, and reads a realm named __proto__ like any other', async () => {
+  it('reads a realm named __proto__ like any other', async () => {
     const files = filesOf({ ok: journeyOf('ok') }, '__proto__');
 
     const [only] = await merged(files, '__proto__');
-    const [bad] = await merged(files, '..');
 
     expect(only.reads.map(({ id }) => id)).toEqual(['ok']);
-    expect(bad).toMatchObject({ realm: '..', reads: [] });
-    expect(bad.error).toBeInstanceOf(FrodoError);
   });
+
+  it.each(BAD_REALMS)(
+    'refuses the realm %j, which is not a name, and asks the reader for nothing',
+    async (realm) => {
+      const { reader, asked } = countingReader(
+        filesOf({ ok: journeyOf('ok') })
+      );
+
+      const [bad] = await mergeJourneys({ reader, realm, state: newState() });
+
+      expect(bad).toMatchObject({ realm, reads: [] });
+      expect(bad.error).toBeInstanceOf(FrodoError);
+      expect(bad.realmFolder).toBeUndefined();
+      expect(asked.read).toEqual([]);
+    }
+  );
 
   it('reads the members that a file holds itself: a member of Object.prototype gives a file no id', async () => {
     const files = filesOf({
@@ -1672,6 +1916,20 @@ describe('the push', () => {
     expect(body.nodes).toEqual(journey.tree.nodes);
   });
 
+  it.each(BAD_REALMS)(
+    'sends nothing for the realm %j, which is not a name, and says so in an outcome of its own',
+    async (realm) => {
+      const tenant = pushTenant();
+
+      const outcomes = await push(tenant, several('a'), realm);
+
+      expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+        [realm, true],
+      ]);
+      expect(tenant.seen()).toEqual([]);
+    }
+  );
+
   it('sends nothing, and gives no outcome, for a file set that has no realm, and for a realm folder that holds no folder of a journey', async () => {
     const tenant = pushTenant();
 
@@ -1857,6 +2115,11 @@ describe('the push', () => {
         ['alpha/a', true],
         ['bravo/b', false],
       ]);
+      // the cause is the failed list, and not that the import did not report the journey
+      expect(everythingOf(outcomes[0].error)).toContain('500');
+      expect(everythingOf(outcomes[0].error)).not.toContain(
+        'The journey was not reported as imported.'
+      );
       expect(reachableTextOf(outcomes)).not.toContain('Bearer ');
     });
 
@@ -1911,6 +2174,43 @@ describe('the push', () => {
       ).toEqual([]);
       expect(writeLines(tenant)).toContain(PUT_TREE('alpha', 'plain'));
     });
+
+    it.each(['PageNode', 'CustomPageNode'])(
+      'refuses the journey that names an ESV that the tenant does not hold in an inner node of a %s, and writes the other journeys',
+      async (type) => {
+        const tenant = pushTenant({ alpha: [] }, esvListRoutes([]), {
+          scope: SCOPE,
+        });
+        const files = filesOf({
+          Page: pageJourneyOf('Page', type),
+          plain: journeyOf('plain', { nodeId: uuid(10) }),
+        });
+        const inner = `realms/alpha/journeys/Page/nodes/Decision - ${uuid(1)}/Username - ${uuid(2)}.json`;
+        files[inner] = text({
+          ...JSON.parse(files[inner]),
+          note: '&{esv.example.name}',
+        });
+
+        const outcomes = await push(tenant, files, 'alpha');
+
+        expect(outcomesOf(outcomes)).toEqual([
+          ['alpha/Page', true],
+          ['alpha/plain', false],
+        ]);
+        expect(
+          chainOf(outcomes[0].error).some(
+            (error) =>
+              (error as FrodoError).code === 'ESV_PLACEHOLDER_UNRESOLVED'
+          )
+        ).toBe(true);
+        expect(
+          writeLines(tenant).filter(
+            (line) => line.includes('/Page') || line.includes(uuid(2))
+          )
+        ).toEqual([]);
+        expect(writeLines(tenant)).toContain(PUT_TREE('alpha', 'plain'));
+      }
+    );
 
     it('refuses it in the tree as well', async () => {
       const tenant = pushTenant({ alpha: [] }, esvListRoutes([]), {
@@ -1979,6 +2279,92 @@ describe('the push', () => {
       }
     );
 
+    it('sends no request at all for a realm whose every folder is refused', async () => {
+      const tenant = pushTenant();
+      const files = several('a', 'b');
+      for (const id of ['a', 'b']) {
+        const path = `realms/alpha/journeys/${id}/${id}.json`;
+        files[path] = text(without(JSON.parse(files[path]), '_id'));
+      }
+
+      const outcomes = await push(tenant, files, 'alpha');
+
+      expect(outcomesOf(outcomes)).toEqual([
+        ['realms/alpha/journeys/a/a.json', true],
+        ['realms/alpha/journeys/b/b.json', true],
+      ]);
+      expect(tenant.seen()).toEqual([]);
+    });
+
+    it.each([5, ['a'], { _id: 'a' }, true, null, ''])(
+      'refuses a tree whose _id is %j, which is no text that is not empty, and writes the other journeys',
+      async (id) => {
+        const tenant = pushTenant();
+        const files = several('a', 'b');
+        const path = 'realms/alpha/journeys/a/a.json';
+        files[path] = text({ ...JSON.parse(files[path]), _id: id });
+
+        const outcomes = await push(tenant, files, 'alpha');
+
+        expect(outcomesOf(outcomes)).toEqual([
+          [path, true],
+          ['alpha/b', false],
+        ]);
+        expect(writeLines(tenant)).not.toContain(PUT_TREE('alpha', 'a'));
+      }
+    );
+
+    it.each([
+      ['error', new Error('invented')],
+      ['journey', { tree: { _id: 'invented' } }],
+      ['realmFolder', 'invented'],
+    ])(
+      'reads what it left out of its own results as none: %s on Object.prototype is no error, journey or realm folder of a folder',
+      async (member, value) => {
+        const tenant = pushTenant();
+
+        const outcomes = await withPollutedPrototype({ [member]: value }, () =>
+          push(tenant, several('a', 'b'), 'alpha')
+        );
+
+        expect(outcomesOf(outcomes)).toEqual([
+          ['alpha/a', false],
+          ['alpha/b', false],
+        ]);
+        expect(writeLines(tenant)).toContain(PUT_TREE('alpha', 'a'));
+        expect(writeLines(tenant)).toContain(PUT_TREE('alpha', 'b'));
+        expect(Object.hasOwn(Object.prototype, member)).toBe(false);
+      }
+    );
+
+    it.each([
+      ['error', new Error('invented')],
+      ['journey', { tree: { _id: 'invented' } }],
+      ['realmFolder', 'invented'],
+    ])(
+      'names a folder that cannot be used by its path, and a realm that is not a name by its name, with %s on Object.prototype',
+      async (member, value) => {
+        const tenant = pushTenant();
+        const files = several('a', 'b');
+        const path = 'realms/alpha/journeys/a/a.json';
+        files[path] = text(without(JSON.parse(files[path]), '_id'));
+
+        const [broken, bad] = await withPollutedPrototype(
+          { [member]: value },
+          async () => [
+            await push(tenant, files, 'alpha'),
+            await push(tenant, files, '..'),
+          ]
+        );
+
+        expect(outcomesOf(broken)).toEqual([
+          [path, true],
+          ['alpha/b', false],
+        ]);
+        expect(outcomesOf(bad)).toEqual([['..', true]]);
+      }
+    );
+
     it('reads a polluted Object.prototype as holding nothing of the files', async () => {
       const tenant = pushTenant();
       const files = several('a', 'b');
@@ -2013,5 +2399,14 @@ describe('the words of the library', () => {
 
     expect(section).not.toMatch(/(^|[\s'"`(])--?[a-z][\w-]*/m);
     expect(section).not.toMatch(/\bverbose\b/i);
+    // the text of the facade methods, which sits above the section, goes into the generated help
+    const facade = source.slice(
+      source.indexOf('Pull the journeys of the realms as a file set'),
+      source.indexOf('pushJourneys(reader: FileSetReader')
+    );
+    expect(facade).toContain('realm folder');
+    expect(facade).not.toMatch(/(^|[\s'"`(])--?[a-z][\w-]*/m);
+    // the name of a command group of the command line is a name of the command line, in the code and in what it says
+    expect(source).not.toMatch(/config-manager/i);
   });
 });
