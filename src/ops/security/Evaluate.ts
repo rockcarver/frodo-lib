@@ -4,6 +4,8 @@ import {
   compileSecurityRegex,
   safeSecurityEvidenceValue,
   safeSecurityPlanValue,
+  securityHasOwn,
+  securityOwnMember,
   securityPathProblem,
   securityRegexTest,
 } from './Safety';
@@ -271,7 +273,8 @@ export function securitySetPath(
   const last = keys.at(-1);
   if (!last) throw new Error('A mitigation write needs a non-empty path');
   const existing = current[last];
-  if (isObject(existing) && 'value' in existing) existing.value = value;
+  if (isObject(existing) && Object.hasOwn(existing, 'value'))
+    existing.value = value;
   else current[last] = value;
 }
 
@@ -493,11 +496,13 @@ export function resolveSecurityParameters(
   policy: DataObject
 ): Record<string, unknown> {
   const output: Record<string, unknown> = {};
-  for (const [name, specification] of Object.entries(
-    check.mitigation.params ?? {}
-  )) {
+  // the declared parameters and the values given are members that the objects have themselves
+  const declared = (securityOwnMember(check.mitigation, 'params') ??
+    {}) as NonNullable<SecurityCheck['mitigation']['params']>;
+  for (const [name, specification] of Object.entries(declared)) {
     const raw =
-      params[check.id]?.[name] ?? resolve(specification.default, { policy });
+      securityOwnMember(securityOwnMember(params, check.id), name) ??
+      resolve(specification.default, { policy });
     const value = specification.type === 'number' ? Number(raw) : raw;
     if (
       (specification.type === 'number' &&
@@ -552,9 +557,9 @@ export function interpretSecurityScript(
     } else if (step.op === 'remove-values') {
       if (!step.path) throw new Error('A remove-values step needs a path');
       const current = listAt(data, step.path);
-      const expression = step.matching
-        ? compileSecurityRegex(step.matching)
-        : null;
+      const matching = securityOwnMember(step, 'matching') as
+        string | undefined;
+      const expression = matching ? compileSecurityRegex(matching) : null;
       const gone = expression
         ? current.filter((item) => securityRegexTest(expression, item))
         : (resolve(step.values, scope) as unknown[]);
@@ -735,7 +740,7 @@ export async function runSecurityChecks({
       check.evidence.map((entry) => {
         if (typeof entry === 'string')
           return [entry, safeSecurityEvidenceValue(securityGet(data, entry))];
-        if ('matching' in entry) {
+        if (securityHasOwn(entry, 'matching')) {
           const matching = entry as SecurityEvidenceMatching;
           const expression = compileSecurityRegex(matching.matching);
           return [
@@ -873,7 +878,7 @@ export async function runSecurityChecks({
     }
     const result = await source(check.read);
     if (!result.ok) {
-      if ('notApplicable' in result)
+      if (securityHasOwn(result, 'notApplicable'))
         notApplicable.push({
           check: check.id,
           source: check.read,

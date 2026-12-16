@@ -19,12 +19,14 @@ import {
   securityReadBackDifferences,
   securityStoredObjectDifferences,
 } from './ReadBack';
+import { securityOwnMember } from './Safety';
 import type { SecurityWriteResult } from './SecurityOps';
 import type {
   SecurityCheck,
   SecurityDeployment,
   SecurityFinding,
   SecurityLoadedCatalogue,
+  SecurityOrigin,
   SecurityWriteApproval,
   SecurityWritePlanStatus,
   SecurityWriteResultStatus,
@@ -184,6 +186,21 @@ export function securityCredentialOf(state: State): string | undefined {
 }
 
 /**
+ * Whether an answer of the library says no: it has a `reason` of its own. A
+ * `reason` that the answer only inherits (a polluted `Object.prototype`) says
+ * nothing, whatever its value is.
+ *
+ * @internal
+ * @param answer - What a check of the library answered.
+ * @returns Whether the answer carries a reason of its own.
+ */
+export function securityAnswerRefuses<T extends object>(
+  answer: T
+): answer is Extract<T, { reason: string }> {
+  return Object.hasOwn(answer, 'reason');
+}
+
+/**
  * Why the environment does not take a direct change now, or `undefined` when
  * it does: the deployment is looked at first, with no request, and then the
  * environment information of the tenant is asked, every time, with no
@@ -202,7 +219,7 @@ export async function securityEnvironmentRefusal({
   string | undefined
 > {
   const deployed = checkSecurityDeployment(deployment);
-  if ('reason' in deployed) return deployed.reason;
+  if (securityAnswerRefuses(deployed)) return deployed.reason;
   let info: unknown;
   try {
     info = await readEnvInfo(state);
@@ -210,7 +227,7 @@ export async function securityEnvironmentRefusal({
     info = undefined;
   }
   const answer = checkSecurityEnvInfo(info);
-  return 'reason' in answer ? answer.reason : undefined;
+  return securityAnswerRefuses(answer) ? answer.reason : undefined;
 }
 
 /**
@@ -393,6 +410,23 @@ export async function applySecurityMitigations(
   return results;
 }
 
+/**
+ * The origin of a loaded check, as the check has it itself. A check that has
+ * none is not a check of the library, and nothing is written for it.
+ *
+ * @internal
+ * @param check - A check of the loaded catalogue.
+ * @returns The origin, or `undefined`.
+ */
+export const securityOriginOf = (check: unknown): SecurityOrigin | undefined =>
+  securityOwnMember(check, 'origin') as SecurityOrigin | undefined;
+
+/** The preconditions of a mitigation or of its plan: the list that it has itself, and none when it has none. */
+function preconditionsOf(holder: unknown): unknown[] {
+  const list = securityOwnMember(holder, 'preconditions');
+  return Array.isArray(list) ? list : [];
+}
+
 /** Apply the mitigation of one finding. */
 async function applyOne(
   context: SecurityWriteContext,
@@ -407,15 +441,12 @@ async function applyOne(
   // what needs no request comes first
   const listed = securityCheckProblem({
     check: finding.check,
-    origin: check.origin,
+    origin: securityOriginOf(check),
     allowed: context.allowed,
   });
   if (listed) return refuse(listed);
   const approvals = options.approvals.filter(
-    (approval) =>
-      approval !== null &&
-      typeof approval === 'object' &&
-      approval.findingId === finding.id
+    (approval) => securityOwnMember(approval, 'findingId') === finding.id
   );
   if (approvals.length > 1)
     return refuse('The finding has more than one approval');
@@ -458,34 +489,40 @@ async function applyOne(
         findingId: finding.id,
         status: planResultStatus[plan.status],
         ...(plan.status === 'changed' || plan.status === 'gone'
-          ? { reason: plan.reason }
+          ? { reason: securityOwnMember(plan, 'reason') as string | undefined }
           : { reason: planResultReason[plan.status] }),
       },
     };
-  const live: SecurityCheck | undefined = resolved.check;
-  if (!live || resolved.data === undefined || resolved.data !== whole)
+  const live = securityOwnMember(resolved, 'check') as
+    SecurityCheck | undefined;
+  const resolvedData = securityOwnMember(resolved, 'data');
+  if (!live || resolvedData === undefined || resolvedData !== whole)
     return refuse(DATA_NOT_SOURCE);
 
   // the origin is the one of the loaded catalogue, never what a caller says
   const writes = securityWritesProblem({
     check: finding.check,
-    origin: live.origin,
+    origin: securityOriginOf(live),
     writes: plan.writes,
     allowed: context.allowed,
   });
   if (writes) return refuse(writes);
   const preconditions = [
-    ...(plan.report?.preconditions ?? []),
-    ...(live.mitigation.preconditions ?? []),
+    ...preconditionsOf(plan.report),
+    ...preconditionsOf(live.mitigation),
   ];
-  if (preconditions.some((precondition) => precondition.kind !== 'confirm'))
+  if (
+    preconditions.some(
+      (precondition) => securityOwnMember(precondition, 'kind') !== 'confirm'
+    )
+  )
     return refuse(NOT_CONFIRMATION);
   const approved = checkSecurityWriteApproval({
     plan,
     approval: approvals[0],
     fingerprint: finding.fingerprint,
   });
-  if ('reason' in approved) return refuse(approved.reason);
+  if (securityAnswerRefuses(approved)) return refuse(approved.reason);
 
   // the object to write: the object that was read, with exactly the planned change
   const changing = plan.writes.filter((write) => write.writes);
@@ -521,10 +558,10 @@ async function applyOne(
     now: context.now(),
     credential: securityCredentialOf(context.state),
     versions: context.versions,
-    origin: live.origin,
+    origin: securityOriginOf(live),
     allowed: context.allowed,
   });
-  if ('reason' in built) return refuse(built.reason);
+  if (securityAnswerRefuses(built)) return refuse(built.reason);
   const pending = built.entry;
   if (context.journal.entries.some((entry) => entry.id === pending.id))
     return refuse(ID_TAKEN);

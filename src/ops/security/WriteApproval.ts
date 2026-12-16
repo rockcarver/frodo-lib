@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { FrodoError } from '../FrodoError';
+import { securityOwnMember } from './Safety';
 import type {
   SecurityPrecondition,
   SecurityResolvedWrite,
@@ -84,15 +85,18 @@ export function checkSecurityWriteApproval({
   const refuse = (reason: string) => ({ approved: false as const, reason });
   if (approval === undefined || approval === null)
     return refuse('The finding has no approval');
+  // the members are read as the approval has them itself: one that it only inherits is not there
+  const approvedFinding = securityOwnMember(approval, 'findingId');
+  const approvedDigest = securityOwnMember(approval, 'writesDigest');
   if (
     typeof approval !== 'object' ||
-    typeof approval.findingId !== 'string' ||
-    !approval.findingId ||
-    typeof approval.writesDigest !== 'string' ||
-    !approval.writesDigest
+    typeof approvedFinding !== 'string' ||
+    !approvedFinding ||
+    typeof approvedDigest !== 'string' ||
+    !approvedDigest
   )
     return refuse('The approval is not well formed');
-  if (approval.findingId !== plan.findingId)
+  if (approvedFinding !== plan.findingId)
     return refuse('The approval is for another finding');
   if (plan.status !== 'ready')
     return refuse('The plan is not ready, so there is nothing to approve');
@@ -106,12 +110,18 @@ export function checkSecurityWriteApproval({
     );
   let digest: string;
   try {
-    digest = securityWritesDigest(plan.writes, plan.report?.preconditions);
+    const preconditions = securityOwnMember(plan.report, 'preconditions');
+    digest = securityWritesDigest(
+      plan.writes,
+      Array.isArray(preconditions)
+        ? (preconditions as SecurityPrecondition[])
+        : undefined
+    );
   } catch {
     // writes that cannot be written out (a cycle, a nest too deep for any stack) are not what was approved
     return refuse('What would be written is not what was approved');
   }
-  if (approval.writesDigest !== digest)
+  if (approvedDigest !== digest)
     return refuse('What would be written is not what was approved');
   return { approved: true };
 }

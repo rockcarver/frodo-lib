@@ -9,6 +9,8 @@ import { SECURITY_SUPPORTED, securityCapabilitiesOf } from './Evaluate';
 import { securityFamilyLabel } from './Family';
 import {
   safeSecurityPathProblem,
+  securityHasOwn,
+  securityOwnMember,
   securityPathProblem,
   securityRegexProblem,
 } from './Safety';
@@ -140,7 +142,7 @@ export function validateSecurityCheck(
         if (problem) at(`evidence ${evidence}: ${problem}`);
       } else if (!evidence || typeof evidence !== 'object') {
         at('structured evidence must be an object');
-      } else if ('matching' in evidence) {
+      } else if (securityHasOwn(evidence, 'matching')) {
         const problem = safeSecurityPathProblem(check.read, evidence.path);
         if (problem) at(`evidence ${evidence.name}: ${problem}`);
         const regexProblem = securityRegexProblem(evidence.matching);
@@ -236,7 +238,12 @@ export function validateSecurityCheck(
         if (name === 'policy') continue;
         if (name === 'param') {
           const declared = String(field ?? '').split('.')[0];
-          if (!Object.hasOwn(check.mitigation?.params ?? {}, declared))
+          if (
+            !Object.hasOwn(
+              (securityOwnMember(check.mitigation, 'params') ?? {}) as object,
+              declared
+            )
+          )
             at(`${where}: script refers to undeclared parameter ${declared}`);
           continue;
         }
@@ -361,8 +368,10 @@ export function validateSecurityCheck(
         const problem = scriptPathProblem(path, base);
         if (problem) at(`script ${value.op}.${key}: ${problem}`);
       }
-      if (value.op === 'remove-values' && value.matching !== undefined) {
-        const problem = securityRegexProblem(value.matching);
+      const matching = securityOwnMember(value, 'matching') as
+        string | undefined;
+      if (value.op === 'remove-values' && matching !== undefined) {
+        const problem = securityRegexProblem(matching);
         if (problem) at(`script remove-values.matching: ${problem}`);
       }
       for (const key of ['to', 'value', 'values'] as const)
@@ -393,7 +402,9 @@ export function validateSecurityCheck(
       at('mitigation.script must be a list');
     else for (const value of mitigation.script ?? []) step(value, 0, new Map());
     for (const [name, specification] of Object.entries(
-      mitigation.params ?? {}
+      (securityOwnMember(mitigation, 'params') ?? {}) as NonNullable<
+        typeof mitigation.params
+      >
     )) {
       if (!['number', 'string', 'boolean'].includes(specification.type))
         at(`parameter ${name}: type must be number, string, or boolean`);
@@ -537,9 +548,9 @@ function normalizeSecurityCatalogue(
     input &&
     typeof input === 'object' &&
     !Array.isArray((input as SecurityCatalogueDocument).checks) &&
-    'id' in input &&
-    'evaluate' in input &&
-    'mitigation' in input
+    Object.hasOwn(input, 'id') &&
+    Object.hasOwn(input, 'evaluate') &&
+    Object.hasOwn(input, 'mitigation')
   ) {
     const id = String((input as SecurityCheck).id);
     return {
@@ -609,7 +620,7 @@ export function declaredSecurityChecks(
     BUILTIN_SECURITY_CATALOGUE,
     ...layers.map((layer, position) => plainSecurityLayer(layer, position + 1)),
   ].flatMap((entry) => {
-    const document = 'document' in entry ? entry.document : entry;
+    const document = securityHasOwn(entry, 'document') ? entry.document : entry;
     const checks = (document as SecurityCatalogueDocument | undefined)?.checks;
     return Array.isArray(checks) ? checks : [];
   });
@@ -642,7 +653,7 @@ export function loadSecurityCatalogue({
     { document: BUILTIN_SECURITY_CATALOGUE },
     ...layers.map((layer, position) => plainSecurityLayer(layer, position + 1)),
   ].entries()) {
-    if ('failure' in entry) {
+    if (securityHasOwn(entry, 'failure')) {
       problems.push(entry.failure);
       continue;
     }

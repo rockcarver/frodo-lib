@@ -315,6 +315,33 @@ describe('the check of an approval against a fresh plan', () => {
     expect(check(approved)).toEqual({ approved: true });
   });
 
+  it('does not complete an approval from a polluted Object.prototype: a member that the approval lacks is a member that it does not have', () => {
+    const polluted: Record<string, unknown> = { ...approved };
+    for (const [name, value] of Object.entries(polluted))
+      Object.defineProperty(Object.prototype, name, {
+        value,
+        configurable: true,
+        writable: true,
+        enumerable: false,
+      });
+    try {
+      expect(check({} as SecurityWriteApproval)).toEqual({
+        approved: false,
+        reason: 'The approval is not well formed',
+      });
+      expect(
+        check({ findingId: approved.findingId } as SecurityWriteApproval)
+      ).toEqual({
+        approved: false,
+        reason: 'The approval is not well formed',
+      });
+      expect(check(approved)).toEqual({ approved: true });
+    } finally {
+      for (const name of Object.keys(polluted))
+        delete (Object.prototype as unknown as Record<string, unknown>)[name];
+    }
+  });
+
   it.each([
     ['no approval', undefined, 'The finding has no approval'],
     [
@@ -350,6 +377,34 @@ describe('the check of an approval against a fresh plan', () => {
     [
       'an approval with an empty digest',
       { ...approved, writesDigest: '' },
+      'The approval is not well formed',
+    ],
+    [
+      'an approval that only inherits its members',
+      Object.create(approved) as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval whose members are getters of a class',
+      new (class {
+        get findingId() {
+          return approved.findingId;
+        }
+        get writesDigest() {
+          return approved.writesDigest;
+        }
+      })() as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval whose members are getters of its own, which are never called',
+      Object.defineProperties(
+        {},
+        {
+          findingId: { get: () => approved.findingId, enumerable: true },
+          writesDigest: { get: () => approved.writesDigest, enumerable: true },
+        }
+      ) as SecurityWriteApproval,
       'The approval is not well formed',
     ],
     [

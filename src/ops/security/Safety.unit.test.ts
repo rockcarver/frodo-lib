@@ -6,6 +6,8 @@ import {
   safeSecurityPlanValue,
   SECURITY_REGEX_INPUT_MAX_LENGTH,
   SECURITY_VALUE_MAX_LENGTH,
+  securityHasOwn,
+  securityOwnMember,
   securityPathProblem,
   securityRegexProblem,
   securityRegexTest,
@@ -810,5 +812,74 @@ describe('security plan values', () => {
     expect(safeSecurityPlanValue(undefined)).toBeUndefined();
     expect(safeSecurityPlanValue(() => 1)).toBe('[object omitted]');
     expect(safeSecurityPlanValue(7)).toBe(7);
+  });
+});
+
+describe('the members of an object that it has itself', () => {
+  class Holder {
+    inherited = 'own field';
+    get computed(): string {
+      return 'class getter';
+    }
+  }
+  const polluted = (name: string, run: () => void): void => {
+    Object.defineProperty(Object.prototype, name, {
+      value: 'from the prototype',
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+    try {
+      run();
+    } finally {
+      delete (Object.prototype as unknown as Record<string, unknown>)[name];
+    }
+  };
+
+  it('reads a member that the object has as data, whatever its value is', () => {
+    const object = { a: 1, b: undefined, c: null, d: false, e: '' };
+    expect(
+      ['a', 'b', 'c', 'd', 'e'].map((name) => securityOwnMember(object, name))
+    ).toEqual([1, undefined, null, false, '']);
+    expect(securityOwnMember(new Holder(), 'inherited')).toBe('own field');
+    expect(securityOwnMember(Object.create(null), 'x')).toBeUndefined();
+  });
+
+  it('reads nothing that the object only inherits, a getter, or what is not an object', () => {
+    const withGetter = Object.defineProperty({}, 'g', {
+      get: () => {
+        throw new Error('called');
+      },
+      enumerable: true,
+    });
+    expect(securityOwnMember(withGetter, 'g')).toBeUndefined();
+    expect(securityOwnMember(new Holder(), 'computed')).toBeUndefined();
+    expect(securityOwnMember(Object.create({ a: 1 }), 'a')).toBeUndefined();
+    for (const value of [
+      null,
+      undefined,
+      5,
+      'text',
+      true,
+      () => 1,
+      Symbol('s'),
+    ])
+      expect(securityOwnMember(value, 'a')).toBeUndefined();
+    polluted('x', () => {
+      expect(securityOwnMember({}, 'x')).toBeUndefined();
+      expect(securityOwnMember([], 'x')).toBeUndefined();
+      expect(securityOwnMember([], 'length')).toBe(0);
+    });
+  });
+
+  it('asks the object and not its prototype whether it has a member', () => {
+    expect(securityHasOwn({ a: undefined }, 'a')).toBe(true);
+    expect(securityHasOwn({}, 'a')).toBe(false);
+    expect(securityHasOwn(new Holder(), 'computed')).toBe(false);
+    expect(securityHasOwn(Object.create({ a: 1 }), 'a')).toBe(false);
+    polluted('x', () => {
+      expect(securityHasOwn({}, 'x')).toBe(false);
+      expect('x' in {}).toBe(true);
+    });
   });
 });

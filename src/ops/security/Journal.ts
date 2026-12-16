@@ -3,6 +3,7 @@ import { canonicalSecurityRealm, securityRealmProblem } from './Baseline';
 import {
   safeSecurityPlanValue,
   SECURITY_EVIDENCE_MAX_DEPTH,
+  securityOwnMember,
   securityPathProblem,
 } from './Safety';
 import type {
@@ -498,7 +499,7 @@ export function buildSecurityJournalEntry({
     credential,
     versions: { lib: versions.lib, catalogue: versions.catalogue },
     changes,
-    reversible: plan.report?.reversible === true,
+    reversible: securityOwnMember(plan.report, 'reversible') === true,
   };
   const problem = securityJournalEntryProblem(entry);
   if (problem) return refuse(`The entry ${problem}`);
@@ -591,6 +592,18 @@ export function selectSecurityJournalEntries(
 }
 
 /**
+ * A member that the object has itself, as data: one that it only inherits is
+ * not there, and a getter is never called (it is a selector that cannot be
+ * read), so that what is asked of a selector is what it holds.
+ */
+function ownDatum(object: object, member: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(object, member);
+  if (descriptor === undefined) return undefined;
+  if (!Object.hasOwn(descriptor, 'value')) throw new Error('a getter');
+  return descriptor.value;
+}
+
+/**
  * The run and the finding ids of a selector, as plain values: the selector is
  * the caller's, so reading it may throw, and only a `FrodoError` leaves.
  */
@@ -604,8 +617,22 @@ function readSecurityJournalSelector(selector: unknown): {
   let findingIds: unknown;
   let ids: string[] | undefined;
   try {
-    ({ run, findingIds } = selector as SecurityJournalSelector);
-    if (Array.isArray(findingIds)) ids = [...findingIds];
+    // members that the selector has itself, as data: one that it only inherits is not there
+    run = ownDatum(selector, 'run');
+    findingIds = ownDatum(selector, 'findingIds');
+    if (Array.isArray(findingIds)) {
+      // one entry at a time, and the first that is not text ends it, so that a list of the length of
+      // a sparse list that holds nothing is refused at once and never expanded
+      ids = [];
+      for (let position = 0; position < findingIds.length; position++) {
+        const findingId: unknown = findingIds[position];
+        if (typeof findingId !== 'string') {
+          ids = undefined;
+          break;
+        }
+        ids.push(findingId);
+      }
+    }
   } catch {
     throw new FrodoError('The selector cannot be read');
   }

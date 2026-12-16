@@ -1465,17 +1465,83 @@ describe('the entries that a revert may take', () => {
       }
     );
 
-    it('reads the selector once, so that a getter that answers differently cannot choose the entries after the check', () => {
+    it('never calls a getter of the selector, which is refused: nothing that answers differently the second time can choose the entries after the check', () => {
       let reads = 0;
       const selector = {
         get run(): string {
           return ++reads === 1 ? 'run-1' : 'run-2';
         },
       };
-      expect(
-        selectSecurityJournalEntries(journal, selector).map((entry) => entry.id)
-      ).toEqual(['a1', 'a2']);
-      expect(reads).toBe(1);
+      expect(() => selectSecurityJournalEntries(journal, selector)).toThrow(
+        new FrodoError('The selector cannot be read')
+      );
+      expect(reads).toBe(0);
+    });
+
+    it.each([
+      ['a run', { run: 'run-1' }],
+      ['finding ids', { findingIds: ['F1'] }],
+    ])(
+      'does not take %s from a prototype: a member that the selector only inherits is not there',
+      (_what, members) => {
+        for (const selector of [
+          Object.create(members),
+          Object.create(null, {
+            run: { value: undefined },
+          }),
+          {},
+        ]) {
+          expect(() =>
+            selectSecurityJournalEntries(journal, selector as never)
+          ).toThrow(
+            new FrodoError(
+              'Name the run or the findings whose entries to select'
+            )
+          );
+        }
+        for (const name of Object.keys(members)) {
+          Object.defineProperty(Object.prototype, name, {
+            value: (members as Record<string, unknown>)[name],
+            configurable: true,
+            writable: true,
+            enumerable: false,
+          });
+        }
+        try {
+          expect(() => selectSecurityJournalEntries(journal, {})).toThrow(
+            new FrodoError(
+              'Name the run or the findings whose entries to select'
+            )
+          );
+          expect(() =>
+            selectSecurityJournalEntries(journal, { run: undefined })
+          ).toThrow(
+            new FrodoError(
+              'Name the run or the findings whose entries to select'
+            )
+          );
+        } finally {
+          for (const name of Object.keys(members))
+            delete (Object.prototype as unknown as Record<string, unknown>)[
+              name
+            ];
+        }
+      }
+    );
+
+    it('refuses finding ids that are a list of the length of the largest list, without making the list: the first entry that is not text ends it', () => {
+      const started = Date.now();
+      for (const findingIds of [
+        new Array(2 ** 32 - 1),
+        Object.assign(new Array(2 ** 32 - 1), { 0: 'F1' }),
+        Array.from({ length: 5 }, () => 'F1').concat([5 as never]),
+      ])
+        expect(() =>
+          selectSecurityJournalEntries(journal, { findingIds })
+        ).toThrow(
+          new FrodoError('The finding ids to select are not a list of text')
+        );
+      expect(Date.now() - started).toBeLessThan(5000);
     });
 
     it('refuses a journal whose change is a proxy, which validation passes and a copy cannot take, with an error of the library', () => {

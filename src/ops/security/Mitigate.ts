@@ -7,6 +7,7 @@ import {
   securityFindingIdMatches,
   type SecurityFindingCapture,
 } from './Evaluate';
+import { securityOwnMember } from './Safety';
 import type {
   SecurityCheck,
   SecurityDeployment,
@@ -366,7 +367,7 @@ export async function resolveSecurityWritePlansDetailed({
       };
       continue;
     }
-    const { simulation, reason } = await simulateOnLiveData({
+    const simulated = await simulateOnLiveData({
       check,
       data: capture.data,
       writes,
@@ -375,6 +376,9 @@ export async function resolveSecurityWritePlansDetailed({
       realm,
       params,
     });
+    // members that the answer has itself: a member that it lacks is not one that a prototype can give
+    const { simulation } = simulated;
+    const reason = securityOwnMember(simulated, 'reason') as string | undefined;
     // the digest is worked out first: for writes that cannot be written out it throws a FrodoError
     const writesDigest = simulation.clears
       ? securityWritesDigest(writes, report.preconditions)

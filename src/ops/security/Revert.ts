@@ -5,6 +5,7 @@ import {
   securityCredentialOf,
   securityDiffersExactlyBy,
   securityEnvironmentRefusal,
+  securityOriginOf,
   securityWriteSeams,
   SKIPPED_REASON,
   UNKNOWN_ERROR,
@@ -98,7 +99,7 @@ export async function revertSecurityMitigations(
   const seams = securityWriteSeams(internals);
   const journal = structuredClone(options.journal);
   const originOf = (check: string): SecurityOrigin | undefined =>
-    options.loaded.checks.find((item) => item.id === check)?.origin;
+    securityOriginOf(options.loaded.checks.find((item) => item.id === check));
   const selected = selectSecurityJournalEntries(journal, options.selector);
   const revertible = new Set(
     findRevertibleSecurityJournalEntries(

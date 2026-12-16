@@ -74,6 +74,44 @@ export const SAFE_SECURITY_PATHS: Record<
   ]),
 };
 
+/**
+ * The value of a member that an object has itself and holds as data. Any other
+ * member reads as `undefined`: one that the object only inherits (from a
+ * class, or from a polluted `Object.prototype`), and one that a getter holds
+ * (the getter is never called). Anything that is not an object has no members.
+ * The one way for the code that writes to read a member of an object that it
+ * got from a caller or built with members that may be left out.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns The value of the member, or `undefined`.
+ */
+export function securityOwnMember(value: unknown, member: string): unknown {
+  if (value === null || typeof value !== 'object') return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(value, member);
+  return descriptor !== undefined && Object.hasOwn(descriptor, 'value')
+    ? descriptor.value
+    : undefined;
+}
+
+/**
+ * Whether an object has a member itself. The test that stands where `'name' in
+ * object` stood: it asks the object only, never its prototype chain, and it
+ * narrows a union like `in` does.
+ *
+ * @internal
+ * @param value - The object.
+ * @param member - The name of the member.
+ * @returns Whether the object has the member as its own.
+ */
+export function securityHasOwn<T extends object, K extends string>(
+  value: T,
+  member: K
+): value is Extract<T, Record<K, unknown>> {
+  return Object.hasOwn(value, member);
+}
+
 /** Reject path traversal outside owned data and prototype-mutating keys. */
 export function securityPathProblem(path: unknown): string | null {
   if (typeof path !== 'string' || !path.length)
