@@ -13,6 +13,7 @@ import {
   type SessionGateRecord,
 } from '../Journeys/Analysis';
 import { classifyNodeType } from '../Journeys/NodeClassification';
+import { securityReadFailure } from './Cause';
 import { securityNotApplicable } from './NotApplicable';
 
 /** The most nodes one scan reads one by one; the nodes beyond it are treated as opaque, and the records count them. */
@@ -176,7 +177,7 @@ export async function readJourneysSecuritySource(
   } catch (error) {
     throw (
       securityNotApplicable(error, state) ??
-      new FrodoError('Error reading security journeys', error)
+      securityReadFailure('Error reading security journeys', error)
     );
   }
   if (!Array.isArray(trees) || !Array.isArray(bulk))

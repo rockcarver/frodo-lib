@@ -21,6 +21,7 @@ import {
 import { FrodoError } from '../FrodoError';
 import {
   type ConfigTypeDescriptor,
+  type ObjectSelector,
   type PullFinding,
   type PullResult,
   type PushOutcome,
@@ -34,9 +35,13 @@ import {
   assertBounded,
   assignFileNames,
   fileOfObject,
+  isSelected,
+  ownMemberOf,
+  ownNameOf,
   readFileSetJson,
   refusalOfListId,
   runPerObject,
+  selectionOf,
   withoutMembers,
   withoutRequest,
 } from './FileSetEngine';
@@ -178,16 +183,18 @@ const HARMLESS_FINDINGS: PullFinding['kind'][] = ['notice', 'not-of-type'];
  * type: a caller that cleans an owned folder would delete the folder of an object that was refused, because the set lacks it.
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {unknown[]} entries what the tenant answered, one entry for each object
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. The split runs on every entry, so that the folder names and the collisions are decided as they are for the whole list, and the result keeps only what is about the selected objects: their folders, the findings whose `id` is one of theirs, the `collision` findings whose `firstId` is one of theirs (another object has the folder name of a selected one), and the entries that have no usable id and whose name the selection names. Each finding that is about an object that has a name gets that name as its `name`. Findings are told apart by id: an id that the answer holds twice is one id, so a selection that names one of the entries with it keeps the findings about both, and they carry the name of the entry that the selection names. The file set owns the folder of each selected object that was written, and no other: a caller that cleans an owned folder removes only what the tenant no longer has for those objects. Default: none, and nothing of this applies
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if the type is unbounded, or the entries are not a list ("Error reading the <type>: the answer of the tenant holds no list")
  */
-export function splitObjectFolders({
-  spec,
-  entries,
-}: {
+export function splitObjectFolders(options: {
   spec: ObjectFolderSpec;
   entries: unknown[];
+  select?: ObjectSelector;
 }): PullResult {
+  const { spec, entries } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
   assertBounded(spec.type);
   // an answer that holds no list is not an empty list: a consumer that cleans the folders that a set owns would remove every
   // folder of the type
@@ -197,25 +204,56 @@ export function splitObjectFolders({
     );
   }
   const unreadable: PullFinding[] = [];
-  const objects: { id: string; entry: Record<string, unknown> }[] = [];
+  const objects: {
+    id: string;
+    entry: Record<string, unknown>;
+    isMine: boolean;
+  }[] = [];
   const idProperty = spec.idProperty ?? DEFAULT_ID_PROPERTY;
+  // what a selection needs to know about the entries: the ids that it names (by any entry that holds the id), and the name that the
+  // findings of an id carry
+  const selectedIds = new Set<string>();
+  const namesOfIds = new Map<string, string>();
   for (const entry of entries) {
     const id = isJsonObject(entry) ? entry[idProperty] : undefined;
+    const ownName = isJsonObject(entry) ? ownNameOf(entry) : undefined;
+    const entryName = typeof ownName === 'string' ? ownName : undefined;
+    const isMine =
+      select !== undefined && isSelected(select, { id, name: ownName });
     if (typeof id !== 'string' || id === '') {
-      unreadable.push({
-        kind: 'unreadable',
-        message: 'the entry is not an object that holds an id that is a text',
-      });
+      // a selection keeps an entry that holds no usable id only when it names the entry by its name
+      if (select === undefined || isMine) {
+        unreadable.push({
+          kind: 'unreadable',
+          ...(select !== undefined && entryName !== undefined
+            ? { name: entryName }
+            : {}),
+          message: 'the entry is not an object that holds an id that is a text',
+        });
+      }
     } else {
-      objects.push({ id, entry: entry as Record<string, unknown> });
+      objects.push({
+        id,
+        entry: entry as Record<string, unknown>,
+        isMine,
+      });
+      // the name of the findings of an id is the name of the first entry that the selection names, or else of the first entry
+      if (
+        select !== undefined &&
+        entryName !== undefined &&
+        (!namesOfIds.has(id) || (isMine && !selectedIds.has(id)))
+      ) {
+        namesOfIds.set(id, entryName);
+      }
+      if (isMine) selectedIds.add(id);
     }
   }
   // a stable sort: of two entries with one id the first of the answer is the one that is kept
   objects.sort((a, b) => compareOrdinal(a.id, b.id));
 
   const others: PullFinding[] = [];
-  const planned: { id: string; plan: ObjectPlan }[] = [];
-  for (const { id, entry } of objects) {
+  const planned: { id: string; plan: ObjectPlan; isMine: boolean }[] = [];
+  for (const { id, entry, isMine } of objects) {
     const refusal = refusalOfListId(id, spec.idPrefix);
     if (refusal) {
       others.push(refusal);
@@ -226,7 +264,7 @@ export function splitObjectFolders({
       if ('notOfType' in plan) {
         others.push({ kind: 'not-of-type', id, message: plan.notOfType });
       } else {
-        planned.push({ id, plan });
+        planned.push({ id, plan, isMine });
       }
     } catch (error) {
       if (!(error instanceof ObjectFolderRefusal)) throw error;
@@ -258,10 +296,14 @@ export function splitObjectFolders({
   }
 
   const files: VirtualFile[] = [];
+  const writtenFolders: string[] = [];
   for (const [key, folderName] of names) {
-    const { id, plan } = planned[Number(key)];
+    const { id, plan, isMine } = planned[Number(key)];
+    // the names of every object are made as for the whole list; only the folders of the selected ones are made
+    if (select !== undefined && !isMine) continue;
     try {
       files.push(...filesOfObject({ spec, plan, folderName }));
+      writtenFolders.push(`${spec.folder}/${folderName}`);
     } catch (error) {
       if (!(error instanceof ObjectFolderRefusal)) throw error;
       others.push({ kind: 'refused', id, message: error.message });
@@ -270,6 +312,27 @@ export function splitObjectFolders({
 
   // a stable sort that keeps the findings of one id in the order they were made
   others.sort((a, b) => compareOrdinal(a.id ?? '', b.id ?? ''));
+  if (select !== undefined) {
+    // a selection keeps the findings about the selected objects, says which object each is about, and owns the folders that it wrote
+    const aboutSelected = others
+      .filter((finding) => {
+        const firstId = ownMemberOf(finding, 'firstId');
+        return (
+          selectedIds.has(ownMemberOf(finding, 'id') as string) ||
+          (ownMemberOf(finding, 'kind') === 'collision' &&
+            firstId !== undefined &&
+            selectedIds.has(firstId as string))
+        );
+      })
+      .map((finding) => {
+        const name = namesOfIds.get(ownMemberOf(finding, 'id') as string);
+        return name === undefined ? finding : { ...finding, name };
+      });
+    return {
+      fileSet: buildFileSet({ files, ownedFolders: writtenFolders }),
+      findings: [...unreadable, ...aboutSelected],
+    };
+  }
   const findings = [...unreadable, ...others];
   return {
     fileSet: buildFileSet({
@@ -351,6 +414,8 @@ function filesOfObject({
  * @property {string} path the path of the JSON of the object
  * @property {Record<string, unknown>} object the object with its placeholders filled and the text of its companion files put in; not there when the folder cannot be used
  * @property {Error} error why the folder cannot be used; never holds the id that the JSON holds, which can be the value of a placeholder, and never a reference
+ * @property {boolean} selected Optional. Only for a read that was given a selection and failed: true when the folder holds an object that the selection names and failed after that (a file that it refers to could not be read, or its id is the id of an earlier selected folder), so that the error is about the selected object. Never set otherwise
+ * @property {string} skipped Optional. Only for a read of a realm that was given a selection: why a folder that could not be used is left alone, because the object that was selected was found in another folder of the realm. Never set otherwise
  */
 export type ObjectFolderRead = {
   id: string;
@@ -358,6 +423,8 @@ export type ObjectFolderRead = {
   path: string;
   object?: Record<string, unknown>;
   error?: Error;
+  selected?: boolean;
+  skipped?: string;
 };
 
 /**
@@ -562,7 +629,9 @@ export async function readReferencedTexts({
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
  * @param {string} name the name of the folder
- * @returns {Promise<{ id: string; shown?: string; object: Record<string, unknown> } | undefined>} the object (see {@link ObjectFolderRead}), or undefined when the folder holds no JSON
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. The JSON is read, its placeholders are filled and its id is checked as they are without one, and then its object is matched: the files that it refers to are read only when the object is one that the selection names. Default: none
+ * @param {() => void} matched Optional. Called when the object is one that the selection names, before any file that it refers to is read, so that a caller knows that a failure after this is about the selected object
+ * @returns {Promise<{ id: string; shown?: string; object: Record<string, unknown> } | undefined | null>} the object (see {@link ObjectFolderRead}), undefined when the folder holds no JSON, or null when a selection was given and the folder holds an object that it does not name
  * @throws {FrodoError} if the folder cannot be used
  */
 async function readObjectFolder({
@@ -570,13 +639,19 @@ async function readObjectFolder({
   reader,
   state,
   name,
+  select,
+  matched,
 }: {
   spec: ObjectFolderSpec;
   reader: FileSetReader;
   state: State;
   name: string;
+  select?: ObjectSelector;
+  matched?: () => void;
 }): Promise<
-  { id: string; shown?: string; object: Record<string, unknown> } | undefined
+  | { id: string; shown?: string; object: Record<string, unknown> }
+  | undefined
+  | null
 > {
   const folder = `${spec.folder}/${name}`;
   const path = `${folder}/${name}.json`;
@@ -616,6 +691,11 @@ async function readObjectFolder({
       `The file ${path} cannot be used: ${refusal.message}.`
     );
   }
+  // an object that the selection does not name is left out: its files are not read, nothing is done for it
+  if (select !== undefined) {
+    if (!isSelected(select, { id, name: ownNameOf(data) })) return null;
+    matched?.();
+  }
   let references: ObjectReference[];
   try {
     references = spec.referencesOf(data, name);
@@ -652,18 +732,19 @@ async function readObjectFolder({
  * @param {ObjectFolderSpec} spec what the type tells the engine
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
+ * @param {ObjectSelector} select Optional. A selection, as `checkSelector` of `FileSetEngine.ts` made it. Every folder is read as it is without one up to its JSON (the placeholders are filled and the id is checked), and then its object is matched: a folder whose object the selection does not name has no result, is not looked at for a duplicate id, and the files that it refers to are not read. The error of a folder that fails after its object was matched has `selected` set, as it is about the selected object. Default: none, and every folder has its result
  * @returns {Promise<ObjectFolderRead[]>} one result for every folder that holds an object or cannot be used, in the order of the folder names
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder of the type ("Error listing the folder", with the error of the reader as a copy that holds no request)
  */
-export async function mergeObjectFolders({
-  spec,
-  reader,
-  state,
-}: {
+export async function mergeObjectFolders(options: {
   spec: ObjectFolderSpec;
   reader: FileSetReader;
   state: State;
+  select?: ObjectSelector;
 }): Promise<ObjectFolderRead[]> {
+  const { spec, reader, state } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
   assertBounded(spec.type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
@@ -684,14 +765,27 @@ export async function mergeObjectFolders({
   const holders = new Map<string, string>();
   for (const name of names) {
     const path = `${spec.folder}/${name}/${name}.json`;
+    // whether the object of the folder is one that the selection names; set only when a selection was given
+    let isMine = false;
     try {
-      const read = await readObjectFolder({ spec, reader, state, name });
+      const read = await readObjectFolder({
+        spec,
+        reader,
+        state,
+        name,
+        select,
+        matched: () => {
+          isMine = true;
+        },
+      });
       if (read === undefined) {
         if (spec.missingFileFails) {
           throw new FrodoError(`The file ${path} does not exist.`);
         }
         continue;
       }
+      // a folder that holds an object that is not selected is read up to its JSON as every folder is, and then left out
+      if (read === null) continue;
       const earlier = holders.get(read.id);
       if (earlier !== undefined) {
         throw new FrodoError(
@@ -701,7 +795,9 @@ export async function mergeObjectFolders({
       holders.set(read.id, path);
       reads.push({
         id: read.id,
-        ...(read.shown === undefined ? {} : { shown: read.shown }),
+        ...(ownMemberOf(read, 'shown') === undefined
+          ? {}
+          : { shown: ownMemberOf(read, 'shown') as string }),
         path,
         object: read.object,
       });
@@ -712,6 +808,7 @@ export async function mergeObjectFolders({
         path,
         // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
         error: withoutRequest(error),
+        ...(isMine ? { selected: true } : {}),
       });
     }
   }
@@ -768,7 +865,7 @@ export async function mergeAndWriteObjectFolders({
     // the state holds: the write is given the id that the object has
     objects: reads.map((read) => ({
       ...read,
-      id: read.shown ?? read.id,
+      id: (ownMemberOf(read, 'shown') as string | undefined) ?? read.id,
       filledId: read.id,
     })),
     work: async ({ object }) => {
