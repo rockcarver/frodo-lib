@@ -1,6 +1,8 @@
 import { getService } from '../../../api/ServiceApi';
 import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
+import { securityReadFailure } from './Cause';
+import { securityNotApplicable } from './NotApplicable';
 
 /**
  * Read the realm session-service dynamic security source. The check reads the
@@ -9,7 +11,10 @@ import { FrodoError } from '../../FrodoError';
  * level, or that the realm inherits from the global service, is not read. A
  * realm that has not added the session service answers 404, which is reported
  * as an unreadable source; an answer that is not the session configuration (an
- * empty body, a login page, a list, a text) is refused the same way.
+ * empty body, a login page, a list, a text) is refused the same way. The root
+ * realm of a Cloud deployment does not offer the session service: when it
+ * refuses the read (HTTP 403 or OPERATION_NOT_AVAILABLE) the source is not
+ * applicable there, and the scan lists it as such instead of as unreadable.
  */
 export async function readSessionSecuritySource(
   { state }: { state: State },
@@ -36,6 +41,9 @@ export async function readSessionSecuritySource(
       );
     return answer;
   } catch (error) {
-    throw new FrodoError('Error reading security session service', error);
+    throw (
+      securityNotApplicable(error, state) ??
+      securityReadFailure('Error reading security session service', error)
+    );
   }
 }

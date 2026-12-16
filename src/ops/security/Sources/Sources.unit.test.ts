@@ -312,6 +312,9 @@ describe('authentication settings and the OAuth2 provider reject answers that ar
 });
 
 describe('sources that a deployment does not offer', () => {
+  // the fixed text, then the answer that failed when the failure carries one
+  const UNREADABLE_AUTHENTICATION =
+    /^Error reading security authentication settings( \([A-Z0-9_, ]+\))?$/;
   const cloud = (realm: string, deploymentType = 'cloud') =>
     StateImpl({ deploymentType, realm, host: 'https://example.invalid/am' });
   const answer = (status: number, message?: string) =>
@@ -358,7 +361,7 @@ describe('sources that a deployment does not offer', () => {
   );
 
   it.each(refusals)(
-    'keeps %s an unreadable source in another realm, on another deployment, and on another source',
+    'keeps %s an unreadable source in another realm and on another deployment',
     async (_name, failure) => {
       for (const other of [cloud('alpha'), cloud('/alpha/child')]) {
         const authn = readAuthenticationSecuritySource(
@@ -366,7 +369,7 @@ describe('sources that a deployment does not offer', () => {
           authnReader(failure)
         );
         await expect(authn).rejects.toMatchObject({
-          message: 'Error reading security authentication settings',
+          message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
         });
         await expect(authn).rejects.not.toBeInstanceOf(
           SecuritySourceNotApplicableError
@@ -379,14 +382,16 @@ describe('sources that a deployment does not offer', () => {
         )
       ).rejects.not.toBeInstanceOf(SecuritySourceNotApplicableError);
       await expect(
-        readProviderSecuritySource({ state: cloud('/') }, async () => {
+        readProviderSecuritySource({ state: cloud('alpha') }, async () => {
           throw failure;
         })
       ).rejects.toMatchObject({
-        message: 'Error reading security OAuth2 provider',
+        message: expect.stringMatching(
+          /^Error reading security OAuth2 provider/
+        ),
       });
       await expect(
-        readSessionSecuritySource({ state: cloud('/') }, async () => {
+        readSessionSecuritySource({ state: cloud('alpha') }, async () => {
           throw failure;
         })
       ).rejects.not.toBeInstanceOf(SecuritySourceNotApplicableError);
@@ -408,7 +413,7 @@ describe('sources that a deployment does not offer', () => {
         authnReader(failure)
       );
       await expect(result).rejects.toMatchObject({
-        message: 'Error reading security authentication settings',
+        message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
       });
       await expect(result).rejects.not.toBeInstanceOf(
         SecuritySourceNotApplicableError
@@ -430,7 +435,7 @@ describe('sources that a deployment does not offer', () => {
         authnReader(failure)
       );
       await expect(authn).rejects.toMatchObject({
-        message: 'Error reading security authentication settings',
+        message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
       });
       await expect(authn).rejects.not.toBeInstanceOf(
         SecuritySourceNotApplicableError
@@ -487,7 +492,7 @@ describe('sources that a deployment does not offer', () => {
           authnReader(wrappedIn(levels))
         );
         await expect(authn).rejects.toMatchObject({
-          message: 'Error reading security authentication settings',
+          message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
         });
         await expect(authn).rejects.not.toBeInstanceOf(
           SecuritySourceNotApplicableError
@@ -509,7 +514,7 @@ describe('sources that a deployment does not offer', () => {
         authnReader(answer(403))
       )
     ).rejects.toMatchObject({
-      message: 'Error reading security authentication settings',
+      message: expect.stringMatching(UNREADABLE_AUTHENTICATION),
     });
   });
 });

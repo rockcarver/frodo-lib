@@ -6,11 +6,16 @@ import {
 import { FrodoError } from '../../FrodoError';
 import type { readConfigEntity } from '../../IdmConfigOps';
 import { readConfigEntity as readEntity } from '../../IdmConfigOps';
+import { securityReadFailure } from './Cause';
+import { securityNotApplicable } from './NotApplicable';
 
 /**
  * Read the realm IDM field-policy password security source. An answer that is
  * not a password policy (an empty body, a login page, a list, a text, an empty
- * object) is an unreadable source, never a policy without validators.
+ * object) is an unreadable source, never a policy without validators. A
+ * refusal (HTTP 403 or OPERATION_NOT_AVAILABLE) in the root realm of a Cloud
+ * deployment makes the source not applicable there, and the scan lists it as
+ * such instead of as unreadable.
  */
 export async function readPasswordSecuritySource(
   { realm, state }: { realm: string; state: State },
@@ -34,9 +39,12 @@ export async function readPasswordSecuritySource(
       );
     return answer;
   } catch (error) {
-    throw new FrodoError(
-      `Error reading security password policy ${entityId}`,
-      error
+    throw (
+      securityNotApplicable(error, state) ??
+      securityReadFailure(
+        `Error reading security password policy ${entityId}`,
+        error
+      )
     );
   }
 }

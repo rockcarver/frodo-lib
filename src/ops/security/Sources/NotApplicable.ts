@@ -30,10 +30,12 @@ function isRefusal(error: unknown, depth = 0): boolean {
 
 /**
  * Decide whether a refused read means that the deployment does not offer the
- * source here: the root realm of a Cloud deployment does not offer
- * authentication settings or OAuth2 clients, and answers HTTP 403 or the code
- * OPERATION_NOT_AVAILABLE. The same answer in any other realm, or on another
- * deployment type, is an unreadable source.
+ * source here: the root realm of a Cloud deployment is restricted, and a read
+ * that it refuses (HTTP 403 or the code OPERATION_NOT_AVAILABLE) is a source
+ * that it does not offer. Every source reads through this one rule. The same
+ * answer in any other realm, or on another deployment type, is an unreadable
+ * source, and so is every other failure in the root realm (a 404, a server
+ * error, a network failure).
  *
  * @param error - What the read threw.
  * @param state - The state view of the scan, which names the realm.

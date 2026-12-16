@@ -6,6 +6,7 @@ import {
 import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import type { readOAuth2Clients } from '../../OAuth2ClientOps';
+import { securityReadFailure } from './Cause';
 import { securityNotApplicable } from './NotApplicable';
 
 const DEFAULT_SECURITY_PAGE_SIZE = 100;
@@ -103,7 +104,7 @@ export async function readClientsSecuritySource(
     } catch (error) {
       throw (
         securityNotApplicable(error, state) ??
-        new FrodoError('Error reading security OAuth2 clients', error)
+        securityReadFailure('Error reading security OAuth2 clients', error)
       );
     }
   }
