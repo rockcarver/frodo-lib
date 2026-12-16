@@ -1173,6 +1173,32 @@ describe('what a caller cannot replace', () => {
   });
 });
 
+describe('what a caller hands over is read once', () => {
+  it('uses the findings as they were when they were read: a finding that shows another realm the next time is the finding of the first read', async () => {
+    const setup = await ready();
+    let reads = 0;
+    const shifty = { ...setup.finding };
+    Object.defineProperty(shifty, 'realm', {
+      enumerable: true,
+      get: () => (reads++ === 0 ? setup.finding.realm : 'alpha?x=1'),
+    });
+    const [result] = await setup.frodo.security.mitigate.apply(
+      [shifty as never],
+      {
+        versions: KIT_VERSIONS,
+        approvals: [setup.approval],
+        saveJournal: setup.probe.saveJournal,
+      }
+    );
+    expect(result.status).toBe('applied');
+    expect(reads).toBe(1);
+    expect(putsOf()).toHaveLength(1);
+    expect(putsOf()[0].path).toBe(
+      '/am/json/realms/root/realms/alpha/realm-config/authentication'
+    );
+  });
+});
+
 describe('a polluted Object.prototype', () => {
   /** A writer that would be used if a caller's member of the prototype could choose it. */
   const spyWriter = () => {
