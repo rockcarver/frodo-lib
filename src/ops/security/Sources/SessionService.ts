@@ -71,9 +71,11 @@ function inheritedTimes(
  * 404 and inherits the global service: the source then reads the global
  * service, and its times carry the note `inheritedFrom` with the value
  * `global`. The checks do not show the note in a finding yet. A realm that has
- * its own service never reads the global one. If the global service cannot be read
- * either, the source is unreadable. A failure other than 404 of the realm is
- * an unreadable source, and an answer that is not the session configuration
+ * its own service never reads the global one. If the global service cannot be
+ * read either, the source is unreadable, and its text names the global service
+ * (`Error reading security global session service (HTTP 500)`), so that it
+ * differs from a failed read of the realm. A failure other than 404 of the
+ * realm is an unreadable source, and an answer that is not the session configuration
  * (an empty body, a login page, a list, a text) is refused the same way. The
  * root realm of a Cloud deployment does not offer the session service: when it
  * refuses the read (HTTP 403 or OPERATION_NOT_AVAILABLE) the source is not
@@ -107,7 +109,12 @@ export async function readSessionSecuritySource(
   } catch (error) {
     throw (
       (inherited ? null : securityNotApplicable(error, state)) ??
-      securityReadFailure('Error reading security session service', error)
+      securityReadFailure(
+        inherited
+          ? 'Error reading security global session service'
+          : 'Error reading security session service',
+        error
+      )
     );
   }
 }

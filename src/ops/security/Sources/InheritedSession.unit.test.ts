@@ -17,6 +17,8 @@ import { scanSecurity, type ScanSecurityOptions } from '../SecurityOps';
 import { readSessionSecuritySource } from './SessionService';
 
 const BASE = 'Error reading security session service';
+/** The text of a failed read of the global service: it names the global service, so that it differs from the read of the realm. */
+const GLOBAL_BASE = 'Error reading security global session service';
 
 const cloud = (realm: string, deploymentType = 'cloud') =>
   StateImpl({
@@ -200,7 +202,7 @@ describe('a realm that has not added the session service', () => {
             SecuritySourceNotApplicableError
           );
           await expect(result).rejects.toMatchObject({
-            message: cause ? `${BASE} (${cause})` : BASE,
+            message: cause ? `${GLOBAL_BASE} (${cause})` : GLOBAL_BASE,
           });
         }
       }
@@ -222,7 +224,7 @@ describe('a realm that has not added the session service', () => {
           { state: cloud('/bravo') },
           reading(fails(notFound()), global)
         )
-      ).rejects.toMatchObject({ name: 'FrodoError', message: BASE });
+      ).rejects.toMatchObject({ name: 'FrodoError', message: GLOBAL_BASE });
     });
   });
 
@@ -252,7 +254,7 @@ describe('a realm that has not added the session service', () => {
         SecuritySourceNotApplicableError
       );
       await expect(result).rejects.toMatchObject({
-        message: `${BASE} (HTTP 403)`,
+        message: `${GLOBAL_BASE} (HTTP 403)`,
       });
     });
   });
@@ -331,7 +333,7 @@ describe('a realm that has not added the session service', () => {
           reading(fails(notFound()), bad)
         );
         await expect(result).rejects.toBeInstanceOf(FrodoError);
-        await expect(result).rejects.toMatchObject({ message: BASE });
+        await expect(result).rejects.toMatchObject({ message: GLOBAL_BASE });
       }
     });
 
@@ -353,7 +355,7 @@ describe('a realm that has not added the session service', () => {
           reading(fails(notFound()), bad)
         );
         await expect(result).rejects.toBeInstanceOf(FrodoError);
-        await expect(result).rejects.toMatchObject({ message: BASE });
+        await expect(result).rejects.toMatchObject({ message: GLOBAL_BASE });
       }
     });
 
@@ -565,7 +567,7 @@ describe('a scan of a realm that has not added the session service', () => {
     expect(result.exitCode).toBe(2);
     expect(result.coverage.checksRun).toBe(0);
     expect(result.coverage.sourcesUnreadable).toEqual([
-      { source: 'session-service', error: `${BASE} (HTTP 500)` },
+      { source: 'session-service', error: `${GLOBAL_BASE} (HTTP 500)` },
     ]);
   });
 
