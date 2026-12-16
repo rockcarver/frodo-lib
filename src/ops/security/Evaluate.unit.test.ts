@@ -1657,9 +1657,12 @@ describe('the id of a finding is derived from its component, check, realm and su
       expect(claimed.captures[0].digest).toBe(plain.captures[0].digest);
     });
 
-    it('does not give one finding of two realms the same id', async () => {
+    it('does not give one finding of two realms the same id, when nothing but the realm differs', async () => {
+      const same = sessionCheck({
+        subject: { type: 'session-service', id: 'the-same-subject' },
+      });
       const [root, alpha, bravo] = await Promise.all(
-        ['/', '/alpha', '/bravo'].map((realm) => scan([sessionCheck()], realm))
+        ['/', '/alpha', '/bravo'].map((realm) => scan([same], realm))
       );
       expect(
         new Set([root, alpha, bravo].map((run) => run.findings[0].id)).size
