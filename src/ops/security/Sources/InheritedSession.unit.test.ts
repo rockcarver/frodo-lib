@@ -109,6 +109,10 @@ describe('a realm that has not added the session service', () => {
       'a 404 as the status of the error',
       Object.assign(new Error('x'), { httpStatus: 404 }),
     ],
+    [
+      'a failure that wraps two answers of 404',
+      new FrodoError('wrapped', [answer(404), answer(404)]),
+    ],
   ])(
     'goes to the global service when the realm answers %s',
     async (_name, failure) => {
@@ -126,8 +130,35 @@ describe('a realm that has not added the session service', () => {
     ['an HTTP 500', answer(500), 'HTTP 500'],
     ['an HTTP 502', answer(502), 'HTTP 502'],
     ['an HTTP 400', answer(400), 'HTTP 400'],
+    ['an HTTP 405', answer(405), 'HTTP 405'],
+    ['an HTTP 408', answer(408), 'HTTP 408'],
+    ['an HTTP 409', answer(409), 'HTTP 409'],
+    ['an HTTP 410', answer(410), 'HTTP 410'],
+    ['an HTTP 429', answer(429), 'HTTP 429'],
     ['a plain error', new Error('socket closed'), ''],
     ['a text', 'not found', ''],
+    [
+      'a failure that wraps a 404 and a server error',
+      new FrodoError('wrapped', [answer(404), answer(500)]),
+      'HTTP 404',
+    ],
+    [
+      'a failure that wraps a server error and a 404',
+      new FrodoError('wrapped', [answer(500), answer(404)]),
+      'HTTP 500',
+    ],
+    [
+      'a failure that wraps a 404 and a plain error',
+      new FrodoError('wrapped', [answer(404), new Error('x')]),
+      'HTTP 404',
+    ],
+    [
+      'a failure that says 404 and wraps a 404 and a server error',
+      Object.assign(new FrodoError('wrapped', [answer(404), answer(500)]), {
+        httpStatus: 404,
+      }),
+      'HTTP 404',
+    ],
     [
       'a failure that wraps a server error',
       new FrodoError('wrapped', answer(500)),

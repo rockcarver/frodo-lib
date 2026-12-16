@@ -183,17 +183,12 @@ describe('the root realm of a Cloud deployment, for each of the six sources', ()
       }
     );
 
-    // the password policy of the root realm of a Cloud deployment answers 404, and it has a section of its own below
-    if (name !== 'password-policy')
+    // three sources do not take a 404 for a failure and have a section of their own: the password policy of the root realm
+    // of a Cloud deployment (below), the session service (it reads the global one, see InheritedSession.unit.test.ts) and the
+    // OAuth2 provider (its read answers a realm without one with nothing, so a reader that throws a 404 is not that read)
+    if (!['password-policy', 'session-service'].includes(name))
       it('stays unreadable in the root realm of Cloud when it answers HTTP 404', async () => {
-        // the session service of a realm that answers 404 is read from the global service, which fails the same way
-        await unreadable(
-          read(cloud('/'), answer(404)),
-          name === 'session-service'
-            ? 'Error reading security global session service'
-            : text,
-          '(HTTP 404)'
-        );
+        await unreadable(read(cloud('/'), answer(404)), text, '(HTTP 404)');
       });
 
     it('stays unreadable when a failure wraps a refusal and another failure', async () => {

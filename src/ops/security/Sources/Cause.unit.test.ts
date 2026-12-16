@@ -1,5 +1,5 @@
 import { FrodoError } from '../../FrodoError';
-import { securityFailureStatus, securityReadFailure } from './Cause';
+import { securityIsNotFound, securityReadFailure } from './Cause';
 
 const BASE = 'Error reading security session service';
 
@@ -265,9 +265,9 @@ describe('the failure of a security read', () => {
           name,
           text: BASE,
         });
-        expect({ name, status: securityFailureStatus(failure) }).toEqual({
+        expect({ name, found: securityIsNotFound(failure) }).toEqual({
           name,
-          status: undefined,
+          found: false,
         });
         expect({ name, runs }).toEqual({ name, runs: 0 });
       }
@@ -509,46 +509,131 @@ describe('the failure of a security read', () => {
   });
 });
 
-describe('the status of a failure', () => {
-  it('is the status of the first request that failed, and nothing else', () => {
-    expect(securityFailureStatus(answer(404))).toBe(404);
-    expect(securityFailureStatus(new FrodoError('wrapped', answer(500)))).toBe(
-      500
-    );
-    expect(
-      securityFailureStatus(
-        new FrodoError('wrapped', [answer(500), answer(404)])
-      )
-    ).toBe(500);
-    expect(
-      securityFailureStatus(
-        Object.assign(new Error('x'), { code: 'ECONNREFUSED' })
-      )
-    ).toBeUndefined();
-    for (const nothing of [
-      null,
-      undefined,
-      'forbidden',
-      404,
-      {},
-      [],
-      new Error('Not Found 404'),
-    ])
-      expect(securityFailureStatus(nothing)).toBeUndefined();
+describe('a failure that is a not-found', () => {
+  const wrapped = (...causes: Error[]) => new FrodoError('wrapped', causes);
+
+  it.each([
+    ['an answer of 404', answer(404)],
+    [
+      'an error that only has the status 404',
+      Object.assign(new Error('x'), { httpStatus: 404 }),
+    ],
+    ['a FrodoError over the answer', new FrodoError('wrapped', answer(404))],
+    [
+      'a FrodoError over a FrodoError over the answer',
+      new FrodoError('outer', new FrodoError('inner', answer(404))),
+    ],
+    [
+      'a failure that wraps two answers of 404',
+      wrapped(answer(404), answer(404)),
+    ],
+  ])('is one: %s', (_name, failure) => {
+    expect(securityIsNotFound(failure)).toBe(true);
   });
 
-  it('reads own members only and survives a hostile error', () => {
+  it.each([
+    ['400', 400],
+    ['401', 401],
+    ['403', 403],
+    ['405', 405],
+    ['408', 408],
+    ['409', 409],
+    ['410', 410],
+    ['429', 429],
+    ['500', 500],
+    ['502', 502],
+  ])('is not one for the status %s', (_name, status) => {
+    expect(securityIsNotFound(answer(status))).toBe(false);
+    expect(securityIsNotFound(new FrodoError('wrapped', answer(status)))).toBe(
+      false
+    );
     expect(
-      securityFailureStatus(Object.create({ httpStatus: 404 }))
-    ).toBeUndefined();
+      securityIsNotFound(Object.assign(new Error('x'), { httpStatus: status }))
+    ).toBe(false);
+  });
+
+  it.each([
+    ['a 404 and a server error', wrapped(answer(404), answer(500))],
+    ['a server error and a 404', wrapped(answer(500), answer(404))],
+    ['a 404 and a plain error', wrapped(answer(404), new Error('x'))],
+    ['a refusal and a 404', wrapped(answer(403), answer(404))],
+    [
+      'a 404 as the status of a wrapper that wraps a 404 and another failure',
+      Object.assign(wrapped(answer(404), answer(500)), { httpStatus: 404 }),
+    ],
+    ['no status', new Error('Not Found 404')],
+    [
+      'a code and no status',
+      Object.assign(new Error('x'), { code: 'ECONNREFUSED' }),
+    ],
+  ])('is not one for %s', (_name, failure) => {
+    expect(securityIsNotFound(failure)).toBe(false);
+  });
+
+  it.each([null, undefined, 'forbidden', 404, {}, [], () => 404])(
+    'is not one for a value that is no failure: %p',
+    (value) => {
+      expect(securityIsNotFound(value)).toBe(false);
+    }
+  );
+
+  it('reads own members that are values, and survives a hostile failure', () => {
+    expect(securityIsNotFound(Object.create({ httpStatus: 404 }))).toBe(false);
+    expect(
+      securityIsNotFound(Object.create({ response: { status: 404 } }))
+    ).toBe(false);
+    expect(
+      securityIsNotFound(Object.assign(new Error('x'), { httpStatus: '404' }))
+    ).toBe(false);
+    expect(
+      securityIsNotFound(Object.assign(new Error('x'), { httpStatus: 404.5 }))
+    ).toBe(false);
     const revoked = Proxy.revocable({}, {});
     revoked.revoke();
-    expect(securityFailureStatus(revoked.proxy)).toBeUndefined();
+    expect(securityIsNotFound(revoked.proxy)).toBe(false);
+    expect(
+      securityIsNotFound(
+        Object.assign(new Error('x'), { originalErrors: [revoked.proxy] })
+      )
+    ).toBe(false);
     const getter = Object.defineProperty(new Error('x'), 'httpStatus', {
       get() {
-        throw new Error('boom');
+        return 404;
       },
     });
-    expect(securityFailureStatus(getter)).toBeUndefined();
+    expect(securityIsNotFound(getter)).toBe(false);
+    const loop = new Error('loop') as Error & { originalErrors: unknown[] };
+    loop.originalErrors = [loop];
+    expect(securityIsNotFound(loop)).toBe(false);
+  });
+
+  it('looks a few layers deep and a few errors wide', () => {
+    const chain = (layers: number): Error => {
+      let failure: Error = answer(404);
+      for (let layer = 0; layer < layers; layer++)
+        failure = Object.assign(new Error('layer'), {
+          originalErrors: [failure],
+        });
+      return failure;
+    };
+    expect(securityIsNotFound(chain(6))).toBe(true);
+    expect(securityIsNotFound(chain(7))).toBe(false);
+    expect(
+      securityIsNotFound(
+        wrapped(...Array.from({ length: 31 }, () => answer(404)))
+      )
+    ).toBe(true);
+    expect(
+      securityIsNotFound(
+        wrapped(...Array.from({ length: 33 }, () => answer(404)))
+      )
+    ).toBe(false);
+    expect(
+      securityIsNotFound(
+        Object.assign(new Error('x'), {
+          originalErrors: new Array(2 ** 32 - 1),
+        })
+      )
+    ).toBe(false);
   });
 });

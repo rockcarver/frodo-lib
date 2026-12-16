@@ -1,7 +1,7 @@
 import { getService } from '../../../api/ServiceApi';
 import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
-import { securityFailureStatus, securityReadFailure } from './Cause';
+import { securityIsNotFound, securityReadFailure } from './Cause';
 import { securityNotApplicable } from './NotApplicable';
 
 /**
@@ -11,9 +11,13 @@ import { securityNotApplicable } from './NotApplicable';
  */
 const INHERITED_NOTE = 'inheritedFrom';
 
-/** True when the realm answered "not found": a confirmed HTTP 404, never another failure, and never a failure that cannot be read. */
+/**
+ * True when the realm answered "not found": an HTTP 404 and nothing else (a failure that wraps a 404 and another failure is
+ * not one, so that the other failure is not hidden by a read of the global service), never another failure, and never a
+ * failure that cannot be read.
+ */
 function isMissing(error: unknown): boolean {
-  return securityFailureStatus(error) === 404;
+  return securityIsNotFound(error);
 }
 
 /**

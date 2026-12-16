@@ -151,17 +151,6 @@ function answerOf(failure: unknown): Answer {
 }
 
 /**
- * The HTTP status of the first request that failed, as a failure carries it, or undefined when it carries none. A source
- * asks it to tell a confirmed 404 from every other failure.
- *
- * @param failure - What a read threw.
- * @returns The status, a whole number from 100 to 599.
- */
-export function securityFailureStatus(failure: unknown): number | undefined {
-  return answerOf(failure).status;
-}
-
-/**
  * True when the failure is an HTTP 404 and nothing else: it, or every failure that it wraps, answered 404. A failure that
  * wraps a 404 and another failure is not one, because the other failure would be hidden by it. A source asks it before
  * it takes a failure for a thing that the deployment does not have. Only the members that each error has itself, as
