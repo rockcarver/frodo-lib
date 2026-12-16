@@ -1491,6 +1491,8 @@ describe('the merge', () => {
         const refused = reads.filter(({ error }) => error);
         expect(refused).toHaveLength(1);
         expect(refused[0].error?.message).toContain(message);
+        // a control character of a listed name is written as an escape in the id, never as the character
+        expect(refused[0].id).not.toMatch(/\p{Cc}/u);
         expect(reads.filter(({ error }) => !error).map(({ id }) => id)).toEqual(
           kept
         );
@@ -1565,6 +1567,27 @@ describe('the merge', () => {
           await listing(folder, extra, kept, 'is not a path inside a file set');
         }
       );
+
+      it('names the folder of a listed name that holds a control character in the outcome of a push with the character written as an escape', async () => {
+        const tenant = pushTenant();
+        const { reader } = readerWith(
+          'realms/alpha/journeys',
+          entry('a\u001b[31mb\u0000c', true)
+        );
+
+        const outcomes = await pushJourneys({
+          reader,
+          realm: 'alpha',
+          state: tenant.state,
+        });
+
+        const name = 'a\\u001b[31mb\\u0000c';
+        expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+          [`realms/alpha/journeys/${name}/${name}.json`, true],
+          ['alpha/ok', false],
+          ['alpha/other', false],
+        ]);
+      });
     });
 
     it('with a file that is not JSON by its name: it is left out, as a file of another kind is', async () => {
@@ -2138,6 +2161,26 @@ describe('the push', () => {
       expect(everythingOf(outcomes[0].error)).toContain(
         'The journey was not reported as imported.'
       );
+    });
+
+    it('reads the answer of the tenant as data: an _id that only Object.prototype holds is no journey that the tenant reported', async () => {
+      const tenant = pushTenant(
+        { alpha: [] },
+        { [PUT_TREE('alpha', 'a')]: { data: {} } }
+      );
+
+      const outcomes = await withPollutedPrototype({ _id: 'a' }, () =>
+        push(tenant, several('a', 'b'), 'alpha')
+      );
+
+      expect(outcomesOf(outcomes)).toEqual([
+        ['alpha/a', true],
+        ['alpha/b', false],
+      ]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'The journey was not reported as imported.'
+      );
+      expect(Object.hasOwn(Object.prototype, '_id')).toBe(false);
     });
   });
 

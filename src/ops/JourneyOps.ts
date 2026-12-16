@@ -126,7 +126,7 @@ import {
   statusWords,
   withoutRequest,
 } from './internal/FileSetEngine';
-import { isJsonObject } from './internal/ObjectFolderEngine';
+import { asShown, isJsonObject } from './internal/ObjectFolderEngine';
 import { skipWhenNotAvailable } from './internal/OperationNotAvailable';
 import {
   defineReferenceSource as defineSource,
@@ -6041,8 +6041,9 @@ async function readJourneyFolder(
     }
     return { id, path, journey };
   } catch (error) {
-    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
-    return { id: path, path, error: withoutRequest(error) };
+    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body; a control character of
+    // a name that a reader listed is written as `\u0001`, as a message shows it, so that the id never changes what a terminal shows
+    return { id: asShown(path), path, error: withoutRequest(error) };
   }
 }
 
@@ -6199,7 +6200,7 @@ export async function pushJourneys(options: {
     const failed = new Map<string, Error>();
     const outcomesOfRealm = await runPerObject({
       objects: reads.map((read, place) => ({
-        id: ownOf(read, 'journey') ? `${realmFolder}/${read.id}` : read.path,
+        id: ownOf(read, 'journey') ? `${realmFolder}/${read.id}` : read.id,
         place,
       })),
       work: async ({ object }) => {
@@ -6234,7 +6235,9 @@ export async function pushJourneys(options: {
                   options: JOURNEY_PUSH_OPTIONS,
                   resultCallback: (error, journey) => {
                     if (!error) {
-                      if (journey) imported.add(journey._id);
+                      // the answer of the tenant is read as data: a member that only a changed `Object.prototype` holds is none
+                      const reported = journeyTextOf(journey, '_id');
+                      if (reported !== undefined) imported.add(reported);
                       return;
                     }
                     // the import names the journey in the message of its error, and in nothing that a caller could take for a field

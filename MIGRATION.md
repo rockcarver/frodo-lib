@@ -2227,6 +2227,13 @@ releases missed):
     not owned by the pull), so that a file that a pull wrote can always be pushed. The
     commands wrote a file for such an id and sent it as it stood. Ids that a tenant has
     (`Progressive Profiling`, `a.b-c_d:e`) are not changed.
+  - A name that a reader lists in a folder of a journey (the folder of the journey, a
+    file or a folder of its `nodes/`, a file of the folder of the inner nodes of a page
+    node) and that is not one name of a file (`.`, `..`, an empty name, a name with `/`
+    or `\`, a control character) is the failed outcome of that folder, and the reader is
+    never asked for it. A name that is not text, or is longer than 255 bytes, is refused
+    with its path. A control character in the name is written as `\u0001` in the id of
+    the outcome.
   - Two journeys whose folders are one (ids that differ only in case, on a file system
     that ignores case) are not both written by a pull: the first is written and the
     later one is a `collision` finding. In a push, two folders that hold one id, or ids
