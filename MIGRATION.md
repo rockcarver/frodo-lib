@@ -1937,14 +1937,16 @@ releases missed):
     fills every file and folder as it does for every object, and matches the object
     that a file holds: only a selected theme or service has its pages or next
     descendents read, its ESVs checked and is written (the themes of a realm with
-    the same one write, which leaves the other themes of the realm as they are), and
-    the files of the others have no outcome. A file that cannot be used is the error
-    of its outcome, unless the selected object was found in another file of its
-    realm: its outcome is then `skipped`. A realm that has no file for the id or
-    name that was selected, and no file that failed, has one outcome whose error
-    says so and whose id is the realm folder. A selection that is refused is one
-    `refused` finding of a pull, which sends nothing, and the error of a push, which
-    lists and reads nothing, as it is for the scripts.
+    the same one write, which removes no other theme of the realm; a selected theme
+    that is the default theme makes the others of its realm not default, as it does
+    when every theme is pushed), and the files of the others have no outcome. A
+    file that cannot be used is the error of its outcome, unless the selected
+    object was found in another file of its realm: its outcome is then `skipped`.
+    A realm that has no file for the id or name that was selected, and no file
+    that failed, has one outcome whose error says so and whose id is the realm
+    folder. A selection that is refused is one `refused` finding of a pull, which
+    sends nothing, and the error of a push, which lists and reads nothing, as it is
+    for the scripts.
   - `pushThemesConfig` and `pushServicesConfig` have the new last argument
     `realmOrder`, `'realm-name'` (the default) or `'folder-name'`, which is the order
     in which they visit the realms that the file set has folders for when no one

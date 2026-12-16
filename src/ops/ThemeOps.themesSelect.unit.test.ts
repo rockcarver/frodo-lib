@@ -525,7 +525,7 @@ describe('pushThemesConfig with select', () => {
       ])
     );
   describe('by id, by name and by prefixes', () => {
-    it('reads the theme configuration and writes it once for the realm, with the theme that the id names replaced and the others as they were', async () => {
+    it('reads the theme configuration and writes it once for the realm, with the theme that the id names replaced and no other theme added or removed', async () => {
       const tenant = tenantOfOld();
 
       const outcomes = await pushThemesConfig({
