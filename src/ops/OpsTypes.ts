@@ -125,7 +125,8 @@ export type PullFinding = {
  * object itself (a getter, one that is not enumerable): a pull answers it with one `refused` finding and sends no request, and a
  * push throws a `FrodoError` before it reads a file. Only the members that the selection holds itself count: one that only its
  * prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none
- * itself is refused as one that holds none (a changed `Object.prototype` selects nothing and changes nothing). The selection is
+ * itself is refused as one that holds none (a changed `Object.prototype` cannot make a selection select something; other names on
+ * it can still change what the engines of the file sets do, with a selection or without). The selection is
  * read once, and what it does when it is read (a getter or a `Proxy` that throws) is a refusal too.
  * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
  * - `name`: the object whose name is exactly this text.

@@ -754,7 +754,9 @@ function ownPlainMember(
 ): { value: unknown } | undefined | null {
   const descriptor = Object.getOwnPropertyDescriptor(holder, name);
   if (descriptor === undefined) return undefined;
-  if (!('value' in descriptor) || descriptor.enumerable !== true) return null;
+  if (!Object.hasOwn(descriptor, 'value') || descriptor.enumerable !== true) {
+    return null;
+  }
   return { value: descriptor.value };
 }
 
@@ -767,7 +769,8 @@ function ownPlainMember(
 function copyOfPrefixes(list: unknown[]): string[] | undefined {
   // the length of a list is a value of its own that does not show among its keys
   const length = Object.getOwnPropertyDescriptor(list, 'length');
-  const count = length !== undefined && 'value' in length ? length.value : 0;
+  const count =
+    length !== undefined && Object.hasOwn(length, 'value') ? length.value : 0;
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1) {
     return undefined;
   }

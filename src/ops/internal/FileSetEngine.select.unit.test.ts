@@ -387,6 +387,49 @@ describe('checkSelector with a selection that the caller controls beyond its dat
   });
 
   it.each([
+    ['a text', 'polluted'],
+    ['a list', ['pp']],
+  ] as const)(
+    'still refuses a getter, as the member of the selection and as an entry of its list, with `value` in Object.prototype set to %s: the descriptor of a getter has no `value` of its own',
+    async (_kind, polluted) => {
+      // made first: `Object.defineProperty` reads `value` of its descriptor, so it could not make them with the name on the prototype
+      const getterOf = (member: string, value: unknown) =>
+        Object.defineProperty({}, member, {
+          get: () => value,
+          enumerable: true,
+        });
+      const getters = [
+        getterOf('id', 'a'),
+        getterOf('name', 'a'),
+        getterOf('prefixes', ['a']),
+      ];
+      const entry = {
+        prefixes: Object.defineProperty(['a'], '0', {
+          get: () => 'a',
+          enumerable: true,
+        }),
+      };
+
+      await withPolluted('value', polluted, () => {
+        for (const getter of getters) {
+          expect(checkSelector(getter)).toEqual({
+            refusal: 'the selection has a member that is not a plain value',
+          });
+        }
+        expect(checkSelector(entry)).toEqual({
+          refusal:
+            'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
+        });
+        // a plain value is what it was: its descriptor holds `value` itself
+        expect(checkSelector({ id: 'a' })).toEqual({ selector: { id: 'a' } });
+        expect(checkSelector({ prefixes: ['a', 'b'] })).toEqual({
+          selector: { prefixes: ['a', 'b'] },
+        });
+      });
+    }
+  );
+
+  it.each([
     ['id', 'a', { name: 'x' }],
     ['name', 'A name', { id: 'x' }],
     ['prefixes', ['a'], { id: 'x' }],
@@ -1563,6 +1606,17 @@ describe('a member that the engine sets on its own results, in Object.prototype'
     'realms/alpha/toys/a2.json': file('a2', 'Matrix'),
     'realms/bravo/toys/b1.json': file('b1', 'Zion'),
   };
+  // made before any name is put on the prototype: `Object.defineProperty` reads `value` of its descriptor, so it could not make them then
+  const getterAsId = Object.defineProperty({}, 'id', {
+    get: () => 'a1',
+    enumerable: true,
+  });
+  const getterInList = {
+    prefixes: Object.defineProperty(['Zion'], '0', {
+      get: () => 'Zion',
+      enumerable: true,
+    }),
+  };
   const push = async (select: unknown, realm?: string) => {
     const written: string[] = [];
     const outcomes = await mergeAndWriteRealmList({
@@ -1628,6 +1682,8 @@ describe('a member that the engine sets on its own results, in Object.prototype'
     ['a push of a name that no file holds', () => push({ name: 'Nobody' })],
     ['a push with a selection that is refused', () => push({})],
     ['a push with a selection that is not an object', () => push('a1')],
+    ['a push with a getter as the id', () => push(getterAsId)],
+    ['a push with a list that holds a getter', () => push(getterInList)],
     ['the files of a selection of an id', () => merge({ id: 'a2' })],
     [
       'the files of a selection of an id that no file holds',
@@ -1639,6 +1695,8 @@ describe('a member that the engine sets on its own results, in Object.prototype'
     ['a pull of prefixes', () => pull({ prefixes: ['Zi'] })],
     ['a pull with a selection that is refused', () => pull({})],
     ['a pull with a selection that is not an object', () => pull(null)],
+    ['a pull with a getter as the id', () => pull(getterAsId)],
+    ['a pull with a list that holds a getter', () => pull(getterInList)],
   ];
 
   const kinds: [string, () => unknown][] = [
@@ -1651,6 +1709,7 @@ describe('a member that the engine sets on its own results, in Object.prototype'
     ],
   ];
   const polluters = [
+    'value',
     'skipped',
     'selected',
     'refusal',
