@@ -1710,6 +1710,37 @@ describe('the options of apply that cannot be used', () => {
   });
 
   it.each([
+    ['at the top of the policy', () => ({ [`${CLEAR}.constructor`]: 1 })],
+    [
+      'in a section of the policy',
+      () => ({ session: { [`${CLEAR}.__proto__.x`]: 1 } }),
+    ],
+  ])(
+    'says only that the policy is not valid when a key of it is not safe, without the failure that holds the key that the caller wrote: %s',
+    async (_where, makePolicy) => {
+      const setup = await ready();
+      const failure = await setup.frodo.security.mitigate
+        .apply(
+          [setup.finding] as never,
+          {
+            ...base(setup),
+            policy: makePolicy(),
+          } as never
+        )
+        .then(
+          () => undefined,
+          (error: unknown) => error as FrodoError
+        );
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure?.message).toBe('Invalid security policy');
+      expect(failure?.originalErrors ?? []).toHaveLength(0);
+      expect(textsOfFailure(failure)).not.toContain(CLEAR);
+      expect(sinceMark(tenant, setup.mark)).toEqual([]);
+      expect(setup.probe.calls).toHaveLength(0);
+    }
+  );
+
+  it.each([
     ['a version that is text', { lib: CLEAR }],
     ['a version that is a number', { lib: 5 }],
     ['a version of the library that is not one', { lib: '1.x' }],

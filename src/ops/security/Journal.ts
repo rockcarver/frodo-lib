@@ -593,8 +593,10 @@ export function selectSecurityJournalEntries(
 
 /**
  * A member that the object has itself, as data: one that it only inherits is
- * not there, and a getter is never called (it is a selector that cannot be
- * read), so that what is asked of a selector is what it holds.
+ * not there, and a getter of the selector is not called (it is a selector that
+ * cannot be read), so that what is asked of a selector is what it holds. The
+ * entries of a list of finding ids are read one at a time by the caller of this
+ * function, and are not read through a descriptor.
  */
 function ownDatum(object: object, member: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(object, member);

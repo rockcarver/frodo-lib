@@ -872,6 +872,29 @@ describe('the members of an object that it has itself', () => {
     });
   });
 
+  it('reads no value from the prototype for a getter, whatever Object.prototype holds as a value', () => {
+    const called: string[] = [];
+    const withGetter = Object.defineProperty({}, 'g', {
+      get: () => {
+        called.push('g');
+        return 'from the getter';
+      },
+      enumerable: true,
+    });
+    polluted('value', () => {
+      expect(securityOwnMember(withGetter, 'g')).toBeUndefined();
+    });
+    expect(securityOwnMember(withGetter, 'g')).toBeUndefined();
+    expect(called).toEqual([]);
+  });
+
+  it('asks only an object: a text or a function has members of its own that are not read', () => {
+    expect(securityOwnMember('text', 'length')).toBeUndefined();
+    expect(securityOwnMember(() => 1, 'length')).toBeUndefined();
+    expect(securityOwnMember(function named() {}, 'name')).toBeUndefined();
+    expect(securityOwnMember(Object('text'), 'length')).toBe(4);
+  });
+
   it('asks the object and not its prototype whether it has a member', () => {
     expect(securityHasOwn({ a: undefined }, 'a')).toBe(true);
     expect(securityHasOwn({}, 'a')).toBe(false);
