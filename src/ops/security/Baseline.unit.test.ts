@@ -3,6 +3,7 @@ import {
   acceptSecurityBaseline,
   canonicalSecurityRealm,
   compareSecurityBaseline,
+  securityRealmProblem,
   securityRiskAtLeast,
   validateSecurityBaseline,
 } from './Baseline';
@@ -293,6 +294,49 @@ describe('security realm form', () => {
   ])('writes %j as %j', (realm, expected) => {
     expect(canonicalSecurityRealm(realm)).toBe(expected);
   });
+
+  it.each([
+    'alpha',
+    '/alpha',
+    ' alpha ',
+    'alpha\n',
+    '/alpha/',
+    '',
+    '/',
+    '/parent/child/',
+    'Team_1.a-b',
+    'a..b',
+  ])('is a realm name when it is %j', (realm) => {
+    expect(securityRealmProblem(realm)).toBeNull();
+  });
+
+  it.each([
+    'alpha?x=1',
+    'alpha#',
+    '%2e%2e/alpha',
+    'alpha/../bravo',
+    '../alpha',
+    'alpha/.',
+    'alpha/...',
+    '....',
+    'alpha/realms/x',
+    'realms',
+    'a b',
+    'a\\b',
+    'a\nb',
+    'alpha:x',
+    'alpha@x',
+    'ünïcode',
+  ])('is not a realm name when it is %j', (realm) => {
+    expect(securityRealmProblem(realm)).toBe('is not a realm name');
+  });
+
+  it.each([5, null, undefined, {}, ['alpha'], true])(
+    'is not a realm name, and not even text, when it is %j',
+    (realm) => {
+      expect(securityRealmProblem(realm)).toBe('is not text');
+    }
+  );
 
   it('compares a realm in any spelling with the realm stored in the baseline', () => {
     const baseline = twoRealms();

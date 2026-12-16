@@ -1,8 +1,9 @@
 import { FrodoError } from '../FrodoError';
-import { canonicalSecurityRealm } from './Baseline';
+import { canonicalSecurityRealm, securityRealmProblem } from './Baseline';
 import {
   safeSecurityPlanValue,
   SECURITY_EVIDENCE_MAX_DEPTH,
+  securityOwnMember,
   securityPathProblem,
 } from './Safety';
 import type {
@@ -11,7 +12,11 @@ import type {
   SecuritySubject,
   SecurityWritePlan,
 } from './SecurityTypes';
-import { securityRevertProblem, securityWritesProblem } from './Writers';
+import {
+  securityRevertProblem,
+  securityWritesProblem,
+  type SecurityAllowedWrite,
+} from './Writers';
 
 /**
  * Where a journal entry stands.
@@ -90,8 +95,8 @@ export interface SecurityJournalEntry {
 /**
  * The journal of the changes that mitigations make: pure data that a caller
  * stores and hands back, like a baseline. The library never reads or writes a
- * file. Nothing writes a journal yet: the methods that apply and revert a
- * mitigation, which a later change adds, will.
+ * file: the methods that apply and revert a mitigation hand each next journal
+ * to the hook of the caller.
  *
  * @experimental
  */
@@ -261,6 +266,8 @@ export function securityJournalEntryProblem(entry: unknown): string | null {
     return 'has a member that a journal entry does not have';
   for (const member of ['id', 'run', 'findingId', 'realm', 'check'])
     if (!isText(own(entry, member))) return `has no usable ${member}`;
+  // the realm becomes part of a request path, so it must be a realm name
+  if (securityRealmProblem(own(entry, 'realm'))) return 'has no usable realm';
   const subject = own(entry, 'subject');
   if (
     !isPlainObject(subject) ||
@@ -403,6 +410,8 @@ export interface BuildSecurityJournalEntryOptions {
   versions: { lib: string; catalogue: string };
   /** The origin of the check of the finding as the loaded catalogue says it, or `undefined` when the catalogue has no such check: an entry is made only for a check of the library. */
   origin: SecurityOrigin | undefined;
+  /** A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it. */
+  allowed?: readonly SecurityAllowedWrite[];
 }
 
 /**
@@ -432,6 +441,7 @@ export function buildSecurityJournalEntry({
   credential,
   versions,
   origin,
+  allowed,
 }: BuildSecurityJournalEntryOptions):
   { entry: SecurityJournalEntry } | { reason: string } {
   const refuse = (reason: string) => ({ reason });
@@ -474,6 +484,7 @@ export function buildSecurityJournalEntry({
     check: finding.check,
     origin,
     writes: plan.writes,
+    allowed,
   });
   if (unlisted) return refuse(unlisted);
   const entry: SecurityJournalEntry = {
@@ -488,7 +499,7 @@ export function buildSecurityJournalEntry({
     credential,
     versions: { lib: versions.lib, catalogue: versions.catalogue },
     changes,
-    reversible: plan.report?.reversible === true,
+    reversible: securityOwnMember(plan.report, 'reversible') === true,
   };
   const problem = securityJournalEntryProblem(entry);
   if (problem) return refuse(`The entry ${problem}`);
@@ -506,11 +517,13 @@ export function buildSecurityJournalEntry({
  * @internal
  * @param entry - A journal entry.
  * @param origin - The origin of the check of the entry as the loaded catalogue says it, or `undefined` when the catalogue has no such check.
+ * @param allowed - A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed text, or null.
  */
 export function securityJournalRevertProblem(
   entry: SecurityJournalEntry,
-  origin: SecurityOrigin | undefined
+  origin: SecurityOrigin | undefined,
+  allowed?: readonly SecurityAllowedWrite[]
 ): string | null {
   switch (entry.status) {
     case 'reverted':
@@ -527,6 +540,7 @@ export function securityJournalRevertProblem(
             check: entry.check,
             origin,
             changes: entry.changes,
+            allowed,
           })
         : 'The mitigation of this entry cannot be reverted';
   }
@@ -551,32 +565,87 @@ export interface SecurityJournalSelector {
  * @param journal - The journal read by the caller.
  * @param selector - The run and the finding ids.
  * @returns The selected entries, whatever their status.
- * @throws FrodoError if the journal is not usable, or the selector names nothing.
+ * @throws FrodoError if the journal is not usable, or the selector cannot be read or names nothing.
  */
 export function selectSecurityJournalEntries(
   journal: unknown,
-  { run, findingIds }: SecurityJournalSelector
+  selector: SecurityJournalSelector
 ): SecurityJournalEntry[] {
   validateSecurityJournal(journal);
-  if (run !== undefined && typeof run !== 'string')
-    throw new FrodoError('The run to select is not text');
-  if (
-    findingIds !== undefined &&
-    (!Array.isArray(findingIds) ||
-      findingIds.some((findingId) => typeof findingId !== 'string'))
-  )
-    throw new FrodoError('The finding ids to select are not a list of text');
+  const { run, findingIds } = readSecurityJournalSelector(selector);
   if (!run && !findingIds?.length)
     throw new FrodoError(
       'Name the run or the findings whose entries to select'
     );
-  return journal.entries
-    .filter(
-      (entry) =>
-        (!run || entry.run === run) &&
-        (!findingIds?.length || findingIds.includes(entry.findingId))
-    )
-    .map((entry) => structuredClone(entry));
+  try {
+    return journal.entries
+      .filter(
+        (entry) =>
+          (!run || entry.run === run) &&
+          (!findingIds?.length || findingIds.includes(entry.findingId))
+      )
+      .map((entry) => structuredClone(entry));
+  } catch {
+    // a journal that validation passed but that is not data to copy, such as a proxy as a change
+    throw new FrodoError('The security journal cannot be read');
+  }
+}
+
+/**
+ * A member that the object has itself, as data: one that it only inherits is
+ * not there, and a getter of the selector is not called (it is a selector that
+ * cannot be read), so that what is asked of a selector is what it holds. The
+ * entries of a list of finding ids are read one at a time by the caller of this
+ * function, and are not read through a descriptor.
+ */
+function ownDatum(object: object, member: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(object, member);
+  if (descriptor === undefined) return undefined;
+  if (!Object.hasOwn(descriptor, 'value')) throw new Error('a getter');
+  return descriptor.value;
+}
+
+/**
+ * The run and the finding ids of a selector, as plain values: the selector is
+ * the caller's, so reading it may throw, and only a `FrodoError` leaves.
+ */
+function readSecurityJournalSelector(selector: unknown): {
+  run?: string;
+  findingIds?: string[];
+} {
+  if (typeof selector !== 'object' || selector === null)
+    throw new FrodoError('The selector is not an object');
+  let run: unknown;
+  let findingIds: unknown;
+  let ids: string[] | undefined;
+  try {
+    // members that the selector has itself, as data: one that it only inherits is not there
+    run = ownDatum(selector, 'run');
+    findingIds = ownDatum(selector, 'findingIds');
+    if (Array.isArray(findingIds)) {
+      // one entry at a time, and the first that is not text ends it, so that a list of the length of
+      // a sparse list that holds nothing is refused at once and never expanded
+      ids = [];
+      for (let position = 0; position < findingIds.length; position++) {
+        const findingId: unknown = findingIds[position];
+        if (typeof findingId !== 'string') {
+          ids = undefined;
+          break;
+        }
+        ids.push(findingId);
+      }
+    }
+  } catch {
+    throw new FrodoError('The selector cannot be read');
+  }
+  if (run !== undefined && typeof run !== 'string')
+    throw new FrodoError('The run to select is not text');
+  if (
+    findingIds !== undefined &&
+    (!ids || ids.some((findingId) => typeof findingId !== 'string'))
+  )
+    throw new FrodoError('The finding ids to select are not a list of text');
+  return { run: run as string | undefined, findingIds: ids };
 }
 
 /**
@@ -589,13 +658,15 @@ export function selectSecurityJournalEntries(
  * @param journal - The journal read by the caller.
  * @param selector - The run and the finding ids.
  * @param originOf - The origin of a check as the loaded catalogue says it, `undefined` for a check that it does not have. Required, and never a constant: a catalogue that cannot answer reverts nothing.
+ * @param allowed - A list of writes other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns The entries to revert, as copies, in the order of the journal.
- * @throws FrodoError if the journal is not usable, or the selector names nothing.
+ * @throws FrodoError if the journal is not usable, or the selector cannot be read or names nothing.
  */
 export function findRevertibleSecurityJournalEntries(
   journal: unknown,
   selector: SecurityJournalSelector,
-  originOf: (check: string) => SecurityOrigin | undefined
+  originOf: (check: string) => SecurityOrigin | undefined,
+  allowed?: readonly SecurityAllowedWrite[]
 ): SecurityJournalEntry[] {
   // A catalogue that cannot answer (no function, or one that throws) knows no
   // check of the library: nothing is reverted.
@@ -608,6 +679,7 @@ export function findRevertibleSecurityJournalEntries(
   };
   return selectSecurityJournalEntries(journal, selector).filter(
     (entry) =>
-      securityJournalRevertProblem(entry, originOfEntry(entry)) === null
+      securityJournalRevertProblem(entry, originOfEntry(entry), allowed) ===
+      null
   );
 }

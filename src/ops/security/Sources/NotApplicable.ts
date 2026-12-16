@@ -2,6 +2,7 @@ import type { State } from '../../../shared/State';
 import { isOperationNotAvailable } from '../../../utils/OperationNotAvailableUtils';
 import { canonicalSecurityRealm } from '../Baseline';
 import { SecuritySourceNotApplicableError } from '../Evaluate';
+import { securityOwnMember } from '../Safety';
 
 /**
  * True when the failure, or every failure it wraps, is HTTP 403 or the code
@@ -12,14 +13,19 @@ import { SecuritySourceNotApplicableError } from '../Evaluate';
 function isRefusal(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== 'object' || depth > 6) return false;
   if (isOperationNotAvailable(error)) return true;
-  const { response, httpStatus, originalErrors } = error as {
-    response?: { status?: unknown };
-    httpStatus?: unknown;
-    originalErrors?: unknown;
-  };
+  // The first line asks the shared `isOperationNotAvailable`, which reads the failure through the prototype and
+  // runs getters; the members read below are own members, and one that a prototype holds is not a refusal that
+  // was made. A polluted `Object.prototype` can therefore change only whether a read counts as refused or as
+  // unreadable, never a write.
+  const response = securityOwnMember(error, 'response');
+  const httpStatus = securityOwnMember(error, 'httpStatus');
+  const originalErrors = securityOwnMember(error, 'originalErrors');
   const wrapsSeveral =
     Array.isArray(originalErrors) && originalErrors.length > 1;
-  if (!wrapsSeveral && (response?.status === 403 || httpStatus === 403))
+  if (
+    !wrapsSeveral &&
+    (securityOwnMember(response, 'status') === 403 || httpStatus === 403)
+  )
     return true;
   return (
     Array.isArray(originalErrors) &&

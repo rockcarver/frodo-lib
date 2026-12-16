@@ -1,21 +1,57 @@
+import { deriveState, type State } from '../../../shared/State';
 import { securityReadBackDifferences } from '../ReadBack';
-import type { SecurityOrigin, SecurityResolvedWrite } from '../SecurityTypes';
+import type {
+  SecurityOrigin,
+  SecurityResolvedWrite,
+  SecuritySourceName,
+} from '../SecurityTypes';
+import { createAuthenticationSettingsWriter } from './AuthenticationSettings';
 
 /**
- * What a writer of one source can do: read the whole object of the source, and
- * write the whole object back. It mirrors `SecuritySourceReader`, which only
- * reads. A writer is the only code that sends a change to a tenant, and it is
- * reached only through the list {@link ALLOWED_SECURITY_WRITES}.
- *
- * This is a type only: no writer implements it yet.
+ * What a writer of one source can do: read the whole object of the source,
+ * say whether an object may be sent, and write the whole object back. It
+ * mirrors `SecuritySourceReader`, which only reads. A writer is the only code
+ * that sends a change to a tenant, and it is reached only for a write that is
+ * on the list {@link ALLOWED_SECURITY_WRITES}.
  *
  * @internal
  */
 export interface SecuritySourceWriter {
   /** The whole object of the source, raw, as the platform answers now. */
   read(): Promise<unknown>;
-  /** Replace the whole object of the source; the answer of the platform is not trusted, a read follows. */
+  /** Why the object may not be sent, as a fixed text that names no value, or `undefined` when it may. Asked before the journal is written, so that no entry says "not known" for a request that was never made. */
+  refuse(whole: unknown): string | undefined;
+  /** Replace the whole object of the source; the answer of the platform is not trusted, a read follows. Refuses what `refuse` refuses, without a request. */
   write(whole: unknown): Promise<void>;
+}
+
+/**
+ * The writer of a source, for one realm, or `undefined` for a source that has
+ * none: a source that no writer is written for is never written, whatever a
+ * plan says. The state is a view of the one it is given, with the realm set, so
+ * that the state of the caller is never changed.
+ *
+ * @internal
+ * @param options - The source, the canonical realm and the state.
+ * @returns The writer, or `undefined`.
+ */
+export function createSecuritySourceWriter({
+  source,
+  realm,
+  state,
+}: {
+  source: SecuritySourceName | undefined;
+  realm: string;
+  state: State;
+}): SecuritySourceWriter | undefined {
+  switch (source) {
+    case 'authn-settings':
+      return createAuthenticationSettingsWriter({
+        state: deriveState(state, { getRealm: () => realm }),
+      });
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -63,6 +99,17 @@ export const ALLOWED_SECURITY_WRITES: readonly SecurityAllowedWrite[] = frozen([
   },
 ]);
 
+/**
+ * The list of writes that a call is made against: the list that the options
+ * have themselves, or the list of the library. Read as an own member only, so
+ * that a polluted `Object.prototype` cannot put a list there.
+ */
+const listOf = (options: {
+  allowed?: readonly SecurityAllowedWrite[];
+}): readonly SecurityAllowedWrite[] =>
+  (Object.hasOwn(options, 'allowed') ? options.allowed : undefined) ??
+  ALLOWED_SECURITY_WRITES;
+
 /** Whether two values are the same, with no conversion of one into the other: `0` is not `false`, and `[]` is not `''`. */
 const sameValue = (left: unknown, right: unknown): boolean =>
   securityReadBackDifferences(left, right).total === 0;
@@ -80,6 +127,31 @@ const isRow = (
   );
 
 /**
+ * Why a check can have no write made for it, whatever its plan says, or null
+ * when it can: it is not a check of the library (its origin, as the loaded
+ * catalogue says it, is not `frodo`), or it has no row on the list. It needs
+ * no plan and no request, so a caller asks it first. The answer is a fixed
+ * text that names no check.
+ *
+ * @internal
+ * @param options - The id of the check, its origin as the loaded catalogue says it, and `allowed`, a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
+ * @returns A fixed reason, or null.
+ */
+export function securityCheckProblem(options: {
+  check: string;
+  origin: SecurityOrigin | undefined;
+  allowed?: readonly SecurityAllowedWrite[];
+}): string | null {
+  const { check, origin } = options;
+  const allowed = listOf(options);
+  if (origin !== 'frodo')
+    return 'A check of a customer layer is never written by the library';
+  return allowed.some((row) => row.check === check)
+    ? null
+    : 'The check is not on the list of checks that the library may write';
+}
+
+/**
  * Why the writes of a plan are not on the list of writes the library may make,
  * or null when they are. Every step that changes something must be a `set` of
  * a row of the list for this check, with the value the property has now and the
@@ -89,23 +161,20 @@ const isRow = (
  * never written. The answer is a fixed text that names no check, path or value.
  *
  * @internal
- * @param options - The id and origin of the check of the finding, and the raw writes of its plan.
+ * @param options - The id and origin of the check of the finding, and the raw writes of its plan; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
-export function securityWritesProblem({
-  check,
-  origin,
-  writes,
-}: {
+export function securityWritesProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   writes: SecurityResolvedWrite[];
+  allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
-  if (origin !== 'frodo')
-    return 'A check of a customer layer is never written by the library';
-  const rows = ALLOWED_SECURITY_WRITES.filter((row) => row.check === check);
-  if (!rows.length)
-    return 'The check is not on the list of checks that the library may write';
+  const { check, origin, writes } = options;
+  const allowed = listOf(options);
+  const checkProblem = securityCheckProblem({ check, origin, allowed });
+  if (checkProblem) return checkProblem;
+  const rows = allowed.filter((row) => row.check === check);
   const changing = writes.filter((write) => write.writes);
   if (!changing.length) return 'There is no write to make';
   const listed = (write: SecurityResolvedWrite): boolean =>
@@ -130,21 +199,20 @@ export function securityWritesProblem({
  * check, path or value.
  *
  * @internal
- * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, and the changes of the entry.
+ * @param options - The id of the check of the entry, its origin as the loaded catalogue says it, and the changes of the entry; `allowed` is a list other than the list of the library, for a test that needs a second row. Code that writes never passes it.
  * @returns A fixed reason, or null.
  */
-export function securityRevertProblem({
-  check,
-  origin,
-  changes,
-}: {
+export function securityRevertProblem(options: {
   check: string;
   origin: SecurityOrigin | undefined;
   changes: { path: string; from: unknown; to: unknown }[];
+  allowed?: readonly SecurityAllowedWrite[];
 }): string | null {
+  const { check, origin, changes } = options;
+  const allowed = listOf(options);
   if (origin !== 'frodo')
     return 'A check of a customer layer is never reverted by the library';
-  const rows = ALLOWED_SECURITY_WRITES.filter((row) => row.check === check);
+  const rows = allowed.filter((row) => row.check === check);
   if (!rows.length)
     return 'The check of this entry is not on the list of checks that the library may write';
   if (!changes.length) return 'There is no change to revert';

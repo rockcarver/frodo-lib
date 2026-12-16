@@ -4195,6 +4195,28 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Does not write to the tenant: reads the sources of the checks of the given findings once and plans their mitigations on the data that is there now. The result holds, in writes, the raw configuration values that would be written and the values they replace (whole and unmasked, so they can include secrets that a finding never shows: see https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md), and must be handled like the configuration itself: do not print, log, store or send it. The printable form is report. The read-only dispatch takes only count, read, list and search, so this method stays out of it. Deferred to W7 for MCP policy review.',
   },
+  'security.mitigate.apply': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: true,
+    mutating: true,
+    riskClass: 'critical',
+    notes:
+      'Writes to the tenant: sends the whole authentication settings of one realm back with one property changed, for an approved finding of a check of the library that is on the list of writes the library may make, to a Cloud tenant that is neither immutable nor locked. The change is journaled through a hook before it is made and read back after it. It is never to be reached by an autonomous client without a person who approved the plan: the approval is the digest of the raw writes that the plan holds. The result and the journal hold raw configuration values (whole and unmasked: see https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md) and must be handled like the configuration itself. The read-only dispatch takes only count, read, list and search, so this method stays out of it. Excluded until W9 reviews the MCP policy for writes.',
+  },
+  'security.mitigate.revert': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityJournal',
+    argumentMode: 'named',
+    supportsRealm: true,
+    mutating: true,
+    riskClass: 'critical',
+    notes:
+      'Writes to the tenant: writes back the value that a journal says a mitigation replaced, for the entries of a run or of findings that are the inverse of a write on the list of writes the library may make, and only while the property still has the value the mitigation gave it. The change is journaled through a hook before it is made and read back after it. The journal is data that the caller hands back, so what an entry says is never enough to write it. The journal and the result hold raw configuration values (whole and unmasked: see https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md) and must be handled like the configuration itself. The read-only dispatch takes only count, read, list and search, so this method stays out of it. Excluded until W9 reviews the MCP policy for writes.',
+  },
 
   // ---------------------------------------------------------------------
   // utils.* — reviewed against "would an autonomous agentic MCP client

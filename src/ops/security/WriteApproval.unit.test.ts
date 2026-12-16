@@ -10,6 +10,7 @@
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
@@ -216,6 +217,76 @@ describe('the digest of what a plan would write and ask', () => {
     );
     expect(text).not.toContain(secret);
   });
+
+  describe('for writes that cannot be written out', () => {
+    const NOT_WRITTEN_OUT =
+      'The raw writes of a plan cannot be written out, so no approval can be bound to them';
+    const refusal = (writes: SecurityResolvedWrite[]): unknown => {
+      try {
+        securityWritesDigest(writes, undefined);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    const hold = () => {
+      const list: unknown[] = ['a'];
+      list.push(list);
+      return list;
+    };
+
+    it.each([
+      ['a list that holds itself', () => [setStep('a.b', hold(), true)]],
+      [
+        'an object that holds itself',
+        () => {
+          const self: Record<string, unknown> = {};
+          self.self = self;
+          return [setStep('a.b', self, true)];
+        },
+      ],
+      ['a BigInt', () => [setStep('a.b', 1n, true)]],
+      [
+        'a member that throws when it is read',
+        () => [
+          setStep(
+            'a.b',
+            Object.defineProperty({}, 'x', {
+              enumerable: true,
+              get() {
+                throw new Error('placeholder-secret-value-0002');
+              },
+            }),
+            true
+          ),
+        ],
+      ],
+    ])('refuses %s with a FrodoError of a fixed text', (_what, make) => {
+      const error = refusal(make());
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).message).toBe(NOT_WRITTEN_OUT);
+    });
+
+    it('does not carry the cause, which can hold a value', () => {
+      const error = refusal([
+        setStep(
+          'a.b',
+          Object.defineProperty({}, 'x', {
+            enumerable: true,
+            get() {
+              throw new Error('placeholder-secret-value-0003');
+            },
+          }),
+          true
+        ),
+      ]) as FrodoError;
+      expect(JSON.stringify(error.message)).not.toContain('placeholder');
+      expect(JSON.stringify(error.getCombinedMessage())).not.toContain(
+        'placeholder'
+      );
+      expect(error.originalErrors ?? []).toEqual([]);
+    });
+  });
 });
 
 describe('the check of an approval against a fresh plan', () => {
@@ -242,6 +313,41 @@ describe('the check of an approval against a fresh plan', () => {
 
   it('approves the plan whose digest it holds, for the finding that the caller saw', () => {
     expect(check(approved)).toEqual({ approved: true });
+  });
+
+  it('does not complete an approval from a polluted Object.prototype: a member that the approval lacks is a member that it does not have', () => {
+    const polluted: Record<string, unknown> = { ...approved };
+    for (const [name, value] of Object.entries(polluted))
+      Object.defineProperty(Object.prototype, name, {
+        value,
+        configurable: true,
+        writable: true,
+        enumerable: false,
+      });
+    try {
+      expect(check({} as SecurityWriteApproval)).toEqual({
+        approved: false,
+        reason: 'The approval is not well formed',
+      });
+      expect(
+        check({ findingId: approved.findingId } as SecurityWriteApproval)
+      ).toEqual({
+        approved: false,
+        reason: 'The approval is not well formed',
+      });
+      expect(
+        check({
+          writesDigest: approved.writesDigest,
+        } as SecurityWriteApproval)
+      ).toEqual({
+        approved: false,
+        reason: 'The approval is not well formed',
+      });
+      expect(check(approved)).toEqual({ approved: true });
+    } finally {
+      for (const name of Object.keys(polluted))
+        delete (Object.prototype as unknown as Record<string, unknown>)[name];
+    }
   });
 
   it.each([
@@ -279,6 +385,34 @@ describe('the check of an approval against a fresh plan', () => {
     [
       'an approval with an empty digest',
       { ...approved, writesDigest: '' },
+      'The approval is not well formed',
+    ],
+    [
+      'an approval that only inherits its members',
+      Object.create(approved) as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval whose members are getters of a class',
+      new (class {
+        get findingId() {
+          return approved.findingId;
+        }
+        get writesDigest() {
+          return approved.writesDigest;
+        }
+      })() as SecurityWriteApproval,
+      'The approval is not well formed',
+    ],
+    [
+      'an approval whose members are getters of its own, which are never called',
+      Object.defineProperties(
+        {},
+        {
+          findingId: { get: () => approved.findingId, enumerable: true },
+          writesDigest: { get: () => approved.writesDigest, enumerable: true },
+        }
+      ) as SecurityWriteApproval,
       'The approval is not well formed',
     ],
     [

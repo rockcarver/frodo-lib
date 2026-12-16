@@ -345,8 +345,9 @@ function isReferenceOrNothing(value: unknown): boolean {
  * of another shape, a reference with a default, a reference with text around it) is refused.
  * @param {Record<string, unknown>} settings the settings of a realm, as the tenant answered them or as a file holds them after its placeholders are filled
  * @returns {string | undefined} the sentence that names every place that is refused and never shows a value, or undefined when none is
+ * @internal
  */
-function refuseSharedSecretInTheClear(
+export function refuseSharedSecretInTheClear(
   settings: Record<string, unknown>
 ): string | undefined {
   const refused: string[] = [];

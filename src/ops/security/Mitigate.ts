@@ -7,6 +7,7 @@ import {
   securityFindingIdMatches,
   type SecurityFindingCapture,
 } from './Evaluate';
+import { securityOwnMember } from './Safety';
 import type {
   SecurityCheck,
   SecurityDeployment,
@@ -37,6 +38,25 @@ export interface ResolveSecurityWritePlansOptions {
   realm: string;
   readSource: SecuritySourceReader;
   params?: Record<string, Record<string, unknown>>;
+}
+
+/**
+ * What a plan was resolved from, for the code that writes: the plan itself, and
+ * for a plan that is `ready` the check of the library's catalogue that the live
+ * finding belongs to, the live object of the source that the plan was resolved
+ * and proven on, and the resolved parameters. The object is the live one: copy
+ * it before you change it. The public plan result holds only `plan`.
+ *
+ * @internal
+ */
+export interface ResolvedSecurityWritePlan {
+  plan: SecurityWritePlan;
+  /** The check of the loaded catalogue that the live finding belongs to; present when the plan is `ready`. */
+  check?: SecurityCheck;
+  /** The data that the plan was resolved from (the whole answer of the source, or the one element of an `each` check); present when the plan is `ready`. */
+  data?: unknown;
+  /** The resolved parameters of the mitigation; present when the plan is `ready`. */
+  params?: Record<string, unknown>;
 }
 
 const errorText = (error: unknown): string =>
@@ -149,7 +169,28 @@ const digestHead = (id: string): string => {
  * @param options - The findings, the catalogue, the policy, the deployment, the realm and the source reader.
  * @returns One plan for each finding, in the order of the findings.
  */
-export async function resolveSecurityWritePlans({
+export async function resolveSecurityWritePlans(
+  options: ResolveSecurityWritePlansOptions
+): Promise<SecurityWritePlan[]> {
+  return (await resolveSecurityWritePlansDetailed(options)).map(
+    ({ plan }) => plan
+  );
+}
+
+/**
+ * The same resolution as {@link resolveSecurityWritePlans}, one code path, that
+ * also hands back, for each plan that is `ready`, what the plan was resolved
+ * from: the check of the loaded catalogue, the live data and the parameters.
+ * The code that writes builds its request from them and from nothing that a
+ * caller passed in. The plans are the same objects that the public function
+ * returns.
+ *
+ * @internal
+ * @param options - The findings, the catalogue, the policy, the deployment, the realm and the source reader.
+ * @returns One result for each finding, in the order of the findings.
+ * @throws FrodoError if the raw writes of a plan cannot be written out to take their digest.
+ */
+export async function resolveSecurityWritePlansDetailed({
   findings,
   loaded,
   policy,
@@ -157,8 +198,11 @@ export async function resolveSecurityWritePlans({
   realm,
   readSource,
   params = {},
-}: ResolveSecurityWritePlansOptions): Promise<SecurityWritePlan[]> {
+}: ResolveSecurityWritePlansOptions): Promise<ResolvedSecurityWritePlan[]> {
   const plans: SecurityWritePlan[] = [];
+  const details = new Map<number, Omit<ResolvedSecurityWritePlan, 'plan'>>();
+  const resolved = (): ResolvedSecurityWritePlan[] =>
+    plans.map((plan, index) => ({ plan, ...details.get(index) }));
   const pending: { index: number; id: string; check: SecurityCheck }[] = [];
   const refuse = (
     index: number,
@@ -192,7 +236,7 @@ export async function resolveSecurityWritePlans({
     }
     pending.push({ index, id: finding.id, check });
   }
-  if (!pending.length) return plans;
+  if (!pending.length) return resolved();
 
   // Only the checks of the findings run, so only their sources are read.
   const requested = [...new Set(pending.map((item) => item.check))];
@@ -323,7 +367,7 @@ export async function resolveSecurityWritePlans({
       };
       continue;
     }
-    const { simulation, reason } = await simulateOnLiveData({
+    const simulated = await simulateOnLiveData({
       check,
       data: capture.data,
       writes,
@@ -332,6 +376,19 @@ export async function resolveSecurityWritePlans({
       realm,
       params,
     });
+    // members that the answer has itself: a member that it lacks is not one that a prototype can give
+    const { simulation } = simulated;
+    const reason = securityOwnMember(simulated, 'reason') as string | undefined;
+    // the digest is worked out first: for writes that cannot be written out it throws a FrodoError
+    const writesDigest = simulation.clears
+      ? securityWritesDigest(writes, report.preconditions)
+      : undefined;
+    if (simulation.clears)
+      details.set(index, {
+        check: capture.check,
+        data: capture.data,
+        params: capture.params,
+      });
     plans[index] = {
       ...known,
       status: simulation.clears ? 'ready' : 'refused',
@@ -339,10 +396,8 @@ export async function resolveSecurityWritePlans({
       report,
       simulation,
       ...(reason ? { reason } : {}),
-      ...(simulation.clears
-        ? { writesDigest: securityWritesDigest(writes, report.preconditions) }
-        : {}),
+      ...(writesDigest ? { writesDigest } : {}),
     };
   }
-  return plans;
+  return resolved();
 }

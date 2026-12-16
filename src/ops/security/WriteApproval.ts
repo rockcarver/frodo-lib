@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
+import { FrodoError } from '../FrodoError';
+import { securityOwnMember } from './Safety';
 import type {
   SecurityPrecondition,
   SecurityResolvedWrite,
   SecurityWriteApproval,
   SecurityWritePlan,
 } from './SecurityTypes';
+
+const WRITES_NOT_WRITTEN_OUT =
+  'The raw writes of a plan cannot be written out, so no approval can be bound to them';
 
 /** JSON text in which the members of every object are in sorted order, so that equal data gives equal text. */
 const canonicalJson = (value: unknown): string =>
@@ -29,6 +34,7 @@ const canonicalJson = (value: unknown): string =>
  * @param writes - The raw writes of a plan.
  * @param preconditions - The preconditions of the printable plan of the same finding.
  * @returns The digest.
+ * @throws FrodoError if the writes cannot be written out (a value that holds itself, that no stack can walk, or that JSON cannot hold): no approval can be bound to them. The message is fixed and holds none of the values.
  */
 export function securityWritesDigest(
   writes: SecurityResolvedWrite[],
@@ -37,9 +43,14 @@ export function securityWritesDigest(
   const confirm = (preconditions ?? [])
     .filter((precondition) => precondition.kind === 'confirm')
     .map((precondition) => precondition.message);
-  return createHash('sha256')
-    .update(canonicalJson({ v: 1, writes, confirm }))
-    .digest('hex');
+  let text: string;
+  try {
+    text = canonicalJson({ v: 1, writes, confirm });
+  } catch {
+    // never the cause: it can hold a value, and its class depends on the engine
+    throw new FrodoError(WRITES_NOT_WRITTEN_OUT);
+  }
+  return createHash('sha256').update(text).digest('hex');
 }
 
 /**
@@ -74,15 +85,18 @@ export function checkSecurityWriteApproval({
   const refuse = (reason: string) => ({ approved: false as const, reason });
   if (approval === undefined || approval === null)
     return refuse('The finding has no approval');
+  // the members are read as the approval has them itself: one that it only inherits is not there
+  const approvedFinding = securityOwnMember(approval, 'findingId');
+  const approvedDigest = securityOwnMember(approval, 'writesDigest');
   if (
     typeof approval !== 'object' ||
-    typeof approval.findingId !== 'string' ||
-    !approval.findingId ||
-    typeof approval.writesDigest !== 'string' ||
-    !approval.writesDigest
+    typeof approvedFinding !== 'string' ||
+    !approvedFinding ||
+    typeof approvedDigest !== 'string' ||
+    !approvedDigest
   )
     return refuse('The approval is not well formed');
-  if (approval.findingId !== plan.findingId)
+  if (approvedFinding !== plan.findingId)
     return refuse('The approval is for another finding');
   if (plan.status !== 'ready')
     return refuse('The plan is not ready, so there is nothing to approve');
@@ -96,12 +110,18 @@ export function checkSecurityWriteApproval({
     );
   let digest: string;
   try {
-    digest = securityWritesDigest(plan.writes, plan.report?.preconditions);
+    const preconditions = securityOwnMember(plan.report, 'preconditions');
+    digest = securityWritesDigest(
+      plan.writes,
+      Array.isArray(preconditions)
+        ? (preconditions as SecurityPrecondition[])
+        : undefined
+    );
   } catch {
     // writes that cannot be written out (a cycle, a nest too deep for any stack) are not what was approved
     return refuse('What would be written is not what was approved');
   }
-  if (approval.writesDigest !== digest)
+  if (approvedDigest !== digest)
     return refuse('What would be written is not what was approved');
   return { approved: true };
 }

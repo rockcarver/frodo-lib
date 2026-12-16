@@ -160,3 +160,52 @@ export function securityReadBackDifferences(
   walk(expected, actual, '.', 0);
   return { paths, total };
 }
+
+/**
+ * The only member that a comparison of a stored object leaves out: the
+ * revision of the object, at the top level and nowhere else. A platform that
+ * keeps a revision of what it stores may change it by itself whenever it
+ * stores the object, so a changed revision is not a change of the
+ * configuration; a member of that name anywhere deeper is data, and counts.
+ *
+ * @internal
+ */
+export const SECURITY_STORED_OBJECT_REVISION = '_rev';
+
+/** An object without its top-level revision; a value that is not an object is returned as it is. */
+const withoutRevision = (value: unknown): unknown => {
+  if (shapeOf(value) !== 'object') return value;
+  const copy: Record<string, unknown> = {};
+  for (const name of Object.keys(value as Record<string, unknown>))
+    if (name !== SECURITY_STORED_OBJECT_REVISION)
+      // defined, not assigned: a member named `__proto__` is data, never a prototype
+      Object.defineProperty(copy, name, {
+        value: own(value as Record<string, unknown>, name),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+  return copy;
+};
+
+/**
+ * Compare an object that was stored and read back with the object that was
+ * expected, as {@link securityReadBackDifferences} does, except that the
+ * top-level revision of both is left out ({@link SECURITY_STORED_OBJECT_REVISION}):
+ * every other path counts, a revision that sits deeper included. Only the
+ * paths are returned, never a value.
+ *
+ * @internal
+ * @param expected - The object that the write should have produced.
+ * @param actual - The object that was read back.
+ * @returns The paths that differ, and how many there are.
+ */
+export function securityStoredObjectDifferences(
+  expected: unknown,
+  actual: unknown
+): SecurityReadBackDifferences {
+  return securityReadBackDifferences(
+    withoutRevision(expected),
+    withoutRevision(actual)
+  );
+}
