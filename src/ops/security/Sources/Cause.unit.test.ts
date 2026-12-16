@@ -79,6 +79,74 @@ describe('the failure of a security read', () => {
       expect(messageOf(Object.assign(new Error('x'), { code }))).toBe(BASE);
   });
 
+  describe('names a code only when it is one that is known', () => {
+    it.each([
+      'ECONNREFUSED',
+      'ECONNRESET',
+      'ECONNABORTED',
+      'ENOTFOUND',
+      'ETIMEDOUT',
+      'EAI_AGAIN',
+      'EPIPE',
+      'EHOSTUNREACH',
+      'ENETUNREACH',
+      'ERR_NETWORK',
+    ])('names the network code %s', (code) => {
+      expect(messageOf(Object.assign(new Error('x'), { code }))).toBe(
+        `${BASE} (${code})`
+      );
+    });
+
+    it.each([
+      'CERT_HAS_EXPIRED',
+      'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+      'SELF_SIGNED_CERT_IN_CHAIN',
+      'DEPTH_ZERO_SELF_SIGNED_CERT',
+      'ERR_TLS_CERT_ALTNAME_INVALID',
+    ])('names the certificate code %s', (code) => {
+      expect(messageOf(Object.assign(new Error('x'), { code }))).toBe(
+        `${BASE} (${code})`
+      );
+    });
+
+    it('names every code of the library, with the status when there is one', () => {
+      for (const code of FrodoError.codes) {
+        expect(messageOf(Object.assign(new Error('x'), { code }))).toBe(
+          `${BASE} (${code})`
+        );
+        expect(messageOf(answer(403, { code }))).toBe(
+          `${BASE} (HTTP 403, ${code})`
+        );
+      }
+    });
+
+    it.each([
+      ['a secret that is shaped like a code', 'SECRETTOKEN123'],
+      ['a key that is shaped like a code', 'AKIAIOSFODNN7EXAMPLE'],
+      ['a word that names a password', 'PASSWORD_HUNTER2'],
+      ['a code of the client that is not on the list', 'ERR_BAD_RESPONSE'],
+      ['a known code in lower case', 'econnrefused'],
+      ['a known code with a blank', 'ECONNREFUSED '],
+      ['a known code with a suffix', 'ECONNREFUSED2'],
+      ['a known code with a prefix', 'XECONNREFUSED'],
+    ])('names no code that is %s', (_name, code) => {
+      expect(messageOf(Object.assign(new Error('x'), { code }))).toBe(BASE);
+      expect(messageOf(answer(500, { code }))).toBe(`${BASE} (HTTP 500)`);
+      expect(
+        messageOf(
+          Object.assign(new Error('x'), {
+            originalErrors: [Object.assign(new Error('y'), { code })],
+          })
+        )
+      ).toBe(BASE);
+    });
+
+    it('does not take the name of a member of Object.prototype for a known code', () => {
+      for (const code of ['constructor', 'toString', '__proto__', 'valueOf'])
+        expect(messageOf(Object.assign(new Error('x'), { code }))).toBe(BASE);
+    });
+  });
+
   it.each([
     ['below 100', 99],
     ['above 599', 600],
@@ -157,6 +225,102 @@ describe('the failure of a security read', () => {
         }),
       });
       expect(messageOf(hostileList)).toBe(BASE);
+    });
+
+    it('never runs an accessor of the failure, and reads no member that an accessor holds', () => {
+      let runs = 0;
+      const accessor = (holder: object, name: string, value: unknown) =>
+        Object.defineProperty(holder, name, {
+          enumerable: true,
+          get() {
+            runs++;
+            return value;
+          },
+        });
+      const response = accessor({}, 'status', 404);
+      const cases: Record<string, Error> = {
+        'a status in a response': Object.assign(new Error('x'), { response }),
+        'a response': accessor(new Error('x'), 'response', { status: 404 }),
+        'an httpStatus': accessor(new Error('x'), 'httpStatus', 404),
+        'a library code': accessor(
+          new Error('x'),
+          'code',
+          'OPERATION_NOT_AVAILABLE'
+        ),
+        'a transport code': accessor(new Error('x'), 'code', 'ECONNREFUSED'),
+        'the list of wrapped errors': accessor(
+          new Error('x'),
+          'originalErrors',
+          [answer(404)]
+        ),
+        'an element of the list of wrapped errors': Object.assign(
+          new Error('x'),
+          { originalErrors: accessor([], 0, answer(404)) }
+        ),
+      };
+      for (const [name, failure] of Object.entries(cases)) {
+        runs = 0;
+        // an accessor that holds a value is no answer: nothing is read from it, nothing is run
+        expect({ name, text: messageOf(failure) }).toEqual({
+          name,
+          text: BASE,
+        });
+        expect({ name, status: securityFailureStatus(failure) }).toEqual({
+          name,
+          status: undefined,
+        });
+        expect({ name, runs }).toEqual({ name, runs: 0 });
+      }
+    });
+
+    it('keeps a cause that has no accessor as the cause, with the fields that the error takes from it', () => {
+      const cause = answer(404, { code: 'ECONNREFUSED' });
+      const failure = securityReadFailure(BASE, cause);
+      const plain = new FrodoError(`${BASE} (HTTP 404)`, cause);
+      expect(failure.originalErrors).toEqual([cause]);
+      expect(failure.originalErrors[0]).toBe(cause);
+      for (const field of [
+        'httpStatus',
+        'httpCode',
+        'httpMessage',
+        'isHttpError',
+      ] as const)
+        expect(failure[field]).toEqual(plain[field]);
+    });
+
+    it('does not keep a cause that has an accessor, so that the error does not run it', () => {
+      let runs = 0;
+      const response = Object.defineProperty({ data: {} }, 'status', {
+        enumerable: true,
+        get() {
+          runs++;
+          return 404;
+        },
+      });
+      const failure = securityReadFailure(
+        BASE,
+        Object.assign(new Error('x'), { response })
+      );
+      expect(failure.message).toBe(BASE);
+      expect(failure.originalErrors).toEqual([]);
+      expect(runs).toBe(0);
+    });
+
+    it('still reads the members that are plain values next to an accessor', () => {
+      let runs = 0;
+      const failure = Object.defineProperty(
+        Object.assign(new Error('x'), { httpStatus: 404 }),
+        'code',
+        {
+          enumerable: true,
+          get() {
+            runs++;
+            return 'ECONNREFUSED';
+          },
+        }
+      );
+      expect(messageOf(failure)).toBe(`${BASE} (HTTP 404)`);
+      expect(runs).toBe(0);
     });
 
     it('stops at a loop, at a deep chain and at a list that is a text, a sparse array or too long', () => {

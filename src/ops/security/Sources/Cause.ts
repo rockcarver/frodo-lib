@@ -4,16 +4,67 @@ import { FrodoError } from '../../FrodoError';
 const MAX_DEPTH = 6;
 /** How many errors are looked at in all, so that a wide or a cyclic chain ends. */
 const MAX_NODES = 32;
-/** The shape of a code (a library error code, or a transport code such as `ECONNREFUSED`), never a sentence. */
-const CODE_SHAPE = /^[A-Z][A-Z0-9_]{2,39}$/;
+/**
+ * The codes of the transport that a text may name: the well-known ones of the network and of the certificate check. Any
+ * other code is not printed, because a code is free text for whoever sets it and a text may hold a secret that is shaped
+ * like a code. The codes of the library itself (`FrodoError.codes`) are printed too.
+ */
+const TRANSPORT_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ERR_NETWORK',
+  'CERT_HAS_EXPIRED',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
 
-/** A member that the object has itself: one that it only inherits is no answer. */
+/**
+ * A member that the object has itself and holds as a value: one that it only inherits is no answer, and an accessor is
+ * never run (code that the failure carries does not run here), so its member is no answer either.
+ */
 function own(holder: unknown, name: string): unknown {
-  return holder !== null &&
-    typeof holder === 'object' &&
-    Object.hasOwn(holder, name)
-    ? (holder as Record<string, unknown>)[name]
+  if (holder === null || typeof holder !== 'object') return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(holder, name);
+  return descriptor !== undefined && Object.hasOwn(descriptor, 'value')
+    ? descriptor.value
     : undefined;
+}
+
+/** True when the member is an accessor that the object has itself: reading it would run the code of the failure. */
+function isOwnAccessor(holder: unknown, name: string): boolean {
+  if (holder === null || typeof holder !== 'object') return false;
+  const descriptor = Object.getOwnPropertyDescriptor(holder, name);
+  return (
+    descriptor !== undefined &&
+    (Object.hasOwn(descriptor, 'get') || Object.hasOwn(descriptor, 'set'))
+  );
+}
+
+/**
+ * True when the `FrodoError` constructor would run an accessor of the cause: it reads the name, the code and the response
+ * of the first error that it wraps, and the status and the text members of the data of that response.
+ */
+function wouldRunAccessor(cause: unknown): boolean {
+  const first = Array.isArray(cause) ? own(cause, '0') : cause;
+  if (isOwnAccessor(cause, '0')) return true;
+  if (['name', 'code', 'response'].some((name) => isOwnAccessor(first, name)))
+    return true;
+  const response = own(first, 'response');
+  if (['status', 'data'].some((name) => isOwnAccessor(response, name)))
+    return true;
+  const data = own(response, 'data');
+  return ['message', 'detail', 'error', 'reason', 'error_description'].some(
+    (name) => isOwnAccessor(data, name)
+  );
 }
 
 function isHttpStatus(value: unknown): value is number {
@@ -35,7 +86,7 @@ interface Answer {
 /**
  * The answer that a failure carries: the HTTP status of the first request that failed, the code that the library gave
  * the condition, and a code of the transport (for example `ECONNREFUSED`). The failure is searched through the errors it
- * wraps, a few layers deep, and only the members that each error has itself are read. A failure that says nothing of
+ * wraps, a few layers deep, and only the members that each error has itself, as values, are read: an accessor is never run. A failure that says nothing of
  * these, or that cannot be read safely, carries nothing.
  */
 function answerOf(failure: unknown): Answer {
@@ -59,16 +110,21 @@ function answerOf(failure: unknown): Answer {
         if (isHttpStatus(found)) status = found;
       }
       const code = own(node, 'code');
-      if (typeof code === 'string' && CODE_SHAPE.test(code)) {
+      if (typeof code === 'string') {
         if ((FrodoError.codes as readonly string[]).includes(code))
           libraryCode ??= code;
-        else transportCode ??= code;
+        else if (TRANSPORT_CODES.has(code)) transportCode ??= code;
       }
       const causes = own(node, 'originalErrors');
       if (depth < MAX_DEPTH && Array.isArray(causes)) {
-        for (let index = 0; index < causes.length; index++) {
+        const length = own(causes, 'length');
+        for (
+          let index = 0;
+          typeof length === 'number' && index < length;
+          index++
+        ) {
           if (queue.length >= MAX_NODES) break;
-          queue.push({ node: causes[index], depth: depth + 1 });
+          queue.push({ node: own(causes, String(index)), depth: depth + 1 });
         }
       }
     } catch {
@@ -105,9 +161,10 @@ function causeOf(failure: unknown): string {
 }
 
 /**
- * The error of a security source that could not be read. It names the read, keeps the failure as its cause, and ends
- * with the answer that the failure carries when it carries one (` (HTTP 404)`), so that a scan that lists the source as
- * unreadable says why without a verbose log. The text holds a number and a code and nothing else of the failure.
+ * The error of a security source that could not be read. It names the read, keeps the failure as its cause (except a
+ * failure with an accessor that the error would run, which is left out), and ends with the answer that the failure
+ * carries when it carries one (` (HTTP 404)`), so that a scan that lists the source as unreadable says why without a
+ * verbose log. The text holds a number and a code and nothing else of the failure.
  *
  * @param message - What failed, as in `Error reading security session service`.
  * @param cause - What the read threw.
@@ -119,7 +176,10 @@ export function securityReadFailure(
 ): FrodoError {
   const text = `${message}${causeOf(cause)}`;
   try {
-    return new FrodoError(text, cause as Error);
+    // a cause with an accessor is not kept: the constructor would run it
+    return wouldRunAccessor(cause)
+      ? new FrodoError(text)
+      : new FrodoError(text, cause as Error);
   } catch {
     // a cause that the error cannot take (a revoked Proxy, an empty list) must not replace the fixed text
     return new FrodoError(text);
