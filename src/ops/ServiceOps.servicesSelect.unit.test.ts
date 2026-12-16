@@ -29,6 +29,8 @@ import {
 } from '../test/utils/FileSetTestKit';
 import {
   goldenServiceFiles,
+  jsonOf,
+  service,
   SERVICE_DESCENDENTS,
   SERVICE_ENTITIES,
   SERVICE_GET,
@@ -46,17 +48,6 @@ afterEach(restoreAdapter);
 const COMMAND_LINE_WORDS = /--[a-z]|\bfrodo (config|conn)\b|\bcommand line\b/;
 
 const FOLDER = (realm: string) => `realms/${realm}/services`;
-
-/** A service as an entry of the answer, with the members that matter. */
-const service = (id: unknown, more: object = {}) => ({
-  _id: '',
-  _rev: '1',
-  _type: { _id: id, name: String(id), collection: false },
-  ...more,
-});
-
-const serviceFile = (members: object) =>
-  `${JSON.stringify(members, null, 2)}\n`;
 
 /** The requests that write, by their line. */
 const writesOf = (tenant: ReturnType<typeof servicesTenant>) =>
@@ -599,7 +590,7 @@ describe('pushServicesConfig with select', () => {
       const tenant = servicesTenant();
       tenant.state.setEnv('SERVICE_ID', 'filled');
       const files = {
-        [`${FOLDER('alpha')}/a.json`]: serviceFile(service('${SERVICE_ID}')),
+        [`${FOLDER('alpha')}/a.json`]: jsonOf(service('${SERVICE_ID}')),
       };
 
       const outcomes = await pushServicesConfig({
@@ -616,10 +607,10 @@ describe('pushServicesConfig with select', () => {
 
   describe('a file that cannot be used', () => {
     const FILES: Record<string, string> = {
-      [`${FOLDER('alpha')}/a-ok.json`]: serviceFile(service('a-ok')),
-      [`${FOLDER('alpha')}/b-noid.json`]: serviceFile({ _id: '', _rev: '1' }),
-      [`${FOLDER('alpha')}/d-bad.json`]: serviceFile(service('a%2Fb')),
-      [`${FOLDER('alpha')}/f-orphan/x.json`]: serviceFile({
+      [`${FOLDER('alpha')}/a-ok.json`]: jsonOf(service('a-ok')),
+      [`${FOLDER('alpha')}/b-noid.json`]: jsonOf({ _id: '', _rev: '1' }),
+      [`${FOLDER('alpha')}/d-bad.json`]: jsonOf(service('a%2Fb')),
+      [`${FOLDER('alpha')}/f-orphan/x.json`]: jsonOf({
         _id: 'x',
         _type: { _id: 'xType', name: 'x', collection: true },
       }),
@@ -664,8 +655,8 @@ describe('pushServicesConfig with select', () => {
 
     it('refuses the later of two files that hold the selected id, names the earlier path and not the id, and writes the earlier', async () => {
       const files = {
-        [`${FOLDER('alpha')}/a-first.json`]: serviceFile(service('a-ok')),
-        [`${FOLDER('alpha')}/b-twin.json`]: serviceFile(service('a-ok')),
+        [`${FOLDER('alpha')}/a-first.json`]: jsonOf(service('a-ok')),
+        [`${FOLDER('alpha')}/b-twin.json`]: jsonOf(service('a-ok')),
       };
       const tenant = servicesTenant();
 

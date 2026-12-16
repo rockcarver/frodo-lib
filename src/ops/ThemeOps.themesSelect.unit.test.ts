@@ -29,6 +29,7 @@ import {
 } from '../test/utils/FileSetTestKit';
 import {
   goldenThemeFiles,
+  jsonOf,
   summaryOf,
   THEME_ENTITIES,
   THEME_READ,
@@ -66,16 +67,13 @@ const theme = (_id: unknown, name: unknown, more: object = {}) => ({
   ...more,
 });
 
-/** The JSON of a theme as a file holds it. */
-const themeJson = (members: object) => `${JSON.stringify(members, null, 2)}\n`;
-
 /** The files of a theme with no page, as a reader has them. */
 const themeFiles = (
   realm: string,
   name: string,
   members: object
 ): Record<string, string> => ({
-  [`${FOLDER(realm, name)}/${name}.json`]: themeJson(members),
+  [`${FOLDER(realm, name)}/${name}.json`]: jsonOf(members),
 });
 
 /** What a theme config of the tenant holds for a realm, by the names of the themes. */
@@ -700,7 +698,7 @@ describe('pushThemesConfig with select', () => {
   });
 
   describe('a folder that cannot be used', () => {
-    const NO_ID = themeJson({ name: 'No id' });
+    const NO_ID = jsonOf({ name: 'No id' });
     const files = (more: Record<string, string> = {}) => ({
       ...themeFiles('alpha', 'Wanted', theme('id-a', 'Wanted')),
       ...themeFiles('alpha', 'Other', theme('id-b', 'Other')),

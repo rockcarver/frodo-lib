@@ -26,7 +26,11 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import {
+  goldenServiceFiles,
+  goldenThemeFiles,
+  jsonOf,
   realmsListedAs,
+  service,
   SERVICE_DESCENDENTS,
   SERVICE_ENTITIES,
   SERVICE_GET,
@@ -39,16 +43,8 @@ import {
   themesTenant,
 } from '../test/utils/ThemesServicesKit';
 import { type PullResult, type PushOutcome } from './OpsTypes';
-import {
-  pullServicesConfig,
-  pushServicesConfig,
-  splitServicesConfig,
-} from './ServiceOps';
-import {
-  pullThemesConfig,
-  pushThemesConfig,
-  splitThemesConfig,
-} from './ThemeOps';
+import { pullServicesConfig, pushServicesConfig } from './ServiceOps';
+import { pullThemesConfig, pushThemesConfig } from './ThemeOps';
 
 afterEach(restoreAdapter);
 
@@ -119,14 +115,6 @@ type PushCase = {
 
 // ── The themes ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const themeFiles = (): Record<string, string> =>
-  Object.fromEntries(
-    splitThemesConfig({ themes: THEME_ENTITIES }).fileSet.files.map((file) => [
-      file.path,
-      file.content,
-    ])
-  );
-
 /** A theme as an entry of the answer, with the members that matter. */
 const theme = (_id: unknown, name: unknown, more: object = {}) => ({
   ...THEME_ENTITIES.alpha[0],
@@ -134,9 +122,6 @@ const theme = (_id: unknown, name: unknown, more: object = {}) => ({
   name,
   ...more,
 });
-
-/** The JSON of a theme as a file holds it. */
-const themeJson = (members: object) => `${JSON.stringify(members, null, 2)}\n`;
 
 const THEME_PULLS: PullCase[] = [
   {
@@ -273,18 +258,18 @@ const ALPHA_BY_FOLDER = [NEO, ZION];
 
 /** The files of a folder of a theme that is broken in one way: the folder is named after the way. */
 const BROKEN_THEMES: Record<string, string> = {
-  ...themeFiles(),
+  ...goldenThemeFiles(),
   // a folder without its JSON
   'realms/alpha/themes/Lost/notes.txt': 'no json here\n',
   // a JSON that holds no `_id`
-  'realms/alpha/themes/NoId/NoId.json': themeJson({ name: 'No id' }),
+  'realms/alpha/themes/NoId/NoId.json': jsonOf({ name: 'No id' }),
   // the `_id` of a theme that an earlier folder holds
-  'realms/alpha/themes/Zz Twin/Zz Twin.json': themeJson({
+  'realms/alpha/themes/Zz Twin/Zz Twin.json': jsonOf({
     _id: ZION._id,
     name: 'Zz Twin',
   }),
   // a page that is not there
-  'realms/alpha/themes/NoPage/NoPage.json': themeJson({
+  'realms/alpha/themes/NoPage/NoPage.json': jsonOf({
     _id: 'id-nopage',
     name: 'NoPage',
     journeyHeader: { file: 'journeyHeader.html' },
@@ -295,7 +280,7 @@ const THEME_PUSHES: PushCase[] = [
   {
     title:
       'every realm of the golden files: one read and one write for each realm',
-    files: themeFiles,
+    files: goldenThemeFiles,
     tenant: () => themesTenant(),
     seen: [THEME_READ, THEME_WRITE, THEME_READ, THEME_WRITE],
     outcomes: [
@@ -312,7 +297,7 @@ const THEME_PUSHES: PushCase[] = [
   },
   {
     title: 'one realm',
-    files: themeFiles,
+    files: goldenThemeFiles,
     tenant: () => themesTenant(),
     arguments: { realm: 'bravo' },
     seen: [THEME_READ, THEME_WRITE],
@@ -341,7 +326,7 @@ const THEME_PUSHES: PushCase[] = [
   },
   {
     title: 'a realm that the file set has no folder for',
-    files: () => themeFiles(),
+    files: () => goldenThemeFiles(),
     tenant: () => themesTenant(),
     arguments: { realm: 'zion' },
     seen: [],
@@ -350,7 +335,7 @@ const THEME_PUSHES: PushCase[] = [
   },
   {
     title: 'a realm whose write fails: every theme of the realm has the error',
-    files: themeFiles,
+    files: goldenThemeFiles,
     tenant: () =>
       themesTenant(THEME_ENTITIES, {
         [THEME_WRITE]: { status: 500, data: { message: 'boom' } },
@@ -367,8 +352,8 @@ const THEME_PUSHES: PushCase[] = [
     title:
       'the root realm of a Cloud deployment is not visited, the others are in the order of their names',
     files: () => ({
-      ...themeFiles(),
-      'realms/root/themes/R/R.json': themeJson({ _id: 'id-r', name: 'R' }),
+      ...goldenThemeFiles(),
+      'realms/root/themes/R/R.json': jsonOf({ _id: 'id-r', name: 'R' }),
     }),
     listed: ['root', 'bravo', 'alpha'],
     tenant: () => themesTenant(),
@@ -389,8 +374,8 @@ const THEME_PUSHES: PushCase[] = [
     title:
       'a deployment that is not Cloud: the realms in the order of their names, the root realm first, however the folders are listed',
     files: () => ({
-      ...themeFiles(),
-      'realms/root/themes/R/R.json': themeJson({ _id: 'id-r', name: 'R' }),
+      ...goldenThemeFiles(),
+      'realms/root/themes/R/R.json': jsonOf({ _id: 'id-r', name: 'R' }),
     }),
     listed: ['bravo', 'root', 'alpha'],
     tenant: () => themesTenant(THEME_ENTITIES, {}, { deployment: 'forgeops' }),
@@ -457,21 +442,6 @@ describe('pushThemesConfig without a selection', () => {
 });
 
 // ── The services ────────────────────────────────────────────────────────────────────────────────────────────────────
-
-const serviceFiles = (): Record<string, string> =>
-  Object.fromEntries(
-    splitServicesConfig({ services: SERVICE_ENTITIES }).fileSet.files.map(
-      (file) => [file.path, file.content]
-    )
-  );
-
-/** A service as an entry of the answer, with the members that matter. */
-const service = (id: unknown, more: object = {}) => ({
-  _id: '',
-  _rev: '1',
-  _type: { _id: id, name: String(id), collection: false },
-  ...more,
-});
 
 const NOT_AVAILABLE = {
   status: 403,
@@ -680,24 +650,21 @@ describe('pullServicesConfig without a selection', () => {
   });
 });
 
-const serviceFile = (members: object) =>
-  `${JSON.stringify(members, null, 2)}\n`;
-
 /** Files of the services of one realm, broken in one way each. */
 const BROKEN_SERVICES: Record<string, string> = {
-  'realms/alpha/services/a-ok.json': serviceFile(service('a-ok')),
+  'realms/alpha/services/a-ok.json': jsonOf(service('a-ok')),
   // a service that holds no id of its type
-  'realms/alpha/services/b-noid.json': serviceFile({ _id: '', _rev: '1' }),
+  'realms/alpha/services/b-noid.json': jsonOf({ _id: '', _rev: '1' }),
   // an id that another file holds
-  'realms/alpha/services/c-twin.json': serviceFile(service('a-ok')),
+  'realms/alpha/services/c-twin.json': jsonOf(service('a-ok')),
   // an id that is not one name
-  'realms/alpha/services/d-bad.json': serviceFile(service('a%2Fb')),
+  'realms/alpha/services/d-bad.json': jsonOf(service('a%2Fb')),
   // a member that the folder of the service is for
-  'realms/alpha/services/e-members.json': serviceFile(
+  'realms/alpha/services/e-members.json': jsonOf(
     service('e-members', { nextDescendents: [{ _id: 'x' }] })
   ),
   // a folder of descendents without the file of its service
-  'realms/alpha/services/f-orphan/x.json': serviceFile({
+  'realms/alpha/services/f-orphan/x.json': jsonOf({
     _id: 'x',
     _type: { _id: 'xType', name: 'x', collection: true },
   }),
@@ -724,7 +691,7 @@ const SERVICE_PUSHES: PushCase[] = [
   {
     title:
       'every realm of the golden files: a write for each service, and one for each descendent',
-    files: serviceFiles,
+    files: goldenServiceFiles,
     tenant: () => servicesTenant(),
     seen: [...WRITES_OF_ALPHA, SERVICE_PUT('bravo', 'session')],
     outcomes: [...GOLDEN_OUTCOMES('alpha'), ...GOLDEN_OUTCOMES('bravo')],
@@ -732,7 +699,7 @@ const SERVICE_PUSHES: PushCase[] = [
   },
   {
     title: 'one realm',
-    files: serviceFiles,
+    files: goldenServiceFiles,
     tenant: () => servicesTenant(),
     arguments: { realm: 'bravo' },
     seen: [SERVICE_PUT('bravo', 'session')],
@@ -758,7 +725,7 @@ const SERVICE_PUSHES: PushCase[] = [
   },
   {
     title: 'a realm that the file set has no folder for',
-    files: serviceFiles,
+    files: goldenServiceFiles,
     tenant: () => servicesTenant(),
     arguments: { realm: 'zion' },
     seen: [],
@@ -768,7 +735,7 @@ const SERVICE_PUSHES: PushCase[] = [
   {
     title:
       'a write that fails: the error of that service, the others are written',
-    files: serviceFiles,
+    files: goldenServiceFiles,
     tenant: () =>
       servicesTenant(SERVICE_ENTITIES, {
         [SERVICE_PUT('bravo', 'session')]: {
@@ -785,8 +752,8 @@ const SERVICE_PUSHES: PushCase[] = [
     title:
       'the root realm of a Cloud deployment is not visited, the others are in the order of their names',
     files: () => ({
-      ...serviceFiles(),
-      'realms/root/services/r.json': serviceFile(service('r')),
+      ...goldenServiceFiles(),
+      'realms/root/services/r.json': jsonOf(service('r')),
     }),
     listed: ['root', 'bravo', 'alpha'],
     tenant: () => servicesTenant(),
@@ -798,8 +765,8 @@ const SERVICE_PUSHES: PushCase[] = [
     title:
       'a deployment that is not Cloud: the realms in the order of their names, the root realm first, however the folders are listed',
     files: () => ({
-      ...serviceFiles(),
-      'realms/root/services/r.json': serviceFile(service('r')),
+      ...goldenServiceFiles(),
+      'realms/root/services/r.json': jsonOf(service('r')),
     }),
     listed: ['bravo', 'root', 'alpha'],
     tenant: () =>

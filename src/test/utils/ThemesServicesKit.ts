@@ -207,6 +207,17 @@ export const goldenServiceFiles = (): Record<string, string> =>
     )
   );
 
+/** The text of a JSON file as the library writes it. */
+export const jsonOf = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** A service as an entry of the answer, with the members that matter. */
+export const service = (id: unknown, more: object = {}) => ({
+  _id: '',
+  _rev: '1',
+  _type: { _id: id, name: String(id), collection: false },
+  ...more,
+});
+
 /** The id of each outcome, and whether it has an error and whether it is skipped, read as members of the outcome itself. */
 export const summaryOf = (outcomes: PushOutcome[]) =>
   outcomes.map((outcome) => [

@@ -31,6 +31,7 @@ import {
 } from '../test/utils/HostileSelections';
 import {
   facadeOf,
+  jsonOf,
   realmsListedAs,
   SERVICE_ENTITIES,
   servicesTenant,
@@ -91,7 +92,6 @@ const rootService = {
   _rev: '1',
   _type: { _id: 'r', name: 'r', collection: false },
 };
-const jsonOf = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 const SUBJECTS: Subject[] = [
   {
