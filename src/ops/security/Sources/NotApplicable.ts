@@ -29,11 +29,40 @@ function isRefusal(error: unknown, depth = 0): boolean {
 }
 
 /**
+ * True when the scan reads the root realm of a Cloud deployment (a deployment that does not say what it is counts as
+ * Cloud). A state that cannot name its deployment or its realm is no such realm, so that a failure is never hidden
+ * because of it.
+ *
+ * It is the question of the rules of the scan; the file-set engine asks a stricter one under another name (it does not
+ * count a deployment that does not say what it is as Cloud, and it does not canonicalise the realm).
+ *
+ * @param state - The state view of the scan, which names the deployment and the realm.
+ * @returns True for the root realm of a Cloud deployment.
+ */
+export function isSecurityCloudRoot(state: State): boolean {
+  try {
+    return (
+      (state.getDeploymentType() || 'cloud') === 'cloud' &&
+      canonicalSecurityRealm(state.getRealm()) === '/'
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Decide whether a refused read means that the deployment does not offer the
- * source here: the root realm of a Cloud deployment does not offer
- * authentication settings or OAuth2 clients, and answers HTTP 403 or the code
- * OPERATION_NOT_AVAILABLE. The same answer in any other realm, or on another
- * deployment type, is an unreadable source.
+ * source here: the root realm of a Cloud deployment is restricted, and a read
+ * that it refuses (HTTP 403 or the code OPERATION_NOT_AVAILABLE) is a source
+ * that it does not offer. Every source reads through this one rule. The same
+ * answer in any other realm, or on another deployment type, is an unreadable
+ * source, and so is every other failure in the root realm (a server error, a
+ * network failure, a 404 of the authentication settings, the OAuth2 clients or
+ * the journeys). Three sources do not take a 404 for a failure: the password
+ * policy of the root realm of Cloud has none (see `PasswordPolicy`), a realm
+ * without a session service reads the global one (see `SessionService`), and
+ * the read of the OAuth2 provider answers a realm without a provider with
+ * no value.
  *
  * @param error - What the read threw.
  * @param state - The state view of the scan, which names the realm.
@@ -44,8 +73,7 @@ export function securityNotApplicable(
   state: State
 ): SecuritySourceNotApplicableError | null {
   try {
-    if ((state.getDeploymentType() || 'cloud') !== 'cloud') return null;
-    if (canonicalSecurityRealm(state.getRealm()) !== '/') return null;
+    if (!isSecurityCloudRoot(state)) return null;
     if (!isRefusal(error)) return null;
   } catch {
     // a state that cannot name its realm is never a reason to hide the failure

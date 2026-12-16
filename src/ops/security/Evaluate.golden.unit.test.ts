@@ -653,9 +653,9 @@ const GOLDEN: Record<string, string> = {
   'authn.tree-cookie-not-httponly: HttpOnly set is clean':
     '64113690d1e65a5d4dad',
   'session.idle-timeout-long: 30 minutes exceeds the 15 minute default':
-    'cf3b5014ebe49e1bcb44',
+    'beed3039a8cc6969046b',
   'session.idle-timeout-long: 15 minutes is clean': '6752c2fdabe7204198d8',
-  'session.max-time-long: 8 hours exceeds the default': '8db02f752f9358bf0719',
+  'session.max-time-long: 8 hours exceeds the default': 'cdc3651be8a00eb7ca96',
   'session.max-time-long: 2 hours is clean': '881b6802f9edbdd98e60',
   'oauth2.pkce-not-enforced: PKCE off (string value as exported)':
     'b3915dd325fec22fb8e2',

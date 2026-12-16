@@ -6,6 +6,7 @@ import {
 import type { State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import type { readOAuth2Clients } from '../../OAuth2ClientOps';
+import { securityReadFailure } from './Cause';
 import { securityNotApplicable } from './NotApplicable';
 
 const DEFAULT_SECURITY_PAGE_SIZE = 100;
@@ -15,13 +16,25 @@ export const MAX_SECURITY_CLIENT_PAGES = 1000;
 /**
  * A failed page read with the opaque cookie returned by the last successful
  * page. Pass it as `pageCookie` to {@link readOAuth2ClientPages} to resume
- * after that page. The cookie is data, never part of the error message.
+ * after that page. The cookie is data, never part of the error message. The
+ * message ends with the answer that the failure carries, as the message of
+ * every other unreadable source does (`Error reading security OAuth2 client
+ * pages (HTTP 500)`): a status or a known code, never a body, an address, a
+ * host name, a token or the cookie.
  */
 export class SecurityClientPaginationError extends FrodoError {
   lastGoodCookie?: string;
 
   constructor(error: unknown, lastGoodCookie?: string) {
-    super('Error reading security OAuth2 client pages', error as Error);
+    // the text and the cause are the ones of every unreadable source: a cause that the error cannot take is left out
+    const read = securityReadFailure(
+      'Error reading security OAuth2 client pages',
+      error
+    );
+    super(
+      read.message,
+      read.originalErrors.length ? read.originalErrors : undefined
+    );
     this.lastGoodCookie = lastGoodCookie;
   }
 }
@@ -103,7 +116,7 @@ export async function readClientsSecuritySource(
     } catch (error) {
       throw (
         securityNotApplicable(error, state) ??
-        new FrodoError('Error reading security OAuth2 clients', error)
+        securityReadFailure('Error reading security OAuth2 clients', error)
       );
     }
   }

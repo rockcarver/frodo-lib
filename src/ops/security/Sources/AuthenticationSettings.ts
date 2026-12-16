@@ -2,6 +2,7 @@ import type { State } from '../../../shared/State';
 import type { readAuthenticationSettings } from '../../AuthenticationSettingsOps';
 import { readAuthenticationSettings as readSettings } from '../../AuthenticationSettingsOps';
 import { FrodoError } from '../../FrodoError';
+import { securityReadFailure } from './Cause';
 import { securityNotApplicable } from './NotApplicable';
 import { hasSecuritySection } from './Shape';
 
@@ -39,7 +40,10 @@ export async function readAuthenticationSecuritySource(
   } catch (error) {
     throw (
       securityNotApplicable(error, state) ??
-      new FrodoError('Error reading security authentication settings', error)
+      securityReadFailure(
+        'Error reading security authentication settings',
+        error
+      )
     );
   }
 }
