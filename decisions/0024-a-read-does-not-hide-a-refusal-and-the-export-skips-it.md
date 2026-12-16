@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-04
+status: accepted
+date: 2026-12-16
 decision-makers:
   - maintainers
 applies-to:
@@ -8,6 +8,7 @@ applies-to:
 issues:
   - rockcarver/frodo-lib#1114
   - rockcarver/frodo-cli#1264
+seal: sha256-g1:072b1a7eb6854e25a9e266be8571b84b953b443492a62137be4fac0659862afc
 ---
 
 # A read does not hide a refusal, and the export skips it
