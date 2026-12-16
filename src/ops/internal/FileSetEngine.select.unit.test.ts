@@ -277,6 +277,28 @@ describe('checkSelector with a selection that the caller controls beyond its dat
     }
   });
 
+  it('refuses a list of prefixes with an entry that is a getter, not enumerable or throws, by the sentence for prefixes and by no other', () => {
+    const entries: (() => string[])[] = [
+      () =>
+        Object.defineProperty(['x'], 0, { get: () => 'a', enumerable: true }),
+      () =>
+        Object.defineProperty(['x'], 0, {
+          get: () => {
+            throw new Error(CALLER_SECRET);
+          },
+          enumerable: true,
+        }),
+      () => Object.defineProperty(['x'], 0, { value: 'a', enumerable: false }),
+    ];
+
+    for (const make of entries) {
+      expect(checkSelector({ prefixes: make() })).toEqual({
+        refusal:
+          'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
+      });
+    }
+  });
+
   it.each(ODD_BUT_FINE_SELECTIONS)(
     'takes %s as the plain values that it holds, and nothing else',
     (_label, make, taken) => {
@@ -1493,6 +1515,27 @@ describe('an object that has no name, with a `name` in Object.prototype', () => 
       expect(result.findings).toEqual([]);
     }
   );
+
+  it('gives the finding about an entry that has no name no name, whatever Object.prototype holds', async () => {
+    const result = await withPolluted('name', 'polluted-name', async () =>
+      splitList({
+        folder: 'realms/alpha/toys',
+        idPrefix: '',
+        type: { key: 'toys' },
+        objects: [{ _id: '../nameless' }, { _id: 'named', name: 'Other' }],
+        keepRev: false,
+        keepModifiedProperties: true,
+        select: { id: '../nameless' },
+      })
+    );
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toMatchObject({
+      kind: 'refused',
+      id: '../nameless',
+    });
+    expect(Object.hasOwn(result.findings[0], 'name')).toBe(false);
+  });
 
   it.each(selections)(
     'is not selected %s by the name that the prototype holds: a push finds no file for it',

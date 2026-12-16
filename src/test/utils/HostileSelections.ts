@@ -199,6 +199,11 @@ export const ODD_BUT_FINE_SELECTIONS: readonly (readonly [
     { name: 'A name' },
   ],
   [
+    'an object with a key that no selection has and that is not enumerable (it shows nowhere, and nothing reads it)',
+    () => Object.defineProperty({ id: 'a' }, 'hidden', { value: 1 }),
+    { id: 'a' },
+  ],
+  [
     'an id and a name that look like members of Object.prototype',
     () => ({ id: '__proto__' }),
     { id: '__proto__' },
