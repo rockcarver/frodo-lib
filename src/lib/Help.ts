@@ -9851,7 +9851,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityBaselines",
     methodName: "compare",
     signature: "compare( findings: SecurityFinding[], options?: CompareSecurityBaselineOptions ): ReturnType<typeof compareSecurityBaseline>",
-    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm, and a record without a realm tag is never resolved or pruned by a comparison of one realm unless the baseline file names exactly one realm.",
+    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm.",
     params: [
       { name: "findings", type: "SecurityFinding[]", description: "Current security findings", required: true },
       { name: "options", type: "CompareSecurityBaselineOptions", description: "Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings", required: false },
