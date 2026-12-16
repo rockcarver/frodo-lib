@@ -57,8 +57,12 @@ export function isSecurityCloudRoot(state: State): boolean {
  * that it does not offer. Every source reads through this one rule. The same
  * answer in any other realm, or on another deployment type, is an unreadable
  * source, and so is every other failure in the root realm (a server error, a
- * network failure, a 404). The password policy has a rule of its own for a 404
- * of the root realm, see `PasswordPolicy`.
+ * network failure, a 404 of the authentication settings, the OAuth2 clients or
+ * the journeys). Three sources do not take a 404 for a failure: the password
+ * policy of the root realm of Cloud has none (see `PasswordPolicy`), a realm
+ * without a session service reads the global one (see `SessionService`), and
+ * the read of the OAuth2 provider answers a realm without a provider with
+ * no value.
  *
  * @param error - What the read threw.
  * @param state - The state view of the scan, which names the realm.

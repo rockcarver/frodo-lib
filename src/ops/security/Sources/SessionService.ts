@@ -78,9 +78,10 @@ function inheritedTimes(
  * its own service never reads the global one. If the global service cannot be
  * read either, the source is unreadable, and its text names the global service
  * (`Error reading security global session service (HTTP 500)`), so that it
- * differs from a failed read of the realm. A failure other than 404 of the
- * realm is an unreadable source, and an answer that is not the session configuration
- * (an empty body, a login page, a list, a text) is refused the same way. The
+ * differs from a failed read of the realm. A failure other than a 404 of the
+ * realm (a failure that wraps a 404 and another failure is one) is an
+ * unreadable source, and an answer that is not the session configuration (an
+ * empty body, a login page, a list, a text) is refused the same way. The
  * root realm of a Cloud deployment does not offer the session service: when it
  * refuses the read (HTTP 403 or OPERATION_NOT_AVAILABLE) the source is not
  * applicable there, and the scan lists it as such instead of as unreadable.
