@@ -35,12 +35,17 @@ import {
   checkSelector,
   isFoundRead,
   isSelected,
+  isSelectedEntry,
   isUnattributedFailure,
   mergeAndWriteRealmList,
   mergeList,
   mergeRealmList,
+  notFoundInRealm,
   readAndSplitRealmList,
   selectionOf,
+  selectionOfPull,
+  selectorOrThrow,
+  settleSelectionOfRealm,
   splitList,
   splitRealmList,
   type RealmAnswer,
@@ -2050,5 +2055,134 @@ describe('the check of the ESVs of a selected push', () => {
     expect(everythingOf(outcomes[0].error)).toContain(
       'ESV_PLACEHOLDER_UNVERIFIED'
     );
+  });
+});
+
+describe('a type that takes the id only (the services)', () => {
+  const ID_ONLY = ['id'] as const;
+
+  it('takes an id, and refuses a name and prefixes with a fixed sentence that says what it takes', () => {
+    expect(checkSelector({ id: 'a' }, ID_ONLY)).toEqual({
+      selector: { id: 'a' },
+    });
+    for (const select of [{ name: 'a' }, { prefixes: ['a'] }]) {
+      expect(checkSelector(select, ID_ONLY)).toEqual({
+        refusal:
+          'the selection has a member that this type does not take: it can hold the member id',
+      });
+    }
+    expect(checkSelector({ ids: ['a'] }, ID_ONLY)).toEqual({
+      refusal:
+        'the selection has a member that no selection has: it can hold the member id',
+    });
+    expect(checkSelector({}, ID_ONLY)).toEqual({
+      refusal:
+        'the selection has to hold exactly one member: it can hold the member id',
+    });
+    expect(checkSelector({ id: '' }, ID_ONLY)).toEqual({
+      refusal: 'the id of the selection is not a text that is not empty',
+    });
+  });
+
+  it('says it in the same words in the answer of a pull and in the error of a push, which has a capital letter and a full stop', () => {
+    const { selector, refused } = selectionOfPull(
+      { select: { name: 'a' } },
+      ID_ONLY
+    );
+
+    expect(selector).toBeUndefined();
+    expect(refused?.findings).toEqual([
+      {
+        kind: 'refused',
+        message:
+          'the selection has a member that this type does not take: it can hold the member id',
+      },
+    ]);
+    expect(() => selectorOrThrow({ name: 'a' }, ID_ONLY)).toThrow(
+      'The selection has a member that this type does not take: it can hold the member id.'
+    );
+  });
+});
+
+describe('the entries of an answer that a selection names', () => {
+  it('names an entry by its own `_id` and its own `name`, and none by a member of Object.prototype', async () => {
+    expect(isSelectedEntry({ id: 'a' }, { _id: 'a' })).toBe(true);
+    expect(isSelectedEntry({ name: 'N' }, { _id: 'b', name: 'N' })).toBe(true);
+    expect(isSelectedEntry({ id: 'a' }, { _id: 'b' })).toBe(false);
+    for (const entry of [null, 7, 'a', ['a']]) {
+      expect(isSelectedEntry({ id: 'a' }, entry)).toBe(false);
+    }
+    await withPolluted('_id', 'a', () => {
+      expect(isSelectedEntry({ id: 'a' }, {})).toBe(false);
+      expect(isSelectedEntry({ id: 'a' }, { _id: 'a' })).toBe(true);
+    });
+    await withPolluted('name', 'N', () => {
+      expect(isSelectedEntry({ name: 'N' }, { _id: 'b' })).toBe(false);
+    });
+  });
+
+  it('is told by a realm that was read and has none that it has none, by id and by name and not by prefix', () => {
+    const entries = [{ _id: 'a', name: 'A' }];
+
+    expect(notFoundInRealm({ id: 'a' }, 'alpha', entries)).toBeUndefined();
+    expect(notFoundInRealm({ name: 'A' }, 'alpha', entries)).toBeUndefined();
+    expect(notFoundInRealm({ id: 'x' }, 'alpha', entries)).toEqual({
+      kind: 'unreadable',
+      id: 'alpha/x',
+      message: 'the realm has no object with this id',
+    });
+    expect(notFoundInRealm({ name: 'X' }, 'alpha', entries)).toEqual({
+      kind: 'unreadable',
+      name: 'X',
+      message: 'the realm has no object with this name (in the realm alpha)',
+    });
+    expect(
+      notFoundInRealm({ prefixes: ['x'] }, 'alpha', entries)
+    ).toBeUndefined();
+  });
+});
+
+describe('settleSelectionOfRealm for a type whose reads hold a `service`', () => {
+  const failed = { id: 'p/b.json', path: 'p/b.json', error: new Error('no') };
+  const good = { id: 'a', path: 'p/a.json', service: {} };
+
+  it('finds the selected service by the `service` that a read holds itself, and leaves a file that cannot be used alone', () => {
+    const lists = [{ reads: [failed, good] }];
+
+    expect(
+      settleSelectionOfRealm(lists, { id: 'a' }, 'service')
+    ).toBeUndefined();
+    expect(lists[0].reads.map((read: any) => read.skipped)).toEqual([
+      expect.stringContaining('left alone'),
+      undefined,
+    ]);
+  });
+
+  it('has an error for a realm in which no read holds the service, and none when a file cannot be used or the selection is by prefix', () => {
+    expect(
+      settleSelectionOfRealm([{ reads: [] }], { id: 'a' }, 'service')?.message
+    ).toBe('No file of the realm holds the object that was selected.');
+    expect(
+      settleSelectionOfRealm([{ reads: [failed] }], { id: 'a' }, 'service')
+    ).toBeUndefined();
+    expect(
+      settleSelectionOfRealm([{ reads: [] }], { prefixes: ['a'] }, 'service')
+    ).toBeUndefined();
+  });
+
+  it('is not made to find a service by a `service` in Object.prototype, nor by an `object`', async () => {
+    for (const name of ['service', 'object', 'selected']) {
+      await withPolluted(name, {}, () => {
+        const lists = [{ reads: [failed] }];
+
+        expect(
+          settleSelectionOfRealm(lists, { id: 'a' }, 'service')
+        ).toBeUndefined();
+        expect(lists[0].reads).toEqual([failed]);
+        expect(
+          settleSelectionOfRealm([{ reads: [] }], { id: 'a' }, 'service')
+        ).toBeInstanceOf(FrodoError);
+      });
+    }
   });
 });

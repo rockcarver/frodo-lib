@@ -733,8 +733,11 @@ const SELECTOR_MEMBERS = ['id', 'name', 'prefixes'] as const;
 /** A member of a selection. */
 export type SelectorMember = (typeof SELECTOR_MEMBERS)[number];
 
-/** The words that name the members of a selection, for a message. */
-const WORDS_OF_MEMBERS = 'one of the members id, name and prefixes';
+/** The words that name the members that a type takes, for a message. */
+const wordsOfMembers = (takes: readonly SelectorMember[]): string =>
+  takes.length === 1
+    ? `the member ${takes[0]}`
+    : `one of the members ${takes.slice(0, -1).join(', ')} and ${takes[takes.length - 1]}`;
 
 /** Whether a value is a text that is not empty. */
 const isText = (value: unknown): value is string =>
@@ -793,14 +796,16 @@ function copyOfPrefixes(list: unknown[]): string[] | undefined {
  * the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the
  * selection holds one member itself, and a selection that holds none itself is refused as one that holds none. A getter, a member
  * that is not enumerable, a list with a hole or a getter, and a member that no selection has are refused, and nothing is read
- * through them. Every step is guarded: whatever the caller's
- * object does when it is asked (a getter or a trap that throws, a revoked `Proxy`) is a refusal too. The reason is a fixed
- * sentence that holds nothing of what the caller gave.
+ * through them. A member that the type does not take (the services take `id` only) is refused as one that no selection has is.
+ * Every step is guarded: whatever the caller's object does when it is asked (a getter or a trap that throws, a revoked `Proxy`) is
+ * a refusal too. The reason is a fixed sentence that holds nothing of what the caller gave.
  * @param {unknown} select what the caller gave
+ * @param {readonly SelectorMember[]} takes the members that the type takes. Default: all three
  * @returns {{ selector: ObjectSelector } | { refusal: string }} the copy, or why the selection is refused
  */
 export function checkSelector(
-  select: unknown
+  select: unknown,
+  takes: readonly SelectorMember[] = SELECTOR_MEMBERS
 ): { selector: ObjectSelector } | { refusal: string } {
   try {
     if (
@@ -813,7 +818,7 @@ export function checkSelector(
     for (const key of Object.keys(select)) {
       if (!(SELECTOR_MEMBERS as readonly string[]).includes(key)) {
         return {
-          refusal: `the selection has a member that no selection has: it can hold ${WORDS_OF_MEMBERS}`,
+          refusal: `the selection has a member that no selection has: it can hold ${wordsOfMembers(takes)}`,
         };
       }
     }
@@ -830,9 +835,14 @@ export function checkSelector(
         given.set(member, held.value);
       }
     }
+    if ([...given.keys()].some((member) => !takes.includes(member))) {
+      return {
+        refusal: `the selection has a member that this type does not take: it can hold ${wordsOfMembers(takes)}`,
+      };
+    }
     if (given.size !== 1) {
       return {
-        refusal: `the selection has to hold exactly one member: it can hold ${WORDS_OF_MEMBERS}`,
+        refusal: `the selection has to hold exactly one member: it can hold ${wordsOfMembers(takes)}`,
       };
     }
     const id = given.get('id');
@@ -869,11 +879,15 @@ export function checkSelector(
 /**
  * Check a selection for a push, which throws where a pull gives a finding.
  * @param {unknown} select what the caller gave
+ * @param {readonly SelectorMember[]} takes Optional. The members that the type takes. Default: all three
  * @returns {ObjectSelector} the copy that the engine works with
  * @throws {FrodoError} if the selection is refused (see {@link checkSelector}); the message holds nothing of what the caller gave
  */
-function selectorOrThrow(select: unknown): ObjectSelector {
-  const checked = checkSelector(select);
+export function selectorOrThrow(
+  select: unknown,
+  takes?: readonly SelectorMember[]
+): ObjectSelector {
+  const checked = checkSelector(select, takes);
   if (isRefusal(checked)) {
     throw new FrodoError(
       `${checked.refusal[0].toUpperCase()}${checked.refusal.slice(1)}.`
@@ -916,7 +930,7 @@ function ownSelectorMember(
  * @param {string} key the name of the member
  * @returns {unknown} the value of its own member, or undefined
  */
-function ownMemberOf(holder: object, key: string): unknown {
+export function ownMemberOf(holder: object, key: string): unknown {
   return Object.hasOwn(holder, key)
     ? (holder as Record<string, unknown>)[key]
     : undefined;
@@ -928,7 +942,7 @@ function ownMemberOf(holder: object, key: string): unknown {
  * @param {object} holder the object of the answer of a tenant, or of a file
  * @returns {unknown} the value of its own member `name`, or undefined
  */
-function ownNameOf(holder: object): unknown {
+export function ownNameOf(holder: object): unknown {
   return ownMemberOf(holder, 'name');
 }
 
@@ -971,12 +985,18 @@ export function isSelected(
  * Whether an entry of the answer of a tenant is an object that a selection names.
  * @param {ObjectSelector} selector the selection
  * @param {unknown} entry one entry of the answer
- * @returns {boolean} true if the entry is an object whose `_id` or `name` the selection names
+ * @returns {boolean} true if the entry is an object whose own `_id` or own `name` the selection names: one that only `Object.prototype` holds is none
  */
-function isSelectedEntry(selector: ObjectSelector, entry: unknown): boolean {
+export function isSelectedEntry(
+  selector: ObjectSelector,
+  entry: unknown
+): boolean {
   return (
     isJsonObject(entry) &&
-    isSelected(selector, { id: entry._id, name: ownNameOf(entry) })
+    isSelected(selector, {
+      id: ownMemberOf(entry, '_id'),
+      name: ownNameOf(entry),
+    })
   );
 }
 
@@ -1010,34 +1030,138 @@ function notFoundFinding(
   return undefined;
 }
 
+/**
+ * The finding for a realm that was read and holds no entry that the selection names. A selection by prefix has none.
+ * @param {ObjectSelector} selector the selection
+ * @param {string} realmFolder the folder of the realm
+ * @param {unknown[]} entries what the tenant answered for the realm, one entry for each object (see {@link isSelectedEntry})
+ * @returns {PullFinding | undefined} the finding, or undefined when an entry is selected or the selection is by prefix
+ */
+export function notFoundInRealm(
+  selector: ObjectSelector,
+  realmFolder: string,
+  entries: unknown[]
+): PullFinding | undefined {
+  return entries.some((entry) => isSelectedEntry(selector, entry))
+    ? undefined
+    : notFoundFinding(selector, realmFolder);
+}
+
+/**
+ * Check the selection that a caller put among the options of a pull, before anything else is looked at. It counts only as a member
+ * of the options themselves (see {@link selectionOf}). A selection that is refused is the whole answer of the pull: one
+ * `refused` finding that holds neither an id nor a name, an empty file set, and no request. Both members of the result are its
+ * own, whatever they hold, so that nothing on `Object.prototype` is read for either.
+ * @param {object} options the options that the caller gave
+ * @param {readonly SelectorMember[]} takes Optional. The members that the type takes. Default: all three
+ * @returns {{ selector: ObjectSelector | undefined; refused: PullResult | undefined }} the copy that the engine works with (none when the pull has no selection), or the answer of the pull for a selection that is refused
+ */
+export function selectionOfPull(
+  options: object,
+  takes?: readonly SelectorMember[]
+): { selector: ObjectSelector | undefined; refused: PullResult | undefined } {
+  const select = selectionOf(options);
+  if (select === undefined) return { selector: undefined, refused: undefined };
+  const checked = checkSelector(select, takes);
+  if (isRefusal(checked)) {
+    return {
+      selector: undefined,
+      refused: {
+        fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+        findings: [{ kind: 'refused', message: checked.refusal }],
+      },
+    };
+  }
+  return { selector: checked.selector, refused: undefined };
+}
+
 /** Why a file that cannot be used is left alone by a push that was given a selection: the object that it names was found elsewhere. */
 const LEFT_ALONE =
   'the file cannot be used, and the object that was selected is in another file of its realm, so this one is left alone';
 
+/**
+ * What a push that was given a selection knows of one file, or one folder, that it read: whether it holds an object (under the
+ * member that its type keeps it in), why it failed, whether it failed after its object was matched, and why it is left alone.
+ * @property {Error} error Optional. Why the file cannot be used
+ * @property {boolean} selected Optional. True when the file failed after the object that it holds was matched
+ * @property {string} skipped Optional. Why the file that cannot be used is left alone
+ */
+export type SelectionRead = {
+  error?: Error;
+  selected?: boolean;
+  skipped?: string;
+};
+
+/** The members of a read that hold the object that it read, for the types that read files (`object`) and the one that reads a service (`service`). */
+export type HolderKey = 'object' | 'service';
+
 /** Whether a file failed and holds no selected object (whose it is, nobody can tell): what the engine set on the read is read as members of the read itself. */
-export function isUnattributedFailure(read: ListRead): boolean {
+export function isUnattributedFailure(read: SelectionRead): boolean {
   return (
     ownMemberOf(read, 'error') !== undefined &&
     ownMemberOf(read, 'selected') !== true
   );
 }
 
-/** Whether a read answers for the selected object: it holds an object, or it is the file of the selected object that failed. */
-export function isFoundRead(read: ListRead): boolean {
+/**
+ * Whether a read answers for the selected object: it holds an object, or it is the file of the selected object that failed.
+ * @param {SelectionRead} read the read
+ * @param {HolderKey} holder Optional. The member of the read that holds the object. Default: `object`
+ * @returns {boolean} true if the read answers for the selected object
+ */
+export function isFoundRead(
+  read: SelectionRead,
+  holder: HolderKey = 'object'
+): boolean {
   return (
-    ownMemberOf(read, 'object') !== undefined ||
+    ownMemberOf(read, holder) !== undefined ||
     ownMemberOf(read, 'selected') === true
   );
 }
 
 /** The reason why the engine left a read alone, when it did: set only as a member of the read itself. */
-function skippedOf(read: ListRead): string | undefined {
+export function skippedOf(read: SelectionRead): string | undefined {
   return ownMemberOf(read, 'skipped') as string | undefined;
 }
 
 /** Why a push that was given a selection fails for a realm in which no file holds the object that it names. */
 const NO_FILE_HOLDS_THE_SELECTION =
   'No file of the realm holds the object that was selected.';
+
+/**
+ * Say what a push that was given a selection makes of what it read in one realm: the files of the selected objects are used, and
+ * a file that cannot be used is left as it is, with its error, unless a selected object was found in another file of the realm
+ * (a file of it that failed is not that one: its error is about the object); the file is then marked as left alone (`skipped`), so
+ * that its outcome is not a failure. When no file holds the object that an id or a name selects, and none failed, the realm has an
+ * error, which says so; a selection by prefix has none. Nothing is read.
+ * @param {{ reads: R[] }[]} lists the reads of each list of the realm; those of a file that is left alone are replaced in place by a copy that has `skipped`
+ * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
+ * @param {HolderKey} holder Optional. The member of a read that holds the object. Default: `object`
+ * @returns {FrodoError | undefined} why the realm has no outcome of its files, or undefined when it has
+ */
+export function settleSelectionOfRealm<R extends SelectionRead>(
+  lists: { reads: R[] }[],
+  selector: ObjectSelector,
+  holder: HolderKey = 'object'
+): FrodoError | undefined {
+  const all = lists.flatMap((list) => list.reads);
+  // a file of the selected object that failed is the answer for that object, so the object was found
+  const found = all.some((read) => isFoundRead(read, holder));
+  // a file that cannot be used and holds no selected object: whose it is, nobody can tell
+  const unattributed = all.filter(isUnattributedFailure);
+  if (found) {
+    for (const list of lists) {
+      list.reads = list.reads.map((read) =>
+        isUnattributedFailure(read) ? { ...read, skipped: LEFT_ALONE } : read
+      );
+    }
+    return undefined;
+  }
+  return unattributed.length === 0 &&
+    ownSelectorMember(selector, 'prefixes') === undefined
+    ? new FrodoError(NO_FILE_HOLDS_THE_SELECTION)
+    : undefined;
+}
 
 // ── A type with a list of objects ───────────────────────────────────────────────────────────────────────────────────
 
@@ -2162,13 +2286,12 @@ export function splitRealmList(options: {
       findings.push(failureFinding(failed, realmFolder));
     }
     // a realm that was read and holds no object that the selection names is told so; the realms that were not read have said why
-    if (
-      select !== undefined &&
-      !answer.read.lists.some((list) =>
-        list.objects.some((entry) => isSelectedEntry(select, entry))
-      )
-    ) {
-      const missing = notFoundFinding(select, realmFolder);
+    if (select !== undefined) {
+      const missing = notFoundInRealm(
+        select,
+        realmFolder,
+        answer.read.lists.flatMap((list) => list.objects)
+      );
       if (missing) findings.push(missing);
     }
   }
@@ -2247,19 +2370,9 @@ export async function readAndSplitRealmList(options: {
     findRealmCollisions = false,
     state,
   } = options;
-  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
-  const select = selectionOf(options) as ObjectSelector | undefined;
-  let selector: ObjectSelector | undefined;
-  if (select !== undefined) {
-    const checked = checkSelector(select);
-    if (isRefusal(checked)) {
-      return {
-        fileSet: buildFileSet({ files: [], ownedFolders: [] }),
-        findings: [{ kind: 'refused', message: checked.refusal }],
-      };
-    }
-    selector = checked.selector;
-  }
+  // the selection is checked first: one that is refused is the whole answer
+  const { selector, refused } = selectionOfPull(options);
+  if (refused !== undefined) return refused;
   if (isCloudRootRealm({ realm, state })) {
     return {
       fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -2647,12 +2760,45 @@ export type RealmFolders = {
 };
 
 /**
- * The realms that a file set has folders for: the folders below `realms`, as realms, in ordinal order.
+ * The order in which a push visits the realms that a file set has folders for, when it was not asked for one realm: `realm-name`
+ * is the order of the names of the realms (`/`, the root realm, comes first, as its folder is named `root`), and `folder-name` is
+ * the order of the names of the folders below `realms` (`alpha`, `bravo`, `root`).
+ */
+export type RealmOrder = 'realm-name' | 'folder-name';
+
+/**
+ * The order that a caller asked for. It counts only as a plain value of the options themselves (a changed `Object.prototype` is
+ * none, and a getter is never called), and is one of the two orders or left out.
+ * @param {object} options the options that the caller gave
+ * @returns {RealmOrder | undefined} the order, or undefined when the options hold none of their own, or hold `undefined`
+ * @throws {FrodoError} if the options hold an order that is none of the two, or one that is not a plain value; the message holds nothing of what the caller gave
+ */
+export function realmOrderOf(options: object): RealmOrder | undefined {
+  const held = ownPlainMember(options, 'realmOrder');
+  if (held === undefined) return undefined;
+  if (held !== null) {
+    if (held.value === undefined) return undefined;
+    if (held.value === 'realm-name' || held.value === 'folder-name') {
+      return held.value;
+    }
+  }
+  throw new FrodoError(
+    'The order of the realms is not one of realm-name and folder-name.'
+  );
+}
+
+/**
+ * The realms that a file set has folders for: the folders below `realms`, as realms, in the order of their names (the root realm
+ * first) or, when the order says `folder-name`, in the order of the names of their folders. Both orders are ordinal.
  * @param {FileSetReader} reader the reader of the file set
+ * @param {RealmOrder} order Optional. How the realms are ordered (see {@link RealmOrder}). Default: `realm-name`
  * @returns {Promise<string[]>} the realms
  * @throws {Error} if the reader cannot list the folder `realms`: the error of the reader, as a copy without the request that failed (`withoutRequest`)
  */
-export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
+export async function realmsOfTree(
+  reader: FileSetReader,
+  order: RealmOrder = 'realm-name'
+): Promise<string[]> {
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
     entries = await reader.listDirectory('realms');
@@ -2660,10 +2806,12 @@ export async function realmsOfTree(reader: FileSetReader): Promise<string[]> {
     // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
     throw withoutRequest(error);
   }
-  return (entries ?? [])
+  const folders = (entries ?? [])
     .filter((entry) => entry.isDirectory)
-    .map((entry) => realmOfDir(entry.name))
-    .sort(compareOrdinal);
+    .map((entry) => entry.name);
+  return order === 'folder-name'
+    ? folders.sort(compareOrdinal).map(realmOfDir)
+    : folders.map(realmOfDir).sort(compareOrdinal);
 }
 
 /**
@@ -2778,29 +2926,9 @@ export async function mergeRealmList(
         lists.push({ group, reads });
       }
       if (selector !== undefined) {
-        const all = lists.flatMap((list) => list.reads);
-        // a file of the selected object that failed is the answer for that object, so the object was found
-        const found = all.some(isFoundRead);
-        // a file that cannot be used and holds no selected object: whose it is, nobody can tell
-        const unattributed = all.filter(isUnattributedFailure);
-        if (found) {
-          for (const list of lists) {
-            list.reads = list.reads.map((read) =>
-              isUnattributedFailure(read)
-                ? { ...read, skipped: LEFT_ALONE }
-                : read
-            );
-          }
-        } else if (
-          unattributed.length === 0 &&
-          ownSelectorMember(selector, 'prefixes') === undefined
-        ) {
-          results.push({
-            realm: visit,
-            realmFolder,
-            lists,
-            error: new FrodoError(NO_FILE_HOLDS_THE_SELECTION),
-          });
+        const why = settleSelectionOfRealm(lists, selector);
+        if (why !== undefined) {
+          results.push({ realm: visit, realmFolder, lists, error: why });
           continue;
         }
       }

@@ -1477,6 +1477,96 @@ describe('the push of scripts with a selection checks the text of the selected s
   });
 });
 
+describe.each(['themes', 'services'])(
+  'the push of %s with a selection checks the selected object only, as the push of every object checks it',
+  (key) => {
+    const row = ROWS.find((candidate) => candidate.key === key) as Row;
+    const both = (
+      first: Record<string, unknown>,
+      second: Record<string, unknown>
+    ) => filesOf(row, first, second);
+    // a theme is selected by its name and a service by its id, which the rows make the same text
+    const select = (name: string): ObjectSelector =>
+      key === 'themes' ? { name } : { id: name };
+
+    it('refuses a selected object that names a missing ESV, with the error of the push of every object, and writes nothing', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushRow(
+        row,
+        both({ note: MISSING }, { note: 'plain' }),
+        tenant,
+        false,
+        select('a')
+      );
+
+      expect(outcomes).toHaveLength(1);
+      expect(guardErrorOf(outcomes[0])?.code).toBe(
+        'ESV_PLACEHOLDER_UNRESOLVED'
+      );
+      expect(guardErrorOf(outcomes[0])?.message).toBe(REFUSAL);
+      expect(writes(tenant)).toEqual([]);
+      expect(esvReads(tenant).map(({ path }) => path)).toEqual([
+        '/environment/variables',
+        '/environment/secrets',
+      ]);
+    });
+
+    it('neither checks nor writes an object that names a missing ESV when it was not selected, and writes the selected one', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushRow(
+        row,
+        both({ note: MISSING }, { note: 'plain' }),
+        tenant,
+        false,
+        select('b')
+      );
+
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].error).toBeUndefined();
+      expect(writes(tenant)).toHaveLength(1);
+      expect(JSON.stringify(writes(tenant)[0])).not.toContain('esv.example');
+      // no selected object names an ESV, so the ESVs are not asked for
+      expect(esvReads(tenant)).toEqual([]);
+    });
+
+    it('writes the selected object when the tenant holds the ESV, after one read of each list', async () => {
+      const tenant = tenantWith(['esv-example-name']);
+
+      const outcomes = await pushRow(
+        row,
+        both({ note: MISSING }, { note: MISSING }),
+        tenant,
+        false,
+        select('a')
+      );
+
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].error).toBeUndefined();
+      expect(writes(tenant)).toHaveLength(1);
+      expect(esvReads(tenant)).toHaveLength(2);
+    });
+
+    it('refuses the selected object when the ESVs cannot be read, as the push of every object does', async () => {
+      const tenant = tenantWith([], SCOPE_WITHOUT_ESV);
+
+      const outcomes = await pushRow(
+        row,
+        both({ note: MISSING }, { note: 'plain' }),
+        tenant,
+        false,
+        select('a')
+      );
+
+      expect(guardErrorOf(outcomes[0])?.code).toBe(
+        'ESV_PLACEHOLDER_UNVERIFIED'
+      );
+      expect(writes(tenant)).toEqual([]);
+    });
+  }
+);
+
 describe('the text of a file that the JSON of an object refers to is part of the object', () => {
   it.each([
     ['endpoints', 'endpoints/a/a.js'],

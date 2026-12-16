@@ -1914,10 +1914,47 @@ releases missed):
     it. A push of a service is not atomic (the service, then each next descendent, as
     `importService` does), and a failure in the middle is the failed outcome of that
     service.
-  - Neither type has the options `select`, `clean` or `overrides`; a command line
-    narrows a pull after it, as it does for the locales. Neither type replaces a
+  - Neither type has the options `clean` or `overrides`. Neither type replaces a
     secret: a member of a service whose name is a secret is written as the tenant
     holds it (see https://github.com/rockcarver/frodo-lib/issues/1303).
+  - A pull and a push can be narrowed to one theme or service, or to some, with the
+    new argument `select` of `pullThemesConfig`, `pushThemesConfig`,
+    `pullServicesConfig` and `pushServicesConfig` (on the facade, after `realm`, and
+    as the functions of the module), a value of the type `ObjectSelector` (exported
+    from the package root). The themes take exactly one of `{ id }`, `{ name }` and
+    `{ prefixes }` as the scripts do; the services take `{ id }` only (the id of the
+    type of the service, which is what the list of the tenant names it by), and
+    refuse the other two as a selection that this type does not take. Without it
+    nothing changes. A pull of themes sends the requests of the pull of every theme
+    and keeps the folders and the findings of the selected themes; its findings have
+    the `name` of the theme when it has one, and the file set owns the folder of each
+    theme that was written and no other, so that a caller that cleans owned folders
+    does not remove the themes that were left out. A pull of services reads the list
+    of services of each realm and then only the selected service and its next
+    descendents (a service that was not selected is not read, so it cannot collide
+    with the selected one, and the file set owns no folder); a realm that was read
+    and lists no service with the id is an `unreadable` finding. A push reads and
+    fills every file and folder as it does for every object, and matches the object
+    that a file holds: only a selected theme or service has its pages or next
+    descendents read, its ESVs checked and is written (the themes of a realm with
+    the same one write, which leaves the other themes of the realm as they are), and
+    the files of the others have no outcome. A file that cannot be used is the error
+    of its outcome, unless the selected object was found in another file of its
+    realm: its outcome is then `skipped`. A realm that has no file for the id or
+    name that was selected, and no file that failed, has one outcome whose error
+    says so and whose id is the realm folder. A selection that is refused is one
+    `refused` finding of a pull, which sends nothing, and the error of a push, which
+    lists and reads nothing, as it is for the scripts.
+  - `pushThemesConfig` and `pushServicesConfig` have the new last argument
+    `realmOrder`, `'realm-name'` (the default) or `'folder-name'`, which is the order
+    in which they visit the realms that the file set has folders for when no one
+    realm was asked for: the order of the names of the realms, in which the root
+    realm of a deployment that is not Cloud comes first, or the order of the names of
+    the folders below `realms`, in which the folder `root` is where its name puts it.
+    It changes the order of the outcomes and of the requests and nothing else; the
+    default is the order that the push has always had (the documentation said that
+    it was the order of the realm folders, which it was not), and a text that is
+    none of the two is refused before a folder is listed or read.
   - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
     `services` 270 and 270) and are left out of MCP for now.
 

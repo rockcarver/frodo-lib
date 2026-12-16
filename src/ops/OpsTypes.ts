@@ -107,7 +107,7 @@ export type ConfigType = string;
  *   about, as the tenant gave it, when the object has a name that is a text; for the finding of a selection by name that matched
  *   no object, the name that was asked for (and the finding has no `id`). Like the id it is text that came from the tenant or
  *   from the caller, so a caller shows it in the form that is safe for its output. A pull that was given no selection never
- *   sets it.
+ *   sets it. The services have none that their list or their files hold, so a finding about a service never has it.
  * - `message`: the reason, without the id and without the name.
  */
 export type PullFinding = {
@@ -120,7 +120,7 @@ export type PullFinding = {
 
 /**
  * Which object or objects of a type a pull or a push is for, when it is not for all of them: exactly one of the members. A
- * selection that has none, two or more of them, an empty text, a member of another type than the one named here, a list with a
+ * selection that has none, two or more of them, an empty text, a member that the type of the objects does not take (the services take `id` only), a list with a
  * hole, or a member that is not one of these three is refused, and so is one that holds a member that is not a plain value of the
  * object itself (a getter, one that is not enumerable): a pull answers it with one `refused` finding and sends no request, and a
  * push throws a `FrodoError` before it reads a file. Only the members that the selection holds itself count: one that only its

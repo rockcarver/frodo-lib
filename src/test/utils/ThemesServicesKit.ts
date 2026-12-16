@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FrodoLib } from '../../lib/FrodoLib';
+import { type PushOutcome } from '../../ops/OpsTypes';
+import { splitServicesConfig } from '../../ops/ServiceOps';
+import { splitThemesConfig } from '../../ops/ThemeOps';
 import { type FileSetReader } from '../../utils/FileSetUtils';
 import {
   amRealm,
@@ -145,3 +149,68 @@ export function realmsListedAs(
     },
   };
 }
+
+/**
+ * A library instance that talks to a tenant of the tests with the token of its state.
+ * @param {RoutedTenant} tenant the tenant
+ * @returns {ReturnType<typeof FrodoLib>} the library
+ */
+export function facadeOf(tenant: RoutedTenant) {
+  const library = FrodoLib({
+    host: tenant.state.getHost(),
+    deploymentType: tenant.state.getDeploymentType(),
+  });
+  library.state.setUseBearerTokenForAmApis(true);
+  library.state.setBearerTokenMeta(tenant.state.getBearerTokenMeta() as never);
+  return library;
+}
+
+/**
+ * Run something with a member of `Object.prototype` that no object should be read from, and take it away again.
+ * @param {string} member the name of the member
+ * @param {unknown} value what it holds
+ * @param {() => Promise<T>} run what to run
+ * @returns {Promise<T>} what it gives
+ */
+export async function withPolluted<T>(
+  member: string,
+  value: unknown,
+  run: () => Promise<T>
+): Promise<T> {
+  Object.defineProperty(Object.prototype, member, {
+    value,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+  try {
+    return await run();
+  } finally {
+    delete (Object.prototype as unknown as Record<string, unknown>)[member];
+  }
+}
+
+/** The files of the golden folder of the themes as a reader has them: what a pull gives for the golden themes. */
+export const goldenThemeFiles = (): Record<string, string> =>
+  Object.fromEntries(
+    splitThemesConfig({ themes: THEME_ENTITIES }).fileSet.files.map((file) => [
+      file.path,
+      file.content,
+    ])
+  );
+
+/** The files of the golden folder of the services as a reader has them. */
+export const goldenServiceFiles = (): Record<string, string> =>
+  Object.fromEntries(
+    splitServicesConfig({ services: SERVICE_ENTITIES }).fileSet.files.map(
+      (file) => [file.path, file.content]
+    )
+  );
+
+/** The id of each outcome, and whether it has an error and whether it is skipped, read as members of the outcome itself. */
+export const summaryOf = (outcomes: PushOutcome[]) =>
+  outcomes.map((outcome) => [
+    outcome.id,
+    Object.hasOwn(outcome, 'error') ? 'error' : undefined,
+    Object.hasOwn(outcome, 'skipped') ? 'skipped' : undefined,
+  ]);
