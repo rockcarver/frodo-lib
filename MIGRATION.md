@@ -2171,9 +2171,10 @@ releases missed):
     and a push reads them as they are, with no placeholder filled.
   - A pull and a push can be narrowed to one script, or to some, with the new
     last argument `select` of `pullScriptsConfig` and `pushScriptsConfig` (on the
-    facade and as the functions of the module): exactly one of `{ id }` (the
-    script with that id), `{ name }` (the script with that name) and
-    `{ prefixes }` (the scripts whose name starts with one of the texts of a
+    facade and as the functions of the module), a value of the new type
+    `ObjectSelector` (exported from the package root) that holds exactly one of
+    `{ id }` (the script with that id), `{ name }` (the script with that name)
+    and `{ prefixes }` (the scripts whose name starts with one of the texts of a
     list). Without it nothing changes: a pull pulls and a push pushes every
     script. A pull of one script by its name was the request
     `scripts?_queryFilter=name eq "<name>"`; it is now the one list request that
@@ -2193,9 +2194,14 @@ releases missed):
     outcome is then `skipped`. A realm that has no file for an id or a name that
     was selected, and no file that failed, has one outcome whose error says so
     and whose id is the realm folder. A selection that is not exactly one of the
-    three, holds an empty text or an empty list, or has any other member is one
-    `refused` finding of a pull, which sends nothing, and the error of a push,
-    which lists and reads nothing.
+    three, holds an empty text, an empty list or a list with a hole, has any other
+    member, or holds a member that is not a plain value of the object itself (a
+    getter, one that only the prototype holds) is one `refused` finding of a
+    pull, which sends nothing, and the error of a push, which lists and reads
+    nothing; a getter or a `Proxy` that throws when it is read is refused in the
+    same way. An id that the answer of the tenant holds twice stands for the
+    script that comes first, the one whose files are written: a selection that
+    names only a later script with that id gives no file.
   - A script that is not a JavaScript script is a `not-of-type` finding of its own
     and has no file, where the commands left it out without a word. A script that
     cannot be written is a `refused` finding and no file is written for it: a text
