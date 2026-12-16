@@ -351,7 +351,8 @@ describe.each(SUBJECTS)(
         results.writtenOne = writtenTo(selected);
         results.pushNone = summary(
           await push({
-            reader: readerOf(files()),
+            // a file that cannot be used and no file for the selection: its outcome is an error that names the file
+            reader: readerOf({ ...files(), ...subject.broken }),
             select: { id: 'nowhere' },
             state: tenant().state,
           })
@@ -420,6 +421,9 @@ describe.each(SUBJECTS)(
         expect(clean.pushNone.every(([, error]: unknown[]) => error)).toBe(
           true
         );
+        expect(
+          clean.pushNone.some(([id]: string[]) => id.includes('zz-broken'))
+        ).toBe(true);
         expect(clean.pushRefused).toMatch(/selection/);
         expect(
           realmsOf(clean.pushOrdered.map(([id]: string[]) => ({ id })))
