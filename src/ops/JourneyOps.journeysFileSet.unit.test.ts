@@ -1593,6 +1593,34 @@ describe('the merge', () => {
     expect(rejection.message).toBe('the store is down');
     expect(reachableTextOf(rejection)).not.toContain('canary');
   });
+
+  it('gives an error that holds no request for the folder whose list of nodes the reader cannot read, and reads the other folders', async () => {
+    const files = goldenFiles();
+    const inner = readerOf(files);
+    const failed = Object.assign(new Error('the store is down'), {
+      config: { headers: { Authorization: 'Bearer canary' } },
+      request: { body: 'canary' },
+    });
+    const reader = {
+      listDirectory: async (path: string) => {
+        if (path === 'realms/alpha/journeys/Login/nodes') throw failed;
+        return inner.listDirectory(path);
+      },
+      readFile: inner.readFile,
+    };
+
+    const [alpha] = await mergeJourneys({
+      reader,
+      realm: 'alpha',
+      state: newState(),
+    });
+
+    expect(alpha.reads.map(({ id, error }) => [id, error?.message])).toEqual([
+      ['realms/alpha/journeys/Login/Login.json', 'the store is down'],
+      ['Progressive Profiling', undefined],
+    ]);
+    expect(reachableTextOf(alpha.reads[0].error)).not.toContain('canary');
+  });
 });
 
 describe('the push', () => {
