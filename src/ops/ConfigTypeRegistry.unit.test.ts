@@ -363,8 +363,10 @@ describe('the registry of configuration types', () => {
     );
     expect(text('id')).toBe('id?: string;');
     expect(text('firstId')).toBe('firstId?: string;');
+    // the name of the object, which only a pull that was given a selection sets
+    expect(text('name')).toBe('name?: string;');
     expect(text('message')).toBe('message: string;');
-    expect(members).toHaveLength(4);
+    expect(members).toHaveLength(5);
   });
 
   it('types the volume of a type as bounded or unbounded, and a type that names none is bounded', () => {

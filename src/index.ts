@@ -318,6 +318,7 @@ export type { AccessTokenMetaType } from './ops/OAuth2OidcOps';
 export type {
   ExportMetaData,
   ObjectReference,
+  ObjectSelector,
   PullFinding,
   PullResult,
   PushOutcome,
