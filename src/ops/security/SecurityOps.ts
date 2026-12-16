@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
 import Constants from '../../shared/Constants';
 import type { State } from '../../shared/State';
 import { FrodoError } from '../FrodoError';
@@ -118,23 +119,23 @@ export type SecurityMitigations = {
     options?: PlanSecurityMitigationOptions
   ): Promise<SecurityWritePlan[]>;
   /**
-   * EXPERIMENTAL: write the mitigation of findings to a Cloud tenant, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (today one: the HttpOnly flag of the journey cookie of a realm, from `false` to `true`); the deployment is a Cloud tenant whose environment information says that it is neither immutable nor locked (asked again for every finding, and an answer that cannot be read is a refusal); the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object of the source back, as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration. The `saveJournal` hook is called again, with the entry as it ended, after the write.
+   * EXPERIMENTAL: write the mitigation of findings to a Cloud tenant, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (today one: the HttpOnly flag of the journey cookie of a realm, from `false` to `true`); the deployment is a Cloud tenant whose environment information says that it is neither immutable nor locked (asked again for every finding, and an answer that cannot be read is a refusal); the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object of the source back, as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. What the caller hands over is read once, before the first request, and the copy is what is used: a finding counts for its `id`, `check`, `realm` and `fingerprint`, an approval for its `findingId` and `writesDigest`, each as a member that the object has itself and holds as data (a member that only a prototype holds is a member that is not there, and a getter is refused). Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration. The `saveJournal` hook is called again, with the entry as it ended, after the write.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
    * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, realm, policy, layers and runtime versions of the plan
    * @returns {Promise<SecurityWriteResult[]>} a promise resolving to one result for each finding, in the order of the findings
-   * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal, the approvals or the parameters are not usable, an entry of the findings is not a finding (its realm must be a realm name), the findings are from more than one realm or from another realm than the one given, the realm given is not a realm name, `layers` is not a list, or another option is not usable (an invalid policy value, unusable versions); a message never holds a value that the caller wrote
+   * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal is not usable, the approvals, the findings or the layers are not a list or cannot be read (a proxy, a list with a hole, an entry that is a getter, a member of a finding or an approval that is a getter), the parameters or the policy are not an object, an entry of the findings is not a finding (its realm must be a realm name), the findings are from more than one realm or from another realm than the one given, the realm given is not a realm name, or another option is not usable (an invalid policy value, unusable versions); no message holds a value that the caller wrote
    */
   apply(
     findings: SecurityFinding[],
     options: ApplySecurityMitigationOptions
   ): Promise<SecurityWriteResult[]>;
   /**
-   * EXPERIMENTAL: write back the values that a journal says a mitigation replaced, for the entries that a run or finding ids select, one entry at a time, in the order of the journal. An entry is reverted only when it is an applied, reversible entry of a check of the library whose changes are exactly the inverse of a write on the list of writes that the library may make (the journal is data that a caller hands back, so what an entry says is never enough: the origin of its check comes from the catalogue, and the source of its writer from the check, never from the entry). Any other selected entry is refused with the reason, and a second revert of an entry is such a refusal; so is an entry of another realm than the one of the call (the realm that is asked for, else the default realm of the deployment), since the realm of an entry is the one thing that nothing can check and so never chooses where to write. For an entry that can be reverted the environment is asked again, the object of the realm of the entry is read again, and every property of the entry must still be what the entry says it was given (otherwise the result is `changed` and nothing is written); the object that is sent is the object that was read with only those properties set to what they had, so that a change that someone made to another property since is kept. The entry is `pending` in the journal, through `saveJournal`, before the request, and the object is read back and compared as `apply` does; an `unexpected` read-back stops the run and is never put back. The same limits hold: no revision precondition is sent, so a change made between the read and the request is overwritten and not seen.
+   * EXPERIMENTAL: write back the values that a journal says a mitigation replaced, for the entries that a run or finding ids select, one entry at a time, in the order of the journal. An entry is reverted only when it is an applied, reversible entry of a check of the library whose changes are exactly the inverse of a write on the list of writes that the library may make (the journal is data that a caller hands back, so what an entry says is never enough: the origin of its check comes from the catalogue, and the source of its writer from the check, never from the entry). Any other selected entry is refused with the reason, and a second revert of an entry is such a refusal; so is an entry of another realm than the one of the call (the realm that is asked for, else the default realm of the deployment), since the realm of an entry is the one thing that nothing can check and so never chooses where to write. For an entry that can be reverted the environment is asked again, the object of the realm of the entry is read again, and every property of the entry must still be what the entry says it was given (otherwise the result is `changed` and nothing is written); the object that is sent is the object that was read with only those properties set to what they had, so that a change that someone made to another property since is kept. The entry is `pending` in the journal, through `saveJournal`, before the request, and the object is read back and compared as `apply` does; an `unexpected` read-back stops the run and is never put back. The same limits hold: no revision precondition is sent, so a change made between the read and the request is overwritten and not seen. What the caller hands over (the journal, the selector, the options) is read once, before the first request, and a member that an object only inherits from a prototype is a member that is not there.
    * @experimental
    * @param {RevertSecurityMitigationOptions} options The journal, the run or the finding ids that select the entries, the realm that the call is for (optional, the default realm of the deployment when it is left out, as for a scan and a plan), and the `saveJournal` hook (required)
    * @returns {Promise<SecurityWriteResult[]>} a promise resolving to one result for each selected entry, in the order of the journal; each result carries the entry, with its realm, in the state it ended in
-   * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal is not usable (the realm of every entry must be a realm name), the realm given is not a realm name, or the selector names nothing; a message never holds a value that the caller wrote
+   * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal is not usable (the realm of every entry must be a realm name), the finding ids are not a list of text, the realm given is not a realm name, or the selector names nothing; no message holds a value that the caller wrote
    */
   revert(
     options: RevertSecurityMitigationOptions
@@ -608,6 +609,114 @@ function copyOfCallerData<T>(value: T, what: string): T {
 }
 
 /**
+ * A copy of a record that a caller handed over (the parameters, the policy):
+ * an object that holds members, copied once. Anything else (a list, a date, a
+ * number, `null`) is refused with a fixed text, and so is data that cannot be read.
+ */
+function copyOfCallerRecord<T>(value: T, what: string, notARecord: string): T {
+  const copy = copyOfCallerData(value, what);
+  if (
+    copy === null ||
+    typeof copy !== 'object' ||
+    Object.prototype.toString.call(copy) !== '[object Object]'
+  )
+    throw new FrodoError(notARecord);
+  return copy;
+}
+
+/**
+ * A copy of a list that a caller handed over: that it is a list is asked
+ * inside the guard, since a revoked proxy throws when it is asked.
+ */
+function copyOfCallerList<T>(value: T, what: string, notAList: string): T {
+  let isList: boolean;
+  try {
+    if (types.isProxy(value)) throw new Error('a proxy');
+    isList = Array.isArray(value);
+  } catch {
+    throw new FrodoError(`${what} cannot be read`);
+  }
+  if (!isList) throw new FrodoError(notAList);
+  return copyOfCallerData(value, what);
+}
+
+/** The members of a finding that a call that writes reads. */
+const FINDING_MEMBERS = ['id', 'check', 'realm', 'fingerprint'] as const;
+/** The members of an approval that a call that writes reads. */
+const APPROVAL_MEMBERS = ['findingId', 'writesDigest'] as const;
+
+/**
+ * Copy the members that the library reads of each object of a list that a
+ * caller handed over, and nothing else of them. A member counts when the object
+ * has it itself, as an enumerable data property: one that it only inherits
+ * (from a class, or from a polluted `Object.prototype`) is a member that is not
+ * there, and a getter is never called, so the list cannot be read. A member
+ * that is not text is a member that is not there. An entry that is not an
+ * object is `undefined`. The copy holds each member as it was read, once, in an
+ * object that inherits nothing, so what is checked is what is used. A list that
+ * cannot be read is an error with a fixed text: a proxy (it is not data that
+ * came from JSON, whatever its traps do), a hole, an entry that is a getter or
+ * is not enumerable, a length that is not a length.
+ */
+function copyOfCallerObjects<Name extends string>(
+  list: unknown,
+  names: readonly Name[],
+  what: string,
+  notAList: string
+): (Record<Name, string | undefined> | undefined)[] {
+  let isList: boolean;
+  try {
+    // a revoked proxy throws when it is asked what it is, so a proxy is asked first
+    if (types.isProxy(list)) throw new Error('a proxy');
+    isList = Array.isArray(list);
+  } catch {
+    throw new FrodoError(`${what} cannot be read`);
+  }
+  if (!isList) throw new FrodoError(notAList);
+  try {
+    const entries = list as unknown[];
+    const length = entries.length;
+    if (!Number.isSafeInteger(length) || length < 0)
+      throw new Error('not a length');
+    const copy: (Record<Name, string | undefined> | undefined)[] = [];
+    for (let position = 0; position < length; position++) {
+      const slot = Object.getOwnPropertyDescriptor(entries, position);
+      // a hole, a getter in the list, or an entry that a list of JSON data does not show
+      if (
+        slot === undefined ||
+        !Object.hasOwn(slot, 'value') ||
+        slot.enumerable !== true
+      )
+        throw new Error('not a datum');
+      const item: unknown = slot.value;
+      if (types.isProxy(item)) throw new Error('a proxy');
+      if (item === null || typeof item !== 'object') {
+        copy.push(undefined);
+        continue;
+      }
+      const members = Object.create(null) as Record<Name, string | undefined>;
+      for (const name of names) {
+        const member = Object.getOwnPropertyDescriptor(item, name);
+        if (member === undefined) {
+          members[name] = undefined;
+          continue;
+        }
+        // a getter is never called
+        if (!Object.hasOwn(member, 'value')) throw new Error('not a datum');
+        members[name] =
+          member.enumerable === true && typeof member.value === 'string'
+            ? member.value
+            : undefined;
+      }
+      copy.push(members);
+    }
+    return copy;
+  } catch {
+    throw new FrodoError(`${what} cannot be read`);
+  }
+}
+
+/**
  * The options of a call as the library reads them: the members that the caller
  * gave, copied once into an object that inherits nothing (so that a polluted
  * `Object.prototype` supplies none of them), and then the members that the
@@ -629,14 +738,54 @@ const NO_JOURNAL_HOOK =
   'A journal hook (saveJournal) is required: a write is never made without a place for its journal';
 const NOT_A_REALM = 'The realm is not a realm name';
 
-/** What prepares a call that writes: {@link prepareSecurity}, with a fixed text for what is not an error of the library (an option of the wrong type, a getter that throws). */
-function prepareWriteCall(options: Parameters<typeof prepareSecurity>[0]) {
-  if (options.layers !== undefined && !Array.isArray(options.layers))
-    throw new FrodoError('The layers are not a list');
+/**
+ * What {@link prepareWriteCall} works from. Every member is named, with
+ * `undefined` for the one that the call does not have: the function reads each
+ * of them from the object it is given, so a member that is left out would be
+ * read through `Object.prototype`.
+ */
+interface WriteCallOptions {
+  realm: string | undefined;
+  policy: Record<string, unknown> | undefined;
+  layers: SecurityCatalogueInput[] | undefined;
+  versions: SecurityVersions | undefined;
+  allowCustomAutomatic: boolean | undefined;
+  state: State;
+}
+
+/**
+ * What prepares a call that writes: {@link prepareSecurity}, with a fixed text
+ * for what is not an error of the library (an option of the wrong type) and
+ * for what could hold what the caller wrote (the versions, the cause of an
+ * invalid policy). What it is given is data that was copied before: a list of
+ * layers, a policy, versions.
+ */
+function prepareWriteCall({
+  realm,
+  policy,
+  layers,
+  versions,
+  allowCustomAutomatic,
+  state,
+}: WriteCallOptions) {
   try {
-    return prepareSecurity(options);
+    resolveSecurityVersions(versions);
+  } catch {
+    // the library words that say which version is wrong show it
+    throw new FrodoError('The versions are not usable');
+  }
+  try {
+    return prepareSecurity({
+      realm,
+      policy,
+      layers,
+      versions,
+      allowCustomAutomatic,
+      state,
+    });
   } catch (error) {
-    if (error instanceof FrodoError) throw error;
+    // the text of the library and not its cause, which can hold a key of the policy
+    if (error instanceof FrodoError) throw new FrodoError(error.message);
     throw new FrodoError('An option of the call is not usable');
   }
 }
@@ -668,12 +817,18 @@ export async function applyMitigation(
       ? { schema: 1, entries: [] }
       : copyOfCallerData(journal, 'The security journal');
   validateSecurityJournal(held);
-  if (!Array.isArray(approvals))
-    throw new FrodoError('The approvals are not a list');
-  const approved = copyOfCallerData(approvals, 'The approvals');
-  if (!Array.isArray(findings))
-    throw new FrodoError('The findings to apply are not a list');
-  const asked = copyOfCallerData(findings, 'The findings');
+  const approved = copyOfCallerObjects(
+    approvals,
+    APPROVAL_MEMBERS,
+    'The approvals',
+    'The approvals are not a list'
+  ).filter((approval) => approval !== undefined) as SecurityWriteApproval[];
+  const asked = copyOfCallerObjects(
+    findings,
+    FINDING_MEMBERS,
+    'The findings',
+    'The findings to apply are not a list'
+  ) as SecurityFinding[];
   if (realm !== undefined && securityRealmProblem(realm))
     throw new FrodoError(NOT_A_REALM);
   const findingsRealm = realmOfFindings(asked, realm, 'apply');
@@ -681,17 +836,33 @@ export async function applyMitigation(
   const parameters =
     params === undefined
       ? undefined
-      : copyOfCallerData(params, 'The parameters');
+      : copyOfCallerRecord(
+          params,
+          'The parameters',
+          'The parameters are not an object'
+        );
   const policyAsked =
     policyOverride === undefined
       ? undefined
-      : copyOfCallerData(policyOverride, 'The policy');
+      : copyOfCallerRecord(
+          policyOverride,
+          'The policy',
+          'The policy is not an object'
+        );
+  const layersAsked =
+    layers === undefined
+      ? undefined
+      : copyOfCallerList(layers, 'The layers', 'The layers are not a list');
+  const versionsAsked =
+    versions === undefined
+      ? undefined
+      : copyOfCallerData(versions, 'The versions');
   const { deployment, targetRealm, runtimeVersions, policy, loaded } =
     prepareWriteCall({
       realm: findingsRealm,
       policy: policyAsked,
-      layers,
-      versions,
+      layers: layersAsked,
+      versions: versionsAsked,
       allowCustomAutomatic,
       state,
     });
@@ -745,7 +916,14 @@ export async function revertMitigation(
   // of the deployment, as for a scan and a plan. An entry of any other realm
   // is refused: what an entry says is never enough to choose where to write.
   const { deployment, targetRealm, runtimeVersions, loaded } = prepareWriteCall(
-    { realm, state }
+    {
+      realm,
+      policy: undefined,
+      layers: undefined,
+      versions: undefined,
+      allowCustomAutomatic: undefined,
+      state,
+    }
   );
   try {
     return await revertSecurityMitigations(

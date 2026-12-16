@@ -10,6 +10,12 @@
  * that writes. No recording, no real tenant.
  */
 import {
+  CALLER_SECRET,
+  hostileCalls,
+  textsOfFailure,
+  type HostileSlot,
+} from '../../test/utils/HostileOptions';
+import {
   authenticationSettings,
   COOKIE_PATH,
   journalProbe,
@@ -22,6 +28,7 @@ import {
   startSecurityLoopback,
   TREE_COOKIE,
   withPollutedPrototype,
+  type LoopbackInfo,
   type SecurityLoopback,
 } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
@@ -453,6 +460,57 @@ describe('what is refused with no request that writes', () => {
       expect(tenant.held.alpha).toEqual(alpha);
     });
 
+    it.each(['alpha', ' alpha ', '/alpha/', 'alpha/'])(
+      'with the realm %j of an entry, which is the default realm spelled another way: the entry is reverted in that realm and in no other',
+      async (realm) => {
+        const setup = await base();
+        tenant.held.bravo = authenticationSettings(true);
+        const bravo = structuredClone(tenant.held.bravo);
+        const result = await revertOf(setup, { ...setup.entry, realm });
+        expect(result.status).toBe('reverted');
+        expect(sinceMark(tenant, setup.mark)).toEqual([
+          'info',
+          'get',
+          'put',
+          'get',
+        ]);
+        expect(putsOf().at(-1)!.path).toBe(
+          '/am/json/realms/root/realms/alpha/realm-config/authentication'
+        );
+        expect(tenant.held.bravo).toEqual(bravo);
+        // the entry stays as it was written
+        expect(result.entry?.realm).toBe(realm);
+      }
+    );
+
+    it.each([' bravo ', 'bravo', '/bravo/', 'bravo/'])(
+      'with the realm %j of an entry and the realm bravo asked for: every request is made for the realm in its one form',
+      async (realm) => {
+        const setup = await base();
+        tenant.held.bravo = authenticationSettings(true);
+        const alpha = heldNow();
+        const result = await revertOf(
+          setup,
+          { ...setup.entry, realm },
+          { realm: 'bravo' }
+        );
+        expect(result.status).toBe('reverted');
+        const paths = tenant.requests
+          .slice(setup.mark)
+          .map((request) => request.path);
+        expect(paths).toEqual([
+          '/environment/info',
+          '/am/json/realms/root/realms/bravo/realm-config/authentication',
+          '/am/json/realms/root/realms/bravo/realm-config/authentication',
+          '/am/json/realms/root/realms/bravo/realm-config/authentication',
+        ]);
+        expect(tenant.held.bravo.trees.authenticationTreeCookieHttpOnly).toBe(
+          false
+        );
+        expect(tenant.held.alpha).toEqual(alpha);
+      }
+    );
+
     it('with a realm that the tenant does not have, when the call is for that realm: no request that writes', async () => {
       const setup = await base();
       const result = await revertOf(
@@ -740,6 +798,51 @@ describe('a polluted Object.prototype', () => {
     expect(setup.probe.calls).toHaveLength(0);
   });
 
+  it.each([
+    ['locked', { answer: { ...OPEN_ENVIRONMENT, locked: true } }],
+    ['immutable', { answer: { ...OPEN_ENVIRONMENT, immutable: true } }],
+  ] as [string, LoopbackInfo][])(
+    'keeps a tenant that is %s closed, whatever a reason on the prototype says: no value of it is an answer of the environment',
+    async (_what, info) => {
+      for (const reason of [false, 0, '', null, true, 'open', {}]) {
+        const setup = await applied();
+        tenant.info = info;
+        const puts = putsOf().length;
+        const [result] = await withPollutedPrototype({ reason }, () =>
+          setup.revert()
+        );
+        expect(result.status).toBe('refused');
+        // the environment was asked, and nothing else
+        expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+        expect(putsOf()).toHaveLength(puts);
+        expect(setup.probe.calls).toHaveLength(0);
+        tenant.info = { answer: OPEN_ENVIRONMENT };
+        tenant.held.alpha = authenticationSettings(false);
+        tenant.requests.length = 0;
+      }
+    }
+  );
+
+  it.each([
+    ['layers', 5],
+    ['layers', ['not a layer']],
+    ['versions', { lib: '0.0.1' }],
+    ['versions', 5],
+    ['policy', { session: { maxIdleMinutes: 'x' } }],
+    ['policy', 5],
+    ['allowCustomAutomatic', true],
+  ] as [string, unknown][])(
+    'does not read the option %s of the preparation from the prototype: a revert has none',
+    async (name, value) => {
+      const setup = await applied();
+      const [result] = await withPollutedPrototype({ [name]: value }, () =>
+        setup.revert()
+      );
+      expect(result.status).toBe('reverted');
+      expect(putsOf()).toHaveLength(2);
+    }
+  );
+
   it('does not put another check on the list: an entry of a check that is not on the list stays refused', async () => {
     const setup = await applied();
     tenant.held.alpha.accountlockout.loginFailureLockoutMode = true;
@@ -966,4 +1069,164 @@ describe('the arguments of revert', () => {
       expect(sinceMark(tenant, setup.mark)).toEqual([]);
     }
   );
+});
+
+describe('hostile input to revert', () => {
+  /** What every call is made from: the entry of a write that was made. */
+  let entry: SecurityJournalEntry;
+  let probe: ReturnType<typeof journalProbe>;
+  beforeAll(async () => {
+    const first = await startSecurityLoopback();
+    try {
+      const frodo = first.frodo();
+      const prepared = await prepareFinding(frodo);
+      const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+        versions: KIT_VERSIONS,
+        approvals: [prepared.approval],
+        saveJournal: () => undefined,
+      });
+      entry = result.entry as SecurityJournalEntry;
+    } finally {
+      await first.close();
+    }
+  });
+
+  /** A good call, with every input that the caller controls in its place. */
+  const goodCall = () => ({
+    options: {
+      journal: journalWith(structuredClone(entry)),
+      run: entry.run,
+      findingIds: [entry.findingId],
+      realm: 'alpha',
+      saveJournal: probe.saveJournal,
+    } as Record<string, unknown>,
+  });
+
+  const slots: HostileSlot[] = [
+    {
+      path: ['options'],
+      kind: 'object',
+      members: [
+        'journal',
+        ['run', 'text'],
+        'findingIds',
+        ['realm', 'text'],
+        ['saveJournal', 'function'],
+      ],
+    },
+    { path: ['options', 'findingIds'], kind: 'list' },
+    {
+      path: ['options', 'journal'],
+      kind: 'object',
+      members: ['schema', 'entries'],
+    },
+    { path: ['options', 'journal', 'entries'], kind: 'list' },
+    {
+      path: ['options', 'journal', 'entries', 0],
+      kind: 'object',
+      members: [
+        ['id', 'text'],
+        ['run', 'text'],
+        ['findingId', 'text'],
+        ['check', 'text'],
+        ['realm', 'text'],
+        'subject',
+        'status',
+        'timestamp',
+        ['credential', 'text'],
+        'versions',
+        'changes',
+        ['reversible', 'boolean'],
+      ],
+    },
+    {
+      path: ['options', 'journal', 'entries', 0, 'subject'],
+      kind: 'object',
+      members: [
+        ['type', 'text'],
+        ['id', 'text'],
+      ],
+    },
+    {
+      path: ['options', 'journal', 'entries', 0, 'versions'],
+      kind: 'object',
+      members: [
+        ['lib', 'text'],
+        ['catalogue', 'text'],
+      ],
+    },
+    { path: ['options', 'journal', 'entries', 0, 'changes'], kind: 'list' },
+    {
+      path: ['options', 'journal', 'entries', 0, 'changes', 0],
+      kind: 'object',
+      members: [
+        ['path', 'text'],
+        ['from', 'json'],
+        ['to', 'json'],
+      ],
+    },
+  ];
+  const CASES = hostileCalls(goodCall, slots);
+
+  /** The forms that the call takes, and why: see the same table of apply. */
+  const TAKEN: readonly (readonly [RegExp, string])[] = [
+    [
+      /as a getter that gives the good value$/,
+      'a getter of data that is copied is read once, and the copy is used',
+    ],
+    [
+      /^options: (run|findingIds|realm) (that is missing|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
+      'an option that the options do not have themselves is an option that was not given, and the other selector or the default realm is used',
+    ],
+    [
+      /^options: a Proxy with no traps as the object$/,
+      'the options are read once, member by member, through the proxy',
+    ],
+    [
+      /^options\.(findingIds|journal\.entries(\.0\.changes)?): a list whose first entry is a getter$/,
+      'a getter of data that is copied is read once, and the copy is used',
+    ],
+  ];
+  const takenBecause = (label: string): string | undefined =>
+    TAKEN.find(([pattern]) => pattern.test(label))?.[1];
+
+  it.each(CASES)('%s', async (label, make, inherited) => {
+    probe = journalProbe(tenant);
+    tenant.held.alpha = authenticationSettings(true);
+    const frodo = tenant.frodo();
+    const call = make() as ReturnType<typeof goodCall>;
+    const outcome = await withPollutedPrototype(inherited?.() ?? {}, () =>
+      frodo.security.mitigate.revert(call.options as never).then(
+        (results) => ({ results }),
+        (failure: unknown) => ({ failure })
+      )
+    );
+    if (takenBecause(label)) {
+      expect(outcome).not.toHaveProperty('failure');
+      expect(
+        (outcome as { results: { status: string }[] }).results.map(
+          (result) => result.status
+        )
+      ).toEqual(['reverted']);
+      expect(putsOf()).toHaveLength(1);
+      return;
+    }
+    if ('failure' in outcome) {
+      // a call that cannot be read is refused before the first request, with a text that holds nothing the caller wrote
+      expect(outcome.failure).toBeInstanceOf(FrodoError);
+      expect(textsOfFailure(outcome.failure)).not.toContain(CALLER_SECRET);
+      expect(tenant.requests).toEqual([]);
+    } else {
+      expect(
+        JSON.stringify(
+          outcome.results.map((result) => [result.reason, result.differences])
+        )
+      ).not.toContain(CALLER_SECRET);
+      expect(outcome.results.map((result) => result.status)).not.toContain(
+        'reverted'
+      );
+    }
+    expect(putsOf()).toHaveLength(0);
+    expect(probe.calls).toHaveLength(0);
+  });
 });

@@ -10,6 +10,12 @@
  * (every refusal) are read from that log. No recording, no real tenant.
  */
 import {
+  CALLER_SECRET,
+  hostileCalls,
+  textsOfFailure,
+  type HostileSlot,
+} from '../../test/utils/HostileOptions';
+import {
   authenticationSettings,
   COOKIE_PATH,
   journalProbe,
@@ -26,9 +32,14 @@ import {
   type SecurityLoopback,
 } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
+import { securityAnswerRefuses } from './Apply';
 import { SECURITY_CAPABILITIES } from './Catalogue';
 import { checkSecurityEnvInfo } from './Environment';
-import { SECURITY_JOURNAL_MAX_ENTRIES, type SecurityJournal } from './Journal';
+import {
+  SECURITY_JOURNAL_MAX_ENTRIES,
+  type SecurityJournal,
+  type SecurityJournalEntry,
+} from './Journal';
 import { applyMitigation } from './SecurityOps';
 import type { SecurityCatalogueDocument, SecurityCheck } from './SecurityTypes';
 import { ALLOWED_SECURITY_WRITES, type SecurityAllowedWrite } from './Writers';
@@ -1174,28 +1185,98 @@ describe('what a caller cannot replace', () => {
 });
 
 describe('what a caller hands over is read once', () => {
-  it('uses the findings as they were when they were read: a finding that shows another realm the next time is the finding of the first read', async () => {
+  /** A member that answers the first time it is read and throws after that: a second read is seen. */
+  const readOnce = (
+    answer: unknown
+  ): { reads: () => number; get: () => unknown } => {
+    let reads = 0;
+    return {
+      reads: () => reads,
+      get: () => {
+        if (++reads > 1) throw new Error(CLEAR);
+        return answer;
+      },
+    };
+  };
+
+  it('uses the parameters, the policy and the versions as they were read: what answers once is not asked again', async () => {
+    const setup = await ready();
+    const params = readOnce({});
+    const policy = readOnce({});
+    const versions = readOnce(KIT_VERSIONS.lib);
+    const [result] = await setup.apply({
+      params: Object.defineProperty({}, 'unrelated.check', {
+        enumerable: true,
+        get: params.get,
+      }),
+      policy: Object.defineProperty({}, 'unrelated', {
+        enumerable: true,
+        get: policy.get,
+      }),
+      versions: Object.defineProperty({}, 'lib', {
+        enumerable: true,
+        get: versions.get,
+      }),
+    });
+    expect(result.status).toBe('applied');
+    expect([params.reads(), policy.reads(), versions.reads()]).toEqual([
+      1, 1, 1,
+    ]);
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('uses the findings and the approvals as they were when the call began: what the hook does to the objects of the caller changes nothing', async () => {
+    const setup = await ready();
+    const finding = { ...setup.finding };
+    const approval = { ...setup.approval };
+    const [result] = await setup.frodo.security.mitigate.apply([finding], {
+      versions: KIT_VERSIONS,
+      approvals: [approval],
+      saveJournal: async (journal) => {
+        await setup.probe.saveJournal(journal);
+        // the first call of the hook is before the request: the caller changes its objects now
+        finding.id = 'SEC-XXX-00000000';
+        finding.fingerprint = 'changed';
+        approval.findingId = 'SEC-XXX-00000000';
+        approval.writesDigest = 'f'.repeat(64);
+      },
+    });
+    expect(result).toMatchObject({
+      findingId: setup.finding.id,
+      status: 'applied',
+    });
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('refuses a finding or an approval whose member is a getter, since a getter is never called', async () => {
     const setup = await ready();
     let reads = 0;
-    const shifty = { ...setup.finding };
-    Object.defineProperty(shifty, 'realm', {
+    const finding = { ...setup.finding };
+    Object.defineProperty(finding, 'realm', {
       enumerable: true,
-      get: () => (reads++ === 0 ? setup.finding.realm : 'alpha?x=1'),
+      get: () => (reads++, setup.finding.realm),
     });
-    const [result] = await setup.frodo.security.mitigate.apply(
-      [shifty as never],
-      {
+    await expect(
+      setup.frodo.security.mitigate.apply([finding], {
         versions: KIT_VERSIONS,
         approvals: [setup.approval],
         saveJournal: setup.probe.saveJournal,
-      }
-    );
-    expect(result.status).toBe('applied');
-    expect(reads).toBe(1);
-    expect(putsOf()).toHaveLength(1);
-    expect(putsOf()[0].path).toBe(
-      '/am/json/realms/root/realms/alpha/realm-config/authentication'
-    );
+      })
+    ).rejects.toThrow('The findings cannot be read');
+    const approval = { ...setup.approval };
+    Object.defineProperty(approval, 'writesDigest', {
+      enumerable: true,
+      get: () => (reads++, setup.approval.writesDigest),
+    });
+    await expect(
+      setup.frodo.security.mitigate.apply([setup.finding], {
+        versions: KIT_VERSIONS,
+        approvals: [approval],
+        saveJournal: setup.probe.saveJournal,
+      })
+    ).rejects.toThrow('The approvals cannot be read');
+    expect(reads).toBe(0);
+    expect(sinceMark(tenant, setup.mark)).toEqual([]);
   });
 });
 
@@ -1296,6 +1377,123 @@ describe('a polluted Object.prototype', () => {
     expect(sinceMark(tenant, setup.mark)).toEqual([]);
     expect(setup.probe.calls).toHaveLength(0);
   });
+});
+
+describe('a polluted Object.prototype: the answers of the library', () => {
+  const LOCKED = { answer: { ...OPEN_ENVIRONMENT, locked: true } };
+  const IMMUTABLE = { answer: { ...OPEN_ENVIRONMENT, immutable: true } };
+
+  it.each([
+    ['locked', LOCKED, 'The environment is locked'],
+    ['immutable', IMMUTABLE, 'The environment is immutable'],
+  ] as [string, LoopbackInfo, string][])(
+    'keeps a tenant that is %s closed, whatever a reason on the prototype says: no value of it is an answer of the environment',
+    async (_what, info, text) => {
+      for (const reason of [false, 0, '', null, true, 'open', {}]) {
+        tenant.held.alpha = authenticationSettings(false);
+        tenant.info = info;
+        const setup = await ready();
+        const [result] = await withPollutedPrototype({ reason }, () =>
+          setup.apply()
+        );
+        expect(result.status).toBe('refused');
+        expect(result.reason).toContain(text);
+        // the environment was asked, and nothing else
+        expect(sinceMark(tenant, setup.mark)).toEqual(['info']);
+        expect(putsOf()).toHaveLength(0);
+        expect(setup.probe.calls).toHaveLength(0);
+        tenant.requests.length = 0;
+      }
+    }
+  );
+
+  it('does not let a reason on the prototype refuse a tenant that is open, or an approved write', async () => {
+    const setup = await ready();
+    const [result] = await withPollutedPrototype(
+      { reason: 'a reason of the prototype' },
+      () => setup.apply()
+    );
+    expect(result.status).toBe('applied');
+    expect(putsOf()).toHaveLength(1);
+  });
+
+  it('tells an answer that says no from one that says yes by what the answer has itself, never by the prototype', () => {
+    const answers: [ReturnType<typeof checkSecurityEnvInfo>, boolean][] = [
+      [checkSecurityEnvInfo({ immutable: false, locked: false }), false],
+      [checkSecurityEnvInfo({ immutable: true, locked: false }), true],
+      [checkSecurityEnvInfo(undefined), true],
+    ];
+    for (const reason of [false, 0, '', null, true, 'x'])
+      for (const [answer, refuses] of answers) {
+        Object.defineProperty(Object.prototype, 'reason', {
+          value: reason,
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        });
+        try {
+          expect(securityAnswerRefuses(answer)).toBe(refuses);
+        } finally {
+          delete (Object.prototype as unknown as Record<string, unknown>)
+            .reason;
+        }
+      }
+  });
+
+  it.each([
+    ['layers', 5],
+    ['layers', ['not a layer']],
+    ['versions', { lib: '0.0.1' }],
+    ['versions', 5],
+    ['policy', { session: { maxIdleMinutes: 'x' } }],
+    ['policy', 5],
+    ['allowCustomAutomatic', true],
+  ] as [string, unknown][])(
+    'does not read the option %s of the preparation from the prototype when the call has none',
+    async (name, value) => {
+      const setup = await ready();
+      const [result] = await withPollutedPrototype({ [name]: value }, () =>
+        setup.apply()
+      );
+      expect(result.status).toBe('applied');
+      expect(putsOf()).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    'failure',
+    'document',
+    'matching',
+    'notApplicable',
+    'value',
+    'id',
+    'evaluate',
+    'mitigation',
+    'reversible',
+    'preconditions',
+    'origin',
+    'kind',
+    'writes',
+    'ok',
+    'approved',
+    'entry',
+    'writable',
+    'stop',
+  ])(
+    'is not changed by the member %s that the prototype holds, whatever it is: the answer of a library object is read from the object',
+    async (name) => {
+      for (const value of [false, 0, '', null, true, 'x', {}, []]) {
+        tenant.held.alpha = authenticationSettings(false);
+        tenant.requests.length = 0;
+        const setup = await ready();
+        const [result] = await withPollutedPrototype({ [name]: value }, () =>
+          setup.apply()
+        );
+        expect([name, value, result.status]).toEqual([name, value, 'applied']);
+        expect(putsOf()).toHaveLength(1);
+      }
+    }
+  );
 });
 
 describe('the arguments of apply', () => {
@@ -1473,6 +1671,32 @@ describe('the options of apply that cannot be used', () => {
     }
   });
 
+  it('keeps the words of the library for a policy that is not valid, which name the path in the defaults and never the value: the facade does not wrap an error of the library in another text', async () => {
+    const setup = await ready();
+    const message = await failureOf(setup, [setup.finding], {
+      ...base(setup),
+      policy: { session: { maxIdleMinutes: CLEAR } },
+    });
+    expect(message).toBe(
+      'Invalid security policy: policy session.maxIdleMinutes must be a number'
+    );
+  });
+
+  it.each([
+    ['a version that is text', { lib: CLEAR }],
+    ['a version that is a number', { lib: 5 }],
+    ['a version of the library that is not one', { lib: '1.x' }],
+    ['a version that is a list', ['0.0.1']],
+  ])(
+    'says that the versions are not usable, with a fixed text that holds nothing the caller wrote: %s',
+    async (_what, versions) => {
+      const setup = await ready();
+      expect(
+        await failureOf(setup, [setup.finding], { ...base(setup), versions })
+      ).toBe('The versions are not usable');
+    }
+  );
+
   it('refuses parameters that cannot be read, with a fixed text', async () => {
     const setup = await ready();
     const params = {
@@ -1512,7 +1736,7 @@ describe('the options of apply that cannot be used', () => {
       'a getter in the versions',
       'versions',
       throwing,
-      'An option of the call is not usable',
+      'The versions cannot be read',
     ],
   ])(
     'refuses %s, with a fixed text and not the error of the caller',
@@ -1658,3 +1882,226 @@ function customCookieLayer(): SecurityCatalogueDocument {
 
 void LOCKOUT_PATH;
 void CHANGED;
+
+describe('hostile input to apply', () => {
+  /** What every call is made from: a finding, its approval, and the entry of an earlier run. */
+  let base: Awaited<ReturnType<typeof prepareFinding>> & {
+    entry: SecurityJournalEntry;
+  };
+  let probe: ReturnType<typeof journalProbe>;
+  beforeAll(async () => {
+    const first = await startSecurityLoopback();
+    try {
+      const frodo = first.frodo();
+      const prepared = await prepareFinding(frodo);
+      const [result] = await frodo.security.mitigate.apply([prepared.finding], {
+        versions: KIT_VERSIONS,
+        approvals: [prepared.approval],
+        saveJournal: () => undefined,
+      });
+      base = { ...prepared, entry: result.entry as SecurityJournalEntry };
+    } finally {
+      await first.close();
+    }
+  });
+
+  /** A good call, with every input that the caller controls in its place. */
+  const goodCall = () => ({
+    findings: [structuredClone(base.finding)] as unknown,
+    options: {
+      versions: { ...KIT_VERSIONS },
+      approvals: [{ ...base.approval }],
+      journal: { schema: 1, entries: [structuredClone(base.entry)] },
+      saveJournal: probe.saveJournal,
+      params: {},
+      policy: {},
+      layers: [],
+      realm: 'alpha',
+      allowCustomAutomatic: false,
+    } as Record<string, unknown>,
+  });
+
+  const slots: HostileSlot[] = [
+    { path: ['findings'], kind: 'list' },
+    {
+      path: ['findings', 0],
+      kind: 'object',
+      members: [
+        ['id', 'text'],
+        ['check', 'text'],
+        ['realm', 'text'],
+        ['fingerprint', 'text'],
+      ],
+    },
+    {
+      path: ['options'],
+      kind: 'object',
+      members: [
+        'versions',
+        'approvals',
+        'journal',
+        ['saveJournal', 'function'],
+        'params',
+        'policy',
+        'layers',
+        ['realm', 'text'],
+        ['allowCustomAutomatic', 'json'],
+      ],
+    },
+    { path: ['options', 'approvals'], kind: 'list' },
+    {
+      path: ['options', 'approvals', 0],
+      kind: 'object',
+      members: [
+        ['findingId', 'text'],
+        ['writesDigest', 'text'],
+      ],
+    },
+    {
+      path: ['options', 'journal'],
+      kind: 'object',
+      members: ['schema', 'entries'],
+    },
+    { path: ['options', 'journal', 'entries'], kind: 'list' },
+    {
+      path: ['options', 'journal', 'entries', 0],
+      kind: 'object',
+      members: [
+        ['id', 'text'],
+        ['run', 'text'],
+        ['findingId', 'text'],
+        ['check', 'text'],
+        ['realm', 'text'],
+        'subject',
+        'status',
+        'timestamp',
+        ['credential', 'text'],
+        'versions',
+        'changes',
+        ['reversible', 'boolean'],
+      ],
+    },
+    {
+      path: ['options', 'journal', 'entries', 0, 'subject'],
+      kind: 'object',
+      members: [
+        ['type', 'text'],
+        ['id', 'text'],
+      ],
+    },
+    {
+      path: ['options', 'journal', 'entries', 0, 'versions'],
+      kind: 'object',
+      members: [
+        ['lib', 'text'],
+        ['catalogue', 'text'],
+      ],
+    },
+    { path: ['options', 'journal', 'entries', 0, 'changes'], kind: 'list' },
+    {
+      path: ['options', 'journal', 'entries', 0, 'changes', 0],
+      kind: 'object',
+      members: [
+        ['path', 'text'],
+        ['from', 'json'],
+        ['to', 'json'],
+      ],
+    },
+    { path: ['options', 'layers'], kind: 'list' },
+    { path: ['options', 'versions'], kind: 'object', members: ['lib', 'cli'] },
+    { path: ['options', 'policy'], kind: 'object' },
+    { path: ['options', 'params'], kind: 'object' },
+  ];
+  const CASES = hostileCalls(goodCall, slots);
+
+  /**
+   * The forms that the call takes, and why: each is a form in which the input is
+   * a value that the call is meant to take (a getter is read once, and what it
+   * answered is used; an option that the options do not have themselves is an
+   * option that was not given), never a form in which the caller reaches
+   * something that was not handed over. Every other form is refused or has no
+   * effect on what is written.
+   */
+  const TAKEN: readonly (readonly [RegExp, string])[] = [
+    [
+      /^(?!findings|options\.approvals).*as a getter that gives the good value$/,
+      'a getter of data that is copied is read once, and the copy is used',
+    ],
+    [
+      /^options: (journal|layers|params|policy|versions|realm|allowCustomAutomatic) (that is missing|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
+      'an option that the options do not have themselves is an option that was not given',
+    ],
+    [
+      /^options: allowCustomAutomatic (?!as a getter that throws)/,
+      'a flag that only a check of a customer layer reads, and no such check is ever written',
+    ],
+    [
+      /^options: (journal|versions) that is null$|^options\.(journal|versions): null as the object$/,
+      'null is a new journal, and the running version',
+    ],
+    [
+      /^options: a Proxy with no traps as the object$/,
+      'the options are read once, member by member, through the proxy',
+    ],
+    [
+      /^options\.versions: cli (that is missing|that is null|that Object\.prototype holds and the object lacks|that only the prototype of the object holds|that a getter of the class of the object holds|that is the good value and not enumerable)$/,
+      'the version of the command line is optional',
+    ],
+    [
+      /^options\.(params|policy): (an object that only inherits its members|an instance of a class that has the members as getters|an object as the object)$|^options: (params|policy) that is an object$|^options\.params: an object that holds itself as the object$|^options: params that is an object that holds itself$/,
+      'a record that holds no member of its own, or members that nothing reads',
+    ],
+    [
+      /^options\.layers: ((?!a function|a symbol).* as the only entry of the list|a list as the list|a list that holds itself|a list whose first entry is a getter)$|^options: layers that is a list$/,
+      'a list of layers: what is not a layer is a problem of the catalogue, and a check of a layer is never written',
+    ],
+    [
+      /^options\.journal\.entries(\.0\.changes)?: a list whose first entry is a getter$/,
+      'a getter of data that is copied is read once, and the copy is used',
+    ],
+  ];
+  const takenBecause = (label: string): string | undefined =>
+    TAKEN.find(([pattern]) => pattern.test(label))?.[1];
+
+  it.each(CASES)('%s', async (label, make, inherited) => {
+    probe = journalProbe(tenant);
+    const frodo = tenant.frodo();
+    const call = make() as ReturnType<typeof goodCall>;
+    const outcome = await withPollutedPrototype(inherited?.() ?? {}, () =>
+      frodo.security.mitigate
+        .apply(call.findings as never, call.options as never)
+        .then(
+          (results) => ({ results }),
+          (failure: unknown) => ({ failure })
+        )
+    );
+    if (takenBecause(label)) {
+      expect(outcome).not.toHaveProperty('failure');
+      expect(
+        (outcome as { results: { status: string }[] }).results.map(
+          (result) => result.status
+        )
+      ).toEqual(['applied']);
+      expect(putsOf()).toHaveLength(1);
+      return;
+    }
+    if ('failure' in outcome) {
+      // a call that cannot be read is refused before the first request, with a text that holds nothing the caller wrote
+      expect(outcome.failure).toBeInstanceOf(FrodoError);
+      expect(textsOfFailure(outcome.failure)).not.toContain(CALLER_SECRET);
+      expect(tenant.requests).toEqual([]);
+    } else {
+      // the reasons and the paths of the results hold nothing that the caller wrote (the id of a finding is the caller's own)
+      expect(
+        JSON.stringify(
+          outcome.results.map((result) => [result.reason, result.differences])
+        )
+      ).not.toContain(CALLER_SECRET);
+      expect(outcome.results.map((result) => result.status)).not.toContain(
+        'applied'
+      );
+    }
+    expect(putsOf()).toHaveLength(0);
+    expect(probe.calls).toHaveLength(0);
+  });
+});
