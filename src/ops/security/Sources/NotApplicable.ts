@@ -13,7 +13,10 @@ import { securityOwnMember } from '../Safety';
 function isRefusal(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== 'object' || depth > 6) return false;
   if (isOperationNotAvailable(error)) return true;
-  // members that the failure has itself: one that a prototype holds is not a refusal that was made
+  // The first line asks the shared `isOperationNotAvailable`, which reads the failure through the prototype and
+  // runs getters; the members read below are own members, and one that a prototype holds is not a refusal that
+  // was made. A polluted `Object.prototype` can therefore change only whether a read counts as refused or as
+  // unreadable, never a write.
   const response = securityOwnMember(error, 'response');
   const httpStatus = securityOwnMember(error, 'httpStatus');
   const originalErrors = securityOwnMember(error, 'originalErrors');
