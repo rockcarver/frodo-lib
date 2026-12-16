@@ -194,3 +194,158 @@ describe('security OAuth2 client pages: answers that are not a page', () => {
     ).rejects.toBeInstanceOf(SecurityClientPaginationError);
   });
 });
+
+describe('security OAuth2 client pages: the text of a failed read names the answer, as the other sources do', () => {
+  const BASE = 'Error reading security OAuth2 client pages';
+  /** What a failed request of the api layer looks like: the answer, the request and the credential are on it. */
+  const answer = (status: number, extra: object = {}): Error =>
+    Object.assign(new Error('Request failed with status code'), {
+      response: { status, data: { message: 'SECRET-BODY' } },
+      config: {
+        url: 'https://private-host.example/am/json/realms/alpha',
+        headers: { Authorization: 'Bearer SECRET-TOKEN' },
+      },
+      ...extra,
+    });
+  /** The read that a scan makes: the generator of the pages, with the first request failing. */
+  const failedFirstPage = async (failure: unknown) => {
+    getOAuth2Clients.mockRejectedValueOnce(failure);
+    return readOAuth2ClientPages({ state })
+      .next()
+      .then(
+        () => undefined,
+        (error: unknown) => error as InstanceType<typeof FrodoError>
+      );
+  };
+
+  it.each([400, 401, 403, 404, 408, 409, 410, 429, 500, 502, 503, 504])(
+    'ends with the HTTP status %i of the request that failed',
+    async (status) => {
+      const failure = await failedFirstPage(answer(status));
+      expect(failure).toBeInstanceOf(SecurityClientPaginationError);
+      expect(failure).toMatchObject({ message: `${BASE} (HTTP ${status})` });
+    }
+  );
+
+  it('names the code of the library next to the status, and a transport code when there is no status', async () => {
+    expect(
+      await failedFirstPage(answer(403, { code: 'OPERATION_NOT_AVAILABLE' }))
+    ).toMatchObject({ message: `${BASE} (HTTP 403, OPERATION_NOT_AVAILABLE)` });
+    expect(
+      await failedFirstPage(
+        Object.assign(new Error('x'), { code: 'ECONNRESET' })
+      )
+    ).toMatchObject({ message: `${BASE} (ECONNRESET)` });
+    expect(
+      await failedFirstPage(
+        new FrodoError('wrapped', answer(500, { code: 'ERR_BAD_RESPONSE' }))
+      )
+    ).toMatchObject({ message: `${BASE} (HTTP 500)` });
+  });
+
+  it('says nothing of an answer that the failure does not carry, or of a code that is not a known one', async () => {
+    for (const failure of [
+      new Error('socket closed'),
+      'forbidden',
+      null,
+      Object.assign(new Error('x'), { code: 'SECRETTOKEN123' }),
+      new FrodoError('The answer is not a page of OAuth2 clients'),
+    ])
+      expect(await failedFirstPage(failure)).toMatchObject({ message: BASE });
+  });
+
+  it('never puts the body, the address, the host, the token or the message of the failure into the text', async () => {
+    const failure = await failedFirstPage(
+      answer(500, {
+        message: 'https://private-host.example Bearer SECRET-TOKEN',
+        code: 'ERR_BAD_RESPONSE',
+      })
+    );
+    expect((failure as Error).message).toBe(`${BASE} (HTTP 500)`);
+    expect((failure as Error).message).not.toMatch(
+      /SECRET|private-host|Bearer|https?:/
+    );
+  });
+
+  it('names the answer of a later page, keeps the cookie as data and out of the text', async () => {
+    getOAuth2Clients
+      .mockResolvedValueOnce({
+        result: [{ _id: 'client-1' }],
+        pagedResultsCookie: 'resume-after-first',
+      })
+      .mockRejectedValueOnce(answer(502));
+    const pages = readOAuth2ClientPages({ state });
+    await pages.next();
+    const failure = await pages.next().then(
+      () => undefined,
+      (error: unknown) => error as InstanceType<typeof FrodoError>
+    );
+    expect(failure).toBeInstanceOf(SecurityClientPaginationError);
+    expect(failure).toMatchObject({
+      message: `${BASE} (HTTP 502)`,
+      lastGoodCookie: 'resume-after-first',
+    });
+    expect((failure as Error).message).not.toContain('resume-after-first');
+    // the cookie that was sent is not in the text either, whatever the failure says
+    getOAuth2Clients.mockRejectedValueOnce(
+      answer(500, { message: 'bad cookie resume-me' })
+    );
+    const resumed = await readOAuth2ClientPages({
+      pageCookie: 'resume-me',
+      state,
+    })
+      .next()
+      .then(
+        () => undefined,
+        (error: unknown) => error as Error
+      );
+    expect(resumed).toMatchObject({
+      message: `${BASE} (HTTP 500)`,
+      lastGoodCookie: 'resume-me',
+    });
+  });
+
+  it('keeps the failure as the cause, and the status the error copies of it', async () => {
+    const cause = answer(500);
+    const failure = await failedFirstPage(cause);
+    expect(failure).toMatchObject({
+      originalErrors: [cause],
+      httpStatus: 500,
+    });
+  });
+
+  it('is not a refusal outside the root realm of Cloud: the same 403 is an unreadable source with its status', async () => {
+    const alpha = StateImpl({
+      deploymentType: 'cloud',
+      realm: 'alpha',
+      host: 'https://example.invalid/am',
+    });
+    getOAuth2Clients.mockRejectedValueOnce(answer(403));
+    await expect(
+      readOAuth2ClientPages({ state: alpha }).next()
+    ).rejects.toMatchObject({ message: `${BASE} (HTTP 403)` });
+  });
+
+  describe('against a failure that is hostile', () => {
+    it('gives the fixed text for a revoked Proxy, a status that an accessor holds and a loop, and never throws another error', async () => {
+      let runs = 0;
+      const revoked = Proxy.revocable({}, {});
+      revoked.revoke();
+      const accessor = Object.defineProperty(new Error('x'), 'response', {
+        enumerable: true,
+        get() {
+          runs++;
+          return { status: 500 };
+        },
+      });
+      const loop = new Error('loop') as Error & { originalErrors: unknown[] };
+      loop.originalErrors = [loop];
+      for (const failure of [revoked.proxy, accessor, loop]) {
+        const error = await failedFirstPage(failure);
+        expect(error).toBeInstanceOf(SecurityClientPaginationError);
+        expect(error).toMatchObject({ message: BASE });
+      }
+      expect(runs).toBe(0);
+    });
+  });
+});
