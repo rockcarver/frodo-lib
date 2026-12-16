@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { jest } from '@jest/globals';
 import {
   BUNDLED_CHECKS,
   NEWEST_VERSION,
 } from '../../test/utils/SecurityCatalogueKit';
+import { findShortCollision } from '../../test/utils/SecurityCollisionKit';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
@@ -11,6 +11,7 @@ import {
   interpretSecurityScript,
   runSecurityChecks,
   securityAssertionsHold,
+  securityFindingDigest,
   securityFindingIdMatches,
   securitySetPath,
   simulateSecurityMitigation,
@@ -344,23 +345,19 @@ describe('source handling and evidence', () => {
     const right = structuredClone(check);
     left.id = right.id = 'unit.collision';
     const shortOf = (candidate: string) =>
-      createHash('sha256')
-        .update([left.id, 'alpha', left.subject.type, candidate].join('\u0000'))
-        .digest('hex')
-        .slice(0, 8)
-        .toUpperCase();
-    const seen = new Map<string, string>();
-    for (let index = 0; index < 150000; index++) {
-      const candidate = `synthetic-${index}`;
-      const short = shortOf(candidate);
-      const previous = seen.get(short);
-      if (previous) {
-        left.subject.id = previous;
-        right.subject.id = candidate;
-        break;
-      }
-      seen.set(short, candidate);
-    }
+      securityFindingDigest({
+        component: 'am',
+        check: left.id,
+        realm: 'alpha',
+        subjectType: left.subject.type,
+        subjectId: candidate,
+      }).slice(0, 8);
+    // the search is deterministic and fails when it finds no pair
+    [left.subject.id, right.subject.id] = findShortCollision(
+      shortOf,
+      (index) => `synthetic-${index}`
+    );
+    expect(left.subject.id).not.toBe(right.subject.id);
     expect(shortOf(right.subject.id)).toBe(shortOf(left.subject.id));
     const run = () =>
       runSecurityChecks({
@@ -378,6 +375,27 @@ describe('source handling and evidence', () => {
     ]);
     const again = await run();
     expect(again.findings.map((finding) => finding.id)).toEqual(ids);
+    // the longer form is cut from the digest that the hook hands out, so a
+    // finding is found again by its id whichever form it has
+    const captures: SecurityFindingCapture[] = [];
+    const watched = await runSecurityChecks({
+      checks: [left, right],
+      policy,
+      realm: 'alpha',
+      readSource: () => ({ maxIdleTime: 120 }),
+      onFinding: (capture) => captures.push(capture),
+    });
+    expect(watched.findings.map((finding) => finding.id)).toEqual(ids);
+    expect(captures).toHaveLength(2);
+    for (const capture of captures) {
+      expect(capture.finding.id).toHaveLength('SEC-SES-'.length + 12);
+      expect(capture.digest.slice(0, 8)).toBe(
+        capture.finding.id.slice(-12, -4)
+      );
+      expect(
+        securityFindingIdMatches(capture.finding.id, 'SES', capture.digest)
+      ).toBe(true);
+    }
   });
 
   it('reports an unreadable source and continues other checks', async () => {
@@ -1049,13 +1067,13 @@ describe('the values a mitigation plan would write are bounded', () => {
         'Client "client-1" has a redirect URI'
       );
       expect(byId['client-1'].id).toBe(
-        `SEC-XPR-${createHash('sha256')
-          .update(
-            ['xx.probe', 'alpha', 'oauth2-client', 'client-1'].join('\u0000')
-          )
-          .digest('hex')
-          .slice(0, 8)
-          .toUpperCase()}`
+        `SEC-XPR-${securityFindingDigest({
+          component: 'am',
+          check: 'xx.probe',
+          realm: 'alpha',
+          subjectType: 'oauth2-client',
+          subjectId: 'client-1',
+        }).slice(0, 8)}`
       );
       expect(byId.xxxxxxxx.subject.id).toHaveLength(4096);
     });
@@ -1064,12 +1082,19 @@ describe('the values a mitigation plan would write are bounded', () => {
       // two ids that differ only beyond the cut and give the same 8 hex digits
       // (found by a search over the suffixes of one long id)
       const long = 'y'.repeat(4200);
-      const wholeIds = [`${long}52120`, `${long}135191`];
       const digest = (id: string) =>
-        createHash('sha256')
-          .update(['xx.probe', 'alpha', 'oauth2-client', id].join('\u0000'))
-          .digest('hex')
-          .toUpperCase();
+        securityFindingDigest({
+          component: 'am',
+          check: 'xx.probe',
+          realm: 'alpha',
+          subjectType: 'oauth2-client',
+          subjectId: id,
+        });
+      const wholeIds = findShortCollision(
+        (id) => digest(id).slice(0, 8),
+        (index) => `${long}${index}`
+      );
+      expect(wholeIds[0]).not.toBe(wholeIds[1]);
       expect(digest(wholeIds[0]).slice(0, 8)).toBe(
         digest(wholeIds[1]).slice(0, 8)
       );
@@ -1292,10 +1317,13 @@ describe('the hook that hands a finding and the data it came from to the caller'
     for (const item of captures)
       expect(item.finding.id).toBe(`SEC-OA2-${item.digest.slice(0, 8)}`);
     expect(
-      createHash('sha256')
-        .update([check.id, 'alpha', 'oauth2-client', long].join('\u0000'))
-        .digest('hex')
-        .toUpperCase()
+      securityFindingDigest({
+        component: 'am',
+        check: check.id,
+        realm: 'alpha',
+        subjectType: 'oauth2-client',
+        subjectId: long,
+      })
     ).toBe(second?.digest);
   });
 
@@ -1505,5 +1533,155 @@ describe('a set-in-element step, whole when it is raw and printable when it is n
     expect(raw.element).toBe(long);
     expect(report.element).not.toContain(secret);
     expect((report.element as string).length).toBeLessThan(long.length);
+  });
+});
+
+describe('the id of a finding is derived from its component, check, realm and subject', () => {
+  const input = (
+    over: Partial<Parameters<typeof securityFindingDigest>[0]> = {}
+  ) => ({
+    component: 'am' as const,
+    check: 'authn.lockout-disabled',
+    realm: '/alpha',
+    subjectType: 'authn-settings',
+    subjectId: '/alpha',
+    ...over,
+  });
+  const idmInput = input({
+    component: 'idm',
+    check: 'idm.example',
+    realm: undefined,
+    subjectType: 'idm-config',
+    subjectId: 'example',
+  });
+
+  it('is the SHA-256 of the parts, component first, in upper case (three digests that were worked out with another program)', () => {
+    expect(securityFindingDigest(input())).toBe(
+      '5A9D4C1D56AA62D120E76151B8349D0F06BCA925CDCE871CF713ED62AB900006'
+    );
+    expect(securityFindingDigest(input({ realm: '/' }))).toBe(
+      'C33B6F17643C962538CAA26E5F456708D3F7AC88A28A37E8111F3DD2ED8B9E33'
+    );
+    expect(securityFindingDigest(idmInput)).toBe(
+      '8BF3005C98634E641B8F76CC1C695DDBB607CF2DE57A9C0C97623974B9A083DF'
+    );
+  });
+
+  it('gives one check and one subject three different digests under the root realm, another realm and no realm, and none is the digest the id had before it held a component', () => {
+    const same = {
+      check: 'authn.lockout-disabled',
+      subjectType: 'authn-settings',
+      subjectId: '/alpha',
+    };
+    const digests = [
+      securityFindingDigest(input({ ...same, realm: '/' })),
+      securityFindingDigest(input({ ...same, realm: '/alpha' })),
+      securityFindingDigest(
+        input({ ...same, component: 'idm', realm: undefined })
+      ),
+    ];
+    expect(new Set(digests).size).toBe(3);
+    // the digests of the same parts before the component was one of them
+    const before = [
+      'A68074AC797D96BBA9D9772CC8C59B1D0674C9A2E8D8A406BA08268CC0AF7C19',
+      'B211611288FA6DEF1B54ECBD051D4059762973E37A9C70B99A8EDB707907F998',
+      '533110CD9164FE09133D988A504FECA77FDED3CAE6DF10CA16D79219948E1ED3',
+    ];
+    for (const digest of digests) expect(before).not.toContain(digest);
+  });
+
+  it('differs when only the component differs', () => {
+    expect(securityFindingDigest(input({ component: 'idm' }))).not.toBe(
+      securityFindingDigest(input())
+    );
+  });
+
+  it('hashes the realm as it is given, and a missing realm as the empty text', () => {
+    expect(securityFindingDigest(input({ realm: 'alpha' }))).not.toBe(
+      securityFindingDigest(input({ realm: '/alpha' }))
+    );
+    expect(securityFindingDigest(input({ realm: undefined }))).toBe(
+      securityFindingDigest(input({ realm: '' }))
+    );
+    expect(securityFindingDigest(input({ realm: undefined }))).not.toBe(
+      securityFindingDigest(input({ realm: '/' }))
+    );
+    expect(securityFindingDigest(idmInput)).toBe(
+      securityFindingDigest({ ...idmInput, realm: '' })
+    );
+  });
+
+  describe('in a scan', () => {
+    const sessionCheck = (
+      over: Partial<SecurityCheck> = {}
+    ): SecurityCheck => ({
+      ...structuredClone(
+        loaded.checks.find((item) => item.id === 'session.idle-timeout-long')!
+      ),
+      ...over,
+    });
+    const scan = (checks: SecurityCheck[], realm = '/alpha') => {
+      const captures: SecurityFindingCapture[] = [];
+      return runSecurityChecks({
+        checks,
+        policy,
+        realm,
+        readSource: () => ({ maxIdleTime: 120 }),
+        onFinding: (capture) => captures.push(capture),
+      }).then((result) => ({ ...result, captures }));
+    };
+
+    it('gives a finding the component of its source and an id cut from the digest of the function', async () => {
+      const check = sessionCheck();
+      const { findings, captures } = await scan([check]);
+      expect(findings).toHaveLength(1);
+      expect(findings[0].component).toBe('am');
+      const digest = securityFindingDigest({
+        component: 'am',
+        check: check.id,
+        realm: '/alpha',
+        subjectType: check.subject.type,
+        subjectId: findings[0].subject.id,
+      });
+      expect(captures[0].digest).toBe(digest);
+      expect(findings[0].id).toBe(`SEC-${check.family}-${digest.slice(0, 8)}`);
+    });
+
+    it('takes the component from the source of the check and from nothing a check says of itself', async () => {
+      const claiming = sessionCheck({ component: 'idm' });
+      const plain = await scan([sessionCheck()]);
+      const claimed = await scan([claiming]);
+      expect(claimed.findings).toHaveLength(1);
+      expect(claimed.findings[0].component).toBe('am');
+      expect(claimed.findings[0].id).toBe(plain.findings[0].id);
+      expect(claimed.captures[0].digest).toBe(plain.captures[0].digest);
+    });
+
+    it('does not give one finding of two realms the same id', async () => {
+      const [root, alpha, bravo] = await Promise.all(
+        ['/', '/alpha', '/bravo'].map((realm) => scan([sessionCheck()], realm))
+      );
+      expect(
+        new Set([root, alpha, bravo].map((run) => run.findings[0].id)).size
+      ).toBe(3);
+    });
+
+    it.each(['xx-source', '__proto__', 'constructor', 'toString', ''])(
+      'reports a check that reads the source %j, which has no component, and makes no finding of it',
+      async (read) => {
+        const odd = sessionCheck({ read: read as SecuritySourceName });
+        const result = await scan([odd]);
+        expect(result.findings).toEqual([]);
+        expect(result.captures).toEqual([]);
+        expect(result.checksRun).toBe(0);
+        expect(result.unreadable).toEqual([
+          {
+            source: read,
+            check: odd.id,
+            error: `check ${odd.id}: The source of the check has no component`,
+          },
+        ]);
+      }
+    );
   });
 });

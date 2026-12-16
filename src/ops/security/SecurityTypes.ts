@@ -11,6 +11,12 @@ export type SecuritySourceName =
   | 'oauth2-clients'
   | 'password-policy'
   | 'journeys';
+/**
+ * The part of the platform that a finding is about: `am` (Access Management) or
+ * `idm` (Identity Management). A check belongs to the component of the source it
+ * reads; the component is part of the id of every finding.
+ */
+export type SecurityComponent = 'am' | 'idm';
 export type SecurityEvaluateType = 'property' | 'each' | 'lacks' | 'select';
 export type SecurityPredicateOperator =
   | 'eq'
@@ -164,6 +170,8 @@ export interface SecurityCheck {
   claims?: string[];
   basis?: string;
   read: SecuritySourceName;
+  /** Set by the loader: the component of the source the check reads. A check never states it; the engine takes it from the source, whatever this member says. */
+  component?: SecurityComponent;
   evaluate: SecurityEvaluation;
   subject: SecuritySubject;
   evidence: SecurityEvidence[];
@@ -383,6 +391,8 @@ export type SecurityWriteResultStatus =
   | 'skipped';
 
 export interface SecurityFinding {
+  /** Part of the platform the finding is about, from the source of its check. The id of the finding is derived from it. */
+  component: SecurityComponent;
   id: string;
   realm: string;
   check: string;
@@ -522,7 +532,9 @@ export interface SecurityAcknowledgement {
 }
 
 export interface SecurityBaselineFinding {
-  /** Realm owning the finding; absent only in pre-realm baseline data. */
+  /** Part of the platform the finding is about. A baseline record always has one. */
+  component: SecurityComponent;
+  /** Realm owning the finding: present exactly when the component is `am`. */
   realm?: string;
   check: string;
   subject: SecuritySubject;

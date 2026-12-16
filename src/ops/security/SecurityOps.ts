@@ -82,11 +82,11 @@ export type SecurityChecks = {
 
 export type SecurityBaselines = {
   /**
-   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm, and a record without a realm tag is never resolved or pruned by a comparison of one realm unless the baseline file names exactly one realm.
+   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm.
    * @param {SecurityFinding[]} findings Current security findings
    * @param {CompareSecurityBaselineOptions} options Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings
    * @returns {SecurityBaselineComparison} the status of each finding, the resolved records, the summary and the next baseline
-   * @throws {FrodoError} if failOn is not one of the six risks, or the baseline is not a usable schema 1 document
+   * @throws {FrodoError} if failOn is not one of the six risks, or the baseline is not a usable schema 1 document (a baseline whose records carry no component included)
    */
   compare(
     findings: SecurityFinding[],
@@ -97,7 +97,7 @@ export type SecurityBaselines = {
    * @param {SecurityBaseline} baseline Baseline to update
    * @param {AcceptSecurityBaselineOptions} options Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry
    * @returns {SecurityBaseline} a new baseline with the acknowledgement
-   * @throws {FrodoError} if the selector, owner, reason, expiry or realm is not usable, or nothing matches
+   * @throws {FrodoError} if the baseline is not usable (a baseline whose records carry no component included), the selector, owner, reason, expiry or realm is not usable, or nothing matches
    */
   accept(
     baseline: SecurityBaseline,
