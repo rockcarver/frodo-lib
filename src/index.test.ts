@@ -93,12 +93,14 @@ describe('package root exports', () => {
 
   test('exports from the shared types of the ops only the types that are meant to be public', () => {
     // the descriptor of a configuration type and the types of its pull and push are for the library, not for its callers, except
-    // what a pull gives back (`PullResult` and its `PullFinding`), which the caller of a pull has to name to read the findings: a
-    // new type at the package root is a decision, and this list is where it is taken
+    // what a pull gives back (`PullResult` and its `PullFinding`), which the caller of a pull has to name to read the findings, and
+    // the selection (`ObjectSelector`) that a pull and a push take, which the caller has to name to build one: a new type at the
+    // package root is a decision, and this list is where it is taken
     expect(exportsFrom('index.ts', './ops/OpsTypes')).toEqual({
       types: [
         'ExportMetaData',
         'ObjectReference',
+        'ObjectSelector',
         'PullFinding',
         'PullResult',
         'PushOutcome',
