@@ -183,6 +183,42 @@ describe('security sources reject answers that are not their configuration', () 
       )
     ).resolves.toBe(answer);
   });
+
+  it.each(['_id', 'type', 'validator'])(
+    'does not take %s of a prototype for a member of the answer',
+    async (member) => {
+      Object.defineProperty(Object.prototype, member, {
+        value: 'polluted',
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+      try {
+        for (const answer of [{}, { name: 'x' }, Object.create({})])
+          await expect(
+            readPasswordSecuritySource(
+              { realm: 'alpha', state },
+              passwordReader(answer)
+            )
+          ).rejects.toMatchObject({
+            name: 'FrodoError',
+            message:
+              'Error reading security password policy fieldPolicy/alpha_user',
+          });
+        // a member that the answer has itself is still read
+        const policy = { [member]: 'own' };
+        await expect(
+          readPasswordSecuritySource(
+            { realm: 'alpha', state },
+            passwordReader(policy)
+          )
+        ).resolves.toBe(policy);
+      } finally {
+        delete (Object.prototype as Record<string, unknown>)[member];
+      }
+      expect(Object.prototype).not.toHaveProperty(member);
+    }
+  );
 });
 
 describe('authentication settings and the OAuth2 provider reject answers that are not their configuration', () => {

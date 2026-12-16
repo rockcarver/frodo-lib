@@ -33,7 +33,12 @@ export async function readPasswordSecuritySource(
     > | null;
     if (!answer || typeof answer !== 'object' || Array.isArray(answer))
       throw new FrodoError('The answer is not a password policy');
-    if (!('_id' in answer) && !('type' in answer) && !('validator' in answer))
+    // members that the answer has itself: one that a prototype holds is no validator list
+    if (
+      !Object.hasOwn(answer, '_id') &&
+      !Object.hasOwn(answer, 'type') &&
+      !Object.hasOwn(answer, 'validator')
+    )
       throw new FrodoError(
         'The answer is not a password policy: it names no validator list'
       );
