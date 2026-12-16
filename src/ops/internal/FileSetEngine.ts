@@ -733,101 +733,186 @@ const SELECTOR_MEMBERS = ['id', 'name', 'prefixes'] as const;
 /** A member of a selection. */
 export type SelectorMember = (typeof SELECTOR_MEMBERS)[number];
 
-/** The words that name the members that a type takes, for a message. */
-const wordsOfMembers = (takes: readonly SelectorMember[]): string =>
-  takes.length === 1
-    ? `the member ${takes[0]}`
-    : `one of the members ${takes.slice(0, -1).join(', ')} and ${takes[takes.length - 1]}`;
+/** The words that name the members of a selection, for a message. */
+const WORDS_OF_MEMBERS = 'one of the members id, name and prefixes';
 
 /** Whether a value is a text that is not empty. */
 const isText = (value: unknown): value is string =>
   typeof value === 'string' && value !== '';
 
 /**
+ * The value of a member that an object holds as a plain value of its own: not one that its prototype chain holds, not a getter,
+ * not a member that does not show among its keys. Nothing is read through a getter or the prototype, so that nothing which the
+ * caller controls beyond its data (an accessor, a class, a changed `Object.prototype`) can reach the engine.
+ * @param {object} holder the object that should hold the member
+ * @param {string} name the name of the member, or its index in a list
+ * @returns {{ value: unknown } | undefined | null} the value in an object; undefined when the object holds no such member; null when it holds one that is not a plain value of its own
+ */
+function ownPlainMember(
+  holder: object,
+  name: string
+): { value: unknown } | undefined | null {
+  const descriptor = Object.getOwnPropertyDescriptor(holder, name);
+  if (descriptor === undefined) return undefined;
+  if (!('value' in descriptor) || descriptor.enumerable !== true) return null;
+  return { value: descriptor.value };
+}
+
+/**
+ * Copy a list of prefixes: every index below its length has to be a plain value of its own that is a text that is not empty, so a
+ * hole, a getter or an entry that is no text refuses the list. The list is read once, and the copy is what is used afterwards.
+ * @param {unknown[]} list the list that the caller gave
+ * @returns {string[] | undefined} the copy, or undefined if the list is empty or any of its entries is not a text that is not empty
+ */
+function copyOfPrefixes(list: unknown[]): string[] | undefined {
+  // the length of a list is a value of its own that does not show among its keys
+  const length = Object.getOwnPropertyDescriptor(list, 'length');
+  const count = length !== undefined && 'value' in length ? length.value : 0;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1) {
+    return undefined;
+  }
+  const copy: string[] = [];
+  for (let index = 0; index < count; index++) {
+    const entry = ownPlainMember(list, String(index));
+    if (entry === undefined || entry === null || !isText(entry.value)) {
+      return undefined;
+    }
+    copy.push(entry.value);
+  }
+  return copy;
+}
+
+/**
  * Check a selection that a caller gave, and make the copy of it that the engine works with, so that nothing the caller changes
- * afterwards, and no getter that it holds, reaches a later step. A selection is an object that has exactly one of the members
- * that the type takes: `id` and `name` are texts that are not empty, `prefixes` is a list of texts that are not empty and holds
- * at least one. A member that is `undefined` is a member that is left out, so that a caller can pass what it was given as it
- * is. Anything else is refused, and the reason is a sentence that holds nothing of what the caller gave.
+ * afterwards reaches a later step. A selection is an object that holds exactly one of the members `id`, `name` and `prefixes`
+ * as a plain value of its own: `id` and `name` are texts that are not empty, `prefixes` is a list of at least one text that is not
+ * empty. A member that is `undefined` is a member that is left out, so that a caller can pass what it was given as it is. A member
+ * that the prototype of the selection holds, a getter, a member that is not enumerable, a list with a hole or a getter, and a
+ * member that no selection has are refused, and nothing is read through them. Every step is guarded: whatever the caller's
+ * object does when it is asked (a getter or a trap that throws, a revoked `Proxy`) is a refusal too. The reason is a fixed
+ * sentence that holds nothing of what the caller gave.
  * @param {unknown} select what the caller gave
- * @param {readonly SelectorMember[]} takes the members that the type takes. Default: all three
  * @returns {{ selector: ObjectSelector } | { refusal: string }} the copy, or why the selection is refused
  */
 export function checkSelector(
-  select: unknown,
-  takes: readonly SelectorMember[] = SELECTOR_MEMBERS
+  select: unknown
 ): { selector: ObjectSelector } | { refusal: string } {
-  if (typeof select !== 'object' || select === null || Array.isArray(select)) {
-    return { refusal: 'the selection is not an object' };
-  }
-  const given: Partial<Record<SelectorMember, unknown>> = {};
   try {
+    if (
+      typeof select !== 'object' ||
+      select === null ||
+      Array.isArray(select)
+    ) {
+      return { refusal: 'the selection is not an object' };
+    }
     for (const key of Object.keys(select)) {
       if (!(SELECTOR_MEMBERS as readonly string[]).includes(key)) {
         return {
-          refusal: `the selection has a member that no selection has: it can hold ${wordsOfMembers(takes)}`,
+          refusal: `the selection has a member that no selection has: it can hold ${WORDS_OF_MEMBERS}`,
         };
       }
     }
+    const given = new Map<SelectorMember, unknown>();
     for (const member of SELECTOR_MEMBERS) {
-      const value = (select as Record<string, unknown>)[member];
-      if (value !== undefined) given[member] = value;
+      const held = ownPlainMember(select, member);
+      if (held === null) {
+        return {
+          refusal: 'the selection has a member that is not a plain value',
+        };
+      }
+      // a member that is `undefined` is left out
+      if (held !== undefined && held.value !== undefined) {
+        given.set(member, held.value);
+      }
     }
+    if (given.size !== 1) {
+      return {
+        refusal: `the selection has to hold exactly one member: it can hold ${WORDS_OF_MEMBERS}`,
+      };
+    }
+    const id = given.get('id');
+    if (given.has('id')) {
+      return isText(id)
+        ? { selector: { id } }
+        : {
+            refusal: 'the id of the selection is not a text that is not empty',
+          };
+    }
+    const name = given.get('name');
+    if (given.has('name')) {
+      return isText(name)
+        ? { selector: { name } }
+        : {
+            refusal:
+              'the name of the selection is not a text that is not empty',
+          };
+    }
+    const prefixes = given.get('prefixes');
+    const copy = Array.isArray(prefixes) ? copyOfPrefixes(prefixes) : undefined;
+    return copy !== undefined
+      ? { selector: { prefixes: copy } }
+      : {
+          refusal:
+            'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
+        };
   } catch {
+    // a getter or a trap of the caller's object threw, or a revoked `Proxy` was given: what it said is not repeated
     return { refusal: 'the selection could not be read' };
   }
-  const present = SELECTOR_MEMBERS.filter((member) => member in given);
-  if (present.some((member) => !takes.includes(member))) {
-    return {
-      refusal: `the selection has a member that this type does not take: it can hold ${wordsOfMembers(takes)}`,
-    };
-  }
-  if (present.length !== 1) {
-    return {
-      refusal: `the selection has to hold exactly one member: it can hold ${wordsOfMembers(takes)}`,
-    };
-  }
-  const { id, name, prefixes } = given;
-  if (present[0] === 'id') {
-    return isText(id)
-      ? { selector: { id } }
-      : { refusal: 'the id of the selection is not a text that is not empty' };
-  }
-  if (present[0] === 'name') {
-    return isText(name)
-      ? { selector: { name } }
-      : {
-          refusal: 'the name of the selection is not a text that is not empty',
-        };
-  }
-  return Array.isArray(prefixes) &&
-    prefixes.length > 0 &&
-    prefixes.every(isText)
-    ? { selector: { prefixes: [...prefixes] } }
-    : {
-        refusal:
-          'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
-      };
 }
 
 /**
  * Check a selection for a push, which throws where a pull gives a finding.
  * @param {unknown} select what the caller gave
- * @param {readonly SelectorMember[]} takes the members that the type takes
  * @returns {ObjectSelector} the copy that the engine works with
  * @throws {FrodoError} if the selection is refused (see {@link checkSelector}); the message holds nothing of what the caller gave
  */
-function selectorOrThrow(
-  select: unknown,
-  takes?: readonly SelectorMember[]
-): ObjectSelector {
-  const checked = checkSelector(select, takes);
+function selectorOrThrow(select: unknown): ObjectSelector {
+  const checked = checkSelector(select);
   if ('refusal' in checked) {
     throw new FrodoError(
       `${checked.refusal[0].toUpperCase()}${checked.refusal.slice(1)}.`
     );
   }
   return checked.selector;
+}
+
+/**
+ * The selection that a caller put among the options of a pull or a push. It counts only as a member of the options themselves:
+ * one that only the prototype chain of the options holds (a changed `Object.prototype`) is none.
+ * @param {object} options the options that the caller gave
+ * @returns {unknown} the selection, or undefined when the options hold none of their own
+ */
+export function selectionOf(options: object): unknown {
+  return Object.hasOwn(options, 'select')
+    ? (options as { select?: unknown }).select
+    : undefined;
+}
+
+/**
+ * A member of a checked selection, which is `undefined` for a member that the selection does not hold itself: the prototype chain
+ * of the selection is never asked.
+ * @param {ObjectSelector} selector the selection, as {@link checkSelector} made it
+ * @param {SelectorMember} member the member
+ * @returns {string | string[] | undefined} the member, or undefined
+ */
+function ownSelectorMember(
+  selector: ObjectSelector,
+  member: SelectorMember
+): string | string[] | undefined {
+  return Object.hasOwn(selector, member) ? selector[member] : undefined;
+}
+
+/**
+ * The name that an object holds itself. A `name` that only the prototype chain holds (a changed `Object.prototype`) is none, so
+ * that it cannot make an object that has no name one that a selection names.
+ * @param {object} holder the object of the answer of a tenant, or of a file
+ * @returns {unknown} the value of its own member `name`, or undefined
+ */
+function ownNameOf(holder: object): unknown {
+  return Object.hasOwn(holder, 'name')
+    ? (holder as { name?: unknown }).name
+    : undefined;
 }
 
 /**
@@ -841,11 +926,17 @@ export function isSelected(
   selector: ObjectSelector,
   candidate: { id?: unknown; name?: unknown }
 ): boolean {
-  if (selector.id !== undefined) return candidate.id === selector.id;
+  const id = ownSelectorMember(selector, 'id');
+  if (id !== undefined) return candidate.id === id;
   const name = candidate.name;
   if (typeof name !== 'string') return false;
-  if (selector.name !== undefined) return name === selector.name;
-  return (selector.prefixes ?? []).some((prefix) => name.startsWith(prefix));
+  const wanted = ownSelectorMember(selector, 'name');
+  if (wanted !== undefined) return name === wanted;
+  const prefixes = ownSelectorMember(selector, 'prefixes');
+  return (
+    Array.isArray(prefixes) &&
+    prefixes.some((prefix) => name.startsWith(prefix))
+  );
 }
 
 /**
@@ -857,7 +948,7 @@ export function isSelected(
 function isSelectedEntry(selector: ObjectSelector, entry: unknown): boolean {
   return (
     isJsonObject(entry) &&
-    isSelected(selector, { id: entry._id, name: entry.name })
+    isSelected(selector, { id: entry._id, name: ownNameOf(entry) })
   );
 }
 
@@ -872,17 +963,19 @@ function notFoundFinding(
   selector: ObjectSelector,
   realmFolder: string
 ): PullFinding | undefined {
-  if (selector.id !== undefined) {
+  const id = ownSelectorMember(selector, 'id');
+  if (id !== undefined) {
     return {
       kind: 'unreadable',
-      id: `${realmFolder}/${selector.id}`,
+      id: `${realmFolder}/${id as string}`,
       message: 'the realm has no object with this id',
     };
   }
-  if (selector.name !== undefined) {
+  const name = ownSelectorMember(selector, 'name');
+  if (name !== undefined) {
     return {
       kind: 'unreadable',
-      name: selector.name,
+      name: name as string,
       message: `the realm has no object with this name (in the realm ${realmFolder})`,
     };
   }
@@ -1206,43 +1299,48 @@ function clashOfPaths(
  * @param {(id: string) => Record<string, unknown> | undefined} overridesFor Optional. Gives the overrides of the object with the id, which are merged in after the escaping and written as they are
  * @param {AfterOverrides} afterOverrides Optional. A step that changes the data of each object after the overrides are merged in, and before the file is serialized; what it says is a finding of the kind `notice` for the object. Default: none, and the files are what they were
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects. The type plans each object first (before any name is made): an entry that it says is not an object of the type is a `not-of-type` finding and one that it refuses is a `refused` finding, and neither takes a name; of two objects whose files are the same file on a file system that ignores case or Unicode form (the one whose id sorts first keeps its files) the other is a `collision` finding and writes no file at all, not even its JSON. The folders that the type names are owned besides the folder of the objects. Default: none, and an object is its one file
- * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. The split runs on every entry of the answer, so that the file names and the collisions are decided as they are for the whole list, and the result keeps only what is about the selected objects: their files, the findings whose `id` is one of theirs, the `collision` findings whose `firstId` is one of theirs (another object has the file name of a selected one), and the entries that have no usable id and whose name the selection names. Each finding that is about an object that has a name gets that name as its `name`. The file set still owns the folders that it owns for the whole list: a caller that selects says whether it keeps them. Default: none, and nothing of this applies
+ * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it. The split runs on every entry of the answer, so that the file names and the collisions are decided as they are for the whole list, and the result keeps only what is about the selected objects: their files, the findings whose `id` is one of theirs, the `collision` findings whose `firstId` is one of theirs (another object has the file name of a selected one), and the entries that have no usable id and whose name the selection names. Each finding that is about an object that has a name gets that name as its `name`. An id that the answer holds twice stands for the entry that comes first, the one that is kept: a selection that names only a later entry with that id gives no file, and the findings about the id carry the name of the entry that it names. The file set still owns the folders that it owns for the whole list: a caller that selects says whether it keeps them. Default: none, and nothing of this applies
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if the type is unbounded
  * @throws {Error} if the folder is not a path of a file set, or the name function gives a name that is not one
  */
-export function splitList({
-  folder,
-  idPrefix,
-  type,
-  nameOf = nameInFolder,
-  objects,
-  keepRev,
-  keepModifiedProperties,
-  overridesFor,
-  afterOverrides,
-  companions,
-  select,
-}: ListSpec & {
-  objects: unknown[];
-  keepRev: boolean | ((id: string) => boolean);
-  keepModifiedProperties: boolean;
-  overridesFor?: (id: string) => Record<string, unknown> | undefined;
-  afterOverrides?: AfterOverrides;
-  select?: ObjectSelector;
-}): PullResult {
+export function splitList(
+  options: ListSpec & {
+    objects: unknown[];
+    keepRev: boolean | ((id: string) => boolean);
+    keepModifiedProperties: boolean;
+    overridesFor?: (id: string) => Record<string, unknown> | undefined;
+    afterOverrides?: AfterOverrides;
+    select?: ObjectSelector;
+  }
+): PullResult {
+  const {
+    folder,
+    idPrefix,
+    type,
+    nameOf = nameInFolder,
+    objects,
+    keepRev,
+    keepModifiedProperties,
+    overridesFor,
+    afterOverrides,
+    companions,
+  } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
   assertBounded(type);
   const unreadable: PullFinding[] = [];
   const entries: { id: string; object: Record<string, unknown> }[] = [];
-  // what a selection needs to know about the entries: the ids it names, and the name of each id for the findings
+  // what a selection needs to know about the entries: the ids that it names (by any entry that holds the id), the ids whose kept
+  // entry it names (the first of the answer: the one that has the files), and the name that the findings of an id carry
   const selectedIds = new Set<string>();
+  const keptSelectedIds = new Set<string>();
+  const idsSeen = new Set<string>();
   const namesOfIds = new Map<string, string>();
   for (const entry of objects) {
     const id = isJsonObject(entry) ? entry._id : undefined;
-    const entryName =
-      isJsonObject(entry) && typeof entry.name === 'string'
-        ? entry.name
-        : undefined;
+    const ownName = isJsonObject(entry) ? ownNameOf(entry) : undefined;
+    const entryName = typeof ownName === 'string' ? ownName : undefined;
     const isMine = select !== undefined && isSelectedEntry(select, entry);
     if (typeof id !== 'string' || id === '') {
       // a selection keeps an entry that holds no usable id only when it names the entry by its name
@@ -1257,14 +1355,18 @@ export function splitList({
       }
     } else {
       entries.push({ id, object: entry as Record<string, unknown> });
-      if (isMine) selectedIds.add(id);
+      const isFirstOfId = !idsSeen.has(id);
+      idsSeen.add(id);
+      if (isMine && isFirstOfId) keptSelectedIds.add(id);
+      // the name of the findings of an id is the name of the first entry that the selection names, or else of the first entry
       if (
         select !== undefined &&
         entryName !== undefined &&
-        !namesOfIds.has(id)
+        (!namesOfIds.has(id) || (isMine && !selectedIds.has(id)))
       ) {
         namesOfIds.set(id, entryName);
       }
+      if (isMine) selectedIds.add(id);
     }
   }
   // a stable sort: of two entries with one id the first of the answer is the one that is kept
@@ -1341,7 +1443,7 @@ export function splitList({
       }
     }
     // the names and the paths of every object are claimed, as for the whole list; only the files of the selected ones are made
-    if (select !== undefined && !selectedIds.has(entry.id)) return [];
+    if (select !== undefined && !keptSelectedIds.has(entry.id)) return [];
     const { file, notices } = fileAndNoticesOfObject({
       path,
       id: entry.id,
@@ -1520,21 +1622,18 @@ function assertListedName(folder: string, name: string, path: string): void {
  * @returns {Promise<ListRead[]>} one result for every file, in the order of the paths
  * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder ("Error listing the folder"): nothing can be read then, so it rejects for every file at once. A file that the reader cannot read ("Error reading file", with the cause) is a result of its own and does not reject. The error of a reader is kept as a copy without the request that failed (`withoutRequest`)
  */
-export async function mergeList({
-  folder,
-  idPrefix,
-  type,
-  reader,
-  state,
-  fillValuesOf,
-  companions,
-  select,
-}: ListSpec & {
-  reader: FileSetReader;
-  state: State;
-  fillValuesOf?: FillValuesOf;
-  select?: ObjectSelector;
-}): Promise<ListRead[]> {
+export async function mergeList(
+  options: ListSpec & {
+    reader: FileSetReader;
+    state: State;
+    fillValuesOf?: FillValuesOf;
+    select?: ObjectSelector;
+  }
+): Promise<ListRead[]> {
+  const { folder, idPrefix, type, reader, state, fillValuesOf, companions } =
+    options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
   assertBounded(type);
   let entries: Awaited<ReturnType<FileSetReader['listDirectory']>>;
   try {
@@ -1576,7 +1675,7 @@ export async function mergeList({
       const id = object._id as string;
       if (select !== undefined) {
         // a file that holds an object that is not selected is read as every file is, and then left out: nothing is done for it
-        if (!isSelected(select, { id, name: object.name })) continue;
+        if (!isSelected(select, { id, name: ownNameOf(object) })) continue;
         isMine = true;
       }
       const earlier = holders.get(id);
@@ -1897,17 +1996,7 @@ export type RealmAnswer =
  * @param {ObjectSelector} select Optional. A selection, as {@link checkSelector} made it, applied to the list of every realm that was read (see {@link splitList}): only the selected objects have files and findings, and the findings that are about an object say its `name`. A realm that was read and has no object that the selection names by id or by name is one finding of the kind `unreadable` (`<realm folder>/<id>` for an id; the name, and no id, for a name; none for prefixes). The findings about a realm are kept as they are. A selection owns no folder, as a read that was narrowed (`partial`), and the entries of the overrides that matched no object are not reported, as the objects that were not selected did not look for them. Default: none, and nothing of this applies
  * @returns {PullResult} the file set of every realm that was read, and the findings
  */
-export function splitRealmList({
-  answers,
-  specOf,
-  keepRev,
-  keepModifiedProperties,
-  overrides,
-  afterOverrides,
-  partial = false,
-  findRealmCollisions = false,
-  select,
-}: {
+export function splitRealmList(options: {
   answers: RealmAnswer[];
   specOf: RealmSpecOf;
   keepRev: boolean;
@@ -1918,6 +2007,18 @@ export function splitRealmList({
   findRealmCollisions?: boolean;
   select?: ObjectSelector;
 }): PullResult {
+  const {
+    answers,
+    specOf,
+    keepRev,
+    keepModifiedProperties,
+    overrides,
+    afterOverrides,
+    partial = false,
+    findRealmCollisions = false,
+  } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
@@ -2063,26 +2164,10 @@ export function splitRealmList({
  * @param {boolean} partial Optional. True when the read was narrowed to the objects that were named (a selection): the file set owns no folder then (see {@link splitRealmList}). Default: false
  * @param {boolean} findRealmCollisions Optional. True when two realms whose folders are one folder on a file system that ignores case or Unicode form are a finding of the kind `collision` and not a failure of the pull (see {@link splitRealmList}). Default: false
  * @param {ObjectSelector} select Optional. A selection of the objects to put into the file set (see {@link splitRealmList}). It is checked first, with {@link checkSelector}: a selection that is refused is one finding of the kind `refused`, an empty file set and no request, before the root realm of a Cloud deployment or any other realm is looked at. The reads are the reads of a pull of every object, and the realms are visited as they are for it. Default: none, and the pull is the pull of every object
- * @param {SelectorMember[]} selectMembers Optional. The members of a selection that the type takes. Default: `id`, `name` and `prefixes`
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set of every realm that was read, and the findings
  */
-export async function readAndSplitRealmList({
-  realm,
-  selectedRealms,
-  realmNames,
-  readRealm,
-  specOf,
-  keepRev,
-  keepModifiedProperties,
-  overrides,
-  afterOverrides,
-  partial = false,
-  findRealmCollisions = false,
-  select,
-  selectMembers,
-  state,
-}: {
+export async function readAndSplitRealmList(options: {
   realm?: string;
   selectedRealms?: string[];
   realmNames: () => Promise<string[]>;
@@ -2095,12 +2180,27 @@ export async function readAndSplitRealmList({
   partial?: boolean;
   findRealmCollisions?: boolean;
   select?: ObjectSelector;
-  selectMembers?: SelectorMember[];
   state: State;
 }): Promise<PullResult> {
+  const {
+    realm,
+    selectedRealms,
+    realmNames,
+    readRealm,
+    specOf,
+    keepRev,
+    keepModifiedProperties,
+    overrides,
+    afterOverrides,
+    partial = false,
+    findRealmCollisions = false,
+    state,
+  } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
   let selector: ObjectSelector | undefined;
   if (select !== undefined) {
-    const checked = checkSelector(select, selectMembers);
+    const checked = checkSelector(select);
     if ('refusal' in checked) {
       return {
         fileSet: buildFileSet({ files: [], ownedFolders: [] }),
@@ -2480,7 +2580,6 @@ export type RealmFiles = {
  * @property {(parameters: { realmFolder: string; reader: FileSetReader }) => Promise<string[]>} groupsOf Optional. The groups of the objects that the realm holds folders for, when it holds several (the folders of the files are `specOf` of each). Default: one folder, with no group
  * @property {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @property {ObjectSelector} select Optional. A selection of the objects to push (see {@link mergeRealmList}). It is checked before the realms are listed or a file is read. Default: none, and every file is used
- * @property {SelectorMember[]} selectMembers Optional. The members of a selection that the type takes. Default: `id`, `name` and `prefixes`
  * @property {State} state the state
  */
 export type RealmFolders = {
@@ -2493,7 +2592,6 @@ export type RealmFolders = {
   }) => Promise<string[]>;
   fillValuesOf?: FillValuesOf;
   select?: ObjectSelector;
-  selectMembers?: SelectorMember[];
   state: State;
 };
 
@@ -2566,18 +2664,13 @@ function refuseIdsOfOneCase(reads: ListRead[], selecting = false): ListRead[] {
  * @returns {Promise<RealmFiles[]>} one result for each realm that was visited
  * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection is refused (it is checked before anything is listed or read; see {@link checkSelector})
  */
-export async function mergeRealmList({
-  reader,
-  realm,
-  specOf,
-  groupsOf,
-  fillValuesOf,
-  select,
-  selectMembers,
-  state,
-}: RealmFolders): Promise<RealmFiles[]> {
-  const selector =
-    select === undefined ? undefined : selectorOrThrow(select, selectMembers);
+export async function mergeRealmList(
+  options: RealmFolders
+): Promise<RealmFiles[]> {
+  const { reader, realm, specOf, groupsOf, fillValuesOf, state } = options;
+  // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
+  const select = selectionOf(options) as ObjectSelector | undefined;
+  const selector = select === undefined ? undefined : selectorOrThrow(select);
   const results: RealmFiles[] = [];
   for (const visit of await realmsToVisit({
     realm,
@@ -2653,7 +2746,7 @@ export async function mergeRealmList({
           }
         } else if (
           unattributed.length === 0 &&
-          selector.prefixes === undefined
+          ownSelectorMember(selector, 'prefixes') === undefined
         ) {
           results.push({
             realm: visit,

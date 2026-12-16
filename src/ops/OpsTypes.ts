@@ -120,10 +120,11 @@ export type PullFinding = {
 
 /**
  * Which object or objects of a type a pull or a push is for, when it is not for all of them: exactly one of the members. A
- * selection that has none, two or more of them, an empty text, a member of another type than the one named here, or a member that
- * is not one of these three is refused: a pull answers it with one `refused` finding and sends no request, and a push throws a
- * `FrodoError` before it reads a file. A type can take fewer members than the three (the type says which); a member that it does
- * not take is refused in the same way.
+ * selection that has none, two or more of them, an empty text, a member of another type than the one named here, a list with a
+ * hole, or a member that is not one of these three is refused, and so is one whose member is not a plain value of the object
+ * itself (a getter, one that only its prototype holds, one that is not enumerable): a pull answers it with one `refused` finding
+ * and sends no request, and a push throws a `FrodoError` before it reads a file. The selection is read once, and what it does
+ * when it is read (a getter or a `Proxy` that throws) is a refusal too.
  * - `id`: the object whose id is exactly this text (no case is folded and no form of Unicode is changed).
  * - `name`: the object whose name is exactly this text.
  * - `prefixes`: the objects whose name starts with one of these texts; the list holds at least one text, and no text is empty.
@@ -149,8 +150,8 @@ export type PullResult = {
 
 /**
  * The pull of a configuration type to a file set: it reads the type from the tenant with the state it is given and returns
- * the file set and what it found that it did not put into it, and writes nothing. A type that is visited by realm or takes
- * overrides accepts more optional properties.
+ * the file set and what it found that it did not put into it, and writes nothing. A type that is visited by realm, takes
+ * overrides or takes a selection (see {@link ObjectSelector}) accepts more optional properties.
  */
 export type FileSetPull = (options: { state: State }) => Promise<PullResult>;
 
@@ -158,7 +159,7 @@ export type FileSetPull = (options: { state: State }) => Promise<PullResult>;
  * The push of a configuration type from a file set: it reads the files of the type through the reader, writes them to the
  * tenant with the state it is given, and gives one outcome for every object. A failure for an object is an outcome with the
  * error and is not thrown; the result callback, if there is one, is told once for every object. A type that is visited by
- * realm or takes overrides accepts more optional properties.
+ * realm, takes overrides or takes a selection (see {@link ObjectSelector}) accepts more optional properties.
  */
 export type FileSetPush = (options: {
   reader: FileSetReader;

@@ -38,6 +38,10 @@ import {
   restoreAdapter,
   SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
+import {
+  CALLER_SECRET,
+  HOSTILE_SELECTIONS,
+} from '../test/utils/HostileSelections';
 import { getHelpMetadata } from '../utils/HelpUtils';
 import { FrodoError } from './FrodoError';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
@@ -147,6 +151,25 @@ const facadeOf = (tenant: RoutedTenant) => {
   library.state.setBearerTokenMeta(tenant.state.getBearerTokenMeta() as never);
   return library;
 };
+
+/** Run something with a member of `Object.prototype` that no object should be read from, and take it away again. */
+async function withPolluted<T>(
+  member: string,
+  value: unknown,
+  run: () => Promise<T>
+): Promise<T> {
+  Object.defineProperty(Object.prototype, member, {
+    value,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+  try {
+    return await run();
+  } finally {
+    delete (Object.prototype as unknown as Record<string, unknown>)[member];
+  }
+}
 
 /** What a finding says about a command line: nothing. */
 const COMMAND_LINE_WORDS = /--[a-z]|\bfrodo (config|conn)\b|\bcommand line\b/;
@@ -586,6 +609,214 @@ describe('pullScriptsConfig with select', () => {
         }
       }
     );
+  });
+
+  describe('a selection that the caller controls beyond its data', () => {
+    it.each(HOSTILE_SELECTIONS)(
+      'is refused for %s: one refused finding with a fixed sentence, no request, and nothing of the caller in the result',
+      async (_label, make) => {
+        for (const realm of [undefined, 'alpha', '/']) {
+          const tenant = routedTenant(goldenRoutes());
+
+          const result = await pullScriptsConfig({
+            realm,
+            select: make() as never,
+            state: tenant.state,
+          });
+
+          expect(tenant.seen()).toEqual([]);
+          expect(result.fileSet.files).toEqual([]);
+          expect(result.fileSet.ownedFolders).toEqual([]);
+          expect(result.findings).toEqual([
+            {
+              kind: 'refused',
+              message: expect.stringMatching(/selection/),
+            },
+          ]);
+          expect(JSON.stringify(result)).not.toContain(CALLER_SECRET);
+        }
+      }
+    );
+
+    it('is refused through the facade as well, for a revoked Proxy, with no request', async () => {
+      const tenant = routedTenant(goldenRoutes());
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+
+      const result = await facadeOf(tenant).script.pullScriptsConfig(
+        'alpha',
+        proxy as never
+      );
+
+      expect(result.findings).toEqual([
+        { kind: 'refused', message: 'the selection could not be read' },
+      ]);
+      expect(tenant.seen()).toEqual([]);
+    });
+
+    it.each(['id', 'name', 'prefixes'])(
+      'is not made by a `%s` in Object.prototype: a pull without a selection is the full pull, and an empty selection is refused',
+      async (member) => {
+        const polluted = member === 'prefixes' ? ['Zion'] : 'polluted-value';
+        const reference = routedTenant(goldenRoutes());
+        const expected = await pullScriptsConfig({ state: reference.state });
+
+        await withPolluted(member, polluted, async () => {
+          const tenant = routedTenant(goldenRoutes());
+          const plain = await pullScriptsConfig({ state: tenant.state });
+          const viaFacade = await facadeOf(
+            routedTenant(goldenRoutes())
+          ).script.pullScriptsConfig();
+          const empty = await pullScriptsConfig({
+            select: {} as never,
+            state: routedTenant(goldenRoutes()).state,
+          });
+
+          expect(plain).toEqual(expected);
+          expect(tenant.seen()).toEqual(reference.seen());
+          expect(viaFacade).toEqual(expected);
+          expect(empty.findings.map(({ kind }) => kind)).toEqual(['refused']);
+        });
+      }
+    );
+
+    it('is not made by a `select` in Object.prototype: the options that hold none of their own pull every script', async () => {
+      const reference = await pullScriptsConfig({
+        state: routedTenant(goldenRoutes()).state,
+      });
+      const referenceViaFacade = await facadeOf(
+        routedTenant(goldenRoutes())
+      ).script.pullScriptsConfig('alpha');
+
+      await withPolluted('select', { id: 'polluted-value' }, async () => {
+        const plain = await pullScriptsConfig({
+          state: routedTenant(goldenRoutes()).state,
+        });
+        const viaFacade = await facadeOf(
+          routedTenant(goldenRoutes())
+        ).script.pullScriptsConfig('alpha');
+
+        expect(plain).toEqual(reference);
+        expect(viaFacade).toEqual(referenceViaFacade);
+        expect(viaFacade.fileSet.files.length).toBeGreaterThan(0);
+      });
+    });
+
+    it('is valid when it is the one member that is given, whatever Object.prototype holds for the others', async () => {
+      await withPolluted('id', 'polluted-value', async () => {
+        const result = await pullScriptsConfig({
+          realm: 'alpha',
+          select: { name: 'Zion Decision' },
+          state: routedTenant(goldenRoutes()).state,
+        });
+
+        expect(result.findings).toEqual([]);
+        expect(result.fileSet.files).toHaveLength(2);
+      });
+    });
+
+    it('is copied once: what the caller changes while the list of realms is read changes nothing', async () => {
+      const select = { id: ZION_DECISION };
+      const tenant = routedTenant({
+        ...goldenRoutes(),
+        [LIST('alpha')]: () => {
+          // the caller's object is changed under the pull while the tenant answers
+          select.id = 'not-an-id';
+          return listAnswer(...ENTITIES.alpha);
+        },
+      });
+
+      const result = await pullScriptsConfig({
+        realm: 'alpha',
+        select,
+        state: tenant.state,
+      });
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+        CONFIG('alpha', ZION_DECISION),
+        `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_TREE_DECISION_NODE/Zion Decision.js`,
+      ]);
+    });
+  });
+
+  describe('an answer of the tenant that is odd', () => {
+    it('holds entries that are not objects, which a selection never names and which never make it throw', async () => {
+      const tenant = routedTenant({
+        [LIST('alpha')]: listAnswer(
+          null as never,
+          7 as never,
+          'a text' as never,
+          [] as never,
+          { ...ALPHA[1], _id: 'fine', name: 'Fine' }
+        ),
+      });
+
+      const result = await pullScriptsConfig({
+        realm: 'alpha',
+        select: { name: 'Fine' },
+        state: tenant.state,
+      });
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+        CONFIG('alpha', 'fine'),
+        `${FOLDER('alpha')}/scripts-content/OAUTH2_ACCESS_TOKEN_MODIFICATION/Fine.js`,
+      ]);
+    });
+
+    it('holds an id twice: the script that comes first has the files, a selection that names only the later one gives none and its finding carries its name', async () => {
+      const answer = () =>
+        routedTenant({
+          [LIST('alpha')]: listAnswer(
+            { ...ALPHA[1], _id: 'dup', name: 'dup first' },
+            { ...ALPHA[1], _id: 'dup', name: 'dup second' }
+          ),
+        }).state;
+
+      const first = await pullScriptsConfig({
+        realm: 'alpha',
+        select: { name: 'dup first' },
+        state: answer(),
+      });
+      const second = await pullScriptsConfig({
+        realm: 'alpha',
+        select: { name: 'dup second' },
+        state: answer(),
+      });
+
+      expect(first.fileSet.files.map(({ path }) => path)).toEqual([
+        CONFIG('alpha', 'dup'),
+        `${FOLDER('alpha')}/scripts-content/OAUTH2_ACCESS_TOKEN_MODIFICATION/dup first.js`,
+      ]);
+      expect(first.findings.map(({ kind, name }) => [kind, name])).toEqual([
+        ['collision', 'dup first'],
+      ]);
+      expect(second.fileSet.files).toEqual([]);
+      expect(
+        second.findings.map(({ kind, id, name }) => [kind, id, name])
+      ).toEqual([['collision', 'alpha/dup', 'dup second']]);
+    });
+
+    it('gives a finding about a script that has no name that is a text no member `name` of its own', async () => {
+      const result = await pullScriptsConfig({
+        realm: 'alpha',
+        select: { id: '../no-name' },
+        state: routedTenant({
+          [LIST('alpha')]: listAnswer(
+            { ...ALPHA[1], _id: '../no-name', name: undefined },
+            { ...ALPHA[1], _id: 'fine', name: 'Fine' }
+          ),
+        }).state,
+      });
+
+      expect(result.findings).toHaveLength(1);
+      expect(Object.keys(result.findings[0]).sort()).toEqual([
+        'id',
+        'kind',
+        'message',
+      ]);
+    });
   });
 
   describe('the findings', () => {
@@ -1063,6 +1294,129 @@ describe('pushScriptsConfig with select', () => {
       await expect(outcome).rejects.toThrow(FrodoError);
       expect(counting.asked).toEqual({ read: [], listed: [] });
       expect(tenant.seen()).toEqual([]);
+    });
+  });
+
+  describe('a selection that the caller controls beyond its data', () => {
+    it.each(HOSTILE_SELECTIONS)(
+      'is refused for %s: a FrodoError with a fixed sentence before a file is listed or read, and nothing of the caller in it',
+      async (_label, make) => {
+        const counting = countingReader(goldenFiles());
+        const tenant = writingTenant();
+
+        const error = await pushScriptsConfig({
+          reader: counting.reader,
+          select: make() as never,
+          state: tenant.state,
+        }).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(FrodoError);
+        expect((error as Error).message).toMatch(/selection.*\.$/);
+        expect(everythingOf(error)).not.toContain(CALLER_SECRET);
+        expect(counting.asked).toEqual({ read: [], listed: [] });
+        expect(tenant.seen()).toEqual([]);
+      }
+    );
+
+    it('is refused through the facade as well, for a revoked Proxy', async () => {
+      const tenant = writingTenant();
+      const counting = countingReader(goldenFiles());
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+
+      await expect(
+        facadeOf(tenant).script.pushScriptsConfig(
+          counting.reader,
+          'alpha',
+          proxy as never
+        )
+      ).rejects.toThrow('The selection could not be read.');
+
+      expect(counting.asked).toEqual({ read: [], listed: [] });
+    });
+
+    it.each(['id', 'name', 'prefixes'])(
+      'is not made by a `%s` in Object.prototype: a push without a selection pushes every script, and an empty selection is refused',
+      async (member) => {
+        const polluted = member === 'prefixes' ? ['Zion'] : 'polluted-value';
+        const reference = writingTenant();
+        await pushScriptsConfig({
+          reader: readerOf(goldenFiles()),
+          realm: 'alpha',
+          state: reference.state,
+        });
+
+        await withPolluted(member, polluted, async () => {
+          const tenant = writingTenant();
+          const outcomes = await pushScriptsConfig({
+            reader: readerOf(goldenFiles()),
+            realm: 'alpha',
+            state: tenant.state,
+          });
+          const refused = await pushScriptsConfig({
+            reader: readerOf(goldenFiles()),
+            select: {} as never,
+            state: writingTenant().state,
+          }).catch((caught: unknown) => caught);
+
+          expect(requestsOf(tenant)).toEqual(requestsOf(reference));
+          expect(outcomes.length).toBeGreaterThan(1);
+          expect(refused).toBeInstanceOf(FrodoError);
+        });
+      }
+    );
+
+    it('is not made by a `select` in Object.prototype: the options that hold none of their own push every script', async () => {
+      // the tenant that is made last gets every request, so each is made right before the push that uses it
+      const reference = writingTenant();
+      await pushScriptsConfig({
+        reader: readerOf(goldenFiles()),
+        realm: 'alpha',
+        state: reference.state,
+      });
+      const expected = requestsOf(reference);
+
+      await withPolluted('select', { id: 'polluted-value' }, async () => {
+        const standalone = writingTenant();
+        const outcomes = await pushScriptsConfig({
+          reader: readerOf(goldenFiles()),
+          realm: 'alpha',
+          state: standalone.state,
+        });
+        const viaFacade = writingTenant();
+        await facadeOf(viaFacade).script.pushScriptsConfig(
+          readerOf(goldenFiles()),
+          'alpha'
+        );
+
+        expect(outcomes.length).toBeGreaterThan(1);
+        expect(expected.length).toBeGreaterThan(2);
+        expect(requestsOf(standalone)).toEqual(expected);
+        expect(requestsOf(viaFacade)).toEqual(expected);
+      });
+    });
+
+    it('is copied once: what the caller changes while the folder is listed changes nothing', async () => {
+      const select = { id: CRLF_HANDLER };
+      const counting = countingReader(goldenFiles());
+      const reader = {
+        ...counting.reader,
+        listDirectory: async (path: string) => {
+          // the caller's object is changed under the push while it lists
+          select.id = ZION_DECISION;
+          return counting.reader.listDirectory(path);
+        },
+      };
+      const tenant = writingTenant();
+
+      const outcomes = await pushScriptsConfig({
+        reader,
+        realm: 'alpha',
+        select,
+        state: tenant.state,
+      });
+
+      expect(outcomes).toEqual([{ id: `alpha/${CRLF_HANDLER}` }]);
     });
   });
 

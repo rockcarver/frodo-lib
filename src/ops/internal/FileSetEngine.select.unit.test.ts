@@ -25,6 +25,11 @@ import {
   restoreAdapter,
   SCOPE_WITH_ESV_READ,
 } from '../../test/utils/FileSetTestKit';
+import {
+  CALLER_SECRET,
+  HOSTILE_SELECTIONS,
+  ODD_BUT_FINE_SELECTIONS,
+} from '../../test/utils/HostileSelections';
 import { FrodoError } from '../FrodoError';
 import {
   checkSelector,
@@ -33,6 +38,7 @@ import {
   mergeList,
   mergeRealmList,
   readAndSplitRealmList,
+  selectionOf,
   splitList,
   splitRealmList,
   type RealmAnswer,
@@ -121,17 +127,37 @@ describe('checkSelector', () => {
     expect(checked).toEqual({ refusal: expect.any(String) });
   });
 
-  it('refuses a member that the type does not take, and says which members it takes', () => {
-    expect(checkSelector({ name: 'a' }, ['id'])).toEqual({
-      refusal:
-        'the selection has a member that this type does not take: it can hold the member id',
+  it('says why it refuses, in a fixed sentence for each reason', () => {
+    expect(checkSelector(null)).toEqual({
+      refusal: 'the selection is not an object',
     });
-    expect(checkSelector({ prefixes: ['a'] }, ['id', 'name'])).toEqual({
-      refusal:
-        'the selection has a member that this type does not take: it can hold one of the members id and name',
+    expect(checkSelector(undefined)).toEqual({
+      refusal: 'the selection is not an object',
     });
-    expect(checkSelector({ id: 'a' }, ['id'])).toEqual({
-      selector: { id: 'a' },
+    expect(checkSelector(['a'])).toEqual({
+      refusal: 'the selection is not an object',
+    });
+    expect(checkSelector({})).toEqual({
+      refusal:
+        'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+    });
+    expect(checkSelector({ id: 'a', name: 'b' })).toEqual({
+      refusal:
+        'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+    });
+    expect(checkSelector({ ids: ['a'] })).toEqual({
+      refusal:
+        'the selection has a member that no selection has: it can hold one of the members id, name and prefixes',
+    });
+    expect(checkSelector({ id: 5 })).toEqual({
+      refusal: 'the id of the selection is not a text that is not empty',
+    });
+    expect(checkSelector({ name: '' })).toEqual({
+      refusal: 'the name of the selection is not a text that is not empty',
+    });
+    expect(checkSelector({ prefixes: [] })).toEqual({
+      refusal:
+        'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
     });
   });
 
@@ -146,22 +172,182 @@ describe('checkSelector', () => {
     ];
 
     for (const select of given) {
-      const checked = checkSelector(select, ['id', 'name']);
+      const checked = checkSelector(select);
       expect(checked).toHaveProperty('refusal');
       expect(JSON.stringify(checked)).not.toContain(SECRET);
     }
   });
+});
 
-  it('refuses a selection that cannot be read, because a member throws when it is read', () => {
-    const hostile = {
-      get id(): string {
-        throw new Error(SECRET);
+/** Every sentence that a refused selection is answered with: the same for every selection that is refused for the same reason. */
+const REFUSALS = [
+  'the selection is not an object',
+  'the selection could not be read',
+  'the selection has a member that is not a plain value',
+  'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+  'the selection has a member that no selection has: it can hold one of the members id, name and prefixes',
+  'the id of the selection is not a text that is not empty',
+  'the name of the selection is not a text that is not empty',
+  'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
+];
+
+/** Run something with a member of `Object.prototype` that no object should be read from, and take it away again. */
+async function withPolluted<T>(
+  member: string,
+  value: unknown,
+  run: () => T | Promise<T>
+): Promise<T> {
+  Object.defineProperty(Object.prototype, member, {
+    value,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+  try {
+    return await run();
+  } finally {
+    delete (Object.prototype as unknown as Record<string, unknown>)[member];
+  }
+}
+
+describe('checkSelector with a selection that the caller controls beyond its data', () => {
+  it.each(HOSTILE_SELECTIONS)(
+    'refuses %s with one of the fixed sentences, and does not throw',
+    (_label, make) => {
+      const checked = checkSelector(make());
+
+      expect(checked).toEqual({ refusal: expect.any(String) });
+      expect(REFUSALS).toContain((checked as { refusal: string }).refusal);
+      expect(JSON.stringify(checked)).not.toContain(CALLER_SECRET);
+    }
+  );
+
+  it.each([
+    ['a revoked Proxy as the selection', () => Proxy.revocable({}, {})],
+    ['a revoked Proxy of an array', () => Proxy.revocable([], {})],
+  ])('says that %s could not be read', (_label, make) => {
+    const { proxy, revoke } = make();
+    revoke();
+
+    expect(checkSelector(proxy)).toEqual({
+      refusal: 'the selection could not be read',
+    });
+    expect(checkSelector({ prefixes: proxy })).toEqual({
+      refusal: 'the selection could not be read',
+    });
+  });
+
+  it.each(['id', 'name', 'prefixes'])(
+    'says that a %s that is a getter, not enumerable or only in the prototype is not a plain value, or is no member at all',
+    (member) => {
+      const value = member === 'prefixes' ? ['a'] : 'a';
+
+      expect(
+        checkSelector(
+          Object.defineProperty({}, member, {
+            get: () => value,
+            enumerable: true,
+          })
+        )
+      ).toEqual({
+        refusal: 'the selection has a member that is not a plain value',
+      });
+      expect(
+        checkSelector(
+          Object.defineProperty({}, member, { value, enumerable: false })
+        )
+      ).toEqual({
+        refusal: 'the selection has a member that is not a plain value',
+      });
+      expect(checkSelector(Object.create({ [member]: value }))).toEqual({
+        refusal: `the selection has to hold exactly one member: it can hold one of the members id, name and prefixes`,
+      });
+    }
+  );
+
+  it('refuses a list of prefixes with a hole or an entry that is not a plain text, by the sentence for prefixes', () => {
+    const holey = ['a', 'x', 'b'];
+    delete holey[1];
+
+    for (const prefixes of [new Array(1), holey]) {
+      expect(checkSelector({ prefixes })).toEqual({
+        refusal:
+          'the prefixes of the selection are not a list of at least one text, each a text that is not empty',
+      });
+    }
+  });
+
+  it.each(ODD_BUT_FINE_SELECTIONS)(
+    'takes %s as the plain values that it holds, and nothing else',
+    (_label, make, taken) => {
+      expect(checkSelector(make())).toEqual({ selector: taken });
+    }
+  );
+
+  it('reads each entry of a list of prefixes once, and the copy is what it holds when it was read', () => {
+    const asked: string[] = [];
+    let current = 'a';
+    const list = new Proxy(['a', 'b'], {
+      getOwnPropertyDescriptor(target, key) {
+        asked.push(String(key));
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+        // an entry that is something else the next time it is read
+        if (key === '0' && descriptor && 'value' in descriptor) {
+          const given = { ...descriptor, value: current };
+          current = 'changed';
+          return given;
+        }
+        return descriptor;
       },
+    });
+
+    const checked = checkSelector({ prefixes: list }) as {
+      selector: { prefixes: string[] };
     };
 
-    const checked = checkSelector(hostile);
+    expect(checked.selector.prefixes).toEqual(['a', 'b']);
+    expect(asked.filter((key) => key === '0')).toHaveLength(1);
+    expect(asked.filter((key) => key === 'length')).toHaveLength(1);
+  });
 
-    expect(checked).toEqual({ refusal: 'the selection could not be read' });
+  it.each(['id', 'name', 'prefixes'])(
+    'is not changed by a `%s` in Object.prototype: no selection is made of nothing, and the one that is given is the one that is used',
+    async (member) => {
+      const polluted = member === 'prefixes' ? ['polluted'] : 'polluted';
+      const other = member === 'id' ? { name: 'a' } : { id: 'a' };
+
+      await withPolluted(member, polluted, () => {
+        expect(checkSelector({})).toEqual({
+          refusal:
+            'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+        });
+        expect(checkSelector({ [member]: undefined })).toEqual({
+          refusal:
+            'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+        });
+        expect(checkSelector(other)).toEqual({ selector: other });
+        expect(checkSelector(Object.create(null))).toEqual({
+          refusal:
+            'the selection has to hold exactly one member: it can hold one of the members id, name and prefixes',
+        });
+      });
+    }
+  );
+});
+
+describe('selectionOf', () => {
+  it('gives what the options hold themselves, and nothing from the prototype chain', async () => {
+    const select = { id: 'a' };
+
+    expect(selectionOf({ select })).toBe(select);
+    expect(selectionOf({ select: undefined })).toBeUndefined();
+    expect(selectionOf({})).toBeUndefined();
+    expect(selectionOf(Object.create({ select }))).toBeUndefined();
+    await withPolluted('select', { id: 'polluted' }, () => {
+      expect(selectionOf({})).toBeUndefined();
+      expect(selectionOf({ realm: 'alpha' })).toBeUndefined();
+      expect(selectionOf({ select })).toBe(select);
+    });
   });
 });
 
@@ -185,6 +371,29 @@ describe('isSelected', () => {
     expect(isSelected({ name: 'a' }, { id: 'a' })).toBe(false);
     expect(isSelected({ name: 'a' }, {})).toBe(false);
   });
+
+  it.each(['id', 'name', 'prefixes'])(
+    'reads only what the selection holds itself: a `%s` in Object.prototype selects nothing and changes nothing',
+    async (member) => {
+      const polluted = member === 'prefixes' ? ['Zion'] : 'zz-polluted';
+
+      await withPolluted(member, polluted, () => {
+        // a selection by name is not a selection by the id that the prototype holds, and one by id is not one by a name
+        expect(
+          isSelected({ name: 'Zion' }, { id: 'zz-polluted', name: 'Other' })
+        ).toBe(false);
+        expect(
+          isSelected({ name: 'Zion' }, { id: 'zz-polluted', name: 'Zion' })
+        ).toBe(true);
+        expect(isSelected({ id: 'a' }, { id: 'a', name: 'zz-polluted' })).toBe(
+          true
+        );
+        expect(isSelected({ id: 'a' }, { id: 'b', name: 'Zion' })).toBe(false);
+        expect(isSelected({ prefixes: ['Ma'] }, { name: 'Zion' })).toBe(false);
+        expect(isSelected({ prefixes: ['Ma'] }, { name: 'Matrix' })).toBe(true);
+      });
+    }
+  );
 
   it('matches prefixes by the start of the name only', () => {
     const selector = { prefixes: ['Zi', 'Ma'] };
@@ -389,6 +598,77 @@ describe('splitList with a selection', () => {
         ])
       ).toEqual([['collision', 'dup', 'dup', 'Dup']]);
       expect(pathsOf(result)).toEqual(['realms/alpha/toys/dup.json']);
+    });
+
+    it('lets an id that the answer holds twice stand for the entry that comes first: a selection that names only the later one gives no file, and its finding carries the name of the later entry', () => {
+      const later = splitOdd({ name: 'Dup again' });
+      const first = splitOdd({ name: 'Dup' });
+      const both = splitOdd({ prefixes: ['Dup'] });
+
+      expect(later.fileSet.files).toEqual([]);
+      expect(
+        later.findings.map(({ kind, id, firstId, name }) => [
+          kind,
+          id,
+          firstId,
+          name,
+        ])
+      ).toEqual([['collision', 'dup', 'dup', 'Dup again']]);
+      expect(pathsOf(first)).toEqual(['realms/alpha/toys/dup.json']);
+      expect(first.findings.map(({ name }) => name)).toEqual(['Dup']);
+      // the file is the one of the first entry whichever entry names it, and the finding has the name of the first one named
+      expect(pathsOf(both)).toEqual(['realms/alpha/toys/dup.json']);
+      expect(both.findings.map(({ name }) => name)).toEqual(['Dup']);
+      expect(JSON.parse(both.fileSet.files[0].content as string).name).toBe(
+        'Dup'
+      );
+    });
+
+    it('has no member `name` of its own on a finding about an object that has no name that is a text, in a pull that was given a selection', () => {
+      const result = splitList({
+        folder: 'realms/alpha/toys',
+        idPrefix: '',
+        type: { key: 'toys' },
+        objects: [
+          { _id: '../x', name: 5 },
+          { _id: '../y' },
+          { _id: 'ok', name: 'Fine' },
+        ],
+        keepRev: false,
+        keepModifiedProperties: true,
+        select: { id: '../x' },
+      });
+      const other = splitList({
+        folder: 'realms/alpha/toys',
+        idPrefix: '',
+        type: { key: 'toys' },
+        objects: [{ _id: '../y' }, { _id: 'ok', name: 'Fine' }],
+        keepRev: false,
+        keepModifiedProperties: true,
+        select: { id: '../y' },
+      });
+
+      for (const finding of [...result.findings, ...other.findings]) {
+        expect(Object.keys(finding).sort()).toEqual(['id', 'kind', 'message']);
+        expect(Object.hasOwn(finding, 'name')).toBe(false);
+      }
+      expect(result.findings).toHaveLength(1);
+      expect(other.findings).toHaveLength(1);
+    });
+
+    it('does not throw for an entry that is not an object, in the answer to a selected pull, and selects none of them', () => {
+      const result = splitList({
+        folder: 'realms/alpha/toys',
+        idPrefix: '',
+        type: { key: 'toys' },
+        objects: [null, undefined, 7, 'text', [], { _id: 'a', name: 'A' }],
+        keepRev: false,
+        keepModifiedProperties: true,
+        select: { name: 'A' },
+      });
+
+      expect(pathsOf(result)).toEqual(['realms/alpha/toys/a.json']);
+      expect(result.findings).toEqual([]);
     });
 
     it('keeps an entry that has no usable id only when the selection names it by its name, and gives the finding that name', () => {
@@ -627,6 +907,57 @@ describe('readAndSplitRealmList with a selection', () => {
     }
   );
 
+  it.each(HOSTILE_SELECTIONS)(
+    'answers %s with one refused finding that holds nothing of the caller, an empty file set and no read at all',
+    async (_label, make) => {
+      const run = pull(make(), { realm: 'alpha' });
+
+      const result = await run.done;
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.fileSet.ownedFolders).toEqual([]);
+      expect(result.findings).toEqual([
+        { kind: 'refused', message: expect.any(String) },
+      ]);
+      expect(REFUSALS).toContain(result.findings[0].message);
+      expect(JSON.stringify(result)).not.toContain(CALLER_SECRET);
+      expect(run.realmNames).not.toHaveBeenCalled();
+      expect(run.readRealm).not.toHaveBeenCalled();
+    }
+  );
+
+  it('works with the copy of the selection that it made: what the caller changes while the realms are read changes nothing', async () => {
+    const select = { id: 'alpha-2' };
+    const realmNames = jest.fn(async () => ['alpha', 'bravo']);
+    const readRealm = jest.fn(async (realm: string) => {
+      // the caller's object is changed under the pull while it reads
+      select.id = 'bravo-1';
+      return lists(
+        { _id: `${realm}-1`, name: 'One' },
+        { _id: `${realm}-2`, name: 'Two' }
+      );
+    });
+
+    const result = await readAndSplitRealmList({
+      realmNames,
+      readRealm,
+      specOf: toySpecOf,
+      keepRev: false,
+      keepModifiedProperties: true,
+      select,
+      state: newState(),
+    });
+
+    expect(pathsOf(result)).toEqual(['realms/alpha/toys/alpha-2.json']);
+    expect(result.findings).toEqual([
+      {
+        kind: 'unreadable',
+        id: 'bravo/alpha-2',
+        message: 'the realm has no object with this id',
+      },
+    ]);
+  });
+
   it('refuses a bad selection also for the root realm of a Cloud deployment, which would be answered with a notice', async () => {
     const run = pull({}, { realm: '/' });
 
@@ -644,17 +975,6 @@ describe('readAndSplitRealmList with a selection', () => {
       ['notice', 'root'],
     ]);
     expect(run.readRealm).not.toHaveBeenCalled();
-  });
-
-  it('refuses a member that the type does not take, and takes the others', async () => {
-    const refused = await pull({ name: 'One' }, { selectMembers: ['id'] }).done;
-    const taken = await pull({ id: 'alpha-1' }, { selectMembers: ['id'] }).done;
-
-    expect(refused.findings.map(({ kind }) => kind)).toEqual(['refused']);
-    expect(refused.findings[0].message).toBe(
-      'the selection has a member that this type does not take: it can hold the member id'
-    );
-    expect(pathsOf(taken)).toEqual(['realms/alpha/toys/alpha-1.json']);
   });
 });
 
@@ -970,19 +1290,56 @@ describe('the selected push', () => {
       expect(everythingOf(error)).not.toContain(SECRET);
     });
 
-    it('throws for a member that the type does not take', async () => {
-      await expect(
-        mergeAndWriteRealmList({
-          reader: readerOf(tree),
+    it.each(HOSTILE_SELECTIONS)(
+      'throws a FrodoError with a fixed sentence for %s, before the reader is asked for anything',
+      async (_label, make) => {
+        const counting = countingReader(tree);
+        const write = jest.fn(async () => undefined);
+
+        const error = await mergeAndWriteRealmList({
+          reader: counting.reader,
           specOf: toySpecOf,
-          select: { name: 'Zion' },
-          selectMembers: ['id'],
+          select: make() as never,
           state: newState(),
-          write: async () => undefined,
-        })
-      ).rejects.toThrow(
-        'The selection has a member that this type does not take: it can hold the member id.'
-      );
+          write,
+        }).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(REFUSALS).toContain(
+          (error as Error).message
+            .replace(/\.$/, '')
+            .replace(/^./, (first) => first.toLowerCase())
+        );
+        expect(everythingOf(error)).not.toContain(CALLER_SECRET);
+        expect(counting.asked).toEqual({ read: [], listed: [] });
+        expect(write).not.toHaveBeenCalled();
+      }
+    );
+
+    it('works with the copy of the selection that it made: what the caller changes while the files are listed changes nothing', async () => {
+      const select = { id: 'a1' };
+      const counting = countingReader(tree);
+      const reader = {
+        ...counting.reader,
+        listDirectory: async (path: string) => {
+          // the caller's object is changed under the push while it lists
+          select.id = 'b1';
+          return counting.reader.listDirectory(path);
+        },
+      };
+      const written: string[] = [];
+
+      await mergeAndWriteRealmList({
+        reader,
+        specOf: toySpecOf,
+        select,
+        state: newState(),
+        write: async ({ realm, id }) => {
+          written.push(`${realm}/${id}`);
+        },
+      });
+
+      expect(written).toEqual(['alpha/a1']);
     });
 
     it('is checked by mergeRealmList too, which reads the files for a caller that does not write', async () => {
@@ -1000,6 +1357,167 @@ describe('the selected push', () => {
       expect(counting.asked).toEqual({ read: [], listed: [] });
     });
   });
+});
+
+describe('every function of the engine that takes a selection, given none, with a `select` in Object.prototype', () => {
+  const objects = [
+    { _id: 'a', name: 'Zion' },
+    { _id: 'b', name: 'Matrix' },
+  ];
+  const file = (id: string, name: string) =>
+    `${JSON.stringify({ _id: id, name })}\n`;
+  const tree = {
+    'realms/alpha/toys/a.json': file('a', 'Zion'),
+    'realms/alpha/toys/b.json': file('b', 'Matrix'),
+  };
+  /** Each call has no `select` of its own, as the code of every type that does not narrow calls it. */
+  const calls: [string, () => Promise<unknown> | unknown][] = [
+    [
+      'splitList',
+      () =>
+        splitList({
+          folder: 'realms/alpha/toys',
+          idPrefix: '',
+          type: { key: 'toys' },
+          objects,
+          keepRev: false,
+          keepModifiedProperties: true,
+        }),
+    ],
+    [
+      'splitRealmList',
+      () =>
+        splitRealmList({
+          answers: [{ realm: 'alpha', read: lists(...objects) }],
+          specOf: toySpecOf,
+          keepRev: false,
+          keepModifiedProperties: true,
+        }),
+    ],
+    [
+      'readAndSplitRealmList',
+      () =>
+        readAndSplitRealmList({
+          realmNames: async () => ['alpha'],
+          readRealm: async () => lists(...objects),
+          specOf: toySpecOf,
+          keepRev: false,
+          keepModifiedProperties: true,
+          state: newState(),
+        }),
+    ],
+    [
+      'mergeList',
+      () =>
+        mergeList({
+          folder: 'realms/alpha/toys',
+          idPrefix: '',
+          type: { key: 'toys' },
+          reader: readerOf(tree),
+          state: newState(),
+        }),
+    ],
+    [
+      'mergeRealmList',
+      () =>
+        mergeRealmList({
+          reader: readerOf(tree),
+          specOf: toySpecOf,
+          state: newState(),
+        }),
+    ],
+    [
+      'mergeAndWriteRealmList',
+      async () => {
+        const written: string[] = [];
+        const outcomes = await mergeAndWriteRealmList({
+          reader: readerOf(tree),
+          specOf: toySpecOf,
+          state: newState(),
+          write: async ({ realm, id }) => {
+            written.push(`${realm}/${id}`);
+          },
+        });
+        return { outcomes, written };
+      },
+    ],
+  ];
+
+  it.each(calls)(
+    '%s does what it does without the member, and a selection that the prototype holds selects nothing',
+    async (_name, call) => {
+      const expected = await call();
+
+      const polluted = await withPolluted(
+        'select',
+        { id: 'zz-polluted' },
+        async () => call()
+      );
+      const emptied = await withPolluted('select', {}, async () => call());
+
+      expect(polluted).toEqual(expected);
+      expect(emptied).toEqual(expected);
+      // the answer is the whole list, the later object included
+      expect(JSON.stringify(expected)).toMatch(/Matrix|alpha\/b/);
+    }
+  );
+});
+
+describe('an object that has no name, with a `name` in Object.prototype', () => {
+  const entries = [{ _id: 'nameless' }, { _id: 'named', name: 'Other' }];
+  const files = {
+    'realms/alpha/toys/nameless.json': `${JSON.stringify({ _id: 'nameless' })}\n`,
+    'realms/alpha/toys/named.json': `${JSON.stringify({ _id: 'named', name: 'Other' })}\n`,
+  };
+  const selections = [
+    ['by name', { name: 'polluted-name' }],
+    ['by prefixes', { prefixes: ['polluted'] }],
+  ] as const;
+
+  it.each(selections)(
+    'is not selected %s by the name that the prototype holds: a pull gives no file, an object without a name is no object that a name selects',
+    async (_how, select) => {
+      const result = await withPolluted('name', 'polluted-name', async () =>
+        splitList({
+          folder: 'realms/alpha/toys',
+          idPrefix: '',
+          type: { key: 'toys' },
+          objects: entries,
+          keepRev: false,
+          keepModifiedProperties: true,
+          select,
+        })
+      );
+
+      expect(pathsOf(result)).toEqual([]);
+      expect(result.findings).toEqual([]);
+    }
+  );
+
+  it.each(selections)(
+    'is not selected %s by the name that the prototype holds: a push finds no file for it',
+    async (how, select) => {
+      const written: string[] = [];
+
+      const outcomes = await withPolluted('name', 'polluted-name', async () =>
+        mergeAndWriteRealmList({
+          reader: readerOf(files),
+          specOf: toySpecOf,
+          select,
+          state: newState(),
+          write: async ({ realm, id }) => {
+            written.push(`${realm}/${id}`);
+          },
+        })
+      );
+
+      expect(written).toEqual([]);
+      // a name that no file holds is an error of the realm, as it is for an object that is not there; a prefix that matches nothing is not
+      expect(
+        outcomes.map(({ id, error }) => [id, error !== undefined])
+      ).toEqual(how === 'by name' ? [['alpha', true]] : []);
+    }
+  );
 });
 
 describe('mergeList with a selection', () => {
