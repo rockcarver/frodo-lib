@@ -1076,6 +1076,41 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
     }
   );
 
+  it.each([
+    [
+      'no component',
+      () => {
+        const { component: _component, ...rest } = finding();
+        return rest as SecurityFinding;
+      },
+    ],
+    ['no realm', () => finding({ realm: undefined as never })],
+    ['no check', () => finding({ check: undefined as never })],
+    [
+      'a component other than am and a realm',
+      () => finding({ component: 'idm' }),
+    ],
+  ])(
+    'refuses a finding that has %s, so that no baseline is handed out that the library would refuse',
+    (_name, make) => {
+      const sentence =
+        'A finding cannot be put in a baseline: it has no component, no check, or a realm that does not fit its component';
+      for (const baseline of [undefined, valid()]) {
+        const error = errorOf(() =>
+          compareSecurityBaseline([make()], { baseline, now: NOW })
+        ) as FrodoError;
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toBe(sentence);
+      }
+      expect(sentence).not.toMatch(/--|command|option|alpha|authn/i);
+    }
+  );
+
+  it('still hands out a baseline for findings that fit, and it passes the check it is given', () => {
+    const result = compareSecurityBaseline([finding(), bravo()], { now: NOW });
+    expect(() => validateSecurityBaseline(result.nextBaseline)).not.toThrow();
+  });
+
   function good() {
     return valid().findings['SEC-ATH-00000001'];
   }

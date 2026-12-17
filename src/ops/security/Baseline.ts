@@ -153,6 +153,14 @@ const NON_AM_WITH_REALM =
   'A baseline record of a component other than am has a realm';
 
 /**
+ * The one sentence that refuses to put findings in a baseline when one of them
+ * would make a record that the library itself would refuse to read. It names no
+ * finding and no value.
+ */
+const FINDING_NOT_FOR_BASELINE =
+  'A finding cannot be put in a baseline: it has no component, no check, or a realm that does not fit its component';
+
+/**
  * A copy of a baseline record that is plain data, or undefined when the
  * record is not an object or cannot be copied (a revoked proxy, a getter that
  * throws, a value that is not data). Used to say which record of a baseline
@@ -556,6 +564,14 @@ export function compareSecurityBaseline(
   )
     next.generatedAt = previousStamp;
   else next.generatedAt = now.toISOString();
+  // What the library writes it reads again: a finding that would make a record
+  // that the library refuses (no component, no check, a realm that does not fit
+  // its component) is refused here, and no such baseline is handed out.
+  try {
+    checkSecurityBaseline(next);
+  } catch {
+    throw new FrodoError(FINDING_NOT_FOR_BASELINE);
+  }
   return { findings, resolved, summary, nextBaseline: next };
 }
 
