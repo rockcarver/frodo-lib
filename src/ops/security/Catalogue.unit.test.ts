@@ -1247,7 +1247,7 @@ describe('runtime versions', () => {
     expect(result.notLoaded[0]).toMatchObject({ scope: 'mitigation' });
   });
 
-  /** The capabilities that came after the baseline, with the library version that first ships each (a placeholder until that release is cut). */
+  /** The capabilities that came after the baseline, with the library version that first ships each (the version of `idm-access` is a placeholder until the release that carries it is cut). */
   const LATER: Record<string, string> = {
     'sources.journeys': '5.0.0-72',
     'sources.idm-access': '5.0.0-78',

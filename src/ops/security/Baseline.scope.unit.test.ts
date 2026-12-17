@@ -228,7 +228,7 @@ describe('a comparison reads what it is given from the objects that it is given'
  */
 function withPrototypeDefinition(
   name: string,
-  kind: 'readonly' | 'swallow',
+  mode: 'readonly' | 'swallow',
   run: () => void
 ): void {
   const targets = [
@@ -242,7 +242,7 @@ function withPrototypeDefinition(
       Object.defineProperty(
         target,
         name,
-        kind === 'readonly'
+        mode === 'readonly'
           ? {
               value: ['idm'],
               writable: false,
@@ -268,10 +268,10 @@ function withPrototypeDefinition(
 describe('the components of the next baseline are defined, not assigned', () => {
   it.each(['readonly', 'swallow'] as const)(
     'holds the union as a member of its own whatever a prototype defines under that name (%s)',
-    (kind) => {
+    (mode) => {
       // a baseline that names its components, and a run whose metadata does not
       const stored = baseline();
-      withPrototypeDefinition('components', kind, () => {
+      withPrototypeDefinition('components', mode, () => {
         const next = compareSecurityBaseline([alpha], {
           baseline: stored,
           now: NOW,

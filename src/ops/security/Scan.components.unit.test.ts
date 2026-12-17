@@ -166,6 +166,11 @@ describe('a scan that names no component', () => {
       realms: ['/alpha'],
       components: ['am', 'idm'],
     });
+    // the baseline that the run makes names the components too: a scan that names none covered all of them
+    expect(report.nextBaseline.environment).toMatchObject({
+      realms: ['/alpha'],
+      components: ['am', 'idm'],
+    });
     expect(tenant.count('GET', '/realm-config/authentication')).toBe(1);
     expect(idmRequests()).toHaveLength(1);
     expect(idmRequests()[0]).toMatchObject({
@@ -287,6 +292,62 @@ describe('a scan of the component am', () => {
     expect(both.coverage.checksRun).toBe(2);
     expect(am.coverage.checksRun).toBe(1);
     expect(am.coverage.advisoryOnly).toBe(both.coverage.advisoryOnly);
+  });
+});
+
+describe('options of the call that cannot be read, and an error inside a scan', () => {
+  it('rejects, and never throws at the call, when the options cannot be read', async () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const throwing = Object.defineProperty({}, 'components', {
+      enumerable: true,
+      get() {
+        throw new Error('SECRET-OPTION-0004');
+      },
+    });
+    for (const options of [revoked.proxy, throwing]) {
+      let call: Promise<unknown> | undefined;
+      // an `async` facade turns what is wrong with the options into a rejection, as for every other refusal
+      expect(() => {
+        call = instance().security.scan(options as never);
+      }).not.toThrow();
+      const error = await (call as Promise<unknown>).catch(
+        (thrown: unknown) => thrown
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as Error).message).toBe('The options cannot be read');
+    }
+    expect(tenant.requests).toEqual([]);
+    expect(idmRequests()).toEqual([]);
+  });
+
+  /** An instance whose state fails, with an error that is not the library's, when the report asks for the alias of the connection. */
+  const failing = () => {
+    const frodo = instance();
+    frodo.state.getAlias = () => {
+      throw new Error('SECRET-ALIAS-0005');
+    };
+    return frodo;
+  };
+
+  it('names the realm in the error of a scan of am, and none in the error of a scan that has no realm', async () => {
+    const withRealm = await scan({ realm: 'alpha' }, failing()).catch(
+      (thrown) => thrown
+    );
+    expect(withRealm).toBeInstanceOf(FrodoError);
+    expect(withRealm.message.split('\n')[0]).toBe(
+      'Error scanning security configuration in /alpha'
+    );
+    const withoutRealm = await scan({ components: ['idm'] }, failing()).catch(
+      (thrown) => thrown
+    );
+    expect(withoutRealm).toBeInstanceOf(FrodoError);
+    expect(withoutRealm.message.split('\n')[0]).toBe(
+      'Error scanning security configuration'
+    );
+    // no realm is named anywhere in it, and the error that caused it is kept
+    expect(withoutRealm.message).not.toContain(' in /');
+    expect(withoutRealm.originalErrors?.[0]?.message).toBe('SECRET-ALIAS-0005');
   });
 });
 

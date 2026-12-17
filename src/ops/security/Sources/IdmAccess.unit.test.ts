@@ -530,7 +530,7 @@ describe('an answer that cannot be read as access rules is refused, and no rule 
   });
 
   it('refuses what cannot be copied as data, and never lets the error of the data out', () => {
-    const generic = fixed('the answer cannot be read');
+    const unreadable = fixed('the answer cannot be read');
     const revoked = Proxy.revocable({ configs: [] }, {});
     revoked.revoke();
     const trap = new Proxy(
@@ -564,7 +564,7 @@ describe('an answer that cannot be read as access rules is refused, and no rule 
       entity(rule({ roles: Symbol('x') })),
       entity(new Proxy(rule(), {})),
     ])
-      expect(refusal(() => deriveIdmAccessRules(bad))).toBe(generic);
+      expect(refusal(() => deriveIdmAccessRules(bad))).toBe(unreadable);
   });
 
   it('reads a getter once, and the value that it gave then is the value that is used', () => {
