@@ -487,6 +487,9 @@ describe('the documentation says that the security feature is experimental', () 
     ['SecurityTypes.ts', 'export interface SecurityFinding {'],
     ['SecurityTypes.ts', 'export interface SecurityBaselineFinding {'],
     ['SecurityTypes.ts', 'export interface SecurityBaseline {'],
+    ['SecurityTypes.ts', 'export interface SecurityBaselineComparison {'],
+    ['Baseline.ts', 'export interface AcceptSecurityBaselineOptions {'],
+    ['Baseline.ts', 'export interface CompareSecurityBaselineOptions {'],
     ['SecurityTypes.ts', 'export type SecurityComponent ='],
   ])('carries the tag in the comment of %s before %j', (file, declaration) => {
     expect(docOf(textOf(file), declaration)).toContain('@experimental');

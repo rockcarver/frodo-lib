@@ -1060,6 +1060,10 @@ export async function runSecurityChecks({
       evaluatedChecks.push(check.id);
     }
   }
+  // The id of a finding is a handle for a person to quote: it is made different
+  // within one run, by this loop, and a baseline never reads it to decide what a
+  // record is about (it matches by the identity of the finding), so a longer id
+  // never makes a finding a different finding.
   const collisions = new Map<string, number>();
   for (const finding of findings)
     collisions.set(finding.id, (collisions.get(finding.id) ?? 0) + 1);
