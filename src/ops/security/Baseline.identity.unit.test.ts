@@ -454,6 +454,69 @@ describe('a record is about a finding by its identity, never by its key', () => 
     expect(() => validateSecurityBaseline(result.nextBaseline)).not.toThrow();
   });
 
+  it.each([
+    ['a kept record that sits under its counter #2', ['', '#2'], []],
+    ['a printed id that looks like its counter #2', [''], ['#2']],
+    ['a kept record under #2 and a printed id like #3', ['', '#2'], ['#3']],
+    ['printed ids like #2, #3 and #4', [''], ['#2', '#3', '#4']],
+  ])(
+    'files a displaced record under the next free counter when %s',
+    (_name, kept, printed) => {
+      const lost = Object.values(baselineOf([idm(1)]).findings)[0];
+      const lostIdentity = securityRecordIdentity(lost) as string;
+      // the kept records that sit under the text of the identity of `lost`, or a counter of it
+      const squatters = kept.map(
+        (suffix, index) =>
+          [
+            `${lostIdentity}${suffix}`,
+            Object.values(baselineOf([idm(index + 2)]).findings)[0],
+          ] as const
+      );
+      const baseline = {
+        schema: 1,
+        findings: { '~handle': lost, ...Object.fromEntries(squatters) },
+      } as SecurityBaseline;
+      const current = [
+        finding(9, { id: '~handle' }),
+        ...printed.map((suffix, index) =>
+          finding(20 + index, { id: `${lostIdentity}${suffix}` })
+        ),
+      ];
+      const options = { baseline, now: NOW, components: ['am' as const] };
+      const { findings } = compareSecurityBaseline(
+        current,
+        options
+      ).nextBaseline;
+      const counter = kept.length + printed.length + 1;
+      // nothing is replaced: every kept record and every finding is there, and the lost one has the next free counter
+      expect(Object.keys(findings)).toHaveLength(
+        current.length + kept.length + 1
+      );
+      expect(findings[`${lostIdentity}#${counter}`]).toEqual(lost);
+      for (const [key, record] of squatters)
+        expect(findings[key]).toEqual(record);
+      for (const item of current)
+        expect(
+          Object.values(findings).filter(
+            (record) => record.subject.id === item.subject.id
+          )
+        ).toHaveLength(1);
+      expect(() =>
+        validateSecurityBaseline(
+          compareSecurityBaseline(current, options).nextBaseline
+        )
+      ).not.toThrow();
+      // and the file does not change on the next run
+      const next = compareSecurityBaseline(current, options).nextBaseline;
+      expect(
+        JSON.stringify(
+          compareSecurityBaseline(current, { ...options, baseline: next })
+            .nextBaseline
+        )
+      ).toBe(JSON.stringify(next));
+    }
+  );
+
   it('serves the records that the run kept in the order of the code units of their keys, so that the same file is written in every locale', () => {
     const lost = Object.values(baselineOf([idm(1)]).findings)[0];
     const lostIdentity = securityRecordIdentity(lost) as string;
@@ -615,6 +678,28 @@ describe('accept names a record by its key, and only by its key', () => {
       );
   });
 
+  it('takes the key as it is: a key that differs by its case or by a blank is another key', () => {
+    const records = baselineOf([finding(1), finding(2), finding(3)]).findings;
+    const baseline = {
+      schema: 1,
+      findings: {
+        'Key-A': records[finding(1).id],
+        'key-a': records[finding(2).id],
+        ' key-a': records[finding(3).id],
+      },
+    } as SecurityBaseline;
+    const accepted = accept(baseline, 'key-a').findings;
+    expect(
+      Object.fromEntries(
+        Object.entries(accepted).map(([key, { status }]) => [key, status])
+      )
+    ).toEqual({ 'Key-A': 'open', 'key-a': 'acknowledged', ' key-a': 'open' });
+    for (const other of ['KEY-A', 'key-a ', 'Key-a', 'key-'])
+      expect(messageOf(() => accept(baseline, other))).toBe(
+        `Unknown finding id: ${other}`
+      );
+  });
+
   it('knows an id of an older recipe until the next write, and the new id after it', () => {
     const baseline = refiled(
       baselineOf([finding(1)]),
@@ -673,8 +758,12 @@ describe('accept names a record by its key, and only by its key', () => {
 
 describe('every record names the subject that it is about', () => {
   const good = () => baselineOf([finding(1)]);
-  const recordWith = (subject: unknown, drop = false) => {
-    const baseline = good();
+  const recordWith = (
+    subject: unknown,
+    drop = false,
+    made: SecurityFinding = finding(1)
+  ) => {
+    const baseline = baselineOf([made]);
     const [key] = Object.keys(baseline.findings);
     const record = { ...baseline.findings[key] } as Record<string, unknown>;
     if (drop) delete record.subject;
@@ -682,28 +771,39 @@ describe('every record names the subject that it is about', () => {
     return { ...baseline, findings: { [key]: record } };
   };
 
-  it.each([
-    ['no subject', recordWith(undefined, true)],
-    ['a subject that is undefined', recordWith(undefined)],
-    ['a subject that is null', recordWith(null)],
-    ['a subject that is a text', recordWith('authn-settings')],
-    ['a subject that is a list', recordWith(['authn-settings', 'subject-1'])],
-    ['a subject without a type', recordWith({ id: 'subject-1' })],
-    ['a subject without an id', recordWith({ type: 'authn-settings' })],
-    ['a subject type that is not text', recordWith({ type: 1, id: 'i' })],
-    ['a subject id that is not text', recordWith({ type: 't', id: {} })],
-    ['a subject id that is null', recordWith({ type: 't', id: null })],
-  ])(
-    'refuses a record with %s, with one fixed text, on every path',
-    (_name, baseline) => {
-      for (const run of readPaths(baseline))
-        expect(messageOf(run)).toBe(NO_SUBJECT);
-    }
-  );
+  // the rule is the same for a record of every component, not only for a record of Access Management
+  const withoutSubject: [string, unknown, boolean][] = [
+    ['no subject', undefined, true],
+    ['a subject that is undefined', undefined, false],
+    ['a subject that is null', null, false],
+    ['a subject that is a text', 'authn-settings', false],
+    ['a subject that is a list', ['authn-settings', 'subject-1'], false],
+    ['a subject without a type', { id: 'subject-1' }, false],
+    ['a subject without an id', { type: 'authn-settings' }, false],
+    ['a subject type that is not text', { type: 1, id: 'i' }, false],
+    ['a subject id that is not text', { type: 't', id: {} }, false],
+    ['a subject id that is null', { type: 't', id: null }, false],
+  ];
+
+  describe.each<[string, SecurityFinding]>([
+    ['am', finding(1)],
+    ['idm', idm(1)],
+  ])('a record of the component %s', (_component, made) => {
+    it.each(withoutSubject)(
+      'is refused with %s, with one fixed text, on every path',
+      (_name, subject, drop) => {
+        const baseline = recordWith(subject, drop, made);
+        for (const run of readPaths(baseline))
+          expect(messageOf(run)).toBe(NO_SUBJECT);
+      }
+    );
+  });
 
   it('reads the type and the id of the subject from the subject only, whatever Object.prototype holds', async () => {
-    const empty = recordWith({});
-    const none = recordWith(undefined, true);
+    const baselines = [finding(1), idm(1)].flatMap((made) => [
+      recordWith({}, false, made),
+      recordWith(undefined, true, made),
+    ]);
     await withPollutedPrototypes(
       {
         subject: { type: 'authn-settings', id: 'subject-1' },
@@ -711,7 +811,7 @@ describe('every record names the subject that it is about', () => {
         id: 'subject-1',
       },
       async () => {
-        for (const baseline of [empty, none])
+        for (const baseline of baselines)
           for (const run of readPaths(baseline))
             expect(messageOf(run)).toBe(NO_SUBJECT);
       }
@@ -1073,6 +1173,76 @@ describe('a finding or a baseline that is hostile is refused with a fixed text',
     }
   );
 
+  it.each(unusable())(
+    'refuses %s among findings that are fine, wherever it stands in the list, and returns nothing',
+    (_name, value) => {
+      const lists = [
+        [finding(1), value],
+        [value, finding(1)],
+        [finding(1), value, finding(3)],
+      ] as SecurityFinding[][];
+      for (const baseline of [undefined, baselineOf([finding(2)])])
+        for (const list of lists)
+          expect(
+            messageOf(() =>
+              compareSecurityBaseline(list, { baseline, now: NOW })
+            )
+          ).toBe(FINDING_NOT_FOR_BASELINE);
+    }
+  );
+
+  it('does not drop a finding of the highest risk that cannot be put in a baseline: the whole call is refused, with no count of failures', () => {
+    const lost = {
+      ...finding(2, { risk: 'critical' }),
+      subject: undefined,
+    } as unknown as SecurityFinding;
+    const list = [finding(1), lost, finding(3)];
+    expect(
+      messageOf(() =>
+        compareSecurityBaseline(list, { failOn: 'critical', now: NOW })
+      )
+    ).toBe(FINDING_NOT_FOR_BASELINE);
+    // without the unusable finding the same call is fine, and the other two are in it
+    expect(
+      compareSecurityBaseline([list[0], list[2]], { now: NOW }).findings
+    ).toHaveLength(2);
+  });
+
+  it.each([
+    ['a hole first', () => [, finding(1), finding(2)]],
+    ['a hole in the middle', () => [finding(1), , finding(2)]],
+    [
+      'a hole last',
+      () => {
+        const list = [finding(1), finding(2)];
+        list.length = 3;
+        return list;
+      },
+    ],
+    [
+      'only a finding at the end of a long list',
+      () => {
+        const list: SecurityFinding[] = [];
+        list[3] = finding(2);
+        return list;
+      },
+    ],
+    ['nothing but holes', () => new Array(3)],
+  ])(
+    'refuses a list with %s, as a finding that cannot be put in a baseline, and returns nothing',
+    (_name, make) => {
+      for (const baseline of [undefined, baselineOf([finding(2)])])
+        expect(
+          messageOf(() =>
+            compareSecurityBaseline(make() as SecurityFinding[], {
+              baseline,
+              now: NOW,
+            })
+          )
+        ).toBe(FINDING_NOT_FOR_BASELINE);
+    }
+  );
+
   it('never calls a getter of a finding', () => {
     let calls = 0;
     const getter = () => {
@@ -1174,6 +1344,41 @@ describe('a finding or a baseline that is hostile is refused with a fixed text',
       realms: ['/alpha', '/bravo'],
       components: ['am'],
     });
+  });
+
+  it('does not let a findings member of the metadata replace the records or add one: the records are the ones that the run computes', () => {
+    const stored = baselineOf([finding(1), finding(2)]);
+    const planted = { 'SEC-PLANTED-00000000': { status: 'accepted-risk' } };
+    for (const baseline of [undefined, stored]) {
+      const plain = compareSecurityBaseline([finding(1)], {
+        baseline,
+        now: NOW,
+      });
+      const result = compareSecurityBaseline([finding(1)], {
+        baseline,
+        now: NOW,
+        metadata: { findings: planted, note: 'kept' },
+      });
+      expect(JSON.stringify(result.nextBaseline.findings)).toBe(
+        JSON.stringify(plain.nextBaseline.findings)
+      );
+      expect(result.nextBaseline.findings).not.toHaveProperty(
+        'SEC-PLANTED-00000000'
+      );
+      expect(statuses(result)).toEqual(statuses(plain));
+      // the other members of the metadata still go into the baseline
+      expect(result.nextBaseline).toMatchObject({ note: 'kept' });
+    }
+    // the record of a finding that this run did not see is still there
+    expect(
+      Object.keys(
+        compareSecurityBaseline([finding(1)], {
+          baseline: stored,
+          now: NOW,
+          metadata: { findings: planted },
+        }).nextBaseline.findings
+      ).sort()
+    ).toEqual([finding(1).id, finding(2).id].sort());
   });
 
   it('refuses a baseline that holds a record that is a list, a function, or a revoked proxy, whatever the subject', () => {

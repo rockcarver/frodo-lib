@@ -4,6 +4,7 @@ import {
   resolveSecurityComponents,
   securityComponents,
 } from './Components';
+// a cycle with Identity.ts, safe: both sides use the other only inside functions
 import { securityFindingIdentity, securityRecordIdentity } from './Identity';
 import { securityOwnMember } from './Safety';
 import type {
@@ -317,6 +318,7 @@ function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
   const identities = new Set<string>();
   for (const [, entry] of records) {
     const identity = securityRecordIdentity(entry as never);
+    // the loop above refused a record without one: this only narrows the type
     if (identity === undefined) continue;
     if (identities.has(identity)) throw new FrodoError(RECORDS_OF_ONE_FINDING);
     identities.add(identity);

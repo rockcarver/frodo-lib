@@ -1,3 +1,4 @@
+// a cycle with Baseline.ts, safe: both sides use the other only inside functions
 import { canonicalSecurityRealm } from './Baseline';
 import { securityOwnMember } from './Safety';
 import type { SecurityBaselineFinding, SecurityFinding } from './SecurityTypes';

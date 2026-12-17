@@ -86,10 +86,19 @@ describe('the text of an identity is written once', () => {
     ).toEqual([]);
   });
 
-  it('keeps the module free of anything that reads a file or a process, and of the baseline code that uses it', () => {
+  it('keeps the module free of anything that reads a file or a process, and takes only the realm function from the baseline code', () => {
     const text = readFileSync(join(here, 'Identity.ts'), 'utf8');
     expect(text).not.toMatch(/from 'node:|from 'fs'|process\./);
-    expect(text).toMatch(/from '\.\/Baseline'/);
+    // the one import from the baseline code is a function that is only called later, so the cycle is safe
+    const fromBaseline = [
+      ...text.matchAll(/import \{([^}]*)\} from '\.\/Baseline'/g),
+    ].flatMap(([, names]) =>
+      names
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean)
+    );
+    expect(fromBaseline).toEqual(['canonicalSecurityRealm']);
     // the one function that turns the members into text is the only one that calls JSON.stringify
     expect(text.match(/JSON\.stringify\(/g)).toHaveLength(1);
   });
