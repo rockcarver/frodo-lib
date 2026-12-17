@@ -5613,6 +5613,20 @@ function nodeIdsOfFailure(copy: Error): string[] {
 }
 
 /**
+ * Whether the tenant answered 404 for the tree of a journey itself, which says that the realm has no such journey. A 404 for a node
+ * of a journey that exists is not that: the export names the node in the error that wraps the answer, and a tree that was read has
+ * nodes to name. Such an error is the failure of the journey, which names the nodes (see `findingOfJourneyFailure`).
+ * @param {unknown} error what the read of the one journey threw
+ * @returns {boolean} true for a 404 of the tree and no failed node
+ */
+function isNotFoundOfTree(error: unknown): boolean {
+  return (
+    isNotFoundError(error) &&
+    nodeIdsOfFailure(withoutRequest(error)).length === 0
+  );
+}
+
+/**
  * The finding of a journey that the export could not read. When the error names nodes that could not be read (a node that the
  * tenant does not have is the usual case), the finding names them, so that a person can find them; it never holds a request, a
  * token or a value that the tenant answered.
@@ -5637,7 +5651,8 @@ function findingOfJourneyFailure(
   const shown = nodes.slice(0, 10).map(shownInMessage).join(', ');
   const more = nodes.length > 10 ? ` and ${nodes.length - 10} more` : '';
   // a journey that another journey needs says so, so that a caller can tell it from one that was asked for
-  const journey = failure.needed
+  // a member that the module sets only sometimes is read as the module set it: a changed `Object.prototype` sets none
+  const journey = ownOf(failure, 'needed')
     ? 'the journey that another journey needs'
     : 'the journey';
   return {
@@ -6220,7 +6235,7 @@ async function readJourneysOfRealm({
         const notFound =
           !needed &&
           idOfSelection(selector) !== undefined &&
-          isNotFoundError(error)
+          isNotFoundOfTree(error)
             ? notFoundInRealm(selector, realmFolder, [])
             : undefined;
         if (notFound) findings.push(notFound);
@@ -6670,7 +6685,15 @@ async function readSelectedJourneyFolders(
       const key = found.id.toLowerCase();
       const earlier = first.get(key);
       if (earlier !== undefined) {
-        reads.set(name, duplicateJourneyRead(found.path, earlier));
+        const duplicate = duplicateJourneyRead(found.path, earlier);
+        // a journey that the selection names and that is not pushed twice is a failure of a selected journey, as it is without a
+        // selection; the folder of one that it does not name is left alone when the selected journey is found in another folder
+        reads.set(
+          name,
+          isSelected(selector, { id: found.id, name: found.id })
+            ? { ...duplicate, selected: true }
+            : duplicate
+        );
         continue;
       }
       first.set(key, found.path);
@@ -6808,18 +6831,15 @@ async function addScriptsToJourneys(
   });
   if (needs.every((ids) => ids.length === 0)) return;
   const scripts = new Map<string, Record<string, unknown>>();
-  let unreadable: Error | undefined;
-  try {
-    const merged = await mergeScriptsConfig({ reader, realm, state });
-    for (const read of Object.hasOwn(merged, realm) ? merged[realm] : []) {
-      const object = ownOf(read, 'object');
-      if (object !== undefined && !ownOf(read, 'error')) {
-        if (!scripts.has(read.id)) scripts.set(read.id, object);
-      }
+  // a file or a folder of the scripts that cannot be used is a result of its own, with no object: the journey that names the script
+  // says that no usable file holds it. What the call throws is a failed listing of the realms (it lists them only for the realm that
+  // is named like the default one), as a copy without the request, and `mergeJourneys` makes the error of the realm of it
+  const merged = await mergeScriptsConfig({ reader, realm, state });
+  for (const read of Object.hasOwn(merged, realm) ? merged[realm] : []) {
+    const object = ownOf(read, 'object');
+    if (object !== undefined && !ownOf(read, 'error')) {
+      if (!scripts.has(read.id)) scripts.set(read.id, object);
     }
-  } catch (error) {
-    // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
-    unreadable = withoutRequest(error);
   }
   for (const [place, ids] of needs.entries()) {
     const read = reads[place];
@@ -6827,17 +6847,14 @@ async function addScriptsToJourneys(
       const object = scripts.get(id);
       const text = object === undefined ? undefined : object.script;
       let why: string | undefined;
-      if (unreadable !== undefined) {
-        why = 'the files of the scripts of its realm cannot be read';
-      } else if (object === undefined) {
+      if (object === undefined) {
         why = 'no usable file of the scripts of its realm holds it';
       } else if (typeof text !== 'string') {
         why = 'its file holds no text of the script';
       }
       if (why !== undefined) {
         read.blocked = new FrodoError(
-          `The journey requires the script ${asShown(id)}, but ${why}.`,
-          unreadable
+          `The journey requires the script ${asShown(id)}, but ${why}.`
         );
         break;
       }
@@ -6901,6 +6918,7 @@ function blockJourneysThatNeedBlocked(reads: JourneyRead[]): void {
  *   lines of its text, in its `scripts`; one that names a script that no file holds is blocked, and says which. When `journeys` is a
  *   dependency and a selection was given, a journey that needs a journey that no usable folder holds, or one that is blocked, is
  *   blocked too.
+ * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {string} options.realm Optional. The one realm to read; every realm that the file set has a folder for when it is left out. The root realm of a Cloud deployment is never visited
@@ -6968,7 +6986,7 @@ export async function mergeJourneys(options: {
       }
       results.push({ realm: visit, realmFolder, reads });
     } catch (error) {
-      // readJourneysOfRealmFolder leaves the request out of every error that it throws
+      // readJourneysOfRealmFolder and mergeScriptsConfig leave the request out of every error that they throw
       results.push({
         realm: visit,
         realmFolder,
