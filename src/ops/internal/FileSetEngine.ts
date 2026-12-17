@@ -751,7 +751,7 @@ const isText = (value: unknown): value is string =>
  * @param {string} name the name of the member, or its index in a list
  * @returns {{ value: unknown } | undefined | null} the value in an object; undefined when the object holds no such member; null when it holds one that is not a plain value of its own
  */
-function ownPlainMember(
+export function ownPlainMember(
   holder: object,
   name: string
 ): { value: unknown } | undefined | null {
@@ -1092,8 +1092,8 @@ export type SelectionRead = {
   skipped?: string;
 };
 
-/** The members of a read that hold the object that it read, for the types that read files (`object`) and the one that reads a service (`service`). */
-export type HolderKey = 'object' | 'service';
+/** The members of a read that hold the object that it read, for the types that read files (`object`), the one that reads a service (`service`) and the one that reads the folder of a journey (`journey`). */
+export type HolderKey = 'object' | 'service' | 'journey';
 
 /** Whether a file failed and holds no selected object (whose it is, nobody can tell): what the engine set on the read is read as members of the read itself. */
 export function isUnattributedFailure(read: SelectionRead): boolean {
@@ -2073,15 +2073,18 @@ export function httpStatusBelow(error: unknown, depth = 0): number | undefined {
   if (depth > 8 || typeof error !== 'object' || error === null) {
     return undefined;
   }
-  const own = error as {
-    httpStatus?: unknown;
-    response?: { status?: unknown };
-    originalErrors?: unknown[];
-  };
-  for (const status of [own.httpStatus, own.response?.status]) {
+  // what the error holds itself: a member that only a changed `Object.prototype` holds is no answer of a tenant
+  const response = ownMemberOf(error, 'response');
+  for (const status of [
+    ownMemberOf(error, 'httpStatus'),
+    typeof response === 'object' && response !== null
+      ? ownMemberOf(response, 'status')
+      : undefined,
+  ]) {
     if (typeof status === 'number') return status;
   }
-  for (const original of own.originalErrors ?? []) {
+  const originals = ownMemberOf(error, 'originalErrors');
+  for (const original of Array.isArray(originals) ? originals : []) {
     const found = httpStatusBelow(original, depth + 1);
     if (found !== undefined) return found;
   }
@@ -2143,6 +2146,16 @@ function inRealmFinding(
  */
 export type RealmAnswer =
   { realm: string; read: RealmRead } | { realm: string; error: unknown };
+
+/**
+ * The objects that a read of a realm, or of one list of it, could not read: the ones that it holds itself, none when it holds none.
+ * @param {object} holder the read of a realm, or a list of it
+ * @returns {RealmObjectFailure[]} the failures
+ */
+function failuresOf(holder: object): RealmObjectFailure[] {
+  const failed = ownMemberOf(holder, 'failed');
+  return Array.isArray(failed) ? (failed as RealmObjectFailure[]) : [];
+}
 
 /**
  * Split what the tenant answered, realm by realm, into a file set, and say what could not be written. Pure: it reads no tenant and
@@ -2214,18 +2227,21 @@ export function splitRealmList(options: {
     }
     visited.add(answer.realm);
     folderOfVisited.set(answer.realm, realmFolder);
-    if ('error' in answer) {
+    // what an answer holds itself: a member that only a changed `Object.prototype` holds is no answer of a tenant
+    if (Object.hasOwn(answer, 'error')) {
       findings.push({
         kind: 'unreadable',
         id: realmFolder,
-        message: `the realm could not be read${statusWords(answer.error)}`,
+        message: `the realm could not be read${statusWords((answer as { error: unknown }).error)}`,
       });
       continue;
     }
-    if (answer.read.offered === false) {
+    const read = (answer as { read: RealmRead }).read;
+    const offered = ownMemberOf(read, 'offered') !== false;
+    if (!offered) {
       // an object that was asked for by id cannot exist in a realm that does not offer the type: that is a finding for the
       // object, and the realm is a notice only when nothing was asked for
-      const asked = answer.read.failed ?? [];
+      const asked = failuresOf(read);
       if (asked.length === 0) {
         findings.push({
           kind: 'notice',
@@ -2253,8 +2269,9 @@ export function splitRealmList(options: {
       }
       firstOfFolder.set(key, realmFolder);
     }
-    for (const list of answer.read.lists) {
-      for (const failed of list.failed ?? []) {
+    const { lists } = read as Extract<RealmRead, { lists: RealmObjects[] }>;
+    for (const list of lists) {
+      for (const failed of failuresOf(list)) {
         findings.push(failureFinding(failed, realmFolder));
       }
       const result = splitList({
@@ -2282,7 +2299,7 @@ export function splitRealmList(options: {
         )
       );
     }
-    for (const failed of answer.read.failed ?? []) {
+    for (const failed of failuresOf(read)) {
       findings.push(failureFinding(failed, realmFolder));
     }
     // a realm that was read and holds no object that the selection names is told so; the realms that were not read have said why
@@ -2290,7 +2307,7 @@ export function splitRealmList(options: {
       const missing = notFoundInRealm(
         select,
         realmFolder,
-        answer.read.lists.flatMap((list) => list.objects)
+        lists.flatMap((list) => list.objects)
       );
       if (missing) findings.push(missing);
     }

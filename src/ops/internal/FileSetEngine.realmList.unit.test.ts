@@ -26,6 +26,7 @@ import {
   readerOf,
   restoreAdapter,
 } from '../../test/utils/FileSetTestKit';
+import { withPollutedPrototype } from '../../test/utils/SecurityLoopbackKit';
 import { type FileSetReader } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
 import {
@@ -602,6 +603,71 @@ describe('splitRealmList: what the tenant answered, realm by realm', () => {
     const before = JSON.stringify(answers);
     splitOf(answers);
     expect(JSON.stringify(answers)).toBe(before);
+  });
+});
+
+describe('splitRealmList: what an answer holds itself', () => {
+  it.each([
+    ['error', new Error('the tenant said no')],
+    ['failed', [{ id: 'Ghost', message: 'it could not be read' }]],
+    ['offered', false],
+  ])(
+    'is not changed by a `%s` in Object.prototype: the realm that was read is split as it is',
+    async (key, value) => {
+      await withPollutedPrototype({ [key]: value }, async () => {
+        const result = splitOf([
+          { realm: 'alpha', read: lists({ _id: 'Zion' }) },
+        ]);
+
+        expect(pathsOf(result)).toEqual(['realms/alpha/toys/Zion.json']);
+        expect(result.findings).toEqual([]);
+      });
+    }
+  );
+
+  it('is not changed by a `failed` in Object.prototype for a realm that does not offer the type: it is a notice, and not the failure of an object', async () => {
+    await withPollutedPrototype(
+      { failed: [{ id: 'Ghost', message: 'it could not be read' }] },
+      async () => {
+        const result = splitOf([{ realm: 'alpha', read: { offered: false } }]);
+
+        expect(result.findings).toEqual([
+          {
+            kind: 'notice',
+            id: 'alpha',
+            message: 'the realm does not offer this type of object',
+          },
+        ]);
+      }
+    );
+  });
+
+  it('keeps what an answer holds itself: the status of an error, the objects that failed, and a realm that does not offer the type', () => {
+    const result = splitOf([
+      { realm: 'alpha', error: { httpStatus: 503 } },
+      {
+        realm: 'bravo',
+        read: {
+          lists: [{ objects: [], failed: [{ id: 'One', message: 'broken' }] }],
+          failed: [{ id: 'Two', message: 'also broken' }],
+        },
+      },
+      {
+        realm: 'charlie',
+        read: { offered: false, failed: [{ id: 'Three', message: 'asked' }] },
+      },
+    ]);
+
+    expect(result.findings).toEqual([
+      {
+        kind: 'unreadable',
+        id: 'alpha',
+        message: 'the realm could not be read (HTTP 503)',
+      },
+      { kind: 'unreadable', id: 'bravo/One', message: 'broken' },
+      { kind: 'unreadable', id: 'bravo/Two', message: 'also broken' },
+      { kind: 'unreadable', id: 'charlie/Three', message: 'asked' },
+    ]);
   });
 });
 
