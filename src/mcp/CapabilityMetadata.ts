@@ -4118,7 +4118,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'low',
     notes:
-      'Reads realm security configuration and returns allow-listed findings with explicit coverage; never applies mitigations. Deferred to W7 for MCP policy review.',
+      'Reads realm security configuration (and, for the component idm, the Identity Management access rules, which have no realm) and returns allow-listed findings with explicit coverage; never applies mitigations. The components option selects what is covered. Deferred to W7 for MCP policy review.',
   },
   'security.describe': {
     excluded: true,

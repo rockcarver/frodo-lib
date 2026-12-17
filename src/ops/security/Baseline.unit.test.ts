@@ -725,7 +725,7 @@ describe('every baseline record names its component and, for am, its realm', () 
   });
 
   it.each(['/', '/alpha', 'alpha', '/bravo'])(
-    'never resolves or prunes a record that has no realm when the run is narrowed to the realm %j',
+    'never resolves or prunes a record that has no realm when the run covers only am and is narrowed to the realm %j',
     (realm) => {
       const baseline = {
         schema: 1,
@@ -739,6 +739,7 @@ describe('every baseline record names its component and, for am, its realm', () 
         baseline: baseline as never,
         now: NOW,
         realm,
+        components: ['am'],
         prune: true,
       });
       expect(result.resolved.map((record) => record.id)).not.toContain(
@@ -922,6 +923,7 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
       compareSecurityBaseline([], {
         baseline,
         realm: '/alpha',
+        components: ['am'],
         prune: true,
         now: NOW,
       });
@@ -948,7 +950,7 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
       ) as FrodoError;
       expect(error).toBeInstanceOf(FrodoError);
       expect(error.message).toBe(
-        'No findings for check in realm /alpha: idm.example'
+        'The findings of check idm.example belong to no realm, so a realm cannot be named to accept them'
       );
     });
   });
