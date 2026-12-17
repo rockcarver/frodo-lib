@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-78] - 2026-12-17
+
+### Added
+- Introduced the ability to select a journey and follow its dependencies in `pullJourneys` and `pushJourneys`. The default behavior now includes a `dependencies` argument with a default value of `['journeys', 'scripts']`, enhancing the functionality by automatically handling dependencies (#1341).
+
+### Security
+- Added a components selector and optional realm for security scans. This feature allows naming the components covered by a scan and introduces the Identity Management (IdM) access source, although no checks currently utilize this source (#1340).
+
 ## [v5.0.0-77] - 2026-12-17
 
 ### Added
@@ -3348,6 +3356,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-78]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-77...v5.0.0-78
 [v5.0.0-77]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-76...v5.0.0-77
 [v5.0.0-76]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-75...v5.0.0-76
 [v5.0.0-75]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-74...v5.0.0-75
