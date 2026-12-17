@@ -17,10 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FrodoLib } from '../lib/FrodoLib';
 import {
-  amRealm,
   REALMS_ROUTE,
-  realmsAnswer,
-  routedTenant,
   type Route,
   type RoutedTenant,
 } from '../test/utils/AgentFamilyKit';
@@ -37,6 +34,25 @@ import {
   restoreAdapter,
 } from '../test/utils/FileSetTestKit';
 import { CALLER_SECRET, revoked } from '../test/utils/HostileOptions';
+import {
+  failing,
+  GET_NODE,
+  GET_TREE,
+  journeyOf,
+  pullTenant as kitPullTenant,
+  LIST,
+  nodeOf,
+  pushTenant,
+  PUT_NODE,
+  PUT_TREE,
+  SUCCESS,
+  text,
+  uuid,
+  withPollutedPrototype,
+  writeLines,
+  writes,
+  type Entity,
+} from '../test/utils/JourneysKit';
 import { type FileSetEntry, type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
 import {
@@ -54,7 +70,6 @@ const GOLDEN = join(
   fileURLToPath(new URL('../test/golden', import.meta.url)),
   'journeys'
 );
-type Entity = Record<string, any>;
 /** The journeys of the golden folder, by realm, as `exportJourneys` gives them: the export of each journey by its id. */
 const ENTITIES: Record<string, Record<string, Entity>> = JSON.parse(
   readFileSync(join(GOLDEN, 'entities.json'), 'utf8')
@@ -68,174 +83,12 @@ const goldenFiles = (): Record<string, string> =>
     ])
   );
 
-const SUCCESS = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
-const FAILURE = 'e301438c-0bd0-429c-ab0c-66126501069a';
-/** An id of a node of the made-up journeys. */
-const uuid = (n: number): string =>
-  `0b0b0b0b-0000-4000-8000-${String(n).padStart(12, '0')}`;
-
-const TREES = (realm: string) =>
-  `${amRealm(realm)}/realm-config/authentication/authenticationtrees/trees`;
-const NODES = (realm: string) =>
-  `${amRealm(realm)}/realm-config/authentication/authenticationtrees/nodes`;
-const LIST = (realm: string) => `GET ${TREES(realm)}?_queryFilter=true`;
-const GET_TREE = (realm: string, id: string) => `GET ${TREES(realm)}/${id}`;
-const GET_NODE = (realm: string, type: string, id: string) =>
-  `GET ${NODES(realm)}/${type}/${id}`;
-const PUT_TREE = (realm: string, id: string) => `PUT ${TREES(realm)}/${id}`;
-const PUT_NODE = (realm: string, type: string, id: string) =>
-  `PUT ${NODES(realm)}/${type}/${id}`;
-
-/** A node of a made-up journey: it declares the two outcomes that the made-up trees connect. */
-const nodeOf = (id: string, type: string, members: Entity = {}): Entity => ({
-  _id: id,
-  _rev: '-1',
-  _outcomes: [
-    { id: 'true', displayName: 'True' },
-    { id: 'false', displayName: 'False' },
-  ],
-  _type: { _id: type, name: type, collection: true },
-  ...members,
-});
-
-/**
- * The export of a made-up journey with one node, as `exportJourneys` gives it. A journey that needs another journey names it in
- * `calls`: its node is an inner tree evaluator.
- * @param {string} id the id of the journey
- * @param {object} members what differs from the plain journey
- * @param {Entity} members.node members of the node
- * @param {Entity} members.tree members of the tree
- * @param {string} members.calls the id of the journey that the journey needs
- * @param {string} members.nodeId the id of the node
- * @returns {Entity} the export
- */
-function journeyOf(
-  id: string,
-  {
-    node = {},
-    tree = {},
-    calls,
-    nodeId = uuid(1),
-  }: { node?: Entity; tree?: Entity; calls?: string; nodeId?: string } = {}
-): Entity {
-  const type = calls ? 'InnerTreeEvaluatorNode' : 'DataStoreDecisionNode';
-  return {
-    innerNodes: {},
-    nodes: {
-      [nodeId]: nodeOf(nodeId, type, calls ? { tree: calls, ...node } : node),
-    },
-    scripts: {},
-    emailTemplates: {},
-    socialIdentityProviders: {},
-    themes: [],
-    saml2Entities: {},
-    circlesOfTrust: {},
-    variable: {},
-    tree: {
-      _id: id,
-      _rev: '1',
-      enabled: true,
-      entryNodeId: nodeId,
-      nodes: {
-        [nodeId]: {
-          connections: { true: SUCCESS, false: FAILURE },
-          displayName: 'Decision',
-          nodeType: type,
-          x: 1,
-          y: 2,
-        },
-      },
-      staticNodes: {
-        startNode: { x: 0, y: 0 },
-        [SUCCESS]: { x: 9, y: 0 },
-        [FAILURE]: { x: 9, y: 9 },
-      },
-      ...tree,
-    },
-  };
-}
-
-/** The route of the answer of a pull for the journeys of a realm: the list, each tree and each node. */
-function pullRoutes(
-  realms: Record<string, Record<string, Entity>>
-): Record<string, Route> {
-  const routes: Record<string, Route> = {
-    [REALMS_ROUTE]: realmsAnswer(...Object.keys(realms)),
-  };
-  for (const [realm, journeys] of Object.entries(realms)) {
-    routes[LIST(realm)] = {
-      data: {
-        result: Object.values(journeys).map((journey) => journey.tree),
-        resultCount: Object.keys(journeys).length,
-      },
-    };
-    for (const [id, journey] of Object.entries(journeys)) {
-      routes[GET_TREE(realm, id)] = { data: structuredClone(journey.tree) };
-      for (const node of [
-        ...Object.values<Entity>(journey.nodes),
-        ...Object.values<Entity>(journey.innerNodes),
-      ]) {
-        routes[GET_NODE(realm, node._type._id, node._id)] = {
-          data: structuredClone(node),
-        };
-      }
-    }
-  }
-  return routes;
-}
-
-/** A tenant that holds the journeys given and answers each read by what it is. */
-function pullTenant(
+/** A tenant that holds the journeys of the golden folder, or the journeys given. */
+const pullTenant = (
   realms: Record<string, Record<string, Entity>> = ENTITIES,
   more: Record<string, Route | undefined> = {},
   options: { scope?: string; deployment?: string } = {}
-): RoutedTenant {
-  const tenant = routedTenant({ ...pullRoutes(realms), ...more }, options);
-  // the export prints what it prints through the state: this test file is about what the pull gives back
-  tenant.state.setPrintHandler(() => undefined);
-  return tenant;
-}
-
-/**
- * A tenant for a push: the realms that the file set has, the journeys that are installed in each, and every write answered with what
- * it was sent.
- */
-function pushTenant(
-  installed: Record<string, string[]> = { alpha: [], bravo: [] },
-  more: Record<string, Route | undefined> = {},
-  options: { scope?: string; deployment?: string } = {}
-): RoutedTenant {
-  const routes: Record<string, Route | undefined> = {
-    [REALMS_ROUTE]: realmsAnswer(...Object.keys(installed)),
-    'PUT *': ({ body }) => ({ data: structuredClone(body) as never }),
-  };
-  for (const [realm, ids] of Object.entries(installed)) {
-    routes[LIST(realm)] = {
-      data: {
-        result: ids.map((id) => ({ _id: id, enabled: true })),
-        resultCount: ids.length,
-      },
-    };
-  }
-  const tenant = routedTenant({ ...routes, ...more }, options);
-  // the import prints what it prints through the state: this test file is about what the push gives back
-  tenant.state.setPrintHandler(() => undefined);
-  return tenant;
-}
-
-/** The writes that a tenant saw, one line each: the verb and the path. */
-const writeLines = (tenant: RoutedTenant): string[] =>
-  tenant.seen().filter((line) => line.startsWith('PUT '));
-const writes = (tenant: RoutedTenant) =>
-  tenant.requests().filter(({ method }) => method === 'PUT');
-
-/** What a request that fails with a status answers. */
-const failing = (status: number): Route => ({
-  status,
-  data: { code: status, message: 'a message of the tenant' },
-});
-
-const text = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+): RoutedTenant => kitPullTenant(realms, more, options);
 
 /**
  * Ids that are not one name of a request path (see `refusalOfListId`): a request for one would be more than one segment, a query or
@@ -285,7 +138,11 @@ describe('the golden folder', () => {
   it('is what a pull of a tenant gives, with the requests of the export of the library without its dependencies and no other', async () => {
     const tenant = pullTenant();
 
-    const result = await pullJourneys({ state: tenant.state });
+    // the scripts of the journeys are a dependency of their own, which a pull follows when it is not asked to leave it out
+    const result = await pullJourneys({
+      dependencies: [],
+      state: tenant.state,
+    });
 
     expect(goldenDifferences(result.fileSet, GOLDEN)).toEqual([]);
     expect(result.findings).toEqual([]);
@@ -310,6 +167,7 @@ describe('the golden folder', () => {
     await pushJourneys({
       reader: readerOf(goldenFiles()),
       realm: 'alpha',
+      dependencies: [],
       state: pushed.state,
     });
     const imported = pushTenant();
@@ -329,7 +187,7 @@ describe('the golden folder', () => {
 
   it('sends the requests of exportJourneys with no dependencies, which the old command called, and no others', async () => {
     const pulled = pullTenant();
-    await pullJourneys({ state: pulled.state });
+    await pullJourneys({ dependencies: [], state: pulled.state });
     const exported = pullTenant();
     const library = FrodoLib({
       host: 'https://openam-facade-journey-0.example.com/am',
@@ -371,6 +229,7 @@ describe('the golden folder', () => {
 
     const outcomes = await pushJourneys({
       reader: readerOf(goldenFiles()),
+      dependencies: [],
       state: tenant.state,
     });
 
@@ -682,32 +541,6 @@ describe('the layout of a journey', () => {
 
 /** Realms whose name is more than one name of a request path, or an escape, a query or a placeholder: no request is sent for one. */
 const BAD_REALMS = ['..', '.', 'a%2fb', ';x', '${x}', 'a\\b', 'a/../b'];
-
-/**
- * Run work while `Object.prototype` holds the members given, and put it back as it was.
- * @param {Record<string, unknown>} members what the prototype holds meanwhile
- * @param {() => T | Promise<T>} work the work
- * @returns {Promise<T>} what the work gives
- */
-async function withPollutedPrototype<T>(
-  members: Record<string, unknown>,
-  work: () => T | Promise<T>
-): Promise<T> {
-  for (const [key, value] of Object.entries(members)) {
-    Object.defineProperty(Object.prototype, key, {
-      value,
-      configurable: true,
-      writable: true,
-    });
-  }
-  try {
-    return await work();
-  } finally {
-    for (const key of Object.keys(members)) {
-      Reflect.deleteProperty(Object.prototype, key);
-    }
-  }
-}
 
 /** Journeys whose export cannot be turned into files: how to break the export of the journey `bad`, and what the finding says. */
 const BROKEN: [string, () => unknown, string][] = [
@@ -1254,7 +1087,11 @@ describe('the pull', () => {
       [GET_TREE('alpha', 'Progressive Profiling')]: failing(500),
     });
 
-    const result = await pullJourneys({ realm: 'alpha', state: tenant.state });
+    const result = await pullJourneys({
+      realm: 'alpha',
+      dependencies: [],
+      state: tenant.state,
+    });
 
     expect(result.findings).toEqual([
       {
@@ -2540,8 +2377,8 @@ describe('the words of the library', () => {
     expect(section).not.toMatch(/\bverbose\b/i);
     // the text of the facade methods, which sits above the section, goes into the generated help
     const facade = source.slice(
-      source.indexOf('Pull the journeys of the realms as a file set'),
-      source.indexOf('pushJourneys(reader: FileSetReader')
+      source.indexOf('pull the journeys of the realms as a file set'),
+      source.indexOf('pushJourneys(\n    reader: FileSetReader')
     );
     expect(facade).toContain('realm folder');
     expect(facade).not.toMatch(/(^|[\s'"`(])--?[a-z][\w-]*/m);
