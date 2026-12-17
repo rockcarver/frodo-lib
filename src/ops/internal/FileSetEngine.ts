@@ -751,7 +751,7 @@ const isText = (value: unknown): value is string =>
  * @param {string} name the name of the member, or its index in a list
  * @returns {{ value: unknown } | undefined | null} the value in an object; undefined when the object holds no such member; null when it holds one that is not a plain value of its own
  */
-function ownPlainMember(
+export function ownPlainMember(
   holder: object,
   name: string
 ): { value: unknown } | undefined | null {
@@ -1092,8 +1092,8 @@ export type SelectionRead = {
   skipped?: string;
 };
 
-/** The members of a read that hold the object that it read, for the types that read files (`object`) and the one that reads a service (`service`). */
-export type HolderKey = 'object' | 'service';
+/** The members of a read that hold the object that it read, for the types that read files (`object`), the one that reads a service (`service`) and the one that reads the folder of a journey (`journey`). */
+export type HolderKey = 'object' | 'service' | 'journey';
 
 /** Whether a file failed and holds no selected object (whose it is, nobody can tell): what the engine set on the read is read as members of the read itself. */
 export function isUnattributedFailure(read: SelectionRead): boolean {
