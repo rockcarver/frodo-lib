@@ -390,6 +390,11 @@ export type SecurityWriteResultStatus =
   | 'unexpected'
   | 'skipped';
 
+/**
+ * One security finding of a scan.
+ *
+ * @experimental
+ */
 export interface SecurityFinding {
   /** Part of the platform the finding is about, from the source of its check. The id of the finding is derived from it. */
   component: SecurityComponent;
@@ -531,6 +536,11 @@ export interface SecurityAcknowledgement {
   fingerprint: string;
 }
 
+/**
+ * The record of one finding in a baseline file.
+ *
+ * @experimental
+ */
 export interface SecurityBaselineFinding {
   /** Part of the platform the finding is about. A baseline record always has one. */
   component: SecurityComponent;

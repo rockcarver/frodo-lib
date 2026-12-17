@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import StateImpl from '../../shared/State';
 import { getVersionFromPackage } from '../../shared/Version';
 import {
@@ -65,6 +68,46 @@ describe('security facade operations', () => {
     expect(second.exitCode).toBe(0);
     expect(second.findings[0].status).toBe('known');
   });
+
+  it.each([
+    [
+      'a baseline written before findings carried a component',
+      {
+        schema: 1,
+        findings: {
+          'SEC-ATH-00000001': {
+            check: 'authn.lockout-disabled',
+            status: 'open',
+          },
+        },
+      },
+      'The baseline was written before findings carried a component, so it cannot be used; create it again, and accept again the findings it had accepted',
+    ],
+    [
+      'a baseline that is not an object',
+      'not a baseline',
+      'The security baseline is not an object',
+    ],
+  ])(
+    'refuses %s before it reads the first source',
+    async (_name, baseline, text) => {
+      let reads = 0;
+      const error = await scanSecurity({
+        ...findingOptions,
+        baseline: baseline as never,
+        readSource: () => {
+          reads++;
+          return findingOptions.readSource();
+        },
+      }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).message).toBe(text);
+      expect(reads).toBe(0);
+    }
+  );
 
   it('gives incomplete coverage precedence over finding failures', async () => {
     const result = await scanSecurity({
@@ -417,5 +460,33 @@ describe('the planning of mitigations on the facade', () => {
     });
     expect(plan.status).toBe('unreadable');
     expect(plan.reason).toContain('socket closed');
+  });
+});
+
+describe('the documentation says that the security feature is experimental', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const textOf = (file: string) => readFileSync(join(here, file), 'utf8');
+  /** The documentation comment that stands directly in front of a declaration. */
+  const docOf = (text: string, declaration: string): string => {
+    const at = text.indexOf(declaration);
+    expect(at).toBeGreaterThan(0);
+    const before = text.slice(0, at);
+    const start = before.lastIndexOf('/**');
+    const end = before.lastIndexOf('*/');
+    expect(end).toBeGreaterThan(start);
+    // nothing but the comment and white space between the comment and the declaration
+    expect(before.slice(end + 2).trim()).toBe('');
+    return before.slice(start, end + 2);
+  };
+
+  it.each([
+    ['SecurityOps.ts', 'export type Security = {'],
+    ['SecurityOps.ts', '  scan(options?: ScanSecurityOptions)'],
+    ['SecurityOps.ts', '  compare(\n'],
+    ['SecurityOps.ts', '  accept(\n    baseline: SecurityBaseline'],
+    ['SecurityTypes.ts', 'export interface SecurityFinding {'],
+    ['SecurityTypes.ts', 'export interface SecurityBaselineFinding {'],
+  ])('carries the tag in the comment of %s before %j', (file, declaration) => {
+    expect(docOf(textOf(file), declaration)).toContain('@experimental');
   });
 });

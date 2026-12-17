@@ -10,6 +10,7 @@ import {
   canonicalSecurityRealm,
   compareSecurityBaseline,
   securityRealmProblem,
+  validateSecurityBaseline,
   type AcceptSecurityBaselineOptions,
   type CompareSecurityBaselineOptions,
 } from './Baseline';
@@ -82,7 +83,8 @@ export type SecurityChecks = {
 
 export type SecurityBaselines = {
   /**
-   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm.
+   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there.
+   * @experimental
    * @param {SecurityFinding[]} findings Current security findings
    * @param {CompareSecurityBaselineOptions} options Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings
    * @returns {SecurityBaselineComparison} the status of each finding, the resolved records, the summary and the next baseline
@@ -93,7 +95,8 @@ export type SecurityBaselines = {
     options?: CompareSecurityBaselineOptions
   ): ReturnType<typeof compareSecurityBaseline>;
   /**
-   * Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed.
+   * Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.
+   * @experimental
    * @param {SecurityBaseline} baseline Baseline to update
    * @param {AcceptSecurityBaselineOptions} options Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry
    * @returns {SecurityBaseline} a new baseline with the acknowledgement
@@ -144,10 +147,13 @@ export type SecurityMitigations = {
 
 /**
  * Read-only security scanning of a realm. EXPERIMENTAL: the formats of finding ids, fingerprints, baselines and catalogue layers may change before 5.0.0, and a baseline written by one prerelease may not be valid for the next.
+ *
+ * @experimental
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete.
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read.
+   * @experimental
    * @param {ScanSecurityOptions} options Realm, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
    * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
    * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, unusable versions, an invalid policy value, an unknown check or family)
@@ -331,6 +337,9 @@ export async function scanSecurity({
   state,
 }: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
   assertSecurityRisk(failOn, 'failOn');
+  // A baseline that cannot be used is refused before the first source is read.
+  if (baseline !== undefined && baseline !== null)
+    validateSecurityBaseline(baseline);
   const { deployment, targetRealm, runtimeVersions, policy, loaded } =
     prepareSecurity({
       realm,
