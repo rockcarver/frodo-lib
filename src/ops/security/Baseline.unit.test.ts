@@ -1,4 +1,4 @@
-import { withPollutedPrototype } from '../../test/utils/SecurityLoopbackKit';
+import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
 import {
   acceptSecurityBaseline,
@@ -820,7 +820,7 @@ describe('a baseline that is not plain data is refused with the text it always h
     }
   });
 
-  it('when the record is a getter that throws, which is never called', () => {
+  it('when the record is a getter that throws, and its error is not let out', () => {
     const findings = Object.defineProperty({}, 'a', {
       enumerable: true,
       get: thrower,
@@ -849,7 +849,7 @@ describe('a baseline that is not plain data is refused with the text it always h
       findings: { a: { ...good() } },
     };
     delete (noRealm.findings.a as { realm?: unknown }).realm;
-    await withPollutedPrototype(
+    await withPollutedPrototypes(
       { component: 'am', realm: '/alpha' },
       async () => {
         for (const run of readPaths(legacyOf(twoRealms())))
@@ -865,7 +865,7 @@ describe('a baseline that is not plain data is refused with the text it always h
       schema: 1,
       findings: { a: { component: 'am', realm: '/alpha', status: 'open' } },
     };
-    await withPollutedPrototype(
+    await withPollutedPrototypes(
       { check: 'authn.lockout-disabled', status: 'open' },
       async () => {
         for (const run of readPaths(noCheck))
@@ -874,7 +874,7 @@ describe('a baseline that is not plain data is refused with the text it always h
           );
       }
     );
-    await withPollutedPrototype(
+    await withPollutedPrototypes(
       {
         findings: { polluted: idmRecord({ check: 'authn.lockout-disabled' }) },
       },
@@ -889,7 +889,7 @@ describe('a baseline that is not plain data is refused with the text it always h
         expect(result.summary.resolved).toBe(0);
       }
     );
-    await withPollutedPrototype({ schema: 1 }, async () => {
+    await withPollutedPrototypes({ schema: 1 }, async () => {
       expect(
         (errorOf(() => validateSecurityBaseline({})) as FrodoError).message
       ).toContain('Unsupported security baseline schema');
@@ -906,6 +906,179 @@ describe('a baseline that is not plain data is refused with the text it always h
         (Object.prototype as unknown as Record<string, unknown>)[name]
       ).toBeUndefined();
   });
+});
+
+describe('a baseline is checked once, and the copy that was checked is the copy that is used', () => {
+  const valid = () =>
+    compareSecurityBaseline([finding()], { now: NOW }).nextBaseline;
+  const idmBaseline = () => ({
+    schema: 1,
+    findings: { 'SEC-IDM-00000001': idmRecord() },
+  });
+
+  it('never gives a record that has no realm the realm that a polluted prototype holds: not in a narrowed comparison that prunes, not when a finding has its id, not in accept', async () => {
+    const baseline = idmBaseline() as never;
+    const prune = () =>
+      compareSecurityBaseline([], {
+        baseline,
+        realm: '/alpha',
+        prune: true,
+        now: NOW,
+      });
+    expect(prune().summary.resolved).toBe(0);
+    await withPollutedPrototypes({ realm: '/alpha' }, async () => {
+      const result = prune();
+      expect(result.summary.resolved).toBe(0);
+      expect(Object.keys(result.nextBaseline.findings)).toEqual([
+        'SEC-IDM-00000001',
+      ]);
+      const sameId = compareSecurityBaseline(
+        [finding({ id: 'SEC-IDM-00000001' })],
+        { baseline, now: NOW }
+      );
+      expect(sameId.findings[0].status).toBe('new');
+      const error = errorOf(() =>
+        acceptSecurityBaseline(baseline, {
+          check: 'idm.example',
+          realm: '/alpha',
+          reason: 'r',
+          owner: 'o',
+          now: NOW,
+        })
+      ) as FrodoError;
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toBe(
+        'No findings for check in realm /alpha: idm.example'
+      );
+    });
+  });
+
+  it('reads the fingerprint, the status and the acknowledgement of a record from the record only', async () => {
+    const record = {
+      ...valid().findings['SEC-ATH-00000001'],
+    } as unknown as Record<string, unknown>;
+    delete record.fingerprint;
+    const baseline = { schema: 1, findings: { 'SEC-ATH-00000001': record } };
+    await withPollutedPrototypes({ fingerprint: 'fingerprint-1' }, async () => {
+      const result = compareSecurityBaseline([finding()], {
+        baseline: baseline as never,
+        now: NOW,
+      });
+      expect(result.findings[0].status).toBe('reopened');
+      const accepted = acceptSecurityBaseline(baseline as never, {
+        id: 'SEC-ATH-00000001',
+        reason: 'r',
+        owner: 'o',
+        now: NOW,
+      });
+      expect(
+        accepted.findings['SEC-ATH-00000001'].acknowledgement?.fingerprint
+      ).toBeUndefined();
+    });
+  });
+
+  it('reads the environment of the metadata and of the baseline, and the time stamp, from them only', async () => {
+    const polluted = { realms: ['zzz'] };
+    const unstamped = valid() as unknown as Record<string, unknown>;
+    delete unstamped.generatedAt;
+    await withPollutedPrototypes(
+      { environment: polluted, generatedAt: 'a time stamp' },
+      async () => {
+        const none = compareSecurityBaseline([finding()], {
+          baseline: { schema: 1 } as never,
+          now: NOW,
+          metadata: { tool: {} },
+        });
+        expect(Object.keys(none.nextBaseline)).not.toContain('environment');
+        expect(polluted.realms).toEqual(['zzz']);
+        const given = compareSecurityBaseline([finding()], {
+          baseline: { schema: 1 } as never,
+          now: NOW,
+          metadata: { environment: { realms: ['/alpha'] } },
+        });
+        expect(given.nextBaseline.environment).toEqual({ realms: ['/alpha'] });
+        const stamped = compareSecurityBaseline([finding()], {
+          baseline: unstamped as never,
+          now: NOW,
+        });
+        expect(stamped.nextBaseline.generatedAt).toBe(NOW.toISOString());
+      }
+    );
+  });
+
+  it('reads a getter once: the answer that was checked is the answer that is used', () => {
+    let reads = 0;
+    const record = {
+      ...valid().findings['SEC-ATH-00000001'],
+    } as unknown as Record<string, unknown>;
+    delete record.component;
+    Object.defineProperty(record, 'component', {
+      enumerable: true,
+      get: () => (++reads === 1 ? 'am' : undefined),
+    });
+    const baseline = {
+      schema: 1,
+      findings: { 'SEC-ATH-00000001': record },
+    } as never;
+    const result = compareSecurityBaseline([finding()], {
+      baseline,
+      now: NOW,
+    });
+    expect(reads).toBe(1);
+    expect(result.findings[0].status).toBe('known');
+    expect(() => validateSecurityBaseline(result.nextBaseline)).not.toThrow();
+    reads = 0;
+    const accepted = acceptSecurityBaseline(baseline, {
+      id: 'SEC-ATH-00000001',
+      reason: 'r',
+      owner: 'o',
+      now: NOW,
+    });
+    expect(reads).toBe(1);
+    expect(() => validateSecurityBaseline(accepted)).not.toThrow();
+  });
+
+  it('refuses findings that are a getter which answers old records, as it refuses old records', () => {
+    const old = legacyOf(twoRealms());
+    const baseline = { schema: 1 };
+    Object.defineProperty(baseline, 'findings', {
+      enumerable: true,
+      get: () => old.findings,
+    });
+    for (const run of readPaths(baseline))
+      expect((errorOf(run) as FrodoError).message).toBe(WITHOUT_COMPONENT);
+  });
+
+  it.each([
+    [
+      'a live proxy as the baseline',
+      () => new Proxy({ schema: 1, findings: {} }, {}),
+      'The security baseline is not an object',
+    ],
+    [
+      'a live proxy as the findings',
+      () => ({ schema: 1, findings: new Proxy({}, {}) }),
+      'The security baseline is not an object',
+    ],
+    [
+      'a live proxy as a record',
+      () => ({ schema: 1, findings: { a: new Proxy({ ...good() }, {}) } }),
+      'The baseline record a is not a finding record',
+    ],
+  ])(
+    'gives the fixed text, never the error of the copy, for %s',
+    (_name, make, text) => {
+      for (const run of readPaths(make())) {
+        const error = errorOf(run) as FrodoError;
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toBe(text);
+      }
+    }
+  );
+
+  function good() {
+    return valid().findings['SEC-ATH-00000001'];
+  }
 });
 
 describe('acknowledgement expiry', () => {

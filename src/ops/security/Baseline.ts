@@ -155,7 +155,8 @@ const NON_AM_WITH_REALM =
 /**
  * A copy of a baseline record that is plain data, or undefined when the
  * record is not an object or cannot be copied (a revoked proxy, a getter that
- * throws, a value that is not data). Everything after it reads the copy.
+ * throws, a value that is not data). Used to say which record of a baseline
+ * cannot be copied.
  */
 function copyOfRecord(entry: unknown): Record<string, unknown> | undefined {
   try {
@@ -167,22 +168,56 @@ function copyOfRecord(entry: unknown): Record<string, unknown> | undefined {
   }
 }
 
-function validateBaselineDocument(baseline: unknown): void {
+/**
+ * Why a baseline cannot be copied: the first record that is not plain data, by
+ * its id, or else that the baseline is not an object. Looks at the original
+ * only through members it has itself, and never lets an error out.
+ */
+function refusalOfUncopyable(baseline: unknown): FrodoError {
+  try {
+    const findings = securityOwnMember(baseline, 'findings');
+    if (isPlainObject(findings))
+      for (const id of Object.keys(findings))
+        if (copyOfRecord(securityOwnMember(findings, id)) === undefined)
+          return new FrodoError(
+            `The baseline record ${id} is not a finding record`
+          );
+  } catch {
+    // The baseline cannot be looked at any further: it is not an object.
+  }
+  return new FrodoError(NOT_AN_OBJECT);
+}
+
+/**
+ * The one copy of a baseline that is checked and then used. The baseline is
+ * copied once, with `structuredClone`, so that a getter is read once and its
+ * value is the one that is checked and used, and a proxy or a value that is not
+ * data is refused with a fixed text. Everything after it reads the copy, and
+ * only through members that an object has itself.
+ */
+function checkedCopyOfBaseline(baseline: unknown): SecurityBaseline {
   if (!isPlainObject(baseline)) throw new FrodoError(NOT_AN_OBJECT);
-  const schema = securityOwnMember(baseline, 'schema');
+  let copy: Record<string, unknown>;
+  try {
+    copy = structuredClone(baseline);
+  } catch {
+    throw refusalOfUncopyable(baseline);
+  }
+  const schema = securityOwnMember(copy, 'schema');
   if (schema !== 1)
     throw new FrodoError(
       `Unsupported security baseline schema ${JSON.stringify(schema) ?? 'missing'}; this library reads schema 1`
     );
-  const findings = securityOwnMember(baseline, 'findings');
-  if (findings === undefined) return;
+  const findings = securityOwnMember(copy, 'findings');
+  if (findings === undefined) return copy as unknown as SecurityBaseline;
   if (!isPlainObject(findings))
     throw new FrodoError(
       'The findings of a security baseline must be an object keyed by finding id'
     );
-  const records = Object.keys(findings).map(
-    (id) => [id, copyOfRecord(securityOwnMember(findings, id))] as const
-  );
+  const records = Object.keys(findings).map((id) => {
+    const record = securityOwnMember(findings, id);
+    return [id, isPlainObject(record) ? record : undefined] as const;
+  });
   // A record without a component is a record of a baseline that an older
   // version wrote. That is said before any other defect of any record, so that
   // an old file never gets another message.
@@ -248,6 +283,7 @@ function validateBaselineDocument(baseline: unknown): void {
         throw new FrodoError(AM_WITHOUT_REALM);
     } else if (realm !== undefined) throw new FrodoError(NON_AM_WITH_REALM);
   }
+  return copy as unknown as SecurityBaseline;
 }
 
 /**
@@ -265,9 +301,11 @@ function validateBaselineDocument(baseline: unknown): void {
  * one fixed sentence before anything else is looked at: it is never read as a
  * baseline of new and resolved findings and never converted. A baseline with
  * no records is not refused. A baseline that was damaged or edited by hand is
- * refused here, not read as if the finding were known. Only the members that a
- * record has itself and holds as data count, and a record that cannot be read
- * as data (a revoked proxy, a getter that throws) is not a finding record.
+ * refused here, not read as if the finding were known. The baseline is copied
+ * once and the copy is what is checked, so that a getter is read once; only the
+ * members that a record has itself and holds as data count, and a baseline that
+ * cannot be copied as data (a proxy, a getter that throws, a function) is
+ * refused with a fixed text, never with the error of the copy.
  *
  * @param baseline - The document read by the caller.
  * @throws FrodoError if the document is not a usable baseline.
@@ -275,15 +313,25 @@ function validateBaselineDocument(baseline: unknown): void {
 export function validateSecurityBaseline(
   baseline: unknown
 ): asserts baseline is SecurityBaseline {
+  checkSecurityBaseline(baseline);
+}
+
+/**
+ * The checked copy of a baseline, for a function that goes on to use it: the
+ * copy that was checked is the copy that is used, and nothing reads the
+ * original again. Any error that is not a FrodoError becomes the text of a
+ * baseline that is not an object.
+ */
+function checkSecurityBaseline(baseline: unknown): SecurityBaseline {
   try {
-    validateBaselineDocument(baseline);
+    return checkedCopyOfBaseline(baseline);
   } catch (error) {
     if (error instanceof FrodoError) throw error;
     throw new FrodoError(NOT_AN_OBJECT);
   }
 }
 
-/** The records of a validated baseline: its own member `findings`, or none. */
+/** The records of a checked baseline: its own member `findings`, or none. */
 function recordsOf(
   baseline: SecurityBaseline | null | undefined
 ): Record<string, SecurityBaselineFinding> {
@@ -295,13 +343,14 @@ function recordsOf(
 
 /**
  * The realm of a baseline record, in its canonical form, or undefined for a
- * record that has none. A record without a realm is never taken for the root
- * realm: the canonical form of nothing is `/`, and that is a realm.
+ * record that has none. The member is read only when the record has it itself,
+ * so a prototype cannot give a record a realm. A record without a realm is
+ * never taken for the root realm: the canonical form of nothing is `/`, and
+ * that is a realm.
  */
 function realmOfRecord(record: SecurityBaselineFinding): string | undefined {
-  return record.realm === undefined
-    ? undefined
-    : canonicalSecurityRealm(record.realm);
+  const realm = securityOwnMember(record, 'realm');
+  return typeof realm === 'string' ? canonicalSecurityRealm(realm) : undefined;
 }
 
 function sortedFindings(
@@ -380,8 +429,12 @@ export function compareSecurityBaseline(
   }: CompareSecurityBaselineOptions = {}
 ): SecurityBaselineComparison & { nextBaseline: SecurityBaseline } {
   assertSecurityRisk(failOn, 'failOn');
-  if (baseline !== undefined && baseline !== null)
-    validateSecurityBaseline(baseline);
+  // The baseline is checked and copied once, and the copy is what is read from
+  // here on: nothing reads the caller's object again.
+  const checked =
+    baseline === undefined || baseline === null
+      ? null
+      : checkSecurityBaseline(baseline);
   const narrowed =
     realm === undefined ? undefined : canonicalSecurityRealm(realm);
   const date = isoDay(now);
@@ -389,22 +442,24 @@ export function compareSecurityBaseline(
   const summary = Object.fromEntries(
     STATUSES.map((status) => [status, 0])
   ) as Record<SecurityComparisonStatus, number>;
-  const stored = recordsOf(baseline);
-  const next = baseline
-    ? structuredClone(baseline)
+  const stored = recordsOf(checked);
+  const next = checked
+    ? structuredClone(checked)
     : ({ schema: 1 } as SecurityBaseline);
   const meta = structuredClone(metadata);
   next.findings = structuredClone(stored);
 
-  const environment = meta.environment as { realms?: unknown } | undefined;
-  if (environment && Array.isArray(environment.realms)) {
-    const before = (
-      (baseline?.environment as { realms?: unknown } | undefined)?.realms as
-        unknown[] | undefined
-    )?.filter((item): item is string => typeof item === 'string');
+  const environment = securityOwnMember(meta, 'environment') as
+    { realms?: unknown } | undefined;
+  const realmsToKeep = securityOwnMember(environment, 'realms');
+  if (environment && Array.isArray(realmsToKeep)) {
+    const before = securityOwnMember(
+      securityOwnMember(checked, 'environment'),
+      'realms'
+    );
     environment.realms = [
       ...new Set(
-        [...(before ?? []), ...environment.realms]
+        [...(Array.isArray(before) ? before : []), ...realmsToKeep]
           .filter((item): item is string => typeof item === 'string')
           .map(canonicalSecurityRealm)
       ),
@@ -429,15 +484,23 @@ export function compareSecurityBaseline(
         : undefined;
     let status: SecurityComparisonStatus;
     if (!previous) status = 'new';
-    else if (previous.fingerprint !== finding.fingerprint) status = 'reopened';
+    else if (securityOwnMember(previous, 'fingerprint') !== finding.fingerprint)
+      status = 'reopened';
     else if (
       ['acknowledged', 'accepted-risk', 'false-positive'].includes(
-        previous.status
+        securityOwnMember(previous, 'status') as string
       )
     ) {
-      const expiry = previous.acknowledgement?.expires;
-      status = expiry && expiry < date ? 'reopened' : 'acknowledged';
-    } else if (previous.status === 'mitigated') status = 'reopened';
+      const expiry = securityOwnMember(
+        securityOwnMember(previous, 'acknowledgement'),
+        'expires'
+      );
+      status =
+        typeof expiry === 'string' && expiry < date
+          ? 'reopened'
+          : 'acknowledged';
+    } else if (securityOwnMember(previous, 'status') === 'mitigated')
+      status = 'reopened';
     else status = 'known';
     summary[status]++;
     const result = {
@@ -474,7 +537,8 @@ export function compareSecurityBaseline(
     .filter(
       ([id, record]) =>
         !currentIds.has(id) &&
-        (!evaluated || evaluated.has(record.check)) &&
+        (!evaluated ||
+          evaluated.has(securityOwnMember(record, 'check') as string)) &&
         (narrowed === undefined || realmOfRecord(record) === narrowed)
     )
     .map(([id, record]) => ({ id, ...structuredClone(record) }));
@@ -483,12 +547,12 @@ export function compareSecurityBaseline(
   next.findings = sortedFindings(next.findings);
   // The timestamp says when the content changed, so that two scans of an
   // unchanged tenant write the same baseline file.
-  const previousStamp = baseline?.generatedAt;
+  const previousStamp = securityOwnMember(checked, 'generatedAt');
   if (
-    baseline &&
+    checked &&
     typeof previousStamp === 'string' &&
     stable({ ...next, generatedAt: undefined }) ===
-      stable({ ...baseline, generatedAt: undefined })
+      stable({ ...checked, generatedAt: undefined })
   )
     next.generatedAt = previousStamp;
   else next.generatedAt = now.toISOString();
@@ -529,7 +593,9 @@ export function acceptSecurityBaseline(
     now = new Date(),
   }: AcceptSecurityBaselineOptions
 ): SecurityBaseline {
-  validateSecurityBaseline(original);
+  // The baseline is checked and copied once; the copy is what is changed and
+  // returned, and nothing reads the caller's object again.
+  const baseline = checkSecurityBaseline(original);
   if (Boolean(id) === Boolean(check))
     throw new FrodoError('Specify exactly one finding id or check id');
   if (typeof reason !== 'string' || !reason.trim())
@@ -551,8 +617,7 @@ export function acceptSecurityBaseline(
       );
     expiry = expires;
   }
-  const baseline = structuredClone(original);
-  const records = Object.entries(baseline.findings ?? {});
+  const records = Object.entries(recordsOf(baseline));
   const wanted =
     realm === undefined ? undefined : canonicalSecurityRealm(realm);
   if (check && wanted === undefined) {
@@ -566,7 +631,10 @@ export function acceptSecurityBaseline(
   }
   let accepted = 0;
   for (const [findingId, finding] of records) {
-    if ((id && findingId !== id) || (check && finding.check !== check))
+    if (
+      (id && findingId !== id) ||
+      (check && securityOwnMember(finding, 'check') !== check)
+    )
       continue;
     if (wanted !== undefined && realmOfRecord(finding) !== wanted) continue;
     finding.status = 'acknowledged';
@@ -575,7 +643,7 @@ export function acceptSecurityBaseline(
       owner,
       created,
       expires: expiry,
-      fingerprint: finding.fingerprint,
+      fingerprint: securityOwnMember(finding, 'fingerprint') as string,
     };
     accepted++;
   }
@@ -585,6 +653,6 @@ export function acceptSecurityBaseline(
         ? `Unknown finding id${wanted ? ` in realm ${wanted}` : ''}: ${id}`
         : `No findings for check${wanted ? ` in realm ${wanted}` : ''}: ${check}`
     );
-  baseline.findings = sortedFindings(baseline.findings);
+  baseline.findings = sortedFindings(recordsOf(baseline));
   return baseline;
 }

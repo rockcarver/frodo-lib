@@ -318,3 +318,31 @@ export async function withPollutedPrototype<T>(
       delete (Object.prototype as unknown as Record<string, unknown>)[name];
   }
 }
+
+/**
+ * Like {@link withPollutedPrototype}, and also for the prototype of the objects
+ * that `structuredClone` makes. In Node that is `Object.prototype` itself; under
+ * Jest the clone is made in the outer realm and has a prototype of its own, so a
+ * test that only pollutes `Object.prototype` never reaches a copy that the
+ * library made. A program in the same process would pollute both.
+ */
+export async function withPollutedPrototypes<T>(
+  members: Record<string, unknown>,
+  run: () => Promise<T>
+): Promise<T> {
+  const cloned = Object.getPrototypeOf(structuredClone({})) as object;
+  if (cloned === Object.prototype) return withPollutedPrototype(members, run);
+  for (const [name, value] of Object.entries(members))
+    Object.defineProperty(cloned, name, {
+      value,
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+  try {
+    return await withPollutedPrototype(members, run);
+  } finally {
+    for (const name of Object.keys(members))
+      delete (cloned as Record<string, unknown>)[name];
+  }
+}
