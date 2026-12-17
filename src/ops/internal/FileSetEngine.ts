@@ -2073,15 +2073,18 @@ export function httpStatusBelow(error: unknown, depth = 0): number | undefined {
   if (depth > 8 || typeof error !== 'object' || error === null) {
     return undefined;
   }
-  const own = error as {
-    httpStatus?: unknown;
-    response?: { status?: unknown };
-    originalErrors?: unknown[];
-  };
-  for (const status of [own.httpStatus, own.response?.status]) {
+  // what the error holds itself: a member that only a changed `Object.prototype` holds is no answer of a tenant
+  const response = ownMemberOf(error, 'response');
+  for (const status of [
+    ownMemberOf(error, 'httpStatus'),
+    typeof response === 'object' && response !== null
+      ? ownMemberOf(response, 'status')
+      : undefined,
+  ]) {
     if (typeof status === 'number') return status;
   }
-  for (const original of own.originalErrors ?? []) {
+  const originals = ownMemberOf(error, 'originalErrors');
+  for (const original of Array.isArray(originals) ? originals : []) {
     const found = httpStatusBelow(original, depth + 1);
     if (found !== undefined) return found;
   }
