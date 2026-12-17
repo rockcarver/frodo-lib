@@ -317,6 +317,40 @@ describe('source handling and evidence', () => {
     );
   });
 
+  it('keeps the case of the realm in the id of a finding that the engine makes: /Alpha and /alpha give two ids', async () => {
+    const checks = loaded.checks.filter(
+      (check) => check.id === 'authn.lockout-disabled'
+    );
+    const readSource = () => ({
+      accountlockout: { loginFailureLockoutMode: false, loginFailureCount: 5 },
+    });
+    const idsOf = async (realm: string) =>
+      (await runSecurityChecks({ checks, readSource, realm })).findings.map(
+        (finding) => ({ finding, id: finding.id })
+      );
+    const upper = await idsOf('/Alpha');
+    const lower = await idsOf('/alpha');
+    expect(upper).toHaveLength(1);
+    expect(lower).toHaveLength(1);
+    expect(upper[0].id).not.toBe(lower[0].id);
+    for (const [[{ finding }], realm] of [
+      [upper, '/Alpha'],
+      [lower, '/alpha'],
+    ] as const) {
+      expect(finding.realm).toBe(realm);
+      // the id is the first 8 characters of the digest of the recipe, made with the realm as it was given
+      expect(finding.id).toBe(
+        `SEC-ATH-${securityFindingDigest({
+          component: 'am',
+          check: finding.check,
+          realm,
+          subjectType: finding.subject.type,
+          subjectId: finding.subject.id,
+        }).slice(0, 8)}`
+      );
+    }
+  });
+
   it('omits structured evidence and mitigations cannot pollute prototypes', async () => {
     const check = structuredClone(
       loaded.checks.find((item) => item.id === 'session.idle-timeout-long')!
