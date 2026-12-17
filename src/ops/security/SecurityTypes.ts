@@ -401,6 +401,7 @@ export type SecurityWriteResultStatus =
 export interface SecurityFinding {
   /** Part of the platform the finding is about, from the source of its check. The id of the finding is derived from it. */
   component: SecurityComponent;
+  /** The handle of the finding, `SEC-<family>-<8 hex>`: a label that a person can quote, made from the whole subject id. A baseline never reads it to decide whether a record is about the finding, and a later version may make it in another way. */
   id: string;
   /** The realm of the finding: present exactly when the component is `am`. A finding of another component belongs to no realm, and no realm stands for it. */
   realm?: string;
@@ -541,7 +542,10 @@ export interface SecurityAcknowledgement {
 }
 
 /**
- * The record of one finding in a baseline file.
+ * The record of one finding in a baseline file. A record is about the finding
+ * that has its identity: the same component, check, realm, subject type and
+ * subject id. The key that a record is filed under is the id that a scan
+ * printed for the finding, a label that is never read to decide that.
  *
  * @experimental
  */
@@ -561,8 +565,11 @@ export interface SecurityBaselineFinding {
 }
 
 /**
- * A baseline file: the findings that were known when it was written, by id. A
- * baseline whose findings carry no component is refused.
+ * A baseline file: the findings that were known when it was written, each under
+ * the id that a scan printed for it, which is a label and not what decides
+ * whether a record is about a finding (see {@link SecurityBaselineFinding}). A
+ * baseline whose findings carry no component, or in which two records are about
+ * one finding, is refused.
  *
  * @experimental
  */
@@ -580,6 +587,12 @@ export interface SecurityComparedFinding extends SecurityFinding {
   fails: boolean;
 }
 
+/**
+ * The result of comparing findings with a baseline: the status of each finding,
+ * the records that no finding is about any more, and the count of each status.
+ *
+ * @experimental
+ */
 export interface SecurityBaselineComparison {
   findings: SecurityComparedFinding[];
   resolved: (SecurityBaselineFinding & { id: string })[];
