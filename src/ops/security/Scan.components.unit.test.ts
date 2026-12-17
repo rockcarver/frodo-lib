@@ -81,7 +81,7 @@ type IdmHost = {
   /** `http://127.0.0.1:<port>/openidm` */
   url: string;
   answer: IdmAnswer;
-  requests: { method: string; path: string; authorization?: string }[];
+  requests: { method: string; path: string }[];
   close: () => Promise<void>;
 };
 
@@ -95,7 +95,6 @@ async function startIdm(
     requests.push({
       method: request.method ?? '',
       path,
-      authorization: request.headers.authorization,
     });
     request.resume();
     response.writeHead(host.answer.status, {
