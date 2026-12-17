@@ -2098,11 +2098,235 @@ describe('a folder that a selection needs and that cannot be used', () => {
   });
 });
 
+describe('a folder whose name a selection or a journey that is wanted holds as an id that a pull does not use as it is', () => {
+  const LONG = `Long${'x'.repeat(300)}`;
+
+  const pushed = async (
+    files: Record<string, string>,
+    select: { id?: string; name?: string; prefixes?: string[] }
+  ) => {
+    const tenant = pushWorldTenant();
+    const outcomes = await pushJourneys({
+      reader: readerOf(files),
+      realm: 'alpha',
+      select,
+      state: tenant.state,
+    });
+    return { tenant, outcomes };
+  };
+  const filesOf = (...ids: string[]): Record<string, string> => {
+    const { fileSet } = splitJourneys({
+      journeys: {
+        alpha: Object.fromEntries(ids.map((id) => [id, journeyWith(id)])),
+      },
+    });
+    return Object.fromEntries(
+      fileSet.files.map(({ path, content }) => [path, content])
+    );
+  };
+  /** The path of the tree of the journey that a pull of `filesOf` wrote in a folder other than `Other`. */
+  const treeOfNotOther = (files: Record<string, string>): string =>
+    Object.keys(files).find(
+      (path) =>
+        /^realms\/alpha\/journeys\/[^/]+\/[^/]+\.json$/.test(path) &&
+        !path.startsWith('realms/alpha/journeys/Other/')
+    ) as string;
+  const sorted = (rows: [string, string][]) =>
+    [...rows].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+
+  it.each([
+    ['.'],
+    ['..'],
+    ['a/b'],
+    ['C:'],
+    ['..\\x'],
+    ['%2e%2e'],
+    ['x'.repeat(400)],
+    ['__proto__'],
+    ['constructor'],
+    ['a\u0000b'],
+  ])(
+    'is the error of the journey alone when a node of a wanted journey calls %j and a folder beside it cannot be used: the other journeys are pushed',
+    async (inner) => {
+      const files = worldFiles();
+      const nodeFile = Object.keys(files).find(
+        (path) =>
+          path.startsWith('realms/alpha/journeys/Login/nodes/') &&
+          files[path].includes('"tree": "Inner"')
+      ) as string;
+      expect(nodeFile).toBeDefined();
+      files[nodeFile] = files[nodeFile].replace(
+        '"tree": "Inner"',
+        `"tree": ${JSON.stringify(inner)}`
+      );
+      files['realms/alpha/journeys/Deep/Deep.json'] = 'x';
+
+      const { tenant, outcomes } = await pushed(files, {
+        prefixes: ['Login', 'Other'],
+      });
+
+      expect(sorted(shownOutcomes(outcomes))).toEqual(
+        sorted([
+          ['realms/alpha/journeys/Deep/Deep.json', 'skipped'],
+          ['alpha/Login', 'error'],
+          ['alpha/Other', 'pushed'],
+        ])
+      );
+      expect(
+        everythingOf(outcomes.find(({ id }) => id === 'alpha/Login')?.error)
+      ).toContain('The journey requires the journey');
+      expect(writtenOf(tenant).trees).toEqual(['Other']);
+    }
+  );
+
+  it.each([
+    [{ prefixes: ['.', 'Other'] }],
+    [{ prefixes: ['..', 'Other'] }],
+    [{ prefixes: ['a/b', 'Other'] }],
+    [{ prefixes: ['x'.repeat(400), 'Other'] }],
+    [{ prefixes: ['__proto__', 'Other'] }],
+    [{ id: '..' }],
+    [{ name: '.' }],
+  ])(
+    'does not throw for a selection that holds an id that leaves no name, with a folder that cannot be used: %j',
+    async (select) => {
+      const files = worldFiles();
+      files['realms/alpha/journeys/Deep/Deep.json'] = 'x';
+
+      const { outcomes } = await pushed(files, select);
+
+      // the realm is read: its folders have an outcome each, and none is the outcome of the realm
+      expect(outcomes.map(({ id }) => id)).not.toContain('alpha');
+    }
+  );
+
+  it.each([
+    [
+      'an id with a colon, and the prefix is the id',
+      'ABC:x',
+      ['ABC:x', 'Other'],
+    ],
+    [
+      'an id with a colon, and the prefix is the start of it',
+      'ABC:x',
+      ['ABC:', 'Other'],
+    ],
+    ['a long id, and the prefix is the id', LONG, [LONG, 'Other']],
+    [
+      'a long id, and the prefix is a start that is shorter than the cut',
+      LONG,
+      ['Longx', 'Other'],
+    ],
+    [
+      'a long id that is longer than the prefix, which is itself cut',
+      `${LONG}y`,
+      [LONG, 'Other'],
+    ],
+    [
+      'an id that starts with a dot, and the prefix is a dot, which leaves no name of a folder',
+      '.hid',
+      ['.', 'Other'],
+    ],
+    [
+      'an id that starts with two dots, and the prefix is two dots',
+      '..hid',
+      ['..', 'Other'],
+    ],
+  ])(
+    'is an error, and not a folder that is left alone, when the tree cannot be used and the selection by prefixes names %s',
+    async (_label, id, prefixes) => {
+      const files = { ...filesOf(id), ...filesOf('Other') };
+      const tree = treeOfNotOther(files);
+      files[tree] = 'x';
+
+      const { tenant, outcomes } = await pushed(files, { prefixes });
+
+      expect(sorted(shownOutcomes(outcomes))).toEqual(
+        sorted([
+          [tree, 'error'],
+          ['alpha/Other', 'pushed'],
+        ])
+      );
+      expect(writtenOf(tenant).trees).toEqual(['Other']);
+    }
+  );
+
+  it.each([
+    ['an id with a colon', 'ABC:x', { id: 'ABC:x' }],
+    ['a name with a colon', 'ABC:x', { name: 'ABC:x' }],
+    ['a long id', LONG, { id: LONG }],
+    ['a long name', LONG, { name: LONG }],
+  ])(
+    'is an error, and not a folder that is left alone, when the journey that the selection names by %s is found in another folder and its own folder cannot be used',
+    async (_label, id, select) => {
+      const files = filesOf(id);
+      const tree = treeOfNotOther(files);
+      const folder = tree.split('/')[3];
+      // a second folder holds the journey
+      const start = `realms/alpha/journeys/${folder}/`;
+      for (const [path, content] of Object.entries(files)) {
+        if (!path.startsWith(start)) continue;
+        const rest = path.slice(start.length);
+        files[
+          `realms/alpha/journeys/zz-dup/${rest === `${folder}.json` ? 'zz-dup.json' : rest}`
+        ] = content;
+      }
+      files[tree] = 'x';
+
+      const { tenant, outcomes } = await pushed(files, select);
+
+      expect(sorted(shownOutcomes(outcomes))).toEqual(
+        sorted([
+          [tree, 'error'],
+          [`alpha/${id}`, 'pushed'],
+        ])
+      );
+      expect(writtenOf(tenant).trees).toEqual([id]);
+    }
+  );
+
+  it.each([['~0123abcd'], ['zz~ghijklmn'], ['zz~0123ABCD']])(
+    'is left alone when the name of the folder %j is not the start of any name that a selection holds',
+    async (folder) => {
+      const files = { ...filesOf('ABC:x'), ...filesOf('Other') };
+      files[`realms/alpha/journeys/${folder}/${folder}.json`] = 'x';
+
+      const { outcomes } = await pushed(files, {
+        prefixes: ['ABC:', 'zzLong', 'Other'],
+      });
+
+      expect(
+        outcomes.find(({ id }) => id.includes(`/${folder}/`))
+      ).toMatchObject({ skipped: expect.any(String) });
+    }
+  );
+
+  it('is left alone when a selection names no journey that its name could be the folder of', async () => {
+    const files = { ...filesOf('ABC:x'), ...filesOf('Other') };
+    const tree = treeOfNotOther(files);
+    files[tree] = 'x';
+
+    const { outcomes } = await pushed(files, { id: 'Other' });
+
+    expect(sorted(shownOutcomes(outcomes))).toEqual(
+      sorted([
+        [tree, 'skipped'],
+        ['alpha/Other', 'pushed'],
+      ])
+    );
+  });
+});
+
 describe('the status that a failure holds', () => {
-  it.each([['status'], ['httpStatus']])(
+  it.each([
+    ['status', 404],
+    ['httpStatus', 404],
+    ['response', { status: 404 }],
+    ['originalErrors', [{ httpStatus: 404 }]],
+  ])(
     'is read from the failure and the failures below it, never from a `%s` in Object.prototype',
-    async (key) => {
-      await withPollutedPrototype({ [key]: 404 }, async () => {
+    async (key, value) => {
+      await withPollutedPrototype({ [key]: value }, async () => {
         expect(httpStatusBelow({ response: { status: 500 } })).toBe(500);
         expect(httpStatusBelow({ originalErrors: [{ httpStatus: 503 }] })).toBe(
           503
@@ -2115,6 +2339,28 @@ describe('the status that a failure holds', () => {
       });
     }
   );
+
+  // a failure with a failure below it, `depth` times, and the status at the bottom
+  const nested = (depth: number): unknown => {
+    let failure: unknown = { httpStatus: 502 };
+    for (let level = 0; level < depth; level++) {
+      failure = { originalErrors: [failure] };
+    }
+    return failure;
+  };
+
+  it('is found down to the eighth failure below, and not further, so that a failure that holds failures beyond count ends the walk', () => {
+    expect(httpStatusBelow(nested(8))).toBe(502);
+    expect(httpStatusBelow(nested(9))).toBeUndefined();
+    expect(httpStatusBelow(nested(200))).toBeUndefined();
+  });
+
+  it('ends for a failure that holds itself', () => {
+    const circle: { originalErrors: unknown[] } = { originalErrors: [] };
+    circle.originalErrors.push(circle);
+
+    expect(httpStatusBelow(circle)).toBeUndefined();
+  });
 });
 
 describe('the ESVs that a journey and its scripts name', () => {
