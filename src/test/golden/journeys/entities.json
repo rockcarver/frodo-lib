@@ -1,0 +1,431 @@
+{
+  "alpha": {
+    "Login": {
+      "innerNodes": {
+        "0a0a0a0a-0000-4000-8000-000000000002": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000002",
+          "_outcomes": [
+            {
+              "displayName": "outcome",
+              "id": "outcome"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "ValidatedUsernameNode",
+            "name": "Platform Username",
+            "collection": true
+          },
+          "usernameAttribute": "userName",
+          "validateInput": false
+        },
+        "0a0a0a0a-0000-4000-8000-000000000003": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000003",
+          "_outcomes": [
+            {
+              "displayName": "outcome",
+              "id": "outcome"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "ValidatedPasswordNode",
+            "name": "Platform Password",
+            "collection": true
+          },
+          "passwordAttribute": "password",
+          "validateInput": false
+        }
+      },
+      "nodes": {
+        "0a0a0a0a-0000-4000-8000-000000000001": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000001",
+          "_outcomes": [
+            {
+              "displayName": "outcome",
+              "id": "outcome"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "PageNode",
+            "name": "Page Node",
+            "collection": true
+          },
+          "nodes": [
+            {
+              "_id": "0a0a0a0a-0000-4000-8000-000000000002",
+              "displayName": "Platform Username",
+              "nodeType": "ValidatedUsernameNode",
+              "nodeVersion": "1.0"
+            },
+            {
+              "_id": "0a0a0a0a-0000-4000-8000-000000000003",
+              "displayName": "Platform Password",
+              "nodeType": "ValidatedPasswordNode",
+              "nodeVersion": "1.0"
+            }
+          ],
+          "pageDescription": {
+            "en": "New here? <a href=\"#/service/Registration\">Create an account</a>"
+          },
+          "pageHeader": {
+            "en": "Sign In"
+          },
+          "stage": ""
+        },
+        "0a0a0a0a-0000-4000-8000-000000000004": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000004",
+          "_outcomes": [
+            {
+              "displayName": "true",
+              "id": "true"
+            },
+            {
+              "displayName": "false",
+              "id": "false"
+            },
+            {
+              "displayName": "locked",
+              "id": "locked"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "DataStoreDecisionNode",
+            "name": "Data Store Decision",
+            "collection": true
+          }
+        },
+        "0a0a0a0a-0000-4000-8000-000000000005": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000005",
+          "_outcomes": [
+            {
+              "displayName": "true",
+              "id": "true"
+            },
+            {
+              "displayName": "false",
+              "id": "false"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "ScriptedDecisionNode",
+            "name": "Scripted Decision",
+            "collection": true
+          },
+          "inputs": [
+            "*"
+          ],
+          "outcomes": [
+            "true",
+            "false"
+          ],
+          "outputs": [
+            "*"
+          ],
+          "script": "1d5f3a5e-6c0e-4b6e-9d57-0c1a2b3c4d5e"
+        },
+        "0a0a0a0a-0000-4000-8000-000000000006": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000006",
+          "_outcomes": [
+            {
+              "displayName": "true",
+              "id": "true"
+            },
+            {
+              "displayName": "false",
+              "id": "false"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "InnerTreeEvaluatorNode",
+            "name": "Inner Tree Evaluator",
+            "collection": true
+          },
+          "tree": "Progressive Profiling"
+        }
+      },
+      "scripts": {},
+      "emailTemplates": {},
+      "socialIdentityProviders": {},
+      "themes": [],
+      "saml2Entities": {},
+      "circlesOfTrust": {},
+      "tree": {
+        "_id": "Login",
+        "_rev": "1700000000",
+        "description": "Username and password login",
+        "enabled": true,
+        "entryNodeId": "0a0a0a0a-0000-4000-8000-000000000001",
+        "identityResource": "managed/alpha_user",
+        "innerTreeOnly": false,
+        "mustRun": false,
+        "noSession": false,
+        "nodes": {
+          "0a0a0a0a-0000-4000-8000-000000000001": {
+            "connections": {
+              "outcome": "0a0a0a0a-0000-4000-8000-000000000004"
+            },
+            "displayName": "Page Node",
+            "nodeType": "PageNode",
+            "x": 120,
+            "y": 80
+          },
+          "0a0a0a0a-0000-4000-8000-000000000004": {
+            "connections": {
+              "true": "0a0a0a0a-0000-4000-8000-000000000005",
+              "false": "e301438c-0bd0-429c-ab0c-66126501069a",
+              "locked": "e301438c-0bd0-429c-ab0c-66126501069a"
+            },
+            "displayName": "Data Store Decision",
+            "nodeType": "DataStoreDecisionNode",
+            "x": 330,
+            "y": 80
+          },
+          "0a0a0a0a-0000-4000-8000-000000000005": {
+            "connections": {
+              "true": "0a0a0a0a-0000-4000-8000-000000000006",
+              "false": "e301438c-0bd0-429c-ab0c-66126501069a"
+            },
+            "displayName": "Check Risk",
+            "nodeType": "ScriptedDecisionNode",
+            "x": 540,
+            "y": 80
+          },
+          "0a0a0a0a-0000-4000-8000-000000000006": {
+            "connections": {
+              "true": "70e691a5-1e33-4ac3-a356-e7b6d60d92e0",
+              "false": "e301438c-0bd0-429c-ab0c-66126501069a"
+            },
+            "displayName": "Progressive Profiling",
+            "nodeType": "InnerTreeEvaluatorNode",
+            "x": 750,
+            "y": 80
+          }
+        },
+        "staticNodes": {
+          "startNode": {
+            "x": 20,
+            "y": 80
+          },
+          "70e691a5-1e33-4ac3-a356-e7b6d60d92e0": {
+            "x": 960,
+            "y": 40
+          },
+          "e301438c-0bd0-429c-ab0c-66126501069a": {
+            "x": 960,
+            "y": 200
+          }
+        },
+        "uiConfig": {}
+      },
+      "variable": {}
+    },
+    "Progressive Profiling": {
+      "innerNodes": {},
+      "nodes": {
+        "0a0a0a0a-0000-4000-8000-000000000010": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000010",
+          "_outcomes": [
+            {
+              "displayName": "outcome",
+              "id": "outcome"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "AttributeCollectorNode",
+            "name": "Attribute Collector",
+            "collection": true
+          },
+          "attributesToCollect": [
+            "givenName",
+            "sn"
+          ],
+          "identityAttribute": "userName",
+          "required": true,
+          "validateInputs": true
+        },
+        "0a0a0a0a-0000-4000-8000-000000000011": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000011",
+          "_outcomes": [
+            {
+              "displayName": "PATCHED",
+              "id": "PATCHED"
+            },
+            {
+              "displayName": "FAILURE",
+              "id": "FAILURE"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "PatchObjectNode",
+            "name": "Patch Object",
+            "collection": true
+          },
+          "identityAttribute": "userName",
+          "identityResource": "managed/alpha_user",
+          "ignoredFields": [],
+          "patchAsObject": false
+        }
+      },
+      "scripts": {},
+      "emailTemplates": {},
+      "socialIdentityProviders": {},
+      "themes": [],
+      "saml2Entities": {},
+      "circlesOfTrust": {},
+      "tree": {
+        "_id": "Progressive Profiling",
+        "_rev": "1700000001",
+        "description": "Collects the missing attributes of ${username}",
+        "enabled": true,
+        "entryNodeId": "0a0a0a0a-0000-4000-8000-000000000010",
+        "identityResource": "managed/alpha_user",
+        "innerTreeOnly": true,
+        "mustRun": false,
+        "noSession": false,
+        "nodes": {
+          "0a0a0a0a-0000-4000-8000-000000000010": {
+            "connections": {
+              "outcome": "0a0a0a0a-0000-4000-8000-000000000011"
+            },
+            "displayName": "Collect Attributes",
+            "nodeType": "AttributeCollectorNode",
+            "x": 140,
+            "y": 100
+          },
+          "0a0a0a0a-0000-4000-8000-000000000011": {
+            "connections": {
+              "PATCHED": "70e691a5-1e33-4ac3-a356-e7b6d60d92e0",
+              "FAILURE": "e301438c-0bd0-429c-ab0c-66126501069a"
+            },
+            "displayName": "Patch Object",
+            "nodeType": "PatchObjectNode",
+            "x": 340,
+            "y": 100
+          }
+        },
+        "staticNodes": {
+          "startNode": {
+            "x": 20,
+            "y": 100
+          },
+          "70e691a5-1e33-4ac3-a356-e7b6d60d92e0": {
+            "x": 560,
+            "y": 60
+          },
+          "e301438c-0bd0-429c-ab0c-66126501069a": {
+            "x": 560,
+            "y": 160
+          }
+        },
+        "uiConfig": {}
+      },
+      "variable": {}
+    }
+  },
+  "bravo": {
+    "Login": {
+      "innerNodes": {},
+      "nodes": {
+        "0a0a0a0a-0000-4000-8000-000000000020": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000020",
+          "_outcomes": [
+            {
+              "displayName": "outcome",
+              "id": "outcome"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "PasswordCollectorNode",
+            "name": "Password Collector",
+            "collection": true
+          }
+        },
+        "0a0a0a0a-0000-4000-8000-000000000021": {
+          "_id": "0a0a0a0a-0000-4000-8000-000000000021",
+          "_outcomes": [
+            {
+              "displayName": "true",
+              "id": "true"
+            },
+            {
+              "displayName": "false",
+              "id": "false"
+            },
+            {
+              "displayName": "locked",
+              "id": "locked"
+            }
+          ],
+          "_rev": "-1",
+          "_type": {
+            "_id": "DataStoreDecisionNode",
+            "name": "Data Store Decision",
+            "collection": true
+          }
+        }
+      },
+      "scripts": {},
+      "emailTemplates": {},
+      "socialIdentityProviders": {},
+      "themes": [],
+      "saml2Entities": {},
+      "circlesOfTrust": {},
+      "tree": {
+        "_id": "Login",
+        "_rev": "1700000002",
+        "enabled": true,
+        "entryNodeId": "0a0a0a0a-0000-4000-8000-000000000020",
+        "identityResource": "managed/bravo_user",
+        "innerTreeOnly": false,
+        "mustRun": false,
+        "noSession": false,
+        "nodes": {
+          "0a0a0a0a-0000-4000-8000-000000000020": {
+            "connections": {
+              "outcome": "0a0a0a0a-0000-4000-8000-000000000021"
+            },
+            "displayName": "Password Collector",
+            "nodeType": "PasswordCollectorNode",
+            "x": 140,
+            "y": 100
+          },
+          "0a0a0a0a-0000-4000-8000-000000000021": {
+            "connections": {
+              "true": "70e691a5-1e33-4ac3-a356-e7b6d60d92e0",
+              "false": "e301438c-0bd0-429c-ab0c-66126501069a",
+              "locked": "e301438c-0bd0-429c-ab0c-66126501069a"
+            },
+            "displayName": "Data Store Decision",
+            "nodeType": "DataStoreDecisionNode",
+            "x": 340,
+            "y": 100
+          }
+        },
+        "staticNodes": {
+          "startNode": {
+            "x": 20,
+            "y": 100
+          },
+          "70e691a5-1e33-4ac3-a356-e7b6d60d92e0": {
+            "x": 560,
+            "y": 60
+          },
+          "e301438c-0bd0-429c-ab0c-66126501069a": {
+            "x": 560,
+            "y": 160
+          }
+        },
+        "uiConfig": {}
+      },
+      "variable": {}
+    }
+  }
+}
