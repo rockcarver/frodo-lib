@@ -934,6 +934,102 @@ describe('hostile exports of the tenant', () => {
     }
   );
 
+  describe('reads each member of an export that the split uses by its own property, at every place where it reads one', () => {
+    const PROTOTYPE_PAGE_NODE = {
+      _id: uuid(2),
+      displayName: 'Username',
+      nodeType: 'ValidatedUsernameNode',
+      nodeVersion: '1.0',
+    };
+    /** A page journey whose page node has the one reference to its inner node; `edit` takes a member out of it. */
+    const page = (edit: (journey: Entity) => void) => () => {
+      const journey = pageJourneyOf('ok', 'PageNode');
+      edit(journey);
+      return journey;
+    };
+    const plain = (edit: (journey: Entity) => void) => () => {
+      const journey = journeyOf('ok');
+      edit(journey);
+      return journey;
+    };
+    const REFUSED = 'refused';
+    const NAMED = 'named';
+    const ROWS: [
+      string,
+      Record<string, unknown>,
+      () => Entity,
+      typeof REFUSED | typeof NAMED,
+    ][] = [
+      [
+        'the display name of a node, in the tree',
+        { displayName: 'Polluted' },
+        plain((journey) => delete journey.tree.nodes[uuid(1)].displayName),
+        NAMED,
+      ],
+      [
+        'the tree of the export',
+        { tree: journeyOf('ok').tree },
+        plain((journey) => delete journey.tree),
+        REFUSED,
+      ],
+      [
+        'the _id of the tree',
+        { _id: 'ok' },
+        plain((journey) => delete journey.tree._id),
+        REFUSED,
+      ],
+      [
+        'the list of the nodes of a page node',
+        { nodes: [PROTOTYPE_PAGE_NODE] },
+        page((journey) => delete journey.nodes[uuid(1)].nodes),
+        REFUSED,
+      ],
+      [
+        'the type of a node',
+        { _type: { _id: 'DataStoreDecisionNode' } },
+        plain((journey) => delete journey.nodes[uuid(1)]._type),
+        REFUSED,
+      ],
+      [
+        'the _id of a reference to an inner node',
+        { _id: uuid(2) },
+        page((journey) => delete journey.nodes[uuid(1)].nodes[0]._id),
+        REFUSED,
+      ],
+      [
+        'the display name of a reference to an inner node',
+        { displayName: 'Polluted' },
+        page((journey) => delete journey.nodes[uuid(1)].nodes[0].displayName),
+        NAMED,
+      ],
+    ];
+
+    it.each(ROWS)(
+      'does not read %s from Object.prototype',
+      async (_site, polluted, make, expected) => {
+        const clean = split({ ok: make() });
+
+        const result = await withPollutedPrototype(polluted, () =>
+          split({ ok: make() })
+        );
+
+        if (expected === REFUSED) {
+          expect(result.findings).toEqual([
+            { kind: 'refused', id: 'alpha/ok', message: expect.any(String) },
+          ]);
+          expect(pathsOf(result)).toEqual([]);
+        } else {
+          expect(result.findings).toEqual(clean.findings);
+          expect(pathsOf(result)).toEqual(pathsOf(clean));
+          expect(pathsOf(result).join()).not.toContain('Polluted');
+        }
+        for (const member of Object.keys(polluted)) {
+          expect(Object.hasOwn(Object.prototype, member)).toBe(false);
+        }
+      }
+    );
+  });
+
   it('reads the members that an object holds itself: a member of Object.prototype gives a node no id and a journey no node', async () => {
     const noOwnId = journeyOf('noid');
     delete noOwnId.nodes[uuid(1)]._id;
