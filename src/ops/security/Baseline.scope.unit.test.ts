@@ -220,6 +220,77 @@ describe('a comparison reads what it is given from the objects that it is given'
   });
 });
 
+/**
+ * Run with a member that the prototypes of the objects that the library makes
+ * have as a definition, not as a plain value: a member that cannot be assigned
+ * (`readonly`) or one whose setter swallows what is assigned (`swallow`). The
+ * definitions are taken away afterwards, whatever the function does.
+ */
+function withPrototypeDefinition(
+  name: string,
+  kind: 'readonly' | 'swallow',
+  run: () => void
+): void {
+  const targets = [
+    Object.prototype,
+    Object.getPrototypeOf(structuredClone({})) as object,
+  ];
+  const saved = new Map<object, PropertyDescriptor | undefined>();
+  try {
+    for (const target of new Set(targets)) {
+      saved.set(target, Object.getOwnPropertyDescriptor(target, name));
+      Object.defineProperty(
+        target,
+        name,
+        kind === 'readonly'
+          ? {
+              value: ['idm'],
+              writable: false,
+              enumerable: false,
+              configurable: true,
+            }
+          : {
+              get: () => ['idm'],
+              set: () => undefined,
+              enumerable: false,
+              configurable: true,
+            }
+      );
+    }
+    run();
+  } finally {
+    for (const [target, descriptor] of saved)
+      if (descriptor) Object.defineProperty(target, name, descriptor);
+      else delete (target as Record<string, unknown>)[name];
+  }
+}
+
+describe('the components of the next baseline are defined, not assigned', () => {
+  it.each(['readonly', 'swallow'] as const)(
+    'holds the union as a member of its own whatever a prototype defines under that name (%s)',
+    (kind) => {
+      // a baseline that names its components, and a run whose metadata does not
+      const stored = baseline();
+      withPrototypeDefinition('components', kind, () => {
+        const next = compareSecurityBaseline([alpha], {
+          baseline: stored,
+          now: NOW,
+          metadata: {
+            environment: { deployment: 'cloud', realms: ['/alpha'] },
+          },
+        }).nextBaseline as unknown as {
+          environment: Record<string, unknown>;
+        };
+        expect(Object.hasOwn(next.environment, 'components')).toBe(true);
+        expect(next.environment.components).toEqual(['am', 'idm']);
+        expect(JSON.parse(JSON.stringify(next)).environment.components).toEqual(
+          ['am', 'idm']
+        );
+      });
+    }
+  );
+});
+
 describe('what a run resolves and prunes: the components that it covered, and for am the realm', () => {
   const resolvedBy = (
     components: SecurityComponent[] | undefined,
@@ -522,6 +593,68 @@ describe('accepting findings of a check that has no realm', () => {
       );
     }
     expect(stored).toEqual(before);
+  });
+
+  it('says that a check is not in the baseline, and not that its findings belong to no realm, when a realm is named for it', () => {
+    const stored = baseline();
+    const before = structuredClone(stored);
+    for (const realm of ['/alpha', '/', '/bravo'])
+      expect(() =>
+        accept(stored, { ...base, check: 'nope.not-a-check', realm })
+      ).toThrow(`No findings for check in realm ${realm}: nope.not-a-check`);
+    expect(() =>
+      accept(stored, { ...base, check: 'nope.not-a-check' })
+    ).toThrow('No findings for check: nope.not-a-check');
+    expect(stored).toEqual(before);
+  });
+
+  it('accepts one check id that is on a record of am and on a record that has no realm: a realm takes only the record of that realm', () => {
+    const shared = 'shared.check';
+    const stored = compareSecurityBaseline(
+      [
+        finding({ check: shared }),
+        finding({
+          id: 'SEC-ATH-00000002',
+          realm: '/bravo',
+          check: shared,
+          subject: { type: 'authn-settings', id: '/bravo' },
+        }),
+        idm({ check: shared }),
+      ],
+      { now: NOW }
+    ).nextBaseline;
+    const statuses = (accepted: SecurityBaseline) =>
+      Object.fromEntries(
+        Object.entries(accepted.findings).map(([id, record]) => [
+          id,
+          record.status,
+        ])
+      );
+    // the realm of am: the record of that realm only, never the record that has no realm
+    expect(
+      statuses(accept(stored, { ...base, check: shared, realm: '/alpha' }))
+    ).toEqual({
+      'SEC-ATH-00000001': 'acknowledged',
+      'SEC-ATH-00000002': 'open',
+      'SEC-IDM-00000001': 'open',
+    });
+    // a realm that has no record of the check: the record that has no realm is not taken for it
+    const other = compareSecurityBaseline(
+      [finding({ check: shared }), idm({ check: shared })],
+      { now: NOW }
+    ).nextBaseline;
+    expect(() =>
+      accept(other, { ...base, check: shared, realm: '/bravo' })
+    ).toThrow('No findings for check in realm /bravo: shared.check');
+    // no realm, and a check that is in one realm only: every record of the check
+    expect(statuses(accept(other, { ...base, check: shared }))).toEqual({
+      'SEC-ATH-00000001': 'acknowledged',
+      'SEC-IDM-00000001': 'acknowledged',
+    });
+    // no realm, and a check that is in two realms: the realm must be named, whatever the record that has none
+    expect(() => accept(stored, { ...base, check: shared })).toThrow(
+      'name the realm to accept check shared.check in'
+    );
   });
 
   it('accepts one finding that has no realm by its id', () => {

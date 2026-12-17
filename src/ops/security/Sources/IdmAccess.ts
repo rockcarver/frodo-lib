@@ -31,11 +31,11 @@ export interface IdmAccessRule {
   /** The identity of the rule, see {@link idmAccessRuleIdentity}. */
   _id: string;
   pattern: string;
-  /** The roles, trimmed, each once, in order. */
+  /** The roles, trimmed, each once, sorted. */
   roles: string[];
-  /** The methods, trimmed and in lower case, each once, in order. */
+  /** The methods, trimmed and in lower case, each once, sorted. */
   methods: string[];
-  /** The actions, trimmed and in lower case, each once, in order. */
+  /** The actions, trimmed and in lower case, each once, sorted. */
   actions: string[];
   /** Whether the rule has a custom authorisation script. Never the script. */
   hasCustomAuthz: boolean;
@@ -49,7 +49,7 @@ export interface IdmAccessRuleParts {
   actions: string[];
   /** The servlet of the rule, trimmed; the empty text when it has none. */
   servlet: string;
-  /** The patterns that the rule excludes, trimmed, each once, in order. */
+  /** The patterns that the rule excludes, trimmed, each once, sorted. */
   excludePatterns: string[];
 }
 
@@ -138,8 +138,8 @@ function cappedText(text: string, position: number): string {
 
 /**
  * The items of a member that is a text of items separated by commas, or a list
- * of such texts: each item trimmed, the empty ones left out, each once, in
- * order. A member that is not there is no item. Any other member is refused,
+ * of such texts: each item trimmed, the empty ones left out, each once, and
+ * sorted. A member that is not there is no item. Any other member is refused,
  * because a rule that cannot be read must not be skipped: it could be the one
  * that matters.
  */

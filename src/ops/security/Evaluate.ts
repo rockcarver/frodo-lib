@@ -1065,10 +1065,13 @@ export async function runSecurityChecks({
     collisions.set(finding.id, (collisions.get(finding.id) ?? 0) + 1);
   for (const finding of findings) {
     if ((collisions.get(finding.id) ?? 0) < 2) continue;
+    // the realm as the first digest of this run took it: the realm of the run
+    // for a finding of the component `am`, none for every other component, and
+    // never a member that a prototype gives the finding
     const digest = securityFindingDigest({
       component: finding.component,
       check: finding.check,
-      realm: finding.realm,
+      realm: finding.component === 'am' ? realm : undefined,
       subjectType: finding.subject.type,
       subjectId: wholeSubjectIds.get(finding) ?? finding.subject.id,
     });

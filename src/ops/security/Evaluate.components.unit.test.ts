@@ -9,6 +9,7 @@
  */
 import { jest } from '@jest/globals';
 import { findShortCollision } from '../../test/utils/SecurityCollisionKit';
+import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
 import {
   runSecurityChecks,
   securityFindingDigest,
@@ -297,18 +298,19 @@ describe('a finding of a component that has no realm', () => {
     );
   });
 
-  it('gives a longer id to two findings that collide, cut from the digest that has no realm in it', async () => {
-    const digestOf = (id: string) =>
-      securityFindingDigest({
-        component: 'idm',
-        check: 'xx.idm-policy',
-        subjectType: 'idm-access-rule',
-        subjectId: id,
-      });
-    const pair = findShortCollision(
-      (id) => digestOf(id).slice(0, 8),
-      (index) => `rule-${index}`
-    );
+  /** Two access rules whose findings collide on the short id, and the run that makes their longer ids. */
+  const digestOf = (id: string) =>
+    securityFindingDigest({
+      component: 'idm',
+      check: 'xx.idm-policy',
+      subjectType: 'idm-access-rule',
+      subjectId: id,
+    });
+  const pair = findShortCollision(
+    (id) => digestOf(id).slice(0, 8),
+    (index) => `rule-${index}`
+  );
+  const collide = async () => {
     const captures: SecurityFindingCapture[] = [];
     const { findings } = await runSecurityChecks({
       checks: [idmCheck()],
@@ -317,6 +319,11 @@ describe('a finding of a component that has no realm', () => {
         pair.map((_id) => ({ _id, pattern: 'policy/*', roles: [] })),
       onFinding: (capture) => captures.push(capture),
     });
+    return { findings, captures };
+  };
+
+  it('gives a longer id to two findings that collide, cut from the digest that has no realm in it', async () => {
+    const { findings, captures } = await collide();
     expect(findings.map((finding) => finding.id).sort()).toEqual(
       pair.map((id) => `SEC-XID-${digestOf(id).slice(0, 12)}`).sort()
     );
@@ -326,5 +333,24 @@ describe('a finding of a component that has no realm', () => {
       expect(
         securityFindingIdMatches(capture.finding.id, 'XID', capture.digest)
       ).toBe(true);
+  });
+
+  it('gives the longer id of a finding that has no realm the same digest whatever a polluted prototype holds as its realm', async () => {
+    const clean = await collide();
+    // worked out before the pollution: the helper that makes the digest reads a realm that is left out from its argument
+    const expected = pair
+      .map((id) => `SEC-XID-${digestOf(id).slice(0, 12)}`)
+      .sort();
+    await withPollutedPrototypes({ realm: '/zzz' }, async () => {
+      const { findings, captures } = await collide();
+      expect(findings.map((finding) => finding.id)).toEqual(
+        clean.findings.map((finding) => finding.id)
+      );
+      expect(findings.map((finding) => finding.id).sort()).toEqual(expected);
+      for (const capture of captures)
+        expect(
+          securityFindingIdMatches(capture.finding.id, 'XID', capture.digest)
+        ).toBe(true);
+    });
   });
 });

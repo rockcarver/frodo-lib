@@ -193,6 +193,48 @@ describe('the rules that an answer holds', () => {
     expect(spaced._id).not.toBe(plain._id);
   });
 
+  it('reads the excluded patterns exactly: two rules that exclude patterns that differ only in case are two rules', () => {
+    const [upper, lower] = deriveIdmAccessRules(
+      entity(
+        rule({ excludePatterns: 'Policy/*' }),
+        rule({ excludePatterns: 'policy/*' })
+      )
+    );
+    expect(lower).toBeDefined();
+    expect(upper._id).not.toBe(lower._id);
+    expect(upper._id).toBe(
+      `["policy/*",["${AUTHORIZED}"],["action","read"],["*"],"",["Policy/*"]]`
+    );
+    expect(lower._id).toBe(
+      `["policy/*",["${AUTHORIZED}"],["action","read"],["*"],"",["policy/*"]]`
+    );
+    // so a rule with a script and one without are not made one rule by the case of an excluded pattern
+    const [withScript, without] = deriveIdmAccessRules(
+      entity(
+        rule({ excludePatterns: ['A'], customAuthz: 'a script' }),
+        rule({ excludePatterns: ['a'] })
+      )
+    );
+    expect(withScript.hasCustomAuthz).toBe(true);
+    expect(without.hasCustomAuthz).toBe(false);
+  });
+
+  it('reads a pattern that is only blanks as a pattern, exactly as it is, and never as no pattern', () => {
+    const [blanks, one] = deriveIdmAccessRules(
+      entity(rule({ pattern: '  ' }), rule({ pattern: ' ' }))
+    );
+    expect(blanks.pattern).toBe('  ');
+    expect(one.pattern).toBe(' ');
+    expect(blanks._id).not.toBe(one._id);
+    expect(blanks._id).toBe(
+      `["  ",["${AUTHORIZED}"],["action","read"],["*"],"",[]]`
+    );
+    // only a pattern that is the empty text is no pattern
+    expect(
+      refusal(() => deriveIdmAccessRules(entity(rule({ pattern: '' }))))
+    ).toBe(`${PREFIX}: rule 1 has no pattern`);
+  });
+
   it('reads a member that is not there as no item, and a rule with no roles is a rule', () => {
     const [bare] = deriveIdmAccessRules(entity({ pattern: 'a' }));
     expect(bare).toMatchObject({
@@ -419,6 +461,31 @@ describe('an answer that cannot be read as access rules is refused, and no rule 
     expect(
       refusal(() => deriveIdmAccessRules(entity(rule({ roles: sparse }))))
     ).toBe(reason);
+  });
+
+  it('refuses a hole in a list of text, and never reads what a polluted prototype puts into it', async () => {
+    const reason = fixed('rule 1 has a list with an item that is not text');
+    const holed = () => {
+      const list = ['a', 'b', 'c'];
+      delete list[1];
+      return list;
+    };
+    // the hole is refused as it is
+    expect(
+      refusal(() => deriveIdmAccessRules(entity(rule({ roles: holed() }))))
+    ).toBe(reason);
+    // and it is refused when a prototype has text at that index: an item that is not the answer's own is no item
+    await withPollutedPrototypes(
+      { '1': 'internal/role/polluted' },
+      async () => {
+        for (const member of ['roles', 'methods', 'actions', 'excludePatterns'])
+          expect(
+            refusal(() =>
+              deriveIdmAccessRules(entity(rule({ [member]: holed() })))
+            )
+          ).toBe(reason);
+      }
+    );
   });
 
   it('refuses a text or an item that is longer than it reads, and a list that is longer', () => {

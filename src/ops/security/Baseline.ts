@@ -530,9 +530,16 @@ export function compareSecurityBaseline(
       ...(Array.isArray(componentsBefore) ? componentsBefore : []),
       ...(Array.isArray(componentsToKeep) ? componentsToKeep : []),
     ];
-    environment.components = securityComponents().filter((component) =>
-      named.includes(component)
-    );
+    // defined as an own member, not assigned: an assignment would meet a setter
+    // or a read-only member that a polluted prototype has under this name
+    Object.defineProperty(environment, 'components', {
+      value: securityComponents().filter((component) =>
+        named.includes(component)
+      ),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
   Object.assign(next, meta, { schema: 1 });
 
