@@ -10,6 +10,27 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-78] - 2026-12-17
+
+### Added
+- Introduced the ability to select a journey and follow its dependencies in `pullJourneys` and `pushJourneys`. The default behavior now includes a `dependencies` argument with a default value of `['journeys', 'scripts']`, enhancing the functionality by automatically handling dependencies (#1341).
+
+### Security
+- Added a components selector and optional realm for security scans. This feature allows naming the components covered by a scan and introduces the Identity Management (IdM) access source, although no checks currently utilize this source (#1340).
+
+## [v5.0.0-77] - 2026-12-17
+
+### Added
+- Added support for pulling and pushing journeys as file sets, enabling the reading and writing of journey configurations with `frodo.authn.journey.pullJourneys(realm?)` and `frodo.authn.journey.pushJourneys(realm?)` (#1334).
+- Implemented object selection in the pull and push operations for themes, services, and scripts file sets. The operations now accept an optional `select` argument for specifying objects by `id`, `name`, or `prefixes`, and a `realmOrder` for specifying the order of realms (#1332, #1331).
+
+### Fixed
+- Resolved an issue where security scans incorrectly reported the Cloud root realm and inherited session services as incomplete. The scan now correctly identifies applicable and non-applicable sources, preventing false incomplete reports (#1333).
+
+### Security
+- Introduced security mitigation capabilities with methods `frodo.security.mitigate.apply` and `frodo.security.mitigate.revert`, allowing application and reversion of security mitigations for the tree cookie flag (#1330).
+- Enhanced security findings by including the component in every security finding ID and enforcing baselines to include this component. Baselines created before this change are no longer compatible and must be recreated (#1337).
+
 ## [v5.0.0-76] - 2026-12-15
 
 ### Removed
@@ -3335,6 +3356,8 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-78]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-77...v5.0.0-78
+[v5.0.0-77]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-76...v5.0.0-77
 [v5.0.0-76]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-75...v5.0.0-76
 [v5.0.0-75]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-74...v5.0.0-75
 [v5.0.0-74]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-73...v5.0.0-74

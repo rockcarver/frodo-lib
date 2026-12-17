@@ -39,6 +39,13 @@ const finding = (
   ...overrides,
 });
 
+/** A second finding of the same check in the same realm: it is about another subject, so it has another identity. */
+const second = (): SecurityFinding =>
+  finding({
+    id: 'SEC-ATH-00000002',
+    subject: { type: 'authn-settings', id: 'second' },
+  });
+
 function initialBaseline(): SecurityBaseline {
   return compareSecurityBaseline([finding()], {
     now: NOW,
@@ -155,10 +162,9 @@ describe('security baseline comparison', () => {
   });
 
   it('reports and optionally prunes resolved findings', () => {
-    const baseline = compareSecurityBaseline(
-      [finding(), finding({ id: 'SEC-ATH-00000002' })],
-      { now: NOW }
-    ).nextBaseline;
+    const baseline = compareSecurityBaseline([finding(), second()], {
+      now: NOW,
+    }).nextBaseline;
     const result = compareSecurityBaseline([finding()], {
       baseline,
       now: NOW,
@@ -177,7 +183,13 @@ describe('security baseline comparison', () => {
 
   it('sorts baseline entries for reviewable diffs', () => {
     const baseline = compareSecurityBaseline(
-      [finding({ id: 'SEC-ATH-FFFFFFFF' }), finding()],
+      [
+        finding({
+          id: 'SEC-ATH-FFFFFFFF',
+          subject: { type: 'authn-settings', id: 'last' },
+        }),
+        finding(),
+      ],
       { now: NOW }
     ).nextBaseline;
     expect(Object.keys(baseline.findings)).toEqual([
@@ -216,10 +228,9 @@ describe('security baseline acceptance', () => {
   });
 
   it('accepts all findings for a check and rejects impossible dates', () => {
-    const baseline = compareSecurityBaseline(
-      [finding(), finding({ id: 'SEC-ATH-00000002' })],
-      { now: NOW }
-    ).nextBaseline;
+    const baseline = compareSecurityBaseline([finding(), second()], {
+      now: NOW,
+    }).nextBaseline;
     const accepted = acceptSecurityBaseline(baseline, {
       check: 'authn.lockout-disabled',
       reason: 'Reviewed exception',
@@ -725,7 +736,7 @@ describe('every baseline record names its component and, for am, its realm', () 
   });
 
   it.each(['/', '/alpha', 'alpha', '/bravo'])(
-    'never resolves or prunes a record that has no realm when the run is narrowed to the realm %j',
+    'never resolves or prunes a record that has no realm when the run covers only am and is narrowed to the realm %j',
     (realm) => {
       const baseline = {
         schema: 1,
@@ -739,6 +750,7 @@ describe('every baseline record names its component and, for am, its realm', () 
         baseline: baseline as never,
         now: NOW,
         realm,
+        components: ['am'],
         prune: true,
       });
       expect(result.resolved.map((record) => record.id)).not.toContain(
@@ -922,6 +934,7 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
       compareSecurityBaseline([], {
         baseline,
         realm: '/alpha',
+        components: ['am'],
         prune: true,
         now: NOW,
       });
@@ -948,7 +961,7 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
       ) as FrodoError;
       expect(error).toBeInstanceOf(FrodoError);
       expect(error.message).toBe(
-        'No findings for check in realm /alpha: idm.example'
+        'The findings of check idm.example belong to no realm, so a realm cannot be named to accept them'
       );
     });
   });
@@ -1094,7 +1107,7 @@ describe('a baseline is checked once, and the copy that was checked is the copy 
     'refuses a finding that has %s, so that no baseline is handed out that the library would refuse',
     (_name, make) => {
       const sentence =
-        'A finding cannot be put in a baseline: it has no component, no check, or a realm that does not fit its component';
+        'A finding cannot be put in a baseline: it has no component, no check, no id, no subject, or a realm that does not fit its component';
       for (const baseline of [undefined, valid()]) {
         const error = errorOf(() =>
           compareSecurityBaseline([make()], { baseline, now: NOW })
@@ -1160,7 +1173,11 @@ describe('acknowledgement expiry', () => {
 
 describe('baseline documents are checked on entry', () => {
   /** The members that every record has besides its check and its status. */
-  const am = { component: 'am', realm: '/alpha' };
+  const am = {
+    component: 'am',
+    realm: '/alpha',
+    subject: { type: 'authn-settings', id: 'alpha' },
+  };
   const acknowledgement = {
     reason: 'called by an app',
     owner: 'owner',

@@ -16,8 +16,10 @@ jest.unstable_mockModule('./IdpOps', () => ({
 
 jest.unstable_mockModule('./ScriptOps', () => ({
   getLibraryScriptNames: jest.fn(() => []),
+  mergeScriptsConfig: jest.fn(),
   readScript: jest.fn(async () => undefined),
   readScriptByName: jest.fn(),
+  splitScriptsConfig: jest.fn(),
   updateScript: jest.fn(),
 }));
 

@@ -23,6 +23,10 @@ import {
 } from './Catalogue';
 import policyDefaultsJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
+  resolveSecurityComponents,
+  securityComponentOfSource,
+} from './Components';
+import {
   deepMergeSecurityPolicy,
   runSecurityChecks,
   securityPolicyProblems,
@@ -35,12 +39,14 @@ import {
 } from './Journal';
 import { resolveSecurityWritePlans } from './Mitigate';
 import { revertSecurityMitigations } from './Revert';
+import { securityOwnMember } from './Safety';
 import type {
   SecurityBaseline,
   SecurityCatalogueInput,
   SecurityCatalogueStatus,
   SecurityChecksValidationResult,
   SecurityCheckTestResult,
+  SecurityComponent,
   SecurityDeployment,
   SecurityFinding,
   SecurityLoadedCatalogue,
@@ -83,22 +89,22 @@ export type SecurityChecks = {
 
 export type SecurityBaselines = {
   /**
-   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there.
+   * Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A comparison resolves and prunes only the records of the components it covered (`components`, all when left out) and, for a record of the component `am`, of the realm it was narrowed to; a record that has no realm (every record of another component) is never resolved or pruned by a realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there. A record is about a finding when the two have one identity: the same component, check, realm (in its canonical form), subject type and subject id as the finding shows it. The id that a scan prints is a handle, a label for a person to quote; it is the key that the next baseline files a record under, and it is never read to decide whether a record is about a finding, so a record is found again whatever id its finding has now. Two findings of one identity cannot be told apart: each is reported as new, none is written, and a record of that identity is neither changed nor resolved. The records of the next baseline are in the order of their keys by UTF-16 code unit, whatever the locale.
    * @experimental
    * @param {SecurityFinding[]} findings Current security findings
    * @param {CompareSecurityBaselineOptions} options Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings
    * @returns {SecurityBaselineComparison} the status of each finding, the resolved records, the summary and the next baseline
-   * @throws {FrodoError} if failOn is not one of the six risks, or the baseline is not a usable schema 1 document (a baseline whose records carry no component included)
+   * @throws {FrodoError} if failOn is not one of the six risks, or the baseline is not a usable schema 1 document (a baseline whose records carry no component included, a record that has no subject with a text type and a text id, or two records that are about one finding), or a finding has no text component, check, id or subject, or would make a record that the library refuses
    */
   compare(
     findings: SecurityFinding[],
     options?: CompareSecurityBaselineOptions
   ): ReturnType<typeof compareSecurityBaseline>;
   /**
-   * Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.
+   * Acknowledge one finding, or every finding of one check in one realm (or of a check that has no realm), in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed. The finding of an id is the record filed under that key, by equality (the start of an id selects nothing); the key is the handle that a scan printed, which a later comparison may replace. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.
    * @experimental
    * @param {SecurityBaseline} baseline Baseline to update
-   * @param {AcceptSecurityBaselineOptions} options Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry
+   * @param {AcceptSecurityBaselineOptions} options Finding id or check, realm (required with a check only when the records of that check are in more than one realm, and refused for a check whose records belong to no realm), owner, reason and expiry
    * @returns {SecurityBaseline} a new baseline with the acknowledgement
    * @throws {FrodoError} if the baseline is not usable (a baseline whose records carry no component included), the selector, owner, reason, expiry or realm is not usable, or nothing matches
    */
@@ -152,11 +158,11 @@ export type SecurityMitigations = {
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read.
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete.
    * @experimental
-   * @param {ScanSecurityOptions} options Realm, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
+   * @param {ScanSecurityOptions} options Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
    * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
-   * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, unusable versions, an invalid policy value, an unknown check or family)
+   * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, unusable versions, an invalid policy value, an unknown check or family, components that are empty, not a list or name a component that does not exist, or a realm together with components that do not include `am`)
    */
   scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>;
   /**
@@ -174,8 +180,15 @@ export type Security = {
 };
 
 export interface ScanSecurityOptions {
-  /** The realm to scan; `alpha`, `/alpha` and `/alpha/` are the same realm. Defaults to the deployment's default realm. */
+  /** The realm to scan; `alpha`, `/alpha` and `/alpha/` are the same realm. Defaults to the deployment's default realm. Refused when `components` does not include `am`: the other components have no realm. */
   realm?: string;
+  /**
+   * The components to cover: `am`, `idm`, or both. All of them when it is left
+   * out. The list is copied once; it must not be empty and must name only
+   * components that exist.
+   * @experimental
+   */
+  components?: SecurityComponent[];
   checks?: string[];
   families?: string[];
   findingIds?: string[];
@@ -321,6 +334,7 @@ function prepareSecurity({
 /** Scan one realm with declarative checks and explicit source coverage. */
 export async function scanSecurity({
   realm,
+  components,
   checks: checkIds,
   families,
   findingIds,
@@ -337,6 +351,11 @@ export async function scanSecurity({
   state,
 }: ScanSecurityOptions & { state: State }): Promise<SecurityScanReport> {
   assertSecurityRisk(failOn, 'failOn');
+  // The selection is copied once; the list that comes back is the one used.
+  const selected = resolveSecurityComponents(components);
+  // Without the component `am` there is no realm to scan, so one cannot be named.
+  if (!selected.includes('am') && realm !== undefined && realm !== null)
+    throw new FrodoError(REALM_WITHOUT_AM);
   // A baseline that cannot be used is refused before the first source is read.
   if (baseline !== undefined && baseline !== null)
     validateSecurityBaseline(baseline);
@@ -357,6 +376,13 @@ export async function scanSecurity({
           (family) => family.toUpperCase() === check.family.toUpperCase()
         ))
   );
+  // the realm of the scan: only a scan of the component `am` has one
+  const scanRealm = selected.includes('am') ? targetRealm : undefined;
+  // the checks that this scan covers; a check that has no component stays, and is reported as unreadable by the engine
+  const coveredChecks = selectedChecks.filter((check) => {
+    const component = securityComponentOfSource(check.read);
+    return component === undefined || selected.includes(component);
+  });
   const declaredChecks = declaredSecurityChecks(layers);
   const knownIds = new Set(loaded.checks.map((check) => check.id));
   for (const entry of loaded.notLoaded) knownIds.add(entry.id);
@@ -377,19 +403,21 @@ export async function scanSecurity({
       `Unknown security check or family: ${unknown.join(', ')}`
     );
   const sourceReader =
-    readSource ?? createSecuritySourceReader({ realm: targetRealm, state });
+    readSource ?? createSecuritySourceReader({ realm: scanRealm, state });
   try {
     const evaluated = await runSecurityChecks({
       checks: selectedChecks,
       policy,
       deployment,
-      realm: targetRealm,
+      realm: scanRealm,
+      components: selected,
       readSource: sourceReader,
       only: checkIds ?? null,
     });
     const compared = compareSecurityBaseline(evaluated.findings, {
       evaluatedChecks: evaluated.evaluatedChecks,
-      realm: targetRealm,
+      realm: scanRealm,
+      components: selected,
       baseline,
       now,
       failOn,
@@ -399,7 +427,8 @@ export async function scanSecurity({
           alias: state.getAlias(),
           host: state.getHost(),
           deployment,
-          realms: [targetRealm],
+          realms: scanRealm === undefined ? [] : [scanRealm],
+          components: selected,
         },
         tool: {
           frodoLib: runtimeVersions.lib,
@@ -453,7 +482,8 @@ export async function scanSecurity({
       environment: {
         host: state.getHost(),
         deployment,
-        realms: [targetRealm],
+        realms: scanRealm === undefined ? [] : [scanRealm],
+        components: selected,
       },
       catalogue: {
         version: BUILTIN_SECURITY_CATALOGUE.catalogue,
@@ -473,7 +503,7 @@ export async function scanSecurity({
         checksSkipped: evaluated.skipped,
         sourcesUnreadable: evaluated.unreadable,
         advisoryOnly:
-          selectedChecks.length -
+          coveredChecks.length -
           evaluated.checksRun -
           evaluated.notApplicable.length,
         checksDisabled: loaded.disabled.length,
@@ -495,7 +525,9 @@ export async function scanSecurity({
   } catch (error) {
     if (error instanceof FrodoError) throw error;
     throw new FrodoError(
-      `Error scanning security configuration in ${targetRealm}`,
+      scanRealm === undefined
+        ? 'Error scanning security configuration'
+        : `Error scanning security configuration in ${scanRealm}`,
       error
     );
   }
@@ -530,21 +562,32 @@ function realmOfFindings(
 ): string | undefined {
   if (!Array.isArray(findings))
     throw new FrodoError(`The findings to ${verb} are not a list`);
-  for (const [position, finding] of findings.entries())
+  for (const [position, finding] of findings.entries()) {
+    // the realm is the finding's own member: a prototype gives no finding one
+    const own = finding ? securityOwnMember(finding, 'realm') : undefined;
     if (
       !finding ||
       typeof finding !== 'object' ||
       typeof finding.id !== 'string' ||
       typeof finding.check !== 'string' ||
-      typeof finding.realm !== 'string' ||
-      (verb === 'apply' && securityRealmProblem(finding.realm))
+      (own !== undefined && typeof own !== 'string') ||
+      (verb === 'apply' && own !== undefined && securityRealmProblem(own))
     )
       throw new FrodoError(
         `The entry ${position} of the findings to ${verb} is not a finding`
       );
+    // a finding that belongs to no realm is not read as one of the root realm,
+    // and nothing is planned or written for it
+    if (own === undefined)
+      throw new FrodoError(
+        `The entry ${position} of the findings to ${verb} belongs to no realm, and the mitigation of such a finding is not offered`
+      );
+  }
   if (!findings.length) return undefined;
   const realms = new Set(
-    findings.map((finding) => canonicalSecurityRealm(finding.realm))
+    findings.map((finding) =>
+      canonicalSecurityRealm(securityOwnMember(finding, 'realm') as string)
+    )
   );
   if (realms.size > 1)
     throw new FrodoError(
@@ -743,6 +786,10 @@ function optionsOfCall<O, F extends object>(options: O, fixed: F): O & F {
   }
   return Object.assign(copy, fixed);
 }
+
+/** The sentence that refuses a realm when the components do not include the one that has realms. */
+const REALM_WITHOUT_AM =
+  'A realm was given, but the components do not include am, the only component that has realms';
 
 const NO_JOURNAL_HOOK =
   'A journal hook (saveJournal) is required: a write is never made without a place for its journal';
@@ -1111,8 +1158,11 @@ export function acceptBaseline({
 }
 
 export default (state: State): Security => ({
-  scan(options: ScanSecurityOptions = {}) {
-    return scanSecurity({ ...options, state });
+  // async: what is wrong with the options is a rejection, as for every other
+  // refusal of the call; the options are copied into an object that inherits
+  // nothing, so that no option is read from a prototype
+  async scan(options: ScanSecurityOptions = {}) {
+    return scanSecurity(optionsOfCall(options, { state }));
   },
   describe(finding: SecurityFinding) {
     return describeSecurityFinding({ finding, state });

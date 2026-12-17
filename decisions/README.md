@@ -88,3 +88,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0024 | [A read does not hide a refusal, and the export skips it](0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md) | accepted |
 | 0025 | [A security mitigation is written only by an allow-listed writer that journals before the write and reads back after it](0025-a-security-mitigation-is-written-only-by-an-allow-listed-writer-that-journals-before-the-write-and-reads-back-after-it.md) | accepted |
 | 0026 | [A security finding id is made by one function from its component, check, realm and subject](0026-a-security-finding-id-is-made-by-one-function-from-its-component-check-realm-and-subject.md) | proposed |
+| 0027 | [A security baseline matches a finding by its identity, and the id is a handle](0027-a-security-baseline-matches-a-finding-by-its-identity-and-the-id-is-a-handle.md) | proposed |

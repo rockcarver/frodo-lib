@@ -2191,13 +2191,15 @@ releases missed):
   node, and the inner nodes of a page node in
   `.../nodes/<display name> - <node id>/<display name> - <inner node id>.json`.
   They have no `Config` in their names, so that they sit beside `exportJourneys` and
-  `importJourneys`. A pull is `exportJourneys` with no dependencies (no scripts,
-  themes, e-mail templates, SAML entities, social identity providers or custom
-  nodes), and a push is `importJourneys` with no dependencies, with the ids of the
-  nodes kept and with the journeys validated. Neither function has a `select` or a
-  way to pull or push dependencies yet, so a command line that moves to them keeps
-  its own code for the scripts of a journey and for a journey that is named. The
-  functions differ in these ways, so a command line that moves to them changes with
+  `importJourneys`. In 5.0.0-77, the first release that had them, a pull was
+  `exportJourneys` with no dependencies (no scripts, themes, e-mail templates, SAML
+  entities, social identity providers or custom nodes), and a push was
+  `importJourneys` with no dependencies, with the ids of the nodes kept and with the
+  journeys validated; the functions had no `select` and no `dependencies`. The next
+  item tells what they take since, and that what they do by default changed: they
+  now also pull and push the scripts that the journeys name. What follows holds in
+  5.0.0-77 and, but for the scripts, in the releases after it. The functions differ
+  from the commands in these ways, so a command line that moves to them changes with
   them:
   - A journey that cannot be read does not stop the others. When a node of its tree
     cannot be read (a node that the tenant does not have is the usual case) the pull
@@ -2266,9 +2268,74 @@ releases missed):
     through the console of the library, as they do for every caller; `pullJourneys`
     and `pushJourneys` print nothing of their own.
   - The type is in the registry (`journeys` 130 for a pull and 280 for a push) and is
-    left out of MCP for now. Not part of these two functions: the dependencies of a
-    journey, a selection of journeys, the delete of journeys, enable and disable, and
-    the guard that a replace-all or a delete of journeys needs.
+    left out of MCP for now. Not part of these two functions: the delete of journeys,
+    enable and disable, and the guard that a replace-all or a delete of journeys
+    needs.
+
+- New in 5.x, experimental: `frodo.authn.journey.pullJourneys` and `pushJourneys`
+  take a selection and a list of dependencies, and **what they pull and push by
+  default is not what they did in 5.0.0-77**. The two functions are experimental: the
+  documentation of each carries `@experimental`, which says that the dependencies
+  that a pull and a push of the journeys follow, and the files that they write for
+  them, may change in any release. What is experimental is not bound by the
+  records about compatibility: see
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
+  (experimental features are not bound by compatibility records). The signatures are
+  `pullJourneys(realm?, select?, dependencies?)` and
+  `pushJourneys(reader, realm?, select?, dependencies?)`.
+  - `select` is the selection of the other types of the file sets, exactly one of
+    `{ id }`, `{ name }` (the name of a journey is its id) and `{ prefixes }`. A pull
+    of one journey reads that journey with the requests for it, and not the list of
+    the journeys of the realm; a push lists the folders of the journeys, reads the tree
+    of each to learn which journey it holds, and reads the nodes of the journeys that
+    it writes only. A pull with a selection owns no folder, so that a caller that
+    cleans the folders that a file set owns removes nothing that was not named.
+  - `dependencies` is a list of the keys of the types whose objects a journey needs
+    and that are pulled and pushed with it: `journeys` (the journeys that the nodes of
+    a journey call, an inner journey node and a back channel initialization node, to
+    any depth; with a selection only, for without one every journey of the realm is
+    pulled and pushed anyway) and `scripts` (the scripts that the nodes of the
+    journeys name). **Left out, it is `['journeys', 'scripts']`.** A key that is none
+    of these is refused, with the keys that are allowed in the message and nothing sent
+    (a pull gives one `refused` finding, a push throws before it reads a file).
+  - **A pull** now also writes the scripts that the nodes of the journeys name, in the
+    files of a pull of the scripts (`realms/<realm folder>/scripts/scripts-config/<id>.json`
+    and the text in `scripts-content/<context>/<name>.js`), where 5.0.0-77 wrote the
+    journeys and nothing else. A scripted node counts when its script is an id and
+    not `[Empty]`, and when the node uses its script by the rule that the validation
+    of a journey has (a decision node that is scripted always does; a device match
+    node does when its `useScript` is true). Each script is read once for each
+    realm, by its id, whatever the number of the journeys that name it, and the files
+    are those that `pullScriptsConfig` writes for the same scripts (the same bytes,
+    the same `_rev` handling, the same text of the script); a script that is not
+    JavaScript is the finding of the scripts, and has no file. A folder of the scripts
+    is never owned by the pull, for it holds scripts that no journey names. A journey
+    or a script that is needed and cannot be read is one `unreadable` finding for it
+    and the others are written.
+  - **A push** now also reads the files of the scripts of the realm, as a push of the
+    scripts reads them, and writes the scripts that the journeys it pushes name, with
+    the journey (the import writes them before the nodes), where 5.0.0-77 wrote the
+    journeys and nothing else. A journey that names a script that no usable file of
+    the scripts of its realm holds is refused alone: its outcome has an error that
+    names the script, and nothing is written for it. A push of journey files that an
+    earlier pull wrote, with no files of scripts, therefore refuses every journey that
+    has a scripted node; a journey with none is pushed as before. The ESVs that the
+    text of a script names are checked with the journey that names it, which is
+    refused alone when the tenant does not hold one. A script that is the same as the
+    tenant's is not written again.
+  - **To get the result of 5.0.0-77**, pass an empty list, `[]`: a pull then writes
+    the journeys and no script, and a push writes the journeys and no script and
+    reads no file of the scripts. `['journeys']` is the same for a call that has no
+    selection (the journeys that are needed are already all of the journeys), and
+    with a selection it adds the journeys that the selected ones need.
+  - Other things that a caller sees in the scripts and the journeys that a journey
+    needs: a text that has no final newline gets one in its file, and a tab or a line
+    end is kept as the text has it (the files of the pull of the scripts); a script
+    that is not JavaScript is not written, and is a `not-of-type` finding; a script
+    that cannot be read is an `unreadable` finding that has its id; a journey that a
+    node names and that the tenant does not have is an `unreadable` finding that has
+    its id, and a back channel initialization node is followed to its journey as an
+    inner journey node is.
 
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
   JavaScript scripts of every realm, or of one realm). They carry the logic that

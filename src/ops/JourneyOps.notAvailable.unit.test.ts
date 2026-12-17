@@ -37,8 +37,10 @@ jest.unstable_mockModule('./NodeOps', () => ({
 }));
 jest.unstable_mockModule('./ScriptOps', () => ({
   getLibraryScriptNames: jest.fn(() => []),
+  mergeScriptsConfig: jest.fn(),
   readScript: jest.fn(async () => undefined),
   readScriptByName: jest.fn(),
+  splitScriptsConfig: jest.fn(),
   updateScript: jest.fn(),
 }));
 const actualIdpOps = await import('./IdpOps');

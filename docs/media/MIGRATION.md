@@ -1914,10 +1914,49 @@ releases missed):
     it. A push of a service is not atomic (the service, then each next descendent, as
     `importService` does), and a failure in the middle is the failed outcome of that
     service.
-  - Neither type has the options `select`, `clean` or `overrides`; a command line
-    narrows a pull after it, as it does for the locales. Neither type replaces a
+  - Neither type has the options `clean` or `overrides`. Neither type replaces a
     secret: a member of a service whose name is a secret is written as the tenant
     holds it (see https://github.com/rockcarver/frodo-lib/issues/1303).
+  - A pull and a push can be narrowed to one theme or service, or to some, with the
+    new argument `select` of `pullThemesConfig`, `pushThemesConfig`,
+    `pullServicesConfig` and `pushServicesConfig` (on the facade, after `realm`, and
+    as the functions of the module), a value of the type `ObjectSelector` (exported
+    from the package root). The themes take exactly one of `{ id }`, `{ name }` and
+    `{ prefixes }` as the scripts do; the services take `{ id }` only (the id of the
+    type of the service, which is what the list of the tenant names it by), and
+    refuse the other two as a selection that this type does not take. Without it
+    nothing changes. A pull of themes sends the requests of the pull of every theme
+    and keeps the folders and the findings of the selected themes; its findings have
+    the `name` of the theme when it has one, and the file set owns the folder of each
+    theme that was written and no other, so that a caller that cleans owned folders
+    does not remove the themes that were left out. A pull of services reads the list
+    of services of each realm and then only the selected service and its next
+    descendents (a service that was not selected is not read, so it cannot collide
+    with the selected one, and the file set owns no folder); a realm that was read
+    and lists no service with the id is an `unreadable` finding. A push reads and
+    fills every file and folder as it does for every object, and matches the object
+    that a file holds: only a selected theme or service has its pages or next
+    descendents read, its ESVs checked and is written (the themes of a realm with
+    the same one write, which removes no other theme of the realm; a selected theme
+    that is the default theme makes the others of its realm not default, as it does
+    when every theme is pushed), and the files of the others have no outcome. A
+    file that cannot be used is the error of its outcome, unless the selected
+    object was found in another file of its realm: its outcome is then `skipped`.
+    A realm that has no file for the id or name that was selected, and no file
+    that failed, has one outcome whose error says so and whose id is the realm
+    folder. A selection that is refused is one `refused` finding of a pull, which
+    sends nothing, and the error of a push, which lists and reads nothing, as it is
+    for the scripts.
+  - `pushThemesConfig` and `pushServicesConfig` have the new last argument
+    `realmOrder`, `'realm-name'` (the default) or `'folder-name'`, which is the order
+    in which they visit the realms that the file set has folders for when no one
+    realm was asked for: the order of the names of the realms, in which the root
+    realm of a deployment that is not Cloud comes first, or the order of the names of
+    the folders below `realms`, in which the folder `root` is where its name puts it.
+    It changes the order of the outcomes and of the requests and nothing else; the
+    default is the order that the push has always had (the documentation said that
+    it was the order of the realm folders, which it was not), and a text that is
+    none of the two is refused before a folder is listed or read.
   - The two types are in the registry (`themes` 290 for a pull and 220 for a push,
     `services` 270 and 270) and are left out of MCP for now.
 
@@ -2144,6 +2183,160 @@ releases missed):
   - The type is in the registry (`managed-objects` 160 for a pull and 150 for a
     push) and the two functions are left out of MCP for now.
 
+- New in 5.x: `frodo.authn.journey.pullJourneys` and `pushJourneys` (the journeys of
+  every realm, or of one realm). They carry the logic that the config-manager
+  commands of frodo-cli had for the journeys of a realm, with the files that the
+  commands wrote: `realms/<realm>/journeys/<id>/<id>.json` for the tree,
+  `realms/<realm>/journeys/<id>/nodes/<display name> - <node id>.json` for each
+  node, and the inner nodes of a page node in
+  `.../nodes/<display name> - <node id>/<display name> - <inner node id>.json`.
+  They have no `Config` in their names, so that they sit beside `exportJourneys` and
+  `importJourneys`. In 5.0.0-77, the first release that had them, a pull was
+  `exportJourneys` with no dependencies (no scripts, themes, e-mail templates, SAML
+  entities, social identity providers or custom nodes), and a push was
+  `importJourneys` with no dependencies, with the ids of the nodes kept and with the
+  journeys validated; the functions had no `select` and no `dependencies`. The next
+  item tells what they take since, and that what they do by default changed: they
+  now also pull and push the scripts that the journeys name. What follows holds in
+  5.0.0-77 and, but for the scripts, in the releases after it. The functions differ
+  from the commands in these ways, so a command line that moves to them changes with
+  them:
+  - A journey that cannot be read does not stop the others. When a node of its tree
+    cannot be read (a node that the tenant does not have is the usual case) the pull
+    gives one `unreadable` finding for the journey, which has the id of the journey
+    and the ids of the nodes in its message, and no files for it; the other journeys
+    are pulled, and the folder of the realm is not owned by the pull. A journey whose
+    validation finds anything is pulled all the same, with one `notice` finding that
+    counts its errors and its warnings.
+  - A push gives one outcome for each folder of a journey. A journey that does not
+    validate (a node that its tree names is missing, a connection leads nowhere) is a
+    failed outcome whose cause holds the validation errors of the import, and nothing
+    of it is written; a journey that needs a journey that is neither installed nor in
+    the files fails alone; a failed write is the error of its journey, without its
+    request (the request holds the bearer token and the body). The other journeys are
+    written, whatever the order of the folders: the import writes a journey that is
+    needed before the journey that needs it. A realm folder that holds no folder of a
+    journey is left alone: no request is sent for it, and it gives no outcome.
+  - The id of a journey is the `_id` that the file of its tree holds, and the id of a
+    node is the `_id` of its file, never a part of the name of a folder or of a file:
+    a folder that was renamed still pushes the journey under its own id. The id of a
+    journey, of a node and of the type of a node is put into the path of a request, so
+    a push refuses (a failed outcome for its folder, no request) an id that is not one
+    name: `.` or `..`, an id that begins with `;`, holds `/`, `\`, `?`, `#`, `%`, `${`
+    or a control character, or begins or ends with a blank. A pull judges the same ids
+    with the same rule and does not write a file for one: it is a `refused` finding
+    for the journey (the other journeys are written, and the folder of the realm is
+    not owned by the pull), so that a file that a pull wrote can always be pushed. The
+    commands wrote a file for such an id and sent it as it stood. Ids that a tenant has
+    (`Progressive Profiling`, `a.b-c_d:e`) are not changed.
+  - A name that a reader lists in a folder of a journey (the folder of the journey, a
+    file or a folder of its `nodes/`, a file of the folder of the inner nodes of a page
+    node) and that is not one name of a file (`.`, `..`, an empty name, a name with `/`
+    or `\`, a control character) is the failed outcome of that folder, and the reader is
+    never asked for it. A name that is not text, or is longer than 255 bytes, is refused
+    with its path. A control character in the name is written as `\u0001` in the id of
+    the outcome.
+  - Two journeys whose folders are one (ids that differ only in case, on a file system
+    that ignores case) are not both written by a pull: the first is written and the
+    later one is a `collision` finding. In a push, two folders that hold one id, or ids
+    that differ only in case, are not both written either: the first is written and
+    the second is a failed outcome that names the path of the first. A node that is
+    held twice in one journey is a failed outcome for the folder, and so is a file of
+    a node that holds no `_id` or no type that is a text.
+  - A journey that names an ESV placeholder (`&{esv.<name>}`), in its tree or in one
+    of its nodes, for an ESV that the tenant does not hold is refused, as every other
+    push of a file set refuses an object that does so (see the item about the ESV
+    check above, and
+    https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0030-a-script-that-names-an-esv-placeholder-is-written-only-when-the-tenant-holds-that-esv.md
+    ): its outcome has the error with the code `ESV_PLACEHOLDER_UNRESOLVED`, nothing
+    of it is written, and the other journeys are written. The commands wrote it.
+  - The inner nodes of a `CustomPageNode` are written to a folder, and read from it,
+    as the inner nodes of a `PageNode` are; the commands wrote the inner nodes of a
+    `PageNode` only. A node that the tree gives no display name is named by its id
+    alone (`<node id>.json`), where the commands wrote `undefined - <node id>.json`.
+    The name of a file is made as every other name of a file of the file sets: a
+    character that a file name cannot hold is written as `%XX`, and a name that is too
+    long is cut and ends with a checksum of the whole name, so that two long ids that
+    begin alike have two folders. A push never reads the name of a folder or of a file
+    as an id.
+  - Every `${` of a value is written escaped by a pull and read as text by a push (as
+    for every file set); `_rev` and the modified properties of the tree and of each
+    node are kept in the files, as the commands kept them; a secret that a node holds
+    is written as the tenant holds it, as the commands wrote it.
+  - The export and the import print what they print (a count of the journeys with
+    validation findings, a progress indicator, the warnings of the validation)
+    through the console of the library, as they do for every caller; `pullJourneys`
+    and `pushJourneys` print nothing of their own.
+  - The type is in the registry (`journeys` 130 for a pull and 280 for a push) and is
+    left out of MCP for now. Not part of these two functions: the delete of journeys,
+    enable and disable, and the guard that a replace-all or a delete of journeys
+    needs.
+
+- New in 5.x, experimental: `frodo.authn.journey.pullJourneys` and `pushJourneys`
+  take a selection and a list of dependencies, and **what they pull and push by
+  default is not what they did in 5.0.0-77**. The two functions are experimental: the
+  documentation of each carries `@experimental`, which says that the dependencies
+  that a pull and a push of the journeys follow, and the files that they write for
+  them, may change in any release. What is experimental is not bound by the
+  records about compatibility: see
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
+  (experimental features are not bound by compatibility records). The signatures are
+  `pullJourneys(realm?, select?, dependencies?)` and
+  `pushJourneys(reader, realm?, select?, dependencies?)`.
+  - `select` is the selection of the other types of the file sets, exactly one of
+    `{ id }`, `{ name }` (the name of a journey is its id) and `{ prefixes }`. A pull
+    of one journey reads that journey with the requests for it, and not the list of
+    the journeys of the realm; a push lists the folders of the journeys, reads the tree
+    of each to learn which journey it holds, and reads the nodes of the journeys that
+    it writes only. A pull with a selection owns no folder, so that a caller that
+    cleans the folders that a file set owns removes nothing that was not named.
+  - `dependencies` is a list of the keys of the types whose objects a journey needs
+    and that are pulled and pushed with it: `journeys` (the journeys that the nodes of
+    a journey call, an inner journey node and a back channel initialization node, to
+    any depth; with a selection only, for without one every journey of the realm is
+    pulled and pushed anyway) and `scripts` (the scripts that the nodes of the
+    journeys name). **Left out, it is `['journeys', 'scripts']`.** A key that is none
+    of these is refused, with the keys that are allowed in the message and nothing sent
+    (a pull gives one `refused` finding, a push throws before it reads a file).
+  - **A pull** now also writes the scripts that the nodes of the journeys name, in the
+    files of a pull of the scripts (`realms/<realm folder>/scripts/scripts-config/<id>.json`
+    and the text in `scripts-content/<context>/<name>.js`), where 5.0.0-77 wrote the
+    journeys and nothing else. A scripted node counts when its script is an id and
+    not `[Empty]`, and when the node uses its script by the rule that the validation
+    of a journey has (a decision node that is scripted always does; a device match
+    node does when its `useScript` is true). Each script is read once for each
+    realm, by its id, whatever the number of the journeys that name it, and the files
+    are those that `pullScriptsConfig` writes for the same scripts (the same bytes,
+    the same `_rev` handling, the same text of the script); a script that is not
+    JavaScript is the finding of the scripts, and has no file. A folder of the scripts
+    is never owned by the pull, for it holds scripts that no journey names. A journey
+    or a script that is needed and cannot be read is one `unreadable` finding for it
+    and the others are written.
+  - **A push** now also reads the files of the scripts of the realm, as a push of the
+    scripts reads them, and writes the scripts that the journeys it pushes name, with
+    the journey (the import writes them before the nodes), where 5.0.0-77 wrote the
+    journeys and nothing else. A journey that names a script that no usable file of
+    the scripts of its realm holds is refused alone: its outcome has an error that
+    names the script, and nothing is written for it. A push of journey files that an
+    earlier pull wrote, with no files of scripts, therefore refuses every journey that
+    has a scripted node; a journey with none is pushed as before. The ESVs that the
+    text of a script names are checked with the journey that names it, which is
+    refused alone when the tenant does not hold one. A script that is the same as the
+    tenant's is not written again.
+  - **To get the result of 5.0.0-77**, pass an empty list, `[]`: a pull then writes
+    the journeys and no script, and a push writes the journeys and no script and
+    reads no file of the scripts. `['journeys']` is the same for a call that has no
+    selection (the journeys that are needed are already all of the journeys), and
+    with a selection it adds the journeys that the selected ones need.
+  - Other things that a caller sees in the scripts and the journeys that a journey
+    needs: a text that has no final newline gets one in its file, and a tab or a line
+    end is kept as the text has it (the files of the pull of the scripts); a script
+    that is not JavaScript is not written, and is a `not-of-type` finding; a script
+    that cannot be read is an `unreadable` finding that has its id; a journey that a
+    node names and that the tenant does not have is an `unreadable` finding that has
+    its id, and a back channel initialization node is followed to its journey as an
+    inner journey node is.
+
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
   JavaScript scripts of every realm, or of one realm). They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests
@@ -2169,13 +2362,42 @@ releases missed):
     there, where the commands wrote it as it was: a description that holds
     `${NAME}` is written as `\${NAME}`. The text files are written as they are,
     and a push reads them as they are, with no placeholder filled.
-  - A pull cannot be narrowed to one script, by its name, its id or the start of
-    its name, and a push has no name, id or filter for the names of the text
-    files: the caller narrows the file set that a pull gave, and a push pushes
-    every script that the file set holds. A pull of one script by its name was the
-    request `scripts?_queryFilter=name eq "<name>"`; it is now the one list
-    request, and the recordings of a command line that pulls one script by its
-    name have to be made again.
+  - A pull and a push can be narrowed to one script, or to some, with the new
+    last argument `select` of `pullScriptsConfig` and `pushScriptsConfig` (on the
+    facade and as the functions of the module), a value of the new type
+    `ObjectSelector` (exported from the package root) that holds exactly one of
+    `{ id }` (the script with that id), `{ name }` (the script with that name)
+    and `{ prefixes }` (the scripts whose name starts with one of the texts of a
+    list). Without it nothing changes: a pull pulls and a push pushes every
+    script. A pull of one script by its name was the request
+    `scripts?_queryFilter=name eq "<name>"`; it is now the one list request that
+    the pull of every script sends, and the recordings of a caller that pulls one
+    script by its name have to be made again. The pull splits the whole list, so
+    that the file names and the collisions are those of the pull of every script,
+    and keeps the files and the findings of the selected scripts, with the `name`
+    that a finding now has (a new, optional member of `PullFinding`); a realm that
+    was read and holds no script with the id or the name is an `unreadable`
+    finding, and a selection by prefix that matches nothing gives none. The push
+    reads and fills every file of the folder as it does for every script, and
+    matches the script that a file holds, as the file holds it after the
+    placeholders are filled: only a selected script is read for its text, checked
+    for the ESVs that its text names and written, and the files of the other
+    scripts have no outcome. A file that cannot be used is the error of its
+    outcome, unless a selected script was found in another file of its realm: its
+    outcome is then `skipped`. A realm that has no file for an id or a name that
+    was selected, and no file that failed, has one outcome whose error says so
+    and whose id is the realm folder. A selection that is not exactly one of the
+    three, holds an empty text, an empty list or a list with a hole, has any other
+    member, or holds a member that is not a plain value of the object itself (a
+    getter, one that is not enumerable) is one `refused` finding of a pull, which
+    sends nothing, and the error of a push, which lists and reads nothing; a
+    getter or a `Proxy` that throws when it is read is refused in the same way.
+    A member that only the prototype of the selection holds is not read: it is
+    ignored when the selection holds one member itself, and a selection that
+    holds none itself is refused as one that holds none. An id that the answer
+    of the tenant holds twice stands for the script that comes first, the one
+    whose files are written: a selection that names only a later script with
+    that id gives no file.
   - A script that is not a JavaScript script is a `not-of-type` finding of its own
     and has no file, where the commands left it out without a word. A script that
     cannot be written is a `refused` finding and no file is written for it: a text
