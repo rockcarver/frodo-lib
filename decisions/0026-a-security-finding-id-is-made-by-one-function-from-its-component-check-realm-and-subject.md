@@ -21,7 +21,7 @@ A finding id is cut from a digest. That digest was worked out in two places of t
 - The component is the part of the platform that the source of the check belongs to. The library takes it from the source, never from the check or from a caller, and a check does not state it. Only a finding of the Access Management component has a realm, and the digest hashes the realm exactly as it is given.
 - Every baseline record names its component. A record of the Access Management component has a realm and no other record has one.
 - A change of the recipe, or of what a record must carry, may make older baselines unusable. That is allowed while the feature is experimental, which for a library API means that its documentation carries the tag `@experimental` (`scan`, `compare`, `accept` and the types of a finding and of a baseline record do): [experimental features are not bound by compatibility records](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md). A baseline that cannot be read is refused with one fixed sentence that states the fact and says to create it again. It is never converted, never taken for a baseline of one realm and never read as a baseline of new and resolved findings. The sentence names no command and no option of an interface.
-- A comparison resolves and prunes only the records of the realm it scanned, and a record that has no realm is never taken for the root realm.
+- A comparison resolves and prunes only the records of the components it covered and of the checks it evaluated and, for the Access Management component, only those of the realm it scanned, and a record that has no realm is never taken for the root realm.
 
 ## Consequences
 
