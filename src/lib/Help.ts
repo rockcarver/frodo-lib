@@ -3339,6 +3339,27 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<TreeSkeleton>} the updated tree/journey object",
   },
   {
+    typeName: "Journey",
+    methodName: "pullJourneys",
+    signature: "pullJourneys(realm?: string): Promise<PullResult>",
+    description: "Pull the journeys of the realms as a file set: for each journey a folder, `realms/<realm folder>/journeys/<journey id>/`, which holds the tree of the journey, `<journey id>.json`, and a file for each of its nodes in `nodes/`, `<display name> - <node id>.json`; the inner nodes of a page node (`PageNode`, `CustomPageNode`) are in a folder of `nodes/` that has the name of the page node. A node that the journey gives no display name is named by its id. The files are the files that the command line wrote for the journeys. The journeys are read as `exportJourneys` reads them, with no dependencies (no scripts, themes, e-mail templates, SAML entities, social identity providers or custom nodes, which have a type of their own or none yet), the coordinates of the nodes kept and no scripts as lists of lines: for each realm that is visited, the list of the journeys, and for each journey its tree and its nodes. The export prints what it prints (a count of the journeys with validation findings, a progress indicator) through the console of the library. Every `${` of a value is written escaped, so that a push reads it as text and not as a placeholder, `_rev` and the modified properties are kept, and the keys of every file are in order. Everything is written as the tenant holds it: a journey that holds a secret in a node is not changed. What is not written is a finding, and one journey that cannot be written does not stop the others. A journey whose nodes cannot be read (a node that the tenant does not have is the usual case) is one `unreadable` finding that has the id of the journey, `<realm folder>/<id>`, and names the ids of the nodes in its message, and it has no files; a journey whose id is not one name or leaves no name of a folder, or whose export cannot be turned into files, is `refused`; a journey whose folder name is the folder name of another journey on a file system that ignores case is a `collision`; a journey whose validation found anything is written, and is one `notice`. A realm that cannot be read is one `unreadable` finding for the realm, and leaves no files and no owned folder, so that a caller that cleans owned folders does not remove the journeys of a realm that it could not read. A realm that has a journey that could not be read does not own its folder of journeys either. The root realm of a Cloud deployment has no journeys and is one `notice`.",
+    params: [
+      { name: "realm", type: "string", description: "Optional. The one realm to pull; every realm of the deployment when it is left out", required: false },
+    ],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told",
+  },
+  {
+    typeName: "Journey",
+    methodName: "pushJourneys",
+    signature: "pushJourneys(reader: FileSetReader, realm?: string): Promise<PushOutcome[]>",
+    description: "Push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with no dependencies, the ids of the nodes kept and the journeys validated. The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone. The id of a journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file, and it has to be one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, control character or `${`, no blank at an end): a folder that holds one that is not, or a node of a type that is not, is the failed outcome of that folder and nothing is sent for it. Two folders that hold one id, or ids that differ only in case, are not both written: the first is written and the second is a failed outcome that names the path of the first. A journey that names an ESV placeholder, in the tree or in a node, for an ESV that the tenant does not hold is refused alone, unless the state allows unresolved ESV placeholders, and the others are written. A journey that does not validate (a node that its tree names is missing, a connection leads nowhere) is a failed outcome whose error is the validation error of the import. A failed write is the error of its journey, without its request (the request holds the bearer token and the body). A folder that cannot be used (its file is missing, is not JSON, holds no `_id`, or a node file cannot be used) is the failed outcome of that folder; the other folders are still written. A realm folder that holds no folder of a journey is left alone: no request is sent for it and it gives no outcome.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+      { name: "realm", type: "string", description: "Optional. The one realm to push; every realm folder of the file set when it is left out", required: false },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each folder of a journey, realm by realm in the order of the names of the realms and, in a realm, in the order of the folder names",
+  },
+  {
     typeName: "ManagedObject",
     methodName: "createManagedObject",
     signature: "createManagedObject( type: string, moData: IdObjectSkeletonInterface, id?: string ): Promise<IdObjectSkeletonInterface>",
@@ -9851,7 +9872,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityBaselines",
     methodName: "compare",
     signature: "compare( findings: SecurityFinding[], options?: CompareSecurityBaselineOptions ): ReturnType<typeof compareSecurityBaseline>",
-    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm, and a record without a realm tag is never resolved or pruned by a comparison of one realm unless the baseline file names exactly one realm.",
+    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there.",
     params: [
       { name: "findings", type: "SecurityFinding[]", description: "Current security findings", required: true },
       { name: "options", type: "CompareSecurityBaselineOptions", description: "Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings", required: false },
@@ -9862,7 +9883,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityBaselines",
     methodName: "accept",
     signature: "accept( baseline: SecurityBaseline, options: AcceptSecurityBaselineOptions ): SecurityBaseline",
-    description: "Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed.",
+    description: "Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.",
     params: [
       { name: "baseline", type: "SecurityBaseline", description: "Baseline to update", required: true },
       { name: "options", type: "AcceptSecurityBaselineOptions", description: "Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry", required: true },
@@ -9905,7 +9926,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Security",
     methodName: "scan",
     signature: "scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>",
-    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete.",
+    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read.",
     params: [
       { name: "options", type: "ScanSecurityOptions", description: "Realm, filters, policy, layers, baseline, strictness, runtime versions and failure threshold", required: false },
     ],

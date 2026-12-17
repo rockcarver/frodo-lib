@@ -11,6 +11,14 @@ export type SecuritySourceName =
   | 'oauth2-clients'
   | 'password-policy'
   | 'journeys';
+/**
+ * The part of the platform that a finding is about: `am` (Access Management) or
+ * `idm` (Identity Management). A check belongs to the component of the source it
+ * reads; the component is part of the id of every finding.
+ *
+ * @experimental
+ */
+export type SecurityComponent = 'am' | 'idm';
 export type SecurityEvaluateType = 'property' | 'each' | 'lacks' | 'select';
 export type SecurityPredicateOperator =
   | 'eq'
@@ -164,6 +172,8 @@ export interface SecurityCheck {
   claims?: string[];
   basis?: string;
   read: SecuritySourceName;
+  /** Set by the loader: the component of the source the check reads. A check never states it; the engine takes it from the source, whatever this member says. */
+  component?: SecurityComponent;
   evaluate: SecurityEvaluation;
   subject: SecuritySubject;
   evidence: SecurityEvidence[];
@@ -382,7 +392,14 @@ export type SecurityWriteResultStatus =
   | 'unexpected'
   | 'skipped';
 
+/**
+ * One security finding of a scan.
+ *
+ * @experimental
+ */
 export interface SecurityFinding {
+  /** Part of the platform the finding is about, from the source of its check. The id of the finding is derived from it. */
+  component: SecurityComponent;
   id: string;
   realm: string;
   check: string;
@@ -521,8 +538,15 @@ export interface SecurityAcknowledgement {
   fingerprint: string;
 }
 
+/**
+ * The record of one finding in a baseline file.
+ *
+ * @experimental
+ */
 export interface SecurityBaselineFinding {
-  /** Realm owning the finding; absent only in pre-realm baseline data. */
+  /** Part of the platform the finding is about. A baseline record always has one. */
+  component: SecurityComponent;
+  /** Realm owning the finding: present exactly when the component is `am`. */
   realm?: string;
   check: string;
   subject: SecuritySubject;
@@ -534,6 +558,12 @@ export interface SecurityBaselineFinding {
   acknowledgement?: SecurityAcknowledgement;
 }
 
+/**
+ * A baseline file: the findings that were known when it was written, by id. A
+ * baseline whose findings carry no component is refused.
+ *
+ * @experimental
+ */
 export interface SecurityBaseline {
   schema: 1;
   findings: Record<string, SecurityBaselineFinding>;

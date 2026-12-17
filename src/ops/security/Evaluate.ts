@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { FrodoError } from '../FrodoError';
+import { securityComponentOfSource } from './Components';
 import {
   boundedSecurityText,
   compileSecurityRegex,
@@ -12,6 +14,7 @@ import {
 import type {
   SecurityCapability,
   SecurityCheck,
+  SecurityComponent,
   SecurityDeployment,
   SecurityEvidenceList,
   SecurityEvidenceMatching,
@@ -445,6 +448,63 @@ export interface SecurityFindingCapture {
   digest: string;
 }
 
+/** The sentence of the refusal of a NUL character in a part of the recipe of a finding id. */
+const NUL_IN_ID_PART =
+  'A finding id cannot be made from a check id, a realm or a subject type that holds a NUL character';
+
+/** The sentence that reports a check whose source belongs to no component. */
+const NO_COMPONENT = 'The source of the check has no component';
+
+/** The character that joins the parts of the recipe of a finding id. */
+const NUL = '\u0000';
+
+const holdsNul = (text: string): boolean => text.includes(NUL);
+
+/** What the id of a finding is derived from. */
+export interface SecurityFindingDigestInput {
+  /** The component of the source of the check. */
+  component: SecurityComponent;
+  /** The id of the check. */
+  check: string;
+  /** The realm exactly as the engine was given it (`alpha` and `/alpha` are two texts); absent for a component that has no realm. */
+  realm?: string;
+  subjectType: string;
+  /** The whole subject id, not the cut one a report shows. */
+  subjectId: string;
+}
+
+/**
+ * The digest that the id of a finding is cut from: SHA-256, in upper case hex,
+ * of the component, the check id, the realm, the subject type and the whole
+ * subject id, joined with a NUL character in that order. The subject id, which
+ * can be any text, comes last, and the other four parts must not hold a NUL
+ * character: one that does is refused before anything is hashed, because with
+ * one in it two different inputs could be joined into the same text. So the
+ * joined text can be split in one way only. The component is one of a closed
+ * set of words. A realm that is not there counts as the empty text, and the
+ * realm is hashed as it is given: nothing here turns `alpha` into `/alpha`, and
+ * `/Alpha` and `/alpha` are two realms. This is the only place that knows the
+ * recipe: changing it changes every finding id.
+ *
+ * @internal
+ * @param input - What the id is derived from.
+ * @returns The digest, 64 characters of upper case hex.
+ * @throws FrodoError if the check id, the realm or the subject type holds a NUL character.
+ */
+export function securityFindingDigest({
+  component,
+  check,
+  realm,
+  subjectType,
+  subjectId,
+}: SecurityFindingDigestInput): string {
+  if ([component, check, realm ?? '', subjectType].some(holdsNul))
+    throw new FrodoError(NUL_IN_ID_PART);
+  return sha(
+    [component, check, realm ?? '', subjectType, subjectId].join(NUL)
+  ).toUpperCase();
+}
+
 /**
  * Whether an id is the id that a finding of this family and digest has: the
  * short form, or a longer form of the same digest (a finding whose short id
@@ -652,6 +712,9 @@ export async function runSecurityChecks({
   params = {},
   onFinding,
 }: RunSecurityChecksOptions): Promise<RunSecurityChecksResult> {
+  // The realm is part of every finding id, so a realm that cannot be hashed is
+  // refused before any source is read.
+  if (holdsNul(realm)) throw new FrodoError(NUL_IN_ID_PART);
   const cache = new Map<SecuritySourceName, Promise<SourceResult>>();
   const unreadable: SecuritySourceFailure[] = [];
   const notApplicable: SecurityNotApplicableCheck[] = [];
@@ -732,9 +795,20 @@ export async function runSecurityChecks({
     context: { element?: DataObject },
     planData: unknown = data
   ): void => {
-    const digest = sha(
-      [check.id, realm, subject.type, subject.id].join('\u0000')
-    ).toUpperCase();
+    // The component comes from the source the check reads, never from the
+    // check or from a caller: a check cannot move its findings to another
+    // component by what it says about itself. A check whose source has none is
+    // reported before its source is read, so one is there.
+    const component = securityComponentOfSource(
+      check.read
+    ) as SecurityComponent;
+    const digest = securityFindingDigest({
+      component,
+      check: check.id,
+      realm,
+      subjectType: subject.type,
+      subjectId: subject.id,
+    });
     const id = `SEC-${check.family}-${digest.slice(0, 8)}`;
     const evidence = Object.fromEntries(
       check.evidence.map((entry) => {
@@ -769,6 +843,7 @@ export async function runSecurityChecks({
     );
     const parameters = resolveSecurityParameters(check, params, policy);
     const finding: SecurityFinding = {
+      component,
       id,
       realm,
       check: check.id,
@@ -876,6 +951,16 @@ export async function runSecurityChecks({
       skipped++;
       continue;
     }
+    if (!securityComponentOfSource(check.read)) {
+      // Decided once for the check, before its source is read, and whether the
+      // check would fire or not: a source with no component is not read.
+      unreadable.push({
+        source: check.read,
+        check: check.id,
+        error: `check ${check.id}: ${NO_COMPONENT}`,
+      });
+      continue;
+    }
     const result = await source(check.read);
     if (!result.ok) {
       if (securityHasOwn(result, 'notApplicable'))
@@ -954,14 +1039,13 @@ export async function runSecurityChecks({
     collisions.set(finding.id, (collisions.get(finding.id) ?? 0) + 1);
   for (const finding of findings) {
     if ((collisions.get(finding.id) ?? 0) < 2) continue;
-    const digest = sha(
-      [
-        finding.check,
-        realm,
-        finding.subject.type,
-        wholeSubjectIds.get(finding) ?? finding.subject.id,
-      ].join('\u0000')
-    ).toUpperCase();
+    const digest = securityFindingDigest({
+      component: finding.component,
+      check: finding.check,
+      realm,
+      subjectType: finding.subject.type,
+      subjectId: wholeSubjectIds.get(finding) ?? finding.subject.id,
+    });
     let length = 12;
     let extended = `${finding.id.slice(0, -8)}${digest.slice(0, length)}`;
     while (

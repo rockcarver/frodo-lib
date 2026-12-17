@@ -87,3 +87,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0023 | [A request path that leaves its route is refused in one place, before the request is sent](0023-a-request-path-that-leaves-its-route-is-refused-in-one-place-before-it-is-sent.md) | accepted |
 | 0024 | [A read does not hide a refusal, and the export skips it](0024-a-read-does-not-hide-a-refusal-and-the-export-skips-it.md) | accepted |
 | 0025 | [A security mitigation is written only by an allow-listed writer that journals before the write and reads back after it](0025-a-security-mitigation-is-written-only-by-an-allow-listed-writer-that-journals-before-the-write-and-reads-back-after-it.md) | accepted |
+| 0026 | [A security finding id is made by one function from its component, check, realm and subject](0026-a-security-finding-id-is-made-by-one-function-from-its-component-check-realm-and-subject.md) | proposed |

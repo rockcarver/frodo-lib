@@ -883,6 +883,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'service.pushServicesConfig': { excluded: true },
   'service.pullCorsConfig': { excluded: true },
   'service.pushCorsConfig': { excluded: true },
+  'authn.journey.pullJourneys': { excluded: true },
+  'authn.journey.pushJourneys': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

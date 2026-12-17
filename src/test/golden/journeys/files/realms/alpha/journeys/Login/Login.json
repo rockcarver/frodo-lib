@@ -1,0 +1,68 @@
+{
+  "_id": "Login",
+  "_rev": "1700000000",
+  "description": "Username and password login",
+  "enabled": true,
+  "entryNodeId": "0a0a0a0a-0000-4000-8000-000000000001",
+  "identityResource": "managed/alpha_user",
+  "innerTreeOnly": false,
+  "mustRun": false,
+  "noSession": false,
+  "nodes": {
+    "0a0a0a0a-0000-4000-8000-000000000001": {
+      "connections": {
+        "outcome": "0a0a0a0a-0000-4000-8000-000000000004"
+      },
+      "displayName": "Page Node",
+      "nodeType": "PageNode",
+      "x": 120,
+      "y": 80
+    },
+    "0a0a0a0a-0000-4000-8000-000000000004": {
+      "connections": {
+        "false": "e301438c-0bd0-429c-ab0c-66126501069a",
+        "locked": "e301438c-0bd0-429c-ab0c-66126501069a",
+        "true": "0a0a0a0a-0000-4000-8000-000000000005"
+      },
+      "displayName": "Data Store Decision",
+      "nodeType": "DataStoreDecisionNode",
+      "x": 330,
+      "y": 80
+    },
+    "0a0a0a0a-0000-4000-8000-000000000005": {
+      "connections": {
+        "false": "e301438c-0bd0-429c-ab0c-66126501069a",
+        "true": "0a0a0a0a-0000-4000-8000-000000000006"
+      },
+      "displayName": "Check Risk",
+      "nodeType": "ScriptedDecisionNode",
+      "x": 540,
+      "y": 80
+    },
+    "0a0a0a0a-0000-4000-8000-000000000006": {
+      "connections": {
+        "false": "e301438c-0bd0-429c-ab0c-66126501069a",
+        "true": "70e691a5-1e33-4ac3-a356-e7b6d60d92e0"
+      },
+      "displayName": "Progressive Profiling",
+      "nodeType": "InnerTreeEvaluatorNode",
+      "x": 750,
+      "y": 80
+    }
+  },
+  "staticNodes": {
+    "70e691a5-1e33-4ac3-a356-e7b6d60d92e0": {
+      "x": 960,
+      "y": 40
+    },
+    "e301438c-0bd0-429c-ab0c-66126501069a": {
+      "x": 960,
+      "y": 200
+    },
+    "startNode": {
+      "x": 20,
+      "y": 80
+    }
+  },
+  "uiConfig": {}
+}

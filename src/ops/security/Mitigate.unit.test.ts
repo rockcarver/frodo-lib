@@ -6,17 +6,23 @@
  * The plan of the mitigation of a finding on live data. No tenant and no
  * recording: the sources are answered by `readSource`, as in a scan.
  */
-import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import {
+  findShortCollision,
+  findShortCollisionBetween,
+} from '../../test/utils/SecurityCollisionKit';
 import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
-import { SecuritySourceNotApplicableError } from './Evaluate';
+import {
+  securityFindingDigest,
+  SecuritySourceNotApplicableError,
+} from './Evaluate';
 import {
   planMitigation,
   scanSecurity,
@@ -758,14 +764,13 @@ describe('a plan is as fresh as the read it comes from', () => {
 
   it('plans a finding whose id has the longer form that colliding ids get', async () => {
     const [finding] = await lockoutFindings();
-    const digest = createHash('sha256')
-      .update(
-        ['authn.lockout-disabled', '/alpha', 'authn-settings', '/alpha'].join(
-          '\u0000'
-        )
-      )
-      .digest('hex')
-      .toUpperCase();
+    const digest = securityFindingDigest({
+      component: 'am',
+      check: 'authn.lockout-disabled',
+      realm: '/alpha',
+      subjectType: 'authn-settings',
+      subjectId: '/alpha',
+    });
     expect(finding.id).toBe(`SEC-ATH-${digest.slice(0, 8)}`);
     const longer = { ...finding, id: `SEC-ATH-${digest.slice(0, 12)}` };
     const [result] = await plan(
@@ -1070,10 +1075,21 @@ describe('an id that does not tell one live finding of the check of the finding'
   const grants = 'advancedOAuth2ClientConfig.grantTypes';
   const uris = 'coreOAuth2ClientConfig.redirectionUris';
   // Two client ids that are the same for the first 4096 characters, and whose findings
-  // of `xx.grant` in the realm alpha share the first 8 hex characters of their id.
+  // of `xx.grant` in the realm alpha share the first 8 hex characters of their id
+  // (found by a search over the suffixes, with the function that makes the digest).
   const prefix = `${'c'.repeat(4200)}-`;
-  const first = `${prefix}3790`;
-  const second = `${prefix}27494`;
+  const shortOf = (check: string) => (id: string) =>
+    securityFindingDigest({
+      component: 'am',
+      check,
+      realm: '/alpha',
+      subjectType: 'oauth2-client',
+      subjectId: id,
+    }).slice(0, 8);
+  const [first, second] = findShortCollision(
+    shortOf('xx.grant'),
+    (index) => `${prefix}${index}`
+  );
   const withUris = (id: string, grantTypes: string[], uri: string) =>
     client(id, grantTypes, {
       coreOAuth2ClientConfig: { redirectionUris: [uri] },
@@ -1201,9 +1217,15 @@ describe('an id that does not tell one live finding of the check of the finding'
     ];
     // two clients, one for each check, whose two findings have the same id: the first
     // 8 hex characters of their digests are equal, and they are of one family
+    const [idOne, idTwo] = findShortCollisionBetween(
+      shortOf('xx.grant'),
+      shortOf('xx.grant2'),
+      (index) => `ca-${index}`,
+      (index) => `cb-${index}`
+    );
     const list = [
-      client('ca-186249', ['bad', 'keep']),
-      client('cb-18111', ['worse', 'keep2']),
+      client(idOne, ['bad', 'keep']),
+      client(idTwo, ['worse', 'keep2']),
     ];
     const readSource = readerOf({ 'oauth2-clients': list });
     const [first] = await scan(['xx.grant'], readSource, { layers });
@@ -1219,10 +1241,7 @@ describe('an id that does not tell one live finding of the check of the finding'
       }
     );
     expect(results.map((result) => result.status)).toEqual(['ready', 'ready']);
-    expect(results.map((result) => result.subject?.id)).toEqual([
-      'ca-186249',
-      'cb-18111',
-    ]);
+    expect(results.map((result) => result.subject?.id)).toEqual([idOne, idTwo]);
     expect(results[0].writes[0]).toMatchObject({
       from: ['bad', 'keep'],
       to: ['keep'],

@@ -34,6 +34,7 @@ import {
   uiConfigType,
 } from './IdmConfigOps';
 import { internalRolesConfigType } from './InternalRoleOps';
+import { journeysConfigType } from './JourneyOps';
 import { managedObjectsConfigType } from './ManagedObjectSchemaOps';
 import { connectorMappingsConfigType } from './MappingOps';
 import { customNodesConfigType } from './NodeOps';
@@ -64,6 +65,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   endpointsConfigType,
   idmAuthenticationConfigType,
   internalRolesConfigType,
+  journeysConfigType,
   kbaConfigType,
   localesConfigType,
   managedObjectsConfigType,

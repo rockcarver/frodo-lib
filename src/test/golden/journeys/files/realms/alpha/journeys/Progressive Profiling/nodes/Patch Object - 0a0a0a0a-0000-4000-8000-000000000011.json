@@ -1,0 +1,23 @@
+{
+  "_id": "0a0a0a0a-0000-4000-8000-000000000011",
+  "_outcomes": [
+    {
+      "displayName": "PATCHED",
+      "id": "PATCHED"
+    },
+    {
+      "displayName": "FAILURE",
+      "id": "FAILURE"
+    }
+  ],
+  "_rev": "-1",
+  "_type": {
+    "_id": "PatchObjectNode",
+    "collection": true,
+    "name": "Patch Object"
+  },
+  "identityAttribute": "userName",
+  "identityResource": "managed/alpha_user",
+  "ignoredFields": [],
+  "patchAsObject": false
+}
