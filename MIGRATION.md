@@ -2191,13 +2191,16 @@ releases missed):
   node, and the inner nodes of a page node in
   `.../nodes/<display name> - <node id>/<display name> - <inner node id>.json`.
   They have no `Config` in their names, so that they sit beside `exportJourneys` and
-  `importJourneys`. A pull is `exportJourneys` with no dependencies (no scripts,
-  themes, e-mail templates, SAML entities, social identity providers or custom
-  nodes), and a push is `importJourneys` with no dependencies, with the ids of the
-  nodes kept and with the journeys validated. In 5.0.0-77, the first release that
-  had them, they had no `select` and no way to pull or push dependencies; the next
-  item tells what they have since, and that their default changed. The functions
-  differ in these ways, so a command line that moves to them changes with them:
+  `importJourneys`. In 5.0.0-77, the first release that had them, a pull was
+  `exportJourneys` with no dependencies (no scripts, themes, e-mail templates, SAML
+  entities, social identity providers or custom nodes), and a push was
+  `importJourneys` with no dependencies, with the ids of the nodes kept and with the
+  journeys validated; the functions had no `select` and no `dependencies`. The next
+  item tells what they take since, and that what they do by default changed: they
+  now also pull and push the scripts that the journeys name. What follows holds in
+  5.0.0-77 and, but for the scripts, in the releases after it. The functions differ
+  from the commands in these ways, so a command line that moves to them changes with
+  them:
   - A journey that cannot be read does not stop the others. When a node of its tree
     cannot be read (a node that the tenant does not have is the usual case) the pull
     gives one `unreadable` finding for the journey, which has the id of the journey
