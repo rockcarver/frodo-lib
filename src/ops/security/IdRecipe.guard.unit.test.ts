@@ -59,7 +59,7 @@ describe('the recipe of a finding id is written once', () => {
     );
     expect(found).toEqual({ 'Evaluate.ts': 1 });
     expect(readFileSync(join(here, 'Evaluate.ts'), 'utf8')).toMatch(
-      /export function securityFindingDigest[\s\S]*?\.join\('\\u0000'\)/
+      /export function securityFindingDigest[\s\S]*?\.join\(NUL\)/
     );
   });
 

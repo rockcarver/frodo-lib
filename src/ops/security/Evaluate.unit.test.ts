@@ -4,6 +4,7 @@ import {
   NEWEST_VERSION,
 } from '../../test/utils/SecurityCatalogueKit';
 import { findShortCollision } from '../../test/utils/SecurityCollisionKit';
+import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import {
@@ -1611,6 +1612,73 @@ describe('the id of a finding is derived from its component, check, realm and su
     );
   });
 
+  it('keeps the case of the realm: /Alpha and /alpha are two realms, with two digests (worked out with another program)', () => {
+    const same = { check: 'authn.x', subjectId: 'x' };
+    expect(securityFindingDigest(input({ ...same, realm: '/Alpha' }))).toBe(
+      '2928D72BE41B2CB3A21619BAD33926C914808A7DA3EF886241646E853F417D7A'
+    );
+    expect(securityFindingDigest(input({ ...same, realm: '/alpha' }))).toBe(
+      'BC97A94E3E0CBE04773EC52B0A52961997037F126BD398A372348931F30351C3'
+    );
+  });
+
+  describe('a NUL character in a part of the recipe', () => {
+    const REFUSAL =
+      'A finding id cannot be made from a check id, a realm or a subject type that holds a NUL character';
+    const same = {
+      check: 'authn.x',
+      subjectType: 'authn-settings',
+    };
+
+    it('is refused in the check id, the realm and the subject type, with one sentence that names no value, command or option', () => {
+      for (const over of [
+        { check: 'authn\u0000x' },
+        { realm: '/a\u0000' },
+        { realm: '\u0000' },
+        { subjectType: 't\u0000' },
+        { subjectType: '\u0000s' },
+      ]) {
+        let error: unknown;
+        try {
+          securityFindingDigest(input({ ...same, ...over }));
+        } catch (caught) {
+          error = caught;
+        }
+        expect(error).toBeInstanceOf(FrodoError);
+        expect((error as FrodoError).message).toBe(REFUSAL);
+      }
+      expect(REFUSAL).not.toMatch(/--|frodo |command|option|authn|alpha/i);
+    });
+
+    it('cannot make two different inputs one digest: the pair that was one digest before is now one digest and one refusal', () => {
+      const idHoldsTheSplit = input({
+        ...same,
+        realm: '/a',
+        subjectId: 'x\u0000authn-settings\u0000b',
+      });
+      const realmHoldsTheSplit = input({
+        ...same,
+        realm: '/a\u0000authn-settings\u0000x',
+        subjectId: 'b',
+      });
+      expect(securityFindingDigest(idHoldsTheSplit)).toBe(
+        '52779BD2EB4D73D27DA4466A75FC13CA4558B4E12BF97B011D471C9D9B96C680'
+      );
+      expect(() => securityFindingDigest(realmHoldsTheSplit)).toThrow(REFUSAL);
+      // a type that ends in the start of an id, against that id
+      expect(() =>
+        securityFindingDigest(
+          input({ ...same, subjectType: 't\u0000s', subjectId: '' })
+        )
+      ).toThrow(REFUSAL);
+      expect(() =>
+        securityFindingDigest(
+          input({ ...same, subjectType: 't', subjectId: 's\u0000' })
+        )
+      ).not.toThrow();
+    });
+  });
+
   describe('in a scan', () => {
     const sessionCheck = (
       over: Partial<SecurityCheck> = {}
@@ -1667,6 +1735,70 @@ describe('the id of a finding is derived from its component, check, realm and su
       expect(
         new Set([root, alpha, bravo].map((run) => run.findings[0].id)).size
       ).toBe(3);
+    });
+
+    it('refuses a realm that holds a NUL character before it reads any source', async () => {
+      let reads = 0;
+      const error = await runSecurityChecks({
+        checks: [sessionCheck()],
+        policy,
+        realm: '/a\u0000b',
+        readSource: () => {
+          reads++;
+          return { maxIdleTime: 120 };
+        },
+      }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect((error as FrodoError).message).toBe(
+        'A finding id cannot be made from a check id, a realm or a subject type that holds a NUL character'
+      );
+      expect(reads).toBe(0);
+    });
+
+    it.each([
+      ['a check id', { id: 'session\u0000x' }],
+      ['a subject type', { subject: { type: 'a\u0000b', id: '{realm}' } }],
+    ] as [string, Partial<SecurityCheck>][])(
+      'reports a check that fires with %s that holds a NUL character, and makes no finding of it',
+      async (_name, over) => {
+        const odd = sessionCheck(over);
+        const result = await scan([odd]);
+        expect(result.findings).toEqual([]);
+        expect(result.unreadable).toEqual([
+          {
+            source: 'session-service',
+            check: odd.id,
+            error: `check ${odd.id}: A finding id cannot be made from a check id, a realm or a subject type that holds a NUL character`,
+          },
+        ]);
+      }
+    );
+
+    it('reports a check whose source has no component before it reads the source, also when the check would not fire', async () => {
+      let reads = 0;
+      const odd = sessionCheck({ read: 'xx-source' as SecuritySourceName });
+      const result = await runSecurityChecks({
+        checks: [odd],
+        policy,
+        readSource: () => {
+          reads++;
+          return { maxIdleTime: 1 };
+        },
+      });
+      expect(reads).toBe(0);
+      expect(result.findings).toEqual([]);
+      expect(result.checksRun).toBe(0);
+      expect(result.evaluatedChecks).toEqual([]);
+      expect(result.unreadable).toEqual([
+        {
+          source: 'xx-source',
+          check: odd.id,
+          error: `check ${odd.id}: The source of the check has no component`,
+        },
+      ]);
     });
 
     it.each(['xx-source', '__proto__', 'constructor', 'toString', ''])(
