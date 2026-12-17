@@ -9872,7 +9872,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityBaselines",
     methodName: "compare",
     signature: "compare( findings: SecurityFinding[], options?: CompareSecurityBaselineOptions ): ReturnType<typeof compareSecurityBaseline>",
-    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm, and a record without a realm tag is never resolved or pruned by a comparison of one realm unless the baseline file names exactly one realm.",
+    description: "Compare current findings with a baseline and produce the next baseline. The input baseline is not changed and nothing is written; the caller persists the result. A realm is read in its canonical form: `alpha`, `/alpha` and `/alpha/` are one realm. A baseline is refused unless every record names its component, one of `am` and `idm`, and has a realm exactly when the component is `am`; a baseline written before findings carried a component is refused with one fixed sentence and is never converted or read as new and resolved findings, so it has to be created again. A record that has no realm is never resolved or pruned by a comparison of one realm. The baseline is copied once with `structuredClone`, so a getter in it is read once and its value is the one that is checked and used, and a proxy or a value that is not data is refused with a fixed text; a member that an object only inherits from a prototype is a member that is not there.",
     params: [
       { name: "findings", type: "SecurityFinding[]", description: "Current security findings", required: true },
       { name: "options", type: "CompareSecurityBaselineOptions", description: "Baseline, failure threshold, clock, pruning, evaluated checks, realm and metadata settings", required: false },
@@ -9883,7 +9883,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "SecurityBaselines",
     methodName: "accept",
     signature: "accept( baseline: SecurityBaseline, options: AcceptSecurityBaselineOptions ): SecurityBaseline",
-    description: "Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed.",
+    description: "Acknowledge one finding, or every finding of one check in one realm, in baseline data. The owner and the reason are mandatory, and the acknowledgement expires after 90 days unless a date is given; a date before today is refused. The input is not changed. The baseline is read as `compare` reads it: copied once, checked, and only the copy is used.",
     params: [
       { name: "baseline", type: "SecurityBaseline", description: "Baseline to update", required: true },
       { name: "options", type: "AcceptSecurityBaselineOptions", description: "Finding id or check, realm (required with a check when the baseline holds more than one realm), owner, reason and expiry", required: true },
@@ -9926,7 +9926,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Security",
     methodName: "scan",
     signature: "scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>",
-    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete.",
+    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read.",
     params: [
       { name: "options", type: "ScanSecurityOptions", description: "Realm, filters, policy, layers, baseline, strictness, runtime versions and failure threshold", required: false },
     ],

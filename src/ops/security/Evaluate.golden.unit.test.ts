@@ -13,7 +13,9 @@
  * to leave the output of a scan as it is (a refactoring) must leave every
  * digest as it is. A digest changes only when the output of a scan changes on
  * purpose: then say so in the pull request, and never regenerate the table to
- * turn a run green.
+ * turn a run green. The table changed once on purpose, when the component of
+ * the source became part of every finding id and a finding began to carry it:
+ * a case that has no finding kept its digest, every other case has a new one.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -646,157 +648,157 @@ const outcomeOf = async ({ check, data, params }: Case) => {
  * the closure of `runSecurityChecks`; see the header of this file.
  */
 const GOLDEN: Record<string, string> = {
-  'authn.lockout-disabled: lockout off is a finding': 'd06104823c2ae3e8c6d9',
+  'authn.lockout-disabled: lockout off is a finding': 'b3db0159943afa09f299',
   'authn.lockout-disabled: lockout on is clean': '34cfc59c83ff102444db',
   'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
-    '6c44def890c147af211e',
+    '2716663451251cc89dfb',
   'authn.tree-cookie-not-httponly: HttpOnly set is clean':
     '64113690d1e65a5d4dad',
   'session.idle-timeout-long: 30 minutes exceeds the 15 minute default':
-    'beed3039a8cc6969046b',
+    '3ce6c78b8f3679a089eb',
   'session.idle-timeout-long: 15 minutes is clean': '6752c2fdabe7204198d8',
-  'session.max-time-long: 8 hours exceeds the default': 'cdc3651be8a00eb7ca96',
+  'session.max-time-long: 8 hours exceeds the default': '90e59be0861e4b84705f',
   'session.max-time-long: 2 hours is clean': '881b6802f9edbdd98e60',
   'oauth2.pkce-not-enforced: PKCE off (string value as exported)':
-    'b3915dd325fec22fb8e2',
+    '481de964918b7b0a7bf5',
   'oauth2.pkce-not-enforced: PKCE enforced': '80db95e3b9e929df5936',
   'oauth2.client.insecure-redirect: http redirect is a finding':
-    '56438a1d4d2e0b0ae8b0',
+    '2e9e43fe46572742d993',
   'oauth2.client.insecure-redirect: https redirect is clean':
     '890afbc0a41b1294553b',
   'oauth2.client.insecure-redirect: an upper-case scheme is a finding':
-    '094dad5d8a46eac43eac',
+    '5909dba6e57f0581144b',
   'oauth2.client.insecure-redirect: a mixed-case scheme is a finding':
-    '50d24920b96e9604c21a',
+    'a66ca5e4ffc64be3574a',
   'oauth2.client.insecure-redirect: a scheme after white space is a finding':
-    'c5f76d068f3f279bc780',
+    '88d4de50c1ff716f5471',
   'oauth2.client.insecure-redirect: a wildcard host is a finding':
-    '48d856000889be53971d',
+    'fdc66a0d2c09c618e5ee',
   'oauth2.client.implicit-grant: implicit is removed, others kept':
-    'a86b766770b8fb2b66ca',
+    '69577eb32e9c29b62e5c',
   'oauth2.client.implicit-grant: code flow only is clean':
     '395d938ab04640879141',
   'oauth2.client.password-grant: password grant is a finding':
-    '4073c6f65fef099d2e17',
+    '5d3ade297d8f25238479',
   'oauth2.client.password-grant: implicit only is clean for this check':
     '15bc83a4b781999f0a0e',
   'password.min-length: 8 is raised to the policy default':
-    '14a08fe045264e0bb745',
-  'password.min-length: operator picks 14': '7a2ee1fcefaa42b77ac2',
+    'a8d13cb431107878878b',
+  'password.min-length: operator picks 14': '63ba435979bd524bee8e',
   'password.min-length: 16 is clean': '78105ac6299a72e0133e',
   'password.min-length: a disabled validator with 20 enforces nothing':
-    '77d2fef9f6c16c7cccad',
+    'a4056b271a66cf23f74f',
   'password.min-length: a disabled weak and an enabled strong validator is clean':
     '78105ac6299a72e0133e',
-  'password.min-length: no length validator': '559aff599265ec8b8469',
-  'password.min-length: an empty validator list': '22575d011e47eca70bc3',
-  'password.min-length: no validator list': '883a8c6973986b32aac6',
+  'password.min-length: no length validator': 'b6b1af36f4b9d0f587c2',
+  'password.min-length: an empty validator list': '1fd7bfe21021efcc5a77',
+  'password.min-length: no validator list': '71f72e35381d1eeb79b0',
   'password.min-length: a weak enabled validator beside a strong disabled one':
-    '7b5a564bf0f23d8fb9c7',
+    '2ddeeb54017da020fe38',
   'password.no-repeated-characters: policy lacks the validator':
-    'a8fc3cff0837ea5f6707',
+    'a27f341304a3ca8db877',
   'password.no-repeated-characters: policy has it': '43cdb99c5142dc7c655c',
   'password.no-repeated-characters: the validator is switched off':
-    '9e32e790440a8078a863',
+    '19cef5f8c4d959cc2cc5',
   'password.no-repeated-characters: an empty validator list':
-    'e8c6e42cd74fde0e076b',
-  'password.no-repeated-characters: no validator list': '34bb1df75e383bd870f8',
-  'password.no-dictionary: policy lacks the validator': '15c8a848ee06f170c829',
+    '73babbb40a511619aa14',
+  'password.no-repeated-characters: no validator list': 'f6dff81b076394512bf4',
+  'password.no-dictionary: policy lacks the validator': '573d5df64d7c3fc239da',
   'password.no-dictionary: policy has it': '62f9be819d69312d0019',
   'password.no-dictionary: the validator is switched off':
-    '9ef0087d458972424492',
-  'password.no-dictionary: an empty validator list': '2b152e84cc55fe8e768f',
-  'password.no-dictionary: no validator list': 'fbf6130ea3fa41ccc11a',
+    '20edb41f6a25f425cc60',
+  'password.no-dictionary: an empty validator list': '1d9be55e4f4a207640b7',
+  'password.no-dictionary: no validator list': '2d1e4bd6803abbca0ad2',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    '151254b8b43f53cd3a60',
+    '128534b8e4333277e13d',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'ca319d406152c67622f0',
+    '5c7d97ad0ed2d363bd3d',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '1d980220f54c516743cc',
+    'c5abe3b6eca5d7f94b24',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    'a6d52b39b4f541e3a921',
+    'cc67c9e1c59fdd97a75f',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
-    'dd227dac27c9d8032845',
+    'ba0ec88ea4dca01f2282',
   'journey.inner-journey-directly-callable: a fragment that is already inner only is clean':
     '280b0007c655e226e861',
   'journey.inner-journey-directly-callable: a gated journey that others evaluate is clean':
     '280b0007c655e226e861',
   'journey.open-registration-session: a path that creates an account and issues a session is a finding':
-    'ca7167c032c380af4f18',
+    '0b3b7065f104d83723bb',
   'journey.open-registration-session: a gated registration is clean':
     '019e4e42cce6b133b5f0',
   'journey.open-registration-session: a registration that waits for a verified mailbox is gated, so it is clean':
     '019e4e42cce6b133b5f0',
   'journey.session-bound-ungated: an ungated path from Get Session Data is a finding':
-    'd6b8b37e096c2c0e481e',
+    '2bdf00e752246b2ddaca',
   'journey.session-bound-ungated: a gated journey is clean':
     '5e71701796ee4dec17be',
   'journey.gate-condition-reaches-success: an expired outcome that leads to Success is a finding':
-    'db5067d051de7ed6657f',
+    'fcde10d4ed2dd844f38b',
   'journey.gate-condition-reaches-success: a gated journey is clean':
     '9e66deed3c3b5085a923',
   'journey.session-gate-unverifiable: a path past an unknown node is a finding':
-    '22fd07e9e4ff9f4cd3ed',
+    '155edfbd868b2dfb81d0',
   'journey.session-gate-unverifiable: a gated journey is clean':
     '3c850717fc144b9f2ad2',
   'journey.custom-gate-undeclared: a decision-shaped unknown node is a finding':
-    '85a94948b2b11423fc88',
+    '408b65e9483b1a48db0e',
   'journey.custom-gate-undeclared: a gated journey is clean':
     '69267df616ef284ac701',
   'authn.demo-key-alias: the demo key alias is a finding':
-    '985264963eaf57dd793a',
+    '7ac5c6f3e6e851b103e7',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',
   'oauth2.client.idtoken-not-encrypted: an openid client without encryption is a finding':
-    '8bfab745dbaf66eed8fb',
+    '5adbe01e23980431f44c',
   'oauth2.client.idtoken-not-encrypted: an encrypting client is clean':
     'ab8db50523778cdb99bf',
   'oauth2.client.password-grant: 1500 grant types and a 5000 character entry':
-    '9d843b880d5c9ed5aaf2',
+    '7fb3efca5f9b65ce6e03',
   'oauth2.client.implicit-grant: two clients whose ids differ beyond the cut':
-    '466464fab60e7ec761c9',
+    '3abb4659f5b830d09e52',
   'oauth2.client.insecure-redirect: user info in an address':
-    'c68d6ff0e39ca4706275',
-  'probe set: a list that holds a template': 'ebac4a2e5acea504eacc',
-  'probe set: a literal of 1400 items': '5819edeb9fd5716e235e',
-  'probe set: a step that does not clear the finding': 'f71562e78851a1f62ce0',
-  'probe remove-values: the values of a list': 'd7d3a3725d6a87d35937',
-  'probe remove-values: matching an expression': '6c7037dd5b57376a9557',
+    '1e5dbc5bc1779953a59e',
+  'probe set: a list that holds a template': 'fa7224693aef49808df4',
+  'probe set: a literal of 1400 items': '8638f3eacffbaf0d038f',
+  'probe set: a step that does not clear the finding': '286f050c8c6a3733b7ed',
+  'probe remove-values: the values of a list': 'b9ade3e95f7265045139',
+  'probe remove-values: matching an expression': 'b53d27d3f9881340ac98',
   'probe remove-values: a list of 1500 items and a text of 5000 characters':
-    '9ac59165a3a8ccf5f11e',
-  'probe add-element: a value that holds a template': '61bfd02d5297ff7a98f1',
-  'probe when: a step that is left out': 'cc88a5d81a0fe6230c08',
+    'd4dc03e1852e8b09a7f7',
+  'probe add-element: a value that holds a template': '15445a32339307aaec97',
+  'probe when: a step that is left out': '63bef2711beb7e3ffe8c',
   'probe set-in-element: an element chosen by a predicate':
-    'debde617169a8de94e53',
+    '002a6a9b90f12c64fd3e',
   'probe set-in-element: a hostile value and a long type':
-    'b4e1f95d816deea3fa63',
+    '83195477d2a9a9d8d925',
   'probe foreach: one step for each item that a where keeps':
-    '20ad9fb3cd37dda4c7b3',
+    'c67af345f09876894f78',
   'probe foreach: a step that turns the list into a scalar':
-    '10b79d533c5378dff153',
+    'f176051f4e84697ef6ac',
   'probe select: the element that the evaluation selects':
-    '56a0ea433c6fb45b4625',
-  'probe manual: no script and a parameter': 'd1d8f61e8d02d0a7aa4a',
+    '4dbd32a7a33e91a8bbef',
+  'probe manual: no script and a parameter': '11be1edd62cdef53f588',
   'probe add-element: a literal of 1200 items and 20 levels':
-    '861448bee462ea1a47b2',
-  'probe set-in-element: a literal of 1200 items': 'cc5965621b9c7da9ac3e',
-  'probe set: a literal of 20 levels': '15d69bbe588af8fd9a9b',
+    '488749139579fdd801e2',
+  'probe set-in-element: a literal of 1200 items': '4329acbaa942e3bb8507',
+  'probe set: a literal of 20 levels': '9ff5bdf9a35ab015c0b4',
   'probe remove-values: items that are lists and objects':
-    '8ca4b1f0dd0123889935',
+    'b473907e57f9243d043f',
   'probe set-in-element: an element that has a type and an id':
-    'd724218141b3e38475fa',
+    'c7afeadceb37c65bf672',
   'probe set-in-element: an element that has an id and no type':
-    '74fc1e28f84d28576dcf',
+    '644cf9c6b6f0250c2e4b',
   'probe set-in-element: an element that has neither a type nor an id':
-    'c3c0b1bd331586d35827',
-  'password.min-length: a parameter on its maximum': 'b76acbdf1534d682282b',
-  'password.min-length: a parameter on its minimum': 'a75ac56cdf4ad2508b66',
+    'e8462319e31098f4fc94',
+  'password.min-length: a parameter on its maximum': 'bf220b2986a6237b056f',
+  'password.min-length: a parameter on its minimum': '2e5ab50d8b00e3b0da09',
 };
 
 describe('what a scan produces does not change', () => {

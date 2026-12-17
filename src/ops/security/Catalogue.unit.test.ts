@@ -148,6 +148,30 @@ describe('the control definitions are valid', () => {
   });
 });
 
+describe('the component of a check', () => {
+  it('is set by the loader from the source the check reads, on every bundled check', () => {
+    const result = loadSecurityCatalogue({ policy, versions, mode: 'author' });
+    expect(result.checks).toHaveLength(BUNDLED_CHECKS);
+    for (const check of result.checks) expect(check.component).toBe('am');
+  });
+
+  it('is not written in a check: the bundled definitions carry no member of the name', () => {
+    expect(BUILTIN_SECURITY_CATALOGUE.checks).toHaveLength(BUNDLED_CHECKS);
+    for (const check of BUILTIN_SECURITY_CATALOGUE.checks)
+      expect(Object.hasOwn(check, 'component')).toBe(false);
+  });
+
+  it('is the one of the source even when a layer says another', () => {
+    const result = author(
+      layer([clientCheck({ component: 'idm' } as Partial<SecurityCheck>)])
+    );
+    expect(result.problems).toEqual([]);
+    const check = result.checks.find((item) => item.id === 'xx.probe');
+    expect(check.read).toBe('oauth2-clients');
+    expect(check.component).toBe('am');
+  });
+});
+
 describe('regular expressions of a layer', () => {
   const catastrophic = [
     '(a+)+$',

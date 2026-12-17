@@ -4,6 +4,7 @@ import { FrodoError } from '../FrodoError';
 import capabilitiesJson from './catalogue/capabilities.json' with { type: 'json' };
 import catalogueJson from './catalogue/catalogue.json' with { type: 'json' };
 import { BUILTIN_SECURITY_CHECKS } from './catalogue/checks/index';
+import { securityComponentOfSource } from './Components';
 import { resolveSecurityDocumentation } from './Documentation';
 import { SECURITY_SUPPORTED, securityCapabilitiesOf } from './Evaluate';
 import { securityFamilyLabel } from './Family';
@@ -773,6 +774,7 @@ export function loadSecurityCatalogue({
           ...original,
           origin,
           familyLabel: securityFamilyLabel(original.family),
+          component: securityComponentOfSource(original.read),
           ...(documentationReferences.length
             ? {
                 documentation: documentationReferences.map(
