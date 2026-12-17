@@ -47,6 +47,7 @@ export const SECURITY_SUPPORTED = {
     'oauth2-clients',
     'password-policy',
     'journeys',
+    'idm-access',
   ] as SecuritySourceName[],
   evaluate: ['property', 'each', 'lacks', 'select'],
   predicates: [
@@ -527,7 +528,10 @@ export interface RunSecurityChecksOptions {
   checks: SecurityCheck[];
   policy?: DataObject;
   deployment?: SecurityDeployment;
+  /** The realm of the findings of the component `am`; a finding of another component belongs to no realm and ignores it. */
   realm?: string;
+  /** The components that this run covers, as {@link resolveSecurityComponents} returns them: a check of any other component is left out of the run, and its source is not read. All components when it is left out. */
+  components?: SecurityComponent[];
   readSource: SecuritySourceReader;
   only?: string[] | null;
   params?: Record<string, Record<string, unknown>>;
@@ -707,6 +711,7 @@ export async function runSecurityChecks({
   policy = {},
   deployment = 'cloud',
   realm = 'alpha',
+  components,
   readSource,
   only = null,
   params = {},
@@ -742,12 +747,14 @@ export async function runSecurityChecks({
   const fill = (
     template: string,
     context: { element?: DataObject },
-    bounded = false
+    bounded = false,
+    component?: SecurityComponent
   ): string =>
     template.replace(
       /\{(realm|element\._id|policy\.[a-zA-Z.]+)\}/g,
-      (_, key: string) => {
-        if (key === 'realm') return realm;
+      (match: string, key: string) => {
+        // a finding of another component has no realm to put in its text
+        if (key === 'realm') return component === 'am' ? realm : match;
         if (key === 'element._id') {
           const id = String(context.element?._id);
           return bounded ? boundedSecurityText(id) : id;
@@ -802,10 +809,14 @@ export async function runSecurityChecks({
     const component = securityComponentOfSource(
       check.read
     ) as SecurityComponent;
+    // Only a finding of the component `am` has a realm. The realm that the
+    // engine was given is not the realm of a finding of any other component,
+    // and does not enter its id.
+    const findingRealm = component === 'am' ? realm : undefined;
     const digest = securityFindingDigest({
       component,
       check: check.id,
-      realm,
+      realm: findingRealm,
       subjectType: subject.type,
       subjectId: subject.id,
     });
@@ -845,7 +856,7 @@ export async function runSecurityChecks({
     const finding: SecurityFinding = {
       component,
       id,
-      realm,
+      ...(findingRealm === undefined ? {} : { realm: findingRealm }),
       check: check.id,
       familyLabel: check.familyLabel,
       // The id above is hashed from the whole subject id, so that it does not
@@ -855,7 +866,7 @@ export async function runSecurityChecks({
       ...(check.riskOverriddenBy
         ? { riskOverriddenBy: check.riskOverriddenBy }
         : {}),
-      title: fill(check.title, context, true),
+      title: fill(check.title, context, true, component),
       name: check.name,
       explanation: check.explanation,
       riskRationale: check.riskRationale,
@@ -885,7 +896,12 @@ export async function runSecurityChecks({
     const evaluation = check.evaluate;
     const subjectOf = (context: { element?: DataObject }) => ({
       type: check.subject.type,
-      id: fill(check.subject.id, context),
+      id: fill(
+        check.subject.id,
+        context,
+        false,
+        securityComponentOfSource(check.read)
+      ),
     });
     if (evaluation.type === 'property') {
       if (testPredicate(evaluation, data, { policy }))
@@ -947,6 +963,16 @@ export async function runSecurityChecks({
   const processed = new Set<SecurityCheck>();
   for (const [index, check] of checks.entries()) {
     if (processed.has(check) || (only && !only.includes(check.id))) continue;
+    const checkComponent = securityComponentOfSource(check.read);
+    // A check of a component that this run does not cover is not part of the
+    // run: it is neither read nor counted as skipped, and its source is never
+    // asked for.
+    if (
+      components !== undefined &&
+      checkComponent !== undefined &&
+      !components.includes(checkComponent)
+    )
+      continue;
     if (!check.applies.deployments.includes(deployment)) {
       skipped++;
       continue;
@@ -1039,10 +1065,13 @@ export async function runSecurityChecks({
     collisions.set(finding.id, (collisions.get(finding.id) ?? 0) + 1);
   for (const finding of findings) {
     if ((collisions.get(finding.id) ?? 0) < 2) continue;
+    // the realm as the first digest of this run took it: the realm of the run
+    // for a finding of the component `am`, none for every other component, and
+    // never a member that a prototype gives the finding
     const digest = securityFindingDigest({
       component: finding.component,
       check: finding.check,
-      realm,
+      realm: finding.component === 'am' ? realm : undefined,
       subjectType: finding.subject.type,
       subjectId: wholeSubjectIds.get(finding) ?? finding.subject.id,
     });

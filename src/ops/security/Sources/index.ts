@@ -1,40 +1,57 @@
 import { deriveState, type State } from '../../../shared/State';
+import { FrodoError } from '../../FrodoError';
 import type {
   SecuritySourceName,
   SecuritySourceReader,
 } from '../SecurityTypes';
 import { readAuthenticationSecuritySource } from './AuthenticationSettings';
+import { readIdmAccessSecuritySource } from './IdmAccess';
 import { readJourneysSecuritySource } from './Journeys';
 import { readClientsSecuritySource } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
 import { readSessionSecuritySource } from './SessionService';
 
-/** Construct the reader used by a security scan for one realm. */
+/** The sentence of the refusal to read a source of the component `am` without a realm. */
+export const SECURITY_SOURCE_NEEDS_REALM =
+  'A source of Access Management is read for one realm, and no realm was given';
+
+/**
+ * Construct the reader used by a security scan. A source of the component `am`
+ * is read for one realm, and a reader that was made without a realm refuses it
+ * with a fixed text (the scan reports the source as unreadable); a source of
+ * any other component belongs to no realm and is read without one.
+ */
 export function createSecuritySourceReader({
   realm,
   state,
 }: {
-  realm: string;
+  realm?: string;
   state: State;
 }): SecuritySourceReader {
   // Readers resolve realms from state, so use a view rather than mutating the
   // authenticated global state while one or more scans are in flight.
-  state = deriveState(state, { getRealm: () => realm });
+  const realmState =
+    realm === undefined
+      ? undefined
+      : deriveState(state, { getRealm: () => realm });
   return (source: SecuritySourceName) => {
+    if (source === 'idm-access') return readIdmAccessSecuritySource({ state });
+    if (realmState === undefined)
+      throw new FrodoError(SECURITY_SOURCE_NEEDS_REALM);
     switch (source) {
       case 'authn-settings':
-        return readAuthenticationSecuritySource({ state });
+        return readAuthenticationSecuritySource({ state: realmState });
       case 'session-service':
-        return readSessionSecuritySource({ state });
+        return readSessionSecuritySource({ state: realmState });
       case 'oauth2-provider':
-        return readProviderSecuritySource({ state });
+        return readProviderSecuritySource({ state: realmState });
       case 'oauth2-clients':
-        return readClientsSecuritySource({ state });
+        return readClientsSecuritySource({ state: realmState });
       case 'password-policy':
-        return readPasswordSecuritySource({ realm, state });
+        return readPasswordSecuritySource({ realm, state: realmState });
       case 'journeys':
-        return readJourneysSecuritySource({ state });
+        return readJourneysSecuritySource({ state: realmState });
     }
   };
 }
