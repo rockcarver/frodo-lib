@@ -120,6 +120,7 @@ import {
   isCloudRootRealm,
   isSelected,
   notFoundInRealm,
+  ownMemberOf,
   ownPlainMember,
   readFileSetJson,
   realmFolderIfName,
@@ -565,7 +566,7 @@ export type Journey = {
    *
    * The id of a journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file, and it has to be one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, control character or `${`, no blank at an end): a folder that holds one that is not, or a node of a type that is not, is the failed outcome of that folder and nothing is sent for it. Two folders that hold one id, or ids that differ only in case, are not both written: the first is written and the second is a failed outcome that names the path of the first.
    *
-   * A selection (`select`) names the journeys to push, as it does for a pull (`pullJourneys`): the journey whose `_id` is an id (`{ id }`), the journey with a name (`{ name }`; the name of a journey is its id) or the journeys whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. Every folder of the journeys of a realm is listed and its tree is read, to learn which journey it holds, and the files of the nodes are read only for the journeys that are selected, and for those that they need (see the dependencies): a folder of another journey has no outcome, nothing is sent for it and its ESVs are not checked. A folder whose tree cannot be used has its error as its outcome, unless a selected journey was found in another folder of its realm and the folder is not that of a journey that is wanted (a folder that has the name of a journey that the selection names, or that a journey that is wanted needs and no other folder holds, is taken for the folder of that journey): then its outcome is `skipped`, has no error and is named by the path of the folder, because the folder is not the one that was asked for. The folder of a journey that is wanted whose nodes cannot be used has its error, whatever else was found. A realm in which no folder holds the journey that an id or a name selects, and no folder failed, has one outcome with an error whose id is the realm folder; a selection by prefix that matches nothing has none. A selection that is refused (see `pullJourneys`) throws before a folder is listed or a file is read, with a message that holds nothing of what the caller gave.
+   * A selection (`select`) names the journeys to push, as it does for a pull (`pullJourneys`): the journey whose `_id` is an id (`{ id }`), the journey with a name (`{ name }`; the name of a journey is its id) or the journeys whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three. Every folder of the journeys of a realm is listed and its tree is read, to learn which journey it holds, and the files of the nodes are read only for the journeys that are selected, and for those that they need (see the dependencies): a folder of another journey has no outcome, nothing is sent for it and its ESVs are not checked. A folder whose tree cannot be used has its error as its outcome, unless a selected journey was found in another folder of its realm and the folder is not that of a journey that is wanted (a folder that has the name that a pull gives the folder of a journey that the selection names, or of one that a journey that is wanted needs and no other folder holds, is taken for the folder of that journey; for a prefix, a name that starts with the name that a pull gives the prefix, or that a pull cut and whose start is the start of it): then its outcome is `skipped`, has no error and is named by the path of the folder, because the folder is not the one that was asked for. The folder of a journey that is wanted whose nodes cannot be used has its error, whatever else was found. A realm in which no folder holds the journey that an id or a name selects, and no folder failed, has one outcome with an error whose id is the realm folder; a selection by prefix that matches nothing has none. A selection that is refused (see `pullJourneys`) throws before a folder is listed or a file is read, with a message that holds nothing of what the caller gave.
    *
    * The dependencies (`dependencies`) are the keys of the types whose objects a journey needs and that are pushed with it: `journeys` and `scripts`, both when the list is left out. `scripts`: the scripts that the nodes of a journey name (as for a pull) are read from the files of the scripts of its realm, as a push of the scripts reads them (every file of `realms/<realm folder>/scripts/scripts-config`, once for each realm that has a journey that needs a script), and the import writes them before the nodes of the journey; the ESVs that their text names are checked with the journey, which is refused alone, with nothing written for it, when the tenant does not hold one, and a script that is the same as the tenant's is not written again. A journey that names a script that no file of its realm holds is a failed outcome that names the script, and nothing is sent for it. `journeys`: when a selection is given, the journeys that the selected ones need (the tree of an inner journey node and of a back channel initialization node), and those that they need in turn, to any depth, each once, are read from their folders and written with them, in the order of what they need, whether the tenant holds them or not; a journey that is needed and that no folder holds is a failed outcome that names it, for the journey that needs it, and for those that need that journey, and nothing is sent for them. Without a selection every folder is pushed, so that none is added. An empty list pushes the journeys alone. A key that is none of these, a list with a hole or an entry that is not a text, or a list that is a getter, throws before a folder is listed or a file is read, with a message that names the keys that are allowed.
    *
@@ -6653,11 +6654,77 @@ function duplicateJourneyRead(path: string, earlier: string): JourneyRead {
 }
 
 /**
+ * The name that a pull gives the folder of a journey with an id: the one place that turns an id into the name of a folder, for the
+ * ids that a selection holds and the ids that a journey needs alike. It never throws: a value that leaves no name (`.`, `..`, empty)
+ * or that is not text is the id of no folder, and is no error.
+ * @param {unknown} id the id, as a selection or a node holds it
+ * @returns {string | undefined} the name of the folder of the journey, or undefined for a value that has none
+ */
+function folderNameOfId(id: unknown): string | undefined {
+  if (typeof id !== 'string') return undefined;
+  try {
+    return nameInFolder(id);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The start of a name that a pull cut and gave a checksum (`<start>~<8 hexadecimal digits>`), or undefined for any other name.
+ * @param {string} name the name of a folder
+ * @returns {string | undefined} the start, which is not empty
+ */
+function cutStartOf(name: string): string | undefined {
+  const at = name.length - 9;
+  return at > 0 && name[at] === '~' && /^[0-9a-f]{8}$/.test(name.slice(at + 1))
+    ? name.slice(0, at)
+    : undefined;
+}
+
+/**
+ * Tell which folder names could be the folder of a journey that a selection names. A folder whose tree cannot be used says nothing of
+ * the journey that it holds, so the name of the folder is all that there is to go by. It is the name that a pull gives the folder of
+ * the id or the name that the selection holds. For a prefix it is a name that starts with the prefix as it is, with the name that a
+ * pull gives the prefix (`ABC:` is `ABC%3A`), or that a pull cut and whose start is a start of the name of the prefix (an id that is
+ * longer than the prefix and was cut). The test never throws, whatever the selection holds.
+ * @param {ObjectSelector} selector the selection
+ * @returns {(name: string) => boolean} true for the name of a folder that could be the folder of a journey that the selection names
+ */
+function folderTestOfSelection(
+  selector: ObjectSelector
+): (name: string) => boolean {
+  const exact = new Set<string>();
+  for (const member of ['id', 'name'] as const) {
+    const named = folderNameOfId(ownMemberOf(selector, member));
+    if (named !== undefined) exact.add(named);
+  }
+  const prefixes: string[] = [];
+  const named: string[] = [];
+  // the selection is the copy that `checkSelector` made: a list of texts that are not empty
+  const listed = ownMemberOf(selector, 'prefixes') as string[] | undefined;
+  for (const prefix of listed ?? []) {
+    prefixes.push(prefix);
+    const found = folderNameOfId(prefix);
+    if (found !== undefined) named.push(found);
+  }
+  return (name) => {
+    if (exact.has(name) || prefixes.some((prefix) => name.startsWith(prefix))) {
+      return true;
+    }
+    const cut = cutStartOf(name);
+    return named.some(
+      (start) =>
+        name.startsWith(start) || (cut !== undefined && start.startsWith(cut))
+    );
+  };
+}
+
+/**
  * Read the journeys of one realm of a file set that a selection names, and those that they need when `journeys` is a dependency. The
  * tree of every folder is read, to learn which journey the folder holds, and the nodes only of the journeys that are wanted; a folder
  * of another journey is not a result. A folder whose tree cannot be used is a result of its own, as it is for every journey; it says
- * that the journey that was selected is in it when its name is the id of a journey that the selection names, or that a journey that is
- * wanted needs and that no other folder holds. The nodes of a journey that is wanted and cannot be used make a result that says that
+ * that the journey that was selected is in it when its name is the name that a pull gives the folder of a journey that the selection
+ * names, or that a journey that is wanted needs and that no other folder holds. The nodes of a journey that is wanted and cannot be used make a result that says that
  * the journey was selected, whether the selection names the journey or a journey that is wanted needs it.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} folder the folder of the journeys of the realm
@@ -6752,16 +6819,18 @@ async function readSelectedJourneyFolders(
     }
   }
   // A folder whose tree cannot be used says nothing of the journey that it holds, so it is one that nobody can tell the owner of, and is
-  // left alone when a selected journey is found in another folder. The name that a pull gives the folder of a journey is its id, so a
-  // folder that has the name of a journey that the selection names, or of one that is needed and that no other folder holds, is the
-  // folder of that journey: its error is the error of a journey that is wanted.
+  // left alone when a selected journey is found in another folder. A folder that has the name that a pull gives the folder of a journey
+  // that the selection names, or of one that is needed and that no other folder holds, is taken for the folder of that journey: its
+  // error is the error of a journey that is wanted.
+  const folderOfSelected = folderTestOfSelection(selector);
+  const foldersOfMissing = new Set<string>();
+  for (const id of missing) {
+    const named = folderNameOfId(id);
+    if (named !== undefined) foldersOfMissing.add(named);
+  }
   for (const name of unusable) {
-    const read = reads.get(name) as JourneyRead;
-    if (
-      isSelected(selector, { id: name, name }) ||
-      [...missing].some((id) => id === name || nameInFolder(id) === name)
-    ) {
-      reads.set(name, { ...read, selected: true });
+    if (folderOfSelected(name) || foldersOfMissing.has(name)) {
+      reads.set(name, { ...(reads.get(name) as JourneyRead), selected: true });
     }
   }
   return folders.flatMap((name) => reads.get(name) ?? []);
@@ -6926,9 +6995,9 @@ function blockJourneysThatNeedBlocked(reads: JourneyRead[]): void {
  *   (and of those that they need, when `journeys` is a dependency). A folder that cannot be used is left as it is, with its error,
  *   unless a selected journey was found in another folder of the realm and the folder is not that of a journey that is wanted, and then
  *   it has `skipped`: the folder of a journey that is wanted is one whose nodes cannot be used, or whose tree cannot be used and whose
- *   name is the id of a journey that the selection names, or that a journey that is wanted needs and no other folder holds. A realm in
- *   which no folder holds the journey that an id or a name selects, and none failed, is a result with an error, which says so; a
- *   selection by prefix has none.
+ *   name is the name that a pull gives the folder of a journey that the selection names, or of one that a journey that is wanted needs
+ *   and no other folder holds (an id that leaves no name has no folder). A realm in which no folder holds the journey that an id or a
+ *   name selects, and none failed, is a result with an error, which says so; a selection by prefix has none.
  * - When `scripts` is a dependency, each journey that names a script has the script from the files of the scripts of its realm, with the
  *   lines of its text, in its `scripts`; one that names a script that no file holds is blocked, and says which. When `journeys` is a
  *   dependency and a selection was given, a journey that needs a journey that no usable folder holds, or one that is blocked, is

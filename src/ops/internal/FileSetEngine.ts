@@ -2148,6 +2148,16 @@ export type RealmAnswer =
   { realm: string; read: RealmRead } | { realm: string; error: unknown };
 
 /**
+ * The objects that a read of a realm, or of one list of it, could not read: the ones that it holds itself, none when it holds none.
+ * @param {object} holder the read of a realm, or a list of it
+ * @returns {RealmObjectFailure[]} the failures
+ */
+function failuresOf(holder: object): RealmObjectFailure[] {
+  const failed = ownMemberOf(holder, 'failed');
+  return Array.isArray(failed) ? (failed as RealmObjectFailure[]) : [];
+}
+
+/**
  * Split what the tenant answered, realm by realm, into a file set, and say what could not be written. Pure: it reads no tenant and
  * no file and prints nothing, and the answers are not changed. Everything that is about the realms is here, so that a type tells
  * the engine only what is its own.
@@ -2217,18 +2227,21 @@ export function splitRealmList(options: {
     }
     visited.add(answer.realm);
     folderOfVisited.set(answer.realm, realmFolder);
-    if ('error' in answer) {
+    // what an answer holds itself: a member that only a changed `Object.prototype` holds is no answer of a tenant
+    if (Object.hasOwn(answer, 'error')) {
       findings.push({
         kind: 'unreadable',
         id: realmFolder,
-        message: `the realm could not be read${statusWords(answer.error)}`,
+        message: `the realm could not be read${statusWords((answer as { error: unknown }).error)}`,
       });
       continue;
     }
-    if (answer.read.offered === false) {
+    const read = (answer as { read: RealmRead }).read;
+    const offered = ownMemberOf(read, 'offered') !== false;
+    if (!offered) {
       // an object that was asked for by id cannot exist in a realm that does not offer the type: that is a finding for the
       // object, and the realm is a notice only when nothing was asked for
-      const asked = answer.read.failed ?? [];
+      const asked = failuresOf(read);
       if (asked.length === 0) {
         findings.push({
           kind: 'notice',
@@ -2256,8 +2269,9 @@ export function splitRealmList(options: {
       }
       firstOfFolder.set(key, realmFolder);
     }
-    for (const list of answer.read.lists) {
-      for (const failed of list.failed ?? []) {
+    const { lists } = read as Extract<RealmRead, { lists: RealmObjects[] }>;
+    for (const list of lists) {
+      for (const failed of failuresOf(list)) {
         findings.push(failureFinding(failed, realmFolder));
       }
       const result = splitList({
@@ -2285,7 +2299,7 @@ export function splitRealmList(options: {
         )
       );
     }
-    for (const failed of answer.read.failed ?? []) {
+    for (const failed of failuresOf(read)) {
       findings.push(failureFinding(failed, realmFolder));
     }
     // a realm that was read and holds no object that the selection names is told so; the realms that were not read have said why
@@ -2293,7 +2307,7 @@ export function splitRealmList(options: {
       const missing = notFoundInRealm(
         select,
         realmFolder,
-        answer.read.lists.flatMap((list) => list.objects)
+        lists.flatMap((list) => list.objects)
       );
       if (missing) findings.push(missing);
     }
