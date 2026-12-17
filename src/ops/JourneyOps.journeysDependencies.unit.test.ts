@@ -62,6 +62,7 @@ import {
 import { encode } from '../utils/Base64Utils';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
+import { httpStatusBelow } from './internal/FileSetEngine';
 import {
   mergeJourneys,
   pullJourneys,
@@ -523,6 +524,30 @@ describe('a pull with a selection', () => {
       expect(at('Banana')).toBeGreaterThan(-1);
       expect(at('Banana')).toBeLessThan(at('Cherry'));
       expect(at('Cherry')).toBeLessThan(at('apple'));
+    });
+
+    it('reads the scripts that the journeys name in the order of their ids, and not in the order in which the nodes name them', async () => {
+      const tenant = pullTenant({
+        alpha: {
+          Many: journeyWith('Many', { scripts: [SCHLUESSEL, ZION, TEMPLATE] }),
+        },
+      });
+
+      const result = await pullJourneys({
+        realm: 'alpha',
+        select: { id: 'Many' },
+        state: tenant.state,
+      });
+
+      const requested = tenant
+        .seen()
+        .filter((line) => line.startsWith(`GET ${amRealm('alpha')}/scripts/`));
+      expect(result.findings).toEqual([]);
+      expect(requested).toEqual([
+        GET_SCRIPT('alpha', ZION),
+        GET_SCRIPT('alpha', TEMPLATE),
+        GET_SCRIPT('alpha', SCHLUESSEL),
+      ]);
     });
 
     it('says in every realm that was read and has no such journey, once, and writes the journey of the realm that has it', async () => {
@@ -1489,6 +1514,32 @@ describe('a push with a selection', () => {
       expect(writtenOf(tenant).trees).toEqual(['a']);
     });
 
+    it.each([
+      ['an id', { id: 'A' }],
+      ['a name', { name: 'A' }],
+    ])(
+      'is an error when the selection names the second by %s, and it is a selected journey that was found: a folder that cannot be used is left alone',
+      async (_label, select) => {
+        const files = filesOfTwo();
+        files['realms/alpha/journeys/zz/zz.json'] = '{ not json';
+        const tenant = pushWorldTenant();
+
+        const outcomes = await pushJourneys({
+          reader: readerOf(files),
+          realm: 'alpha',
+          select,
+          dependencies: [],
+          state: tenant.state,
+        });
+
+        expect(shownOutcomes(outcomes)).toEqual([
+          ['realms/alpha/journeys/b/b.json', 'error'],
+          ['realms/alpha/journeys/zz/zz.json', 'skipped'],
+        ]);
+        expect(writeLines(tenant)).toEqual([]);
+      }
+    );
+
     it('leaves the second alone when the selection does not name it', async () => {
       const tenant = pushWorldTenant();
 
@@ -1614,6 +1665,55 @@ describe('a journey that cannot be pushed because of what it needs', () => {
     expect(everythingOf(outcomes[0].error)).toContain(
       `The journey requires the script ${ZION}, but no usable file of the scripts of its realm holds it.`
     );
+    expect(writeLines(tenant)).toEqual([]);
+  });
+
+  it('blocks a chain of journeys in which each one sorts before the journey that it needs, however deep', async () => {
+    const journeys = {
+      alpha: {
+        A1: journeyWith('A1', { calls: ['B1'] }),
+        B1: journeyWith('B1', { calls: ['C1'] }),
+        C1: journeyWith('C1', { calls: ['D1'] }),
+        D1: journeyWith('D1', { scripts: [ZION] }),
+      },
+    };
+    const { fileSet } = splitJourneys({ journeys, scripts: SCRIPTS });
+    const files = without(
+      Object.fromEntries(
+        fileSet.files.map(({ path, content }) => [path, content])
+      ),
+      `scripts-config/${ZION}.json`
+    );
+    const tenant = pushTenant({ alpha: [] });
+
+    const outcomes = await pushJourneys({
+      reader: readerOf(files),
+      realm: 'alpha',
+      select: { id: 'A1' },
+      state: tenant.state,
+    });
+
+    expect(shownOutcomes(outcomes)).toEqual([
+      ['alpha/A1', 'error'],
+      ['alpha/B1', 'error'],
+      ['alpha/C1', 'error'],
+      ['alpha/D1', 'error'],
+    ]);
+    // each one is blocked by the journey that it needs, and not left to fail when the tenant is asked for the one that is missing
+    expect(
+      outcomes.map(({ error }) => everythingOf(error).replace(/\s+/g, ' '))
+    ).toEqual([
+      expect.stringContaining(
+        'requires the journey B1, but it cannot be pushed'
+      ),
+      expect.stringContaining(
+        'requires the journey C1, but it cannot be pushed'
+      ),
+      expect.stringContaining(
+        'requires the journey D1, but it cannot be pushed'
+      ),
+      expect.stringContaining(`requires the script ${ZION}`),
+    ]);
     expect(writeLines(tenant)).toEqual([]);
   });
 
@@ -1783,6 +1883,48 @@ describe('a folder that cannot be used, with a selection', () => {
     expect(writtenOf(tenant).trees).toEqual(['Other']);
   });
 
+  it('is named as the other outcomes of an unusable folder are, with a control character in the name of the folder shown as text', async () => {
+    // a file set in memory cannot hold such a name, so the reader lists it and fails nothing else
+    const bad = 'Bad\u001b[31m';
+    const readerWithBadFolder = (): FileSetReader => {
+      const inner = readerOf(worldFiles());
+      return {
+        listDirectory: async (path) => {
+          const entries = await inner.listDirectory(path);
+          return path === 'realms/alpha/journeys'
+            ? [...entries, { name: bad, isDirectory: true }]
+            : entries;
+        },
+        readFile: (path) => inner.readFile(path),
+      };
+    };
+
+    const outcomes = await pushJourneys({
+      reader: readerWithBadFolder(),
+      realm: 'alpha',
+      select: { id: 'Plain' },
+      dependencies: [],
+      state: pushWorldTenant().state,
+    });
+    const unselected = await pushJourneys({
+      reader: readerWithBadFolder(),
+      realm: 'alpha',
+      select: { id: 'Nothing' },
+      dependencies: [],
+      state: pushWorldTenant().state,
+    });
+
+    // the same text as the outcome of the folder has when it is not left alone
+    const shown = 'realms/alpha/journeys/Bad\\u001b[31m/Bad\\u001b[31m.json';
+    expect(outcomes.map(({ id }) => id)).toEqual([shown, 'alpha/Plain']);
+    expect(shownOutcomes(outcomes)[0]).toEqual([shown, 'skipped']);
+    expect(unselected.map(({ id }) => id)).toContain(shown);
+    expect(
+      // eslint-disable-next-line no-control-regex
+      outcomes.some(({ id }) => /[\u0000-\u001f\u007f]/.test(id))
+    ).toBe(false);
+  });
+
   it('is an error, and not a skip, for a selected journey whose node file cannot be used, when another selected journey is found', async () => {
     const files = worldFiles();
     const nodePath = Object.keys(files).find((path) =>
@@ -1824,6 +1966,155 @@ describe('a folder that cannot be used, with a selection', () => {
     );
     expect(writeLines(tenant)).toEqual([]);
   });
+});
+
+describe('a folder that a selection needs and that cannot be used', () => {
+  const pushedWith = async (
+    files: Record<string, string>,
+    select: { id?: string; prefixes?: string[] }
+  ) => {
+    const tenant = pushWorldTenant();
+    const outcomes = await pushJourneys({
+      reader: readerOf(files),
+      realm: 'alpha',
+      select,
+      state: tenant.state,
+    });
+    return { tenant, outcomes };
+  };
+  const nodeFileOf = (files: Record<string, string>, id: string): string =>
+    Object.keys(files).find((path) =>
+      path.startsWith(`realms/alpha/journeys/${id}/nodes/`)
+    ) as string;
+
+  it('is an error with its own cause, and not a folder that is left alone, when the nodes of a journey that a selected journey needs cannot be used', async () => {
+    const files = worldFiles();
+    files[nodeFileOf(files, 'Inner')] = '{ not json';
+
+    const { tenant, outcomes } = await pushedWith(files, { id: 'Login' });
+
+    expect(shownOutcomes(outcomes)).toEqual([
+      ['realms/alpha/journeys/Inner/Inner.json', 'error'],
+      ['alpha/Login', 'error'],
+    ]);
+    expect(everythingOf(outcomes[0].error)).toContain('/Inner/nodes/');
+    expect(everythingOf(outcomes[1].error)).toContain(
+      'The journey requires the journey Inner'
+    );
+    expect(writeLines(tenant)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'is not JSON',
+      (files: Record<string, string>) => {
+        files['realms/alpha/journeys/Deep/Deep.json'] = 'x';
+      },
+    ],
+    [
+      'is missing',
+      (files: Record<string, string>) => {
+        delete files['realms/alpha/journeys/Deep/Deep.json'];
+      },
+    ],
+  ])(
+    'is an error with its own cause, and not a folder that is left alone, when the tree of a journey that is needed, down the chain, %s',
+    async (_label, edit) => {
+      const files = worldFiles();
+      edit(files);
+
+      const { tenant, outcomes } = await pushedWith(files, { id: 'Login' });
+
+      expect(shownOutcomes(outcomes)).toEqual([
+        ['realms/alpha/journeys/Deep/Deep.json', 'error'],
+        ['alpha/Inner', 'error'],
+        ['alpha/Login', 'error'],
+      ]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'realms/alpha/journeys/Deep/Deep.json'
+      );
+      expect(writeLines(tenant)).toEqual([]);
+    }
+  );
+
+  it('is an error with its own cause when the folder that cannot be used has the cut name of a journey with a long id', async () => {
+    const longId = `Long${'x'.repeat(300)}`;
+    const journeys = {
+      alpha: {
+        Top: journeyWith('Top', { calls: [longId] }),
+        [longId]: journeyWith(longId),
+      },
+    };
+    const { fileSet } = splitJourneys({ journeys });
+    const files = Object.fromEntries(
+      fileSet.files.map(({ path, content }) => [path, content])
+    );
+    const treePath = Object.keys(files).find(
+      (path) =>
+        path.startsWith('realms/alpha/journeys/Longxx') &&
+        /\/[^/]+\/[^/]+\.json$/.test(path) &&
+        !path.includes('/nodes/')
+    ) as string;
+    expect(treePath).toBeDefined();
+    expect(treePath.length).toBeLessThan(longId.length * 2);
+    files[treePath] = 'x';
+
+    const { tenant, outcomes } = await pushedWith(files, { id: 'Top' });
+
+    expect(shownOutcomes(outcomes)).toEqual([
+      [treePath, 'error'],
+      ['alpha/Top', 'error'],
+    ]);
+    expect(writeLines(tenant)).toEqual([]);
+  });
+
+  it('is an error, and not a folder that is left alone, when the tree of a journey that the selection names by a prefix cannot be used and another selected journey is found', async () => {
+    const files = worldFiles();
+    files['realms/alpha/journeys/Deep/Deep.json'] = 'x';
+
+    const { tenant, outcomes } = await pushedWith(files, {
+      prefixes: ['Deep', 'Other'],
+    });
+
+    expect(shownOutcomes(outcomes)).toEqual([
+      ['realms/alpha/journeys/Deep/Deep.json', 'error'],
+      ['alpha/Other', 'pushed'],
+    ]);
+    expect(writtenOf(tenant).trees).toEqual(['Other']);
+  });
+
+  it('is still left alone when no selection and no journey that is wanted names it', async () => {
+    const files = worldFiles();
+    files['realms/alpha/journeys/Zzz/Zzz.json'] = 'x';
+
+    const { outcomes } = await pushedWith(files, { id: 'Login' });
+
+    expect(shownOutcomes(outcomes)).toEqual([
+      ['alpha/Deep', 'pushed'],
+      ['alpha/Inner', 'pushed'],
+      ['alpha/Login', 'pushed'],
+      ['realms/alpha/journeys/Zzz/Zzz.json', 'skipped'],
+    ]);
+  });
+});
+
+describe('the status that a failure holds', () => {
+  it.each([['status'], ['httpStatus']])(
+    'is read from the failure and the failures below it, never from a `%s` in Object.prototype',
+    async (key) => {
+      await withPollutedPrototype({ [key]: 404 }, async () => {
+        expect(httpStatusBelow({ response: { status: 500 } })).toBe(500);
+        expect(httpStatusBelow({ originalErrors: [{ httpStatus: 503 }] })).toBe(
+          503
+        );
+        expect(httpStatusBelow({ originalErrors: [{ response: {} }] })).toBe(
+          undefined
+        );
+        expect(httpStatusBelow({})).toBe(undefined);
+        expect(httpStatusBelow(new Error('x'))).toBe(undefined);
+      });
+    }
+  );
 });
 
 describe('the ESVs that a journey and its scripts name', () => {
@@ -2071,6 +2362,30 @@ describe('a selection that the caller controls beyond its data', () => {
       },
     ]);
   });
+
+  it.each([['status'], ['httpStatus']])(
+    'is not changed by a `%s` in Object.prototype: a journey whose tree answered 500 is not a journey that the realm does not have',
+    async (key) => {
+      const pulled = () =>
+        pullJourneys({
+          realm: 'alpha',
+          select: { id: 'Plain' },
+          state: pullTenant(WORLD(), {
+            [GET_TREE('alpha', 'Plain')]: failing(500),
+          }).state,
+        });
+
+      await withPollutedPrototype({ [key]: 404 }, async () => {
+        expect((await pulled()).findings).toEqual([
+          {
+            kind: 'unreadable',
+            id: 'alpha/Plain',
+            message: 'the journey could not be read (HTTP 500)',
+          },
+        ]);
+      });
+    }
+  );
 
   it('is valid when it is the one member that is given, whatever Object.prototype holds for the others', async () => {
     await withPollutedPrototype(
