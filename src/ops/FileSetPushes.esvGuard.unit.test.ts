@@ -9,9 +9,9 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the six pushes that
- * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes
- * and the CORS configuration). The scripts are the one type whose push checks the text of the script and no other member (as the
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the seven pushes that
+ * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes,
+ * the journeys and the CORS configuration). The scripts are the one type whose push checks the text of the script and no other member (as the
  * commands did): their row is in the table that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
@@ -118,6 +118,11 @@ function tenantWith(
       // the push of the trusted JWT issuers reads the issuers that the realm has
       'GET /am/json/realms/root/realms/alpha/realm-config/agents/TrustedJwtIssuer?*':
         listAnswer(),
+      // the push of the journeys lists the journeys that the realm has, and the answer to the write of a journey is the journey
+      'GET /am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/trees?*':
+        listAnswer(),
+      'PUT /am/json/realms/root/realms/alpha/realm-config/authentication/authenticationtrees/trees/*':
+        ({ body }) => ({ data: body as never }),
       'GET *': { data: {} },
       'PUT *': { data: {} },
       'POST *': { data: {} },
@@ -536,6 +541,56 @@ const ROWS: Row[] = [
         ...members,
       }),
     }),
+  },
+  {
+    // the journeys of a realm are written with one call of the import: a journey that is refused is left out of it. A journey is a
+    // tree and a file for each of its nodes, and the push of a journey that names no ESV needs a tree that validates (one node, with
+    // the two outcomes connected), a node of its own for each journey, and an answer to the write of the tree that holds its `_id`
+    key: 'journeys',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => {
+      const node = `0b0b0b0b-0000-4000-8000-00000000000${name === 'a' ? 1 : 2}`;
+      const [success, failure] = [
+        '70e691a5-1e33-4ac3-a356-e7b6d60d92e0',
+        'e301438c-0bd0-429c-ab0c-66126501069a',
+      ];
+      return {
+        [`realms/alpha/journeys/${name}/${name}.json`]: json({
+          _id: name,
+          enabled: true,
+          entryNodeId: node,
+          nodes: {
+            [node]: {
+              connections: { true: success, false: failure },
+              displayName: 'Decision',
+              nodeType: 'DataStoreDecisionNode',
+              x: 1,
+              y: 2,
+            },
+          },
+          staticNodes: {
+            startNode: { x: 0, y: 0 },
+            [success]: { x: 9, y: 0 },
+            [failure]: { x: 9, y: 9 },
+          },
+          ...members,
+        }),
+        [`realms/alpha/journeys/${name}/nodes/Decision - ${node}.json`]: json({
+          _id: node,
+          _type: {
+            _id: 'DataStoreDecisionNode',
+            name: 'Data Store Decision',
+            collection: true,
+          },
+          _outcomes: [
+            { id: 'true', displayName: 'True' },
+            { id: 'false', displayName: 'False' },
+          ],
+        }),
+      };
+    },
   },
   {
     // the CORS configuration is two parts in one file that go to two places and have an outcome each: the IDM configuration and the

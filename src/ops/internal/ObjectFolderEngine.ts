@@ -521,7 +521,7 @@ async function readCompanionText(
  * @param {string} text the text
  * @returns {string} the text to show
  */
-const asShown = (text: string): string =>
+export const asShown = (text: string): string =>
   /[\p{Cc}\p{Cs}]/u.test(text) ? shownInMessage(text) : text;
 
 /**
