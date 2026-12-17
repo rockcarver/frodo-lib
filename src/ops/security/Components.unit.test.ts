@@ -25,20 +25,43 @@ const OBJECT_NAMES = [
   'propertyIsEnumerable',
 ];
 
+/** The component of every source that the engine supports: the one table that a source has to be added to. */
+const COMPONENT_OF = {
+  'authn-settings': 'am',
+  'session-service': 'am',
+  'oauth2-provider': 'am',
+  'oauth2-clients': 'am',
+  'password-policy': 'am',
+  journeys: 'am',
+  'idm-access': 'idm',
+} as const;
+
 describe('the component of a source', () => {
   it.each(SECURITY_SUPPORTED.sources)(
-    'is am for the source %s, which the engine supports',
+    'is the component in the table for the source %s, which the engine supports',
     (source) => {
-      expect(securityComponentOfSource(source)).toBe('am');
+      expect(securityComponentOfSource(source)).toBe(COMPONENT_OF[source]);
     }
   );
+
+  it('is idm for the Identity Management access source, and am for every other source', () => {
+    expect(securityComponentOfSource('idm-access')).toBe('idm');
+    expect(
+      SECURITY_SUPPORTED.sources.filter(
+        (source) => securityComponentOfSource(source) === 'idm'
+      )
+    ).toEqual(['idm-access']);
+  });
 
   it('has a row for every source that the engine supports and for none that it does not', () => {
     const known = SECURITY_SUPPORTED.sources.filter(
       (source) => securityComponentOfSource(source) !== undefined
     );
     expect(known).toEqual(SECURITY_SUPPORTED.sources);
-    for (const name of ['idm-access', 'unknown', '', ' authn-settings'])
+    expect(Object.keys(COMPONENT_OF).sort()).toEqual(
+      [...SECURITY_SUPPORTED.sources].sort()
+    );
+    for (const name of ['unknown', '', ' authn-settings', 'idm', 'IDM-ACCESS'])
       expect(securityComponentOfSource(name)).toBeUndefined();
   });
 

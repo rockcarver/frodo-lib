@@ -1,11 +1,16 @@
 import { FrodoError } from '../FrodoError';
-import { isSecurityComponent } from './Components';
+import {
+  isSecurityComponent,
+  resolveSecurityComponents,
+  securityComponents,
+} from './Components';
 import { securityOwnMember } from './Safety';
 import type {
   SecurityBaseline,
   SecurityBaselineComparison,
   SecurityBaselineFinding,
   SecurityComparisonStatus,
+  SecurityComponent,
   SecurityFinding,
   SecurityRisk,
 } from './SecurityTypes';
@@ -351,14 +356,34 @@ function recordsOf(
 
 /**
  * The realm of a baseline record, in its canonical form, or undefined for a
- * record that has none. The member is read only when the record has it itself,
- * so a prototype cannot give a record a realm. A record without a realm is
- * never taken for the root realm: the canonical form of nothing is `/`, and
- * that is a realm.
+ * record that has none: only a record of the component `am` has a realm. The
+ * member is read only when the record has it itself, so a prototype cannot give
+ * a record a realm. A record without a realm is never taken for the root realm:
+ * the canonical form of nothing is `/`, and that is a realm.
  */
 function realmOfRecord(record: SecurityBaselineFinding): string | undefined {
+  if (securityOwnMember(record, 'component') !== 'am') return undefined;
   const realm = securityOwnMember(record, 'realm');
   return typeof realm === 'string' ? canonicalSecurityRealm(realm) : undefined;
+}
+
+/**
+ * The realm of a finding that a caller handed in, or undefined: the finding's
+ * own member, so that a prototype never gives a finding that belongs to no
+ * realm one, and a value that is not text is no realm.
+ */
+function realmOfFinding(finding: SecurityFinding): string | undefined {
+  const realm = securityOwnMember(finding, 'realm');
+  return typeof realm === 'string' ? realm : undefined;
+}
+
+/**
+ * The options of a call as an object that inherits nothing: an option that the
+ * caller did not give is not there, whatever `Object.prototype` holds. What the
+ * options hold themselves is copied once, so a getter is read once.
+ */
+function ownOptions<T extends object>(options: T | null | undefined): T {
+  return Object.assign(Object.create(null) as T, options ?? {});
 }
 
 function sortedFindings(
@@ -387,9 +412,11 @@ function entryFromFinding(
   finding: SecurityFinding,
   date: string
 ): SecurityBaselineFinding {
+  const realm = realmOfFinding(finding);
   return {
-    component: finding.component,
-    realm: finding.realm,
+    component: securityOwnMember(finding, 'component') as SecurityComponent,
+    // a finding that belongs to no realm makes a record with no realm member at all
+    ...(realm === undefined ? {} : { realm }),
     check: finding.check,
     subject: structuredClone(finding.subject),
     risk: finding.risk,
@@ -407,8 +434,16 @@ export interface CompareSecurityBaselineOptions {
   prune?: boolean;
   /** Restrict resolution/pruning to checks actually evaluated this scan. */
   evaluatedChecks?: string[];
-  /** Restrict comparison, resolution, and pruning to this realm. */
+  /** Restrict comparison, resolution, and pruning of the records of the component `am` to this realm. A record of another component belongs to no realm and is not touched by it. */
   realm?: string;
+  /**
+   * The components that the run covered, as a scan reports them (`am`, `idm`;
+   * all of them when it is left out). A baseline record of a component that is
+   * not named is neither compared with the findings, resolved nor pruned: it is
+   * kept as it is.
+   * @experimental
+   */
+  components?: SecurityComponent[];
   metadata?: Record<string, unknown>;
 }
 
@@ -418,25 +453,33 @@ export interface CompareSecurityBaselineOptions {
  *
  * `environment.realms` of the next baseline is the sorted union of the realms
  * the baseline already named and the realm just scanned, so a narrowed scan
- * never turns a baseline of several realms into a baseline of one. A record
- * that has no realm is never resolved or pruned by a scan that is narrowed to a
- * realm, and no realm, the root realm included, stands for it. A baseline that
+ * never turns a baseline of several realms into a baseline of one; so is
+ * `environment.components`, the union of the components that the baseline
+ * already named and the ones just covered. A record resolves and is pruned only
+ * when the run covered its component, the check of the record was evaluated,
+ * and, for a record of the component `am`, the run was not narrowed to another
+ * realm. A record that has no realm (every record of another component than
+ * `am`) is never resolved or pruned by a realm, and no realm, the root realm
+ * included, stands for it. A baseline that
  * carries no component on its records is refused before anything is compared
  * (see {@link validateSecurityBaseline}).
  */
 export function compareSecurityBaseline(
   current: SecurityFinding[],
-  {
+  options: CompareSecurityBaselineOptions = {}
+): SecurityBaselineComparison & { nextBaseline: SecurityBaseline } {
+  const {
     baseline = null,
     now = new Date(),
     failOn = 'high',
     prune = false,
     evaluatedChecks,
     realm,
+    components,
     metadata = {},
-  }: CompareSecurityBaselineOptions = {}
-): SecurityBaselineComparison & { nextBaseline: SecurityBaseline } {
+  } = ownOptions(options);
   assertSecurityRisk(failOn, 'failOn');
+  const covered = resolveSecurityComponents(components);
   // The baseline is checked and copied once, and the copy is what is read from
   // here on: nothing reads the caller's object again.
   const checked =
@@ -458,7 +501,7 @@ export function compareSecurityBaseline(
   next.findings = structuredClone(stored);
 
   const environment = securityOwnMember(meta, 'environment') as
-    { realms?: unknown } | undefined;
+    { realms?: unknown; components?: unknown } | undefined;
   const realmsToKeep = securityOwnMember(environment, 'realms');
   if (environment && Array.isArray(realmsToKeep)) {
     const before = securityOwnMember(
@@ -473,9 +516,28 @@ export function compareSecurityBaseline(
       ),
     ].sort();
   }
+  const componentsToKeep = securityOwnMember(environment, 'components');
+  const componentsBefore = securityOwnMember(
+    securityOwnMember(checked, 'environment'),
+    'components'
+  );
+  if (
+    environment &&
+    (Array.isArray(componentsToKeep) || Array.isArray(componentsBefore))
+  ) {
+    // the union, never the last run alone: a run of one component does not make a baseline of that one
+    const named = [
+      ...(Array.isArray(componentsBefore) ? componentsBefore : []),
+      ...(Array.isArray(componentsToKeep) ? componentsToKeep : []),
+    ];
+    environment.components = securityComponents().filter((component) =>
+      named.includes(component)
+    );
+  }
   Object.assign(next, meta, { schema: 1 });
 
   const findings = current.map((finding) => {
+    const findingRealm = realmOfFinding(finding);
     const candidate = securityOwnMember(stored, finding.id) as
       SecurityBaselineFinding | undefined;
     // A finding id is derived from the component and the realm, so a record
@@ -485,9 +547,9 @@ export function compareSecurityBaseline(
     const previous =
       candidate &&
       realmOfRecord(candidate) ===
-        (finding.realm === undefined
+        (findingRealm === undefined
           ? undefined
-          : canonicalSecurityRealm(finding.realm))
+          : canonicalSecurityRealm(findingRealm))
         ? candidate
         : undefined;
     let status: SecurityComparisonStatus;
@@ -523,14 +585,15 @@ export function compareSecurityBaseline(
     else {
       const updated: SecurityBaselineFinding = {
         ...structuredClone(previous),
-        component: finding.component,
-        realm: finding.realm,
+        component: securityOwnMember(finding, 'component') as SecurityComponent,
         check: finding.check,
         subject: structuredClone(finding.subject),
         risk: finding.risk,
         fingerprint: finding.fingerprint,
         lastSeen: date,
       };
+      // a record that matched has the realm of the finding, or none when the finding has none
+      if (findingRealm !== undefined) updated.realm = findingRealm;
       if (status === 'reopened') {
         updated.status = 'open';
         delete updated.acknowledgement;
@@ -541,13 +604,26 @@ export function compareSecurityBaseline(
   });
 
   const evaluated = evaluatedChecks ? new Set(evaluatedChecks) : null;
+  // What this run may resolve and prune: a record of a component that it
+  // covered and, for a record of the component `am`, of the realm that it was
+  // narrowed to. A record that has no realm is not in any realm, so a realm
+  // never reaches it, and a run that did not cover its component never does.
+  const covers = (record: SecurityBaselineFinding): boolean => {
+    const component = securityOwnMember(record, 'component');
+    if (!covered.includes(component as SecurityComponent)) return false;
+    return (
+      component !== 'am' ||
+      narrowed === undefined ||
+      realmOfRecord(record) === narrowed
+    );
+  };
   const resolved = Object.entries(stored)
     .filter(
       ([id, record]) =>
         !currentIds.has(id) &&
         (!evaluated ||
           evaluated.has(securityOwnMember(record, 'check') as string)) &&
-        (narrowed === undefined || realmOfRecord(record) === narrowed)
+        covers(record)
     )
     .map(([id, record]) => ({ id, ...structuredClone(record) }));
   summary.resolved = resolved.length;
@@ -579,9 +655,10 @@ export interface AcceptSecurityBaselineOptions {
   id?: string;
   check?: string;
   /**
-   * The realm whose findings are accepted. Required with `check` when the
-   * baseline holds more than one realm; the realm is read in its canonical
-   * form (see `canonicalSecurityRealm`).
+   * The realm whose findings are accepted. Required with `check` only when the
+   * records of that check are in more than one realm; refused for a check whose
+   * records belong to no realm (the findings of a component that has none). The
+   * realm is read in its canonical form (see `canonicalSecurityRealm`).
    */
   realm?: string;
   reason: string;
@@ -594,12 +671,15 @@ export interface AcceptSecurityBaselineOptions {
  * Acknowledge one finding or a whole check in a baseline. Owner and reason are
  * mandatory; acknowledgements expire after 90 days unless explicitly dated, and
  * an explicit date may not be before the day of acceptance. A check is accepted
- * in one realm only: `realm` is required when the baseline holds more than one
- * realm.
+ * in one realm only: `realm` is required when the records of the check are in
+ * more than one realm, and a check whose records belong to no realm is accepted
+ * as a whole and refuses a realm.
  */
 export function acceptSecurityBaseline(
   original: SecurityBaseline,
-  {
+  options: AcceptSecurityBaselineOptions
+): SecurityBaseline {
+  const {
     id,
     check,
     realm,
@@ -607,8 +687,7 @@ export function acceptSecurityBaseline(
     owner,
     expires,
     now = new Date(),
-  }: AcceptSecurityBaselineOptions
-): SecurityBaseline {
+  } = ownOptions(options);
   // The baseline is checked and copied once; the copy is what is changed and
   // returned, and nothing reads the caller's object again.
   const baseline = checkSecurityBaseline(original);
@@ -636,11 +715,22 @@ export function acceptSecurityBaseline(
   const records = Object.entries(recordsOf(baseline));
   const wanted =
     realm === undefined ? undefined : canonicalSecurityRealm(realm);
-  if (check && wanted === undefined) {
-    const realms = new Set(
-      records.map(([, record]) => realmOfRecord(record) ?? '')
+  if (check) {
+    // the realms of the check itself: a record that has no realm is in none,
+    // and the records of other checks do not decide what this one needs
+    const ofCheck = records.filter(
+      ([, record]) => securityOwnMember(record, 'check') === check
     );
-    if (realms.size > 1)
+    const realms = new Set(
+      ofCheck
+        .map(([, record]) => realmOfRecord(record))
+        .filter((found): found is string => found !== undefined)
+    );
+    if (wanted !== undefined && ofCheck.length > 0 && realms.size === 0)
+      throw new FrodoError(
+        `The findings of check ${check} belong to no realm, so a realm cannot be named to accept them`
+      );
+    if (wanted === undefined && realms.size > 1)
       throw new FrodoError(
         `The baseline holds findings of more than one realm; name the realm to accept check ${check} in`
       );

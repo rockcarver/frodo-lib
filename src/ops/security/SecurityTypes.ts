@@ -10,7 +10,8 @@ export type SecuritySourceName =
   | 'oauth2-provider'
   | 'oauth2-clients'
   | 'password-policy'
-  | 'journeys';
+  | 'journeys'
+  | 'idm-access';
 /**
  * The part of the platform that a finding is about: `am` (Access Management) or
  * `idm` (Identity Management). A check belongs to the component of the source it
@@ -401,7 +402,8 @@ export interface SecurityFinding {
   /** Part of the platform the finding is about, from the source of its check. The id of the finding is derived from it. */
   component: SecurityComponent;
   id: string;
-  realm: string;
+  /** The realm of the finding: present exactly when the component is `am`. A finding of another component belongs to no realm, and no realm stands for it. */
+  realm?: string;
   check: string;
   /** Human-readable family name followed by its stable code. */
   familyLabel?: string;
@@ -594,7 +596,13 @@ export interface SecurityScanReport {
   environment: {
     host?: string;
     deployment: SecurityDeployment;
+    /** The realms that this run covered: none for a run of components that have no realm. */
     realms: string[];
+    /**
+     * The components that this run covered, in the order `am`, `idm`.
+     * @experimental
+     */
+    components: SecurityComponent[];
   };
   catalogue: {
     version: string;

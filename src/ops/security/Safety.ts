@@ -72,6 +72,14 @@ export const SAFE_SECURITY_PATHS: Record<
     'noSession',
     'mustRun',
   ]),
+  // what the source derives of each access rule: the pattern, the roles, the methods and the actions as lists of text, and whether the rule has a custom authorisation script (never the script)
+  'idm-access': new Set([
+    'pattern',
+    'roles',
+    'methods',
+    'actions',
+    'hasCustomAuthz',
+  ]),
 };
 
 /**

@@ -1248,7 +1248,10 @@ describe('runtime versions', () => {
   });
 
   /** The capabilities that came after the baseline, with the library version that first ships each (a placeholder until that release is cut). */
-  const LATER: Record<string, string> = { 'sources.journeys': '5.0.0-72' };
+  const LATER: Record<string, string> = {
+    'sources.journeys': '5.0.0-72',
+    'sources.idm-access': '5.0.0-78',
+  };
 
   it('states for each capability the library version that first ships it', () => {
     const stated: Record<string, string> = {};
