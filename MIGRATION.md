@@ -2674,6 +2674,16 @@ releases missed):
   longer appends the property name to the `order` of the type when `order` does not
   list it (it did, through `setSchemaProperty`); the property keeps its place in
   `properties` and its place, or its absence, in `order`.
+- **A check of a security layer holds its `mitigation` as a list.** The
+  security scan (`frodo.security`, experimental) reads the `mitigation` of a
+  check as a list of one to five entries, each with its own `level`, and no
+  longer loads a check whose `mitigation` is a single object, as every check
+  was before levels. A scan leaves such a check out and says
+  `invalid definition: acme.check: mitigation must be a list`, and
+  `frodo.security.checks.validate` reports that one problem and nothing else of
+  the check. To migrate a layer, put the object in a list and give it
+  `"level": 1`. The bundled checks are lists already, with one entry each, and
+  their catalogue version is `2026-12-18`.
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability

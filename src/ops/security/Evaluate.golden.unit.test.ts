@@ -176,15 +176,18 @@ const probe = (
         op: 'present',
       },
     },
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'probe',
-      manual: { console: 'Probe' },
-      reversible: true,
-      preconditions: [],
-      script,
-      params: { p: { type: 'string', default: 'default' } },
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'probe',
+        manual: { console: 'Probe' },
+        reversible: true,
+        preconditions: [],
+        script,
+        params: { p: { type: 'string', default: 'default' } },
+      },
+    ],
     requires: { lib: SECURITY_CAPABILITIES.baseline },
     ...over,
   }) as SecurityCheck;
@@ -457,13 +460,16 @@ cases.push(
   {
     name: 'probe manual: no script and a parameter',
     check: probe('oauth2-clients', [], {
-      mitigation: {
-        strategy: 'manual',
-        summary: 'by hand',
-        manual: { console: 'Probe', docs: ['am:probe'] },
-        reversible: true,
-        preconditions: [],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'manual',
+          summary: 'by hand',
+          manual: { console: 'Probe', docs: ['am:probe'] },
+          reversible: true,
+          preconditions: [],
+        },
+      ],
     }),
     data: clients,
   }
@@ -635,7 +641,7 @@ const outcomeOf = async ({ check, data, params }: Case) => {
     params: checkParams,
   });
   const simulations =
-    check.mitigation.strategy === 'manual'
+    check.mitigation[0].strategy === 'manual'
       ? []
       : await Promise.all(
           result.findings.map((finding) =>

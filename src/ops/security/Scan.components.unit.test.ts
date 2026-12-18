@@ -50,12 +50,15 @@ const layer: SecurityCatalogueDocument = {
         type: 'each',
         where: { path: 'pattern', op: 'eq', value: 'policy/*' },
       },
-      mitigation: {
-        strategy: 'manual',
-        summary: 'narrow the access rule',
-        manual: { rest: 'edit the config entity access' },
-        reversible: true,
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'manual',
+          summary: 'narrow the access rule',
+          manual: { rest: 'edit the config entity access' },
+          reversible: true,
+        },
+      ],
       requires: { lib: '5.0.0-78' },
       tests: [
         {

@@ -52,20 +52,23 @@ const clientCheck = (over: Partial<SecurityCheck> = {}): SecurityCheck =>
         value: ['admin'],
       },
     },
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'remove the scope',
-      manual: { console: 'Applications' },
-      reversible: true,
-      preconditions: [],
-      script: [
-        {
-          op: 'remove-values',
-          path: 'coreOAuth2ClientConfig.scopes',
-          values: ['admin'],
-        },
-      ],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'remove the scope',
+        manual: { console: 'Applications' },
+        reversible: true,
+        preconditions: [],
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.scopes',
+            values: ['admin'],
+          },
+        ],
+      },
+    ],
     requires: { lib: BASELINE },
     tests: [
       {
@@ -98,14 +101,17 @@ const passwordCheck = (
       from: 'validator',
       where: { path: 'type', op: 'eq', value: 'dictionary' },
     },
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'add it',
-      manual: { console: 'Security' },
-      reversible: true,
-      preconditions: [],
-      script,
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'add it',
+        manual: { console: 'Security' },
+        reversible: true,
+        preconditions: [],
+        script,
+      },
+    ],
     requires: { lib: BASELINE },
     tests: [{ name: 't', data: { validator: [] }, expect: 'finding' }],
     ...over,
@@ -205,16 +211,18 @@ describe('regular expressions of a layer', () => {
       }),
     'remove-values matching': (pattern: string) =>
       clientCheck({
-        mitigation: {
-          ...clientCheck().mitigation,
-          script: [
-            {
-              op: 'remove-values',
-              path: 'coreOAuth2ClientConfig.scopes',
-              matching: pattern,
-            },
-          ],
-        },
+        mitigation: [
+          {
+            ...clientCheck().mitigation[0],
+            script: [
+              {
+                op: 'remove-values',
+                path: 'coreOAuth2ClientConfig.scopes',
+                matching: pattern,
+              },
+            ],
+          },
+        ],
       }),
   };
 
@@ -613,16 +621,18 @@ describe('the length of the texts of a check', () => {
   };
   const withValues = (values: unknown[]) =>
     clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values,
-          },
-        ],
-      },
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.scopes',
+              values,
+            },
+          ],
+        },
+      ],
     });
 
   it('refuses a long unclosed template at load without scanning it', () => {
@@ -676,21 +686,23 @@ describe('the length of the texts of a check', () => {
       /evaluate\.where: a text may have at most 1000 characters/
     );
     const guard = clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values: ['admin'],
-            when: {
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          script: [
+            {
+              op: 'remove-values',
               path: 'coreOAuth2ClientConfig.scopes',
-              op: 'eq',
-              value: long,
+              values: ['admin'],
+              when: {
+                path: 'coreOAuth2ClientConfig.scopes',
+                op: 'eq',
+                value: long,
+              },
             },
-          },
-        ],
-      },
+          ],
+        },
+      ],
     });
     expect(author(layer([guard])).problems.join('\n')).toMatch(
       /at most 1000 characters/
@@ -699,10 +711,12 @@ describe('the length of the texts of a check', () => {
 
   it('refuses a long default of a parameter', () => {
     const check = clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        params: { p: { type: 'string', default: 'p'.repeat(1001) } },
-      },
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          params: { p: { type: 'string', default: 'p'.repeat(1001) } },
+        },
+      ],
     });
     expect(author(layer([check])).problems.join('\n')).toMatch(
       /parameter p: a text may have at most 1000 characters/
@@ -1230,10 +1244,12 @@ describe('runtime versions', () => {
 
   it('degrades a mitigation that needs a newer frodo-cli to its manual plan', () => {
     const check = clientCheck({
-      mitigation: {
-        ...clientCheck().mitigation,
-        requires: { lib: BASELINE, cli: '9.0.0' },
-      },
+      mitigation: [
+        {
+          ...clientCheck().mitigation[0],
+          requires: { lib: BASELINE, cli: '9.0.0' },
+        },
+      ],
     });
     const result = loadSecurityCatalogue({
       layers: [layer([check])],

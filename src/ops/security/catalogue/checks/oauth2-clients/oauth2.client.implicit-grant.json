@@ -37,44 +37,47 @@
   "evidence": [
     "advancedOAuth2ClientConfig.grantTypes"
   ],
-  "mitigation": {
-    "strategy": "guarded",
-    "summary": "Remove the implicit grant from the client. Applications that still use it must move to the authorization code grant with PKCE first.",
-    "preconditions": [
-      {
-        "kind": "traffic",
-        "message": "Confirm the client does not use the grant; the client stops working if it does."
-      }
-    ],
-    "reversible": true,
-    "manual": {
-      "console": "Applications > client > Advanced > Grant types",
-      "docs": [
-        "am:oauth2-implicit-grant"
-      ]
-    },
-    "script": [
-      {
-        "op": "remove-values",
-        "path": "advancedOAuth2ClientConfig.grantTypes",
-        "values": [
-          "implicit"
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "guarded",
+      "summary": "Remove the implicit grant from the client. Applications that still use it must move to the authorization code grant with PKCE first.",
+      "preconditions": [
+        {
+          "kind": "traffic",
+          "message": "Confirm the client does not use the grant; the client stops working if it does."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "console": "Applications > client > Advanced > Grant types",
+        "docs": [
+          "am:oauth2-implicit-grant"
         ]
       },
-      {
-        "op": "assert",
-        "that": {
-          "not": {
-            "op": "containsAny",
-            "path": "advancedOAuth2ClientConfig.grantTypes",
-            "value": [
-              "implicit"
-            ]
+      "script": [
+        {
+          "op": "remove-values",
+          "path": "advancedOAuth2ClientConfig.grantTypes",
+          "values": [
+            "implicit"
+          ]
+        },
+        {
+          "op": "assert",
+          "that": {
+            "not": {
+              "op": "containsAny",
+              "path": "advancedOAuth2ClientConfig.grantTypes",
+              "value": [
+                "implicit"
+              ]
+            }
           }
         }
-      }
-    ]
-  },
+      ]
+    }
+  ],
   "requires": {
     "lib": "5.0.0-71"
   },

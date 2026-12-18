@@ -81,7 +81,7 @@ describe('what a scan makes of the mitigation of a finding', () => {
         const [plan] = finding.mitigation;
         expect(plan.level).toBe(1);
         expect(Object.hasOwn(plan, 'hardStop')).toBe(false);
-        expect(plan.strategy).toBe(check.mitigation.strategy);
+        expect(plan.strategy).toBe(check.mitigation[0].strategy);
         expect(securityMitigationPlansOf(finding)).toBe(finding.mitigation);
       }
     }
@@ -133,22 +133,22 @@ const implicitGrantFixture = (implicitGrant.tests ?? []).find(
 /** A check that holds every member that a plan carries, deep: what a degraded plan says, a manual text with documents, a parameter, a value to write that is nested, and a predicate of an assertion that is nested. */
 const richCheck = (origin?: 'custom'): SecurityCheck => {
   const check = structuredClone(lockout);
-  check.mitigation.degraded = {
+  check.mitigation[0].degraded = {
     was: 'guarded',
     customAutomaticDisabled: false,
     need: '9.9.9',
     have: '1.0.0',
   };
-  check.mitigation.manual = {
+  check.mitigation[0].manual = {
     console: 'Realm > Authentication',
     rest: 'PUT /config',
     docs: ['am:one', 'am:two'],
   };
-  check.mitigation.params = {
+  check.mitigation[0].params = {
     span: { type: 'number', default: 5, min: 1, max: 9 },
   };
-  check.mitigation.script = [
-    ...(check.mitigation.script ?? []),
+  check.mitigation[0].script = [
+    ...(check.mitigation[0].script ?? []),
     {
       op: 'set',
       path: 'accountlockout.lockoutDuration',

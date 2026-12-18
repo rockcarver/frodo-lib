@@ -30,17 +30,20 @@
     "id": "{element._id}"
   },
   "evidence": ["path", "verdict", "opaqueNodes"],
-  "mitigation": {
-    "strategy": "manual",
-    "summary": "Review the custom node. If it verifies the requester, no change is needed; the finding goes away when the node can be declared as a gate.",
-    "preconditions": [],
-    "reversible": true,
-    "manual": {
-      "console": "Journeys > journey > the custom node on the path to Success",
-      "docs": []
-    },
-    "script": []
-  },
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Review the custom node. If it verifies the requester, no change is needed; the finding goes away when the node can be declared as a gate.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "console": "Journeys > journey > the custom node on the path to Success",
+        "docs": []
+      },
+      "script": []
+    }
+  ],
   "requires": {
     "lib": "5.0.0-72"
   },

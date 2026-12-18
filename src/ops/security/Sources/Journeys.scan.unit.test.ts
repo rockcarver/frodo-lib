@@ -56,13 +56,16 @@ const check = {
   },
   subject: { type: 'journey', id: '{element._id}' },
   evidence: ['path', 'verdict'],
-  mitigation: {
-    strategy: 'manual',
-    summary: 'Add a gate.',
-    manual: { console: 'Journeys' },
-    reversible: true,
-    preconditions: [],
-  },
+  mitigation: [
+    {
+      level: 1,
+      strategy: 'manual',
+      summary: 'Add a gate.',
+      manual: { console: 'Journeys' },
+      reversible: true,
+      preconditions: [],
+    },
+  ],
   requires: { lib: '5.0.0-72' },
 } as unknown as SecurityCheck;
 const layer: SecurityCatalogueDocument = {

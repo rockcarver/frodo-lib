@@ -34,17 +34,20 @@
     "id": "{element._id}"
   },
   "evidence": ["path", "verdict", "callers"],
-  "mitigation": {
-    "strategy": "manual",
-    "summary": "Verify what the journey is for. If it is a fragment of another journey, set it to inner tree only after checking that nothing calls it by name. Otherwise add a gate before Success, or disable the journey.",
-    "preconditions": [],
-    "reversible": true,
-    "manual": {
-      "console": "Journeys > journey > Edit Details > More (inner tree only, no session, enabled)",
-      "docs": []
-    },
-    "script": []
-  },
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Verify what the journey is for. If it is a fragment of another journey, set it to inner tree only after checking that nothing calls it by name. Otherwise add a gate before Success, or disable the journey.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "console": "Journeys > journey > Edit Details > More (inner tree only, no session, enabled)",
+        "docs": []
+      },
+      "script": []
+    }
+  ],
   "requires": {
     "lib": "5.0.0-72"
   },

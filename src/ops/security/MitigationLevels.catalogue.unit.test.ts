@@ -165,50 +165,37 @@ describe('a check that lists its levels', () => {
   });
 });
 
-describe('a check that holds the single object of before', () => {
-  const single = (): Record<string, unknown> => ({ ...levelsOf()[1] });
-  const withSingle = () => {
-    const value: Record<string, unknown> = single();
-    delete value.level;
-    return checkOf({ mitigation: value as never });
-  };
+describe('a check that lists one level', () => {
+  const oneLevel = (over: Record<string, unknown> = {}) => [
+    { ...levelsOf()[0], ...over },
+  ];
 
-  it('is read as a list of one entry at level 1, with no other problem', () => {
-    expect(problemsOf(withSingle())).toEqual([]);
-    const loaded = author(layerOf([withSingle()]));
+  it('has no problem, and is loaded with its one entry at level 1', () => {
+    const check = checkOf({ mitigation: oneLevel() as never });
+    expect(problemsOf(check)).toEqual([]);
+    const loaded = author(layerOf([check]));
     expect(loaded.problems).toEqual([]);
     expect(securityMitigationEntriesOf(mine(loaded))).toHaveLength(1);
     expect(securityMitigationEntriesOf(mine(loaded))[0].level).toBe(1);
   });
 
-  it('is read at level 1 whatever level the object says', () => {
-    const value = { ...single(), level: 4, hardStop: undefined };
-    delete value.hardStop;
-    const loaded = author(layerOf([checkOf({ mitigation: value as never })]));
-    expect(loaded.problems).toEqual([]);
-    expect(securityMitigationEntriesOf(mine(loaded))[0].level).toBe(1);
-  });
-
-  it('keeps the messages that its problems always had', () => {
-    const value: Record<string, unknown> = { ...single(), strategy: 'maybe' };
-    delete value.level;
-    expect(problemsOf(checkOf({ mitigation: value as never }))).toEqual([
+  it('keeps the messages that the problems of a check with one level always had', () => {
+    expect(
+      problemsOf(
+        checkOf({ mitigation: oneLevel({ strategy: 'maybe' }) as never })
+      )
+    ).toEqual([
       'xx.grant: mitigation.strategy must be one of automatic,guarded,manual',
     ]);
   });
 
-  it('keeps the message of a condition of a type that the library does not know, and says it for a list of one too', () => {
-    const value: Record<string, unknown> = {
-      ...single(),
+  it('keeps the message of a condition of a type that the library does not know', () => {
+    const mitigation = oneLevel({
       preconditions: [{ kind: 'nope', message: 'A person looks at it.' }],
-    };
-    delete value.level;
-    expect(problemsOf(checkOf({ mitigation: value as never }))).toEqual([
+    });
+    expect(problemsOf(checkOf({ mitigation: mitigation as never }))).toEqual([
       'xx.grant: unknown precondition kind nope',
     ]);
-    expect(
-      problemsOf(checkOf({ mitigation: [{ ...value, level: 1 }] as never }))
-    ).toEqual(['xx.grant: unknown precondition kind nope']);
   });
 });
 
