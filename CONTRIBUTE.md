@@ -305,7 +305,7 @@ Tick every item, or know why it does not apply:
 
 #### Checking your skill before the pull request
 
-- **Today.** Go through the checklist and the rules above, and read your text as the model will: every sentence is an instruction. For the format alone, run the public reference validator of the Agent Skills specification (`skills-ref validate`) or `gh skill publish --dry-run` (a preview command of the GitHub CLI) on your own folder. They check the format only, not the rules of Frodo (the frontmatter keys, the sizes, the capability ids, what must never appear). `npm run check` and the tests do not look at `src/mcp/skills/` yet.
+- **Today.** Go through the checklist and the rules above, and read your text as the model will: every sentence is an instruction. For the format alone, run the public reference validator of the Agent Skills specification (`skills-ref validate`) or `gh skill publish --dry-run` (a preview command of the GitHub CLI, run in a repository that holds the skill as `skills/<skill-name>/SKILL.md`) on your own copy. They check the format only, not the rules of Frodo (the frontmatter keys, the sizes, the capability ids, what must never appear). `npm run check` and the tests do not look at `src/mcp/skills/` yet.
 - **Soon (not there yet).** A check script and a folder test are planned for the next change. They will print every problem, and the digest, for any folder, and this section will say how to run them. They check the format and known patterns only: private names, customer data, wrong claims and instructions that harm still need a person.
 
 #### Opening the pull request
