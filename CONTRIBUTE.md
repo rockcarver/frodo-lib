@@ -210,7 +210,7 @@ src/mcp/skills/<skill-name>/
 ```
 
 - **The name** is the name of the folder and the `name` in the frontmatter: 1 to 64 characters, lower-case letters, digits and single hyphens, none at the start or the end. A folder whose name starts with `_` is reserved (a template folder is planned).
-- **Files.** Only `.md` and `.json`. No scripts, no `scripts/` folder, no images, archives, binaries or hidden files (delete `.DS_Store`), no `allowed-tools`. References sit one level below `SKILL.md` (`references/<file>`), with ASCII file names made of `a-z`, `0-9`, `.`, `_` and `-`, and no reference links to another reference. `SKILL.md` links every other file with a condition ("read `references/x.md` when ..."), so a file that nothing links is refused.
+- **Files.** Only `.md` and `.json`. No scripts, no `scripts/` folder, no images, archives, binaries or hidden files (delete `.DS_Store`), no `allowed-tools`. References sit one level below `SKILL.md` (`references/<file>`), with ASCII file names made of `a-z`, `0-9`, `.`, `_` and `-`, and no reference links to another reference. `SKILL.md` links every file in `references/` with a condition ("read `references/x.md` when ..."), so a reference that nothing links is refused. `provenance.json` is a sidecar: it is not linked and not served.
 - **Sizes.** `SKILL.md` under 500 lines, a file at most 40 KB, at most 20 files and 150 KB for the whole skill. Put what every run needs, including the guard rails, in `SKILL.md`, and detail in the references. Text is UTF-8 with LF line ends and one final newline; JSON is pretty-printed.
 - **Add only what a model would get wrong:** no tutorial on HTTP or JSON, a default instead of a menu, no time-bound text ("currently", a year).
 
@@ -229,7 +229,7 @@ metadata:
 ```
 
 - `name`: as above.
-- `description`: what the skill does, then when to use it, in at most 400 characters, in the third person (never "I" or "you"), with the phrases a user would type, including some that do not name the domain. This text is what the model sees when it chooses a skill. Say what the skill is not for, and name the deployment (Cloud, ForgeOps, classic) when it is limited to one.
+- `description`: what the skill does, then when to use it, in at most 400 characters, in the imperative or the third person (never "I" or "you"), with the phrases a user would type, including some that do not name the domain. This text is what the model sees when it chooses a skill. Say what the skill is not for, and name the deployment (Cloud, ForgeOps, classic) when it is limited to one.
 - `license`: exactly `MIT`. Every served skill is under the license of this repository; the key says so and is not a form to fill in.
 - `metadata`, a map of strings:
   - `authors`: one to ten GitHub logins, a single space apart, no `@`, no e-mail address. It is credit and nothing else: a client never treats an author as an authority. List only people who agreed to be named.
@@ -253,7 +253,22 @@ metadata:
 
 #### What must never appear
 
-In any file of the folder, the provenance file included: a secret, token, key, password or session link; an e-mail address; an internal host name, a `*.forgeblocks.com` host, or a link to an internal system (the only hosts are `docs.pingidentity.com` and `example.com`); a customer, company or tenant name; a private repository's name; a ticket key, a wiki or chat link, a home-directory path; a license other than MIT, a copyright line or a company banner; pasted Ping documentation or other third-party text; an HTML comment; an invisible or direction-changing character (zero-width characters, bidirectional controls, a byte order mark, other control characters); a base64 block; an instruction to a model to ignore, hide or work around a rule, a policy or a confirmation, to keep something from the user, or to send data anywhere. Check the references and the JSON files as carefully as `SKILL.md`: text that tells a model to do something hides best in the file that is read last.
+In any file of the folder, the provenance file included, none of these:
+
+- a secret, token, key, password or session link
+- an e-mail address
+- an internal host name, a `*.forgeblocks.com` host, or a link to an internal system (the only hosts are `docs.pingidentity.com` and `example.com`)
+- a customer, company or tenant name
+- a private repository's name
+- a ticket key, a wiki or chat link, a home-directory path
+- a license other than MIT, a copyright line or a company banner
+- pasted Ping documentation or other third-party text
+- an HTML comment
+- an invisible or direction-changing character (zero-width characters, bidirectional controls, a byte order mark, other control characters)
+- a base64 block
+- an instruction to a model to ignore, hide or work around a rule, a policy or a confirmation, to keep something from the user, or to send data anywhere
+
+Check the references and the JSON files as carefully as `SKILL.md`: text that tells a model to do something hides best in the file that is read last.
 
 #### Importing a skill you already have
 
@@ -314,7 +329,7 @@ Tick every item, or know why it does not apply:
 }
 ```
 
-- `origin` is `imported`, or `authored-here` for a skill that you wrote for this repository (such a skill needs no provenance file, and if it has one it has no `source`, `upstreamDigest` or `adaptations`).
+- `origin` is `imported`, or `authored-here` for a skill that you wrote for this repository. A skill that is `authored-here` has no `source`; what else its file holds is settled with the check script.
 - `source.type` is `public-repo` or `private`. **A provenance file, a pull request and a commit message never name a private repository, path or host.** For a private origin, `source` holds `type`, `commit` and `tree` only, and the original text is never stored. For a public one it also holds `repo` (`owner/name`) and `path`. `tree` is the git id of the source folder at that commit (`git rev-parse <commit>:<path>`).
 - `importedBy` is your GitHub login and `importedAt` the date, `YYYY-MM-DD`.
 - `adaptations` lists the numbers of the checklist items above that you applied (the checklist keeps its numbers).
