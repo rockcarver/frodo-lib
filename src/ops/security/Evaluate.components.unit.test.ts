@@ -23,12 +23,15 @@ import type {
   SecuritySourceName,
 } from './SecurityTypes';
 
-const manual = {
-  strategy: 'manual',
-  summary: 'review it',
-  reversible: true,
-  manual: { rest: 'review the configuration' },
-} as const;
+const manual = [
+  {
+    level: 1,
+    strategy: 'manual',
+    summary: 'review it',
+    reversible: true,
+    manual: { rest: 'review the configuration' },
+  },
+] as const;
 
 /** An Access Management check: the lockout switch of a realm. */
 const amCheck = (over: Partial<SecurityCheck> = {}): SecurityCheck =>

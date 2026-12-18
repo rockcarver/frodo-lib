@@ -281,22 +281,25 @@ describe('a source or a check that cannot be evaluated', () => {
       evidence: [{ name: 'validators', list: 'validator', path: 'type' }],
       read: 'password-policy',
       evaluate: { type: 'property', path: 'type', op: 'present' },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 's',
-        manual: { console: 'x' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'set-in-element',
-            from: 'validator',
-            where: { path: 'type', op: 'eq', value: 'x' },
-            path: 'enabled',
-            to: true,
-          },
-        ],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'guarded',
+          summary: 's',
+          manual: { console: 'x' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'set-in-element',
+              from: 'validator',
+              where: { path: 'type', op: 'eq', value: 'x' },
+              path: 'enabled',
+              to: true,
+            },
+          ],
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -780,7 +783,9 @@ describe('evidence and fingerprints', () => {
             op: 'containsAny',
             value: ['implicit'],
           },
-          mitigation: { strategy: 'manual', summary: 's', reversible: false },
+          mitigation: [
+            { level: 1, strategy: 'manual', summary: 's', reversible: false },
+          ],
           requires: { lib: BASELINE },
         } as unknown as SecurityCheck,
       ],
@@ -1114,20 +1119,23 @@ describe('failOn and a failing check on a source with several elements', () => {
         type: 'each',
         where: { path: 'coreOAuth2ClientConfig.scopes', op: 'present' },
       },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'remove the admin scope',
-        manual: { console: 'Applications' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.scopes',
-            values: ['admin'],
-          },
-        ],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'guarded',
+          summary: 'remove the admin scope',
+          manual: { console: 'Applications' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.scopes',
+              values: ['admin'],
+            },
+          ],
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -1269,29 +1277,32 @@ describe('the user info of a URL never reaches a scan result', () => {
           op: 'present',
         },
       },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'remove the unsafe addresses',
-        manual: { console: 'Applications' },
-        reversible: true,
-        preconditions: [],
-        script: [
-          {
-            op: 'remove-values',
-            path: 'coreOAuth2ClientConfig.redirectionUris',
-            matching,
-          },
-          {
-            op: 'add-element',
-            to: 'coreOAuth2ClientConfig.redirectionUris',
-            value: {
-              [url('http', 'k', 'h.example/')]: [
-                url('http', 'v', 'h.example/'),
-              ],
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'guarded',
+          summary: 'remove the unsafe addresses',
+          manual: { console: 'Applications' },
+          reversible: true,
+          preconditions: [],
+          script: [
+            {
+              op: 'remove-values',
+              path: 'coreOAuth2ClientConfig.redirectionUris',
+              matching,
             },
-          },
-        ],
-      },
+            {
+              op: 'add-element',
+              to: 'coreOAuth2ClientConfig.redirectionUris',
+              value: {
+                [url('http', 'k', 'h.example/')]: [
+                  url('http', 'v', 'h.example/'),
+                ],
+              },
+            },
+          ],
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -1347,14 +1358,17 @@ describe('a regular expression is run on the first characters of a value whereve
         type: 'each',
         where: { path: 'coreOAuth2ClientConfig.scopes', op: 'present' },
       },
-      mitigation: {
-        strategy: script.length ? 'guarded' : 'manual',
-        summary: 'cut',
-        manual: { console: 'Applications' },
-        reversible: script.length > 0,
-        preconditions: [],
-        script,
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: script.length ? 'guarded' : 'manual',
+          summary: 'cut',
+          manual: { console: 'Applications' },
+          reversible: script.length > 0,
+          preconditions: [],
+          script,
+        },
+      ],
       requires: { lib: BASELINE },
       tests: [
         {
@@ -1438,14 +1452,17 @@ describe('a scan limited to families', () => {
     evidence: ['coreOAuth2ClientConfig.scopes'],
     read: 'oauth2-clients',
     evaluate: { type: 'each', where: { path: '_id', op: 'present' } },
-    mitigation: {
-      strategy: 'manual',
-      summary: 'probe',
-      manual: { console: 'Applications' },
-      reversible: false,
-      preconditions: [],
-      script: [],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'manual',
+        summary: 'probe',
+        manual: { console: 'Applications' },
+        reversible: false,
+        preconditions: [],
+        script: [],
+      },
+    ],
     requires: { lib: BASELINE },
     tests: [{ name: 'finding', data: [{ _id: 'c' }], expect: 'finding' }],
   } as unknown as SecurityCheck;
