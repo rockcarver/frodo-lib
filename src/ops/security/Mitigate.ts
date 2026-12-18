@@ -5,9 +5,17 @@ import {
   runSecurityChecks,
   securityAssertionsHold,
   securityFindingIdMatches,
-  securityFirstMitigationPlan,
+  securityMitigationPlansOf,
   type SecurityFindingCapture,
 } from './Evaluate';
+import {
+  SECURITY_NO_MITIGATION_AT_LEVEL,
+  securityLevelChoiceOf,
+  securityLevelsOf,
+  securityMitigationEntryAt,
+  securityPlanAtLevel,
+  type SecurityLevelChoice,
+} from './Levels';
 import { securityOwnMember } from './Safety';
 import type {
   SecurityCheck,
@@ -39,6 +47,8 @@ export interface ResolveSecurityWritePlansOptions {
   realm: string;
   readSource: SecuritySourceReader;
   params?: Record<string, Record<string, unknown>>;
+  /** The level to plan, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. */
+  level?: SecurityLevelChoice;
 }
 
 /**
@@ -199,7 +209,10 @@ export async function resolveSecurityWritePlansDetailed({
   realm,
   readSource,
   params = {},
+  level,
 }: ResolveSecurityWritePlansOptions): Promise<ResolvedSecurityWritePlan[]> {
+  // what is asked for is checked before anything is read
+  const choice = securityLevelChoiceOf(level);
   const plans: SecurityWritePlan[] = [];
   const details = new Map<number, Omit<ResolvedSecurityWritePlan, 'plan'>>();
   const resolved = (): ResolvedSecurityWritePlan[] =>
@@ -317,11 +330,18 @@ export async function resolveSecurityWritePlansDetailed({
       continue;
     }
     const fresh = capture.finding;
+    // the plans of the finding at every level it has, and the one that was asked for
+    const freshPlans = securityMitigationPlansOf(fresh);
+    const chosen = securityPlanAtLevel(freshPlans, choice);
+    const levelAsked =
+      chosen?.level ?? (typeof choice === 'number' ? choice : undefined);
     const known = {
       findingId: id,
       source: check.read,
       subject: { ...fresh.subject },
       fingerprint: fresh.fingerprint,
+      ...(levelAsked === undefined ? {} : { level: levelAsked }),
+      levels: securityLevelsOf(freshPlans),
     };
     if (fresh.fingerprint !== findings[index].fingerprint) {
       plans[index] = {
@@ -332,15 +352,28 @@ export async function resolveSecurityWritePlansDetailed({
       };
       continue;
     }
-    const report = structuredClone(securityFirstMitigationPlan(fresh));
-    if (check.mitigation.strategy === 'manual') {
+    // a finding that has no plan at the level that was asked for is never given another
+    const mitigation = chosen
+      ? securityMitigationEntryAt(check, chosen.level)
+      : undefined;
+    if (!chosen || !mitigation) {
+      plans[index] = {
+        ...known,
+        status: 'refused',
+        writes: [],
+        reason: SECURITY_NO_MITIGATION_AT_LEVEL,
+      };
+      continue;
+    }
+    const report = structuredClone(chosen);
+    if (mitigation.strategy === 'manual') {
       plans[index] = { ...known, status: 'manual', writes: [], report };
       continue;
     }
     let writes: SecurityResolvedWrite[];
     try {
       writes = interpretSecurityScript(
-        check.mitigation.script ?? [],
+        mitigation.script ?? [],
         capture.data,
         { policy, param: structuredClone(capture.params) },
         true
@@ -382,7 +415,7 @@ export async function resolveSecurityWritePlansDetailed({
     const reason = securityOwnMember(simulated, 'reason') as string | undefined;
     // the digest is worked out first: for writes that cannot be written out it throws a FrodoError
     const writesDigest = simulation.clears
-      ? securityWritesDigest(writes, report.preconditions)
+      ? securityWritesDigest(writes, report.preconditions, chosen.level)
       : undefined;
     if (simulation.clears)
       details.set(index, {

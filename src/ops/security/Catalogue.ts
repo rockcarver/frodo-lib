@@ -9,6 +9,12 @@ import { resolveSecurityDocumentation } from './Documentation';
 import { SECURITY_SUPPORTED, securityCapabilitiesOf } from './Evaluate';
 import { securityFamilyLabel } from './Family';
 import {
+  SECURITY_MITIGATION_NOT_A_LIST,
+  securityMitigationEntries,
+  securityMitigationEntriesOf,
+  securityMitigationListProblems,
+} from './Levels';
+import {
   safeSecurityPathProblem,
   securityHasOwn,
   securityOwnMember,
@@ -24,6 +30,7 @@ import type {
   SecurityCheck,
   SecurityDisabledCheck,
   SecurityLoadedCatalogue,
+  SecurityMitigationEntry,
   SecurityNotLoaded,
   SecurityOverriddenCheck,
   SecurityPredicate,
@@ -107,7 +114,13 @@ export function validateSecurityCheck(
   { custom = false, namespace, policy }: ValidateSecurityCheckOptions = {}
 ): string[] {
   const problems: string[] = [];
+  // what a problem of an entry of a list of several says first, so that a person can tell which entry it is about
+  let scope = '';
   const at = (message: string): void => {
+    problems.push(`${check?.id ?? '(no id)'}: ${scope}${message}`);
+  };
+  // a problem that names its own place, never given the scope
+  const atPlace = (message: string): void => {
     problems.push(`${check?.id ?? '(no id)'}: ${message}`);
   };
   if (!check || typeof check !== 'object') return ['check is not an object'];
@@ -157,10 +170,20 @@ export function validateSecurityCheck(
       }
     }
   if (!check.requires?.lib) at('requires.lib is required');
+  // the mitigation of the check as a list of entries: the list, or the single object of a check file as a list of one
+  const rawMitigation = securityOwnMember(check, 'mitigation');
+  const entries = rawMitigation
+    ? securityMitigationEntries(rawMitigation)
+    : undefined;
+  // `mitigation` for the only entry, `mitigation[1]` for an entry of a list of several
+  const labelOf = (index: number): string =>
+    entries?.length === 1 ? 'mitigation' : `mitigation[${index}]`;
   const validVersions = new Set<string>();
   for (const [where, requirement] of [
     ['requires', check.requires],
-    ['mitigation.requires', check.mitigation?.requires],
+    ...(entries ?? []).map(
+      (entry, index) => [`${labelOf(index)}.requires`, entry.requires] as const
+    ),
   ] as const) {
     for (const tool of ['lib', 'cli'] as const) {
       const version = requirement?.[tool];
@@ -169,11 +192,13 @@ export function validateSecurityCheck(
         compareSecurityVersions(version, version);
         validVersions.add(`${where}.${tool}`);
       } catch {
-        at(`${where}.${tool} is not a valid semantic version: ${version}`);
+        atPlace(`${where}.${tool} is not a valid semantic version: ${version}`);
       }
     }
   }
 
+  // the parameters that the entry which is looked at declares: a script names the parameters of its own entry only
+  let declaredParams: object = {};
   const validatePolicyKey = (
     predicate: SecurityPredicate,
     where: string
@@ -239,12 +264,7 @@ export function validateSecurityCheck(
         if (name === 'policy') continue;
         if (name === 'param') {
           const declared = String(field ?? '').split('.')[0];
-          if (
-            !Object.hasOwn(
-              (securityOwnMember(check.mitigation, 'params') ?? {}) as object,
-              declared
-            )
-          )
+          if (!Object.hasOwn(declaredParams, declared))
             at(`${where}: script refers to undeclared parameter ${declared}`);
           continue;
         }
@@ -315,107 +335,126 @@ export function validateSecurityCheck(
   if (!SECURITY_SUPPORTED.sources.includes(check.read))
     at(`read must be one of ${SECURITY_SUPPORTED.sources.join(', ')}`);
 
-  const mitigation = check.mitigation;
-  if (!mitigation) at('mitigation is required: every finding gets a plan');
+  if (!rawMitigation) at('mitigation is required: every finding gets a plan');
+  else if (!entries) at(SECURITY_MITIGATION_NOT_A_LIST);
   else {
-    if (!STRATEGIES.includes(mitigation.strategy))
-      at(`mitigation.strategy must be one of ${STRATEGIES}`);
-    if (custom && mitigation.strategy === 'automatic' && !custom.allowAutomatic)
-      at('custom automatic mitigations require allowAutomatic on the layer');
-    if (!mitigation.summary) at('mitigation.summary is required');
-    if (
-      !mitigation.manual?.console &&
-      !mitigation.manual?.rest &&
-      !mitigation.manual?.docs?.length
-    )
-      at('mitigation.manual needs a console path, REST call, or docs');
-    if (mitigation.strategy !== 'manual' && !(mitigation.script ?? []).length)
-      at('automatic and guarded mitigations need a script');
-    if (
-      mitigation.strategy !== 'manual' &&
-      !(check.tests ?? []).some((test) => test.expect === 'finding')
-    )
-      at('scriptable mitigations need a finding test');
-    const step = (
-      value: SecurityScriptStep,
-      depth: number,
-      variables: Map<string, string>
-    ): void => {
-      if (!value || typeof value !== 'object') {
-        at('script step is not an object');
-        return;
-      }
-      if (!SECURITY_SUPPORTED.script.includes(value.op)) {
-        at(`unknown script op ${String(value.op)}`);
-        return;
-      }
-      const root: ScriptScope = { variables };
-      const inList: ScriptScope = {
-        base: value.op === 'set-in-element' ? value.from : value.in,
-        variables,
-      };
-      if (value.when) predicate(value.when, `script ${value.op}.when`, root);
-      for (const [key, path, base] of [
-        [
-          'path',
-          value.path,
-          value.op === 'set-in-element' ? value.from : undefined,
-        ],
-        ['from', value.from, undefined],
-        ['in', value.in, undefined],
-        ['to', value.op === 'add-element' ? value.to : undefined, undefined],
-      ] as const) {
-        if (path === undefined) continue;
-        const problem = scriptPathProblem(path, base);
-        if (problem) at(`script ${value.op}.${key}: ${problem}`);
-      }
-      const matching = securityOwnMember(value, 'matching') as
-        string | undefined;
-      if (value.op === 'remove-values' && matching !== undefined) {
-        const problem = securityRegexProblem(matching);
-        if (problem) at(`script remove-values.matching: ${problem}`);
-      }
-      for (const key of ['to', 'value', 'values'] as const)
-        if (!(value.op === 'add-element' && key === 'to'))
-          templates(value[key], `script ${value.op}.${key}`, root);
-      if (value.op === 'foreach') {
-        if (value.where) predicate(value.where, 'script foreach.where', inList);
-        if (depth > 0) at('foreach cannot be nested');
-        if (!value.in || !value.as) at('foreach needs in and as');
-        else if (
-          !/^[a-zA-Z]+$/.test(value.as) ||
-          ['policy', 'param'].includes(value.as)
-        )
-          at(
-            `foreach name ${String(value.as)} must be letters only and not policy or param`
-          );
-        const nested = new Map(variables);
-        if (value.as && typeof value.in === 'string')
-          nested.set(String(value.as), value.in);
-        for (const inner of value.do ?? []) step(inner, depth + 1, nested);
-      }
-      if (value.op === 'assert')
-        predicate(value.that, 'script assert.that', root);
-      if (value.op === 'set-in-element')
-        predicate(value.where, 'script set-in-element.where', inList);
-    };
-    if (mitigation.script !== undefined && !Array.isArray(mitigation.script))
-      at('mitigation.script must be a list');
-    else for (const value of mitigation.script ?? []) step(value, 0, new Map());
-    for (const [name, specification] of Object.entries(
-      (securityOwnMember(mitigation, 'params') ?? {}) as NonNullable<
-        typeof mitigation.params
-      >
-    )) {
-      if (!['number', 'string', 'boolean'].includes(specification.type))
-        at(`parameter ${name}: type must be number, string, or boolean`);
-      longTexts(specification.default, `parameter ${name}`);
+    try {
+      for (const problem of securityMitigationListProblems(entries))
+        atPlace(problem);
+    } catch {
+      atPlace(SECURITY_MITIGATION_NOT_A_LIST);
     }
-    for (const precondition of mitigation.preconditions ?? [])
-      if (!PRECONDITIONS.includes(precondition.kind))
-        at(`unknown precondition kind ${precondition.kind}`);
-    if (typeof mitigation.reversible !== 'boolean')
-      at('mitigation.reversible must be true or false');
+    for (const [index, mitigation] of entries.entries()) {
+      const label = labelOf(index);
+      scope = entries.length === 1 ? '' : `${label}: `;
+      declaredParams = (securityOwnMember(mitigation, 'params') ??
+        {}) as object;
+      if (!STRATEGIES.includes(mitigation.strategy))
+        atPlace(`${label}.strategy must be one of ${STRATEGIES}`);
+      if (
+        custom &&
+        mitigation.strategy === 'automatic' &&
+        !custom.allowAutomatic
+      )
+        at('custom automatic mitigations require allowAutomatic on the layer');
+      if (!mitigation.summary) atPlace(`${label}.summary is required`);
+      if (
+        !mitigation.manual?.console &&
+        !mitigation.manual?.rest &&
+        !mitigation.manual?.docs?.length
+      )
+        atPlace(`${label}.manual needs a console path, REST call, or docs`);
+      if (mitigation.strategy !== 'manual' && !(mitigation.script ?? []).length)
+        at('automatic and guarded mitigations need a script');
+      if (
+        mitigation.strategy !== 'manual' &&
+        !(check.tests ?? []).some((test) => test.expect === 'finding')
+      )
+        at('scriptable mitigations need a finding test');
+      const step = (
+        value: SecurityScriptStep,
+        depth: number,
+        variables: Map<string, string>
+      ): void => {
+        if (!value || typeof value !== 'object') {
+          at('script step is not an object');
+          return;
+        }
+        if (!SECURITY_SUPPORTED.script.includes(value.op)) {
+          at(`unknown script op ${String(value.op)}`);
+          return;
+        }
+        const root: ScriptScope = { variables };
+        const inList: ScriptScope = {
+          base: value.op === 'set-in-element' ? value.from : value.in,
+          variables,
+        };
+        if (value.when) predicate(value.when, `script ${value.op}.when`, root);
+        for (const [key, path, base] of [
+          [
+            'path',
+            value.path,
+            value.op === 'set-in-element' ? value.from : undefined,
+          ],
+          ['from', value.from, undefined],
+          ['in', value.in, undefined],
+          ['to', value.op === 'add-element' ? value.to : undefined, undefined],
+        ] as const) {
+          if (path === undefined) continue;
+          const problem = scriptPathProblem(path, base);
+          if (problem) at(`script ${value.op}.${key}: ${problem}`);
+        }
+        const matching = securityOwnMember(value, 'matching') as
+          string | undefined;
+        if (value.op === 'remove-values' && matching !== undefined) {
+          const problem = securityRegexProblem(matching);
+          if (problem) at(`script remove-values.matching: ${problem}`);
+        }
+        for (const key of ['to', 'value', 'values'] as const)
+          if (!(value.op === 'add-element' && key === 'to'))
+            templates(value[key], `script ${value.op}.${key}`, root);
+        if (value.op === 'foreach') {
+          if (value.where)
+            predicate(value.where, 'script foreach.where', inList);
+          if (depth > 0) at('foreach cannot be nested');
+          if (!value.in || !value.as) at('foreach needs in and as');
+          else if (
+            !/^[a-zA-Z]+$/.test(value.as) ||
+            ['policy', 'param'].includes(value.as)
+          )
+            at(
+              `foreach name ${String(value.as)} must be letters only and not policy or param`
+            );
+          const nested = new Map(variables);
+          if (value.as && typeof value.in === 'string')
+            nested.set(String(value.as), value.in);
+          for (const inner of value.do ?? []) step(inner, depth + 1, nested);
+        }
+        if (value.op === 'assert')
+          predicate(value.that, 'script assert.that', root);
+        if (value.op === 'set-in-element')
+          predicate(value.where, 'script set-in-element.where', inList);
+      };
+      if (mitigation.script !== undefined && !Array.isArray(mitigation.script))
+        atPlace(`${label}.script must be a list`);
+      else
+        for (const value of mitigation.script ?? []) step(value, 0, new Map());
+      for (const [name, specification] of Object.entries(
+        (securityOwnMember(mitigation, 'params') ?? {}) as NonNullable<
+          SecurityMitigationEntry['params']
+        >
+      )) {
+        if (!['number', 'string', 'boolean'].includes(specification.type))
+          at(`parameter ${name}: type must be number, string, or boolean`);
+        longTexts(specification.default, `parameter ${name}`);
+      }
+      for (const precondition of mitigation.preconditions ?? [])
+        if (!PRECONDITIONS.includes(precondition.kind))
+          at(`unknown precondition type ${precondition.kind}`);
+      if (typeof mitigation.reversible !== 'boolean')
+        atPlace(`${label}.reversible must be true or false`);
+    }
+    scope = '';
   }
 
   const derived = derivedSecurityMinimum(check);
@@ -434,29 +473,37 @@ export function validateSecurityCheck(
     })()
   )
     at(`requires.lib is lower than the required ${derived.check}`);
-  if (
-    mitigation?.requires?.lib &&
-    validVersions.has('mitigation.requires.lib') &&
-    validVersions.has('requires.lib') &&
-    compareSecurityVersions(
-      mitigation.requires.lib,
-      check.requires?.lib ?? '0.0.0'
-    ) < 0
-  )
-    at("mitigation.requires.lib is lower than the check's own");
-  const mitigationNeed = maxVersion([derived.mitigation, derived.check]);
-  if (
-    mitigation &&
-    mitigationNeed &&
-    validVersions.has('requires.lib') &&
-    (!mitigation.requires?.lib ||
-      validVersions.has('mitigation.requires.lib')) &&
-    compareSecurityVersions(
-      maxVersion([mitigation.requires?.lib, check.requires?.lib]) ?? '0.0.0',
-      mitigationNeed
-    ) < 0
-  )
-    at(`mitigation script needs frodo-lib ${mitigationNeed}`);
+  for (const [index, mitigation] of (entries ?? []).entries()) {
+    const label = labelOf(index);
+    if (
+      mitigation?.requires?.lib &&
+      validVersions.has(`${label}.requires.lib`) &&
+      validVersions.has('requires.lib') &&
+      compareSecurityVersions(
+        mitigation.requires.lib,
+        check.requires?.lib ?? '0.0.0'
+      ) < 0
+    )
+      atPlace(`${label}.requires.lib is lower than the check's own`);
+    // what this entry needs of the library: its own script, and what the check reads
+    const mitigationNeed = maxVersion([
+      derivedSecurityMinimum({ ...check, mitigation: [mitigation] }).mitigation,
+      derived.check,
+    ]);
+    if (
+      mitigationNeed &&
+      validVersions.has('requires.lib') &&
+      (!mitigation.requires?.lib ||
+        validVersions.has(`${label}.requires.lib`)) &&
+      compareSecurityVersions(
+        maxVersion([mitigation.requires?.lib, check.requires?.lib]) ?? '0.0.0',
+        mitigationNeed
+      ) < 0
+    )
+      atPlace(
+        `${entries.length === 1 ? 'mitigation script' : `${label} script`} needs frodo-lib ${mitigationNeed}`
+      );
+  }
   return problems;
 }
 
@@ -764,10 +811,12 @@ export function loadSecurityCatalogue({
           continue;
         }
 
+        // the check is valid: its mitigation is a list of entries (or the single object, as a list of one)
+        const entries = securityMitigationEntriesOf(original);
         const documentationReferences = [
           ...new Set([
             ...(original.guide ?? []),
-            ...(original.mitigation?.manual?.docs ?? []),
+            ...entries.flatMap((entry) => entry.manual?.docs ?? []),
           ]),
         ];
         let check: SecurityCheck = {
@@ -783,18 +832,22 @@ export function loadSecurityCatalogue({
               }
             : {}),
         };
-        const mitigationUnmet = unmetRequirement(
-          original.mitigation?.requires,
-          versions
-        );
-        const automaticDisabled =
-          Boolean(custom) &&
-          original.mitigation?.strategy === 'automatic' &&
-          !allowAutomatic;
-        if (
-          (mitigationUnmet || automaticDisabled) &&
-          original.mitigation.strategy !== 'manual'
-        ) {
+        // an entry whose requirements are not met, or that is an automatic
+        // mitigation of a customer layer that may not have one, becomes a
+        // manual entry: the others keep what they are
+        let degradedAny = false;
+        const mitigation = entries.map((entry): SecurityMitigationEntry => {
+          const mitigationUnmet = unmetRequirement(entry.requires, versions);
+          const automaticDisabled =
+            Boolean(custom) &&
+            entry.strategy === 'automatic' &&
+            !allowAutomatic;
+          if (
+            !(mitigationUnmet || automaticDisabled) ||
+            entry.strategy === 'manual'
+          )
+            return entry;
+          degradedAny = true;
           const reasons: string[] = [];
           if (automaticDisabled)
             reasons.push('custom automatic mitigation is disabled');
@@ -805,27 +858,28 @@ export function loadSecurityCatalogue({
             id: original.id,
             scope: 'mitigation',
             layer: layerName,
-            reason: reasons.join('; '),
+            // an entry of a list of several says which level it is
+            reason:
+              (entries.length > 1 ? `level ${entry.level}: ` : '') +
+              reasons.join('; '),
             ...(mitigationUnmet
               ? { need: mitigationUnmet.need, have: mitigationUnmet.have }
               : {}),
           });
-          check = {
-            ...check,
-            mitigation: {
-              ...original.mitigation,
-              strategy: 'manual',
-              script: [],
-              degraded: {
-                was: original.mitigation.strategy,
-                customAutomaticDisabled: automaticDisabled,
-                ...(mitigationUnmet
-                  ? { need: mitigationUnmet.need, have: mitigationUnmet.have }
-                  : {}),
-              },
+          return {
+            ...entry,
+            strategy: 'manual',
+            script: [],
+            degraded: {
+              was: entry.strategy,
+              customAutomaticDisabled: automaticDisabled,
+              ...(mitigationUnmet
+                ? { need: mitigationUnmet.need, have: mitigationUnmet.have }
+                : {}),
             },
           };
-        }
+        });
+        if (degradedAny) check = { ...check, mitigation };
         loaded.push(check);
       } catch (error) {
         const reason = `malformed definition: ${failureText(error)}`;

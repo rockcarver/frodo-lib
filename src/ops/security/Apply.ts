@@ -14,6 +14,11 @@ import {
   type SecurityJournal,
   type SecurityJournalEntry,
 } from './Journal';
+import {
+  SECURITY_NO_MITIGATION_AT_LEVEL,
+  securityMitigationEntryAt,
+  type SecurityLevelChoice,
+} from './Levels';
 import { resolveSecurityWritePlansDetailed } from './Mitigate';
 import {
   securityReadBackDifferences,
@@ -328,6 +333,8 @@ export interface ApplySecurityMitigationsOptions {
   realm: string;
   versions: { lib: string; catalogue: string };
   params?: Record<string, Record<string, unknown>>;
+  /** The level to apply, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. */
+  level?: SecurityLevelChoice;
   approvals: SecurityWriteApproval[];
   /** The journal of the caller, already checked. It is copied, never changed. */
   journal: SecurityJournal;
@@ -478,6 +485,7 @@ async function applyOne(
         return whole;
       },
       params: options.params,
+      level: options.level,
     });
   } catch (error) {
     return refuse(error instanceof FrodoError ? error.message : CANNOT_PLAN);
@@ -488,7 +496,11 @@ async function applyOne(
       result: {
         findingId: finding.id,
         status: planResultStatus[plan.status],
-        ...(plan.status === 'changed' || plan.status === 'gone'
+        ...(plan.status === 'changed' ||
+        plan.status === 'gone' ||
+        // the one refusal whose reason is a fixed text of the library, and the person needs it
+        (plan.status === 'refused' &&
+          securityOwnMember(plan, 'reason') === SECURITY_NO_MITIGATION_AT_LEVEL)
           ? { reason: securityOwnMember(plan, 'reason') as string | undefined }
           : { reason: planResultReason[plan.status] }),
       },
@@ -509,7 +521,12 @@ async function applyOne(
   if (writes) return refuse(writes);
   const preconditions = [
     ...preconditionsOf(plan.report),
-    ...preconditionsOf(live.mitigation),
+    ...preconditionsOf(
+      securityMitigationEntryAt(
+        live,
+        securityOwnMember(plan, 'level') as number
+      )
+    ),
   ];
   if (
     preconditions.some(

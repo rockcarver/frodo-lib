@@ -3,6 +3,12 @@ import { types } from 'node:util';
 import { FrodoError } from '../FrodoError';
 import { securityComponentOfSource } from './Components';
 import {
+  SECURITY_NO_MITIGATION_AT_LEVEL,
+  securityHardStopPreconditions,
+  securityMitigationEntries,
+  securityMitigationEntriesOf,
+} from './Levels';
+import {
   boundedSecurityText,
   compileSecurityRegex,
   safeSecurityEvidenceValue,
@@ -20,6 +26,8 @@ import type {
   SecurityEvidenceList,
   SecurityEvidenceMatching,
   SecurityFinding,
+  SecurityMitigation,
+  SecurityMitigationEntry,
   SecurityMitigationPlan,
   SecurityNotApplicableCheck,
   SecurityPredicate,
@@ -426,7 +434,11 @@ export function securityCapabilitiesOf(check: SecurityCheck): {
     collectPredicateCapabilities(step.that, mitigation);
     for (const nested of step.do ?? []) walkStep(nested);
   };
-  for (const step of check.mitigation?.script ?? []) walkStep(step);
+  // the scripts of every entry: a mitigation that is not a list of entries has none, and is a problem of the loader
+  for (const entry of securityMitigationEntries(
+    securityOwnMember(check, 'mitigation')
+  ) ?? [])
+    for (const step of entry.script ?? []) walkStep(step);
   return { check: capabilities, mitigation };
 }
 
@@ -592,8 +604,9 @@ export function securityMitigationPlansOf(
 }
 
 /**
- * The plan of the first level of a finding: the one that the plan of a write is
- * made for in this release.
+ * The plan of the first level that a finding lists: the first of its plans.
+ * What a plan of a write is made for is the plan of the level that a call asks
+ * for, see `securityPlanAtLevel`.
  *
  * @internal A helper of the security module, not part of the facade.
  * @param finding - A finding.
@@ -634,7 +647,10 @@ export interface RunSecurityChecksResult {
 /**
  * The value of every parameter of a check's mitigation: the one that the caller
  * gave, else the default (which may name a policy value), checked against the
- * type, the bounds and the enumeration of the parameter.
+ * type, the bounds and the enumeration of the parameter. The parameters are
+ * those of every entry of the mitigation, whether the finding lists a plan for
+ * the entry or not: a name that two entries declare is declared the same by
+ * both, and is resolved once.
  */
 export function resolveSecurityParameters(
   check: SecurityCheck,
@@ -643,9 +659,18 @@ export function resolveSecurityParameters(
 ): Record<string, unknown> {
   const output: Record<string, unknown> = {};
   // the declared parameters and the values given are members that the objects have themselves
-  const declared = (securityOwnMember(check.mitigation, 'params') ??
-    {}) as NonNullable<SecurityCheck['mitigation']['params']>;
-  for (const [name, specification] of Object.entries(declared)) {
+  const declared = new Map<
+    string,
+    NonNullable<SecurityMitigation['params']>[string]
+  >();
+  for (const entry of securityMitigationEntriesOf(check))
+    for (const [name, specification] of Object.entries(
+      (securityOwnMember(entry, 'params') ?? {}) as NonNullable<
+        SecurityMitigation['params']
+      >
+    ))
+      if (!declared.has(name)) declared.set(name, specification);
+  for (const [name, specification] of declared) {
     const raw =
       securityOwnMember(securityOwnMember(params, check.id), name) ??
       resolve(specification.default, { policy });
@@ -846,20 +871,24 @@ export async function runSecurityChecks({
     );
 
   /**
-   * The plan of a finding, as data of its own: the whole plan is copied here, in
-   * this one place, so that nothing in it is an object that the check holds (a
-   * predicate of an `assert` step, a precondition, the manual text, what a
-   * degraded plan says) or that another finding holds (the parameters). Whoever
-   * changes the plan of a finding changes neither the check nor another finding.
+   * The plan of one level of a finding, as data of its own: the whole plan is
+   * copied here, in this one place, so that nothing in it is an object that the
+   * check holds (a predicate of an `assert` step, a precondition, the manual
+   * text, what a degraded plan says) or that another finding holds (the
+   * parameters). Whoever changes the plan of a finding changes neither the check
+   * nor another finding. The plan of a hard stop always holds the sentence of the
+   * library, as the first of its confirmations.
    */
   const plan = (
     check: SecurityCheck,
+    mitigation: SecurityMitigationEntry,
     data: unknown,
     parameters: Record<string, unknown>
   ): SecurityMitigationPlan => {
-    const mitigation = check.mitigation;
+    const hardStop = securityOwnMember(mitigation, 'hardStop') === true;
     return structuredClone({
-      level: 1,
+      level: securityOwnMember(mitigation, 'level') as number,
+      ...(hardStop ? { hardStop: true } : {}),
       strategy: mitigation.strategy,
       summary: mitigation.summary,
       params: parameters,
@@ -867,7 +896,9 @@ export async function runSecurityChecks({
         policy,
         param: parameters,
       }),
-      preconditions: mitigation.preconditions,
+      preconditions: hardStop
+        ? securityHardStopPreconditions(mitigation.preconditions)
+        : mitigation.preconditions,
       reversible: mitigation.reversible,
       manual: mitigation.manual,
       degraded: mitigation.degraded,
@@ -876,6 +907,29 @@ export async function runSecurityChecks({
           ? 'Custom mitigation: review the definition before applying it.'
           : undefined,
     });
+  };
+
+  /**
+   * The plans of a finding, in the order of the levels: the plan of every entry
+   * of the check that applies to this data. An entry that is done by hand always
+   * applies; one with a script applies when the script resolves to at least one
+   * write on this data. When no entry applies, the first one is kept, so that a
+   * finding always has a plan, and a check with one entry behaves as it did when
+   * a check had no levels.
+   */
+  const plansOf = (
+    check: SecurityCheck,
+    data: unknown,
+    parameters: Record<string, unknown>
+  ): SecurityMitigationPlan[] => {
+    const plans = securityMitigationEntriesOf(check).map((entry) =>
+      plan(check, entry, data, parameters)
+    );
+    const applying = plans.filter(
+      (item) =>
+        item.strategy === 'manual' || item.steps.some((step) => step.writes)
+    );
+    return applying.length ? applying : [plans[0]];
   };
 
   const findings: SecurityFinding[] = [];
@@ -968,7 +1022,7 @@ export async function runSecurityChecks({
       origin: check.origin ?? 'frodo',
       guide: check.guide,
       documentation: check.documentation,
-      mitigation: [plan(check, planData, parameters)],
+      mitigation: plansOf(check, planData, parameters),
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
@@ -1197,6 +1251,8 @@ export async function runSecurityChecks({
 export interface SimulateSecurityMitigationOptions {
   check: SecurityCheck;
   finding: SecurityFinding;
+  /** The level to simulate; the first plan of the finding when it is left out. */
+  level?: number;
   data: unknown;
   policy?: DataObject;
   deployment?: SecurityDeployment;
@@ -1268,6 +1324,7 @@ export function securityAssertionsHold(
 export async function simulateSecurityMitigation({
   check,
   finding,
+  level,
   data,
   policy = {},
   deployment = 'cloud',
@@ -1276,7 +1333,13 @@ export async function simulateSecurityMitigation({
 }: SimulateSecurityMitigationOptions): Promise<SecuritySimulationResult> {
   // the plans come first: a finding that is not a list of plans is refused
   // before anything else of it is looked at
-  const { steps } = securityFirstMitigationPlan(finding);
+  const plans = securityMitigationPlansOf(finding);
+  const chosen =
+    level === undefined
+      ? plans[0]
+      : plans.find((candidate) => candidate.level === level);
+  if (!chosen) throw new Error(SECURITY_NO_MITIGATION_AT_LEVEL);
+  const { steps } = chosen;
   const copy = structuredClone(data);
   const root =
     check.evaluate.type === 'each'

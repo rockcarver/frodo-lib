@@ -39,6 +39,7 @@ import {
   type SecurityJournal,
   type SecurityJournalEntry,
 } from './Journal';
+import { securityLevelChoiceOf, securityMitigationEntriesOf } from './Levels';
 import { resolveSecurityWritePlans } from './Mitigate';
 import { revertSecurityMitigations } from './Revert';
 import { securityOwnMember } from './Safety';
@@ -118,24 +119,24 @@ export type SecurityBaselines = {
 
 export type SecurityMitigations = {
   /**
-   * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The plan is made under the policy, layers and parameters that it is given, so pass those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
+   * EXPERIMENTAL: plan the mitigation of findings on the data that is there now. Nothing is written: the library only reads, and only the sources of the findings' checks, each once. For each finding the plan says whether it is ready (the writes it would make, resolved from the live data and proven on a copy of it), a manual task, changed since the caller saw it, gone, unreadable or refused, and why. A plan is made for one level of the finding: the level of the `level` option, which is level 1 when it is left out and never another, so that nothing is chosen for the caller. A finding that has no plan at that level is refused with a fixed text, and the plan lists the `levels` that the finding has, with no value in them: the level, whether it is the hard stop, and the strategy. The plan of a hard stop always holds a sentence of the library, among its confirmations, that says that it blocks further use of the flaw from now on, ends no session that exists, revokes no privilege that was already granted and undoes nothing that already happened; the digest of the plan covers the confirmations and, from level 2 on, the level, so an approval of one level never applies another. The finding that is passed in counts for its id, its check, its realm and its fingerprint only. The plan is made under the policy, layers and parameters that it is given, so pass those of the scan: the fingerprint covers what a finding shows and not the policy, so a scan made under another policy can show a different plan from the one that comes back. The `writes` of a plan hold raw configuration values: never print, log, store or send them; the `report` of a plan is the printable form.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
-   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader
+   * @param {PlanSecurityMitigationOptions} options Parameters of the mitigations, the level, realm, policy, layers, runtime versions, the custom-automatic setting and the source reader
    * @returns {Promise<SecurityWritePlan[]>} a promise resolving to one plan for each finding, in the order of the findings
-   * @throws {FrodoError} if an entry of the findings is not a finding (it needs a text `id`, `check` and `realm`), if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (an invalid policy value, unusable versions)
+   * @throws {FrodoError} if an entry of the findings is not a finding (it needs a text `id`, `check` and `realm`), if the findings are from more than one realm or from another realm than the one given, or if an option is not usable (a level that is not a whole number from 1 to 5 or the text `hard-stop`, an invalid policy value, unusable versions)
    */
   plan(
     findings: SecurityFinding[],
     options?: PlanSecurityMitigationOptions
   ): Promise<SecurityWritePlan[]>;
   /**
-   * EXPERIMENTAL: write the mitigation of findings to a Cloud tenant, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (today one: the HttpOnly flag of the journey cookie of a realm, from `false` to `true`); the deployment is a Cloud tenant whose environment information says that it is neither immutable nor locked (asked again for every finding, and an answer that cannot be read is a refusal); the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object of the source back, as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. What the caller hands over is read once, before the first request, and the copy is what is used. A finding counts for its `id`, `check`, `realm` and `fingerprint`, an approval for its `findingId` and `writesDigest`, each as a member that the object has itself and holds as data: a member that only a prototype holds, a member that is not enumerable and a member that is not text are a member that is not there (the finding is then refused as not a finding or as changed, and the approval as not well formed: it fails closed), and a getter, a proxy, a hole in a list and an entry that is not enumerable are refused, and nothing of the caller is called while the findings and the approvals are read. The journal, the parameters, the policy, the versions and the layers are copied once with `structuredClone`: a getter in them is read once and its value is the one used, a proxy or a value that cannot be copied is refused. The options object itself is copied with `Object.assign`, so a getter of the options is read once. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration. The `saveJournal` hook is called again, with the entry as it ended, after the write.
+   * EXPERIMENTAL: write the mitigation of findings to a Cloud tenant, one finding at a time, in the order given, and only what the caller approved. For each finding the library reads the object again and plans again by the same code as `plan`: it never writes what a caller passes in, and it never writes a source that has no writer of the library. One level is applied, the level of the `level` option: level 1 when it is left out and never another, so that nothing is escalated, and a finding that has no plan at that level is refused with a fixed text and nothing written. The approval of a finding is for the level of its plan: an approval of one level is never an approval of another. The finding is refused, with nothing written, unless: its check is a check of the library that is on the list of writes the library may make (today one: the HttpOnly flag of the journey cookie of a realm, from `false` to `true`); the deployment is a Cloud tenant whose environment information says that it is neither immutable nor locked (asked again for every finding, and an answer that cannot be read is a refusal); the approval of the finding is for exactly the plan that is there now (the fingerprint of the finding and the `writesDigest` of the plan); the journal has room; and the conditions of the mitigation are all confirmations (a condition about references or traffic cannot be checked by the library, so it refuses). Then the library gives `saveJournal` the whole next journal, with the entry `pending`, and waits for it: a hook that rejects or throws means no write. It sends the whole object of the source back, as the platform answered it a moment ago, with exactly the planned property changed and proven so (every other member is sent as it was read, secret references included; a shared secret that the platform handed out in the clear is never sent back: the finding is refused). It sends no revision precondition, so a change that someone else makes between its read and its request is overwritten and not seen. It reads the object again and compares it with what it sent, in every path (only the top-level `_rev` of the stored object is left out, since a platform may change it by itself), and runs the check again on what it read: the result is `applied` only when the object is as sent and the finding is gone. A read-back that is not as expected is `unexpected`, lists the paths that differ (never a value), stops the run, and is never put back by the library; one that cannot be made leaves the entry `pending`. What the caller hands over is read once, before the first request, and the copy is what is used. A finding counts for its `id`, `check`, `realm` and `fingerprint`, an approval for its `findingId` and `writesDigest`, each as a member that the object has itself and holds as data: a member that only a prototype holds, a member that is not enumerable and a member that is not text are a member that is not there (the finding is then refused as not a finding or as changed, and the approval as not well formed: it fails closed), and a getter, a proxy, a hole in a list and an entry that is not enumerable are refused, and nothing of the caller is called while the findings and the approvals are read. The journal, the parameters, the policy, the versions and the layers are copied once with `structuredClone`: a getter in them is read once and its value is the one used, a proxy or a value that cannot be copied is refused. The options object itself is copied with `Object.assign`, so a getter of the options is read once. Whatever is wrong with one finding is the result of that finding, with a fixed text that names no value of the configuration. The `saveJournal` hook is called again, with the entry as it ended, after the write.
    * @experimental
    * @param {SecurityFinding[]} findings Findings of one realm, as a scan returned them
-   * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, realm, policy, layers and runtime versions of the plan
+   * @param {ApplySecurityMitigationOptions} options What the caller approved, the journal it holds, the `saveJournal` hook (required), and the parameters, level, realm, policy, layers and runtime versions of the plan
    * @returns {Promise<SecurityWriteResult[]>} a promise resolving to one result for each finding, in the order of the findings
-   * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal is not usable, the approvals or the findings are not a list or cannot be read (a proxy, a list with a hole, an entry or a member that is a getter), the layers are not a list or cannot be copied (a proxy, a value that cannot be copied), the parameters or the policy are not an object, an entry of the findings is not a finding (its realm must be a realm name), the findings are from more than one realm or from another realm than the one given, the realm given is not a realm name, or another option is not usable (an invalid policy value, unusable versions); no message holds a value that the caller wrote (the id of a finding and the entry of a result, with its realm, its subject and the version of the library, are the caller's own data and come back in the results)
+   * @throws {FrodoError} before anything is read or written, if the options cannot be read (a getter or a proxy that throws), `saveJournal` is not a function, the journal is not usable, the approvals or the findings are not a list or cannot be read (a proxy, a list with a hole, an entry or a member that is a getter), the layers are not a list or cannot be copied (a proxy, a value that cannot be copied), the parameters or the policy are not an object, an entry of the findings is not a finding (its realm must be a realm name), the findings are from more than one realm or from another realm than the one given, the realm given is not a realm name, or another option is not usable (a level that is not a whole number from 1 to 5 or the text `hard-stop`, an invalid policy value, unusable versions); no message holds a value that the caller wrote (the id of a finding and the entry of a result, with its realm, its subject and the version of the library, are the caller's own data and come back in the results)
    */
   apply(
     findings: SecurityFinding[],
@@ -160,7 +161,7 @@ export type SecurityMitigations = {
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check has one level today, so every finding lists one plan, at level 1. No id, fingerprint or baseline record is made from the plans.
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans.
    * @experimental
    * @param {ScanSecurityOptions} options Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
    * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
@@ -222,6 +223,12 @@ export interface PlanSecurityMitigationOptions {
   versions?: SecurityVersions;
   allowCustomAutomatic?: boolean;
   readSource?: SecuritySourceReader;
+  /**
+   * The level to plan, for every finding of the call: a whole number from 1 to 5, or the text `hard-stop`, which is the level
+   * of the check that is the hard stop. Level 1 when it is left out, and never another level: a finding that has no plan at the
+   * level that was asked for is refused, with the levels that it has. Anything else is an error, raised before anything is read.
+   */
+  level?: number | 'hard-stop';
 }
 
 /**
@@ -617,11 +624,14 @@ export async function planMitigation({
   versions,
   allowCustomAutomatic,
   readSource,
+  level,
   state,
 }: PlanSecurityMitigationOptions & {
   findings: SecurityFinding[];
   state: State;
 }): Promise<SecurityWritePlan[]> {
+  // the level that is asked for, before anything else is looked at: level 1 when none is given
+  const choice = securityLevelChoiceOf(level);
   const findingsRealm = realmOfFindings(findings, realm, 'plan');
   if (findingsRealm === undefined) return [];
   const { deployment, targetRealm, policy, loaded } = prepareSecurity({
@@ -643,6 +653,7 @@ export async function planMitigation({
       realm: targetRealm,
       readSource: sourceReader,
       params,
+      level: choice,
     });
   } catch (error) {
     if (error instanceof FrodoError) throw error;
@@ -862,6 +873,7 @@ export async function applyMitigation(
     layers,
     versions,
     allowCustomAutomatic,
+    level,
     state,
   }: ApplySecurityMitigationOptions & {
     findings: SecurityFinding[];
@@ -870,6 +882,8 @@ export async function applyMitigation(
   internals?: SecurityWriteInternals
 ): Promise<SecurityWriteResult[]> {
   if (typeof saveJournal !== 'function') throw new FrodoError(NO_JOURNAL_HOOK);
+  // the level that is asked for: level 1 when none is given, and never another
+  const choice = securityLevelChoiceOf(level);
   // the journal first, and as data: what is checked is what is used
   const held: SecurityJournal =
     journal === null
@@ -938,6 +952,7 @@ export async function applyMitigation(
           catalogue: BUILTIN_SECURITY_CATALOGUE.catalogue,
         },
         params: parameters,
+        level: choice,
         approvals: approved,
         journal: held,
         saveJournal,
@@ -1085,10 +1100,21 @@ export async function validateChecks({
               !securityMitigationPlansOf(finding).every((plan) => plan.warning)
             )
               throw new Error('Custom mitigation plan has no warning');
-            if (check.mitigation.strategy !== 'manual') {
+            // every level of the check that has a script is simulated, on the
+            // finding's plan for that level (a level that does not apply to
+            // the data of this fixture has no plan, and is simulated by a
+            // fixture that it applies to)
+            const entries = securityMitigationEntriesOf(check);
+            for (const entry of entries) {
+              if (entry.strategy === 'manual') continue;
+              const levelPlan = securityMitigationPlansOf(finding).find(
+                (candidate) => candidate.level === entry.level
+              );
+              if (!levelPlan) continue;
               const simulated = await simulateSecurityMitigation({
                 check,
                 finding,
+                level: entry.level,
                 data: fixture.data,
                 policy,
                 deployment: check.applies.deployments[0],
@@ -1096,7 +1122,7 @@ export async function validateChecks({
               });
               if (!simulated.ok)
                 throw new Error(
-                  `Mitigation left ${simulated.remaining} findings; assertions ${simulated.assertsOk ? 'passed' : 'failed'}`
+                  `${entries.length > 1 ? `Level ${entry.level}: ` : ''}Mitigation left ${simulated.remaining} findings; assertions ${simulated.assertsOk ? 'passed' : 'failed'}`
                 );
             }
           }
@@ -1199,7 +1225,7 @@ export default (state: State): Security => ({
       findings: SecurityFinding[],
       options: PlanSecurityMitigationOptions = {}
     ) {
-      return planMitigation({ ...options, findings, state });
+      return planMitigation(optionsOfCall(options, { findings, state }));
     },
     // async: what is wrong with the options is a rejection, as for every
     // other refusal of the call

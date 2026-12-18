@@ -120,6 +120,11 @@ export interface SecurityManualMitigation {
   docs?: string[];
 }
 
+/**
+ * One way to mitigate a check, without its level: the single object that a check
+ * file used to hold as its `mitigation`. A check lists its mitigations as
+ * {@link SecurityMitigationEntry} entries, one for each level.
+ */
 export interface SecurityMitigation {
   strategy: SecurityMitigationStrategy;
   summary: string;
@@ -135,6 +140,20 @@ export interface SecurityMitigation {
     need?: string;
     have?: string;
   };
+}
+
+/**
+ * One level of the mitigation of a check: a mitigation that says which level it
+ * is. A check lists one to five of them, from the lowest level, each with its
+ * own level and its own write.
+ *
+ * @experimental
+ */
+export interface SecurityMitigationEntry extends SecurityMitigation {
+  /** The level of this entry, a whole number from 1 to 5. The levels of a check rise from entry to entry, and no two are the same. */
+  level: number;
+  /** True on the entry that is the hard stop of the check, at most one, and never on an `automatic` entry. It need not be the highest level. */
+  hardStop?: boolean;
 }
 
 export interface SecurityCheckTest {
@@ -178,7 +197,13 @@ export interface SecurityCheck {
   evaluate: SecurityEvaluation;
   subject: SecuritySubject;
   evidence: SecurityEvidence[];
-  mitigation: SecurityMitigation;
+  /**
+   * What can be done about a finding of the check: a list of one to five
+   * entries, one for each level, from the lowest. A check file that holds the
+   * single object that a check had before levels is read as a list of one entry
+   * at level 1.
+   */
+  mitigation: SecurityMitigationEntry[];
   tests?: SecurityCheckTest[];
   origin?: SecurityOrigin;
   /** Set by the loader: the name of the customer layer that changed this check's risk. */
@@ -230,6 +255,20 @@ export interface SecurityResolvedWrite {
   to?: unknown;
   that?: SecurityPredicate;
   writes: boolean;
+}
+
+/**
+ * One level that a finding has a plan for, as a {@link SecurityWritePlan} lists
+ * them: what the person can choose from, and none of the values.
+ *
+ * @experimental
+ */
+export interface SecurityMitigationLevel {
+  /** The level, a whole number from 1 to 5. */
+  level: number;
+  /** True only on the level that is the hard stop of the check. */
+  hardStop?: boolean;
+  strategy: SecurityMitigationStrategy;
 }
 
 /**
@@ -319,7 +358,11 @@ export interface SecurityWritePlan {
   fingerprint?: string;
   /** The raw writes in the order they would be made, assertions included (`writes: false`). Never print, log, store or send them. */
   writes: SecurityResolvedWrite[];
-  /** The printable plan of the finding on the fresh read (the plan of its first level), cut and masked like the plans of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved. */
+  /** The level that the plan is for: the level that was asked for, or the level of the hard stop when that was asked for. Absent when the hard stop was asked for and the finding has none, and when the plan stopped before there was a level to speak of. The default is level 1, and never another. */
+  level?: number;
+  /** The levels that the finding has a plan for on the fresh read, from the lowest, with no value in them: what a caller can ask for when the level it asked for is not there. Present once the finding was found again. */
+  levels?: SecurityMitigationLevel[];
+  /** The printable plan of the finding on the fresh read (the plan of the level that was asked for), cut and masked like the plans of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved. */
   report?: SecurityMitigationPlan;
   /** What the simulation of the writes on a copy of the live data answered; present when the writes were simulated. */
   simulation?: {
@@ -438,7 +481,7 @@ export interface SecurityFinding {
   origin: SecurityOrigin;
   guide?: string[];
   documentation?: SecurityDocumentation[];
-  /** What can be done about the finding, as a list of plans in the order of their levels: one for each level that applies to the finding, and always at least one. Each check has one level today, so the list has one plan. */
+  /** What can be done about the finding, as a list of plans in the order of their levels: one for each level that applies to the finding, and always at least one. A check of the library has one level today, so the list of one of its findings has one plan; a check of a customer layer may have up to five. */
   mitigation: SecurityMitigationPlan[];
 }
 
