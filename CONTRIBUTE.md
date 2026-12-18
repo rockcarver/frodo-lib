@@ -322,16 +322,17 @@ Tick every item, or know why it does not apply:
 
 #### Checking your skill before the pull request
 
-- **Today.** Go through the checklist and the rules above, and read your text as the model will: every sentence is an instruction. For the format alone, run the public reference validator of the Agent Skills specification (`skills-ref validate`) or `gh skill publish --dry-run` (a preview command of the GitHub CLI, run in a repository that holds the skill as `skills/<skill-name>/SKILL.md`) on your own copy. They check the format only, not the rules of Frodo (the frontmatter keys, the sizes, the capability ids, what must never appear). `npm run check` and the tests do not look at `src/mcp/skills/` yet.
+- **Today.** Go through the checklist and the rules above, and read your text as the model will: every sentence is an instruction. For the format alone, run `skills-ref validate` (the [reference library of the Agent Skills project](https://github.com/agentskills/agentskills/tree/main/skills-ref): Python, installed from a clone, for demonstration only) or `gh skill publish --dry-run` (a command of the GitHub CLI, which is in preview and needs a version that has `gh skill`) on your own copy. The second finds a `SKILL.md` in a git repository, for example under `skills/<skill-name>/` in your own repository or under `src/mcp/skills/<skill-name>/` in your fork of this one. They check the format only, not the rules of Frodo (the keys that Frodo allows in the frontmatter, the sizes, the capability ids, what must never appear). `npm run check` and the tests do not look at `src/mcp/skills/` yet.
+- **Try it.** The server does not serve skills yet, so use the skill as an ordinary skill of your own client (for Claude Code, a folder in `.claude/skills/` of a scratch project) while that client is connected to a Frodo MCP server, and ask it the tasks that the skill is for. If you could not try it, say so in the pull request.
 - **Soon (not there yet).** A check script and a folder test are planned for the next change. They will print every problem, and the digest, for any folder, and this section will say how to run them. They check the format and known patterns only: private names, customer data, wrong claims and instructions that harm still need a person.
 
 #### Opening the pull request
 
-- Fork this repository, put the skill in a branch, and open the pull request against `main`. Use the skill template: add `?template=skill.md` to the address of the new pull request page.
-- One skill per pull request, and change nothing outside `src/mcp/skills/<skill-name>/`. A pull request that touches that folder counts as code and runs the full test matrix like any other code change.
-- The title becomes the line of the changelog: `feat: add the skill explain-a-journey`.
-- The description says what the skill does, where it came from (written here, a public repository with its link and commit, or a private repository, which you do not name), what you adapted (the numbers of the checklist), and what you tested (the client and the model, and what you asked it; no tenant names).
-- Opening the pull request is your contribution under the repository's license, like any other change. There is no sign-off to add and no form to fill in.
+- Fork this repository, put the skill in a branch, and open the pull request against `main`. Use the skill template: add `template=skill.md` as a query parameter to the address of the new pull request page (`&template=skill.md` when the address already has a `?`).
+- One skill per pull request, and change nothing outside `src/mcp/skills/<skill-name>/`. Your pull request creates `src/mcp/skills/` if it is not there yet. A pull request that touches that folder counts as code and runs the full test matrix like any other code change.
+- The title is read for the changelog, so make it clear: `feat: add the skill explain-a-journey`.
+- The description says what the skill does, where it came from (written here, a public repository with its link and commit, or a private repository, which you do not name), what you adapted (the numbers of the checklist), and what you tested (the client and the model, and what you asked it; no tenant names), or that you could not try it.
+- Opening the pull request is your contribution under the repository's license, like any other change. There is no license statement and no sign-off to add.
 
 #### How a skill is reviewed
 
