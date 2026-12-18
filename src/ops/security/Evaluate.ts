@@ -540,15 +540,15 @@ const isPlainObject = (value: unknown): value is object =>
   !types.isProxy(value);
 
 /**
- * The plans that a finding lists, read as the data that they must be: a list
- * (not a proxy) of one to five entries, every entry an object that has itself a
- * `level` that is a whole number from 1 to the number of plans allowed, the
- * levels strictly rising, and a `hardStop` that is a boolean when it is there,
- * true on one entry at most. Only members that the list and its entries have
- * themselves, as data, are read: a member that a prototype holds, a getter and
- * a member of the list that is not an index are never looked at. Anything else,
- * and anything that throws when it is asked, is one fixed sentence that holds
- * no value of the finding.
+ * The plans that a finding lists, read as the data that they must be: a finding
+ * that is not a proxy, holding a list (not a proxy) of one to five entries,
+ * every entry an object that has itself a `level` that is a whole number from 1
+ * to the number of plans allowed, the levels strictly rising, and a `hardStop`
+ * that is a boolean when it is there, true on one entry at most. Only members
+ * that the finding, the list and its entries have themselves, as data, are
+ * read: a member that a prototype holds, a getter and a member of the list that
+ * is not an index are never looked at. Anything else, and anything that throws
+ * when it is asked, is one fixed sentence that holds no value of the finding.
  *
  * @internal A helper of the security module, not part of the facade.
  * @param finding - A finding.
@@ -559,6 +559,7 @@ export function securityMitigationPlansOf(
   finding: unknown
 ): SecurityMitigationPlan[] {
   try {
+    if (types.isProxy(finding)) throw new Error();
     const list = securityOwnMember(finding, 'mitigation');
     if (!Array.isArray(list) || types.isProxy(list)) throw new Error();
     if (list.length < 1 || list.length > MITIGATION_PLANS_MAX)
@@ -844,17 +845,20 @@ export async function runSecurityChecks({
       }
     );
 
-  /** The plan of a finding is fresh data: what it holds of the check is a copy, so that nobody who changes a finding changes the check or another finding. */
-  const copyOfCheckData = <T>(value: T): T =>
-    value === undefined ? value : structuredClone(value);
-
+  /**
+   * The plan of a finding, as data of its own: the whole plan is copied here, in
+   * this one place, so that nothing in it is an object that the check holds (a
+   * predicate of an `assert` step, a precondition, the manual text, what a
+   * degraded plan says) or that another finding holds (the parameters). Whoever
+   * changes the plan of a finding changes neither the check nor another finding.
+   */
   const plan = (
     check: SecurityCheck,
     data: unknown,
     parameters: Record<string, unknown>
   ): SecurityMitigationPlan => {
     const mitigation = check.mitigation;
-    return {
+    return structuredClone({
       level: 1,
       strategy: mitigation.strategy,
       summary: mitigation.summary,
@@ -863,15 +867,15 @@ export async function runSecurityChecks({
         policy,
         param: parameters,
       }),
-      preconditions: copyOfCheckData(mitigation.preconditions),
+      preconditions: mitigation.preconditions,
       reversible: mitigation.reversible,
-      manual: copyOfCheckData(mitigation.manual),
-      degraded: copyOfCheckData(mitigation.degraded),
+      manual: mitigation.manual,
+      degraded: mitigation.degraded,
       warning:
         check.origin === 'custom'
           ? 'Custom mitigation: review the definition before applying it.'
           : undefined,
-    };
+    });
   };
 
   const findings: SecurityFinding[] = [];
@@ -1270,6 +1274,9 @@ export async function simulateSecurityMitigation({
   realm = 'alpha',
   params = {},
 }: SimulateSecurityMitigationOptions): Promise<SecuritySimulationResult> {
+  // the plans come first: a finding that is not a list of plans is refused
+  // before anything else of it is looked at
+  const { steps } = securityFirstMitigationPlan(finding);
   const copy = structuredClone(data);
   const root =
     check.evaluate.type === 'each'
@@ -1279,7 +1286,6 @@ export async function simulateSecurityMitigation({
         )
       : copy;
   const target = check.evaluate.type === 'select' ? copy : root;
-  const { steps } = securityFirstMitigationPlan(finding);
   applySecurityWrites(target, steps);
   const { findings: after } = await runSecurityChecks({
     checks: [check],

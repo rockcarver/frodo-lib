@@ -4,14 +4,22 @@
  *        npm run test:only MitigationPlans
  *
  * The `mitigation` of a finding is a list of plans, each with its own level.
- * What the engine makes of it (one plan, at level 1, as fresh data), and how the
+ * What the engine makes of it (one plan, at level 1, as data of its own: no
+ * object of it is held by the check, the policy or another finding), and how the
  * code that reads the list reads it: only members that the list and its plans
- * have themselves, as data, and one fixed sentence for anything else.
+ * have themselves, as data, and one fixed sentence for anything else. Every
+ * reader of the list is held to that sentence by the same table of forms.
  */
 import StateImpl from '../../shared/State';
-import { CALLER_SECRET, revoked } from '../../test/utils/HostileOptions';
+import { CALLER_SECRET } from '../../test/utils/HostileOptions';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
 import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
+import {
+  findingOf,
+  planAt,
+  refusedFindings,
+  MITIGATION_SENTENCE as SENTENCE,
+} from '../../test/utils/SecurityMitigationForms';
 import { compareSecurityBaseline } from './Baseline';
 import { loadSecurityCatalogue } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
@@ -19,6 +27,7 @@ import {
   runSecurityChecks,
   securityFirstMitigationPlan,
   securityMitigationPlansOf,
+  simulateSecurityMitigation,
 } from './Evaluate';
 import { describeSecurityFinding } from './SecurityOps';
 import type { SecurityCheck, SecurityFinding } from './SecurityTypes';
@@ -30,24 +39,6 @@ const loaded = loadSecurityCatalogue({
   mode: 'author',
 });
 
-const SENTENCE =
-  'The mitigation of a finding must be a list of one to five plans, each with its own level, in the order of the levels';
-
-/** A plan, as the engine makes it, with the members that the test changes. */
-const planAt = (level: unknown, over: Record<string, unknown> = {}) => ({
-  level,
-  strategy: 'manual',
-  summary: 'Do it by hand.',
-  params: {},
-  steps: [],
-  reversible: false,
-  ...over,
-});
-const findingOf = (mitigation: unknown) => ({
-  id: 'SEC-XXX-00000001',
-  mitigation,
-});
-
 /** What a finding of a fixture says about its checks, for every inline fixture that expects a finding. */
 const fixturesWithFindings = loaded.checks.flatMap((check) =>
   (check.tests ?? [])
@@ -57,12 +48,13 @@ const fixturesWithFindings = loaded.checks.flatMap((check) =>
 
 const runFixture = async (
   check: SecurityCheck,
-  fixture: NonNullable<SecurityCheck['tests']>[number]
+  fixture: NonNullable<SecurityCheck['tests']>[number],
+  policyOfTheRun: Record<string, unknown> = policy
 ) =>
   (
     await runSecurityChecks({
       checks: [check],
-      policy,
+      policy: policyOfTheRun,
       deployment: check.applies.deployments[0],
       realm: 'alpha',
       readSource: () => structuredClone(fixture.data),
@@ -87,29 +79,167 @@ describe('what a scan makes of the mitigation of a finding', () => {
       }
     }
   );
+});
 
-  it('gives every finding a plan of its own, a copy of what the check holds', async () => {
-    const check = loaded.checks.find(
-      (item) => item.id === 'authn.lockout-disabled'
-    ) as SecurityCheck;
-    const [fixture] = (check.tests ?? []).filter(
-      (item) => item.expect === 'finding'
-    );
-    const before = structuredClone(check.mitigation);
-    const [first] = await runFixture(check, fixture);
-    const [second] = await runFixture(check, fixture);
-    const [plan] = first.mitigation;
-    expect(plan).not.toBe(second.mitigation[0]);
-    expect(plan.preconditions).not.toBe(check.mitigation.preconditions);
-    expect(plan.manual).not.toBe(check.mitigation.manual);
-    // whoever changes the plan of a finding changes neither the check nor another finding
-    plan.preconditions?.push({ ...plan.preconditions[0], message: 'added' });
-    plan.preconditions![0].message = 'changed';
-    (plan.manual as { console: string }).console = 'changed';
-    expect(check.mitigation).toEqual(before);
-    expect(second.mitigation[0].preconditions).toEqual(before.preconditions);
-    expect(second.mitigation[0].manual).toEqual(before.manual);
-  });
+/** Every object that can be reached from a value, the value itself and the lists too. */
+const objectsIn = (value: unknown, seen = new Set<object>()): Set<object> => {
+  if (value !== null && typeof value === 'object' && !seen.has(value)) {
+    seen.add(value);
+    for (const member of Object.values(value)) objectsIn(member, seen);
+  }
+  return seen;
+};
+
+/** Change every part of a value, at every depth: texts, numbers and flags are altered, lists grow and every object gains a member. */
+const scribble = (value: unknown): void => {
+  for (const item of objectsIn(value)) {
+    if (Array.isArray(item)) {
+      item.push('scribbled');
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      const member = record[key];
+      if (typeof member === 'string') record[key] = `${member} scribbled`;
+      else if (typeof member === 'number') record[key] = member + 1;
+      else if (typeof member === 'boolean') record[key] = !member;
+      else if (member === null || member === undefined)
+        record[key] = 'scribbled';
+    }
+    record.scribbled = true;
+  }
+};
+
+const lockout = loaded.checks.find(
+  (item) => item.id === 'authn.lockout-disabled'
+) as SecurityCheck;
+const lockoutFixture = (lockout.tests ?? []).find(
+  (item) => item.expect === 'finding'
+) as NonNullable<SecurityCheck['tests']>[number];
+
+/** A check that holds every member that a plan carries, deep: what a degraded plan says, a manual text with documents, a parameter, a value to write that is nested, and a predicate of an assertion that is nested. */
+const richCheck = (origin?: 'custom'): SecurityCheck => {
+  const check = structuredClone(lockout);
+  check.mitigation.degraded = {
+    was: 'guarded',
+    customAutomaticDisabled: false,
+    need: '9.9.9',
+    have: '1.0.0',
+  };
+  check.mitigation.manual = {
+    console: 'Realm > Authentication',
+    rest: 'PUT /config',
+    docs: ['am:one', 'am:two'],
+  };
+  check.mitigation.params = {
+    span: { type: 'number', default: 5, min: 1, max: 9 },
+  };
+  check.mitigation.script = [
+    ...(check.mitigation.script ?? []),
+    {
+      op: 'set',
+      path: 'accountlockout.lockoutDuration',
+      to: { nested: [{ deeper: ['x'] }] },
+    },
+    {
+      op: 'assert',
+      that: {
+        all: [
+          {
+            path: 'accountlockout.loginFailureLockoutMode',
+            op: 'eq',
+            value: true,
+          },
+          {
+            not: {
+              path: 'accountlockout.lockoutDuration',
+              op: 'in',
+              value: [1, [2, { three: 3 }]],
+            },
+          },
+        ],
+      },
+    },
+  ];
+  if (origin) check.origin = origin;
+  return check;
+};
+
+const freshnessRows: [
+  string,
+  SecurityCheck,
+  NonNullable<SecurityCheck['tests']>[number],
+][] = [
+  ...fixturesWithFindings.map(
+    ([name, check, fixture]): [string, SecurityCheck, typeof fixture] => [
+      name,
+      check,
+      fixture,
+    ]
+  ),
+  ['a check that holds every member of a plan', richCheck(), lockoutFixture],
+  [
+    'a custom check that holds every member of a plan',
+    richCheck('custom'),
+    lockoutFixture,
+  ],
+];
+
+describe('the plan of a finding is data of its own', () => {
+  it.each(freshnessRows)(
+    'shares no object with the check, the policy or any other part of the scan, for %s',
+    async (_name, check, fixture) => {
+      const ownCheck = structuredClone(check);
+      const ownPolicy = structuredClone(policy);
+      const first = await runFixture(ownCheck, fixture, ownPolicy);
+      const second = await runFixture(ownCheck, fixture, ownPolicy);
+      expect(first.length).toBeGreaterThan(0);
+      const findings = [...first, ...second];
+      const held = new Set<object>([
+        ...objectsIn(ownCheck),
+        ...objectsIn(ownPolicy),
+      ]);
+      findings.forEach((finding, index) => {
+        const restOfFinding = objectsIn({ ...finding, mitigation: undefined });
+        const others = findings
+          .filter((_other, at) => at !== index)
+          .map((other) => objectsIn(other));
+        const shared = [...objectsIn(finding.mitigation)].filter(
+          (object) =>
+            held.has(object) ||
+            restOfFinding.has(object) ||
+            others.some((set) => set.has(object))
+        );
+        expect(shared).toHaveLength(0);
+      });
+    }
+  );
+
+  it.each(freshnessRows)(
+    'changes nothing of the check, the policy or another finding when every part of one plan is changed, for %s',
+    async (_name, check, fixture) => {
+      const ownCheck = structuredClone(check);
+      const ownPolicy = structuredClone(policy);
+      const checkBefore = structuredClone(ownCheck);
+      const policyBefore = structuredClone(ownPolicy);
+      const first = await runFixture(ownCheck, fixture, ownPolicy);
+      const second = await runFixture(ownCheck, fixture, ownPolicy);
+      const [changed, ...others] = [...first, ...second];
+      const restBefore = structuredClone({ ...changed, mitigation: undefined });
+      const plansBefore = structuredClone(changed.mitigation);
+      const othersBefore = structuredClone(others);
+      scribble(changed.mitigation);
+      // the change was made, to every plan of the finding
+      expect(changed.mitigation).not.toStrictEqual(plansBefore);
+      expect(changed.mitigation[0].steps).not.toStrictEqual(
+        plansBefore[0].steps
+      );
+      expect({ ...changed, mitigation: undefined }).toStrictEqual(restBefore);
+      expect(ownCheck).toStrictEqual(checkBefore);
+      expect(ownPolicy).toStrictEqual(policyBefore);
+      expect(others).toStrictEqual(othersBefore);
+    }
+  );
 });
 
 describe('reading the plans of a finding', () => {
@@ -137,116 +267,49 @@ describe('reading the plans of a finding', () => {
     expect(securityMitigationPlansOf(findingOf(list))).toBe(list);
   });
 
-  const sparse = [planAt(1), planAt(2)];
-  delete sparse[0];
-  const holey: unknown[] = new Array(2);
-  holey[1] = planAt(1);
-  const withGetter = [planAt(1)];
-  Object.defineProperty(withGetter, 0, {
-    get: () => planAt(1),
-    enumerable: true,
-  });
-  const throwingPlan = planAt(1);
-  Object.defineProperty(throwingPlan, 'level', {
-    get: () => {
-      throw new Error(CALLER_SECRET);
-    },
-    enumerable: true,
-  });
-  const throwingList = { mitigation: ok };
-  Object.defineProperty(throwingList, 'mitigation', {
-    get: () => {
-      throw new Error(CALLER_SECRET);
-    },
-    enumerable: true,
-  });
-  const levelGetter = planAt(1);
-  Object.defineProperty(levelGetter, 'level', {
-    get: () => 1,
-    enumerable: true,
-  });
-  const hardStopGetter = planAt(1);
-  Object.defineProperty(hardStopGetter, 'hardStop', {
-    get: () => true,
-    enumerable: true,
-  });
-
-  const refused: [string, unknown][] = [
-    ['a finding that is not an object', 'a text'],
-    ['null as the finding', null],
-    ['a finding with no mitigation', {}],
-    ['a revoked Proxy as the finding', revoked({ mitigation: ok })],
-    ['a getter for the mitigation that throws', throwingList],
-    ['the single plan of an earlier report', findingOf(planAt(1))],
+  const readers: [string, (finding: unknown) => unknown][] = [
+    ['the list of plans', securityMitigationPlansOf],
+    ['the first plan', securityFirstMitigationPlan],
     [
-      'an object with the members of a list',
-      findingOf({ 0: planAt(1), length: 1 }),
-    ],
-    ['a text as the mitigation', findingOf(CALLER_SECRET)],
-    ['null as the mitigation', findingOf(null)],
-    ['no plan', findingOf([])],
-    ['six plans', findingOf([1, 2, 3, 4, 5, 6].map((level) => planAt(level)))],
-    ['a list with a missing first entry', findingOf(sparse)],
-    ['a list with a hole', findingOf(holey)],
-    ['a list whose entry is a getter', findingOf(withGetter)],
-    ['a revoked Proxy as the list', findingOf(revoked([planAt(1)]))],
-    ['a Proxy of a list', findingOf(new Proxy([planAt(1)], {}))],
-    ['an entry that is a text', findingOf([CALLER_SECRET])],
-    ['an entry that is null', findingOf([null])],
-    ['an entry that is a list', findingOf([[planAt(1)]])],
-    ['an entry that is a revoked Proxy', findingOf([revoked(planAt(1))])],
-    ['an entry that is a Proxy', findingOf([new Proxy(planAt(1), {})])],
-    ['an entry with no level', findingOf([planAt(undefined)])],
-    ['a level that is a text', findingOf([planAt('1')])],
-    ['a level that is not a whole number', findingOf([planAt(1.5)])],
-    ['a level that is NaN', findingOf([planAt(Number.NaN)])],
-    ['a level that is infinite', findingOf([planAt(Infinity)])],
-    ['a level that is negative zero', findingOf([planAt(-0)])],
-    ['a level that is zero', findingOf([planAt(0)])],
-    ['a level that is negative', findingOf([planAt(-1)])],
-    ['a level that is above five', findingOf([planAt(6)])],
-    ['a level that is a bigint', findingOf([planAt(1n)])],
-    ['a level that is a Number object', findingOf([planAt(Object(1))])],
-    ['a level that is a getter', findingOf([levelGetter])],
-    ['a level that throws when it is read', findingOf([throwingPlan])],
-    ['the same level twice', findingOf([planAt(1), planAt(1)])],
-    ['levels that fall', findingOf([planAt(2), planAt(1)])],
-    [
-      'a first level that is above a later one',
-      findingOf([planAt(3), planAt(2)]),
-    ],
-    [
-      'a hard stop that is a text',
-      findingOf([planAt(1, { hardStop: 'true' })]),
-    ],
-    ['a hard stop that is a number', findingOf([planAt(1, { hardStop: 1 })])],
-    ['a hard stop that is null', findingOf([planAt(1, { hardStop: null })])],
-    [
-      'a hard stop that is undefined, as a member',
-      findingOf([planAt(1, { hardStop: undefined })]),
-    ],
-    ['a hard stop that is a getter', findingOf([hardStopGetter])],
-    [
-      'two hard stops',
-      findingOf([planAt(1, { hardStop: true }), planAt(2, { hardStop: true })]),
+      'the simulation of a mitigation',
+      (finding) =>
+        simulateSecurityMitigation({
+          check: lockout,
+          finding: finding as SecurityFinding,
+          data: lockoutFixture.data,
+          policy,
+          deployment: 'cloud',
+        }),
     ],
   ];
 
-  it.each(refused)('refuses %s with one fixed sentence', (_label, finding) => {
-    for (const read of [
-      securityMitigationPlansOf,
-      securityFirstMitigationPlan,
-    ]) {
-      let thrown: unknown;
-      try {
-        read(finding);
-      } catch (error) {
-        thrown = error;
+  it.each(refusedFindings)(
+    'refuses %s with one fixed sentence, in every reader',
+    async (_label, finding) => {
+      for (const [, read] of readers) {
+        let thrown: unknown;
+        try {
+          await read(finding);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as Error).message).toBe(SENTENCE);
+        expect(JSON.stringify(String(thrown))).not.toContain(CALLER_SECRET);
       }
-      expect(thrown).toBeInstanceOf(Error);
-      expect((thrown as Error).message).toBe(SENTENCE);
-      expect(JSON.stringify(String(thrown))).not.toContain(CALLER_SECRET);
     }
+  );
+
+  it('simulates the mitigation of a finding that holds a list of plans', async () => {
+    const [finding] = await runFixture(lockout, lockoutFixture);
+    const simulated = await simulateSecurityMitigation({
+      check: lockout,
+      finding,
+      data: lockoutFixture.data,
+      policy,
+      deployment: 'cloud',
+    });
+    expect(simulated.ok).toBe(true);
   });
 
   it('reads only members that the finding, the list and the plans have themselves', async () => {
