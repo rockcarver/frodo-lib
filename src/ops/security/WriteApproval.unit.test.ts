@@ -100,6 +100,7 @@ const readyPlan = (
     fingerprint: 'abcdef012345',
     writes,
     report: {
+      level: 1,
       strategy: 'guarded',
       summary: 'Fix it.',
       params: {},

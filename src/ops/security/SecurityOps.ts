@@ -29,6 +29,8 @@ import {
 import {
   deepMergeSecurityPolicy,
   runSecurityChecks,
+  securityFirstMitigationPlan,
+  securityMitigationPlansOf,
   securityPolicyProblems,
   simulateSecurityMitigation,
 } from './Evaluate';
@@ -158,7 +160,7 @@ export type SecurityMitigations = {
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete.
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check has one level today, so every finding lists one plan, at level 1. No id, fingerprint or baseline record is made from the plans.
    * @experimental
    * @param {ScanSecurityOptions} options Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
    * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
@@ -168,7 +170,7 @@ export type Security = {
   /**
    * Resolve the complete description of a finding.
    * @param {SecurityFinding} finding A finding returned by a scan
-   * @returns {SecurityFinding} an independent copy of the finding, including its mitigation plan
+   * @returns {SecurityFinding} an independent copy of the finding, including its mitigation plans (one for each level that applies to it, in the order of the levels)
    */
   describe(finding: SecurityFinding): SecurityFinding;
   /** Catalogue loading, validation and status operations. */
@@ -1068,7 +1070,7 @@ export async function validateChecks({
         } else if (fixture.expect === 'finding' && !findings.length) {
           result.detail = 'Expected a finding, got none';
         } else if (fixture.expectTo !== undefined) {
-          const actual = findings[0].mitigation.steps.find(
+          const actual = securityFirstMitigationPlan(findings[0]).steps.find(
             (step) => step.writes
           )?.to;
           if (JSON.stringify(actual) !== JSON.stringify(fixture.expectTo))
@@ -1078,7 +1080,10 @@ export async function validateChecks({
           for (const finding of findings) {
             if (finding.origin !== check.origin)
               throw new Error('Finding origin does not match its check');
-            if (check.origin === 'custom' && !finding.mitigation.warning)
+            if (
+              check.origin === 'custom' &&
+              !securityMitigationPlansOf(finding).every((plan) => plan.warning)
+            )
               throw new Error('Custom mitigation plan has no warning');
             if (check.mitigation.strategy !== 'manual') {
               const simulated = await simulateSecurityMitigation({

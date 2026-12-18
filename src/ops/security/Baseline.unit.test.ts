@@ -29,13 +29,16 @@ const finding = (
   evidence: { enabled: false },
   fingerprint: 'fingerprint-1',
   origin: 'frodo',
-  mitigation: {
-    strategy: 'guarded',
-    summary: 'Enable lockout',
-    params: {},
-    steps: [],
-    reversible: true,
-  },
+  mitigation: [
+    {
+      level: 1,
+      strategy: 'guarded',
+      summary: 'Enable lockout',
+      params: {},
+      steps: [],
+      reversible: true,
+    },
+  ],
   ...overrides,
 });
 

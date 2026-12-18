@@ -11,11 +11,13 @@ import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
+import { CALLER_SECRET, revoked } from '../../test/utils/HostileOptions';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
 import {
   findShortCollision,
   findShortCollisionBetween,
 } from '../../test/utils/SecurityCollisionKit';
+import { withPollutedPrototypes } from '../../test/utils/SecurityLoopbackKit';
 import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue, SECURITY_CAPABILITIES } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
@@ -237,7 +239,7 @@ describe('every bundled check plans from its own fixtures', () => {
       expect(found.fingerprint).toBe(findings[index].fingerprint);
       if (check.mitigation.strategy === 'manual') {
         expect(found).toMatchObject({ status: 'manual', writes: [] });
-        expect(found.report).toEqual(findings[index].mitigation);
+        expect(found.report).toEqual(findings[index].mitigation[0]);
         expect(found.simulation).toBeUndefined();
       } else {
         expect(found.status).toBe('ready');
@@ -249,7 +251,7 @@ describe('every bundled check plans from its own fixtures', () => {
         // nothing in these fixtures is cut or masked, so the raw writes are the printed steps
         expect(found.writes).toEqual(found.report?.steps);
         if (!Object.keys(params).length)
-          expect(found.report).toEqual(findings[index].mitigation);
+          expect(found.report).toEqual(findings[index].mitigation[0]);
         expect(found.writes.some((step) => step.writes)).toBe(true);
         if (expectTo !== undefined)
           expect(found.writes.find((step) => step.writes)?.to).toEqual(
@@ -728,7 +730,7 @@ describe('a plan is as fresh as the read it comes from', () => {
     const findings = await scan(['xx.policy'], readSource, { layers });
     expect(findings).toHaveLength(1);
     // the report shows the object as omitted, and the scan does not fail
-    expect(JSON.stringify(findings[0].mitigation.steps)).toContain(
+    expect(JSON.stringify(findings[0].mitigation[0].steps)).toContain(
       'copy of [object omitted]'
     );
     const [result] = await plan(findings, readSource, { layers });
@@ -844,8 +846,8 @@ describe('the finding that is passed in is trusted for four things only', () => 
     const [finding] = await scan(['authn.lockout-disabled'], readSource);
     const [honest] = await plan([finding], readSource);
     const forged = structuredClone(finding);
-    forged.mitigation.strategy = 'manual';
-    forged.mitigation.steps = [
+    forged.mitigation[0].strategy = 'manual';
+    forged.mitigation[0].steps = [
       {
         op: 'set',
         path: 'accountlockout.loginFailureLockoutMode',
@@ -853,7 +855,7 @@ describe('the finding that is passed in is trusted for four things only', () => 
         writes: true,
       },
     ];
-    forged.mitigation.preconditions = [];
+    forged.mitigation[0].preconditions = [];
     forged.subject = { type: 'authn-settings', id: 'forged' };
     forged.evidence = { forged: true };
     forged.risk = 'info';
@@ -863,6 +865,67 @@ describe('the finding that is passed in is trusted for four things only', () => 
     expect(tampered).toEqual(honest);
     expect(tampered.writes[0].to).toBe(true);
     expect(tampered.subject).toEqual(honest.subject);
+  });
+
+  it('never reads the mitigation that a finding holds, in whatever form it is', async () => {
+    const readSource = readerOf({
+      'authn-settings': {
+        accountlockout: {
+          loginFailureLockoutMode: false,
+          loginFailureCount: 5,
+        },
+      },
+    });
+    const [finding] = await scan(['authn.lockout-disabled'], readSource);
+    const [honest] = await plan([finding], readSource);
+    expect(honest.status).toBe('ready');
+    expect(honest.report).toEqual(finding.mitigation[0]);
+    const withMitigation = (mitigation: unknown) =>
+      ({ ...finding, mitigation }) as SecurityFinding;
+    const throwing = withMitigation(undefined);
+    Object.defineProperty(throwing, 'mitigation', {
+      get: () => {
+        throw new Error(CALLER_SECRET);
+      },
+      enumerable: true,
+    });
+    const absent = { ...finding } as Partial<SecurityFinding>;
+    delete absent.mitigation;
+    const forms: [string, SecurityFinding][] = [
+      [
+        'a report of an earlier release: one plan',
+        withMitigation(finding.mitigation[0]),
+      ],
+      [
+        'a list of plans that are not plans',
+        withMitigation([CALLER_SECRET, null, 5]),
+      ],
+      [
+        'a plan whose level is a text',
+        withMitigation([{ ...finding.mitigation[0], level: '1' }]),
+      ],
+      [
+        'the same level twice',
+        withMitigation([finding.mitigation[0], finding.mitigation[0]]),
+      ],
+      ['no plan', withMitigation([])],
+      ['a text', withMitigation(CALLER_SECRET)],
+      ['null', withMitigation(null)],
+      ['a revoked Proxy', withMitigation(revoked([finding.mitigation[0]]))],
+      ['a getter that throws', throwing],
+      ['none at all', absent as SecurityFinding],
+    ];
+    for (const [label, tampered] of forms) {
+      const [result] = await plan([tampered], readSource);
+      expect([label, result]).toEqual([label, honest]);
+    }
+    await withPollutedPrototypes(
+      { mitigation: [{ level: 1 }], level: 1, hardStop: true },
+      async () => {
+        const [result] = await plan([absent as SecurityFinding], readSource);
+        expect(result).toEqual(honest);
+      }
+    );
   });
 
   it('uses the check of the finding, not one that the finding invents', async () => {
@@ -1413,11 +1476,11 @@ describe('several checks of one source, and several sources', () => {
     const [finding] = await scan(['xx.man'], readSource, { layers });
     const tampered = {
       ...finding,
-      mitigation: { ...finding.mitigation, summary: 'Do something else.' },
+      mitigation: [{ ...finding.mitigation[0], summary: 'Do something else.' }],
     };
     const [result] = await plan([tampered], readSource, { layers });
     expect(result).toMatchObject({ status: 'manual', writes: [] });
-    expect(result.report).toEqual(finding.mitigation);
+    expect(result.report).toEqual(finding.mitigation[0]);
     expect(result.report?.summary).toBe('Change the grant by hand.');
   });
 });

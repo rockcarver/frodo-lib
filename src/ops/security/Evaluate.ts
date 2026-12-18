@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { types } from 'node:util';
 import { FrodoError } from '../FrodoError';
 import { securityComponentOfSource } from './Components';
 import {
@@ -524,6 +525,86 @@ export function securityFindingIdMatches(
   return tail.length >= 8 && digest.startsWith(tail);
 }
 
+/** The most plans that a finding lists: a check has at most five levels. */
+const MITIGATION_PLANS_MAX = 5;
+
+/** The sentence for a finding whose plans cannot be read as a list of plans. */
+const NOT_A_LIST_OF_PLANS =
+  'The mitigation of a finding must be a list of one to five plans, each with its own level, in the order of the levels';
+
+/** Whether a value is an object that is not a list and not a proxy. */
+const isPlainObject = (value: unknown): value is object =>
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  !types.isProxy(value);
+
+/**
+ * The plans that a finding lists, read as the data that they must be: a list
+ * (not a proxy) of one to five entries, every entry an object that has itself a
+ * `level` that is a whole number from 1 to the number of plans allowed, the
+ * levels strictly rising, and a `hardStop` that is a boolean when it is there,
+ * true on one entry at most. Only members that the list and its entries have
+ * themselves, as data, are read: a member that a prototype holds, a getter and
+ * a member of the list that is not an index are never looked at. Anything else,
+ * and anything that throws when it is asked, is one fixed sentence that holds
+ * no value of the finding.
+ *
+ * @internal A helper of the security module, not part of the facade.
+ * @param finding - A finding.
+ * @returns The list, as the finding holds it: the plans are not copied.
+ * @throws Error if the finding does not hold a list of plans of this form.
+ */
+export function securityMitigationPlansOf(
+  finding: unknown
+): SecurityMitigationPlan[] {
+  try {
+    const list = securityOwnMember(finding, 'mitigation');
+    if (!Array.isArray(list) || types.isProxy(list)) throw new Error();
+    if (list.length < 1 || list.length > MITIGATION_PLANS_MAX)
+      throw new Error();
+    let previous = 0;
+    let hardStops = 0;
+    for (let index = 0; index < list.length; index++) {
+      const plan = securityOwnMember(list, String(index));
+      if (!isPlainObject(plan)) throw new Error();
+      const level = securityOwnMember(plan, 'level');
+      if (
+        typeof level !== 'number' ||
+        !Number.isInteger(level) ||
+        level <= previous ||
+        level > MITIGATION_PLANS_MAX
+      )
+        throw new Error();
+      previous = level;
+      if (securityHasOwn(plan, 'hardStop')) {
+        const hardStop = securityOwnMember(plan, 'hardStop');
+        if (typeof hardStop !== 'boolean') throw new Error();
+        if (hardStop) hardStops++;
+      }
+    }
+    if (hardStops > 1) throw new Error();
+    return list as SecurityMitigationPlan[];
+  } catch {
+    throw new Error(NOT_A_LIST_OF_PLANS);
+  }
+}
+
+/**
+ * The plan of the first level of a finding: the one that the plan of a write is
+ * made for in this release.
+ *
+ * @internal A helper of the security module, not part of the facade.
+ * @param finding - A finding.
+ * @returns The first plan of the list; the plan is not copied.
+ * @throws Error if the finding does not hold a list of plans, see {@link securityMitigationPlansOf}.
+ */
+export function securityFirstMitigationPlan(
+  finding: unknown
+): SecurityMitigationPlan {
+  return securityMitigationPlansOf(finding)[0];
+}
+
 export interface RunSecurityChecksOptions {
   checks: SecurityCheck[];
   policy?: DataObject;
@@ -763,6 +844,10 @@ export async function runSecurityChecks({
       }
     );
 
+  /** The plan of a finding is fresh data: what it holds of the check is a copy, so that nobody who changes a finding changes the check or another finding. */
+  const copyOfCheckData = <T>(value: T): T =>
+    value === undefined ? value : structuredClone(value);
+
   const plan = (
     check: SecurityCheck,
     data: unknown,
@@ -770,6 +855,7 @@ export async function runSecurityChecks({
   ): SecurityMitigationPlan => {
     const mitigation = check.mitigation;
     return {
+      level: 1,
       strategy: mitigation.strategy,
       summary: mitigation.summary,
       params: parameters,
@@ -777,10 +863,10 @@ export async function runSecurityChecks({
         policy,
         param: parameters,
       }),
-      preconditions: mitigation.preconditions,
+      preconditions: copyOfCheckData(mitigation.preconditions),
       reversible: mitigation.reversible,
-      manual: mitigation.manual,
-      degraded: mitigation.degraded,
+      manual: copyOfCheckData(mitigation.manual),
+      degraded: copyOfCheckData(mitigation.degraded),
       warning:
         check.origin === 'custom'
           ? 'Custom mitigation: review the definition before applying it.'
@@ -878,7 +964,7 @@ export async function runSecurityChecks({
       origin: check.origin ?? 'frodo',
       guide: check.guide,
       documentation: check.documentation,
-      mitigation: plan(check, planData, parameters),
+      mitigation: [plan(check, planData, parameters)],
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
@@ -1193,7 +1279,8 @@ export async function simulateSecurityMitigation({
         )
       : copy;
   const target = check.evaluate.type === 'select' ? copy : root;
-  applySecurityWrites(target, finding.mitigation.steps);
+  const { steps } = securityFirstMitigationPlan(finding);
+  applySecurityWrites(target, steps);
   const { findings: after } = await runSecurityChecks({
     checks: [check],
     policy,
@@ -1203,11 +1290,7 @@ export async function simulateSecurityMitigation({
     params,
   });
   const remaining = after.filter((item) => item.id === finding.id);
-  const assertsOk = securityAssertionsHold(
-    finding.mitigation.steps,
-    target,
-    policy
-  );
+  const assertsOk = securityAssertionsHold(steps, target, policy);
   return {
     ok: remaining.length === 0 && Boolean(assertsOk),
     remaining: remaining.length,

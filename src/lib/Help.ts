@@ -9931,7 +9931,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Security",
     methodName: "scan",
     signature: "scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>",
-    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete.",
+    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check has one level today, so every finding lists one plan, at level 1. No id, fingerprint or baseline record is made from the plans.",
     params: [
       { name: "options", type: "ScanSecurityOptions", description: "Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold", required: false },
     ],
@@ -9945,7 +9945,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "finding", type: "SecurityFinding", description: "A finding returned by a scan", required: true },
     ],
-    returns: "{SecurityFinding} an independent copy of the finding, including its mitigation plan",
+    returns: "{SecurityFinding} an independent copy of the finding, including its mitigation plans (one for each level that applies to it, in the order of the levels)",
   },
   {
     typeName: "Base64",
