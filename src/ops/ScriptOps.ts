@@ -39,6 +39,7 @@ import { keepExactMatches } from './internal/ExactMatch';
 import {
   mergeAndWriteRealmList,
   mergeRealmList,
+  ownPlainMember,
   readAndSplitRealmList,
   selectionOf,
   splitRealmList,
@@ -210,9 +211,9 @@ export type Script = {
     resultCallback?: ResultCallback<ScriptSkeleton>
   ): Promise<ScriptSkeleton[]>;
   /**
-   * Pull the JavaScript scripts of every realm (or of one realm) as a file set. For each script the file set holds its configuration, `realms/<realm folder>/scripts/scripts-config/<id>.json`, with `{ "file": "scripts-content/<context>/<name>.js" }` in the place of the script text, and the text itself in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`, where the folder of a realm is its name (`root` for the root realm). The text is written as the tenant holds it: tabs and line ends are kept, a `${` is not escaped, and a newline is added at the end when the text has none. The file set owns the folders `scripts-config` and `scripts-content` of every realm that was read, also when the realm has no script. The pull reads the list of realms when no realm was asked for, and then the list of the scripts of each realm, which is one request for each realm: a script, or a library of a script, is never read a second time. The configuration is the script as the tenant has it, with the modified properties and without its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of the configuration file is the id of the script and the name of the text file is the name of the script, each made into a name that a file can have (the characters of a path are written as `%XX`, and a name that is too long is cut and ends with a checksum of the whole name). What cannot be written is a finding and not an error, so one bad entry does not stop the others: a script in another language than JavaScript is a `not-of-type` finding and has no file; a script whose id is not one name or holds `${`, whose name or context is not a name that a file can have, or whose text is not a text, is a `refused` finding; a script whose files are files of an earlier script on a file system that ignores case or Unicode form (the id that sorts first keeps them) is a `collision` finding that names that script, and none of its files is written. A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form is a `collision` finding. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The root realm of a Cloud deployment has no scripts and no request is made for it: it is left out of the list of realms, and answered with a `notice` finding when it was asked for. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the scripts of every realm (or of one realm) as a file set, whatever their language. For each script the file set holds its configuration, `realms/<realm folder>/scripts/scripts-config/<id>.json`, with a reference to the text file, `{ "file": "scripts-content/<context>/<name>.js" }`, in the place of the script text, and the text itself in that file, `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`, where the folder of a realm is its name (`root` for the root realm). The text file ends in `.groovy` for a script whose language is `GROOVY` and in `.js` for every other language (a missing language, a text that the tenant does not know, and a language that cannot be read as a plain value of the script itself are `.js`; a language that is a value of the script itself and is not a text, a number or a list for example, is a `not-of-type` finding and the script has no file); the ending is a name and nothing more: the language stays in the configuration as the tenant has it, and a push takes the language from the configuration and the text from the file that it refers to, whatever the ending of that file is, and never infers the one from the other. The text is written as the tenant holds it: tabs and line ends are kept, a `${` is not escaped, and a newline is added at the end when the text has none. The file set owns the folders `scripts-config` and `scripts-content` of every realm that was read, also when the realm has no script. The pull reads the list of realms when no realm was asked for, and then the list of the scripts of each realm, which is one request for each realm: a script, or a library of a script, is never read a second time. The configuration is the script as the tenant has it, with the modified properties and without its `_rev`, with the keys in order and every `${` escaped, so that a push reads it as text. The name of the configuration file is the id of the script and the name of the text file is the name of the script, each made into a name that a file can have (the characters of a path are written as `%XX`, and a name that is too long for its ending is cut and ends with a checksum of the whole name; the ending counts in the length, so that a Groovy script is cut at a shorter name than a script of another language). What cannot be written is a finding and not an error, so one bad entry does not stop the others: a script whose id is not one name or holds `${`, whose name or context is not a name that a file can have, or whose text is not a text, is a `refused` finding; a script whose files are files of an earlier script on a file system that ignores case or Unicode form (the id that sorts first keeps them) is a `collision` finding that names that script, and none of its files is written. A realm that cannot be read is an `unreadable` finding that names its folder, and the other realms are still pulled; it owns no folder, so that a caller that cleans owned folders removes nothing for it. A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form is a `collision` finding. A list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The root realm of a Cloud deployment has no scripts and no request is made for it: it is left out of the list of realms, and answered with a `notice` finding when it was asked for. The id of a finding is `<realm folder>/<id>`, and `<realm folder>` for a finding about the realm. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
-   * @param {ObjectSelector} select Optional. Pull only the scripts that this names: the script with an id (`{ id }`), the script with a name (`{ name }`) or the scripts whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; every script when it is left out. The pull sends the same requests as the pull of every script (the list of realms when no realm was asked for, and the list of the scripts of each realm), splits the whole list, so that the names of the files and the collisions are decided as they are for every script, and keeps what is about the selected scripts: their files, and the findings about them. A finding about a script that was selected has its `name` when the script has one, as it has its `id`; a finding about another script is not in the result, except a `collision` that names a selected script as the one that has the file name. An id that the answer of the tenant holds twice stands for the script that comes first, the one whose files are written: a selection that names only a later script with that id gives no file, and the findings about the id carry the name of the script that it names. A realm that was read and holds no script with the selected id is one `unreadable` finding, `<realm folder>/<id>`; one that holds none with the selected name is an `unreadable` finding that has the `name` and no `id`; a selection by prefix that matches nothing gives no finding. A script that is not a JavaScript script is a `not-of-type` finding, whether it was selected by id, name or prefix. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the three, more than one, a text that is empty, a list that is empty or has a hole or an entry that is not a text that is not empty, a member that is none of the three, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and nothing is sent. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: nothing that the caller does to it afterwards reaches the pull, and what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every script.
+   * @param {ObjectSelector} select Optional. Pull only the scripts that this names: the script with an id (`{ id }`), the script with a name (`{ name }`) or the scripts whose name starts with one of the prefixes (`{ prefixes }`), exactly one of the three; every script when it is left out. The pull sends the same requests as the pull of every script (the list of realms when no realm was asked for, and the list of the scripts of each realm), splits the whole list, so that the names of the files and the collisions are decided as they are for every script, and keeps what is about the selected scripts: their files, and the findings about them. A finding about a script that was selected has its `name` when the script has one, as it has its `id`; a finding about another script is not in the result, except a `collision` that names a selected script as the one that has the file name. An id that the answer of the tenant holds twice stands for the script that comes first, the one whose files are written: a selection that names only a later script with that id gives no file, and the findings about the id carry the name of the script that it names. A realm that was read and holds no script with the selected id is one `unreadable` finding, `<realm folder>/<id>`; one that holds none with the selected name is an `unreadable` finding that has the `name` and no `id`; a selection by prefix that matches nothing gives no finding. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the three, more than one, a text that is empty, a list that is empty or has a hole or an entry that is not a text that is not empty, a member that is none of the three, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and nothing is sent. Only the members that the selection holds itself count: one that only its prototype holds is not read, so it is ignored when the selection holds one member itself, and a selection that holds none itself is refused as one that holds none. The selection is read once and copied: nothing that the caller does to it afterwards reaches the pull, and what it does when it is read (a getter or a revoked `Proxy` that throws) is a refusal too. The findings of a realm, of the list of realms and of the root realm of a Cloud deployment are the findings of the pull of every script.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    */
   pullScriptsConfig(
@@ -1295,13 +1296,14 @@ async function prepareScriptForExport({
 
 // ── The scripts as a file set ───────────────────────────────────────────────────────────────────────────────────────
 //
-// A type that is visited by realm: for each realm the configuration of each JavaScript script in
+// A type that is visited by realm: for each realm the configuration of each script, of any language, in
 // `realms/<realm folder>/scripts/scripts-config/<id>.json` and its text in
-// `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`. The functions for a realm are the engine's (`splitRealmList`,
+// `realms/<realm folder>/scripts/scripts-content/<context>/<name>.groovy` for a Groovy script and `<name>.js` for every other
+// language. The functions for a realm are the engine's (`splitRealmList`,
 // `readAndSplitRealmList`, `mergeRealmList` and `mergeAndWriteRealmList`), and the text is what the engine calls a companion file
 // (see `ListCompanions` in `internal/FileSetEngine.ts`). What this type tells them: where the files are, that an id is one name,
-// what the files keep (the modified properties, not `_rev`), which scripts are its own (the JavaScript ones), how the text files
-// are named, and that the write is `updateScript`, which checks the text of a script for the ESVs that it names.
+// what the files keep (the modified properties, not `_rev`), which scripts are its own (all of them, whatever the language), how
+// the text files are named, and that the write is `updateScript`, which checks the text of a script for the ESVs that it names.
 
 /**
  * The scripts in the registry of the configuration types. The type is static and is visited by realm, and every deployment offers
@@ -1334,6 +1336,26 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
+ * The ending of the text file of a script: `.groovy` for a script whose language is exactly the text `GROOVY`, and `.js` for every
+ * other language, for a script that has none and for a language that is not a plain value of the script itself (an accessor, a
+ * member that does not show among its keys, one that only the prototype holds). A language that is a plain value of the script
+ * itself and is not a text (a number, a list, an object, a symbol, a big integer) has no ending: the script is not written, as
+ * every script that was not a JavaScript script was not written before the other languages were. The language reaches no path but
+ * through this one comparison, so that no value of it can put a character into a file name; the ending is a name and nothing more:
+ * a push takes the language from the configuration and the text from the file that it refers to, whatever the ending of that file
+ * is.
+ * @param {Record<string, unknown>} entry the script as the tenant answered it
+ * @returns {'.groovy' | '.js' | undefined} the ending of the text file, or undefined for a language that is not a text
+ */
+const textEndingOf = (
+  entry: Record<string, unknown>
+): '.groovy' | '.js' | undefined => {
+  const language = ownPlainMember(entry, 'language')?.value;
+  if (language !== undefined && typeof language !== 'string') return undefined;
+  return language === 'GROOVY' ? '.groovy' : '.js';
+};
+
+/**
  * What the engine needs to know about the folders of the scripts of a realm: where they are, that an id is one name, which
  * entries are scripts of the type, what a script is turned into, and how a push reads it back.
  * @param {string} realmFolder the folder of the realm below `realms`
@@ -1348,12 +1370,6 @@ const scriptsSpecOf: RealmSpecOf = ({ realmFolder }) => {
     companions: {
       ownedFolders: [`${base}/scripts-content`],
       planOf: (entry) => {
-        // only a JavaScript script is written as files: the other languages never were
-        if (entry.language !== 'JAVASCRIPT') {
-          return {
-            notOfType: 'it is not a JavaScript script: only those are written',
-          };
-        }
         if (!isScriptText(entry.script)) {
           return { refused: 'its script is not a text' };
         }
@@ -1365,8 +1381,13 @@ const scriptsSpecOf: RealmSpecOf = ({ realmFolder }) => {
           if (typeof entry.name !== 'string') {
             throw new Error('its name is not a text');
           }
-          // the name of a script is the start of the name of its text file, which ends with `.js`
-          reference = `scripts-content/${nameInFolder(entry.context)}/${encodedName(entry.name, '.js')}.js`;
+          // the name of a script is the start of the name of its text file, which ends with `.groovy` for a Groovy script and with `.js`
+          // for every other language: the ending is part of the budget of the name, so that a name is cut for the ending that it gets
+          const ending = textEndingOf(entry);
+          if (ending === undefined) {
+            return { notOfType: 'its language is not a text' };
+          }
+          reference = `scripts-content/${nameInFolder(entry.context)}/${encodedName(entry.name, ending)}${ending}`;
         } catch {
           return {
             refused:
@@ -1427,7 +1448,7 @@ const scriptsSpecOf: RealmSpecOf = ({ realmFolder }) => {
 };
 
 /**
- * Split the scripts that a tenant answered into a file set: for each JavaScript script its configuration and its text, in the
+ * Split the scripts that a tenant answered into a file set: for each script, of any language, its configuration and its text, in the
  * folders of its realm (see `pullScriptsConfig`). Pure: it reads no tenant and no file, and prints nothing.
  * A realm whose folder is the folder of an earlier realm on a file system that ignores case or Unicode form is a `collision`
  * finding and leaves nothing in the set: the set would not be one that a file system can hold.
