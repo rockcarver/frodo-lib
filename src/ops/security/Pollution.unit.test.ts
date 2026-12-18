@@ -234,7 +234,7 @@ describe('a polluted Object.prototype changes no answer of the catalogue, the ev
       {
         id: 'xz.pollution',
         evaluate: { type: 'property' },
-        mitigation: { strategy: 'manual' },
+        mitigation: [{ level: 1, strategy: 'manual' }],
       },
       layerAnswers
     );

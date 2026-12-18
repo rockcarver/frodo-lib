@@ -146,4 +146,17 @@ describe('bundled per-check catalogue structure', () => {
       Object.keys(manifest.files).filter((name) => name.startsWith('checks/'))
     ).toHaveLength(checkFiles.length);
   });
+
+  it('hashes every file that the manifest lists, the catalogue file and the data files next to the checks included', () => {
+    const listed = Object.keys(manifest.files);
+    expect(listed).toContain('catalogue.json');
+    expect(listed.length).toBeGreaterThan(checkFiles.length);
+    for (const [name, hash] of Object.entries(manifest.files))
+      expect({ name, hash }).toEqual({
+        name,
+        hash: createHash('sha256')
+          .update(readFileSync(join(__dirname, 'catalogue', name)))
+          .digest('hex'),
+      });
+  });
 });
