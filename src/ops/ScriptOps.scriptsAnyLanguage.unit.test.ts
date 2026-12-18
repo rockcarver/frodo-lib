@@ -963,6 +963,24 @@ describe('the text file of a script that a split gives', () => {
     expect(Object.hasOwn(Object.prototype, 'language')).toBe(false);
   });
 
+  it('does not throw for a script whose language cannot be looked up (a Proxy whose trap throws): the finding is the one that the same script with the language JAVASCRIPT has, and no file is written', () => {
+    const trapped = (language: string) =>
+      new Proxy(entryOf(A, 'Sample', language), {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'language') throw new Error('the trap threw');
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      });
+
+    const groovy = splitOf(trapped('GROOVY'));
+    const javascript = splitOf(trapped('JAVASCRIPT'));
+
+    expect(groovy.fileSet.files).toEqual([]);
+    expect(groovy.findings).toHaveLength(1);
+    expect(groovy.findings).toEqual(javascript.findings);
+    expect(JSON.stringify(groovy.findings)).not.toContain('the trap threw');
+  });
+
   it('puts a script of one name in the folders of its context, with an ending that it chooses for itself: A Groovy and A JavaScript are two scripts with two text files, and no collision', () => {
     const result = splitOf(
       entryOf(A, 'Same', 'GROOVY'),
