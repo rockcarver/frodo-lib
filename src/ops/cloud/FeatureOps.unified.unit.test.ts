@@ -592,8 +592,9 @@ describe('an id that cannot be a feature id is refused before anything is sent',
           }),
       ]) {
         const error = await thrown(call);
-        expect(error.message).toContain(
-          'the feature id holds a slash, and this id is one name'
+        // the facade refuses it itself, before it routes: the message is the facade's, not the one of the environment layer
+        expect(error.message).toMatch(
+          /^Error (reading|installing|uninstalling) a feature: the feature id holds a slash, and this id is one name$/
         );
       }
       expect(tenant.requests).toHaveLength(0);
