@@ -9,6 +9,10 @@ import {
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import { resolveSecurityDocumentation } from './Documentation';
 import { securityFamilyLabel } from './Family';
+import {
+  securityMitigationEntries,
+  securityMitigationListProblems,
+} from './Levels';
 import type { SecurityCheck } from './SecurityTypes';
 import { securityVersionAtLeast } from './Version';
 
@@ -47,6 +51,29 @@ describe('bundled per-check catalogue structure', () => {
       expect(check.riskRationale).toMatch(/\S/);
     }
     expect(manifest.checks).toBe(fileChecks.length);
+  });
+
+  it('holds the mitigation of every bundled check file as a list of levels, never as a single object', () => {
+    expect(checkFiles.length).toBeGreaterThan(0);
+    for (const name of checkFiles) {
+      const { mitigation } = JSON.parse(
+        readFileSync(join(directory, name), 'utf8')
+      ) as { mitigation: unknown };
+      // the file itself, before the loader has read it
+      expect({ file: name, isList: Array.isArray(mitigation) }).toEqual({
+        file: name,
+        isList: true,
+      });
+      const entries = securityMitigationEntries(mitigation);
+      expect({ file: name, readable: entries !== undefined }).toEqual({
+        file: name,
+        readable: true,
+      });
+      expect(securityMitigationListProblems(entries ?? [])).toEqual([]);
+    }
+    // and the loaded checks hold the lists as their files do
+    for (const check of BUILTIN_SECURITY_CATALOGUE.checks)
+      expect(Array.isArray(check.mitigation)).toBe(true);
   });
 
   it('resolves every bundled guide to a readable offline URL', () => {
