@@ -562,7 +562,7 @@ export type Journey = {
     dependencies?: ConfigType[]
   ): Promise<PullResult>;
   /**
-   * EXPERIMENTAL: push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with the ids of the nodes kept and the journeys validated. The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
+   * EXPERIMENTAL: push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with the ids of the nodes kept and the journeys validated (unless `validate` is `false`). The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
    *
    * The id of a journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file, and it has to be one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, control character or `${`, no blank at an end): a folder that holds one that is not, or a node of a type that is not, is the failed outcome of that folder and nothing is sent for it. Two folders that hold one id, or ids that differ only in case, are not both written: the first is written and the second is a failed outcome that names the path of the first.
    *
@@ -5323,7 +5323,7 @@ const JOURNEY_PULL_OPTIONS: TreeExportOptions = {
   coords: true,
 };
 
-/** What a push of the journeys asks the import for: no dependencies, the ids of the nodes kept, and the journeys validated. */
+/** What a push of the journeys asks the import for: no dependencies, the ids of the nodes kept, and by default the journeys validated. */
 const JOURNEY_PUSH_OPTIONS: TreeImportOptions = {
   deps: false,
   reUuid: false,
@@ -7128,7 +7128,7 @@ export async function mergeJourneys(options: {
  * Push the journeys: read the folders of every realm (see `mergeJourneys`), check each journey for the ESVs that it names (a journey
  * that names one that the tenant does not hold, in its tree, its nodes or the scripts that it needs, is refused, and the others are
  * written), and write the journeys of a realm with one call of `importJourneys`, which orders them by what they need, writes the
- * scripts that they carry and validates them. A journey that cannot be written is the error of its own outcome, a realm that cannot be
+ * scripts that they carry and validates them (unless `validate` is `false`). A journey that cannot be written is the error of its own outcome, a realm that cannot be
  * read as a whole and a folder that cannot be used are the error of theirs. Nothing is thrown for them, and the other journeys and
  * realms are written.
  * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
