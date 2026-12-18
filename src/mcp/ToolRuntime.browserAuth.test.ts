@@ -47,7 +47,7 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
   return {
     canonicalTools: [
       {
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         description: 'Find skills',
         annotations: {
           readOnlyHint: true,
@@ -57,7 +57,7 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
         },
       },
       {
-        toolName: 'frodo_describe_skill',
+        toolName: 'frodo_describe_capability',
         description: 'Describe skill',
         annotations: {
           readOnlyHint: true,

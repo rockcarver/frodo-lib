@@ -67,13 +67,13 @@ const context = { auth: { mode: 'state-config', config: {} } } as any;
 
 function dispatch(
   runtime: ReturnType<typeof runtimeFor>,
-  skillId: string,
+  capabilityId: string,
   args: Record<string, unknown> = {},
   toolName = 'frodo_dispatch_read_only'
 ): Promise<McpToolExecutionResult> {
   return runtime.executeTool({
     toolName,
-    arguments: { skillId, ...args },
+    arguments: { capabilityId, ...args },
     context,
   });
 }
@@ -703,10 +703,10 @@ describe('a recommended execution of a managed-object query', () => {
       });
 
       const found = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: {
           query: 'query alpha_user',
-          skillIdPrefix: 'idm.managed.queryManagedObjects',
+          capabilityIdPrefix: 'idm.managed.queryManagedObjects',
         },
         context: {
           auth: { mode: 'state-config', config: { deploymentType: 'cloud' } },
@@ -1920,7 +1920,7 @@ describe('results that are not lists', () => {
   });
 });
 
-describe('frodo_find_skills with an executed recommendation', () => {
+describe('frodo_find_capabilities with an executed recommendation', () => {
   const cloudContext = {
     auth: { mode: 'state-config', config: { deploymentType: 'cloud' } },
   } as any;
@@ -1936,10 +1936,10 @@ describe('frodo_find_skills with an executed recommendation', () => {
       }
     );
     const found = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'list alpha_user',
-        skillIdPrefix: 'idm.managed.readManagedObjects',
+        capabilityIdPrefix: 'idm.managed.readManagedObjects',
       },
       context: cloudContext,
     });
@@ -1984,7 +1984,7 @@ describe('frodo_find_skills with an executed recommendation', () => {
   });
 });
 
-describe('what frodo_find_skills may execute on its own', () => {
+describe('what frodo_find_capabilities may execute on its own', () => {
   test('T19: only a managed-object query, which hands out a token, is a recommended execution with an unknown total; no other capability whose total is unknown is', async () => {
     const cloudContext = {
       auth: { mode: 'state-config', config: { deploymentType: 'cloud' } },
@@ -2004,22 +2004,22 @@ describe('what frodo_find_skills may execute on its own', () => {
     )) {
       for (const query of ['list alpha_user', 'list internal roles']) {
         const found = await runtime.executeTool({
-          toolName: 'frodo_find_skills',
+          toolName: 'frodo_find_capabilities',
           arguments: {
             query,
-            skillIdPrefix: descriptor.id,
+            capabilityIdPrefix: descriptor.id,
             includeIncompatible: true,
             executeRecommended: false,
           },
           context: cloudContext,
         });
-        const skillId = (
+        const capabilityId = (
           found.data as {
-            recommendedDispatch?: { arguments: { skillId?: string } };
+            recommendedDispatch?: { arguments: { capabilityId?: string } };
           }
-        ).recommendedDispatch?.arguments.skillId;
-        if (skillId) {
-          recommended.add(skillId);
+        ).recommendedDispatch?.arguments.capabilityId;
+        if (capabilityId) {
+          recommended.add(capabilityId);
         }
       }
     }
@@ -2056,29 +2056,29 @@ describe('policy and exposure', () => {
   test('T11b: the manifest has the same number of capabilities as the inventory, and each tool is still a tool of the five', () => {
     expect(manifest.backingDescriptorCount).toBe(inventory.length);
     expect(manifest.canonicalTools.map((tool) => tool.toolName)).toEqual([
-      'frodo_find_skills',
-      'frodo_describe_skill',
+      'frodo_find_capabilities',
+      'frodo_describe_capability',
       'frodo_dispatch_read_only',
       'frodo_dispatch',
     ]);
   });
 });
 
-describe('frodo_describe_skill', () => {
-  async function describeSkill(
-    skillId: string,
+describe('frodo_describe_capability', () => {
+  async function describeCapability(
+    capabilityId: string,
     options: McpToolRuntimeOptions = {}
   ) {
     const result = await runtimeFor({}, options).executeTool({
-      toolName: 'frodo_describe_skill',
-      arguments: { skillId },
+      toolName: 'frodo_describe_capability',
+      arguments: { capabilityId },
       context,
     });
     return result.data as { descriptor: unknown; paging?: any };
   }
 
   test('T12: a list capability has a paging block built from the limits of the runtime', async () => {
-    const described = await describeSkill('authn.journey.readJourneys');
+    const described = await describeCapability('authn.journey.readJourneys');
 
     expect(described.paging).toBeDefined();
     expect(described.paging.defaultMaxBytes).toBe(65536);
@@ -2101,7 +2101,7 @@ describe('frodo_describe_skill', () => {
   });
 
   test('T12b: the limits in the block follow the options of the runtime', async () => {
-    const described = await describeSkill('authn.journey.readJourneys', {
+    const described = await describeCapability('authn.journey.readJourneys', {
       resultWarningThresholdBytes: 2048,
       paginationWarningThreshold: 25,
     });
@@ -2111,13 +2111,13 @@ describe('frodo_describe_skill', () => {
   });
 
   test('T12c: a search capability has the block too, and a count, a read and a create capability do not', async () => {
-    expect((await describeSkill('cloud.log.fetch')).paging).toBeDefined();
+    expect((await describeCapability('cloud.log.fetch')).paging).toBeDefined();
     for (const id of [
       'authn.journey.countJourneys',
       'authn.journey.readJourney',
       'script.createScript',
     ]) {
-      expect('paging' in (await describeSkill(id))).toBe(false);
+      expect('paging' in (await describeCapability(id))).toBe(false);
     }
   });
 });
@@ -2144,8 +2144,8 @@ describe('the tool descriptions', () => {
     expect(description).toContain('itemResults.failures');
   });
 
-  test('T13c: the description of find_skills does not tell the agent to answer from a result that was cut', () => {
-    const description = tool('frodo_find_skills').description;
+  test('T13c: the description of find_capabilities does not tell the agent to answer from a result that was cut', () => {
+    const description = tool('frodo_find_capabilities').description;
 
     expect(description).toContain(
       'answer from that result without further discovery, unless the answer has executionTruncated: true, in which case read on as its nextAction says'

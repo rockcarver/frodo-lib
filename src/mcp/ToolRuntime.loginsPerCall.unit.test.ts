@@ -113,7 +113,7 @@ function call(
 ) {
   return runtime.executeTool({
     toolName: 'frodo_dispatch_read_only',
-    arguments: { skillId: descriptor.id, positionalArgs: ['journey-1'] },
+    arguments: { capabilityId: descriptor.id, positionalArgs: ['journey-1'] },
     context,
   });
 }

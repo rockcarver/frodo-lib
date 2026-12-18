@@ -37,8 +37,11 @@ beforeEach(() => {
 });
 
 /** the value of a call that has to end well */
-async function valueOf(skillId: string, namedArgs: Record<string, unknown>) {
-  const outcome = await loopback.invoke(skillId, namedArgs);
+async function valueOf(
+  capabilityId: string,
+  namedArgs: Record<string, unknown>
+) {
+  const outcome = await loopback.invoke(capabilityId, namedArgs);
   if (!outcome.ok) throw outcome.error;
   return outcome.value as Record<string, unknown>;
 }

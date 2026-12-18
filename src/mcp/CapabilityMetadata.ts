@@ -33,7 +33,7 @@ const IDM_DEPLOYMENTS: McpDeploymentType[] = ['cloud', 'forgeops'];
  * The note of the capabilities that write the text of an AM script or of a custom node script. The library refuses such a text
  * when it names an ESV that the tenant does not hold, and an agent that knows it writes a text that is not refused.
  * @remarks
- * Keep the words `variable` and `secret` out of it: the notes are searched (`frodo_find_skills`, weight 6), and a note that
+ * Keep the words `variable` and `secret` out of it: the notes are searched (`frodo_find_capabilities`, weight 6), and a note that
  * holds them would move the script capabilities up in the results for a question about ESVs.
  */
 const ESV_PLACEHOLDER_NOTE =

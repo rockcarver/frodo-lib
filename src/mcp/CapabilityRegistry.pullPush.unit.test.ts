@@ -159,7 +159,7 @@ describe('the read-only dispatch', () => {
     await expect(
       runtime().executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: id },
+        arguments: { capabilityId: id },
         context: { auth: { mode: 'state-config', config: {} } },
       })
     ).rejects.toThrow(`'frodo_dispatch_read_only' cannot execute '${type}'`);

@@ -128,7 +128,7 @@ describe('createMcpService', () => {
     const result = await service.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: 'authn.journey.readJourney',
+        capabilityId: 'authn.journey.readJourney',
         positionalArgs: ['journey-123'],
       },
       context: {
@@ -158,9 +158,11 @@ describe('createMcpService', () => {
     expect(discovery).toBeDefined();
     expect(discovery?.annotations?.readOnlyHint).toBe(true);
 
-    const findSkills = tools.find((tool) => tool.name === 'frodo_find_skills');
-    expect(findSkills).toBeDefined();
-    expect(findSkills?.description.length).toBeGreaterThan(0);
+    const findCapabilities = tools.find(
+      (tool) => tool.name === 'frodo_find_capabilities'
+    );
+    expect(findCapabilities).toBeDefined();
+    expect(findCapabilities?.description.length).toBeGreaterThan(0);
   });
 
   test('supports policyOverride to exclude authn domain', () => {
@@ -178,8 +180,8 @@ describe('createMcpService', () => {
     expect(service.listTools()).toHaveLength(5);
     expect(service.listTools().map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
-        'frodo_find_skills',
-        'frodo_describe_skill',
+        'frodo_find_capabilities',
+        'frodo_describe_capability',
         'frodo_dispatch_read_only',
         'frodo_dispatch',
         'frodo_discover',
@@ -236,7 +238,7 @@ describe('createMcpService', () => {
     const result = await service.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: descriptor.id,
+        capabilityId: descriptor.id,
         namedArgs: { journeyId: 'Login' },
       },
       context: {

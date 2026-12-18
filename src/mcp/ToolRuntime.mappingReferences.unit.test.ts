@@ -55,7 +55,7 @@ async function readOnlyDispatch(
   currentFake = fakeInstance(id, handler);
   return service.executeTool({
     toolName,
-    arguments: { skillId: id, ...args },
+    arguments: { capabilityId: id, ...args },
     context: { auth: { mode: 'state-config', config: {} } },
   });
 }
