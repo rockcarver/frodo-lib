@@ -8,91 +8,23 @@
  * https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0031-a-capability-is-an-entry-of-the-library-catalog-a-tool-is-an-mcp-tool-and-a-skill-is-a-folder-with-a-skill-md.md
  * (a capability is an entry of the catalog, a tool is an MCP tool, a skill is a folder with a SKILL.md).
  *
- * The scanner finds the word "skill" in any text and lets the phrases of the allow list through. These tests run it over
- * everything that a client of the MCP surface can read: the tools of the manifest under every policy preset, the answers of the
- * five tools (also the refusals), every note, parameter description and alias of every capability, and the source text of the
- * module itself, comments included. The old names are refused, and no alias or hint names them. Unit test: no recordings, no
- * tenant, a fake root.
+ * The scanner (src/test/utils/McpVocabulary.ts) finds the word "skill" in any text and lets the phrases of the allow list through.
+ * These tests run it over everything that a client of the MCP surface can read: the tools of the manifest under every policy
+ * preset, the answers of the five tools (also the refusals), and every note, parameter description and alias of every capability.
+ * The source text of the module, comments included, is read by McpVocabulary.source.unit.test.ts. The old names are refused, and
+ * no alias or hint names them. Unit test: no recordings, no tenant, a fake root.
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import { jest } from '@jest/globals';
 import { frodo } from '../lib/FrodoLib';
+import {
+  findSkillWording,
+  SKILL_WORDING_ALLOW_LIST,
+  wordingIn,
+} from '../test/utils/McpVocabulary';
 import { buildCapabilityInventory } from './CapabilityRegistry';
 import type { McpCapabilityPolicyPresetName } from './CapabilityTypes';
 import { buildToolManifest } from './ToolManifest';
 import { createToolRuntime, type McpToolExecutionRequest } from './ToolRuntime';
-
-/**
- * The phrases that may contain the letters "skill": an agent skill is a folder with a SKILL.md, and the protocol of skills over
- * MCP names its resources and methods in these words. A phrase counts only as a whole: "agent skillId" is not "agent skill".
- * The list is one constant so that a later change (the MCP server that serves agent skills) widens it narrowly, by a new phrase.
- */
-export const SKILL_WORDING_ALLOW_LIST: readonly string[] = [
-  'SKILL.md',
-  'skill://',
-  'skills/list',
-  'skills/get',
-  'agent skill',
-  'agent skills',
-  'Skills over MCP',
-];
-
-const WORD = /[A-Za-z0-9_]/;
-
-/** The allow list as one regular expression: a phrase must not continue into or start inside a longer word. */
-const ALLOWED = new RegExp(
-  SKILL_WORDING_ALLOW_LIST.map((phrase) => {
-    const escaped = phrase.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-    const before = WORD.test(phrase[0]) ? '(?<![A-Za-z0-9_])' : '';
-    const after = WORD.test(phrase[phrase.length - 1])
-      ? '(?![A-Za-z0-9_])'
-      : '';
-    return `${before}${escaped}${after}`;
-  }).join('|'),
-  'g'
-);
-
-/**
- * Finds the word "skill" in a text, in any case and as part of any identifier, once the allowed phrases are taken out.
- *
- * @param text Any text: a description, a note, an answer, the source of a module.
- * @returns A few characters around each place that is left, in the order of the text; empty when the text is clean.
- */
-export function findSkillWording(text: string): string[] {
-  const rest = text.replace(ALLOWED, (phrase) => ' '.repeat(phrase.length));
-  const found: string[] = [];
-  for (const match of rest.matchAll(/skill/gi)) {
-    const at = match.index ?? 0;
-    found.push(
-      text
-        .slice(Math.max(0, at - 24), at + 32)
-        .replace(/\s+/g, ' ')
-        .trim()
-    );
-  }
-  return found;
-}
-
-/** Every key and every string of a value, nested as deep as it goes. */
-function textsOf(value: unknown, seen = new Set<object>()): string[] {
-  if (typeof value === 'string') return [value];
-  if (value === null || typeof value !== 'object') return [];
-  if (seen.has(value)) return [];
-  seen.add(value);
-  if (Array.isArray(value)) return value.flatMap((item) => textsOf(item, seen));
-  return Object.entries(value).flatMap(([key, inner]) => [
-    key,
-    ...textsOf(inner, seen),
-  ]);
-}
-
-/** The places of a value that carry the word, each with the label of the surface. */
-function wordingIn(label: string, value: unknown): string[] {
-  return textsOf(value).flatMap((text) =>
-    findSkillWording(text).map((place) => `${label}: ${place}`)
-  );
-}
 
 /** The sentence that says what a capability is. The find tool and the describe tool carry it word for word. */
 const DEFINITION =
@@ -612,35 +544,4 @@ describe('the old names are refused, and no message names a way back', () => {
     expect(old.answer).toEqual(plain.answer);
     expect(wordingIn('find with skillIdPrefix', old.answer)).toEqual([]);
   });
-});
-
-describe('the source of the module', () => {
-  const folder = path.join(process.cwd(), 'src', 'mcp');
-  const sources = fs
-    .readdirSync(folder)
-    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
-    .sort();
-
-  test('there are sources to read', () => {
-    expect(sources).toEqual(
-      expect.arrayContaining([
-        'CapabilityMetadata.ts',
-        'ToolManifest.ts',
-        'ToolRuntime.ts',
-      ])
-    );
-  });
-
-  test.each(sources)(
-    '%s says nothing about skills, in code or in comments',
-    (name) => {
-      const lines = fs
-        .readFileSync(path.join(folder, name), 'utf8')
-        .split('\n');
-      const found = lines.flatMap((line, index) =>
-        findSkillWording(line).map((place) => `${name}:${index + 1}: ${place}`)
-      );
-      expect(found).toEqual([]);
-    }
-  );
 });
