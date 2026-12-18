@@ -128,10 +128,17 @@ describe('the members of the shared types', () => {
     ).toEqual(['reason', 'writesDigest']);
   });
 
-  it('gives a result the finding, the status and what explains it, and no value', () => {
+  it('gives a result the finding, the status and what explains it, with the levels of a finding that has none at the level asked for, and no value', () => {
     expect(
       members('ops/security/SecurityOps.ts', 'SecurityWriteResult')
-    ).toEqual(['findingId', 'status', 'reason', 'entry', 'differences']);
+    ).toEqual([
+      'findingId',
+      'status',
+      'reason',
+      'levels',
+      'entry',
+      'differences',
+    ]);
   });
 
   it('gives a journal its schema and its entries, and an entry what the maintainers settled', () => {
