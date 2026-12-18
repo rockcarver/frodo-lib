@@ -258,8 +258,12 @@ export async function readIdmFeatures({
   state: State;
 }): Promise<IdmFeatureInterface[]> {
   try {
-    const { result } = await _getIdmFeatures({ state });
-    return result;
+    const answer = await _getIdmFeatures({ state });
+    // the list is the answer's own `result`: a member that only a prototype holds is not the list
+    const result = Object.getOwnPropertyDescriptor(answer, 'result');
+    return result && 'value' in result
+      ? result.value
+      : (undefined as unknown as IdmFeatureInterface[]);
   } catch (error) {
     throw new FrodoError('Error reading IDM features', error);
   }
