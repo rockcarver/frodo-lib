@@ -1381,8 +1381,8 @@ describe('the notes about ESV placeholders in script text', () => {
 
   // --- the search ranks by the notes too (weight 6), so a note must not move the results of the questions it is not about ---
 
-  /** the ids that `frodo_find_skills` ranks first for a question, for the capabilities of the library */
-  async function topSkills(query: string, limit = 3): Promise<string[]> {
+  /** the ids that `frodo_find_capabilities` ranks first for a question, for the capabilities of the library */
+  async function topCapabilities(query: string, limit = 3): Promise<string[]> {
     const inventory = buildCapabilityInventory(frodo, { includeUtils: false });
     const runtime = createToolRuntime(
       buildToolManifest(inventory),
@@ -1394,13 +1394,13 @@ describe('the notes about ESV placeholders in script text', () => {
       }
     );
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { query, limit },
       context: { auth: { mode: 'state-config', config: {} } },
     });
-    return (result.data as { skills: { skillId: string }[] }).skills.map(
-      (skill) => skill.skillId
-    );
+    return (
+      result.data as { capabilities: { capabilityId: string }[] }
+    ).capabilities.map((capability) => capability.capabilityId);
   }
 
   /** the first three results of each question, as they were before the notes were added */
@@ -1425,7 +1425,7 @@ describe('the notes about ESV placeholders in script text', () => {
   test.each(Object.entries(PINNED))(
     '4: the first three results for "%s" are the ones that they were before the notes',
     async (query, expected) => {
-      expect(await topSkills(query)).toEqual(expected);
+      expect(await topCapabilities(query)).toEqual(expected);
     }
   );
 
@@ -1435,13 +1435,13 @@ describe('the notes about ESV placeholders in script text', () => {
     CAPABILITY_META[id].notes =
       'list esv variables variable esv list read create secret update script';
     try {
-      const stuffed = await topSkills('list esv variables');
+      const stuffed = await topCapabilities('list esv variables');
       expect(stuffed).toContain(id);
       expect(stuffed).not.toEqual(PINNED['list esv variables']);
     } finally {
       CAPABILITY_META[id].notes = original;
     }
-    expect(await topSkills('list esv variables')).toEqual(
+    expect(await topCapabilities('list esv variables')).toEqual(
       PINNED['list esv variables']
     );
   });

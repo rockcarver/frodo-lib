@@ -384,7 +384,6 @@ function buildDescriptor(path: string[]): McpCapabilityDescriptor {
 
   return {
     id: sourcePath,
-    toolName: `frodo.${sourcePath}`,
     methodName,
     modulePath,
     domain,

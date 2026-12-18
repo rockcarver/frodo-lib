@@ -269,7 +269,7 @@ describe('MCP tool manifest builder', () => {
     expect(manifest.totalToolCount).toBe(5);
   });
 
-  test('admin manifest keeps canonical tool count while exposing more skills', () => {
+  test('admin manifest keeps canonical tool count while exposing more capabilities', () => {
     const readOnlyManifest = buildToolManifest(
       applyCapabilityPolicy(
         buildCapabilityInventory(frodo),

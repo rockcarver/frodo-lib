@@ -28,7 +28,6 @@ function makeDescriptor(
 ): McpCapabilityDescriptor {
   return {
     id: 'authn.journey.readJourney',
-    toolName: 'frodo.authn.journey.readJourney',
     methodName: 'readJourney',
     modulePath: ['authn', 'journey'],
     domain: 'authn',
@@ -60,8 +59,8 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
   return {
     canonicalTools: [
       {
-        toolName: 'frodo_find_skills',
-        description: 'Find skills',
+        toolName: 'frodo_find_capabilities',
+        description: 'Find capabilities',
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
@@ -70,8 +69,8 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
         },
       },
       {
-        toolName: 'frodo_describe_skill',
-        description: 'Describe skill',
+        toolName: 'frodo_describe_capability',
+        description: 'Describe capability',
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
@@ -234,7 +233,7 @@ describe('MCP hybrid runtime', () => {
       'managedObjectTypeCount',
     ]);
     expect(data).toMatchObject({
-      skillCount: 1,
+      capabilityCount: 1,
       objectFamilies: [
         'aiagent',
         'aiagentprivilege',
@@ -355,10 +354,10 @@ describe('MCP hybrid runtime', () => {
 
     expect(data).toHaveProperty('operationDetailsByType');
     expect(data).toHaveProperty('objectTypeOperationSupport');
-    expect(data).not.toHaveProperty('skillCount');
+    expect(data).not.toHaveProperty('capabilityCount');
   });
 
-  test('find_skills returns filtered results', async () => {
+  test('find_capabilities returns filtered results', async () => {
     const readDescriptor = makeDescriptor();
     const updateDescriptor = makeDescriptor({
       id: 'authn.journey.updateJourney',
@@ -388,7 +387,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { operationTypes: ['read'] },
       context: {
         auth: {
@@ -401,11 +400,13 @@ describe('MCP hybrid runtime', () => {
     const payload = result.data as {
       total: number;
       returned: number;
-      skills: Array<{ skillId: string }>;
+      capabilities: Array<{ capabilityId: string }>;
     };
     expect(payload.total).toBe(1);
     expect(payload.returned).toBe(1);
-    expect(payload.skills[0].skillId).toBe('authn.journey.readJourney');
+    expect(payload.capabilities[0].capabilityId).toBe(
+      'authn.journey.readJourney'
+    );
   });
 
   test.each([
@@ -420,11 +421,10 @@ describe('MCP hybrid runtime', () => {
       'all password policies',
     ],
   ])(
-    'find_skills ranks password-policy intent: %s',
-    async (query, expectedSkillId, expectedAlias) => {
+    'find_capabilities ranks password-policy intent: %s',
+    async (query, expectedCapabilityId, expectedAlias) => {
       const singleDescriptor = makeDescriptor({
         id: 'idm.config.readConfigEntity',
-        toolName: 'frodo.idm.config.readConfigEntity',
         methodName: 'readConfigEntity',
         modulePath: ['idm', 'config'],
         domain: 'idm',
@@ -438,7 +438,6 @@ describe('MCP hybrid runtime', () => {
       });
       const bulkDescriptor = makeDescriptor({
         id: 'idm.config.readConfigEntitiesByType',
-        toolName: 'frodo.idm.config.readConfigEntitiesByType',
         methodName: 'readConfigEntitiesByType',
         modulePath: ['idm', 'config'],
         domain: 'idm',
@@ -461,28 +460,27 @@ describe('MCP hybrid runtime', () => {
       );
 
       const result = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { query, operationTypes: ['read'] },
         context: { auth: { mode: 'state-config', config: {} } },
       });
       const payload = result.data as {
-        skills: Array<{
-          skillId: string;
+        capabilities: Array<{
+          capabilityId: string;
           matchedSemanticAliases?: string[];
         }>;
       };
 
-      expect(payload.skills[0]).toMatchObject({
-        skillId: expectedSkillId,
+      expect(payload.capabilities[0]).toMatchObject({
+        capabilityId: expectedCapabilityId,
         matchedSemanticAliases: expect.arrayContaining([expectedAlias]),
       });
     }
   );
 
-  test('find_skills derives hydrated config entity type matches', async () => {
+  test('find_capabilities derives hydrated config entity type matches', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.config.readConfigEntitiesByType',
-      toolName: 'frodo.idm.config.readConfigEntitiesByType',
       methodName: 'readConfigEntitiesByType',
       modulePath: ['idm', 'config'],
       domain: 'idm',
@@ -512,7 +510,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'list all password policies',
         operationTypes: ['read'],
@@ -520,20 +518,20 @@ describe('MCP hybrid runtime', () => {
       context: { auth: { mode: 'state-config', config: {} } },
     });
     const payload = result.data as {
-      skills: Array<{
+      capabilities: Array<{
         matchedConfigEntityTypes?: string[];
         matchedConfigEntityTypeCount?: number;
       }>;
     };
 
-    expect(payload.skills[0]).toMatchObject({
+    expect(payload.capabilities[0]).toMatchObject({
       matchedConfigEntityTypes: ['fieldPolicy'],
       matchedConfigEntityTypeCount: 1,
     });
   });
 
   test.each(['cloud', 'forgeops'] as const)(
-    'find_skills maps user.User coordinates to managed identities on %s',
+    'find_capabilities maps user.User coordinates to managed identities on %s',
     async (deploymentType) => {
       const descriptor = makeDescriptor({
         id: 'idm.managed.countManagedObjects',
@@ -550,7 +548,7 @@ describe('MCP hybrid runtime', () => {
       ]);
 
       const result = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: {
           query: 'count users exact total',
           domain: 'user',
@@ -568,8 +566,8 @@ describe('MCP hybrid runtime', () => {
       });
       const payload = result.data as {
         returned: number;
-        skills: Array<{
-          skillId: string;
+        capabilities: Array<{
+          capabilityId: string;
           domain: string;
           objectType: string;
           routingStatus: string;
@@ -578,8 +576,8 @@ describe('MCP hybrid runtime', () => {
       };
 
       expect(payload.returned).toBe(1);
-      expect(payload.skills[0]).toMatchObject({
-        skillId: 'idm.managed.countManagedObjects',
+      expect(payload.capabilities[0]).toMatchObject({
+        capabilityId: 'idm.managed.countManagedObjects',
         domain: 'idm',
         objectType: 'ManagedObject',
         routingStatus: 'preferred',
@@ -588,10 +586,9 @@ describe('MCP hybrid runtime', () => {
     }
   );
 
-  test('find_skills maps a user domain without requiring objectType and recommends aggregate dispatch', async () => {
+  test('find_capabilities maps a user domain without requiring objectType and recommends aggregate dispatch', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
-      toolName: 'frodo.idm.managed.countManagedObjects',
       methodName: 'countManagedObjects',
       modulePath: ['idm', 'managed'],
       domain: 'idm',
@@ -611,7 +608,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'count users in volker-dev',
         objectFamily: 'user',
@@ -631,7 +628,7 @@ describe('MCP hybrid runtime', () => {
       guidance?: string;
       nextAction?: string;
       recommendedDispatch?: Record<string, unknown>;
-      skills: Array<Record<string, unknown>>;
+      capabilities: Array<Record<string, unknown>>;
     };
 
     expect(payload.returned).toBe(1);
@@ -640,29 +637,28 @@ describe('MCP hybrid runtime', () => {
     expect(payload.recommendedDispatch).toEqual({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: 'idm.managed.countManagedObjects',
+        capabilityId: 'idm.managed.countManagedObjects',
         semanticTarget: { family: 'user' },
       },
     });
-    expect(payload.skills[0]).toMatchObject({
-      skillId: 'idm.managed.countManagedObjects',
+    expect(payload.capabilities[0]).toMatchObject({
+      capabilityId: 'idm.managed.countManagedObjects',
       recommendedDispatch: {
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: 'idm.managed.countManagedObjects',
+          capabilityId: 'idm.managed.countManagedObjects',
           semanticTarget: { family: 'user' },
         },
       },
     });
   });
 
-  test('find_skills executes a unique read-only recommendation when host policy enables it', async () => {
+  test('find_capabilities executes a unique read-only recommendation when host policy enables it', async () => {
     const countManagedObjects = jest.fn(async (type: string) =>
       type === 'alpha_user' ? 2020 : 2
     );
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
-      toolName: 'frodo.idm.managed.countManagedObjects',
       methodName: 'countManagedObjects',
       modulePath: ['idm', 'managed'],
       domain: 'idm',
@@ -689,7 +685,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'count users in volker-dev',
         objectFamily: 'user',
@@ -724,7 +720,7 @@ describe('MCP hybrid runtime', () => {
     expect(countManagedObjects).toHaveBeenCalledTimes(2);
   });
 
-  test('find_skills recommends exact dispatch for an explicit managed-object type', async () => {
+  test('find_capabilities recommends exact dispatch for an explicit managed-object type', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -742,7 +738,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'count alpha_user',
         objectFamily: 'user',
@@ -758,20 +754,20 @@ describe('MCP hybrid runtime', () => {
     expect(payload.recommendedDispatch).toEqual({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: 'idm.managed.countManagedObjects',
+        capabilityId: 'idm.managed.countManagedObjects',
         namedArgs: { type: 'alpha_user' },
       },
     });
   });
 
-  test('find_skills lets a specific notes match compete with the generic identity/user bonus', async () => {
+  test('find_capabilities lets a specific notes match compete with the generic identity/user bonus', async () => {
     // Regression test: session.getSessionInfo went undiscoverable for
     // natural-language identity queries ("authenticated identity session")
     // because a matched notes field scored at the lowest weight in the
-    // system (2) while every identitySurface: 'managed' read skill gets a
+    // system (2) while every identitySurface: 'managed' read capability gets a
     // flat +8 for the same query just for touching a user-shaped object,
     // regardless of how well its own notes actually describe it. A
-    // handful of such flat-bonus skills could bury a real, well-documented
+    // handful of such flat-bonus capabilities could bury a real, well-documented
     // match. The target descriptor here matches purely via a specific,
     // multi-term notes phrase; the noise descriptors match purely via the
     // generic bonus on a single term ("identity") and are otherwise
@@ -785,10 +781,10 @@ describe('MCP hybrid runtime', () => {
     });
     const noiseDescriptors = ['a', 'b', 'c', 'd'].map((suffix) =>
       makeDescriptor({
-        id: `idm.managed.noiseSkill${suffix}`,
+        id: `idm.managed.noiseCapability${suffix}`,
         domain: 'idm',
         objectType: 'ManagedObject',
-        methodName: `noiseSkill${suffix}`,
+        methodName: `noiseCapability${suffix}`,
         modulePath: ['idm', 'managed'],
         identitySurface: 'managed',
         objectTypePatterns: ['*'],
@@ -798,7 +794,7 @@ describe('MCP hybrid runtime', () => {
     const runtime = createToolRuntime(makeManifest(descriptors), descriptors);
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'authenticated identity session',
         executeRecommended: false,
@@ -806,16 +802,16 @@ describe('MCP hybrid runtime', () => {
       },
       context: { auth: { mode: 'state-config', config: {} } },
     });
-    const skillIds = (
-      result.data as { skills: Array<{ skillId: string }> }
-    ).skills.map((skill) => skill.skillId);
+    const capabilityIds = (
+      result.data as { capabilities: Array<{ capabilityId: string }> }
+    ).capabilities.map((capability) => capability.capabilityId);
 
-    expect(skillIds).toContain('session.getSessionInfo');
+    expect(capabilityIds).toContain('session.getSessionInfo');
   });
 
-  test('find_skills does not give the generic identity/user bonus to mutating operations', async () => {
-    // A create/update/delete skill on a user-shaped object shouldn't tie
-    // with genuine identity-lookup skills just because it touches a user
+  test('find_capabilities does not give the identity/user bonus to mutating operations', async () => {
+    // A create/update/delete capability on a user-shaped object shouldn't tie
+    // with genuine identity-lookup capabilities just because it touches a user
     // object — that bonus is reserved for read-like operations.
     const readDescriptor = makeDescriptor({
       id: 'idm.managed.readManagedObject',
@@ -841,7 +837,7 @@ describe('MCP hybrid runtime', () => {
     const runtime = createToolRuntime(makeManifest(descriptors), descriptors);
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'identity',
         executeRecommended: false,
@@ -849,14 +845,14 @@ describe('MCP hybrid runtime', () => {
       },
       context: { auth: { mode: 'state-config', config: {} } },
     });
-    const skillIds = (
-      result.data as { skills: Array<{ skillId: string }> }
-    ).skills.map((skill) => skill.skillId);
+    const capabilityIds = (
+      result.data as { capabilities: Array<{ capabilityId: string }> }
+    ).capabilities.map((capability) => capability.capabilityId);
 
-    expect(skillIds).toEqual(['idm.managed.readManagedObject']);
+    expect(capabilityIds).toEqual(['idm.managed.readManagedObject']);
   });
 
-  test('find_skills keeps user.User coordinates on the classic AM surface', async () => {
+  test('find_capabilities keeps user.User coordinates on the classic AM surface', async () => {
     const managedDescriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -882,7 +878,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'count users',
         domain: 'user',
@@ -897,18 +893,18 @@ describe('MCP hybrid runtime', () => {
       },
     });
     const payload = result.data as {
-      skills: Array<{ skillId: string; routingStatus: string }>;
+      capabilities: Array<{ capabilityId: string; routingStatus: string }>;
     };
 
-    expect(payload.skills).toEqual([
+    expect(payload.capabilities).toEqual([
       expect.objectContaining({
-        skillId: 'user.countUsers',
+        capabilityId: 'user.countUsers',
         routingStatus: 'preferred',
       }),
     ]);
   });
 
-  test('find_skills retains both user identity surfaces when deployment is unresolved', async () => {
+  test('find_capabilities retains both user identity surfaces when deployment is unresolved', async () => {
     const managedDescriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -933,7 +929,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'count users',
         domain: 'user',
@@ -945,17 +941,17 @@ describe('MCP hybrid runtime', () => {
       },
     });
     const payload = result.data as {
-      skills: Array<{ skillId: string; routingStatus: string }>;
+      capabilities: Array<{ capabilityId: string; routingStatus: string }>;
     };
 
-    expect(payload.skills).toEqual(
+    expect(payload.capabilities).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          skillId: 'idm.managed.countManagedObjects',
+          capabilityId: 'idm.managed.countManagedObjects',
           routingStatus: 'unknown',
         }),
         expect.objectContaining({
-          skillId: 'user.countUsers',
+          capabilityId: 'user.countUsers',
           routingStatus: 'unknown',
         }),
       ])
@@ -967,11 +963,10 @@ describe('MCP hybrid runtime', () => {
     ['forgeops', 'idm.managed.countManagedObjects', 'user.countUsers'],
     ['classic', 'user.countUsers', 'idm.managed.countManagedObjects'],
   ] as const)(
-    'find_skills prefers the correct user surface for %s',
-    async (deploymentType, preferredSkillId, incompatibleSkillId) => {
+    'find_capabilities prefers the correct user surface for %s',
+    async (deploymentType, preferredCapabilityId, incompatibleCapabilityId) => {
       const managedDescriptor = makeDescriptor({
         id: 'idm.managed.countManagedObjects',
-        toolName: 'frodo.idm.managed.countManagedObjects',
         methodName: 'countManagedObjects',
         modulePath: ['idm', 'managed'],
         domain: 'idm',
@@ -984,7 +979,6 @@ describe('MCP hybrid runtime', () => {
       });
       const amUserDescriptor = makeDescriptor({
         id: 'user.countUsers',
-        toolName: 'frodo.user.countUsers',
         methodName: 'countUsers',
         modulePath: ['user'],
         domain: 'user',
@@ -999,7 +993,7 @@ describe('MCP hybrid runtime', () => {
       const runtime = createToolRuntime(makeManifest(descriptors), descriptors);
 
       const result = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { query: 'count users' },
         context: {
           auth: {
@@ -1009,20 +1003,20 @@ describe('MCP hybrid runtime', () => {
         },
       });
       const payload = result.data as {
-        skills: Array<{
-          skillId: string;
+        capabilities: Array<{
+          capabilityId: string;
           routingStatus: string;
           routingReason: string;
         }>;
       };
 
-      expect(payload.skills.map((skill) => skill.skillId)).toEqual([
-        preferredSkillId,
-      ]);
-      expect(payload.skills[0].routingStatus).toBe('preferred');
+      expect(
+        payload.capabilities.map((capability) => capability.capabilityId)
+      ).toEqual([preferredCapabilityId]);
+      expect(payload.capabilities[0].routingStatus).toBe('preferred');
 
       const diagnosticResult = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { query: 'count users', includeIncompatible: true },
         context: {
           auth: {
@@ -1032,17 +1026,20 @@ describe('MCP hybrid runtime', () => {
         },
       });
       const diagnosticPayload = diagnosticResult.data as {
-        skills: Array<{ skillId: string; routingStatus: string }>;
+        capabilities: Array<{ capabilityId: string; routingStatus: string }>;
       };
-      expect(diagnosticPayload.skills.map((skill) => skill.skillId)).toEqual([
-        preferredSkillId,
-        incompatibleSkillId,
-      ]);
-      expect(diagnosticPayload.skills[1].routingStatus).toBe('incompatible');
+      expect(
+        diagnosticPayload.capabilities.map(
+          (capability) => capability.capabilityId
+        )
+      ).toEqual([preferredCapabilityId, incompatibleCapabilityId]);
+      expect(diagnosticPayload.capabilities[1].routingStatus).toBe(
+        'incompatible'
+      );
 
       if (deploymentType !== 'classic') {
         const managedObjectResult = await runtime.executeTool({
-          toolName: 'frodo_find_skills',
+          toolName: 'frodo_find_capabilities',
           arguments: { query: 'alpha_user' },
           context: {
             auth: {
@@ -1052,27 +1049,26 @@ describe('MCP hybrid runtime', () => {
           },
         });
         const managedObjectPayload = managedObjectResult.data as {
-          skills: Array<{ skillId: string }>;
+          capabilities: Array<{ capabilityId: string }>;
         };
-        expect(managedObjectPayload.skills[0].skillId).toBe(
+        expect(managedObjectPayload.capabilities[0].capabilityId).toBe(
           'idm.managed.countManagedObjects'
         );
       }
     }
   );
 
-  test('find_skills lets a much more relevant compatible-tier result outrank a barely-relevant preferred-tier one', async () => {
+  test('find_capabilities lets a much more relevant compatible-tier result outrank a barely-relevant preferred-tier one', async () => {
     // Regression test: routing status (preferred/compatible) used to be an
     // absolute pre-sort tier — checked before relevance was even
     // consulted, so any "preferred" result outranked every "compatible"
-    // result regardless of actual query relevance. A skill that happened
-    // to be "preferred" for the active deployment (idm.managed.* skills
+    // result regardless of actual query relevance. A capability that happened
+    // to be "preferred" for the active deployment (idm.managed.* capabilities
     // are preferred on cloud) could bury a genuinely, strongly relevant
     // "compatible" result from an entirely different domain no matter how
     // well-matched it was.
     const preferredButBarelyRelevant = makeDescriptor({
       id: 'idm.managed.schema.readManagedObjectSchema',
-      toolName: 'frodo.idm.managed.schema.readManagedObjectSchema',
       methodName: 'readManagedObjectSchema',
       modulePath: ['idm', 'managed', 'schema'],
       domain: 'idm',
@@ -1084,7 +1080,6 @@ describe('MCP hybrid runtime', () => {
     });
     const compatibleButHighlyRelevant = makeDescriptor({
       id: 'session.getSessionInfo',
-      toolName: 'frodo.session.getSessionInfo',
       methodName: 'getSessionInfo',
       modulePath: ['session'],
       domain: 'session',
@@ -1101,17 +1096,17 @@ describe('MCP hybrid runtime', () => {
     const runtime = createToolRuntime(makeManifest(descriptors), descriptors);
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { query: 'authenticated identity', executeRecommended: false },
       context: {
         auth: { mode: 'state-config', config: { deploymentType: 'cloud' } },
       },
     });
-    const skillIds = (
-      result.data as { skills: Array<{ skillId: string }> }
-    ).skills.map((skill) => skill.skillId);
+    const capabilityIds = (
+      result.data as { capabilities: Array<{ capabilityId: string }> }
+    ).capabilities.map((capability) => capability.capabilityId);
 
-    expect(skillIds[0]).toBe('session.getSessionInfo');
+    expect(capabilityIds[0]).toBe('session.getSessionInfo');
   });
 
   test.each([
@@ -1122,11 +1117,10 @@ describe('MCP hybrid runtime', () => {
     'users',
     'users/groups',
   ])(
-    'find_skills semantically matches managed user intent: %s',
+    'find_capabilities semantically matches managed user intent: %s',
     async (query) => {
       const managedDescriptor = makeDescriptor({
         id: 'idm.managed.countManagedObjects',
-        toolName: 'frodo.idm.managed.countManagedObjects',
         methodName: 'countManagedObjects',
         modulePath: ['idm', 'managed'],
         domain: 'idm',
@@ -1143,7 +1137,7 @@ describe('MCP hybrid runtime', () => {
       ]);
 
       const result = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { query },
         context: {
           auth: {
@@ -1152,20 +1146,22 @@ describe('MCP hybrid runtime', () => {
           },
         },
       });
-      const payload = result.data as { skills: Array<{ skillId: string }> };
-      expect(payload.skills[0]?.skillId).toBe(
+      const payload = result.data as {
+        capabilities: Array<{ capabilityId: string }>;
+      };
+      expect(payload.capabilities[0]?.capabilityId).toBe(
         'idm.managed.countManagedObjects'
       );
     }
   );
 
-  test('find_skills rejects a non-boolean includeIncompatible value', async () => {
+  test('find_capabilities rejects a non-boolean includeIncompatible value', async () => {
     const descriptor = makeDescriptor();
     const runtime = createToolRuntime(makeManifest([descriptor]), [descriptor]);
 
     await expect(
       runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { includeIncompatible: 'yes' } as any,
         context: {
           auth: { mode: 'state-config', config: {} },
@@ -1174,7 +1170,7 @@ describe('MCP hybrid runtime', () => {
     ).rejects.toThrow('includeIncompatible to be a boolean');
   });
 
-  test('find_skills returns bounded hydrated managed-object type matches', async () => {
+  test('find_capabilities returns bounded hydrated managed-object type matches', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -1196,7 +1192,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { query: 'alpha_user' },
       context: {
         auth: {
@@ -1206,15 +1202,17 @@ describe('MCP hybrid runtime', () => {
       },
     });
     const payload = result.data as {
-      skills: Array<{
+      capabilities: Array<{
         matchedObjectTypes?: string[];
         matchedObjectTypeCount?: number;
       }>;
     };
-    expect(payload.skills[0].matchedObjectTypes).toHaveLength(5);
-    expect(payload.skills[0].matchedObjectTypeCount).toBe(13);
-    expect(payload.skills[0].matchedObjectTypes).toContain('alpha_user');
-    expect(payload.skills[0].matchedObjectTypes).not.toContain('bravo_user');
+    expect(payload.capabilities[0].matchedObjectTypes).toHaveLength(5);
+    expect(payload.capabilities[0].matchedObjectTypeCount).toBe(13);
+    expect(payload.capabilities[0].matchedObjectTypes).toContain('alpha_user');
+    expect(payload.capabilities[0].matchedObjectTypes).not.toContain(
+      'bravo_user'
+    );
   });
 
   test.each([
@@ -1227,11 +1225,10 @@ describe('MCP hybrid runtime', () => {
       ['alphaOrgPrivileges', 'bravoOrgPrivileges'],
     ],
   ])(
-    'find_skills returns hydrated config entity matches: %s',
+    'find_capabilities returns hydrated config entity matches: %s',
     async (query, expectedIds) => {
       const descriptor = makeDescriptor({
         id: 'idm.config.readConfigEntity',
-        toolName: 'frodo.idm.config.readConfigEntity',
         methodName: 'readConfigEntity',
         modulePath: ['idm', 'config'],
         domain: 'idm',
@@ -1259,18 +1256,18 @@ describe('MCP hybrid runtime', () => {
       );
 
       const result = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { query, operationTypes: ['read'] },
         context: { auth: { mode: 'state-config', config: {} } },
       });
       const payload = result.data as {
-        skills: Array<{
+        capabilities: Array<{
           matchedConfigEntityIds?: string[];
           matchedConfigEntityIdCount?: number;
         }>;
       };
 
-      expect(payload.skills[0]).toMatchObject({
+      expect(payload.capabilities[0]).toMatchObject({
         matchedConfigEntityIds: expectedIds,
         matchedConfigEntityIdCount: expectedIds.length,
       });
@@ -1287,7 +1284,7 @@ describe('MCP hybrid runtime', () => {
     ['families', 'family', ['alpha_family', 'bravo_family', 'charlie_family']],
     ['ai agent privileges', 'aiagentprivilege', ['alpha_aiagentprivilege']],
   ] as const)(
-    'find_skills resolves the %s semantic family',
+    'find_capabilities resolves the %s semantic family',
     async (query, family, expectedTypes) => {
       const descriptor = makeDescriptor({
         id: 'idm.managed.countManagedObjects',
@@ -1319,7 +1316,7 @@ describe('MCP hybrid runtime', () => {
       );
 
       const result = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: { query, operationTypes: ['count'] },
         context: {
           auth: {
@@ -1329,18 +1326,18 @@ describe('MCP hybrid runtime', () => {
         },
       });
       const payload = result.data as {
-        skills: Array<{
+        capabilities: Array<{
           matchedObjectFamilies?: string[];
           matchedObjectTypes?: string[];
         }>;
       };
 
-      expect(payload.skills[0].matchedObjectFamilies).toEqual([family]);
-      expect(payload.skills[0].matchedObjectTypes).toEqual(expectedTypes);
+      expect(payload.capabilities[0].matchedObjectFamilies).toEqual([family]);
+      expect(payload.capabilities[0].matchedObjectTypes).toEqual(expectedTypes);
     }
   );
 
-  test('find_skills accepts an explicit objectFamily alias without a query', async () => {
+  test('find_capabilities accepts an explicit objectFamily alias without a query', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -1359,7 +1356,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { objectFamily: 'orgs', operationTypes: ['count'] },
       context: {
         auth: {
@@ -1369,15 +1366,15 @@ describe('MCP hybrid runtime', () => {
       },
     });
     const payload = result.data as {
-      skills: Array<{ matchedObjectTypes?: string[] }>;
+      capabilities: Array<{ matchedObjectTypes?: string[] }>;
     };
 
-    expect(payload.skills[0].matchedObjectTypes).toEqual([
+    expect(payload.capabilities[0].matchedObjectTypes).toEqual([
       'north_america_organization',
     ]);
   });
 
-  test('find_skills returns candidates for ambiguous entitlement language', async () => {
+  test('find_capabilities returns candidates for ambiguous entitlement language', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -1400,7 +1397,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { query: 'count entitlements' },
       context: {
         auth: {
@@ -1409,15 +1406,18 @@ describe('MCP hybrid runtime', () => {
         },
       },
     });
-    const payload = result.data as { guidance?: string; skills: unknown[] };
+    const payload = result.data as {
+      guidance?: string;
+      capabilities: unknown[];
+    };
 
-    expect(payload.skills).toEqual([]);
+    expect(payload.capabilities).toEqual([]);
     expect(payload.guidance).toContain(
       'Choose one of: assignment, role, aiagentprivilege.'
     );
   });
 
-  test('find_skills prefers an exact live entitlement family', async () => {
+  test('find_capabilities prefers an exact live entitlement family', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
       domain: 'idm',
@@ -1436,7 +1436,7 @@ describe('MCP hybrid runtime', () => {
     );
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: { query: 'count entitlements' },
       context: {
         auth: {
@@ -1447,21 +1447,21 @@ describe('MCP hybrid runtime', () => {
     });
     const payload = result.data as {
       guidance?: string;
-      skills: Array<{ matchedObjectTypes?: string[] }>;
+      capabilities: Array<{ matchedObjectTypes?: string[] }>;
     };
 
     expect(payload.guidance).toBeUndefined();
-    expect(payload.skills[0].matchedObjectTypes).toEqual([
+    expect(payload.capabilities[0].matchedObjectTypes).toEqual([
       'alpha_entitlement',
       'bravo_entitlement',
     ]);
   });
 
-  test('find_skills does not recommend looser filters for an unavailable known family', async () => {
+  test('find_capabilities does not recommend looser filters for an unavailable known family', async () => {
     const runtime = createToolRuntime(makeManifest([]), []);
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'count users',
         domain: 'user',
@@ -1481,7 +1481,7 @@ describe('MCP hybrid runtime', () => {
     expect(payload.guidance).not.toContain('Retry');
   });
 
-  test('describe_skill returns descriptor contract by id', async () => {
+  test('describe_capability returns descriptor contract by id', async () => {
     const descriptor = makeDescriptor();
     const manifest = makeManifest([descriptor]);
 
@@ -1494,8 +1494,8 @@ describe('MCP hybrid runtime', () => {
     });
 
     const result = await runtime.executeTool({
-      toolName: 'frodo_describe_skill',
-      arguments: { skillId: descriptor.id },
+      toolName: 'frodo_describe_capability',
+      arguments: { capabilityId: descriptor.id },
       context: {
         auth: {
           mode: 'state-config',
@@ -1510,7 +1510,7 @@ describe('MCP hybrid runtime', () => {
     expect(payload.descriptor.operationType).toBe('read');
   });
 
-  test('dispatch_read_only executes read descriptor by skill id', async () => {
+  test('dispatch_read_only executes read descriptor by capabilityId', async () => {
     const readJourney = jest.fn(async (journeyId: string) => ({
       id: journeyId,
     }));
@@ -1532,7 +1532,7 @@ describe('MCP hybrid runtime', () => {
     const result = await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: descriptor.id,
+        capabilityId: descriptor.id,
         positionalArgs: ['journey-123'],
       },
       context: {
@@ -1548,7 +1548,7 @@ describe('MCP hybrid runtime', () => {
     expect(result.data).toEqual({ id: 'journey-123' });
   });
 
-  test('dispatch_read_only directs named-argument errors to describe_skill', async () => {
+  test('dispatch_read_only directs named-argument errors to describe_capability', async () => {
     const descriptor = makeDescriptor({
       argumentMode: 'named',
       parameters: [
@@ -1576,13 +1576,13 @@ describe('MCP hybrid runtime', () => {
       runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           positionalArgs: ['alphaOrgPrivileges'],
         },
         context: { auth: { mode: 'state-config', config: {} } },
       })
     ).rejects.toThrow(
-      'requires namedArgs. Use frodo_describe_skill for the exact parameter contract.'
+      'requires namedArgs. Use frodo_describe_capability for the exact parameter contract.'
     );
   });
 
@@ -1592,7 +1592,6 @@ describe('MCP hybrid runtime', () => {
     );
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
-      toolName: 'frodo.idm.managed.countManagedObjects',
       methodName: 'countManagedObjects',
       modulePath: ['idm', 'managed'],
       domain: 'idm',
@@ -1623,7 +1622,7 @@ describe('MCP hybrid runtime', () => {
     const result = await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: descriptor.id,
+        capabilityId: descriptor.id,
         semanticTarget: { family: 'families' },
       },
       context: {
@@ -1680,7 +1679,7 @@ describe('MCP hybrid runtime', () => {
     await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
       arguments: {
-        skillId: descriptor.id,
+        capabilityId: descriptor.id,
         positionalArgs: ['secret-argument'],
       },
       context: {
@@ -1706,23 +1705,22 @@ describe('MCP hybrid runtime', () => {
     expect(serializedEvents).not.toContain('hidden');
   });
 
-  test('find_skills traces its criteria and top five ranked candidates', async () => {
+  test('find_capabilities traces its criteria and top five ranked candidates', async () => {
     const trace = jest.fn<(event: McpToolRuntimeTraceEvent) => void>();
     const descriptors = Array.from({ length: 7 }, (_, index) =>
       makeDescriptor({
         id: `authn.journey.readJourney${index}`,
-        toolName: `frodo.authn.journey.readJourney${index}`,
         methodName: `readJourney${index}`,
       })
     );
     const runtime = createToolRuntime(makeManifest(descriptors), descriptors);
 
     await runtime.executeTool({
-      toolName: 'frodo_find_skills',
+      toolName: 'frodo_find_capabilities',
       arguments: {
         query: 'journey',
         domain: 'authn',
-        skillIdPrefix: 'authn.journey',
+        capabilityIdPrefix: 'authn.journey',
         kind: 'generic',
         limit: 7,
       },
@@ -1741,14 +1739,14 @@ describe('MCP hybrid runtime', () => {
         criteria: {
           query: 'journey',
           domain: 'authn',
-          skillIdPrefix: 'authn.journey',
+          capabilityIdPrefix: 'authn.journey',
           kind: 'generic',
           limit: 7,
         },
         candidateCount: 7,
         resultCount: 7,
         topCandidates: descriptors.slice(0, 5).map((descriptor) => ({
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           routingStatus: 'compatible',
         })),
       })
@@ -1763,7 +1761,6 @@ describe('MCP hybrid runtime', () => {
     });
     const descriptor = makeDescriptor({
       id: 'user.countUsers',
-      toolName: 'frodo.user.countUsers',
       methodName: 'countUsers',
       modulePath: ['user'],
       domain: 'user',
@@ -1790,7 +1787,7 @@ describe('MCP hybrid runtime', () => {
     await expect(
       runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id },
+        arguments: { capabilityId: descriptor.id },
         context: { auth: { mode: 'state-config', config: {} } },
       })
     ).rejects.toThrow("not supported for deployment 'cloud'");
@@ -1802,7 +1799,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1829,7 +1825,7 @@ describe('MCP hybrid runtime', () => {
     const error: any = await runtime
       .executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id },
+        arguments: { capabilityId: descriptor.id },
         context: { auth: { mode: 'state-config', config: {} } },
       })
       .catch((rejection: unknown) => rejection);
@@ -1850,7 +1846,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1876,7 +1871,7 @@ describe('MCP hybrid runtime', () => {
 
     const result = await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId: descriptor.id },
+      arguments: { capabilityId: descriptor.id },
       context: { auth: { mode: 'state-config', config: {} } },
     });
 
@@ -1888,7 +1883,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1939,7 +1933,7 @@ describe('MCP hybrid runtime', () => {
 
     const result = await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId: descriptor.id },
+      arguments: { capabilityId: descriptor.id },
       context: { auth: { mode: 'state-config', config: {} } },
     });
 
@@ -1953,7 +1947,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1994,7 +1987,7 @@ describe('MCP hybrid runtime', () => {
     await expect(
       runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id },
+        arguments: { capabilityId: descriptor.id },
         context: { auth: { mode: 'state-config', config: {} } },
       })
     ).rejects.toThrow('requires a Log API key/secret');
@@ -2007,7 +2000,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -2046,7 +2038,7 @@ describe('MCP hybrid runtime', () => {
 
     const result = await runtime.executeTool({
       toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId: descriptor.id },
+      arguments: { capabilityId: descriptor.id },
       context: { auth: { mode: 'state-config', config: {} } },
     });
 
@@ -2146,7 +2138,7 @@ describe('MCP hybrid runtime', () => {
       runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
         },
         context: {
           auth: {
@@ -2191,7 +2183,6 @@ describe('MCP hybrid runtime', () => {
     function makeListDescriptor(): McpCapabilityDescriptor {
       return makeDescriptor({
         id: 'script.readScripts',
-        toolName: 'frodo.script.readScripts',
         methodName: 'readScripts',
         modulePath: ['script'],
         domain: 'script',
@@ -2226,7 +2217,7 @@ describe('MCP hybrid runtime', () => {
 
       const result = await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id },
+        arguments: { capabilityId: descriptor.id },
         context: { auth: { mode: 'state-config', config: {} } },
       });
 
@@ -2263,7 +2254,7 @@ describe('MCP hybrid runtime', () => {
 
       const result = await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id, pageOffset: 4, pageSize: 3 },
+        arguments: { capabilityId: descriptor.id, pageOffset: 4, pageSize: 3 },
         context: { auth: { mode: 'state-config', config: {} } },
       });
 
@@ -2300,7 +2291,7 @@ describe('MCP hybrid runtime', () => {
       const result = await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
         // Caller asks for all 20, well past what the 500-byte budget allows.
-        arguments: { skillId: descriptor.id, pageSize: 20 },
+        arguments: { capabilityId: descriptor.id, pageSize: 20 },
         context: { auth: { mode: 'state-config', config: {} } },
       });
 
@@ -2328,7 +2319,7 @@ describe('MCP hybrid runtime', () => {
 
       const result = await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id },
+        arguments: { capabilityId: descriptor.id },
         context: { auth: { mode: 'state-config', config: {} } },
       });
 
@@ -2356,7 +2347,7 @@ describe('MCP hybrid runtime', () => {
 
       const result = await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
-        arguments: { skillId: descriptor.id },
+        arguments: { capabilityId: descriptor.id },
         context: { auth: { mode: 'state-config', config: {} } },
       });
 
@@ -2412,7 +2403,7 @@ describe('MCP hybrid runtime', () => {
       const result = await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           namedArgs: { type: 'alpha_user', fields: ['_id'] },
         },
         context: cloudContext,
@@ -2422,16 +2413,16 @@ describe('MCP hybrid runtime', () => {
       expect(result.data).toEqual([{ _id: 'u1' }]);
     });
 
-    test('find_skills recommends a dispatch for an exact type that the skill accepts', async () => {
+    test('find_capabilities recommends a dispatch for an exact type that the capability accepts', async () => {
       const readManagedObjects = jest.fn(async () => [{ _id: 'u1' }]);
       const descriptor = realDescriptor('idm.managed.readManagedObjects');
       const runtime = runtimeWith([descriptor], { readManagedObjects });
 
       const found = await runtime.executeTool({
-        toolName: 'frodo_find_skills',
+        toolName: 'frodo_find_capabilities',
         arguments: {
           query: 'list alpha_user',
-          skillIdPrefix: descriptor.id,
+          capabilityIdPrefix: descriptor.id,
           executeRecommended: false,
         },
         context: cloudContext,
@@ -2447,7 +2438,7 @@ describe('MCP hybrid runtime', () => {
       expect(recommended).toEqual({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           namedArgs: { type: 'alpha_user' },
         },
       });
@@ -2460,8 +2451,8 @@ describe('MCP hybrid runtime', () => {
       expect(readManagedObjects).toHaveBeenCalledWith('alpha_user', undefined);
     });
 
-    test('every namedArgs recommendation of find_skills is accepted by the skill it targets', async () => {
-      // Registry-wide: whatever find_skills recommends for an exact
+    test('every namedArgs recommendation of find_capabilities is accepted by the capability it targets', async () => {
+      // Registry-wide: whatever find_capabilities recommends for an exact
       // managed-object type must pass the descriptor's own argument contract.
       const rejected: string[] = [];
       let recommendations = 0;
@@ -2473,10 +2464,10 @@ describe('MCP hybrid runtime', () => {
           new Proxy({}, { get: () => jest.fn(async () => ({})) })
         );
         const found = await runtime.executeTool({
-          toolName: 'frodo_find_skills',
+          toolName: 'frodo_find_capabilities',
           arguments: {
             query: 'list alpha_user',
-            skillIdPrefix: descriptor.id,
+            capabilityIdPrefix: descriptor.id,
             includeIncompatible: true,
             executeRecommended: false,
           },
@@ -2515,7 +2506,7 @@ describe('MCP hybrid runtime', () => {
       expect(rejected).toEqual([]);
     });
 
-    test('find_skills recommends an exact type only for a read-only skill that needs nothing else', async () => {
+    test('find_capabilities recommends an exact type only for a read-only capability that needs nothing else', async () => {
       const typeOnly = {
         name: 'type',
         type: 'string',
@@ -2550,10 +2541,10 @@ describe('MCP hybrid runtime', () => {
       });
       const recommendationFor = async (descriptor: McpCapabilityDescriptor) => {
         const found = await runtimeWith([descriptor], {}).executeTool({
-          toolName: 'frodo_find_skills',
+          toolName: 'frodo_find_capabilities',
           arguments: {
             query: 'alpha_user',
-            skillIdPrefix: descriptor.id,
+            capabilityIdPrefix: descriptor.id,
             executeRecommended: false,
           },
           context: cloudContext,
@@ -2565,14 +2556,14 @@ describe('MCP hybrid runtime', () => {
       expect(await recommendationFor(readOnlyTwin)).toEqual({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: readOnlyTwin.id,
+          capabilityId: readOnlyTwin.id,
           namedArgs: { type: 'alpha_user' },
         },
       });
       expect(await recommendationFor(mutatingTwin)).toBeUndefined();
     });
 
-    test('dispatch resolves a semanticTarget into the type argument of a single-type skill', async () => {
+    test('dispatch resolves a semanticTarget into the type argument of a single-type capability', async () => {
       const readManagedObjects = jest.fn(async () => [{ _id: 'r1' }]);
       const descriptor = realDescriptor('idm.managed.readManagedObjects');
       const runtime = runtimeWith([descriptor], { readManagedObjects });
@@ -2580,7 +2571,7 @@ describe('MCP hybrid runtime', () => {
       await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           semanticTarget: { family: 'role' },
         },
         context: cloudContext,
@@ -2597,7 +2588,7 @@ describe('MCP hybrid runtime', () => {
       await runtime.executeTool({
         toolName: 'frodo_dispatch_read_only',
         arguments: {
-          skillId: descriptor.id,
+          capabilityId: descriptor.id,
           semanticTarget: { family: 'user', realm: 'bravo' },
           namedArgs: { fields: ['userName'] },
         },
@@ -2617,7 +2608,7 @@ describe('MCP hybrid runtime', () => {
         runtime.executeTool({
           toolName: 'frodo_dispatch_read_only',
           arguments: {
-            skillId: descriptor.id,
+            capabilityId: descriptor.id,
             semanticTarget: { family: 'user' },
           },
           context: cloudContext,
@@ -2637,7 +2628,7 @@ describe('MCP hybrid runtime', () => {
         runtime.executeTool({
           toolName: 'frodo_dispatch_read_only',
           arguments: {
-            skillId: descriptor.id,
+            capabilityId: descriptor.id,
             semanticTarget: { family: 'user', realm: 'charlie' },
           },
           context: cloudContext,
@@ -2655,7 +2646,7 @@ describe('MCP hybrid runtime', () => {
         runtime.executeTool({
           toolName: 'frodo_dispatch_read_only',
           arguments: {
-            skillId: descriptor.id,
+            capabilityId: descriptor.id,
             semanticTarget: { family: 'role' },
             namedArgs: { type: 'alpha_role' },
           },
@@ -2665,7 +2656,7 @@ describe('MCP hybrid runtime', () => {
       expect(readManagedObjects).not.toHaveBeenCalled();
     });
 
-    test('dispatch refuses a semanticTarget for a skill that takes no managed-object type', async () => {
+    test('dispatch refuses a semanticTarget for a capability that takes no managed-object type', async () => {
       const readMappings = jest.fn(async () => []);
       const descriptor = realDescriptor('idm.mapping.readMappings');
       const runtime = createToolRuntime(
@@ -2686,7 +2677,7 @@ describe('MCP hybrid runtime', () => {
         runtime.executeTool({
           toolName: 'frodo_dispatch_read_only',
           arguments: {
-            skillId: descriptor.id,
+            capabilityId: descriptor.id,
             semanticTarget: { family: 'user' },
           },
           context: cloudContext,
@@ -2710,7 +2701,7 @@ describe('MCP hybrid runtime', () => {
         runtime.executeTool({
           toolName: 'frodo_dispatch_read_only',
           arguments: {
-            skillId: descriptor.id,
+            capabilityId: descriptor.id,
             semanticTarget: { family: 'role' },
           },
           context: cloudContext,
@@ -2719,7 +2710,7 @@ describe('MCP hybrid runtime', () => {
       expect(readManagedObjects).not.toHaveBeenCalled();
     });
 
-    test('dispatch never calls a skill with required parameters without any arguments', async () => {
+    test('dispatch never calls a capability with required parameters without any arguments', async () => {
       const readManagedObjects = jest.fn(async () => []);
       const descriptor = realDescriptor('idm.managed.readManagedObjects');
       const runtime = runtimeWith([descriptor], { readManagedObjects });
@@ -2727,7 +2718,7 @@ describe('MCP hybrid runtime', () => {
       await expect(
         runtime.executeTool({
           toolName: 'frodo_dispatch_read_only',
-          arguments: { skillId: descriptor.id },
+          arguments: { capabilityId: descriptor.id },
           context: cloudContext,
         })
       ).rejects.toThrow(

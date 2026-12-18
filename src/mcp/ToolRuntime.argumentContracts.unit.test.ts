@@ -261,7 +261,7 @@ async function dispatch(
     toolName: READ_ONLY_TYPES.includes(descriptor.operationType)
       ? 'frodo_dispatch_read_only'
       : 'frodo_dispatch',
-    arguments: { skillId: id, ...args },
+    arguments: { capabilityId: id, ...args },
     context: { auth: { mode: 'state-config', config: {} } },
   });
   return { handler, result };
@@ -311,7 +311,7 @@ describe('namedArgs of idm.script.evaluateScript', () => {
       service.executeTool({
         toolName: 'frodo_dispatch',
         arguments: {
-          skillId: 'idm.script.evaluateScript',
+          capabilityId: 'idm.script.evaluateScript',
           namedArgs: { script: { type: 'text/javascript', source: '1+1' } },
         },
         context: { auth: { mode: 'state-config', config: {} } },
@@ -358,7 +358,7 @@ describe('positionalArgs', () => {
       service.executeTool({
         toolName: 'frodo_dispatch',
         arguments: {
-          skillId: 'idm.script.evaluateScript',
+          capabilityId: 'idm.script.evaluateScript',
           positionalArgs: [{ type: 'text/javascript', source: '1+1' }],
         },
         context: { auth: { mode: 'state-config', config: {} } },
@@ -378,7 +378,7 @@ describe('positionalArgs', () => {
         service.executeTool({
           toolName: 'frodo_dispatch',
           arguments: {
-            skillId: 'idm.script.evaluateScript',
+            capabilityId: 'idm.script.evaluateScript',
             positionalArgs: [script],
           },
           context: { auth: { mode: 'state-config', config: {} } },
@@ -496,7 +496,7 @@ describe('every capability whose contract differed from its signature', () => {
       await expect(
         service.executeTool({
           toolName: 'frodo_dispatch',
-          arguments: { skillId: id, namedArgs: { [stale]: 'x' } },
+          arguments: { capabilityId: id, namedArgs: { [stale]: 'x' } },
           context: { auth: { mode: 'state-config', config: {} } },
         })
       ).rejects.toThrow(`does not accept named argument(s) ${stale}`);
@@ -539,7 +539,7 @@ describe('a parameter that a capability leaves out of its arguments', () => {
       service.executeTool({
         toolName: 'frodo_dispatch',
         arguments: {
-          skillId: 'login.getTokens',
+          capabilityId: 'login.getTokens',
           namedArgs: { credentialOverride: 'svcacct' },
         },
         context: { auth: { mode: 'state-config', config: {} } },
@@ -579,7 +579,7 @@ describe('a parameter that a capability leaves out of its arguments', () => {
       await expect(
         service.executeTool({
           toolName: 'frodo_dispatch',
-          arguments: { skillId: 'login.getTokens', positionalArgs },
+          arguments: { capabilityId: 'login.getTokens', positionalArgs },
           context: { auth: { mode: 'state-config', config: {} } },
         })
       ).rejects.toThrow(
@@ -596,7 +596,7 @@ describe('a parameter that a capability leaves out of its arguments', () => {
       service.executeTool({
         toolName: 'frodo_dispatch',
         arguments: {
-          skillId: 'login.getTokens',
+          capabilityId: 'login.getTokens',
           positionalArgs: [...getTokensOffered, 'svcacct'],
           namedArgs: { forceLoginAsUser: true },
         },
@@ -651,7 +651,7 @@ describe('a parameter that a capability leaves out of its arguments', () => {
           service.executeTool({
             toolName: 'frodo_dispatch_read_only',
             arguments: {
-              skillId: id,
+              capabilityId: id,
               namedArgs: { ...namedArgs, pageSize: 5 },
             },
             context: { auth: { mode: 'state-config', config: {} } },
@@ -670,7 +670,7 @@ describe('a parameter that a capability leaves out of its arguments', () => {
           service.executeTool({
             toolName: 'frodo_dispatch_read_only',
             arguments: {
-              skillId: id,
+              capabilityId: id,
               positionalArgs: [...names.map((n) => namedArgs[n] ?? null), 5],
             },
             context: { auth: { mode: 'state-config', config: {} } },
@@ -794,7 +794,7 @@ describe('cloud.log.fetch and cloud.log.tail', () => {
       await expect(
         service.executeTool({
           toolName,
-          arguments: { skillId: id, namedArgs },
+          arguments: { capabilityId: id, namedArgs },
           context: { auth: { mode: 'state-config', config: {} } },
         })
       ).rejects.toThrow('must be string');
@@ -874,7 +874,7 @@ describe('cloud.log.fetch and cloud.log.tail', () => {
         service.executeTool({
           toolName: 'frodo_dispatch',
           arguments: {
-            skillId: 'idm.script.evaluateScript',
+            capabilityId: 'idm.script.evaluateScript',
             namedArgs: { script: '1+1', globals: null },
           },
           context: { auth: { mode: 'state-config', config: {} } },
@@ -1039,7 +1039,7 @@ describe('walking the pages of the log reads with nextPageToken', () => {
     currentFake = instance;
     return service.executeTool({
       toolName: 'frodo_dispatch_read_only',
-      arguments: { skillId: id, ...args },
+      arguments: { capabilityId: id, ...args },
       context: { auth: { mode: 'state-config', config: {} } },
     });
   }

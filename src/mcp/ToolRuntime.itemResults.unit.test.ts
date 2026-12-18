@@ -48,13 +48,13 @@ function runtimeFor(root: unknown) {
 
 function dispatch(
   runtime: ReturnType<typeof runtimeFor>,
-  skillId: string,
+  capabilityId: string,
   args: Record<string, unknown> = {},
   toolName = 'frodo_dispatch'
 ): Promise<McpToolExecutionResult> {
   return runtime.executeTool({
     toolName,
-    arguments: { skillId, ...args },
+    arguments: { capabilityId, ...args },
     context: { auth: { mode: 'state-config', config: {} } } as any,
   });
 }

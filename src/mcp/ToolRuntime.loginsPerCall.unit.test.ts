@@ -22,7 +22,6 @@ const HOST = 'https://openam-example.example.com/am';
 
 const descriptor: McpCapabilityDescriptor = {
   id: 'authn.journey.readJourney',
-  toolName: 'frodo.authn.journey.readJourney',
   methodName: 'readJourney',
   modulePath: ['authn', 'journey'],
   domain: 'authn',
@@ -113,7 +112,7 @@ function call(
 ) {
   return runtime.executeTool({
     toolName: 'frodo_dispatch_read_only',
-    arguments: { skillId: descriptor.id, positionalArgs: ['journey-1'] },
+    arguments: { capabilityId: descriptor.id, positionalArgs: ['journey-1'] },
     context,
   });
 }

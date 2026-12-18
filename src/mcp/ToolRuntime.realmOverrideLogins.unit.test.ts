@@ -39,7 +39,6 @@ const annotations = {
 
 const descriptor = {
   id: 'authn.journey.readJourney',
-  toolName: 'frodo.authn.journey.readJourney',
   methodName: 'readJourney',
   modulePath: ['authn', 'journey'],
   domain: 'authn',
@@ -166,7 +165,7 @@ async function server(mode: Mode, cache: boolean | undefined) {
 function call(runtime: ReturnType<typeof createToolRuntime>, context: any) {
   return runtime.executeTool({
     toolName: 'frodo_dispatch_read_only',
-    arguments: { skillId: descriptor.id, positionalArgs: ['journey-1'] },
+    arguments: { capabilityId: descriptor.id, positionalArgs: ['journey-1'] },
     context,
   });
 }
