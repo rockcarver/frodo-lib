@@ -3361,6 +3361,33 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       "Toggles the environment-level AI Agent capability (POST /environment/aiagent?_action=enable) -- a different, higher-level gate than idmFeature.installIdmFeature('aiagent') (POST /openidm/feature/aiagent?_action=install), which installs the IDM-side AI-agent managed-object types/schema. Confirmed live these are two distinct REST resources; the action installs the IDM feature internally and rewrites the OAuth 2.0 provider of every realm (a failed provider write is a generic 500, and the effect on AM can take minutes), so it must not be called on definitions that are present but not equal to the original -- diagnoseIdmFeature('aiagent') says whether they are.",
   },
+  'cloud.env.installEnvFeature': {
+    mutating: true,
+    riskClass: 'critical',
+    notes:
+      'Installs a feature of the environment (POST /environment/feature/{id}?_action=install), for example remote-mcp, which turns the remote MCP server of the tenant on. Critical so that only the admin tier reaches it: an agent must not enable a server or a workload for itself. It can be undone with uninstallEnvFeature. A 409 of the platform is a result (outcome in-progress or already-installed), not an error; a 409 with an undocumented text and every other failure throw. The id is one name. With wait it polls the status every interval milliseconds (default 5000) for up to timeout milliseconds (default 20 minutes, 1200000; at most 2147483647); the call holds the tool call open for that long. Needs the scope fr:idc:feature:*, which only a service account carries. Distinct from cloud.idmFeature.installIdmFeature, which installs the one-way IDM tenant-configuration features.',
+  },
+  'cloud.env.uninstallEnvFeature': {
+    mutating: true,
+    destructive: true,
+    riskClass: 'critical',
+    notes:
+      'Uninstalls a feature of the environment (POST /environment/feature/{id}?_action=uninstall), for example remote-mcp, which turns the remote MCP server of the tenant off and can stop the workloads that serve it. Critical and destructive, so only the admin tier reaches it. A 409 of the platform is a result (outcome in-progress or already-uninstalled), not an error; a 409 with an undocumented text and every other failure throw. The id is one name. With wait it polls the status every interval milliseconds (default 5000) for up to timeout milliseconds (default 20 minutes, 1200000; at most 2147483647); the call holds the tool call open for that long. Needs the scope fr:idc:feature:*, which only a service account carries.',
+  },
+  'cloud.feature.installFeature': {
+    mutating: true,
+    riskClass: 'critical',
+    irreversible: true,
+    notes:
+      'Installs a feature of either framework, routed by its id: an IDM tenant-configuration feature (one-way: only support can roll it back, see cloud.idmFeature.installIdmFeature) or a feature of the environment (can be undone, see cloud.env.installEnvFeature). Irreversible because the id may name an IDM feature. The result names the source that did it and holds the result of that source. A cloud 409 is a result, not an error. An id that is in no readable source is an error; an id that is in both sources needs the source argument. With wait a cloud feature is polled every interval milliseconds (default 5000) for up to timeout milliseconds (default 20 minutes, 1200000; at most 2147483647), which holds the tool call open for that long; an IDM install does not wait.',
+  },
+  'cloud.feature.uninstallFeature': {
+    mutating: true,
+    destructive: true,
+    riskClass: 'critical',
+    notes:
+      'Uninstalls a feature of the environment, routed by its id (see cloud.env.uninstallEnvFeature). An IDM feature is refused with an error before any request that changes something: the install of an IDM feature cannot be undone. A 409 of the platform is a result, not an error. With wait the feature is polled every interval milliseconds (default 5000) for up to timeout milliseconds (default 20 minutes, 1200000; at most 2147483647), which holds the tool call open for that long.',
+  },
   'cloud.idmFeature.readIdmFeatures': { mutating: false, riskClass: 'low' },
   'cloud.idmFeature.readIdmFeature': { mutating: false, riskClass: 'low' },
   'cloud.idmFeature.hasIdmFeature': { mutating: false, riskClass: 'low' },
