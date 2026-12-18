@@ -722,6 +722,41 @@ releases missed):
   `isServiceAccountsFeatureAvailable`) is unchanged: it still answers `false`
   when the list cannot be read. A caller that wants the old behaviour catches
   the error and uses an empty list.
+- **`frodo.cloud.feature.readFeatures` lists the features of both frameworks
+  and returns `{ rows, outcomes }`, not an array.** The features of the
+  environment (`remote-mcp`, and the others of `GET /environment/feature`) and
+  the tenant-configuration features of IDM (`GET /openidm/feature`) are two
+  lists with no id in common, and the function listed only the first. It now
+  reads both. `rows` holds one row per feature, `{ id, source, status,
+  installedVersion, availableVersions }`, with `source` `idm` or `cloud`; an
+  IDM row has no `status` (the IDM list has none, and the library does not make
+  one up: read `installedVersion`), a cloud row has the `status` in the words
+  of the platform. `outcomes` says for each source whether it was read: `ok`,
+  `not-applicable` with the reason (the credential lacks the scope that the
+  source needs; it is found out before a request is sent, so no request goes
+  out), or `failed` with the reason and the error. A source that was not read
+  is never an empty list; when no source could be read the call throws, and the
+  error has the code `INSUFFICIENT_SCOPE` when every source lacked its scope.
+  A caller that used the array reads the rows with `source: 'cloud'`: they hold
+  what the function returned before, under `id` (it was `_id`). Nothing was
+  removed: `frodo.cloud.feature.hasFeature` and
+  `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` are unchanged.
+  New: `readFeature`, `installFeature` and `uninstallFeature` of
+  `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
+  IDM feature is refused with an error; an id that both sources list needs the
+  `source` argument), and `readEnvFeatures`, `readEnvFeature`,
+  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`
+  (experimental: the shape of their results may change before the stable
+  release). The install and the uninstall of an environment feature answer 409
+  while the platform is busy or when the feature already is in the wanted state;
+  the library returns that as an `outcome` (`in-progress`, `already-installed`,
+  `already-uninstalled`) and throws for any other 409 text. The scopes of the
+  features API (`fr:idc:feature:read`, `fr:idc:feature:*`) are now in the list of
+  available scopes and in the default scopes of a service account. A service
+  account that was created without `fr:idc:feature:*` is refused the scope by
+  the platform at login; the library asks once more without it, so every fresh
+  token of such an account costs one more token request (a cached token costs
+  none). A connection that names its scopes is not affected.
 - `frodo.conn.initConnectionProfiles` (`src/ops/ConnectionProfileOps.ts`) no
   longer contains the migration of the legacy profiles file `~/.frodo/.frodorc`.
   Frodo versions before 0.16.2-11 kept their connection profiles in that file;
