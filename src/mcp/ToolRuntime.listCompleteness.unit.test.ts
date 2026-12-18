@@ -1979,7 +1979,7 @@ describe('frodo_find_capabilities with an executed recommendation', () => {
     expect(payload.execution).toMatchObject({ truncated: false, returned: 3 });
     expect('executionTruncated' in payload).toBe(false);
     expect(payload.nextAction).toBe(
-      'Answer the user from execution.data. The recommended read-only skill has already run; do not call any more discovery tools.'
+      'Answer the user from execution.data. The recommended read-only capability has already run; do not call any more discovery tools.'
     );
   });
 });

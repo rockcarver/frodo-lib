@@ -61,7 +61,7 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
     canonicalTools: [
       {
         toolName: 'frodo_find_capabilities',
-        description: 'Find skills',
+        description: 'Find capabilities',
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
@@ -71,7 +71,7 @@ function makeManifest(descriptors: McpCapabilityDescriptor[]): McpToolManifest {
       },
       {
         toolName: 'frodo_describe_capability',
-        description: 'Describe skill',
+        description: 'Describe capability',
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
@@ -770,10 +770,10 @@ describe('MCP hybrid runtime', () => {
     // Regression test: session.getSessionInfo went undiscoverable for
     // natural-language identity queries ("authenticated identity session")
     // because a matched notes field scored at the lowest weight in the
-    // system (2) while every identitySurface: 'managed' read skill gets a
+    // system (2) while every identitySurface: 'managed' read capability gets a
     // flat +8 for the same query just for touching a user-shaped object,
     // regardless of how well its own notes actually describe it. A
-    // handful of such flat-bonus skills could bury a real, well-documented
+    // handful of such flat-bonus capabilities could bury a real, well-documented
     // match. The target descriptor here matches purely via a specific,
     // multi-term notes phrase; the noise descriptors match purely via the
     // generic bonus on a single term ("identity") and are otherwise
@@ -815,9 +815,9 @@ describe('MCP hybrid runtime', () => {
     expect(capabilityIds).toContain('session.getSessionInfo');
   });
 
-  test('find_capabilities does not give the generic identity/user bonus to mutating operations', async () => {
-    // A create/update/delete skill on a user-shaped object shouldn't tie
-    // with genuine identity-lookup skills just because it touches a user
+  test('find_capabilities does not give the identity/user bonus to mutating operations', async () => {
+    // A create/update/delete capability on a user-shaped object shouldn't tie
+    // with genuine identity-lookup capabilities just because it touches a user
     // object — that bonus is reserved for read-like operations.
     const readDescriptor = makeDescriptor({
       id: 'idm.managed.readManagedObject',
@@ -1070,8 +1070,8 @@ describe('MCP hybrid runtime', () => {
     // Regression test: routing status (preferred/compatible) used to be an
     // absolute pre-sort tier — checked before relevance was even
     // consulted, so any "preferred" result outranked every "compatible"
-    // result regardless of actual query relevance. A skill that happened
-    // to be "preferred" for the active deployment (idm.managed.* skills
+    // result regardless of actual query relevance. A capability that happened
+    // to be "preferred" for the active deployment (idm.managed.* capabilities
     // are preferred on cloud) could bury a genuinely, strongly relevant
     // "compatible" result from an entirely different domain no matter how
     // well-matched it was.
@@ -1522,7 +1522,7 @@ describe('MCP hybrid runtime', () => {
     expect(payload.descriptor.operationType).toBe('read');
   });
 
-  test('dispatch_read_only executes read descriptor by skill id', async () => {
+  test('dispatch_read_only executes read descriptor by capabilityId', async () => {
     const readJourney = jest.fn(async (journeyId: string) => ({
       id: journeyId,
     }));
@@ -2434,7 +2434,7 @@ describe('MCP hybrid runtime', () => {
       expect(result.data).toEqual([{ _id: 'u1' }]);
     });
 
-    test('find_capabilities recommends a dispatch for an exact type that the skill accepts', async () => {
+    test('find_capabilities recommends a dispatch for an exact type that the capability accepts', async () => {
       const readManagedObjects = jest.fn(async () => [{ _id: 'u1' }]);
       const descriptor = realDescriptor('idm.managed.readManagedObjects');
       const runtime = runtimeWith([descriptor], { readManagedObjects });
@@ -2472,7 +2472,7 @@ describe('MCP hybrid runtime', () => {
       expect(readManagedObjects).toHaveBeenCalledWith('alpha_user', undefined);
     });
 
-    test('every namedArgs recommendation of find_capabilities is accepted by the skill it targets', async () => {
+    test('every namedArgs recommendation of find_capabilities is accepted by the capability it targets', async () => {
       // Registry-wide: whatever find_capabilities recommends for an exact
       // managed-object type must pass the descriptor's own argument contract.
       const rejected: string[] = [];
@@ -2527,7 +2527,7 @@ describe('MCP hybrid runtime', () => {
       expect(rejected).toEqual([]);
     });
 
-    test('find_capabilities recommends an exact type only for a read-only skill that needs nothing else', async () => {
+    test('find_capabilities recommends an exact type only for a read-only capability that needs nothing else', async () => {
       const typeOnly = {
         name: 'type',
         type: 'string',
@@ -2584,7 +2584,7 @@ describe('MCP hybrid runtime', () => {
       expect(await recommendationFor(mutatingTwin)).toBeUndefined();
     });
 
-    test('dispatch resolves a semanticTarget into the type argument of a single-type skill', async () => {
+    test('dispatch resolves a semanticTarget into the type argument of a single-type capability', async () => {
       const readManagedObjects = jest.fn(async () => [{ _id: 'r1' }]);
       const descriptor = realDescriptor('idm.managed.readManagedObjects');
       const runtime = runtimeWith([descriptor], { readManagedObjects });
@@ -2677,7 +2677,7 @@ describe('MCP hybrid runtime', () => {
       expect(readManagedObjects).not.toHaveBeenCalled();
     });
 
-    test('dispatch refuses a semanticTarget for a skill that takes no managed-object type', async () => {
+    test('dispatch refuses a semanticTarget for a capability that takes no managed-object type', async () => {
       const readMappings = jest.fn(async () => []);
       const descriptor = realDescriptor('idm.mapping.readMappings');
       const runtime = createToolRuntime(
@@ -2731,7 +2731,7 @@ describe('MCP hybrid runtime', () => {
       expect(readManagedObjects).not.toHaveBeenCalled();
     });
 
-    test('dispatch never calls a skill with required parameters without any arguments', async () => {
+    test('dispatch never calls a capability with required parameters without any arguments', async () => {
       const readManagedObjects = jest.fn(async () => []);
       const descriptor = realDescriptor('idm.managed.readManagedObjects');
       const runtime = runtimeWith([descriptor], { readManagedObjects });

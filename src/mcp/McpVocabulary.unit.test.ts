@@ -391,10 +391,19 @@ describe('the answers of the tools', () => {
       'is for mutating operations',
     ],
     [
+      'dispatch of a capability that takes named arguments only, with positional ones',
+      'frodo_dispatch_read_only',
+      {
+        capabilityId: 'idm.managed.countManagedObjects',
+        positionalArgs: ['alpha_user'],
+      },
+      'Use frodo_describe_capability for the exact parameter contract',
+    ],
+    [
       'dispatch of a capability that needs arguments, with none',
       'frodo_dispatch_read_only',
       { capabilityId: 'idm.managed.readManagedObjects' },
-      'Use frodo_describe_capability for the exact parameter contract',
+      'requires arguments. Allowed parameters: type (string, required)',
     ],
     [
       'a tool that is not there',

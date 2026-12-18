@@ -912,7 +912,7 @@ export function createToolRuntime(
             : {
                 ...result,
                 nextAction:
-                  'Answer the user from execution.data. The recommended read-only skill has already run; do not call any more discovery tools.',
+                  'Answer the user from execution.data. The recommended read-only capability has already run; do not call any more discovery tools.',
                 execution: recommendedExecution,
               }
           : result,
@@ -1937,7 +1937,7 @@ async function invokeGenericDescriptorMethod(
  * Resolves a `semanticTarget` to the managed-object types it names.
  *
  * @param args Dispatch arguments carrying the semantic target.
- * @param descriptor Descriptor of the skill that is dispatched.
+ * @param descriptor Descriptor of the capability that is dispatched.
  * @param managedObjectTypes Managed-object types of the connected tenant.
  * @param managedObjectHydrationStatus Outcome of the type discovery.
  * @param purpose What the types are resolved for, used in the error messages.
@@ -1995,16 +1995,16 @@ function resolveSemanticManagedObjectTypes(
 }
 
 /**
- * Resolves a `semanticTarget` into the `type` argument of a skill that works on
+ * Resolves a `semanticTarget` into the `type` argument of a capability that works on
  * exactly one managed-object type per call.
  *
  * @remarks
- * The target is never dropped silently: a skill that takes no `type`, a target
+ * The target is never dropped silently: a capability that takes no `type`, a target
  * that is combined with an explicit type, and a target that names several types
  * are all rejected before the underlying method is called.
  *
  * @param args Dispatch arguments carrying the semantic target.
- * @param descriptor Descriptor of the skill that is dispatched.
+ * @param descriptor Descriptor of the capability that is dispatched.
  * @param managedObjectTypes Managed-object types of the connected tenant.
  * @param managedObjectHydrationStatus Outcome of the type discovery.
  * @returns The dispatch arguments with `namedArgs.type` set to the resolved type.
@@ -2659,23 +2659,23 @@ function findCapabilities(
             ? `The recognized object ${
                 queryFamilies.size === 1 ? 'family is' : 'families are'
               } unavailable under the active profile, policy, and deployment constraints.`
-            : 'No skills matched all exact filters. domain, objectType, and capabilityIdPrefix are exact skill coordinates, not tenant object names. Retry with query and operationTypes only.',
+            : 'No capabilities matched all exact filters. domain, objectType, and capabilityIdPrefix are exact capability coordinates, not tenant object names. Retry with query and operationTypes only.',
       }),
     capabilities: results,
   };
 }
 
 /**
- * Whether `namedArgs { type }` is a complete argument set that the skill accepts
+ * Whether `namedArgs { type }` is a complete argument set that the capability accepts
  * and may be dispatched read-only.
  *
  * @remarks
  * `frodo_find_capabilities` recommends an exact dispatch when the query names a
  * managed-object type. The recommendation must be something the dispatcher
- * accepts: a skill that takes no arguments, takes them positionally, needs
+ * accepts: a capability that takes no arguments, takes them positionally, needs
  * more than the type, or changes data is not recommended.
  *
- * @param descriptor Descriptor of the skill.
+ * @param descriptor Descriptor of the capability.
  * @returns True if the recommendation is safe to hand to the client.
  */
 function acceptsExactTypeAlone(descriptor: McpCapabilityDescriptor): boolean {
@@ -2966,11 +2966,11 @@ function scoreCapabilitySearch(
     descriptor.operationType,
     ...(SEARCH_SYNONYMS[descriptor.operationType] ?? []),
   ];
-  // Only read-like operations get the generic identity/user/person bonus —
-  // otherwise every create/update/delete/relationship-write skill on a user
-  // object ties with the actual identity-lookup skills on any query
+  // Only read-like operations get the identity/user/person bonus —
+  // otherwise every create/update/delete/relationship-write capability on a user
+  // object ties with the actual identity-lookup capabilities on any query
   // containing "identity" or "user", crowding them out regardless of how
-  // specifically a skill's own notes describe it.
+  // specifically a capability's own notes describe it.
   const identityAliases =
     READ_ONLY_OPERATION_TYPES.includes(descriptor.operationType) &&
     (descriptor.identitySurface === 'managed' ||

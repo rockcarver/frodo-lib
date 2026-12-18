@@ -1121,7 +1121,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      "Create a managed object with namedArgs { type, id, moData }. id is optional. A relationship field can be set at creation time too, by including it directly in moData with the same ref-shaped value idm.managed.updateManagedObjectProperties's notes describe — see that skill for the full relationship-write pattern (discovering fields via schema, single- vs many-valued, add/remove/replace).",
+      "Create a managed object with namedArgs { type, id, moData }. id is optional. A relationship field can be set at creation time too, by including it directly in moData with the same ref-shaped value idm.managed.updateManagedObjectProperties's notes describe — see that capability for the full relationship-write pattern (discovering fields via schema, single- vs many-valued, add/remove/replace).",
   },
   'idm.managed.schema.readManagedObjectSchema': {
     semanticAliases: [
@@ -1267,7 +1267,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       },
       target: {
         description:
-          "The object to add, as plain { type, id } — no _ref/_refResourceCollection plumbing required, this skill builds it. type is the target's own managed object type (from the field's schema resourceCollection, e.g. alpha_role for alpha_user's roles field), not the source object's type.",
+          "The object to add, as plain { type, id } — no _ref/_refResourceCollection plumbing required, this capability builds it. type is the target's own managed object type (from the field's schema resourceCollection, e.g. alpha_role for alpha_user's roles field), not the source object's type.",
         schema: {
           type: 'object',
           properties: {
@@ -1446,7 +1446,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       },
       operations: {
         description:
-          "JSON patch-style operations for the target object. Also the mechanism for writing relationships (adding/removing a member, setting a manager, etc.) — see this skill's notes for the exact shape; there is no separate relationship-write skill.",
+          "JSON patch-style operations for the target object. Also the mechanism for writing relationships (adding/removing a member, setting a manager, etc.) — see this capability's notes for the exact shape; there is no separate relationship-write capability.",
         schema: {
           type: 'array',
           items: {
@@ -1495,7 +1495,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      'Patch one managed object with namedArgs { type, id, operations, rev }. This is also the underlying mechanism relationships are written through — a relationship field is just a regular field from a PATCH point of view. Prefer the dedicated idm.managed.readRelationship/addRelationship/removeRelationship/replaceRelationship skills instead of raw operations here for relationship work — they take a plain { type, id } target and build the correct value shape for you, including two real gotchas verified live this session (and confirmed against the exact request shape AIC\'s own admin UI sends): "add" and "remove" each need a different, specific value shape that neither guessing nor generalizing from the other gets right.\n' +
+      'Patch one managed object with namedArgs { type, id, operations, rev }. This is also the underlying mechanism relationships are written through — a relationship field is just a regular field from a PATCH point of view. Prefer the idm.managed.readRelationship/addRelationship/removeRelationship/replaceRelationship capabilities instead of raw operations here for relationship work — they take a plain { type, id } target and build the correct value shape for you, including two real gotchas verified live this session (and confirmed against the exact request shape AIC\'s own admin UI sends): "add" and "remove" each need a different, specific value shape that neither guessing nor generalizing from the other gets right.\n' +
       '\n' +
       "To find a type's relationship fields and what they target, call idm.managed.schema.readManagedObjectSchema first: a property with type 'relationship' is a relationship field. A single-valued one (e.g. alpha_user's 'manager', targeting managed/alpha_user, reverse property 'reports') has resourceCollection directly on the property; a many-valued one (e.g. alpha_user's 'roles', targeting managed/alpha_role) has it nested under items instead — that items/no-items distinction is exactly what tells you whether the field holds one relationship or an array of them.\n" +
       '\n' +
@@ -1901,7 +1901,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     riskClass: 'critical',
     trustTier: 'full-trust',
     notes:
-      "Adds one target to a many-valued relationship field on a managed system object (teammember or svcacct) without disturbing any existing members. Admin-only regardless of write intent, same as the rest of idm.managedSystem.*. See idm.managed.addRelationship's notes for the exact request shape this skill builds for you (captured from AIC's own admin UI, verified live).",
+      "Adds one target to a many-valued relationship field on a managed system object (teammember or svcacct) without disturbing any existing members. Admin-only regardless of write intent, same as the rest of idm.managedSystem.*. See idm.managed.addRelationship's notes for the exact request shape this capability builds for you (captured from AIC's own admin UI, verified live).",
   },
   'idm.managedSystem.removeRelationship': {
     operationType: 'update',
@@ -1942,7 +1942,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsRealm: false,
     riskClass: 'critical',
     notes:
-      "Removes one target from a many-valued relationship field on a managed system object (teammember or svcacct) without disturbing any other members. See idm.managed.removeRelationship's notes for the exact request shape this skill builds for you — reads the field's current value first to match IDM's own internal _refProperties on the exact stored element, then removes it as a bare value.",
+      "Removes one target from a many-valued relationship field on a managed system object (teammember or svcacct) without disturbing any other members. See idm.managed.removeRelationship's notes for the exact request shape this capability builds for you — reads the field's current value first to match IDM's own internal _refProperties on the exact stored element, then removes it as a bare value.",
   },
   'idm.managedSystem.replaceRelationship': {
     operationType: 'update',
@@ -2992,7 +2992,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Queries log events by source, time range, transaction id, and/or filter — the operation for bounded questions like "what were the last N logins" or "who changed journey X". Source taxonomy below combines Ping\'s documented source descriptions (docs.pingidentity.com/pingoneaic/tenants/audit-debug-log-sources.html) with event-level shapes verified live against a real tenant this session — the AM-side entries are directly observed; the IDM-side entries are documented but not yet independently verified against live IDM events, so treat their event-name specifics as provisional until checked.\n' +
       '\n' +
-      'Time window limit: startTs..endTs spans wider than ~24 hours fail with an opaque 400, verified live against two different sources (am-config, am-authentication) both with and without a filter — this is a Log API-wide limit, not specific to one source or to filtering. Split any wider question into consecutive ~24h calls yourself using this skill directly, or use cloud.log.searchEvents instead, which does that chunking automatically.\n' +
+      'Time window limit: startTs..endTs spans wider than ~24 hours fail with an opaque 400, verified live against two different sources (am-config, am-authentication) both with and without a filter — this is a Log API-wide limit, not specific to one source or to filtering. Split any wider question into consecutive ~24h calls yourself using this capability directly, or use cloud.log.searchEvents instead, which does that chunking automatically.\n' +
       '\n' +
       'Paging: pageSize and pageOffset do not apply to this capability. The cookie is the paging control: pass the pagedResultsCookie of the previous result as cookie (or as pageToken) to read the next page, and leave it out for the first page.\n' +
       '\n' +
@@ -3078,7 +3078,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsPaging: false,
     supportsIncludeTotal: false,
     notes:
-      'Composed primitive over cloud.log.fetch: builds the correct server-side _queryFilter from structured eventNames/principal inputs (see cloud.log.fetch\'s notes for the underlying CREST syntax and event/source taxonomy — this skill assumes that context), and handles the two constraints that make wide-range questions like "activities of user X over 2 weeks" fail if called against cloud.log.fetch directly: it auto-chunks startTs..endTs into consecutive ~24h windows (the Log API 400s past that span — see cloud.log.fetch\'s notes), and auto-paginates within each, all while pacing its requests by the rate limit that the Log API reports in its answers (shared by every reader of the logs of the environment): it uses at most rateLimitShare (default half) of the requests per window and waits for the next window when it has used them up, chunk boundaries included. Dedupes by transaction id client-side (CREST filters cannot express "collapse retries of the same transaction", so this has to happen after fetching). Prefer this over cloud.log.fetch directly for "how many/which X happened" questions scoped by event name and/or identity, especially over wide time ranges; use cloud.log.fetch directly only when you need raw pagination control or a transaction-id-scoped lookup.',
+      'Composed primitive over cloud.log.fetch: builds the correct server-side _queryFilter from structured eventNames/principal inputs (see cloud.log.fetch\'s notes for the underlying CREST syntax and event/source taxonomy — this capability assumes that context), and handles the two constraints that make wide-range questions like "activities of user X over 2 weeks" fail if called against cloud.log.fetch directly: it auto-chunks startTs..endTs into consecutive ~24h windows (the Log API 400s past that span — see cloud.log.fetch\'s notes), and auto-paginates within each, all while pacing its requests by the rate limit that the Log API reports in its answers (shared by every reader of the logs of the environment): it uses at most rateLimitShare (default half) of the requests per window and waits for the next window when it has used them up, chunk boundaries included. Dedupes by transaction id client-side (CREST filters cannot express "collapse retries of the same transaction", so this has to happen after fetching). Prefer this over cloud.log.fetch directly for "how many/which X happened" questions scoped by event name and/or identity, especially over wide time ranges; use cloud.log.fetch directly only when you need raw pagination control or a transaction-id-scoped lookup.',
   },
   'cloud.log.resolveLevel': { excluded: true },
   'cloud.log.resolvePayloadLevel': { excluded: true },
@@ -3170,7 +3170,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'low',
     notes:
-      'Answers "which journey uses this script?" — a config dependency question no other skill can answer, since the reference only lives on individual node objects (node.script), not on the journey itself or the script. Implemented as a full-realm scan (bulk-reads every node and every journey once, then joins in memory — no per-node fetches), so it stays cheap even on realms with many journeys. Each result reports the journey and the top-level node it actually references; when the script is used by a node nested inside a container node (e.g. a Page Node), the result also carries innerNodeId for the specific nested node, since a journey\'s own node map only ever points at the container. Returns an empty array, not an error, when nothing references the script.',
+      'Answers "which journey uses this script?" — a config dependency question no other capability can answer, since the reference only lives on individual node objects (node.script), not on the journey itself or the script. Implemented as a full-realm scan (bulk-reads every node and every journey once, then joins in memory — no per-node fetches), so it stays cheap even on realms with many journeys. Each result reports the journey and the top-level node it actually references; when the script is used by a node nested inside a container node (e.g. a Page Node), the result also carries innerNodeId for the specific nested node, since a journey\'s own node map only ever points at the container. Returns an empty array, not an error, when nothing references the script.',
   },
   'authn.journey.findJourneyReferences': {
     operationType: 'search',
@@ -3318,7 +3318,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   // encrypted token-cache bookkeeping; `conn` is frodo's local connection-profile
   // store, which holds saved login credentials for every environment a user has
   // ever configured frodo against — not scoped to the active MCP session's
-  // tenant. Exposing either as an agent-callable skill risks credential
+  // tenant. Exposing either as an agent-callable capability risks credential
   // disclosure across environments the current session has no business
   // touching, so both are excluded outright rather than risk-ranked per method.
   cache: { excluded: true },
@@ -3831,9 +3831,9 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     riskClass: 'critical',
     // "identity" is overloaded: it can mean a directory record (routes to
     // idm.managed.* via the identity/user/person bonus below) or the
-    // caller's own authenticated session (this skill and
+    // caller's own authenticated session (this capability and
     // session.getSessionInfo). Without these, the directory-record meaning
-    // always won on sheer numbers — ~10 idm.managed.* read skills share
+    // always won on sheer numbers — ~10 idm.managed.* read capabilities share
     // that bonus, against 2 candidates here — regardless of which meaning
     // a given query actually intended.
     semanticAliases: [
@@ -3844,7 +3844,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'current identity',
     ],
     notes:
-      'Returns live bearer/session tokens for the current identity alongside platform info — the sessionToken and bearerToken fields are the actual, currently-valid credentials, not references to them. Kept in the inventory at critical risk rather than excluded; only reachable under policies that do not deny critical risk (e.g. admin). A lower-risk identity-check skill returning only { authenticatedSubject, host, deploymentType, amVersion } without the raw tokens is a reasonable future addition — see idm.managed.resolveIdentity for the equivalent pattern applied to managed-object identities.',
+      'Returns live bearer/session tokens for the current identity alongside platform info — the sessionToken and bearerToken fields are the actual, currently-valid credentials, not references to them. Kept in the inventory at critical risk rather than excluded; only reachable under policies that do not deny critical risk (e.g. admin). A lower-risk identity-check capability returning only { authenticatedSubject, host, deploymentType, amVersion } without the raw tokens is a reasonable future addition — see idm.managed.resolveIdentity for the equivalent pattern applied to managed-object identities.',
   },
 
   'login.getTokens': {
@@ -4129,7 +4129,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'current identity',
     ],
     notes:
-      "Reads the current AM session — username/universalId of the authenticated subject, realm, and session expiration. Works for both admin and service-account-authenticated MCP sessions, but the sessions differ in kind: an admin session is a real login session (session-length maxSessionExpirationTime, hours out); a service account has no real AM session at all — this reads a short-lived session synthesized as a workaround so bearer-token-only credentials can still call AM's session-cookie-based endpoints, and its maxSessionExpirationTime is only minutes past latestAccessTime, not a reliable long-lived value. info.getInfo's authenticatedSubject field is the more architecturally reliable identity check for both credential types (no session dependency at all, verified live against both), but currently sits at critical risk itself because its raw response also carries live session/bearer tokens — pending redaction or a dedicated minimal skill, not a drop-in lower-risk substitute today.",
+      "Reads the current AM session — username/universalId of the authenticated subject, realm, and session expiration. Works for both admin and service-account-authenticated MCP sessions, but the sessions differ in kind: an admin session is a real login session (session-length maxSessionExpirationTime, hours out); a service account has no real AM session at all — this reads a short-lived session synthesized as a workaround so bearer-token-only credentials can still call AM's session-cookie-based endpoints, and its maxSessionExpirationTime is only minutes past latestAccessTime, not a reliable long-lived value. info.getInfo's authenticatedSubject field is the more architecturally reliable identity check for both credential types (no session dependency at all, verified live against both), but currently sits at critical risk itself because its raw response also carries live session/bearer tokens — pending redaction or a separate minimal capability, not a drop-in lower-risk substitute today.",
   },
 
   // W1-W4 introduce the library and CLI only. W7 will enable the read-only

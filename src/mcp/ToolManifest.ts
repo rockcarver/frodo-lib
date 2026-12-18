@@ -54,6 +54,13 @@ const DISPATCH_READ_ONLY_TOOL_NAME = 'frodo_dispatch_read_only' as const;
 const DISPATCH_TOOL_NAME = 'frodo_dispatch' as const;
 
 /**
+ * What a capability is. The find tool and the describe tool carry it word for word, so that an agent that has never seen the
+ * catalog can tell a capability of the library from the capabilities that client and server exchange when they connect.
+ */
+const CAPABILITY_DEFINITION =
+  'A capability is one operation of the Frodo library, named by a dotted capabilityId such as authn.journey.readJourney; it is not one of the protocol capabilities that client and server exchange when they connect.';
+
+/**
  * What every list or search description says about a result that was cut.
  */
 const COMPLETENESS_SENTENCE =
@@ -357,8 +364,7 @@ function buildCanonicalTools(): McpCanonicalTool[] {
   return [
     {
       toolName: FIND_CAPABILITIES_TOOL_NAME,
-      description:
-        'Search available capabilities under the active target and profile. A unique deterministic read-only recommendation executes automatically by default and is returned as execution.data; answer from that result without further discovery, unless the answer has executionTruncated: true, in which case read on as its nextAction says. Set executeRecommended=false only for diagnostics.',
+      description: `Search available capabilities under the active target and profile. ${CAPABILITY_DEFINITION} A unique deterministic read-only recommendation executes automatically by default and is returned as execution.data; answer from that result without further discovery, unless the answer has executionTruncated: true, in which case read on as its nextAction says. Set executeRecommended=false only for diagnostics.`,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -368,8 +374,7 @@ function buildCanonicalTools(): McpCanonicalTool[] {
     },
     {
       toolName: DESCRIBE_CAPABILITY_TOOL_NAME,
-      description:
-        'Describe one skill contract by id, including argument mode, parameters, scope hints, and deployment constraints.',
+      description: `Describe one capability by capabilityId: argument mode, parameters, scope hints and deployment constraints. ${CAPABILITY_DEFINITION}`,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -391,7 +396,7 @@ function buildCanonicalTools(): McpCanonicalTool[] {
     {
       toolName: DISPATCH_TOOL_NAME,
       description:
-        'Execute a mutating skill (create/update/delete/import/export/special) by skill id or by operation/domain/objectType selector. If the result has partial: true, some items failed: data holds the rest and itemResults.failures says why.',
+        'Execute a mutating capability (create/update/delete/import/export/special) by capabilityId or by operation/domain/objectType selector. If the result has partial: true, some items failed: data holds the rest and itemResults.failures says why.',
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,

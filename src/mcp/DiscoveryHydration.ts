@@ -29,7 +29,7 @@ type CatalogHydrationResult = {
 };
 
 /**
- * Hydrates tenant catalogs used by MCP discovery and semantic skill matching.
+ * Hydrates tenant catalogs used by MCP discovery and semantic capability matching.
  * Catalog failures are isolated so service construction can continue.
  */
 export async function hydrateMcpDiscoveryContext(
