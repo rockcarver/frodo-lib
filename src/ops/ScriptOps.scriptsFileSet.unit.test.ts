@@ -188,7 +188,7 @@ describe('the descriptor', () => {
 });
 
 describe('the split', () => {
-  it('gives the golden folder byte for byte: the configuration of each JavaScript script with a reference in the place of its text, the text as the tenant holds it, `_rev` gone, the modified properties kept, `${` escaped in the JSON only', () => {
+  it('gives the golden folder byte for byte: the configuration of each script, of any language, with a reference in the place of its text, the text as the tenant holds it, `_rev` gone, the modified properties kept, `${` escaped in the JSON only', () => {
     const result = splitScriptsConfig({ scripts: ENTITIES });
 
     expect(goldenDifferences(result.fileSet, GOLDEN)).toEqual([]);
@@ -222,21 +222,36 @@ describe('the split', () => {
     expect(text).not.toContain('\\${');
   });
 
-  it('answers a script that is not a JavaScript script with one `not-of-type` finding, which holds neither its id nor its name, and writes no file for it', () => {
+  it('gives a Groovy script its two files and no finding: the text is in a `.groovy` file, every other text in a `.js` file, and the language stays in the configuration', () => {
     const result = splitScriptsConfig({ scripts: ENTITIES });
 
-    expect(result.findings).toEqual([
-      {
-        kind: 'not-of-type',
-        id: `alpha/${GROOVY_ID}`,
-        message: 'it is not a JavaScript script: only those are written',
-      },
-    ]);
-    expect(result.findings[0].message).not.toContain('Groovy');
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toHaveLength(2 * 6 + 2 * 2);
     expect(
-      result.fileSet.files.filter((file) => file.path.includes(GROOVY_ID))
-    ).toEqual([]);
-    expect(result.fileSet.files).toHaveLength(2 * 5 + 2 * 2);
+      result.fileSet.files
+        .filter(
+          (file) =>
+            file.path.includes(GROOVY_ID) || file.path.includes('Matrix Groovy')
+        )
+        .map((file) => file.path)
+    ).toEqual([
+      CONFIG('alpha', GROOVY_ID),
+      `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy`,
+    ]);
+    const endings = result.fileSet.files
+      .filter((file) => !file.path.endsWith('.json'))
+      .map((file) => file.path.slice(file.path.lastIndexOf('.')));
+    expect(endings.filter((ending) => ending === '.groovy')).toHaveLength(1);
+    expect(endings.filter((ending) => ending === '.js')).toHaveLength(7);
+    const config = result.fileSet.files.find(
+      (file) => file.path === CONFIG('alpha', GROOVY_ID)
+    );
+    expect(JSON.parse(config?.content as string)).toMatchObject({
+      language: 'GROOVY',
+      script: {
+        file: 'scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy',
+      },
+    });
   });
 
   it('owns the folders of the configuration and of the texts of every realm that was split, also when the realm has no script', () => {
@@ -431,15 +446,19 @@ describe('the split', () => {
 });
 
 describe('against the files that the command line writes', () => {
-  /** The path of the text of a script, as the command line named it. */
-  const referenceOf = (script: Record<string, unknown>) =>
-    `scripts-content/${nameInFolder(script.context as string)}/${encodedName(script.name as string, '.js')}.js`;
+  /**
+   * The path of the text of a script, as the command line named it (`.js`), and `.groovy` for a script whose language is `GROOVY`:
+   * the rule is written out here, independently of the code under test, and the name is budgeted for the ending it gets.
+   */
+  const referenceOf = (script: Record<string, unknown>) => {
+    const ending = script.language === 'GROOVY' ? '.groovy' : '.js';
+    return `scripts-content/${nameInFolder(script.context as string)}/${encodedName(script.name as string, ending)}${ending}`;
+  };
 
-  it('gives the bytes of `saveJsonToFile` and `saveTextToFile` for each JavaScript script of the golden entities, except that the `${` of the JSON is escaped', () => {
+  it('gives the bytes of `saveJsonToFile` and `saveTextToFile` for each script of the golden entities, whatever its language, except that the `${` of the JSON is escaped and a Groovy text is in a `.groovy` file', () => {
     let compared = 0;
     for (const [realm, scripts] of Object.entries(ENTITIES)) {
       for (const script of scripts) {
-        if (script.language !== 'JAVASCRIPT') continue;
         const folder = mkdtempSync(join(tmpdir(), 'scripts-'));
         try {
           const jsonTarget = join(folder, 'x.json');
@@ -463,7 +482,7 @@ describe('against the files that the command line writes', () => {
             scripts: { [realm]: [script] },
           }).fileSet;
           const config = files.find((file) => file.path.endsWith('.json'));
-          const text = files.find((file) => file.path.endsWith('.js'));
+          const text = files.find((file) => !file.path.endsWith('.json'));
 
           expect(config?.content.replaceAll('\\\\${', '${')).toBe(
             readFileSync(jsonTarget, 'utf8')
@@ -476,7 +495,7 @@ describe('against the files that the command line writes', () => {
         }
       }
     }
-    expect(compared).toBe(2 * 7);
+    expect(compared).toBe(2 * 8);
   });
 });
 
@@ -491,7 +510,7 @@ describe('the pull', () => {
       []
     );
     expect(goldenDifferences(result.fileSet, GOLDEN)).toEqual([]);
-    expect(result.findings.map(({ kind }) => kind)).toEqual(['not-of-type']);
+    expect(result.findings).toEqual([]);
   });
 
   it('reads the root realm of a deployment that is not Cloud too, in the order of the realms', async () => {
@@ -856,18 +875,17 @@ describe('the push', () => {
     expect(
       tenant.seen().filter((line) => !line.includes('/environment/'))
     ).toEqual([
-      ...ALPHA.filter(({ language }) => language === 'JAVASCRIPT').flatMap(
-        ({ _id }) => [READ('alpha', _id as string), PUT('alpha', _id as string)]
-      ),
+      ...ALPHA.flatMap(({ _id }) => [
+        READ('alpha', _id as string),
+        PUT('alpha', _id as string),
+      ]),
       ...ENTITIES.bravo.flatMap(({ _id }) => [
         READ('bravo', _id as string),
         PUT('bravo', _id as string),
       ]),
     ]);
     expect(outcomes.map(({ id, error }) => [id, error])).toEqual([
-      ...ALPHA.filter(({ language }) => language === 'JAVASCRIPT').map(
-        ({ _id }) => [`alpha/${_id}`, undefined]
-      ),
+      ...ALPHA.map(({ _id }) => [`alpha/${_id}`, undefined]),
       ...ENTITIES.bravo.map(({ _id }) => [`bravo/${_id}`, undefined]),
     ]);
   });
@@ -1323,10 +1341,18 @@ describe('a pull then a push', () => {
     });
 
     expect(outcomes.filter(({ error }) => error)).toEqual([]);
-    expect(putBodies(tenant).map(({ name }) => name)).toEqual(['CRLF Handler']);
+    // the text of the Groovy script has no newline either: it is one of the scripts that the pull gave one
+    expect(putBodies(tenant).map(({ name }) => name)).toEqual([
+      'CRLF Handler',
+      'Matrix Groovy',
+    ]);
     expect(decode(putBodies(tenant)[0].script as string)).toBe(
       'var a = 1;\r\nvar b = 2;\n'
     );
+    expect(decode(putBodies(tenant)[1].script as string)).toBe(
+      "outcome = 'true'\n"
+    );
+    expect(putBodies(tenant)[1].language).toBe('GROOVY');
   });
 
   it('writes nothing for scripts whose text ends with one newline, with more than one, or with none and gets one from the pull only in the last case', async () => {

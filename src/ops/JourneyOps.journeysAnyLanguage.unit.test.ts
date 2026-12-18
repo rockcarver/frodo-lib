@@ -12,6 +12,8 @@
  *   script, and nothing is written for it.
  * - A pull of a journey writes, for the scripts that the journey names, exactly the files and the findings that
  *   `splitScriptsConfig` gives for the same scripts: the scripts of the journeys are the scripts of the file set of the scripts.
+ *   The text of a Groovy script is in a `.groovy` file and no script of the journeys is left out because of its language; what a
+ *   pull wrote, a push reads back.
  *
  * Hermetic: made-up journeys and scripts, a tenant that is an axios adapter, a reader over memory; no tenant, no recording.
  */
@@ -498,5 +500,102 @@ describe('a pull of journeys that name a Groovy script and a JavaScript script',
     expect(selected.fileSet.ownedFolders).toEqual([]);
     expect(all.fileSet.ownedFolders).toEqual(['realms/alpha/journeys']);
     expect(scriptFilesOf(all).length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('a pull of journeys, then a push of what it wrote', () => {
+  const GROOVY_TEXT_FILE =
+    'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy';
+  const world = (): Record<string, Entity> => {
+    nextNode = 1;
+    return {
+      Login: journeyWith('Login', [GROOVY, JS]),
+      Plain: journeyWith('Plain', []),
+    };
+  };
+  const pulled = async (select?: { id: string }): Promise<PullResult> =>
+    pullJourneys({
+      realm: 'alpha',
+      ...(select ? { select } : {}),
+      state: pullTenant(
+        { alpha: world() },
+        Object.fromEntries(
+          SCRIPTS.map((script): [string, { data: Entity }] => [
+            `GET ${SCRIPT_URL(script._id)}`,
+            { data: structuredClone(script) },
+          ])
+        )
+      ).state,
+    });
+
+  it.each([
+    ['a selection by id', { id: 'Login' }],
+    ['no selection', undefined],
+  ])(
+    'writes the text of the Groovy script in a `.groovy` file, the text of the JavaScript script in a `.js` file and no finding, with %s',
+    async (_why, select) => {
+      const result = await pulled(select);
+
+      const paths = result.fileSet.files.map(({ path }) => path);
+      expect(paths).toContain(GROOVY_TEXT_FILE);
+      expect(paths).toContain(
+        'realms/alpha/scripts/scripts-content/AUTHENTICATION_TREE_DECISION_NODE/Zion Decision.js'
+      );
+      expect(paths).not.toContain(
+        'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.js'
+      );
+      expect(
+        result.fileSet.files.find(({ path }) => path === GROOVY_TEXT_FILE)
+          ?.content
+      ).toBe(TEXTS[GROOVY]);
+      expect(
+        JSON.parse(
+          result.fileSet.files.find(({ path }) => path === CONFIG(GROOVY))
+            ?.content as string
+        )
+      ).toMatchObject({
+        language: 'GROOVY',
+        script: {
+          file: 'scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy',
+        },
+      });
+      expect(result.findings).toEqual([]);
+    }
+  );
+
+  it('is pushed without an error: the journey, and the two scripts with their own language, and the same files pushed again write nothing more than the first time', async () => {
+    const result = await pulled({ id: 'Login' });
+    const files = Object.fromEntries(
+      result.fileSet.files.map(({ path, content }) => [path, content])
+    );
+
+    const first = takingTenant();
+    const outcomes = await pushJourneys({
+      reader: readerOf(files),
+      realm: 'alpha',
+      select: { id: 'Login' },
+      state: first.state,
+    });
+
+    expect(outcomes.map(({ id, error }) => [id, error])).toEqual([
+      ['alpha/Login', undefined],
+    ]);
+    expect(scriptBodies(first, GROOVY).map(({ language }) => language)).toEqual(
+      ['GROOVY']
+    );
+    expect(scriptBodies(first, JS).map(({ language }) => language)).toEqual([
+      'JAVASCRIPT',
+    ]);
+    expect(decode(scriptBodies(first, GROOVY)[0].script as string)).toBe(
+      TEXTS[GROOVY]
+    );
+    const again = takingTenant();
+    await pushJourneys({
+      reader: readerOf(files),
+      realm: 'alpha',
+      select: { id: 'Login' },
+      state: again.state,
+    });
+    expect(writeLines(again)).toEqual(writeLines(first));
   });
 });

@@ -10,8 +10,14 @@
  * texts are in `.groovy` files and a tree of both must push the same way. The tests say nothing of how a pull names the
  * text file of a script: they hold for every ending that a pull may write.
  *
+ * The pull and the split give every script two files, whatever its language: the text of a script whose language is exactly
+ * `GROOVY` is in a file that ends in `.groovy`, and the text of every other script, of any other value of the language or of none,
+ * in a file that ends in `.js`; the language is kept in the configuration as the tenant has it, and the name of the text file is
+ * budgeted for the ending that it gets.
+ *
  * Hostile values of the `language` member are compared with the result for a JavaScript script, which is the oracle: the same
- * outcomes, the same requests, the same file read, and the value sent as the file held it.
+ * outcomes, the same requests, the same file read, and the value sent as the file held it; the same files, with the ending that
+ * the language gives, for a pull.
  *
  * Hermetic: made-up scripts of the sample data, a tenant that is an axios adapter, a reader over memory; no tenant, no
  * recording.
@@ -21,6 +27,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   amRealm,
+  listAnswer,
+  REALMS_ROUTE,
+  realmsAnswer,
   routedTenant,
   type RoutedTenant,
 } from '../test/utils/AgentFamilyKit';
@@ -31,10 +40,17 @@ import {
   restoreAdapter,
   SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
+import { withPollutedPrototype } from '../test/utils/JourneysKit';
 import { decode, encode } from '../utils/Base64Utils';
+import { encodedName, nameInFolder } from '../utils/FileSetPathUtils';
 import { FrodoError } from './FrodoError';
 import { type ListRead } from './internal/FileSetEngine';
-import { mergeScriptsConfig, pushScriptsConfig } from './ScriptOps';
+import {
+  mergeScriptsConfig,
+  pullScriptsConfig,
+  pushScriptsConfig,
+  splitScriptsConfig,
+} from './ScriptOps';
 
 afterEach(restoreAdapter);
 
@@ -784,4 +800,525 @@ describe('a hostile `language` member, with the script that has the language Jav
       expect(everythingOf(groovy.error)).not.toContain(stem);
     }
   );
+});
+
+// ── The pull and the split ──────────────────────────────────────────────────────────────────────────────────────────────
+
+const TEXT = 'outcome = "true";\n';
+
+/** What stands for a script that has no `language` member at all. */
+const NO_LANGUAGE = Symbol('no language');
+
+/** A script as the tenant answers the list, whose language is the value given (`NO_LANGUAGE` leaves the member out). */
+function entryOf(
+  id: string,
+  name: unknown,
+  language: unknown = 'JAVASCRIPT',
+  more: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    _id: id,
+    name,
+    description: '',
+    default: false,
+    ...(language === NO_LANGUAGE ? {} : { language }),
+    context: 'AUTHENTICATION_SERVER_SIDE',
+    script: encode(TEXT),
+    ...more,
+  };
+}
+
+/** The split of the scripts of one realm. */
+const splitOf = (...entries: unknown[]) =>
+  splitScriptsConfig({ scripts: { alpha: entries } });
+
+/** The path of a file of a split, by what it ends with. */
+const pathOf = (result: ReturnType<typeof splitOf>, ending: string) =>
+  result.fileSet.files
+    .map(({ path }) => path)
+    .filter((path) => path.endsWith(ending));
+
+/** The configuration of the script of a split, parsed, and the text of its text file. */
+const configAndText = (result: ReturnType<typeof splitOf>) => {
+  const config = result.fileSet.files.find(({ path }) =>
+    path.endsWith('.json')
+  );
+  const text = result.fileSet.files.find(({ path }) => !path.endsWith('.json'));
+  return {
+    config: JSON.parse(config?.content as string) as Record<string, unknown>,
+    textPath: text?.path as string,
+    text: text?.content as string,
+  };
+};
+
+describe('the text file of a script that a split gives', () => {
+  it('ends in `.groovy` for the language GROOVY and in `.js` for JavaScript, and the reference in the configuration is the path of the text file', () => {
+    const groovy = splitOf(entryOf(A, 'Matrix Groovy', 'GROOVY'));
+    const javascript = splitOf(entryOf(A, 'Matrix Groovy', 'JAVASCRIPT'));
+
+    expect(groovy.findings).toEqual([]);
+    expect(javascript.findings).toEqual([]);
+    expect(groovy.fileSet.files).toHaveLength(2);
+    const g = configAndText(groovy);
+    const j = configAndText(javascript);
+    expect(g.textPath).toBe(
+      `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy`
+    );
+    expect(j.textPath).toBe(
+      `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.js`
+    );
+    expect(g.config.script).toEqual({
+      file: 'scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy',
+    });
+    expect(
+      `${FOLDER('alpha')}/${(g.config.script as { file: string }).file}`
+    ).toBe(g.textPath);
+    expect(g.config.language).toBe('GROOVY');
+    expect(j.config.language).toBe('JAVASCRIPT');
+    expect(g.text).toBe(TEXT);
+    expect(g.text).toBe(j.text);
+  });
+
+  it('writes a default Groovy script, as it writes a default JavaScript script', () => {
+    const result = splitOf(
+      entryOf(A, 'Social Profile Mapping', 'GROOVY', { default: true })
+    );
+
+    expect(result.findings).toEqual([]);
+    expect(pathOf(result, '.groovy')).toHaveLength(1);
+    expect(configAndText(result).config.default).toBe(true);
+  });
+
+  const LANGUAGES: [string, unknown][] = [
+    ['JAVASCRIPT', 'JAVASCRIPT'],
+    ['no language', NO_LANGUAGE],
+    ['JAVA', 'JAVA'],
+    ['KOTLIN, a language that the tenant does not know', 'KOTLIN'],
+    ['groovy in lower case', 'groovy'],
+    ['Groovy with a capital', 'Groovy'],
+    ['GROOVY with a blank', 'GROOVY '],
+    ['GROOVY with a line break', 'GROOVY\n'],
+    ['an empty text', ''],
+    ['null', null],
+    ['the number 7', 7],
+    ['true', true],
+    ['a list that holds GROOVY', ['GROOVY']],
+    ['an object that holds GROOVY', { language: 'GROOVY' }],
+    ['the text __proto__', '__proto__'],
+    ['a path', '../../x'],
+    ['a text of 70,000 characters', 'G'.repeat(70_000)],
+  ];
+
+  it.each(LANGUAGES)(
+    'ends in `.js` for %s, with the same files as a JavaScript script, and keeps the language in the configuration as it is',
+    (_why, language) => {
+      const oracle = splitOf(entryOf(A, 'Sample', 'JAVASCRIPT'));
+      const got = splitOf(entryOf(A, 'Sample', language));
+
+      expect(got.findings).toEqual(oracle.findings);
+      expect(got.fileSet.files.map(({ path }) => path)).toEqual(
+        oracle.fileSet.files.map(({ path }) => path)
+      );
+      expect(pathOf(got, '.groovy')).toEqual([]);
+      const { config, text } = configAndText(got);
+      const { config: oracleConfig, text: oracleText } = configAndText(oracle);
+      expect(text).toBe(oracleText);
+      expect(Object.hasOwn(config, 'language')).toBe(language !== NO_LANGUAGE);
+      if (language !== NO_LANGUAGE) expect(config.language).toEqual(language);
+      delete config.language;
+      delete oracleConfig.language;
+      expect(config).toEqual(oracleConfig);
+    }
+  );
+
+  it('looks only at a `language` that the script holds itself, as a plain value: an accessor, a member that does not show among the keys and one that only the prototype holds give `.js`, and an own plain `GROOVY` gives `.groovy`', async () => {
+    const accessor = entryOf(A, 'Sample', NO_LANGUAGE);
+    Object.defineProperty(accessor, 'language', {
+      get: () => 'GROOVY',
+      enumerable: true,
+      configurable: true,
+    });
+    const hidden = entryOf(A, 'Sample', NO_LANGUAGE);
+    Object.defineProperty(hidden, 'language', {
+      value: 'GROOVY',
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+    const own = entryOf(A, 'Sample', 'GROOVY');
+
+    const viaAccessor = splitOf(accessor);
+    const viaHidden = splitOf(hidden);
+    const viaOwn = splitOf(own);
+    const viaPrototype = await withPollutedPrototype(
+      { language: 'GROOVY' },
+      () => splitOf(entryOf(A, 'Sample', NO_LANGUAGE))
+    );
+
+    for (const result of [viaAccessor, viaHidden, viaPrototype]) {
+      expect(pathOf(result, '.groovy')).toEqual([]);
+      expect(pathOf(result, '.js')).toHaveLength(1);
+    }
+    expect(pathOf(viaOwn, '.groovy')).toHaveLength(1);
+    expect(Object.hasOwn(Object.prototype, 'language')).toBe(false);
+  });
+
+  it('puts a script of one name in the folders of its context, with an ending that it chooses for itself: A Groovy and A JavaScript are two scripts with two text files, and no collision', () => {
+    const result = splitOf(
+      entryOf(A, 'Same', 'GROOVY'),
+      entryOf(B, 'Same', 'JAVASCRIPT')
+    );
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files.map(({ path }) => path).sort()).toEqual(
+      [
+        CONFIG('alpha', A),
+        CONFIG('alpha', B),
+        `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Same.groovy`,
+        `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Same.js`,
+      ].sort()
+    );
+  });
+
+  it('keeps a Groovy script and a JavaScript script apart that differ in the case of their names, and reports two Groovy scripts of such names as a collision, as it does for JavaScript', () => {
+    const apart = splitOf(
+      entryOf(A, 'Case', 'GROOVY'),
+      entryOf(B, 'case', 'JAVASCRIPT')
+    );
+    const together = (language: string) =>
+      splitOf(entryOf(A, 'Case', language), entryOf(B, 'case', language));
+
+    expect(apart.findings).toEqual([]);
+    expect(apart.fileSet.files).toHaveLength(4);
+    const groovy = together('GROOVY');
+    const javascript = together('JAVASCRIPT');
+    expect(groovy.findings).toHaveLength(1);
+    expect(groovy.findings).toEqual(javascript.findings);
+    expect(groovy.fileSet.files).toHaveLength(2);
+    expect(groovy.fileSet.files.map(({ path }) => path)).toEqual([
+      CONFIG('alpha', A),
+      `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Case.groovy`,
+    ]);
+  });
+
+  it.each([
+    ['a name that is only dots', '..'],
+    ['an empty name', ''],
+    ['a name that is a device name of Windows', 'CON'],
+    ['a name that is not a text', 7],
+    ['a name with a slash', 'a/b'],
+    ['a name with a backslash', 'a\\b'],
+    ['a name with a colon', 'a:b'],
+    ['a name that starts like a drive', 'C:x'],
+    ['a name with a question mark', 'Who?'],
+    ['a name with a lone surrogate', 'a\ud800b'],
+    ['a name with a control character', 'a\u0001b'],
+    ['a name with a percent sign', '100%'],
+    ['a name of characters outside ASCII', 'Schlüssel Prüfung ✓'],
+  ])(
+    'treats %s as it does for a JavaScript script: the same finding or the same name, and only the ending differs',
+    (_why, name) => {
+      const js = splitOf(entryOf(A, name, 'JAVASCRIPT'));
+      const groovy = splitOf(entryOf(A, name, 'GROOVY'));
+
+      expect(groovy.findings).toEqual(js.findings);
+      expect(groovy.fileSet.files.map(({ path }) => path)).toEqual(
+        js.fileSet.files.map(({ path }) =>
+          path.endsWith('.js') ? `${path.slice(0, -3)}.groovy` : path
+        )
+      );
+    }
+  );
+
+  describe('the length of the name', () => {
+    /** The name of the text file that a script of this name and language gets, and the oracle for it. */
+    const textFileOf = (name: string, language: string) => {
+      const result = splitOf(entryOf(A, name, language));
+      expect(result.findings).toEqual([]);
+      const { textPath } = configAndText(result);
+      return textPath.slice(textPath.lastIndexOf('/') + 1);
+    };
+    const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
+
+    it.each([248, 249, 250, 251, 252, 253, 300])(
+      'budgets a name of %i bytes for the ending of its file: a JavaScript name is the name that it always was, and a Groovy name is cut for the seven bytes of `.groovy`',
+      (length) => {
+        const name = 'n'.repeat(length);
+
+        const js = textFileOf(name, 'JAVASCRIPT');
+        const groovy = textFileOf(name, 'GROOVY');
+
+        // the oracle: what the library of today names a JavaScript text file, and the same rule for the longer ending
+        expect(js).toBe(`${encodedName(name, '.js')}.js`);
+        expect(groovy).toBe(`${encodedName(name, '.groovy')}.groovy`);
+        expect(bytes(js)).toBeLessThanOrEqual(255);
+        expect(bytes(groovy)).toBeLessThanOrEqual(255);
+        if (length <= 252) expect(js).toBe(`${name}.js`);
+        else expect(js).toMatch(/^n+~[0-9a-f]{8}\.js$/);
+        if (length <= 248) expect(groovy).toBe(`${name}.groovy`);
+        else expect(groovy).toMatch(/^n{239}~[0-9a-f]{8}\.groovy$/);
+      }
+    );
+
+    it('gives a Groovy name of 249 bytes the checksum of the whole name, so that two names that start alike have their own files, and the same files in every pull', () => {
+      const first = `${'n'.repeat(248)}a`;
+      const second = `${'n'.repeat(248)}b`;
+
+      const one = textFileOf(first, 'GROOVY');
+      const two = textFileOf(second, 'GROOVY');
+
+      expect(one).not.toBe(two);
+      expect(textFileOf(first, 'GROOVY')).toBe(one);
+      expect(bytes(one)).toBeLessThanOrEqual(255);
+    });
+
+    it('counts the bytes of a name, not its characters, for both endings', () => {
+      // 124 two-byte characters are 248 bytes: they fit before `.groovy`; one more byte does not
+      const fits = 'é'.repeat(124);
+      const tooLong = `${fits}n`;
+
+      expect(textFileOf(fits, 'GROOVY')).toBe(`${fits}.groovy`);
+      expect(textFileOf(tooLong, 'GROOVY')).toMatch(/~[0-9a-f]{8}\.groovy$/);
+      expect(textFileOf(tooLong, 'JAVASCRIPT')).toBe(`${tooLong}.js`);
+    });
+  });
+
+  it('turns a text that is a list of lines into a text with a newline between the lines and at the end, and refuses what the JavaScript script refuses', () => {
+    const lines = (language: string, script: unknown) =>
+      splitOf(entryOf(A, 'Lines', language, { script }));
+
+    for (const script of [
+      ['def a = 1', 'a'],
+      ['one'],
+      [],
+      // a list with a hole, and a list that holds something that is not a text
+      Object.assign(new Array(3), { 0: 'a', 2: 'c' }),
+      ['a', 5],
+      5,
+      null,
+    ]) {
+      const js = lines('JAVASCRIPT', script);
+      const groovy = lines('GROOVY', script);
+
+      expect(groovy.findings).toEqual(js.findings);
+      expect(groovy.fileSet.files).toHaveLength(js.fileSet.files.length);
+      if (js.fileSet.files.length > 0) {
+        expect(configAndText(groovy).text).toBe(configAndText(js).text);
+      }
+    }
+    expect(configAndText(lines('GROOVY', ['def a = 1', 'a'])).text).toBe(
+      'def a = 1\na\n'
+    );
+  });
+});
+
+describe('a pull of the scripts', () => {
+  const routes = (...entries: Record<string, unknown>[]) => ({
+    [REALMS_ROUTE]: realmsAnswer('/', 'alpha'),
+    [`GET ${amRealm('alpha')}/scripts?_queryFilter=true`]: listAnswer(
+      ...entries
+    ),
+  });
+
+  it('gives a Groovy script and a JavaScript script two files each, exactly the files of the split of the same list', async () => {
+    const entries = [
+      entryOf(A, 'Old Groovy', 'GROOVY'),
+      entryOf(B, 'New Groovy', 'GROOVY', { default: true }),
+      entryOf(C, 'Plain', 'JAVASCRIPT'),
+    ];
+    const tenant = routedTenant(routes(...entries));
+
+    const result = await pullScriptsConfig({ state: tenant.state });
+
+    expect(result.findings).toEqual([]);
+    expect(result.fileSet.files).toEqual(splitOf(...entries).fileSet.files);
+    expect(result.fileSet.files).toHaveLength(6);
+    expect(
+      result.fileSet.files
+        .map(({ path }) => path)
+        .filter((path) => path.endsWith('.groovy'))
+    ).toHaveLength(2);
+  });
+
+  it('gives a Groovy script that a selection names its files and no finding, by id, by name and by prefix', async () => {
+    const entries = [
+      entryOf(A, 'Matrix Groovy', 'GROOVY'),
+      entryOf(C, 'Plain', 'JAVASCRIPT'),
+    ];
+    for (const select of [
+      { id: A },
+      { name: 'Matrix Groovy' },
+      { prefixes: ['Matrix'] },
+    ]) {
+      const result = await pullScriptsConfig({
+        realm: 'alpha',
+        select,
+        state: routedTenant(routes(...entries)).state,
+      });
+
+      expect(result.findings).toEqual([]);
+      expect(result.fileSet.files.map(({ path }) => path)).toEqual([
+        CONFIG('alpha', A),
+        `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy`,
+      ]);
+    }
+  });
+});
+
+describe('a pull then a push, with no change at the tenant', () => {
+  /** Pull the entries, push the files to a tenant that holds the entries, and say what was written. */
+  const roundTrip = async (
+    entries: Record<string, unknown>[],
+    held: Record<string, unknown>[] = entries
+  ) => {
+    const pulled = splitOf(...entries);
+    const tenant = writingTenant(
+      Object.fromEntries(
+        held.map((entry) => [heldAt('alpha', entry._id as string), entry])
+      )
+    );
+    const outcomes = await pushScriptsConfig({
+      reader: readerOf(
+        Object.fromEntries(
+          pulled.fileSet.files.map(({ path, content }) => [path, content])
+        )
+      ),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+    return { outcomes, bodies: putBodies(tenant), pulled };
+  };
+
+  it.each([
+    ['JAVASCRIPT', 'JAVASCRIPT'],
+    ['GROOVY', 'GROOVY'],
+    ['KOTLIN, a language that the tenant does not know', 'KOTLIN'],
+  ])(
+    'writes nothing for a script of the language %s whose text ends with a newline',
+    async (_why, language) => {
+      const entries = [entryOf(A, 'Round', language)];
+
+      const { outcomes, bodies } = await roundTrip(entries);
+
+      expect(outcomes).toEqual([{ id: `alpha/${A}` }]);
+      expect(bodies).toEqual([]);
+    }
+  );
+
+  it.each(['JAVASCRIPT', 'GROOVY', 'KOTLIN'])(
+    'writes a script of the language %s whose text has no newline at its end once, with the language it has and the text with the newline, and nothing the next time',
+    async (language) => {
+      const bare = entryOf(A, 'Bare', language, { script: encode('a = 1;') });
+
+      const first = await roundTrip([bare]);
+
+      expect(first.bodies).toHaveLength(1);
+      expect(first.bodies[0].language).toBe(language);
+      expect(decode(first.bodies[0].script as string)).toBe('a = 1;\n');
+      // the tenant now holds what was sent
+      const second = await roundTrip([first.bodies[0]]);
+      expect(second.bodies).toEqual([]);
+      expect(second.outcomes).toEqual([{ id: `alpha/${A}` }]);
+    }
+  );
+
+  it('writes nothing for a tree of scripts of three languages, and one write for the script whose text changed at the tenant', async () => {
+    const entries = [
+      entryOf(A, 'Groovy One', 'GROOVY'),
+      entryOf(B, 'Kotlin One', 'KOTLIN'),
+      entryOf(C, 'Javascript One', 'JAVASCRIPT'),
+    ];
+
+    const same = await roundTrip(entries);
+    const changed = await roundTrip(entries, [
+      entries[0],
+      { ...entries[1], script: encode('changed at the tenant\n') },
+      entries[2],
+    ]);
+
+    expect(same.bodies).toEqual([]);
+    expect(same.outcomes).toEqual(
+      [A, B, C].map((id) => ({ id: `alpha/${id}` }))
+    );
+    expect(changed.bodies.map(({ _id, language }) => [_id, language])).toEqual([
+      [B, 'KOTLIN'],
+    ]);
+  });
+
+  it('keeps pushing a tree that was pulled before the ending was chosen by the language: a Groovy text in a `.js` file, with the language of its JSON, writes nothing for an unchanged script', async () => {
+    const entry = entryOf(A, 'Old Layout', 'GROOVY');
+    const files = filesOfEntity(
+      'alpha',
+      entry,
+      'scripts-content/AUTHENTICATION_SERVER_SIDE/Old Layout.js'
+    );
+    const tenant = writingTenant({ [heldAt('alpha', A)]: entry });
+
+    const outcomes = await pushScriptsConfig({
+      reader: readerOf(files),
+      realm: 'alpha',
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: `alpha/${A}` }]);
+    expect(putBodies(tenant)).toEqual([]);
+  });
+});
+
+describe('a script whose language changes at the tenant between two pulls', () => {
+  it('has the files of both endings after the second pull: the new configuration refers to the new text, the old text is not referred to, and a push reads the file that the configuration names', async () => {
+    const before = splitOf(entryOf(A, 'Changing', 'JAVASCRIPT'));
+    const after = splitOf(entryOf(A, 'Changing', 'GROOVY'));
+    const asFiles = (result: ReturnType<typeof splitOf>) =>
+      Object.fromEntries(
+        result.fileSet.files.map(({ path, content }) => [path, content])
+      );
+    // the folder after the second pull: the second set over the first, as a pull that does not clean leaves it
+    const folder = { ...asFiles(before), ...asFiles(after) };
+
+    expect(configAndText(after).config.script).toEqual({
+      file: 'scripts-content/AUTHENTICATION_SERVER_SIDE/Changing.groovy',
+    });
+    expect(
+      Object.keys(folder)
+        .filter((path) => !path.endsWith('.json'))
+        .sort()
+    ).toEqual([
+      `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Changing.groovy`,
+      `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Changing.js`,
+    ]);
+    const pushing = async (files: Record<string, string>, held: unknown) => {
+      const tenant = writingTenant({ [heldAt('alpha', A)]: held });
+      const outcomes = await pushScriptsConfig({
+        reader: readerOf(files),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+      return { outcomes, bodies: putBodies(tenant) };
+    };
+
+    // the tenant holds the Groovy script: the folder after the second pull is a no-op, and the first set still says JAVASCRIPT
+    const noop = await pushing(folder, entryOf(A, 'Changing', 'GROOVY'));
+    const old = await pushing(
+      asFiles(before),
+      entryOf(A, 'Changing', 'GROOVY')
+    );
+
+    expect(noop.outcomes).toEqual([{ id: `alpha/${A}` }]);
+    expect(noop.bodies).toEqual([]);
+    expect(old.bodies.map(({ language }) => language)).toEqual(['JAVASCRIPT']);
+  });
+});
+
+describe('the helper that gives the ending', () => {
+  it('is the same for the text file of a script that the name `nameInFolder` makes a folder of', () => {
+    const context = 'SOCIAL_IDP_PROFILE_TRANSFORMATION';
+    const result = splitOf(
+      entryOf(A, 'Profile Mapping', 'GROOVY', { context })
+    );
+
+    expect(configAndText(result).textPath).toBe(
+      `${FOLDER('alpha')}/scripts-content/${nameInFolder(context)}/${encodedName('Profile Mapping', '.groovy')}.groovy`
+    );
+  });
 });
