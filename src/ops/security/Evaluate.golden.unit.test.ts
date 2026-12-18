@@ -616,7 +616,10 @@ cases.push(
   }
 );
 
-/** The cases, for the pin of `Evaluate.pin.unit.test.ts`, which is about the names of the findings and reads the same corpus. */
+/**
+ * The cases, for the pin of `Evaluate.pin.unit.test.ts`, which is about the names of the findings and reads the same corpus.
+ * The pin imports this module with `describe` held back, so this module registers tests only through `describe`: never `it`, `test`, `beforeAll`, `beforeEach`, `afterAll` or `afterEach` at the top level of this file (the pin fails if it does).
+ */
 export const goldenCases = cases;
 
 /** The digest of what a scan and the simulation of its mitigation answer for one case. */

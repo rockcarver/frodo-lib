@@ -14,9 +14,15 @@
  * identity }` of the findings that the case makes, and one baseline that a scan
  * wrote before the finding listed more than one plan.
  *
- * The table is never edited. A change that moves a digest here has made an id,
- * a fingerprint or an identity depend on something else than what the finding
- * is, and every baseline that people hold stops matching: undo that change.
+ * The table `PIN` is append-only by design. A row that is there is never edited
+ * and never removed (the first test counts the rows and looks for every one of
+ * them among the golden cases). A change that moves a digest here has made an
+ * id, a fingerprint or an identity depend on something else than what the
+ * finding is, and every baseline that people hold stops matching: undo that
+ * change. A golden case that is new (a new check, a new inline fixture, a new
+ * probe) does not edit `PIN`: the slice that adds the case lists it in the
+ * second table, `ADDED_LATER`, with one line that says why it is not pinned,
+ * and the first test requires every golden case to be in one of the two tables.
  * The golden test next to it follows the whole report, so its digests move when
  * the report does, on purpose and with a line in the pull request; these do not.
  */
@@ -31,12 +37,31 @@ import type { SecurityBaseline } from './SecurityTypes';
 
 // The cases are the ones of the golden test, which builds them at the top of
 // its module and registers its own tests below: the registration is left out
-// here, so that the golden tests run in their own file only.
-const realDescribe = globalThis.describe;
-globalThis.describe = (() => undefined) as unknown as typeof describe;
+// here, so that the golden tests run in their own file only. Every function
+// that registers a test is held back and counted while the module is imported,
+// so that a registration other than `describe` at the top level of the golden
+// test (one that would be left out here without a word) fails the last test.
+const registering = [
+  'describe',
+  'it',
+  'test',
+  'beforeAll',
+  'beforeEach',
+  'afterAll',
+  'afterEach',
+] as const;
+const globals = globalThis as unknown as Record<string, unknown>;
+const real = new Map<string, unknown>(
+  registering.map((name) => [name, globals[name]])
+);
+const heldBack: string[] = [];
+for (const name of registering)
+  globals[name] = () => {
+    heldBack.push(name);
+  };
 const { goldenCases } = await import('./Evaluate.golden.unit.test').finally(
   () => {
-    globalThis.describe = realDescribe;
+    for (const [name, original] of real) globals[name] = original;
   }
 );
 
@@ -219,11 +244,38 @@ const PIN: Record<string, string> = {
   'password.min-length: a parameter on its minimum': '89b9672ddb27e0346f7d',
 };
 
+/** The number of rows that `PIN` was written with. A row is never removed, so this number never falls. */
+const PIN_ROWS = 91;
+
+/**
+ * The golden cases that came after `PIN` was written: the name of the case, and
+ * one line that says why it is not pinned. A slice that adds a golden case adds
+ * its line here and never touches `PIN`.
+ */
+const ADDED_LATER: Record<string, string> = {};
+
 describe('what names a finding does not depend on its mitigation', () => {
-  it('has a digest for every golden case, and for every inline fixture of every bundled check', () => {
+  it('has a digest for every golden case that existed, loses no row, and lists every case that came later', () => {
     const names = goldenCases.map((entry) => entry.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(Object.keys(PIN).sort()).toEqual([...names].sort());
+    // no row has gone, and no case that was pinned has gone
+    expect(Object.keys(PIN)).toHaveLength(PIN_ROWS);
+    expect(Object.keys(PIN).filter((name) => !names.includes(name))).toEqual(
+      []
+    );
+    // a case that came later says why it is not pinned, on one line
+    for (const [name, reason] of Object.entries(ADDED_LATER)) {
+      expect(Object.hasOwn(PIN, name)).toBe(false);
+      expect(names).toContain(name);
+      expect(reason).toMatch(/^\S[^\n]*\S$/);
+    }
+    // every case is in one of the two tables
+    expect(
+      names.filter(
+        (name) => !Object.hasOwn(PIN, name) && !Object.hasOwn(ADDED_LATER, name)
+      )
+    ).toEqual([]);
+    // and every inline fixture of every bundled check is one of the cases
     const fixtures = new Set(
       goldenCases
         .filter((entry) => entry.name.startsWith(`${entry.check.id}: `))
@@ -234,11 +286,17 @@ describe('what names a finding does not depend on its mitigation', () => {
         expect(fixtures).toContain(`${entry.check.id}: ${fixture.name}`);
   });
 
-  it('gives every case the id, the fingerprint and the identity that it had', async () => {
+  it('gives every pinned case the id, the fingerprint and the identity that it had', async () => {
     const actual: Record<string, string> = {};
     for (const entry of goldenCases)
-      actual[entry.name] = digestOf(await namesOf(entry));
+      if (Object.hasOwn(PIN, entry.name))
+        actual[entry.name] = digestOf(await namesOf(entry));
     expect(actual).toEqual(PIN);
+  });
+
+  it('is read from a golden test that registers its tests only through describe', () => {
+    expect(heldBack).toContain('describe');
+    expect(heldBack.filter((name) => name !== 'describe')).toEqual([]);
   });
 });
 
