@@ -4118,7 +4118,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'low',
     notes:
-      'Reads realm security configuration (and, for the component idm, the Identity Management access rules, which have no realm) and returns allow-listed findings with explicit coverage; never applies mitigations. The components option selects what is covered. Deferred to W7 for MCP policy review.',
+      'Reads realm security configuration (and, for the component idm, the Identity Management access rules, which have no realm) and returns allow-listed findings with explicit coverage, each with its mitigation as a list of plans (one for each level that applies to it); never applies mitigations. The components option selects what is covered. Deferred to W7 for MCP policy review.',
   },
   'security.describe': {
     excluded: true,
@@ -4129,7 +4129,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'low',
     notes:
-      'Describes an already obtained finding without additional tenant reads. Deferred to W7 for MCP policy review.',
+      'Describes an already obtained finding, with its mitigation as a list of plans, without additional tenant reads. Deferred to W7 for MCP policy review.',
   },
   'security.checks.load': {
     excluded: true,
@@ -4195,7 +4195,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     mutating: false,
     riskClass: 'medium',
     notes:
-      'Does not write to the tenant: reads the sources of the checks of the given findings once and plans their mitigations on the data that is there now. The result holds, in writes, the raw configuration values that would be written and the values they replace (whole and unmasked, so they can include secrets that a finding never shows: see https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md), and must be handled like the configuration itself: do not print, log, store or send it. The printable form is report. The read-only dispatch takes only count, read, list and search, so this method stays out of it. Deferred to W7 for MCP policy review.',
+      'Does not write to the tenant: reads the sources of the checks of the given findings once and plans their mitigations on the data that is there now. The result holds, in writes, the raw configuration values that would be written and the values they replace (whole and unmasked, so they can include secrets that a finding never shows: see https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md), and must be handled like the configuration itself: do not print, log, store or send it. The printable form is report, the plan of the first level of the finding. The read-only dispatch takes only count, read, list and search, so this method stays out of it. Deferred to W7 for MCP policy review.',
   },
   'security.mitigate.apply': {
     excluded: true,
