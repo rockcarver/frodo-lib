@@ -61,7 +61,7 @@ describe('bundled security catalogue', () => {
         for (const finding of findings)
           expect(finding.origin).toBe(check.origin);
         if (fixture.expectTo !== undefined) {
-          const actual = findings[0].mitigation.steps.find(
+          const actual = findings[0].mitigation[0].steps.find(
             (step) => step.writes
           )?.to;
           expect(JSON.stringify(actual)).toBe(JSON.stringify(fixture.expectTo));
@@ -139,7 +139,7 @@ describe('catalogue layers', () => {
       readSource: () => ({ maxIdleTime: 30 }),
     });
     expect(findings[0].origin).toBe('custom');
-    expect(findings[0].mitigation.warning).toContain('Custom mitigation');
+    expect(findings[0].mitigation[0].warning).toContain('Custom mitigation');
   });
 
   it('assembles a standalone customer check into its own layer', () => {
@@ -184,8 +184,8 @@ describe('catalogue layers', () => {
       readSource: () => ({ maxIdleTime: 30 }),
     });
     expect(disabledRun.findings[0].origin).toBe('custom');
-    expect(disabledRun.findings[0].mitigation.warning).toBeDefined();
-    expect(disabledRun.findings[0].mitigation.strategy).toBe('manual');
+    expect(disabledRun.findings[0].mitigation[0].warning).toBeDefined();
+    expect(disabledRun.findings[0].mitigation[0].strategy).toBe('manual');
 
     const enabled = loadSecurityCatalogue({
       layers: [layer],
@@ -364,7 +364,7 @@ describe('source handling and evidence', () => {
     });
     expect(JSON.stringify(findings)).not.toContain(secret);
     expect(findings[0].evidence.maxIdleTime).toBe('[object omitted]');
-    expect(findings[0].mitigation.steps[0].from).toBe('[object omitted]');
+    expect(findings[0].mitigation[0].steps[0].from).toBe('[object omitted]');
     const data: Record<string, unknown> = {};
     expect(() => securitySetPath(data, '__proto__.polluted', true)).toThrow(
       'Unsafe mitigation write path'
@@ -629,7 +629,7 @@ describe('the values a mitigation plan would write are bounded', () => {
     });
     expect(unreadable).toEqual([]);
     expect(findings).toHaveLength(1);
-    return findings[0].mitigation.steps.find((step) => step.writes)!;
+    return findings[0].mitigation[0].steps.find((step) => step.writes)!;
   };
   const big = 'x'.repeat(5 * 1024 * 1024);
 
@@ -861,7 +861,7 @@ describe('the values a mitigation plan would write are bounded', () => {
       realm: 'alpha',
       readSource: () => ({ validator: [] }),
     });
-    const step = findings[0].mitigation.steps.find((item) => item.writes)!;
+    const step = findings[0].mitigation[0].steps.find((item) => item.writes)!;
     expect(step.to).toMatchObject({ type: 'length-based', enabled: true });
   });
 

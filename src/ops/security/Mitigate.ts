@@ -5,6 +5,7 @@ import {
   runSecurityChecks,
   securityAssertionsHold,
   securityFindingIdMatches,
+  securityFirstMitigationPlan,
   type SecurityFindingCapture,
 } from './Evaluate';
 import { securityOwnMember } from './Safety';
@@ -331,7 +332,7 @@ export async function resolveSecurityWritePlansDetailed({
       };
       continue;
     }
-    const report = structuredClone(fresh.mitigation);
+    const report = structuredClone(securityFirstMitigationPlan(fresh));
     if (check.mitigation.strategy === 'manual') {
       plans[index] = { ...known, status: 'manual', writes: [], report };
       continue;

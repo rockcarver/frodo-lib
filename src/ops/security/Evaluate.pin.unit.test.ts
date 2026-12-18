@@ -1,0 +1,411 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only Evaluate.pin
+ *
+ * A pin of what NAMES a finding: its id, its fingerprint and its identity.
+ *
+ * A baseline, an acknowledgement and a reader of the scan all find a finding
+ * again by one of these three, so none of them may depend on what the finding
+ * proposes to do about itself: not on the shape of its `mitigation`, not on the
+ * number of plans that it lists, not on a level, not on a word of a plan. This
+ * file holds, for every case of the golden test and so for every inline fixture
+ * of every bundled check, one digest of the list of `{ id, fingerprint,
+ * identity }` of the findings that the case makes, and one baseline that a scan
+ * wrote before the finding listed more than one plan.
+ *
+ * The table `PIN` is append-only by design. A row that is there is never edited
+ * and never removed (the first test counts the rows and looks for every one of
+ * them among the golden cases). A change that moves a digest here has made an
+ * id, a fingerprint or an identity depend on something else than what the
+ * finding is, and every baseline that people hold stops matching: undo that
+ * change. A golden case that is new (a new check, a new inline fixture, a new
+ * probe) does not edit `PIN`: the slice that adds the case lists it in the
+ * second table, `ADDED_LATER`, with one line that says why it is not pinned,
+ * and the first test requires every golden case to be in one of the two tables.
+ * The golden test next to it follows the whole report, so its digests move when
+ * the report does, on purpose and with a line in the pull request; these do not.
+ */
+import { createHash } from 'node:crypto';
+import StateImpl from '../../shared/State';
+import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import { runSecurityChecks } from './Evaluate';
+import { securityFindingIdentity } from './Identity';
+import { scanSecurity } from './SecurityOps';
+import type { SecurityBaseline } from './SecurityTypes';
+
+// The cases are the ones of the golden test, which builds them at the top of
+// its module and registers its own tests below: the registration is left out
+// here, so that the golden tests run in their own file only. Every function
+// that registers a test is held back and counted while the module is imported,
+// so that a registration other than `describe` at the top level of the golden
+// test (one that would be left out here without a word) fails the last test.
+const registering = [
+  'describe',
+  'it',
+  'test',
+  'beforeAll',
+  'beforeEach',
+  'afterAll',
+  'afterEach',
+] as const;
+const globals = globalThis as unknown as Record<string, unknown>;
+const real = new Map<string, unknown>(
+  registering.map((name) => [name, globals[name]])
+);
+const heldBack: string[] = [];
+for (const name of registering)
+  globals[name] = () => {
+    heldBack.push(name);
+  };
+const { goldenCases } = await import('./Evaluate.golden.unit.test').finally(
+  () => {
+    for (const [name, original] of real) globals[name] = original;
+  }
+);
+
+const policy = policyJson as Record<string, unknown>;
+
+/** The digest of a list: 20 characters of the SHA-256 of its JSON. */
+const digestOf = (value: unknown): string =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 20);
+
+/** What names the findings of one case, in the order that the scan makes them. */
+const namesOf = async (entry: (typeof goldenCases)[number]) => {
+  const { check, data, params } = entry;
+  const { findings } = await runSecurityChecks({
+    checks: [check],
+    policy,
+    deployment: check.applies.deployments[0],
+    realm: 'alpha',
+    readSource: () => structuredClone(data),
+    params: { [check.id]: params ?? {} },
+  });
+  return findings.map((finding) => ({
+    id: finding.id,
+    fingerprint: finding.fingerprint,
+    identity: securityFindingIdentity(finding),
+  }));
+};
+
+/** The digest of the names of the findings of every case, by the name of the case. Written on the code before a finding listed its mitigation as a list of plans. */
+const PIN: Record<string, string> = {
+  'authn.lockout-disabled: lockout off is a finding': '89ef913b9c3a98df6dec',
+  'authn.lockout-disabled: lockout on is clean': '4f53cda18c2baa0c0354',
+  'authn.tree-cookie-not-httponly: journey cookie readable by scripts':
+    'e36e090602afa10f947a',
+  'authn.tree-cookie-not-httponly: HttpOnly set is clean':
+    '4f53cda18c2baa0c0354',
+  'session.idle-timeout-long: 30 minutes exceeds the 15 minute default':
+    '8cbd1d4643f3140237f1',
+  'session.idle-timeout-long: 15 minutes is clean': '4f53cda18c2baa0c0354',
+  'session.max-time-long: 8 hours exceeds the default': '88738bbd96be0a5758b0',
+  'session.max-time-long: 2 hours is clean': '4f53cda18c2baa0c0354',
+  'oauth2.pkce-not-enforced: PKCE off (string value as exported)':
+    '56c5ef4453125cdcd58e',
+  'oauth2.pkce-not-enforced: PKCE enforced': '4f53cda18c2baa0c0354',
+  'oauth2.client.insecure-redirect: http redirect is a finding':
+    'd67bfa5075239547ada7',
+  'oauth2.client.insecure-redirect: https redirect is clean':
+    '4f53cda18c2baa0c0354',
+  'oauth2.client.insecure-redirect: an upper-case scheme is a finding':
+    '923b6436125799717c77',
+  'oauth2.client.insecure-redirect: a mixed-case scheme is a finding':
+    '6b02fff8cf965efedaf9',
+  'oauth2.client.insecure-redirect: a scheme after white space is a finding':
+    'de08e741dadbaf5ff22e',
+  'oauth2.client.insecure-redirect: a wildcard host is a finding':
+    '6d4a26828ce0be5887f1',
+  'oauth2.client.implicit-grant: implicit is removed, others kept':
+    '4463b066fd2e8725e86b',
+  'oauth2.client.implicit-grant: code flow only is clean':
+    '4f53cda18c2baa0c0354',
+  'oauth2.client.password-grant: password grant is a finding':
+    '880598cb8b40d482cc6e',
+  'oauth2.client.password-grant: implicit only is clean for this check':
+    '4f53cda18c2baa0c0354',
+  'password.min-length: 8 is raised to the policy default':
+    '6ef1e099789082875036',
+  'password.min-length: operator picks 14': '6ef1e099789082875036',
+  'password.min-length: 16 is clean': '4f53cda18c2baa0c0354',
+  'password.min-length: a disabled validator with 20 enforces nothing':
+    'c1c43e05b7e487744959',
+  'password.min-length: a disabled weak and an enabled strong validator is clean':
+    '4f53cda18c2baa0c0354',
+  'password.min-length: no length validator': '3d00d364609209b3b176',
+  'password.min-length: an empty validator list': '89b9672ddb27e0346f7d',
+  'password.min-length: no validator list': '89b9672ddb27e0346f7d',
+  'password.min-length: a weak enabled validator beside a strong disabled one':
+    'de20002fbbad62a26c56',
+  'password.no-repeated-characters: policy lacks the validator':
+    '7a146a343c5850c64d6a',
+  'password.no-repeated-characters: policy has it': '4f53cda18c2baa0c0354',
+  'password.no-repeated-characters: the validator is switched off':
+    '3315616dedc0cce04c1e',
+  'password.no-repeated-characters: an empty validator list':
+    'bc4447af27906fe70813',
+  'password.no-repeated-characters: no validator list': 'bc4447af27906fe70813',
+  'password.no-dictionary: policy lacks the validator': '552b3d83bf01b3084f6d',
+  'password.no-dictionary: policy has it': '4f53cda18c2baa0c0354',
+  'password.no-dictionary: the validator is switched off':
+    '09e2c4b0ec24386ae6c5',
+  'password.no-dictionary: an empty validator list': '4831b4588bcf5d8d8182',
+  'password.no-dictionary: no validator list': '4831b4588bcf5d8d8182',
+  'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
+    '6874a82d1fd43bb44899',
+  'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.session-not-gated: the incident path is a finding':
+    'e2dd9ae3c866f3515f89',
+  'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
+    'be864ec191cb1d48636e',
+  'journey.session-not-gated: a gated journey is clean': '4f53cda18c2baa0c0354',
+  'journey.session-not-gated: a path past an opaque node is not definite':
+    '4f53cda18c2baa0c0354',
+  'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
+    '4bb0d0643f9377a252d2',
+  'journey.session-not-gated-no-subject: a gated journey is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
+    'f4089363ab67e2dfd1eb',
+  'journey.inner-journey-directly-callable: a fragment that is already inner only is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.inner-journey-directly-callable: a gated journey that others evaluate is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.open-registration-session: a path that creates an account and issues a session is a finding':
+    'c2e09991ce2c4d9f19d8',
+  'journey.open-registration-session: a gated registration is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.open-registration-session: a registration that waits for a verified mailbox is gated, so it is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.session-bound-ungated: an ungated path from Get Session Data is a finding':
+    'a0ccb262e8459944e558',
+  'journey.session-bound-ungated: a gated journey is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.gate-condition-reaches-success: an expired outcome that leads to Success is a finding':
+    'fab2709075d76eb44811',
+  'journey.gate-condition-reaches-success: a gated journey is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.session-gate-unverifiable: a path past an unknown node is a finding':
+    '3227e521ad4fb34eecbc',
+  'journey.session-gate-unverifiable: a gated journey is clean':
+    '4f53cda18c2baa0c0354',
+  'journey.custom-gate-undeclared: a decision-shaped unknown node is a finding':
+    '776144307f0d2433ea1e',
+  'journey.custom-gate-undeclared: a gated journey is clean':
+    '4f53cda18c2baa0c0354',
+  'authn.demo-key-alias: the demo key alias is a finding':
+    'fbfa02f08b265970b6e5',
+  'authn.demo-key-alias: another key alias is clean': '4f53cda18c2baa0c0354',
+  'oauth2.client.idtoken-not-encrypted: an openid client without encryption is a finding':
+    '4343ee4abf9610913072',
+  'oauth2.client.idtoken-not-encrypted: an encrypting client is clean':
+    '4f53cda18c2baa0c0354',
+  'oauth2.client.password-grant: 1500 grant types and a 5000 character entry':
+    'ed842dacffcf983c607c',
+  'oauth2.client.implicit-grant: two clients whose ids differ beyond the cut':
+    'da5fe20bcae61268f0c0',
+  'oauth2.client.insecure-redirect: user info in an address':
+    'cae9bedf73d5bf11f6e7',
+  'probe set: a list that holds a template': '315d1fe2bba49161ab01',
+  'probe set: a literal of 1400 items': '315d1fe2bba49161ab01',
+  'probe set: a step that does not clear the finding': 'f0cf873e302070bf23bd',
+  'probe remove-values: the values of a list': 'f0cf873e302070bf23bd',
+  'probe remove-values: matching an expression': 'f0cf873e302070bf23bd',
+  'probe remove-values: a list of 1500 items and a text of 5000 characters':
+    '32865d4206b2e9ac8915',
+  'probe add-element: a value that holds a template': '8e6c09d20289800dbfad',
+  'probe when: a step that is left out': 'f0cf873e302070bf23bd',
+  'probe set-in-element: an element chosen by a predicate':
+    '8e6c09d20289800dbfad',
+  'probe set-in-element: a hostile value and a long type':
+    '8e6c09d20289800dbfad',
+  'probe foreach: one step for each item that a where keeps':
+    '8e6c09d20289800dbfad',
+  'probe foreach: a step that turns the list into a scalar':
+    '8e6c09d20289800dbfad',
+  'probe select: the element that the evaluation selects':
+    '26f268b6fb58d45ba60a',
+  'probe manual: no script and a parameter': 'f0cf873e302070bf23bd',
+  'probe add-element: a literal of 1200 items and 20 levels':
+    '8e6c09d20289800dbfad',
+  'probe set-in-element: a literal of 1200 items': '8e6c09d20289800dbfad',
+  'probe set: a literal of 20 levels': '315d1fe2bba49161ab01',
+  'probe remove-values: items that are lists and objects':
+    'bd418814431858c15264',
+  'probe set-in-element: an element that has a type and an id':
+    '3027645ad7c165f03cc9',
+  'probe set-in-element: an element that has an id and no type':
+    'f32d52153edecc9fc866',
+  'probe set-in-element: an element that has neither a type nor an id':
+    'f32d52153edecc9fc866',
+  'password.min-length: a parameter on its maximum': '89b9672ddb27e0346f7d',
+  'password.min-length: a parameter on its minimum': '89b9672ddb27e0346f7d',
+};
+
+/** The number of rows that `PIN` was written with. A row is never removed, so this number never falls. */
+const PIN_ROWS = 91;
+
+/**
+ * The golden cases that came after `PIN` was written: the name of the case, and
+ * one line that says why it is not pinned. A slice that adds a golden case adds
+ * its line here and never touches `PIN`.
+ */
+const ADDED_LATER: Record<string, string> = {};
+
+describe('what names a finding does not depend on its mitigation', () => {
+  it('has a digest for every golden case that existed, loses no row, and lists every case that came later', () => {
+    const names = goldenCases.map((entry) => entry.name);
+    expect(new Set(names).size).toBe(names.length);
+    // no row has gone, and no case that was pinned has gone
+    expect(Object.keys(PIN)).toHaveLength(PIN_ROWS);
+    expect(Object.keys(PIN).filter((name) => !names.includes(name))).toEqual(
+      []
+    );
+    // a case that came later says why it is not pinned, on one line
+    for (const [name, reason] of Object.entries(ADDED_LATER)) {
+      expect(Object.hasOwn(PIN, name)).toBe(false);
+      expect(names).toContain(name);
+      expect(reason).toMatch(/^\S[^\n]*\S$/);
+    }
+    // every case is in one of the two tables
+    expect(
+      names.filter(
+        (name) => !Object.hasOwn(PIN, name) && !Object.hasOwn(ADDED_LATER, name)
+      )
+    ).toEqual([]);
+    // and every inline fixture of every bundled check is one of the cases
+    const fixtures = new Set(
+      goldenCases
+        .filter((entry) => entry.name.startsWith(`${entry.check.id}: `))
+        .map((entry) => entry.name)
+    );
+    for (const entry of goldenCases)
+      for (const fixture of entry.check.tests ?? [])
+        expect(fixtures).toContain(`${entry.check.id}: ${fixture.name}`);
+  });
+
+  it('gives every pinned case the id, the fingerprint and the identity that it had', async () => {
+    const actual: Record<string, string> = {};
+    for (const entry of goldenCases)
+      if (Object.hasOwn(PIN, entry.name))
+        actual[entry.name] = digestOf(await namesOf(entry));
+    expect(actual).toEqual(PIN);
+  });
+
+  it('is read from a golden test that registers its tests only through describe', () => {
+    expect(heldBack).toContain('describe');
+    expect(heldBack.filter((name) => name !== 'describe')).toEqual([]);
+  });
+});
+
+const state = StateImpl({
+  deploymentType: 'cloud',
+  host: 'https://example.invalid/am',
+});
+const when = new Date('2026-12-08T10:00:00Z');
+const scanOptions = {
+  state,
+  realm: 'alpha',
+  versions: { lib: NEWEST_VERSION },
+  checks: ['authn.lockout-disabled', 'session.idle-timeout-long'],
+  now: when,
+  readSource: (source: string) =>
+    source === 'authn-settings'
+      ? { accountlockout: { loginFailureLockoutMode: false } }
+      : { maxIdleTime: 30 },
+};
+
+/** The baseline that a scan of `scanOptions` wrote before a finding listed its mitigation as a list of plans, as that scan wrote it. */
+const WRITTEN_BY_AN_EARLIER_SCAN = {
+  schema: 1,
+  environment: {
+    host: 'https://example.invalid/am',
+    deployment: 'cloud',
+    realms: ['/alpha'],
+    components: ['am', 'idm'],
+  },
+  tool: {
+    frodoLib: '5.0.0-72',
+    catalogue: {
+      version: '2026-12-10',
+      layers: [
+        {
+          name: '2026-12-10',
+          origin: 'frodo',
+          checks: 22,
+          declared: 22,
+          sha256:
+            '9ba961f211a3563ef968fad422bce58d6e132bc013e631dc4066da78fa06c79f',
+        },
+      ],
+    },
+  },
+  policySha256:
+    '1ff5a91f2aa82ebdd217f5b343bf20806878178c258a21c617b3428328c5a04c',
+  findings: {
+    'SEC-ATH-5A9D4C1D': {
+      component: 'am',
+      realm: '/alpha',
+      check: 'authn.lockout-disabled',
+      subject: {
+        type: 'authn-settings',
+        id: '/alpha',
+      },
+      risk: 'high',
+      fingerprint: 'a0eddf3fb3ee',
+      status: 'open',
+      firstSeen: '2026-12-08',
+      lastSeen: '2026-12-08',
+    },
+    'SEC-SES-B998955A': {
+      component: 'am',
+      realm: '/alpha',
+      check: 'session.idle-timeout-long',
+      subject: {
+        type: 'session-service',
+        id: '/alpha',
+      },
+      risk: 'medium',
+      fingerprint: 'e4f9e446da47',
+      status: 'open',
+      firstSeen: '2026-12-08',
+      lastSeen: '2026-12-08',
+    },
+  },
+  generatedAt: '2026-12-08T10:00:00.000Z',
+} as unknown as SecurityBaseline;
+
+/** A baseline without the stamp of the tool: the stamp says which files the catalogue was made of, and moves whenever one of them is edited, which says nothing about how a finding is found again. */
+const withoutStamp = (baseline: SecurityBaseline) => {
+  const { tool: _tool, ...rest } = baseline;
+  return rest;
+};
+
+describe('a baseline that an earlier scan wrote', () => {
+  it('is what a scan writes now, without a baseline to read', async () => {
+    const first = await scanSecurity(scanOptions);
+    expect(withoutStamp(first.nextBaseline)).toEqual(
+      withoutStamp(WRITTEN_BY_AN_EARLIER_SCAN)
+    );
+  });
+
+  it('finds every finding again as known, and is written again as it is', async () => {
+    const later = await scanSecurity({
+      ...scanOptions,
+      baseline: WRITTEN_BY_AN_EARLIER_SCAN,
+    });
+    expect(later.findings.length).toBe(2);
+    expect(later.findings.map((finding) => finding.status)).toEqual([
+      'known',
+      'known',
+    ]);
+    expect(later.summary.byStatus.known).toBe(2);
+    expect(later.summary.byStatus.new).toBe(0);
+    expect(later.summary.byStatus.resolved).toBe(0);
+    expect(withoutStamp(later.nextBaseline)).toEqual(
+      withoutStamp(WRITTEN_BY_AN_EARLIER_SCAN)
+    );
+  });
+});
