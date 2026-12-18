@@ -276,7 +276,9 @@ Tick every item, or know why it does not apply:
 13. **`provenance.json`** (below).
 14. **Normalize.** LF line ends, one final newline, ASCII lower-case paths, no trailing spaces, pretty-printed JSON. Keep the diff small: every byte that changes makes Claude Code ask its users again.
 
-`provenance.json` says where the text came from and what you changed. It is not served and has at most 2 KB. Schema 1, no other key:
+`provenance.json` says where the text came from and what you changed. It is not served and has at most 2 KB. Schema 1, no other key than the ones below. The two digest keys, `upstreamDigest` and `contentDigest`, are **not there yet**: they come later (see the last bullet), so the examples leave them out.
+
+**A public origin:**
 
 ```json
 {
@@ -291,9 +293,24 @@ Tick every item, or know why it does not apply:
   },
   "importedBy": "alice",
   "importedAt": "2026-12-18",
-  "upstreamDigest": "sha256:<64 hex digits>",
-  "adaptations": [1, 2, 3, 5, 7, 13, 14],
-  "contentDigest": "sha256:<64 hex digits>"
+  "adaptations": [1, 2, 3, 5, 7, 13, 14]
+}
+```
+
+**A private origin: no name, no path.** `source` holds the type and the two ids, and nothing that could name the repository or the folder:
+
+```json
+{
+  "schema": 1,
+  "origin": "imported",
+  "source": {
+    "type": "private",
+    "commit": "<40 hex digits>",
+    "tree": "<40 hex digits>"
+  },
+  "importedBy": "alice",
+  "importedAt": "2026-12-18",
+  "adaptations": [1, 2, 3, 5, 7, 13, 14]
 }
 ```
 
@@ -301,7 +318,7 @@ Tick every item, or know why it does not apply:
 - `source.type` is `public-repo` or `private`. **A provenance file, a pull request and a commit message never name a private repository, path or host.** For a private origin, `source` holds `type`, `commit` and `tree` only, and the original text is never stored. For a public one it also holds `repo` (`owner/name`) and `path`. `tree` is the git id of the source folder at that commit (`git rev-parse <commit>:<path>`).
 - `importedBy` is your GitHub login and `importedAt` the date, `YYYY-MM-DD`.
 - `adaptations` lists the numbers of the checklist items above that you applied (the checklist keeps its numbers).
-- `upstreamDigest` is the digest of the original files as you received them, and `contentDigest` the digest of the files that you ship (all files except `provenance.json`). Both are SHA-256 over the normalized files. The exact rule, and the command that prints it, come with the check script. Until then, leave the two digests out and say so in the pull request: a maintainer adds them in the review.
+- `upstreamDigest` (not yet) is the digest of the original files as you received them, and `contentDigest` (not yet) the digest of the files that you ship (all files except `provenance.json`). Both are SHA-256 over the normalized files. The exact rule, and the command that prints it, come with the check script. Leave both out now and keep your original copy: only you hold it, so only you can compute the first. Add both in a later pull request from you, once the check script exists. A maintainer does not add them for you.
 
 #### Checking your skill before the pull request
 
