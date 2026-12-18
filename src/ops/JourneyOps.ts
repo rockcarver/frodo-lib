@@ -562,7 +562,7 @@ export type Journey = {
     dependencies?: ConfigType[]
   ): Promise<PullResult>;
   /**
-   * EXPERIMENTAL: push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with the ids of the nodes kept and the journeys validated. The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
+   * EXPERIMENTAL: push the journeys of the realms from a file set: for each realm, read the folders of `realms/<realm folder>/journeys` in the order of their names (the tree in `<journey id>/<journey id>.json`, and the nodes in the files of `<journey id>/nodes/`, with the inner nodes of a page node in the folder of that node), check each journey for the ESVs that it names, and write the journeys of the realm with one call of `importJourneys`, with the ids of the nodes kept and the journeys validated (unless `validate` is `false`). The import writes the journeys in the order of what they need (an inner journey before the journey that uses it, whatever the order of the folders), and a journey that needs one that is neither installed nor in the file set fails alone.
    *
    * The id of a journey, and of each of its nodes, is the `_id` that its file holds, never the name of a folder or of a file, and it has to be one name (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`, control character or `${`, no blank at an end): a folder that holds one that is not, or a node of a type that is not, is the failed outcome of that folder and nothing is sent for it. Two folders that hold one id, or ids that differ only in case, are not both written: the first is written and the second is a failed outcome that names the path of the first.
    *
@@ -571,19 +571,23 @@ export type Journey = {
    * The dependencies (`dependencies`) are the keys of the types whose objects a journey needs and that are pushed with it: `journeys` and `scripts`, both when the list is left out. `scripts`: the scripts that the nodes of a journey name (as for a pull) are read from the files of the scripts of its realm, as a push of the scripts reads them (every file of `realms/<realm folder>/scripts/scripts-config`, once for each realm that has a journey that needs a script), and the import writes them before the nodes of the journey; the ESVs that their text names are checked with the journey, which is refused alone, with nothing written for it, when the tenant does not hold one, and a script that is the same as the tenant's is not written again. A journey that names a script that no file of its realm holds is a failed outcome that names the script, and nothing is sent for it. `journeys`: when a selection is given, the journeys that the selected ones need (the tree of an inner journey node and of a back channel initialization node), and those that they need in turn, to any depth, each once, are read from their folders and written with them, in the order of what they need, whether the tenant holds them or not; a journey that is needed and that no folder holds is a failed outcome that names it, for the journey that needs it, and for those that need that journey, and nothing is sent for them. Without a selection every folder is pushed, so that none is added. An empty list pushes the journeys alone. A key that is none of these, a list with a hole or an entry that is not a text, or a list that is a getter, throws before a folder is listed or a file is read, with a message that names the keys that are allowed.
    *
    * A journey that names an ESV placeholder, in the tree, in a node or in a script that it needs, for an ESV that the tenant does not hold is refused alone, unless the state allows unresolved ESV placeholders, and the others are written. A journey that does not validate (a node that its tree names is missing, a connection leads nowhere) is a failed outcome whose error is the validation error of the import. A failed write is the error of its journey, without its request (the request holds the bearer token and the body). A folder that cannot be used (its file is missing, is not JSON, holds no `_id`, or a node file cannot be used) is the failed outcome of that folder; the other folders are still written. A realm folder that holds no folder of a journey is left alone: no request is sent for it and it gives no outcome.
+   *
+   * The validation of the journeys is a step of its own, and `validate` switches it off: with `false` the import writes the journeys without it, so that a journey that does not validate is written as the files hold it, and no outcome says anything of a validation. Left out, `undefined` or `true`, the journeys are validated, as described above. The switch turns off the validation and nothing else: the check of the ESVs, the order of what the journeys need, a journey that needs one that is neither installed nor in the file set, and the check of the ids work as they do with the validation on. The switch is part of what is experimental. Only a member that the options hold themselves counts: one that only the prototype chain holds is left out. A value that is neither `true` nor `false`, and a member that is not a plain value (a getter, one that is not enumerable), is refused as the selection and the dependencies are, before a folder is listed or a file is read, with a sentence that holds nothing of what the caller gave.
    * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm folder of the file set when it is left out
    * @param {ObjectSelector} select Optional. Push only the journeys that this names (see above); every journey when it is left out
    * @param {ConfigType[]} dependencies Optional. The keys of the types whose objects a journey needs and that are pushed with it, `journeys` and `scripts`; both when it is left out, and none when it is an empty list
+   * @param {boolean} validate Optional. `false` writes the journeys without the validation of the import (see above); the journeys are validated when it is left out or `true`
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder of a journey that was pushed, realm by realm in the order of the names of the realms and, in a realm, in the order of the folder names
-   * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection or the dependencies are refused
+   * @throws {FrodoError} if the reader cannot list the folder `realms`, or the selection, the dependencies or the switch of the validation are refused
    */
   pushJourneys(
     reader: FileSetReader,
     realm?: string,
     select?: ObjectSelector,
-    dependencies?: ConfigType[]
+    dependencies?: ConfigType[],
+    validate?: boolean
   ): Promise<PushOutcome[]>;
 };
 
@@ -743,9 +747,17 @@ export default (state: State): Journey => {
       reader: FileSetReader,
       realm?: string,
       select?: ObjectSelector,
-      dependencies?: ConfigType[]
+      dependencies?: ConfigType[],
+      validate?: boolean
     ): Promise<PushOutcome[]> {
-      return pushJourneys({ reader, realm, select, dependencies, state });
+      return pushJourneys({
+        reader,
+        realm,
+        select,
+        dependencies,
+        validate,
+        state,
+      });
     },
   };
 };
@@ -5311,7 +5323,7 @@ const JOURNEY_PULL_OPTIONS: TreeExportOptions = {
   coords: true,
 };
 
-/** What a push of the journeys asks the import for: no dependencies, the ids of the nodes kept, and the journeys validated. */
+/** What a push of the journeys asks the import for: no dependencies, the ids of the nodes kept, and by default the journeys validated. */
 const JOURNEY_PUSH_OPTIONS: TreeImportOptions = {
   deps: false,
   reUuid: false,
@@ -6002,6 +6014,33 @@ function isJourneyRefusal(
   checked: { follows: ReadonlySet<ConfigType> } | { refusal: string }
 ): checked is { refusal: string } {
   return Object.hasOwn(checked, 'refusal');
+}
+
+/**
+ * Read the switch of the validation that a caller put among the options of a push once: it counts only as a member of the options
+ * themselves that is a plain value (not a getter, not one that is not enumerable, not one that only the prototype chain holds), and
+ * only `true` and `false` are switches. A switch that is left out, or is `undefined`, is `true`: the journeys are validated. The
+ * reason for a refusal is a fixed sentence that holds nothing of what the caller gave.
+ * @param {object} options the options that the caller gave
+ * @returns {boolean | { refusal: string }} whether the journeys are validated, or why the switch is refused
+ */
+function checkJourneyValidation(
+  options: object
+): boolean | { refusal: string } {
+  try {
+    const given = ownPlainMember(options, 'validate');
+    if (given === null) {
+      return { refusal: 'the validation switch is not a plain value' };
+    }
+    if (given === undefined || given.value === undefined) return true;
+    if (typeof given.value !== 'boolean') {
+      return { refusal: 'the validation switch is not true or false' };
+    }
+    return given.value;
+  } catch {
+    // a trap of a `Proxy` that holds the options threw, or it was revoked: what it said is not repeated
+    return { refusal: 'the validation switch could not be read' };
+  }
 }
 
 /**
@@ -7089,7 +7128,7 @@ export async function mergeJourneys(options: {
  * Push the journeys: read the folders of every realm (see `mergeJourneys`), check each journey for the ESVs that it names (a journey
  * that names one that the tenant does not hold, in its tree, its nodes or the scripts that it needs, is refused, and the others are
  * written), and write the journeys of a realm with one call of `importJourneys`, which orders them by what they need, writes the
- * scripts that they carry and validates them. A journey that cannot be written is the error of its own outcome, a realm that cannot be
+ * scripts that they carry and validates them (unless `validate` is `false`). A journey that cannot be written is the error of its own outcome, a realm that cannot be
  * read as a whole and a folder that cannot be used are the error of theirs. Nothing is thrown for them, and the other journeys and
  * realms are written.
  * @experimental The dependencies that a pull and a push of the journeys follow, and the files that they write for them, may change in any release.
@@ -7098,16 +7137,18 @@ export async function mergeJourneys(options: {
  * @param {string} options.realm Optional. The one realm to push; every realm folder of the file set when it is left out
  * @param {ObjectSelector} options.select Optional. The journeys to push (see the facade method `pushJourneys`); every journey when it is left out. It counts only when the options hold it themselves
  * @param {ConfigType[]} options.dependencies Optional. The keys of the types whose objects a journey needs and that are pushed with it (see the facade method `pushJourneys`); `journeys` and `scripts` when it is left out. It counts only when the options hold it themselves
+ * @param {boolean} options.validate Optional. `false` writes the journeys without the validation of the import (see the facade method `pushJourneys`); the journeys are validated when it is left out or `true`. It counts only when the options hold it themselves
  * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each folder of a journey that was read, realm by realm
  * @throws {Error} if the reader cannot list the folder `realms`
- * @throws {FrodoError} if the selection or the dependencies are refused, before a folder is listed or a file is read
+ * @throws {FrodoError} if the selection, the dependencies or the switch of the validation are refused, before a folder is listed or a file is read
  */
 export async function pushJourneys(options: {
   reader: FileSetReader;
   realm?: string;
   select?: ObjectSelector;
   dependencies?: ConfigType[];
+  validate?: boolean;
   state: State;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
@@ -7122,10 +7163,17 @@ export async function pushJourneys(options: {
     );
   }
   const dependencies = [...checked.follows];
+  const validation = checkJourneyValidation(options);
+  if (typeof validation !== 'boolean') {
+    throw new FrodoError(
+      `${validation.refusal[0].toUpperCase()}${validation.refusal.slice(1)}.`
+    );
+  }
   // the scripts of the journeys are in the data of the import, which writes them with the journeys
   const importOptions: TreeImportOptions = {
     ...JOURNEY_PUSH_OPTIONS,
     deps: checked.follows.has('scripts'),
+    validate: validation,
   };
   const outcomes: PushOutcome[] = [];
   for (const files of await mergeJourneys({
