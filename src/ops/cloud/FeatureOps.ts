@@ -9,6 +9,7 @@ import { featureIdProblem } from '../../utils/FeatureIdUtils';
 import { FrodoError } from '../FrodoError';
 import { InsufficientScopeError } from '../RequiredScopesOps';
 import {
+  assertEnvFeatureOptions,
   EnvFeatureActionOptions,
   EnvFeatureActionResult,
   FeatureFields,
@@ -124,8 +125,11 @@ export type Feature = {
    * HTTP 2xx answer that does not say `success` false is `accepted`, and only `wait` proves the new status; the
    * platform uses one 409 text while an install and while an uninstall runs, so `in-progress` can mean the other
    * action, and the `status` of the result shows it). `options` (`wait`, `timeout` and `interval` in milliseconds,
-   * `signal`) apply to a cloud feature; an IDM install makes one request and returns. With `source` the call sends no
-   * request to find the source.
+   * `signal`) are checked for every id, before any request: an option that is not valid is refused, and so is a `signal`
+   * that is aborted already, for an IDM feature too (its install cannot be undone, so a caller who has given up must
+   * not start it); the signal is checked again after the id was looked up and before the install is sent. Only a cloud
+   * feature waits; an IDM install makes one request and returns, and once that request is sent nothing stops it. With
+   * `source` the call sends no request to find the source.
    * @experimental
    * @param {string} featureId feature id; an IDM id can hold slashes, a cloud id is one name. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources
@@ -490,10 +494,19 @@ export async function installFeature({
   options?: EnvFeatureActionOptions;
   state: State;
 }): Promise<FeatureActionResult> {
+  const named = sourceOf(source);
+  // the id is checked before it is written into a message: by the rules of its source, or, when it is not named, by the
+  // widest rules (an IDM id)
+  const checked = named ?? 'idm';
+  assertId(checked, 'installing', featureId);
+  // the options are checked before any request, for an IDM feature too: its install cannot be undone
+  assertEnvFeatureOptions('install', `feature ${featureId}`, options);
   const chosen =
-    sourceOf(source) ??
-    (await findRow({ doing: 'installing', featureId, state })).source;
-  assertId(chosen, 'installing', featureId);
+    named ?? (await findRow({ doing: 'installing', featureId, state })).source;
+  // an id that was routed to the cloud source follows the rules of that source (one name)
+  if (chosen !== checked) assertId(chosen, 'installing', featureId);
+  // the caller may have given up while the id was looked up (the reads are not a change)
+  assertEnvFeatureOptions('install', `feature ${featureId}`, options);
   if (chosen === 'idm') {
     return {
       id: featureId,
@@ -528,10 +541,15 @@ export async function uninstallFeature({
   options?: EnvFeatureActionOptions;
   state: State;
 }): Promise<FeatureActionResult> {
+  const named = sourceOf(source);
+  const checked = named ?? 'idm';
+  assertId(checked, 'uninstalling', featureId);
+  assertEnvFeatureOptions('uninstall', `feature ${featureId}`, options);
   const chosen =
-    sourceOf(source) ??
+    named ??
     (await findRow({ doing: 'uninstalling', featureId, state })).source;
-  assertId(chosen, 'uninstalling', featureId);
+  if (chosen !== checked) assertId(chosen, 'uninstalling', featureId);
+  assertEnvFeatureOptions('uninstall', `feature ${featureId}`, options);
   if (chosen === 'idm') {
     throw new FrodoError(
       `Error uninstalling feature ${featureId}: it is an IDM feature, and the install of an IDM feature cannot be undone (removing one means contacting support and rolling back the tenant)`

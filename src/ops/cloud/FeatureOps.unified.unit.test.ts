@@ -881,11 +881,181 @@ describe('installFeature routes by id', () => {
         const error = await thrown(() =>
           act({ featureId: 'remote-mcp', source: 'cloud', options, state })
         );
-        expect(error.message).toContain(
-          'the signal was aborted before the call started'
+        expect(error.message).toMatch(
+          /^Error (installing|uninstalling) feature remote-mcp: the signal was aborted before the (install|uninstall) was sent, so nothing was changed$/
         );
       }
       expect(tenant.requests).toHaveLength(0);
+    });
+  });
+
+  test('32h: an id that the cloud list names with a slash is one name no longer: routed to the cloud source it is refused by the facade, with no write (install and uninstall)', async () => {
+    await withFeatureTenant(
+      tenantOf({
+        cloud: {
+          status: 200,
+          body: { result: [cloudEntry('a/b', 'uninstalled')] },
+        },
+      }),
+      async (tenant) => {
+        const state = tenant.stateFor(ALL_SCOPES);
+        for (const act of [installFeature, uninstallFeature]) {
+          const error = await thrown(() => act({ featureId: 'a/b', state }));
+          expect(error.message).toMatch(
+            /^Error (installing|uninstalling) a feature: the feature id holds a slash, and this id is one name$/
+          );
+        }
+        expect(tenant.writes()).toHaveLength(0);
+      }
+    );
+  });
+
+  describe('a signal that is aborted stops an install before it is sent, for an IDM feature too', () => {
+    const aborted = () => {
+      const controller = new AbortController();
+      controller.abort();
+      return controller;
+    };
+
+    test.each([
+      ['an IDM id with the source idm', 'groups', 'idm'],
+      ['an IDM id routed by its id', 'groups', undefined],
+      ['a cloud id with the source cloud', 'remote-mcp', 'cloud'],
+      ['a cloud id routed by its id', 'remote-mcp', undefined],
+    ] as const)(
+      '32d: %s and a signal that is aborted already: refused before any request, nothing is read and nothing is changed',
+      async (_label, featureId, source) => {
+        await withFeatureTenant(tenantOf(), async (tenant) => {
+          const error = await thrown(() =>
+            installFeature({
+              featureId,
+              source,
+              options: { signal: aborted().signal },
+              state: tenant.stateFor(ALL_SCOPES),
+            })
+          );
+          expect(error).toBeInstanceOf(FrodoError);
+          expect(error.message).toBe(
+            `Error installing feature ${featureId}: the signal was aborted before the install was sent, so nothing was changed`
+          );
+          expect(tenant.requests).toHaveLength(0);
+        });
+      }
+    );
+
+    test.each([
+      ['an IDM id', 'groups', undefined, 2],
+      ['a cloud id', 'remote-mcp', undefined, 2],
+    ] as const)(
+      '32e: %s routed by its id, and a signal that is aborted while the two lists are read: the install is not sent (the reads were, and the text says nothing was changed)',
+      async (_label, featureId, source, reads) => {
+        const controller = new AbortController();
+        await withFeatureTenant(
+          (request) => {
+            if (request.method === 'GET' && request.url === CLOUD_LIST) {
+              controller.abort();
+            }
+            return tenantOf()(request);
+          },
+          async (tenant) => {
+            const error = await thrown(() =>
+              installFeature({
+                featureId,
+                source,
+                options: { signal: controller.signal },
+                state: tenant.stateFor(ALL_SCOPES),
+              })
+            );
+            expect(error.message).toBe(
+              `Error installing feature ${featureId}: the signal was aborted before the install was sent, so nothing was changed`
+            );
+            expect(tenant.requests).toHaveLength(reads);
+            expect(tenant.writes()).toHaveLength(0);
+          }
+        );
+      }
+    );
+
+    test('32f: an uninstall of a cloud feature is refused for an aborted signal before any request, also when it is routed; during the routing reads it is not sent', async () => {
+      await withFeatureTenant(tenantOf(), async (tenant) => {
+        for (const source of ['cloud', undefined] as const) {
+          const error = await thrown(() =>
+            uninstallFeature({
+              featureId: 'iga',
+              source,
+              options: { signal: aborted().signal },
+              state: tenant.stateFor(ALL_SCOPES),
+            })
+          );
+          expect(error.message).toBe(
+            'Error uninstalling feature iga: the signal was aborted before the uninstall was sent, so nothing was changed'
+          );
+        }
+        expect(tenant.requests).toHaveLength(0);
+      });
+      const controller = new AbortController();
+      await withFeatureTenant(
+        (request) => {
+          if (request.method === 'GET' && request.url === CLOUD_LIST) {
+            controller.abort();
+          }
+          return tenantOf()(request);
+        },
+        async (tenant) => {
+          const error = await thrown(() =>
+            uninstallFeature({
+              featureId: 'iga',
+              options: { signal: controller.signal },
+              state: tenant.stateFor(ALL_SCOPES),
+            })
+          );
+          // the text of the facade, which looked the id up: two reads were sent and no write
+          expect(error.message).toBe(
+            'Error uninstalling feature iga: the signal was aborted before the uninstall was sent, so nothing was changed'
+          );
+          expect(tenant.requests).toHaveLength(2);
+          expect(tenant.writes()).toHaveLength(0);
+        }
+      );
+    });
+
+    test('32g: a signal that is not aborted lets the IDM install through, and the options that are no options are refused for an IDM feature too, before any request', async () => {
+      await withFeatureTenant(tenantOf(), async (tenant) => {
+        const state = tenant.stateFor(ALL_SCOPES);
+        await expect(
+          installFeature({
+            featureId: 'groups',
+            source: 'idm',
+            options: { signal: new AbortController().signal },
+            state,
+          })
+        ).resolves.toMatchObject({ source: 'idm' });
+        expect(tenant.writes()).toHaveLength(1);
+        const before = tenant.requests.length;
+        for (const options of [
+          { wait: 'yes' },
+          { timeout: Infinity },
+          { signal: {} },
+          { signal: Object.create(AbortSignal.prototype) },
+          'wait',
+          null,
+        ]) {
+          for (const source of ['idm', undefined] as const) {
+            const error = await thrown(() =>
+              installFeature({
+                featureId: 'groups',
+                source,
+                options: options as never,
+                state,
+              })
+            );
+            expect(error.message).toContain(
+              'Error with the options of the call'
+            );
+          }
+        }
+        expect(tenant.requests).toHaveLength(before);
+      });
     });
   });
 

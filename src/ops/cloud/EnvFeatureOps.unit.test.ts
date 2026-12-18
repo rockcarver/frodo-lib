@@ -85,6 +85,25 @@ const actOf = (action: 'install' | 'uninstall') =>
   action === 'install' ? installEnvFeature : uninstallEnvFeature;
 
 /**
+ * Pollute `Object.prototype` only while a call reads its options, which it does before its first await. Jest and the HTTP
+ * client read keys such as `timeout` and `signal` of plain objects, so a pollution that stays while the call is awaited
+ * hangs a test that fails (a suite that "failed to run" and a process that does not exit), where this one fails an
+ * assertion.
+ */
+const withPollution = <T>(
+  pollution: Record<string, unknown>,
+  call: () => Promise<T>
+): Promise<T> => {
+  const target = Object.prototype as Record<string, unknown>;
+  for (const [key, value] of Object.entries(pollution)) target[key] = value;
+  try {
+    return call();
+  } finally {
+    for (const key of Object.keys(pollution)) delete target[key];
+  }
+};
+
+/**
  * A clock that runs on a virtual time: a sleep moves the time and returns at once, so no test waits for a timer and no
  * count of reads depends on the machine. `onSleep` runs at the start of every sleep (a test aborts a signal there).
  */
@@ -1219,7 +1238,7 @@ describe('the signal that ends a wait', () => {
           })
         );
         expect(error.message).toMatch(
-          /^Error (installing|uninstalling) environment feature remote-mcp: the signal was aborted before the call started, so nothing was sent$/
+          /^Error (installing|uninstalling) environment feature remote-mcp: the signal was aborted before the (install|uninstall) was sent, so nothing was changed$/
         );
       }
       expect(tenant.requests).toHaveLength(0);
@@ -1282,21 +1301,43 @@ describe('the signal that ends a wait', () => {
   test('42: a signal that only a prototype holds is not an option', async () => {
     const controller = new AbortController();
     controller.abort();
-    const polluted = Object.prototype as Record<string, unknown>;
-    polluted['signal'] = controller.signal;
-    try {
-      await withFeatureTenant(stillInstalling, async (tenant) => {
-        const result = await installEnvFeature({
-          featureId: 'remote-mcp',
-          options: {},
-          state: tenant.stateFor(ALL_SCOPES),
-        });
-        expect(result.outcome).toBe('accepted');
-        expect(tenant.requests).toHaveLength(1);
-      });
-    } finally {
-      delete polluted['signal'];
-    }
+    await withFeatureTenant(stillInstalling, async (tenant) => {
+      const result = await withPollution({ signal: controller.signal }, () =>
+        installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: {},
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          fakeClock().clock
+        )
+      );
+      expect(result.outcome).toBe('accepted');
+      expect(tenant.requests).toHaveLength(1);
+    });
+  });
+
+  test('42b: a value that borrows the prototype of a signal is not a signal: refused with the sentence of the other options, before a request, never an error of the language', async () => {
+    await withFeatureTenant(stillInstalling, async (tenant) => {
+      const state = tenant.stateFor(ALL_SCOPES);
+      const impostor = Object.create(AbortSignal.prototype);
+      for (const act of [installEnvFeature, uninstallEnvFeature]) {
+        const error = await thrown(() =>
+          act(
+            {
+              featureId: 'remote-mcp',
+              options: { wait: true, signal: impostor },
+              state,
+            },
+            fakeClock().clock
+          )
+        );
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toContain('Error with the options of the call');
+        expect(error.message).toContain('signal an AbortSignal');
+      }
+      expect(tenant.requests).toHaveLength(0);
+    });
   });
 
   describe('the real clock', () => {
@@ -1495,39 +1536,35 @@ describe('the options', () => {
         return true;
       },
     });
-    const polluted = Object.prototype as Record<string, unknown>;
-    polluted['wait'] = true;
-    polluted['timeout'] = 1;
-    try {
-      await withFeatureTenant(
-        (request) => documented(request),
-        async (tenant) => {
-          const state = tenant.stateFor(ALL_SCOPES);
-          const viaGetter = await installEnvFeature({
-            featureId: 'remote-mcp',
-            options,
-            state,
-          });
-          const viaPrototype = await installEnvFeature({
-            featureId: 'remote-mcp',
-            options: {},
-            state,
-          });
-          const none = await installEnvFeature({
-            featureId: 'remote-mcp',
-            state,
-          });
-          for (const result of [viaGetter, viaPrototype, none]) {
-            expect(result.timedOut).toBeUndefined();
-          }
-          expect(run).toBe(0);
-          expect(tenant.requests.filter(isList)).toHaveLength(0);
+    await withFeatureTenant(
+      (request) => documented(request),
+      async (tenant) => {
+        const state = tenant.stateFor(ALL_SCOPES);
+        // a fake clock: a wait that is wrongly begun fails the assertions below fast and does not poll for ever
+        const { clock } = fakeClock();
+        const viaGetter = await installEnvFeature(
+          { featureId: 'remote-mcp', options, state },
+          clock
+        );
+        const viaPrototype = await withPollution(
+          { wait: true, timeout: 1, interval: 1 },
+          () =>
+            installEnvFeature(
+              { featureId: 'remote-mcp', options: {}, state },
+              clock
+            )
+        );
+        const none = await withPollution(
+          { wait: true, timeout: 1, interval: 1 },
+          () => installEnvFeature({ featureId: 'remote-mcp', state }, clock)
+        );
+        for (const result of [viaGetter, viaPrototype, none]) {
+          expect(result.timedOut).toBeUndefined();
         }
-      );
-    } finally {
-      delete polluted['wait'];
-      delete polluted['timeout'];
-    }
+        expect(run).toBe(0);
+        expect(tenant.requests.filter(isList)).toHaveLength(0);
+      }
+    );
   });
 });
 

@@ -750,8 +750,10 @@ releases missed):
   release). The install and the uninstall of an environment feature answer 409
   while the platform is busy or when the feature already is in the wanted state;
   the library returns that as an `outcome` (`in-progress`, `already-installed`,
-  `already-uninstalled`) when the text is exactly one of the documented ones, and
-  throws for any other 409 text. Any HTTP 2xx answer that does not say
+  `already-uninstalled`) when the whole text is one of the documented ones (case,
+  blanks around it and one full stop at its end are ignored; a text with another
+  word, or with a negation, is not one of them), and throws for any other 409
+  text. Any HTTP 2xx answer that does not say
   `success` false is `accepted`, and only the option `wait` (the status of the
   feature) proves the new status; `wait` has a `timeout` (default 20 minutes,
   at most 2147483647 ms), an `interval` (default 5 seconds) and an `AbortSignal`

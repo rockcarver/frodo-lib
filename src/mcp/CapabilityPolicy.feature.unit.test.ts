@@ -91,6 +91,17 @@ describe('the feature capabilities in the inventory', () => {
       'cannot be undone'
     );
   });
+
+  test.each(WRITES)(
+    '6b: the notes of %s name the default and the ceiling of the wait, which holds a tool call open',
+    (id) => {
+      const notes = byId(id).notes as string;
+      expect(notes).toContain('default 5000');
+      expect(notes).toContain('default 20 minutes, 1200000');
+      expect(notes).toContain('at most 2147483647');
+      expect(notes).toContain('holds the tool call open');
+    }
+  );
 });
 
 describe('the policy presets', () => {

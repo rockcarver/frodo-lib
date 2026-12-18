@@ -198,6 +198,82 @@ describe('an id, a source or options that cannot be read', () => {
   );
 });
 
+describe('the signal of a call that changes something', () => {
+  const aborted = () => {
+    const controller = new AbortController();
+    controller.abort();
+    return controller.signal;
+  };
+  const impostor = () => Object.create(AbortSignal.prototype);
+
+  test.each([
+    ['source idm', 'groups', 'idm'],
+    ['no source (an id that no list names)', 'groups', undefined],
+    ['source cloud', 'remote-mcp', 'cloud'],
+  ] as const)(
+    '3c: an install with %s and a signal that is aborted already is refused with a phrase of the library and nothing is called',
+    async (_label, featureId, source) => {
+      const error = await rejected(() =>
+        installFeature({
+          featureId,
+          source,
+          options: { signal: aborted() },
+          state,
+        })
+      );
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toBe(
+        `Error installing feature ${featureId}: the signal was aborted before the install was sent, so nothing was changed`
+      );
+      noCall();
+    }
+  );
+
+  test.each([
+    ['install', installFeature],
+    ['uninstall', uninstallFeature],
+  ] as const)(
+    '3d: a %s with a value that only borrows the prototype of a signal is refused with the sentence of the other options (never an error of the language), for an IDM id too, and nothing is called',
+    async (_label, act) => {
+      for (const source of ['idm', 'cloud', undefined] as const) {
+        const error = await rejected(() =>
+          act({
+            featureId: 'remote-mcp',
+            source,
+            options: { signal: impostor() },
+            state,
+          })
+        );
+        expect(error).toBeInstanceOf(FrodoError);
+        expect(error.message).toContain('Error with the options of the call');
+      }
+      noCall();
+    }
+  );
+
+  test('3e: a signal that is aborted while the id is looked up stops the IDM install before it is sent', async () => {
+    const controller = new AbortController();
+    getIdmFeaturesApi.mockImplementation(async () => {
+      controller.abort();
+      return {
+        result: [
+          { _id: 'groups', installedVersion: null, availableVersions: ['1'] },
+        ],
+      };
+    });
+    const error = await rejected(() =>
+      installFeature({
+        featureId: 'groups',
+        options: { signal: controller.signal },
+        state,
+      })
+    );
+    expect(error.message).toContain('so nothing was changed');
+    expect(installIdmFeatureApi).not.toHaveBeenCalled();
+    expect(installEnvFeatureApi).not.toHaveBeenCalled();
+  });
+});
+
 describe('a list of the IDM source that cannot be read is a failed source, not an empty one', () => {
   const failedIdm = async (answer: unknown) => {
     getIdmFeaturesApi.mockResolvedValue(answer);

@@ -76,7 +76,8 @@ export type EnvFeatureActionOptions = {
    * With `wait`, an `AbortSignal` that ends the wait: the call returns at once with `aborted` true in the result
    * (`timedOut` false), and the status that was read last. A signal that is aborted before the call starts is refused
    * before a request is sent, so no install is started that the caller has already given up on. The signal does not
-   * stop the request of the action itself; it is read before the action and between the reads of the status.
+   * stop the request of the action itself; it is read before the action and between the reads of the status. A value
+   * that is not an `AbortSignal` of this runtime (a plain object, an object that only borrows its prototype) is refused.
    */
   signal?: AbortSignal;
 };
@@ -463,7 +464,14 @@ function waitSettingsOf(options: unknown): WaitSettings {
       settings.interval = interval;
     }
     if (signal !== undefined) {
-      if (!(signal instanceof AbortSignal)) throw new Error('signal');
+      // `instanceof` alone lets `Object.create(AbortSignal.prototype)` through, which throws when it is read: a value that
+      // is not a signal of this runtime is an option that is refused, never an error of the language
+      if (
+        !(signal instanceof AbortSignal) ||
+        typeof signal.aborted !== 'boolean'
+      ) {
+        throw new Error('signal');
+      }
       settings.signal = signal;
     }
   } catch {
@@ -523,6 +531,42 @@ function outcomeOfConflict(
     return 'already-uninstalled';
   }
   return undefined;
+}
+
+/**
+ * Refuse a call whose signal is aborted already: the change that the caller gave up on is not begun.
+ * @param {'install' | 'uninstall'} action the action that was asked for
+ * @param {string} subject what the action is for, as the message names it (for example `environment feature remote-mcp`)
+ * @param {WaitSettings} settings the settings of the call
+ */
+function assertNotAborted(
+  action: 'install' | 'uninstall',
+  subject: string,
+  settings: WaitSettings
+): void {
+  if (settings.signal?.aborted) {
+    const doing = action === 'install' ? 'installing' : 'uninstalling';
+    throw new FrodoError(
+      `Error ${doing} ${subject}: the signal was aborted before the ${action} was sent, so nothing was changed`
+    );
+  }
+}
+
+/**
+ * Check the options of an install or an uninstall without sending anything: an option that is not valid, and a signal that
+ * is aborted already, are refused as the actions of this module refuse them. The facade calls it for an IDM feature too,
+ * whose install makes one request that cannot be undone and that no option changes, so that a caller who gave up (the
+ * signal) or who passed what is no option is told before anything is changed.
+ * @param {'install' | 'uninstall'} action the action that is asked for
+ * @param {string} subject what the action is for, as the message names it (for example `feature groups`)
+ * @param {unknown} options what the caller gave
+ */
+export function assertEnvFeatureOptions(
+  action: 'install' | 'uninstall',
+  subject: string,
+  options: unknown
+): void {
+  assertNotAborted(action, subject, waitSettingsOf(options));
 }
 
 /**
@@ -590,11 +634,7 @@ async function actOnEnvFeature(
   const doing = action === 'install' ? 'installing' : 'uninstalling';
   assertEnvFeatureId(doing, featureId);
   const settings = waitSettingsOf(options);
-  if (settings.signal?.aborted) {
-    throw new FrodoError(
-      `Error ${doing} environment feature ${featureId}: the signal was aborted before the call started, so nothing was sent`
-    );
-  }
+  assertNotAborted(action, `environment feature ${featureId}`, settings);
   const target =
     action === 'install'
       ? ENV_FEATURE_STATUS_INSTALLED
