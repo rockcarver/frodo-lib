@@ -3361,6 +3361,19 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       "Toggles the environment-level AI Agent capability (POST /environment/aiagent?_action=enable) -- a different, higher-level gate than idmFeature.installIdmFeature('aiagent') (POST /openidm/feature/aiagent?_action=install), which installs the IDM-side AI-agent managed-object types/schema. Confirmed live these are two distinct REST resources; the action installs the IDM feature internally and rewrites the OAuth 2.0 provider of every realm (a failed provider write is a generic 500, and the effect on AM can take minutes), so it must not be called on definitions that are present but not equal to the original -- diagnoseIdmFeature('aiagent') says whether they are.",
   },
+  'cloud.env.installEnvFeature': {
+    mutating: true,
+    riskClass: 'critical',
+    notes:
+      'Installs a feature of the environment (POST /environment/feature/{id}?_action=install), for example remote-mcp, which turns the remote MCP server of the tenant on. Critical so that only the admin tier reaches it: an agent must not enable a server or a workload for itself. It can be undone with uninstallEnvFeature. A 409 of the platform is a result (outcome in-progress or already-installed), not an error; a 409 with an undocumented text and every other failure throw. The id is one name. With wait it polls the status for up to timeout milliseconds. Needs the scope fr:idc:feature:*, which only a service account carries. Distinct from cloud.idmFeature.installIdmFeature, which installs the one-way IDM tenant-configuration features.',
+  },
+  'cloud.env.uninstallEnvFeature': {
+    mutating: true,
+    destructive: true,
+    riskClass: 'critical',
+    notes:
+      'Uninstalls a feature of the environment (POST /environment/feature/{id}?_action=uninstall), for example remote-mcp, which turns the remote MCP server of the tenant off and can stop the workloads that serve it. Critical and destructive, so only the admin tier reaches it. A 409 of the platform is a result (outcome in-progress or already-uninstalled), not an error; a 409 with an undocumented text and every other failure throw. The id is one name. With wait it polls the status for up to timeout milliseconds. Needs the scope fr:idc:feature:*, which only a service account carries.',
+  },
   'cloud.idmFeature.readIdmFeatures': { mutating: false, riskClass: 'low' },
   'cloud.idmFeature.readIdmFeature': { mutating: false, riskClass: 'low' },
   'cloud.idmFeature.hasIdmFeature': { mutating: false, riskClass: 'low' },
