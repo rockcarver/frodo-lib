@@ -73,6 +73,12 @@ version, with replacements — is maintained in the
 - **5.x** journey imports now validate structural references by default; see
   [Behavior changes](../MIGRATION.md#upgrading-to-5x) in the migration guide
   for batch behavior, opt-outs, and the validation API.
+- **5.0.0** calls the entries of the MCP capability catalog capabilities, not
+  skills: the tools `frodo_find_skills` and `frodo_describe_skill` become
+  `frodo_find_capabilities` and `frodo_describe_capability`, and the arguments
+  and result fields follow, without aliases; see the entry on the capability
+  names in the [Behavior changes](../MIGRATION.md#upgrading-to-5x) of the
+  migration guide.
 
 ### Deprecations
 

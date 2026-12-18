@@ -102,7 +102,7 @@ describe.each([
   ['frodo_dispatch', 'oauth2oidc.client.deleteOAuth2Clients'],
 ])(
   'the tool %s with the capability %s on a realm that answers 403 "not available"',
-  (toolName, skillId) => {
+  (toolName, capabilityId) => {
     test('1: the call fails (it does not answer an empty list), with the code in the chain and the answer of the platform in the message', async () => {
       const runtime = createToolRuntime(manifest, inventory, {} as any, {
         resolveFrodoForRequest: () => amInstance(),
@@ -111,13 +111,13 @@ describe.each([
       const error = await failureOf(
         runtime.executeTool({
           toolName,
-          arguments: { skillId },
+          arguments: { capabilityId },
           context,
         })
       );
 
       expect(error).toBeInstanceOf(FrodoError);
-      expect(error.message).toContain(`failed invoking '${skillId}'`);
+      expect(error.message).toContain(`failed invoking '${capabilityId}'`);
       expect(hasCode(error, 'OPERATION_NOT_AVAILABLE')).toBe(true);
       const text = error.getCombinedMessage();
       expect(text).toContain('Status: 403');
@@ -169,7 +169,7 @@ describe('an item of a bulk call that fails with the refusal', () => {
     const result: any = await runtime.executeTool({
       toolName: 'frodo_dispatch',
       arguments: {
-        skillId: 'saml2.entityProvider.exportSaml2Providers',
+        capabilityId: 'saml2.entityProvider.exportSaml2Providers',
         namedArgs: { options: {} },
       },
       context,

@@ -30,7 +30,7 @@ export type Loopback = {
   /** `METHOD /path?query` of every request that the server saw */
   seen: string[];
   invoke: (
-    skillId: string,
+    capabilityId: string,
     namedArgs: Record<string, unknown>,
     options?: { positionalArgs?: unknown[]; toolName?: string }
   ) => Promise<{ ok: true; value: unknown } | { ok: false; error: FrodoError }>;
@@ -38,13 +38,13 @@ export type Loopback = {
 };
 
 /** The tool that a capability is invoked with: the read capabilities through the read-only tool, the others through the other. */
-export function toolFor(skillId: string): string {
+export function toolFor(capabilityId: string): string {
   const capabilities = ((inventory as any).capabilities ?? inventory) as {
     id: string;
     operationType: string;
   }[];
   const operation =
-    capabilities.find((capability) => capability.id === skillId)
+    capabilities.find((capability) => capability.id === capabilityId)
       ?.operationType ?? 'update';
   return ['read', 'list', 'search', 'count'].includes(operation)
     ? 'frodo_dispatch_read_only'
@@ -91,17 +91,17 @@ export async function startLoopback(
   return {
     host,
     seen,
-    invoke: async (skillId, namedArgs, options = {}) => {
+    invoke: async (capabilityId, namedArgs, options = {}) => {
       const instance = idmInstance();
       const runtime = createToolRuntime(manifest, inventory, {} as any, {
         resolveFrodoForRequest: () => instance,
       });
       try {
         const value = await runtime.executeTool({
-          toolName: options.toolName ?? toolFor(skillId),
+          toolName: options.toolName ?? toolFor(capabilityId),
           arguments: options.positionalArgs
-            ? { skillId, positionalArgs: options.positionalArgs }
-            : { skillId, namedArgs },
+            ? { capabilityId, positionalArgs: options.positionalArgs }
+            : { capabilityId, namedArgs },
           context,
         });
         return { ok: true, value };

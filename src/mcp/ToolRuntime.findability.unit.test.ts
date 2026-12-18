@@ -6,7 +6,7 @@
  * The definition of one managed object type (its scripts, its notification settings, its
  * schema) is read by two capabilities, `idm.config.readSubConfigEntity` (the whole definition
  * with the scripts inline) and `idm.managed.schema.readManagedObjectSchema` (the schema only).
- * An agent that asks for it in the words of a user has to find them with `frodo_find_skills`.
+ * An agent that asks for it in the words of a user has to find them with `frodo_find_capabilities`.
  * These tests rank the offline catalog for those words, under the three policies that offer
  * the capabilities, and pin that the other questions keep their first result. Unit test: no
  * recordings, no tenant, a fake root that is never called.
@@ -43,20 +43,20 @@ function serviceFor(preset: McpCapabilityPolicyPresetName): McpService {
   return service;
 }
 
-/** The ids that `frodo_find_skills` returns for `query` under `preset`, best first. */
+/** The ids that `frodo_find_capabilities` returns for `query` under `preset`, best first. */
 async function rank(
   preset: McpCapabilityPolicyPresetName,
   query: string,
   limit = 10
 ): Promise<string[]> {
   const result = await serviceFor(preset).executeTool({
-    toolName: 'frodo_find_skills',
+    toolName: 'frodo_find_capabilities',
     arguments: { query, limit },
     context: { auth: { mode: 'state-config', config: {} } },
   });
-  return (result.data as { skills: { skillId: string }[] }).skills.map(
-    (skill) => skill.skillId
-  );
+  return (
+    result.data as { capabilities: { capabilityId: string }[] }
+  ).capabilities.map((capability) => capability.capabilityId);
 }
 
 // The phrases that name the definition of a type. Both capabilities hold it (the schema route has
