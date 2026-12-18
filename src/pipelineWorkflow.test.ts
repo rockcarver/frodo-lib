@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 
 /*
  * Pins how .github/workflows/pipeline.yml uses the change classifier
@@ -816,5 +817,89 @@ describe('the "Proxy Tests" step of the "test" job', () => {
       fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
     ).scripts as Record<string, string>;
     expect(scripts['test:proxy']).toBeDefined();
+  });
+});
+
+/*
+ * A new push to a pull request, or to main, cancels the run still in progress
+ * for the same ref. A release (workflow_dispatch) is never cancelled and never
+ * waits behind another manual run, so its group holds its run id. The
+ * workflow is read as text (the repository has no YAML parser among its
+ * dependencies); the two expressions are evaluated for each event.
+ */
+describe('the concurrency of pipeline.yml', () => {
+  /** The keys of the workflow's own `concurrency` block, comments left out. */
+  function concurrency(): Record<string, string> {
+    const lines = WORKFLOW.split('\n');
+    const start = lines.findIndex((l) => l === 'concurrency:');
+    if (start < 0) throw new Error('pipeline.yml has no concurrency block');
+    const keys: Record<string, string> = {};
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i].trim().startsWith('#')) continue;
+      const m = lines[i].match(/^ {2}([a-z-]+):[ \t]*(.*)$/);
+      if (!m) break;
+      keys[m[1]] = m[2].trim();
+    }
+    return keys;
+  }
+
+  /** Fills the `${{ ... }}` expressions of a value for one event. */
+  function evaluate(
+    value: string,
+    event: { event_name: string; ref: string; run_id: string }
+  ): string {
+    return value.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_m, expr: string) =>
+      String(vm.runInNewContext(expr, { github: event }))
+    );
+  }
+
+  const pr = (n: number) => ({
+    event_name: 'pull_request',
+    ref: `refs/pull/${n}/merge`,
+    run_id: `${1000 + n}`,
+  });
+  const push = (runId: number) => ({
+    event_name: 'push',
+    ref: 'refs/heads/main',
+    run_id: `${runId}`,
+  });
+  const dispatch = (runId: number) => ({
+    event_name: 'workflow_dispatch',
+    ref: 'refs/heads/main',
+    run_id: `${runId}`,
+  });
+  const group = (event: ReturnType<typeof pr>) =>
+    evaluate(concurrency().group, event);
+  const cancels = (event: ReturnType<typeof pr>) =>
+    evaluate(concurrency()['cancel-in-progress'], event);
+
+  test('is a block of the workflow itself with exactly the two keys', () => {
+    expect(Object.keys(concurrency()).sort()).toEqual([
+      'cancel-in-progress',
+      'group',
+    ]);
+  });
+
+  test('a pull request has one group, and a newer run of it cancels the older', () => {
+    expect(group(pr(7))).toBe(group({ ...pr(7), run_id: '99' }));
+    expect(group(pr(7))).not.toBe(group(pr(8)));
+    expect(cancels(pr(7))).toBe('true');
+  });
+
+  test('main has one group, and a newer push cancels the older one', () => {
+    expect(group(push(1))).toBe(group(push(2)));
+    expect(cancels(push(1))).toBe('true');
+  });
+
+  test('a release run has a group of its own and is never cancelled', () => {
+    expect(cancels(dispatch(1))).toBe('false');
+    // two manual runs on the same branch: neither replaces the other
+    expect(group(dispatch(1))).not.toBe(group(dispatch(2)));
+    expect(group(dispatch(4711))).toContain('4711');
+  });
+
+  test('the groups of the three events never meet', () => {
+    const groups = [group(pr(1)), group(push(3)), group(dispatch(3))];
+    expect(new Set(groups).size).toBe(3);
   });
 });
