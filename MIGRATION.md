@@ -2282,7 +2282,7 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
   (experimental features are not bound by compatibility records). The signatures are
   `pullJourneys(realm?, select?, dependencies?)` and
-  `pushJourneys(reader, realm?, select?, dependencies?)`.
+  `pushJourneys(reader, realm?, select?, dependencies?, validate?)`.
   - `select` is the selection of the other types of the file sets, exactly one of
     `{ id }`, `{ name }` (the name of a journey is its id) and `{ prefixes }`. A pull
     of one journey reads that journey with the requests for it, and not the list of
@@ -2328,6 +2328,14 @@ releases missed):
     reads no file of the scripts. `['journeys']` is the same for a call that has no
     selection (the journeys that are needed are already all of the journeys), and
     with a selection it adds the journeys that the selected ones need.
+  - `validate` is a boolean that switches the validation of a push off: `false`
+    writes the journeys without the validation that the import runs, so that a
+    journey that does not validate is written as its files hold it and no outcome
+    says anything of a validation; left out, `undefined` or `true`, the journeys are
+    validated, as they are without the argument. It turns off nothing else: the
+    check of the ESVs, the order of what the journeys need and the check of the ids
+    stay. A value that is not `true` or `false` is refused with one sentence,
+    before a folder is listed or a file is read.
   - Other things that a caller sees in the scripts and the journeys that a journey
     needs: a text that has no final newline gets one in its file, and a tab or a line
     end is kept as the text has it (the files of the pull of the scripts); a script
