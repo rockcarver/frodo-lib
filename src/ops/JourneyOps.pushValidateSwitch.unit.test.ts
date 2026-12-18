@@ -11,17 +11,22 @@
  * Hermetic: made-up journeys, a tenant that is an axios adapter, a reader over memory; no tenant, no recording.
  */
 import { FrodoLib } from '../lib/FrodoLib';
-import type { RoutedTenant } from '../test/utils/AgentFamilyKit';
+import { amRealm, type RoutedTenant } from '../test/utils/AgentFamilyKit';
 import {
+  chainOf,
   countingReader,
+  esvListRoutes,
   everythingOf,
   reachableTextOf,
   readerOf,
   restoreAdapter,
+  SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
 import { CALLER_SECRET, WRONG_TYPES } from '../test/utils/HostileOptions';
 import {
+  failing,
   journeyOf,
+  nodeOf,
   pushTenant,
   PUT_TREE,
   text,
@@ -29,6 +34,7 @@ import {
   withPollutedPrototype,
   writeLines,
 } from '../test/utils/JourneysKit';
+import { encode } from '../utils/Base64Utils';
 import { FrodoError } from './FrodoError';
 import { pushJourneys, splitJourneys } from './JourneyOps';
 import type { PushOutcome } from './OpsTypes';
@@ -215,6 +221,242 @@ describe('the validation of a push of the journeys', () => {
 
     expect(refused.every(({ error }) => Boolean(error))).toBe(true);
     expect(writeLines(other)).toEqual([]);
+  });
+
+  describe('turns off the validation and nothing else', () => {
+    const SCRIPT = 'a1000000-0000-4000-8000-000000000001';
+    /** A journey with one scripted node, whose script has a file of its own. */
+    const scripted = (id: string, nodeId: string) => {
+      const journey = journeyOf(id, { nodeId });
+      journey.nodes[nodeId] = nodeOf(nodeId, 'ScriptedDecisionNode', {
+        script: SCRIPT,
+      });
+      journey.tree.nodes[nodeId].nodeType = 'ScriptedDecisionNode';
+      return journey;
+    };
+    /**
+     * The files of `login`, which calls `inner`, which names a script; `named`, which names an ESV that the tenant does not hold;
+     * and `plain`. Every one of them validates, so that the two runs have nothing to differ in but the validation.
+     * @returns {Record<string, string>} the text of each file, by path
+     */
+    const world = (): Record<string, string> => {
+      const named = journeyOf('named', {
+        nodeId: uuid(12),
+        node: { note: '&{esv.example.name}' },
+      });
+      const { fileSet } = splitJourneys({
+        journeys: {
+          alpha: {
+            login: journeyOf('login', { calls: 'inner', nodeId: uuid(10) }),
+            inner: scripted('inner', uuid(11)),
+            named,
+            plain: journeyOf('plain', { nodeId: uuid(13) }),
+          },
+        },
+        scripts: {
+          alpha: [
+            {
+              _id: SCRIPT,
+              name: 'Zion Decision',
+              description: '',
+              default: false,
+              script: encode('outcome = "true";\n'),
+              language: 'JAVASCRIPT',
+              context: 'AUTHENTICATION_TREE_DECISION_NODE',
+              evaluatorVersion: '2.0',
+              _rev: '1234',
+            },
+          ],
+        },
+      });
+      return Object.fromEntries(
+        fileSet.files.map(({ path, content }) => [path, content])
+      );
+    };
+    /** What a push of the files did: the outcomes, with the codes and the words of their errors, what it asked the reader, and every request. */
+    const runOf = async (options: object) => {
+      const tenant = pushTenant(
+        { alpha: [] },
+        {
+          ...esvListRoutes([]),
+          [`GET ${amRealm('alpha')}/scripts/*`]: failing(404),
+        },
+        { scope: SCOPE_WITH_ESV_READ }
+      );
+      const { reader, asked } = countingReader(world());
+      const outcomes = await pushJourneys({
+        reader,
+        realm: 'alpha',
+        ...options,
+        state: tenant.state,
+      });
+      return {
+        outcomes: outcomes.map(({ id, error, skipped }) => [
+          id,
+          skipped,
+          error
+            ? chainOf(error).map((e) => [
+                (e as FrodoError).code,
+                (e as Error).message,
+              ])
+            : undefined,
+        ]),
+        asked,
+        seen: tenant.seen(),
+        writes: writeLines(tenant),
+      };
+    };
+
+    it.each([
+      ['every journey of the files', {}],
+      [
+        'the journey that is named and what it needs',
+        { select: { id: 'login' } },
+      ],
+    ])(
+      'runs %s as it runs with the switch left out: the same outcomes, the same files read, the same requests, the ESV check, the scripts and the journeys that are needed',
+      async (_label, options) => {
+        const left = await runOf(options);
+        const off = await runOf({ ...options, validate: false });
+
+        expect(off).toEqual(left);
+        // what is equal is not nothing: the journey that is needed and the script that it names were written
+        // with the journey that needs them
+        expect(left.writes.some((line) => line.includes('/scripts/'))).toBe(
+          true
+        );
+        expect(left.writes).toEqual(
+          expect.arrayContaining([
+            PUT_TREE('alpha', 'inner'),
+            PUT_TREE('alpha', 'login'),
+          ])
+        );
+      }
+    );
+
+    it('refuses the journey that names an ESV that the tenant does not hold, with the switch false as it does without it, and writes no node or tree of it', async () => {
+      const { outcomes, writes } = await runOf({ validate: false });
+
+      const named = outcomes.find(([id]) => id === 'alpha/named');
+      expect(named?.[2]?.map(([code]) => code)).toContain(
+        'ESV_PLACEHOLDER_UNRESOLVED'
+      );
+      expect(writes.filter((line) => line.includes('/named'))).toEqual([]);
+    });
+  });
+
+  describe('with more than one realm, with what is printed, and with two pushes at once', () => {
+    /** The journeys `bad` and `ok` in each of the realms `alpha` and `bravo`, with the node of `bad` leading nowhere in both. */
+    const inTwoRealms = (): Record<string, string> => {
+      const journeys = (realm: number) => ({
+        bad: journeyOf('bad', { nodeId: uuid(20 + realm) }),
+        ok: journeyOf('ok', { nodeId: uuid(30 + realm) }),
+      });
+      const files = Object.fromEntries(
+        splitJourneys({
+          journeys: { alpha: journeys(0), bravo: journeys(1) },
+        }).fileSet.files.map(({ path, content }) => [path, content])
+      );
+      for (const [realm, node] of [
+        ['alpha', uuid(20)],
+        ['bravo', uuid(21)],
+      ]) {
+        const path = `realms/${realm}/journeys/bad/bad.json`;
+        const tree = JSON.parse(files[path]);
+        tree.nodes[node].connections = { true: 'nowhere', false: 'nowhere' };
+        files[path] = text(tree);
+      }
+      return files;
+    };
+
+    it('holds for every realm: with the switch false the journey that does not validate is written in both, and without it in none', async () => {
+      const left = pushTenant({ alpha: [], bravo: [] });
+      const byDefault = await pushJourneys({
+        reader: readerOf(inTwoRealms()),
+        state: left.state,
+      });
+      const off = pushTenant({ alpha: [], bravo: [] });
+      const switched = await pushJourneys({
+        reader: readerOf(inTwoRealms()),
+        validate: false,
+        state: off.state,
+      });
+
+      expect(outcomesOf(byDefault)).toEqual([
+        ['alpha/bad', true],
+        ['alpha/ok', false],
+        ['bravo/bad', true],
+        ['bravo/ok', false],
+      ]);
+      expect(outcomesOf(switched)).toEqual([
+        ['alpha/bad', false],
+        ['alpha/ok', false],
+        ['bravo/bad', false],
+        ['bravo/ok', false],
+      ]);
+      expect(writeLines(off)).toEqual(
+        expect.arrayContaining([
+          PUT_TREE('alpha', 'bad'),
+          PUT_TREE('bravo', 'bad'),
+        ])
+      );
+      expect(writesOf(left, 'bad')).toEqual([]);
+    });
+
+    const WARNING = /warnings? in journey/;
+    it('prints the warnings of the validation without the switch, and none with the switch false', async () => {
+      const printed = async (options: object): Promise<string[]> => {
+        const tenant = pushTenant({ alpha: [] });
+        const lines: string[] = [];
+        tenant.state.setPrintHandler((message: unknown) => {
+          lines.push(String(message));
+        });
+        await pushJourneys({
+          reader: readerOf(badAndOk()),
+          realm: 'alpha',
+          ...options,
+          state: tenant.state,
+        });
+        return lines;
+      };
+
+      const left = await printed({});
+      const off = await printed({ validate: false });
+
+      expect(left.filter((line) => WARNING.test(line))).toEqual([
+        '1 warning in journey bad',
+      ]);
+      expect(off.filter((line) => WARNING.test(line))).toEqual([]);
+    });
+
+    it('keeps the switch of each push to itself when two pushes are under way at once', async () => {
+      // the tenant that was made last answers both pushes: only what each push decides is looked at
+      const first = pushTenant({ alpha: [] });
+      const second = pushTenant({ alpha: [] });
+
+      const [off, on] = await Promise.all([
+        pushJourneys({
+          reader: readerOf(badAndOk()),
+          realm: 'alpha',
+          validate: false,
+          state: first.state,
+        }),
+        pushJourneys({
+          reader: readerOf(badAndOk()),
+          realm: 'alpha',
+          state: second.state,
+        }),
+      ]);
+
+      expect(outcomesOf(off)).toEqual([
+        ['alpha/bad', false],
+        ['alpha/ok', false],
+      ]);
+      expect(outcomesOf(on)).toEqual([
+        ['alpha/bad', true],
+        ['alpha/ok', false],
+      ]);
+    });
   });
 
   describe('through the facade', () => {
