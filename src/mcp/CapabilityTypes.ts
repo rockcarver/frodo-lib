@@ -135,7 +135,6 @@ export type McpCapabilityScope = 'single' | 'bulk';
  */
 export type McpCapabilityDescriptor = {
   id: string;
-  toolName: string;
   methodName: string;
   modulePath: string[];
   domain: string;

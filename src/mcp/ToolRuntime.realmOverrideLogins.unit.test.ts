@@ -39,7 +39,6 @@ const annotations = {
 
 const descriptor = {
   id: 'authn.journey.readJourney',
-  toolName: 'frodo.authn.journey.readJourney',
   methodName: 'readJourney',
   modulePath: ['authn', 'journey'],
   domain: 'authn',

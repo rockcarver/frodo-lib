@@ -43,7 +43,6 @@ function descriptorOf(path: string): McpCapabilityDescriptor {
   const mutating = operationType === 'import';
   return {
     id: path,
-    toolName: `frodo.${path}`,
     methodName,
     modulePath,
     domain: modulePath[0],

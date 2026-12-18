@@ -28,7 +28,6 @@ function makeDescriptor(
 ): McpCapabilityDescriptor {
   return {
     id: 'authn.journey.readJourney',
-    toolName: 'frodo.authn.journey.readJourney',
     methodName: 'readJourney',
     modulePath: ['authn', 'journey'],
     domain: 'authn',
@@ -426,7 +425,6 @@ describe('MCP hybrid runtime', () => {
     async (query, expectedCapabilityId, expectedAlias) => {
       const singleDescriptor = makeDescriptor({
         id: 'idm.config.readConfigEntity',
-        toolName: 'frodo.idm.config.readConfigEntity',
         methodName: 'readConfigEntity',
         modulePath: ['idm', 'config'],
         domain: 'idm',
@@ -440,7 +438,6 @@ describe('MCP hybrid runtime', () => {
       });
       const bulkDescriptor = makeDescriptor({
         id: 'idm.config.readConfigEntitiesByType',
-        toolName: 'frodo.idm.config.readConfigEntitiesByType',
         methodName: 'readConfigEntitiesByType',
         modulePath: ['idm', 'config'],
         domain: 'idm',
@@ -484,7 +481,6 @@ describe('MCP hybrid runtime', () => {
   test('find_capabilities derives hydrated config entity type matches', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.config.readConfigEntitiesByType',
-      toolName: 'frodo.idm.config.readConfigEntitiesByType',
       methodName: 'readConfigEntitiesByType',
       modulePath: ['idm', 'config'],
       domain: 'idm',
@@ -593,7 +589,6 @@ describe('MCP hybrid runtime', () => {
   test('find_capabilities maps a user domain without requiring objectType and recommends aggregate dispatch', async () => {
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
-      toolName: 'frodo.idm.managed.countManagedObjects',
       methodName: 'countManagedObjects',
       modulePath: ['idm', 'managed'],
       domain: 'idm',
@@ -664,7 +659,6 @@ describe('MCP hybrid runtime', () => {
     );
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
-      toolName: 'frodo.idm.managed.countManagedObjects',
       methodName: 'countManagedObjects',
       modulePath: ['idm', 'managed'],
       domain: 'idm',
@@ -973,7 +967,6 @@ describe('MCP hybrid runtime', () => {
     async (deploymentType, preferredCapabilityId, incompatibleCapabilityId) => {
       const managedDescriptor = makeDescriptor({
         id: 'idm.managed.countManagedObjects',
-        toolName: 'frodo.idm.managed.countManagedObjects',
         methodName: 'countManagedObjects',
         modulePath: ['idm', 'managed'],
         domain: 'idm',
@@ -986,7 +979,6 @@ describe('MCP hybrid runtime', () => {
       });
       const amUserDescriptor = makeDescriptor({
         id: 'user.countUsers',
-        toolName: 'frodo.user.countUsers',
         methodName: 'countUsers',
         modulePath: ['user'],
         domain: 'user',
@@ -1077,7 +1069,6 @@ describe('MCP hybrid runtime', () => {
     // well-matched it was.
     const preferredButBarelyRelevant = makeDescriptor({
       id: 'idm.managed.schema.readManagedObjectSchema',
-      toolName: 'frodo.idm.managed.schema.readManagedObjectSchema',
       methodName: 'readManagedObjectSchema',
       modulePath: ['idm', 'managed', 'schema'],
       domain: 'idm',
@@ -1089,7 +1080,6 @@ describe('MCP hybrid runtime', () => {
     });
     const compatibleButHighlyRelevant = makeDescriptor({
       id: 'session.getSessionInfo',
-      toolName: 'frodo.session.getSessionInfo',
       methodName: 'getSessionInfo',
       modulePath: ['session'],
       domain: 'session',
@@ -1131,7 +1121,6 @@ describe('MCP hybrid runtime', () => {
     async (query) => {
       const managedDescriptor = makeDescriptor({
         id: 'idm.managed.countManagedObjects',
-        toolName: 'frodo.idm.managed.countManagedObjects',
         methodName: 'countManagedObjects',
         modulePath: ['idm', 'managed'],
         domain: 'idm',
@@ -1240,7 +1229,6 @@ describe('MCP hybrid runtime', () => {
     async (query, expectedIds) => {
       const descriptor = makeDescriptor({
         id: 'idm.config.readConfigEntity',
-        toolName: 'frodo.idm.config.readConfigEntity',
         methodName: 'readConfigEntity',
         modulePath: ['idm', 'config'],
         domain: 'idm',
@@ -1604,7 +1592,6 @@ describe('MCP hybrid runtime', () => {
     );
     const descriptor = makeDescriptor({
       id: 'idm.managed.countManagedObjects',
-      toolName: 'frodo.idm.managed.countManagedObjects',
       methodName: 'countManagedObjects',
       modulePath: ['idm', 'managed'],
       domain: 'idm',
@@ -1723,7 +1710,6 @@ describe('MCP hybrid runtime', () => {
     const descriptors = Array.from({ length: 7 }, (_, index) =>
       makeDescriptor({
         id: `authn.journey.readJourney${index}`,
-        toolName: `frodo.authn.journey.readJourney${index}`,
         methodName: `readJourney${index}`,
       })
     );
@@ -1775,7 +1761,6 @@ describe('MCP hybrid runtime', () => {
     });
     const descriptor = makeDescriptor({
       id: 'user.countUsers',
-      toolName: 'frodo.user.countUsers',
       methodName: 'countUsers',
       modulePath: ['user'],
       domain: 'user',
@@ -1814,7 +1799,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1862,7 +1846,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1900,7 +1883,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -1965,7 +1947,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -2019,7 +2000,6 @@ describe('MCP hybrid runtime', () => {
     const fetch = jest.fn(async () => ({ result: [] }));
     const descriptor = makeDescriptor({
       id: 'cloud.log.fetch',
-      toolName: 'frodo.cloud.log.fetch',
       methodName: 'fetch',
       modulePath: ['cloud', 'log'],
       domain: 'cloud',
@@ -2203,7 +2183,6 @@ describe('MCP hybrid runtime', () => {
     function makeListDescriptor(): McpCapabilityDescriptor {
       return makeDescriptor({
         id: 'script.readScripts',
-        toolName: 'frodo.script.readScripts',
         methodName: 'readScripts',
         modulePath: ['script'],
         domain: 'script',

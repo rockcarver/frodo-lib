@@ -22,7 +22,6 @@ function makeDescriptor(
 ): McpCapabilityDescriptor {
   return {
     id: 'authn.journey.readJourney',
-    toolName: 'frodo.authn.journey.readJourney',
     methodName: 'readJourney',
     modulePath: ['authn', 'journey'],
     domain: 'authn',

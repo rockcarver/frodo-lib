@@ -22,7 +22,6 @@ const HOST = 'https://openam-example.example.com/am';
 
 const descriptor: McpCapabilityDescriptor = {
   id: 'authn.journey.readJourney',
-  toolName: 'frodo.authn.journey.readJourney',
   methodName: 'readJourney',
   modulePath: ['authn', 'journey'],
   domain: 'authn',
