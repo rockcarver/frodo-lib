@@ -822,10 +822,12 @@ describe('the "Proxy Tests" step of the "test" job', () => {
 
 /*
  * A new push to a pull request, or to main, cancels the run still in progress
- * for the same ref. A release (workflow_dispatch) is never cancelled and never
- * waits behind another manual run, so its group holds its run id. The
- * workflow is read as text (the repository has no YAML parser among its
- * dependencies); the two expressions are evaluated for each event.
+ * for the same ref. A release (workflow_dispatch) is never cancelled: its group
+ * holds manual runs only (the event name is in the group), so a push never
+ * meets it, and the group holds no run id, so a second manual run on the same
+ * ref waits behind the running one instead of running beside it. The workflow
+ * is read as text (the repository has no YAML parser among its dependencies);
+ * the two expressions are evaluated for each event.
  */
 describe('the concurrency of pipeline.yml', () => {
   /** The keys of the workflow's own `concurrency` block, comments left out. */
@@ -891,11 +893,26 @@ describe('the concurrency of pipeline.yml', () => {
     expect(cancels(push(1))).toBe('true');
   });
 
-  test('a release run has a group of its own and is never cancelled', () => {
+  test('a release run is never cancelled', () => {
     expect(cancels(dispatch(1))).toBe('false');
-    // two manual runs on the same branch: neither replaces the other
-    expect(group(dispatch(1))).not.toBe(group(dispatch(2)));
-    expect(group(dispatch(4711))).toContain('4711');
+  });
+
+  test('two manual runs on one branch share a group, so the second waits and never runs beside the first', () => {
+    expect(group(dispatch(1))).toBe(group(dispatch(2)));
+    // another branch has its own group
+    expect(group(dispatch(1))).not.toBe(
+      group({ ...dispatch(1), ref: 'refs/heads/other' })
+    );
+    // no run id in any group: it would put every run in a group of its own
+    for (const event of [pr(1), push(4711), dispatch(4711)]) {
+      expect(group(event)).not.toContain('4711');
+      expect(group(event)).not.toContain(event.run_id);
+    }
+  });
+
+  test('a push and a manual run on the same branch never share a group, so a push cannot cancel a release', () => {
+    expect(push(5).ref).toBe(dispatch(5).ref);
+    expect(group(push(5))).not.toBe(group(dispatch(5)));
   });
 
   test('the groups of the three events never meet', () => {

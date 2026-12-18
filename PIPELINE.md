@@ -55,11 +55,20 @@ the run still in progress for the same pull request, and a push to `main`
 cancels the run still in progress for an earlier push to `main`, so full test
 cycles for outdated commits do not pile up. The cancelled run for an earlier
 commit of `main` is covered by the run for the newer commit, which contains it;
-that earlier commit alone is never checked green by itself. A manual run
-(`workflow_dispatch`, the release and `ci-only` alike) has a group of its own
-per run id: it is never cancelled and never waits behind another manual run.
-Do not cancel a release run by hand either: it can be left half done (see
-"The package is published but the `Release` job failed").
+that earlier commit alone is never checked green by itself.
+
+A manual run (`workflow_dispatch`, the release and `ci-only` alike) is never
+cancelled by the block. Its group holds manual runs only: a push or a pull
+request never shares it, so it cannot cancel a release. The group is the same
+for every manual run on one branch, so a second manual run on that branch waits
+behind the running one instead of running beside it, and a third replaces the
+second while that one still waits. A replaced run never started, so nothing is
+left half done; start it again when the first has finished. A `ci-only` run on
+`main` therefore also queues behind a running release, and the reverse. Before
+this block the workflow had none, so two manual runs on one branch ran side by
+side; that no longer happens. Do not cancel a release run by hand either: it
+can be left half done (see "The package is published but the `Release` job
+failed").
 
 ### Full CI by hand
 
