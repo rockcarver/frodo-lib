@@ -125,14 +125,17 @@ const grantCheck = (
     },
     subject: { type: 'oauth2-client', id: '{element._id}' },
     evidence: ['advancedOAuth2ClientConfig.grantTypes'],
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'Remove the grant.',
-      manual: { console: 'Clients' },
-      reversible: true,
-      preconditions: [],
-      script,
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'Remove the grant.',
+        manual: { console: 'Clients' },
+        reversible: true,
+        preconditions: [],
+        script,
+      },
+    ],
     requires: { lib: SECURITY_CAPABILITIES.baseline },
     tests: [
       {
@@ -237,7 +240,7 @@ describe('every bundled check plans from its own fixtures', () => {
       expect(found.findingId).toBe(findings[index].id);
       expect(found.source).toBe(check.read);
       expect(found.fingerprint).toBe(findings[index].fingerprint);
-      if (check.mitigation.strategy === 'manual') {
+      if (check.mitigation[0].strategy === 'manual') {
         expect(found).toMatchObject({ status: 'manual', writes: [] });
         expect(found.report).toEqual(findings[index].mitigation[0]);
         expect(found.simulation).toBeUndefined();
@@ -263,7 +266,7 @@ describe('every bundled check plans from its own fixtures', () => {
 
   it('plans a ready mitigation for every guarded check of the catalogue and a manual one for every other check', () => {
     const guarded = loaded.checks
-      .filter((check) => check.mitigation.strategy !== 'manual')
+      .filter((check) => check.mitigation[0].strategy !== 'manual')
       .map((check) => check.id);
     expect(guarded.length).toBeGreaterThan(0);
     expect(
@@ -276,7 +279,7 @@ describe('every bundled check plans from its own fixtures', () => {
       ].sort()
     ).toEqual([...guarded].sort());
     const manual = loaded.checks
-      .filter((check) => check.mitigation.strategy === 'manual')
+      .filter((check) => check.mitigation[0].strategy === 'manual')
       .map((check) => check.id);
     expect(
       [
@@ -394,21 +397,26 @@ describe('the writes are raw and the report is printable', () => {
         },
       ],
       {
-        mitigation: {
-          strategy: 'guarded',
-          summary: 'Set the grant.',
-          manual: { console: 'Clients' },
-          reversible: true,
-          preconditions: [],
-          script: [
-            {
-              op: 'set',
-              path: 'advancedOAuth2ClientConfig.grantTypes',
-              to: ['${param.grant}'],
+        mitigation: [
+          {
+            level: 1,
+            strategy: 'guarded',
+            summary: 'Set the grant.',
+            manual: { console: 'Clients' },
+            reversible: true,
+            preconditions: [],
+            script: [
+              {
+                op: 'set',
+                path: 'advancedOAuth2ClientConfig.grantTypes',
+                to: ['${param.grant}'],
+              },
+            ],
+            params: {
+              grant: { type: 'string', default: 'authorization_code' },
             },
-          ],
-          params: { grant: { type: 'string', default: 'authorization_code' } },
-        },
+          },
+        ],
       }
     );
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
@@ -808,7 +816,7 @@ describe('a plan is as fresh as the read it comes from', () => {
 
   it('plans a customer mitigation that is not allowed to run as manual, and as ready when it is allowed', async () => {
     const check = grantCheck(undefined, {
-      mitigation: { ...grantCheck().mitigation, strategy: 'automatic' },
+      mitigation: [{ ...grantCheck().mitigation[0], strategy: 'automatic' }],
     });
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });
     const layers = [layerOf(check)];
@@ -1463,13 +1471,16 @@ describe('several checks of one source, and several sources', () => {
     const check = grantCheck([], {
       id: 'xx.man',
       family: 'XMA',
-      mitigation: {
-        strategy: 'manual',
-        summary: 'Change the grant by hand.',
-        manual: { console: 'Clients' },
-        reversible: false,
-        preconditions: [],
-      } as SecurityCheck['mitigation'],
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'manual',
+          summary: 'Change the grant by hand.',
+          manual: { console: 'Clients' },
+          reversible: false,
+          preconditions: [],
+        },
+      ] as SecurityCheck['mitigation'],
     });
     const layers = [layerOf(check)];
     const readSource = readerOf({ 'oauth2-clients': [client('c1', ['bad'])] });

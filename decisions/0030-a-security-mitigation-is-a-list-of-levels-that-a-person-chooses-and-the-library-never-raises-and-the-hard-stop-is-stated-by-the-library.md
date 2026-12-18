@@ -31,6 +31,7 @@ A flaw can often be contained in more than one way, and the ways differ in what 
 - The levels of a check are alternatives chosen when the plan is made, not a ladder: applying one usually makes the finding go away. To change level, a person reverts the first and applies the other.
 - A check file lists its levels in the order of their strength for the person, and each level carries what it breaks. The bundled checks gain levels one at a time, each with the live evidence for the claims it makes.
 - A caller that read the single plan of a finding reads a list, and a plan of a write names the level it is for.
+- A check file whose mitigation is a single object, as every check file was before levels, is refused with one sentence, "mitigation must be a list", and nothing else is said of that check: the check is not loaded, and a validation of a catalogue reports it. The bundled check files are lists.
 - The words of this record do not change the writer record: it stays as it is, and a deployment rule is a record of its own.
 
 ## Alternatives considered

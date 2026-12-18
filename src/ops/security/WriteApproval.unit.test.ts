@@ -683,16 +683,25 @@ describe('the digest on the plans of the library', () => {
           },
           subject: { type: 'authn-settings', id: '{realm}' },
           evidence: ['trees.authenticationTreeCookieHttpOnly'],
-          mitigation: {
-            strategy: 'guarded',
-            summary: 'Set the flag.',
-            manual: { console: 'Settings' },
-            reversible: true,
-            preconditions: [{ kind: 'confirm', message: 'Scripts may break.' }],
-            script: [
-              { op: 'set', path: 'trees.authenticationTreeCookieHttpOnly', to },
-            ],
-          },
+          mitigation: [
+            {
+              level: 1,
+              strategy: 'guarded',
+              summary: 'Set the flag.',
+              manual: { console: 'Settings' },
+              reversible: true,
+              preconditions: [
+                { kind: 'confirm', message: 'Scripts may break.' },
+              ],
+              script: [
+                {
+                  op: 'set',
+                  path: 'trees.authenticationTreeCookieHttpOnly',
+                  to,
+                },
+              ],
+            },
+          ],
           requires: { lib: SECURITY_CAPABILITIES.baseline },
           tests: [
             { name: 'readable', data: treeCookie(false), expect: 'finding' },

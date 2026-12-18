@@ -91,20 +91,23 @@ const customCheck = (): SecurityCheck =>
         value: ['admin'],
       },
     },
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'remove the scope',
-      manual: { console: 'Applications' },
-      reversible: true,
-      preconditions: [],
-      script: [
-        {
-          op: 'remove-values',
-          path: 'coreOAuth2ClientConfig.scopes',
-          values: ['admin'],
-        },
-      ],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'remove the scope',
+        manual: { console: 'Applications' },
+        reversible: true,
+        preconditions: [],
+        script: [
+          {
+            op: 'remove-values',
+            path: 'coreOAuth2ClientConfig.scopes',
+            values: ['admin'],
+          },
+        ],
+      },
+    ],
     requires: { lib: SECURITY_CAPABILITIES.baseline },
     tests: [
       {

@@ -1906,20 +1906,23 @@ function customCookieLayer(): SecurityCatalogueDocument {
     evaluate: { type: 'property', path: COOKIE_PATH, op: 'eq', value: false },
     subject: { type: 'authn-settings', id: '{realm}' },
     evidence: [COOKIE_PATH],
-    mitigation: {
-      strategy: 'guarded',
-      summary: 'Enable the flag.',
-      preconditions: [{ kind: 'confirm', message: 'Scripts stop working.' }],
-      reversible: true,
-      manual: { console: 'Settings' },
-      script: [
-        { op: 'set', path: COOKIE_PATH, to: true },
-        {
-          op: 'assert',
-          that: { path: COOKIE_PATH, op: 'eq', value: true },
-        },
-      ],
-    },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'guarded',
+        summary: 'Enable the flag.',
+        preconditions: [{ kind: 'confirm', message: 'Scripts stop working.' }],
+        reversible: true,
+        manual: { console: 'Settings' },
+        script: [
+          { op: 'set', path: COOKIE_PATH, to: true },
+          {
+            op: 'assert',
+            that: { path: COOKIE_PATH, op: 'eq', value: true },
+          },
+        ],
+      },
+    ],
     requires: { lib: SECURITY_CAPABILITIES.baseline },
     tests: [
       {

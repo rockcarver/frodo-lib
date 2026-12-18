@@ -117,19 +117,31 @@ describe('the entries of a mitigation, read as a list', () => {
     expect(securityMitigationEntries(list)).toBe(list);
   });
 
-  it('is one entry at level 1 for a single object, whatever level the object says', () => {
-    const single = {
+  it('is not read as a list of one for a single object, whatever the object says', () => {
+    const block = {
       strategy: 'manual',
       summary: 'by hand',
       manual: { console: 'Settings' },
       reversible: false,
-      level: 4,
     };
-    const entries = securityMitigationEntries(single);
-    expect(entries).toHaveLength(1);
-    expect(entries?.[0]).toEqual({ ...single, level: 1 });
-    // the object is read, never changed
-    expect(single.level).toBe(4);
+    for (const single of [
+      block,
+      { ...block, level: 1 },
+      { ...block, level: 4, hardStop: true },
+      Object.assign(Object.create(null), block),
+      Object.create(block),
+      { 0: entry(1), length: 1 },
+      { entries: [entry(1)] },
+    ]) {
+      const before = JSON.stringify(single);
+      expect(securityMitigationEntries(single)).toBeUndefined();
+      // the object is read, never changed
+      expect(JSON.stringify(single)).toBe(before);
+    }
+  });
+
+  it('says one fixed sentence, and the sentence is exactly this', () => {
+    expect(SECURITY_MITIGATION_NOT_A_LIST).toBe('mitigation must be a list');
   });
 
   it(`holds one to ${SECURITY_LEVELS_MAX} entries`, () => {
@@ -254,10 +266,15 @@ describe('the entries of a mitigation, read as a list', () => {
     expect(securityMitigationEntryAt(check, 1)).toBe(check.mitigation[0]);
   });
 
-  it('finds the entry of a single object at level 1 only', () => {
-    const check = { mitigation: entry(9) };
-    expect(securityMitigationEntryAt(check, 1)?.summary).toBe('Level 9.');
-    expect(securityMitigationEntryAt(check, 9)).toBeUndefined();
+  it('finds no entry in a single object, at no level: it is refused with the sentence', () => {
+    const check = { mitigation: entry(1) };
+    for (const level of [1, 9])
+      expect(() => securityMitigationEntryAt(check, level)).toThrow(
+        SECURITY_MITIGATION_NOT_A_LIST
+      );
+    expect(() => securityMitigationEntriesOf(check)).toThrow(
+      SECURITY_MITIGATION_NOT_A_LIST
+    );
   });
 });
 

@@ -190,7 +190,7 @@ describe('the plan of a finding whose simulation does not clear it', () => {
     const changed = structuredClone(loaded);
     (
       changed.checks.find((check) => check.id === TREE_COOKIE) as SecurityCheck
-    ).mitigation.script = [
+    ).mitigation[0].script = [
       { op: 'set', path: 'trees.authenticationTreeCookieHttpOnly', to: false },
     ] as never;
     const [detail] = await resolveSecurityWritePlansDetailed(
@@ -223,14 +223,17 @@ describe('the digest of the raw writes of a plan, for writes that cannot be writ
       },
       subject: { type: 'oauth2-client', id: '{element._id}' },
       evidence: [grants],
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'Remove the grant.',
-        manual: { console: 'Clients' },
-        reversible: true,
-        preconditions: [],
-        script: [{ op: 'remove-values', path: grants, values: ['bad'] }],
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'guarded',
+          summary: 'Remove the grant.',
+          manual: { console: 'Clients' },
+          reversible: true,
+          preconditions: [],
+          script: [{ op: 'remove-values', path: grants, values: ['bad'] }],
+        },
+      ],
       requires: { lib: SECURITY_CAPABILITIES.baseline },
       tests: [
         {

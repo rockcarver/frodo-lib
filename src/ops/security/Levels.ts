@@ -54,9 +54,13 @@ export const SECURITY_LEVEL_REASONS: readonly string[] = [
 export const SECURITY_NOT_A_LEVEL =
   'The level is a whole number from 1 to 5, or the word hard-stop';
 
-/** The sentence for a mitigation that cannot be read as a list of one to five entries. */
-export const SECURITY_MITIGATION_NOT_A_LIST =
-  'mitigation must be a list of one to five entries, each an object';
+/**
+ * The sentence for a mitigation that is not a list of one to five entries, each
+ * an object: the single object that every check file held before levels, a list
+ * with no entry or too many, or anything else. It is the only problem that is
+ * raised for such a check, and it names no value of the check.
+ */
+export const SECURITY_MITIGATION_NOT_A_LIST = 'mitigation must be a list';
 
 /** The level that every call uses unless it asks for another: never the last, never the one that fits best. */
 export const SECURITY_DEFAULT_LEVEL = 1;
@@ -91,14 +95,15 @@ export function securityLevelChoiceOf(option: unknown): SecurityLevelChoice {
 }
 
 /**
- * The entries of a mitigation as a list: the list that a check file holds, or,
- * for the single object that a check file held before the list, a list of one
- * entry at level 1. The list is read as the data it must be, and the answer
- * does not depend on its members: it must be a list that is not a Proxy, of one
- * to five entries (counted before any entry is looked at, so that a list of ten
- * thousand is refused at once), with no hole and no member besides its entries,
- * every entry an object that is neither a list nor a Proxy and is held as data,
- * not by a getter. Anything that throws when it is read is the same answer.
+ * The entries of a mitigation as a list: the list that a check holds, read as
+ * the data it must be, and nothing else. A single object is not read as a list
+ * of one: it is refused like any other value that is not a list. The answer
+ * does not depend on the members of the list: it must be a list that is not a
+ * Proxy, of one to five entries (counted before any entry is looked at, so that
+ * a list of ten thousand is refused at once), with no hole and no member besides
+ * its entries, every entry an object that is neither a list nor a Proxy and is
+ * held as data, not by a getter. Anything that throws when it is read is the
+ * same answer.
  *
  * Only the shape is looked at here. What the members of an entry may hold is
  * asked of the loader of the catalogue.
@@ -111,23 +116,14 @@ export function securityMitigationEntries(
   mitigation: unknown
 ): SecurityMitigationEntry[] | undefined {
   try {
-    if (
-      mitigation === null ||
-      typeof mitigation !== 'object' ||
-      types.isProxy(mitigation)
-    )
+    if (types.isProxy(mitigation) || !Array.isArray(mitigation))
       return undefined;
-    // TRANSITIONAL (L1 deletes this line): a single object is read as a list of one entry, at level 1
-    const list: unknown = Array.isArray(mitigation)
-      ? mitigation
-      : [{ ...mitigation, level: 1 }];
-    if (!Array.isArray(list)) return undefined;
-    const length = list.length;
+    const length = mitigation.length;
     if (length < 1 || length > SECURITY_LEVELS_MAX) return undefined;
     // the entries and the length are the only members of the list
-    if (Reflect.ownKeys(list).length !== length + 1) return undefined;
+    if (Reflect.ownKeys(mitigation).length !== length + 1) return undefined;
     for (let index = 0; index < length; index++) {
-      const slot = Object.getOwnPropertyDescriptor(list, index);
+      const slot = Object.getOwnPropertyDescriptor(mitigation, index);
       if (
         slot === undefined ||
         !Object.hasOwn(slot, 'value') ||
@@ -143,7 +139,7 @@ export function securityMitigationEntries(
       )
         return undefined;
     }
-    return list as SecurityMitigationEntry[];
+    return mitigation as SecurityMitigationEntry[];
   } catch {
     return undefined;
   }

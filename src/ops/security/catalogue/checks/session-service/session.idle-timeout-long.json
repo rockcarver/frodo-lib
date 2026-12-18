@@ -34,30 +34,33 @@
   "evidence": [
     "maxIdleTime"
   ],
-  "mitigation": {
-    "strategy": "guarded",
-    "summary": "Reduce the idle timeout to the policy value.",
-    "preconditions": [
-      {
-        "kind": "confirm",
-        "message": "Users are signed out after the new idle time."
-      }
-    ],
-    "reversible": true,
-    "manual": {
-      "console": "Realm > Services > Session",
-      "docs": [
-        "am:security/session-state-session-termination"
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "guarded",
+      "summary": "Reduce the idle timeout to the policy value.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Users are signed out after the new idle time."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "console": "Realm > Services > Session",
+        "docs": [
+          "am:security/session-state-session-termination"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "maxIdleTime",
+          "to": "${policy.session.maxIdleMinutes}"
+        }
       ]
-    },
-    "script": [
-      {
-        "op": "set",
-        "path": "maxIdleTime",
-        "to": "${policy.session.maxIdleMinutes}"
-      }
-    ]
-  },
+    }
+  ],
   "tests": [
     {
       "name": "30 minutes exceeds the 15 minute default",
