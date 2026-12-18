@@ -90,3 +90,4 @@ A decision that binds more than one repository is a core record: the same file i
 | 0026 | [A security finding id is made by one function from its component, check, realm and subject](0026-a-security-finding-id-is-made-by-one-function-from-its-component-check-realm-and-subject.md) | proposed |
 | 0027 | [A security baseline matches a finding by its identity, and the id is a handle](0027-a-security-baseline-matches-a-finding-by-its-identity-and-the-id-is-a-handle.md) | proposed |
 | 0028 | [A script of any language is a file of the scripts file set, and the text of a Groovy script ends in .groovy](0028-a-script-of-any-language-is-a-file-of-the-scripts-file-set-and-a-groovy-text-ends-in-groovy.md) | proposed |
+| 0029 | [Features of the two frameworks are listed and installed through one facade; each source keeps its own validation](0029-features-of-the-two-frameworks-are-listed-and-installed-through-one-facade-each-source-keeps-its-own-validation.md) | proposed |

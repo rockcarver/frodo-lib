@@ -35,6 +35,7 @@ import EnvCustomDomainsOps, {
 import EnvDirectConfigurationSessionOps, {
   EnvDirectConfigurationSession,
 } from '../ops/cloud/EnvDirectConfigurationSessionOps';
+import EnvFeatureOps, { EnvFeature } from '../ops/cloud/EnvFeatureOps';
 import EnvFederationEnforcementOps, {
   EnvFederationEnforcement,
 } from '../ops/cloud/EnvFederationEnforcementOps';
@@ -187,6 +188,7 @@ export type Frodo = {
       EnvCookieDomains &
       EnvCustomDomains &
       EnvDirectConfigurationSession &
+      EnvFeature &
       EnvFederationEnforcement &
       EnvRelease &
       EnvServiceAccountScopes &
@@ -556,6 +558,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
         ...EnvCookieDomainsOps(state),
         ...EnvCustomDomainsOps(state),
         ...EnvDirectConfigurationSessionOps(state),
+        ...EnvFeatureOps(state),
         ...EnvFederationEnforcementOps(state),
         ...EnvReleaseOps(state),
         ...EnvServiceAccountScopesOps(state),

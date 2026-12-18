@@ -94,7 +94,9 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
     includePathPrefixes: [
       'app',
       'cloud.env.enableAIAgentFeature',
-      'cloud.feature',
+      'cloud.feature.hasFeature',
+      'cloud.feature.readFeatures',
+      'cloud.feature.readFeature',
     ],
   },
   'managed-objects': {
@@ -124,6 +126,7 @@ const SUBJECT_PROFILE_DEFINITIONS: Record<
       'cache',
       'cloud.env',
       'cloud.esvCount',
+      'cloud.feature',
       'cloud.getEsvCount',
       'cloud.idmFeature',
       'cloud.log',
