@@ -2300,15 +2300,18 @@ releases missed):
     (a pull gives one `refused` finding, a push throws before it reads a file).
   - **A pull** now also writes the scripts that the nodes of the journeys name, in the
     files of a pull of the scripts (`realms/<realm folder>/scripts/scripts-config/<id>.json`
-    and the text in `scripts-content/<context>/<name>.js`), where 5.0.0-77 wrote the
+    and the text in `scripts-content/<context>/<name>.groovy` for a Groovy script and
+    in `<name>.js` for every other script; up to 5.0.0-78 it was `<name>.js`, for the
+    JavaScript scripts, the only ones that were written), where 5.0.0-77 wrote the
     journeys and nothing else. A scripted node counts when its script is an id and
     not `[Empty]`, and when the node uses its script by the rule that the validation
     of a journey has (a decision node that is scripted always does; a device match
     node does when its `useScript` is true). Each script is read once for each
     realm, by its id, whatever the number of the journeys that name it, and the files
     are those that `pullScriptsConfig` writes for the same scripts (the same bytes,
-    the same `_rev` handling, the same text of the script); a script that is not
-    JavaScript is the finding of the scripts, and has no file. A folder of the scripts
+    the same `_rev` handling, the same text of the script); a script of any language
+    is written (up to 5.0.0-78 a script that was not JavaScript was the finding of
+    the scripts, and had no file). A folder of the scripts
     is never owned by the pull, for it holds scripts that no journey names. A journey
     or a script that is needed and cannot be read is one `unreadable` finding for it
     and the others are written.
@@ -2339,14 +2342,16 @@ releases missed):
   - Other things that a caller sees in the scripts and the journeys that a journey
     needs: a text that has no final newline gets one in its file, and a tab or a line
     end is kept as the text has it (the files of the pull of the scripts); a script
-    that is not JavaScript is not written, and is a `not-of-type` finding; a script
+    of any language is written (up to 5.0.0-78 a script that was not JavaScript was
+    not written, and was a `not-of-type` finding); a script
     that cannot be read is an `unreadable` finding that has its id; a journey that a
     node names and that the tenant does not have is an `unreadable` finding that has
     its id, and a back channel initialization node is followed to its journey as an
     inner journey node is.
 
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
-  JavaScript scripts of every realm, or of one realm). They carry the logic that
+  scripts of every realm, or of one realm; up to 5.0.0-78 only the JavaScript scripts).
+  They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests
   in the same order (a pull is the read of the list of realms and then one list of
   scripts for each realm, the one request of `readScripts`, and no read of a
@@ -2356,7 +2361,9 @@ releases missed):
   `<name> - imported (1)` when the tenant answers 409) and the same files:
   `realms/<realm folder>/scripts/scripts-config/<id>.json`, with
   `{ "file": "scripts-content/<context>/<name>.js" }` as its `script`, and the
-  text in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`,
+  text in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`
+  (`.groovy` instead of `.js` for a Groovy script, as the item on the scripts of every
+  language below says; up to 5.0.0-78 it was `.js` for every script that was written),
   with the tabs, the line ends and every `${` of the text as the tenant has them,
   and a newline at the end when the text has none, as the commands wrote them (a
   text that ends with one newline or more is written as it is, and none is cut).
@@ -2406,8 +2413,9 @@ releases missed):
     of the tenant holds twice stands for the script that comes first, the one
     whose files are written: a selection that names only a later script with
     that id gives no file.
-  - A script that is not a JavaScript script is a `not-of-type` finding of its own
-    and has no file, where the commands left it out without a word. A script that
+  - A script of any language has its files (up to 5.0.0-78 a script that was not a
+    JavaScript script was a `not-of-type` finding of its own and had no file, where
+    the commands left it out without a word). A script that
     cannot be written is a `refused` finding and no file is written for it: a text
     that is not a text, a name or a context that is not a name that a file can have
     (empty, `..`, a device name), an `_id` that is absent, not one name or has `${`
@@ -2455,6 +2463,49 @@ releases missed):
     of a root with no `realms` folder gives no outcome and no error, where the
     commands failed with exit code 1 in these three cases and made no request, so
     the command has to keep that exit code itself.
+
+- New in 5.x (after 5.0.0-78): the file sets of the scripts write and read the scripts
+  of every language, the text of a Groovy script in a `.groovy` file. This covers
+  `pullScriptsConfig` and `pushScriptsConfig`, and the scripts that `pullJourneys` and
+  `pushJourneys` carry with the journeys. Up to 5.0.0-78 only a JavaScript script had
+  files, and a script of another language was a `not-of-type` finding with no file.
+  Now a script whose language is exactly `GROOVY` has its text in
+  `scripts-content/<context>/<name>.groovy`, and every other script (JavaScript, a
+  script with no language, a language that the tenant does not know) in
+  `scripts-content/<context>/<name>.js`; the JSON file keeps the language as the
+  tenant has it. The ending is a name and nothing more: a push takes the language
+  from the JSON file and the text from the file that its `script` refers to,
+  whatever the ending of that file is, and never turns an ending into a language, so
+  a tree that holds a Groovy text in a `.js` file (an earlier pull, or another tool)
+  still pushes. What a caller sees:
+  - **The first pull over a folder that an earlier pull wrote** writes, for each
+    Groovy script, the JSON file with its reference changed to `<name>.groovy` (a
+    difference in a version control system) and the new text file. The old
+    `<name>.js` of a Groovy script is not touched by a pull: nothing reads it (a push
+    follows the reference), and a caller that cleans the folders that a file set owns
+    removes it. A person who edited that old file has to edit the new one. The files
+    of the JavaScript scripts are the bytes that they were.
+  - **A script whose language changes at the tenant** gets, at the next pull, a JSON
+    file that refers to the text file of its new ending and that file; the text file
+    of the other ending stays, unreferenced, as the old text file of a script that
+    was renamed does.
+  - **Trees of other tools** that write `.js` for a Groovy text flip the ending when
+    the two tools take turns on one folder.
+  - **The default Groovy scripts** of a ForgeOps or a Classic deployment are written
+    too, as the default JavaScript scripts are: a pull writes more files, and a push
+    reads those scripts once more and writes none that is unchanged.
+  - **The name of the text file is budgeted for its ending**: a name that does not fit
+    in a file name is cut and ends with a checksum of the whole name, and `.groovy`
+    takes seven bytes where `.js` takes three, so a Groovy script is cut from a name
+    of 249 bytes where a JavaScript script keeps its name up to 252 bytes. A
+    JavaScript script keeps exactly the file name that it had.
+  - **A journey that names a Groovy script** is pulled with the files of that script
+    and can be pushed from them; up to 5.0.0-78 it was refused by a push, for no
+    file held the script.
+  The rule is the library's proposed record
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/0028-a-script-of-any-language-is-a-file-of-the-scripts-file-set-and-a-groovy-text-ends-in-groovy.md
+  (a script of any language is a file of the scripts file set, and the text of a Groovy
+  script ends in .groovy).
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of
