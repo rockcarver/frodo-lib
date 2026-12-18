@@ -2473,7 +2473,10 @@ releases missed):
   `scripts-content/<context>/<name>.groovy`, and every other script (JavaScript, a
   script with no language, a language that the tenant does not know) in
   `scripts-content/<context>/<name>.js`; the JSON file keeps the language as the
-  tenant has it. The ending is a name and nothing more: a push takes the language
+  tenant has it. A script whose language is a value of the script itself that is not
+  a text (a number, a list or an object; a tenant never answers one) is not written
+  and is a `not-of-type` finding, as every script that was not JavaScript was up to
+  5.0.0-78. The ending is a name and nothing more: a push takes the language
   from the JSON file and the text from the file that its `script` refers to,
   whatever the ending of that file is, and never turns an ending into a language, so
   a tree that holds a Groovy text in a `.js` file (an earlier pull, or another tool)
