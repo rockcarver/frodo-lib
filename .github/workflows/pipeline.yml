@@ -36,7 +36,8 @@ on:
       - '.github/workflows/*.md'
       # The other files the classifier calls non-code: the Markdown files of
       # the root (the agent entry points among them), the licence, the
-      # decision records, skills, instruction files, issue templates and the
+      # decision records, skills, Claude Code rules, instruction files, issue
+      # and pull request templates, the Record Keeper's pin and kit, and the
       # repository settings. A pull request that changes only these skipped
       # the long tests (for the guidance files it ran the fast `Validate
       # guidance` job instead); the push after the merge would start
@@ -46,8 +47,14 @@ on:
       - 'LICENSE'
       - 'decisions/**'
       - '.claude/skills/**'
+      - '.claude/rules/**'
       - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/pull_request_template.md'
       - '.github/instructions/**'
+      - '.github/record-keeper.yml'
+      - '.github/record-keeper/**'
       - '.github/CODEOWNERS'
       - '.github/dependabot.yml'
       - '.github/copilot-instructions.md'

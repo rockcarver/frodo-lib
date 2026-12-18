@@ -23,22 +23,24 @@ MAX_FILES=3000
 
 # Files that change no behaviour and no build: skipping the test matrix for a
 # pull request made only of these is safe. Anything not listed is code.
-NON_CODE='^(docs/|[^/]+\.md$|LICENSE$|decisions/|\.claude/skills/|\.github/(ISSUE_TEMPLATE/|issue-concierge/|issue-concierge\.yml$|aw/|instructions/|scripts/|workflows/[^/]+\.(ya?ml|md)$|CODEOWNERS$|dependabot\.yml$|copilot-instructions\.md$))'
+NON_CODE='^(docs/|[^/]+\.md$|LICENSE$|decisions/|\.claude/(skills|rules)/|\.github/(ISSUE_TEMPLATE/|(PULL_REQUEST_TEMPLATE/|(PULL_REQUEST_TEMPLATE|pull_request_template)\.md$)|issue-concierge/|issue-concierge\.yml$|aw/|instructions/|record-keeper/|record-keeper\.yml$|scripts/|workflows/[^/]+\.(ya?ml|md)$|CODEOWNERS$|dependabot\.yml$|copilot-instructions\.md$))'
 
 # Non-code by the list above, but code anyway: they decide what runs, so a pull
 # request that changes them must run everything.
 ALWAYS_CODE='^(\.github/workflows/pipeline\.yml|\.github/scripts/classify-changes\.sh)$'
 
 # Files read by a validation test: src/agentSkills.test.ts reads the skills,
-# AGENTS.md and every repository path a skill cites; src/decisionRecords.test.ts
-# reads decisions/ (core records included), the core records drift check and its
-# workflow; src/index.test.ts reads CONTRIBUTE.md; src/dependabotPolicy.unit.test.ts
-# and src/dependabotWorkflow.unit.test.ts read the Dependabot policy files
-# (.github/dependabot.yml and the auto-merge workflow; the policy itself is the
-# shared action that the workflow calls). Root Markdown
-# covers the entry points and the documents skills link; add a path here, in the
-# same pull request, when a new test reads a new kind of file.
-GUIDANCE='^(decisions/|\.claude/skills/|\.github/instructions/|\.github/scripts/check-core-records-drift\.mjs$|\.github/workflows/core-records-drift\.yml$|\.github/dependabot\.yml$|\.github/workflows/dependabot-auto-merge\.yml$|[^/]+\.md$)'
+# AGENTS.md and every repository path a skill cites; src/claudeRules.test.ts
+# reads .claude/rules/ (the generated twins of .github/instructions/);
+# src/decisionRecords.test.ts reads decisions/ (core records included), the
+# Record Keeper kit and its settings in .github/record-keeper/, the core
+# records drift check and its workflow; src/index.test.ts reads CONTRIBUTE.md;
+# src/dependabotPolicy.unit.test.ts and src/dependabotWorkflow.unit.test.ts
+# read the Dependabot policy files (.github/dependabot.yml and the auto-merge
+# workflow; the policy itself is the shared action that the workflow calls).
+# Root Markdown covers the entry points and the documents skills link; add a
+# path here, in the same pull request, when a new test reads a new sort of file.
+GUIDANCE='^(decisions/|\.claude/(skills|rules)/|\.github/instructions/|\.github/record-keeper/|\.github/scripts/check-core-records-drift\.mjs$|\.github/workflows/core-records-drift\.yml$|\.github/dependabot\.yml$|\.github/workflows/dependabot-auto-merge\.yml$|[^/]+\.md$)'
 
 count=0
 code=false

@@ -32,7 +32,7 @@ Dependency/replacement history (2026-10):
 
 Release automation:
   ├─ dependabot.yml + dependabot-auto-merge.yml (calls the shared gearsnlevers/dependabot-auto-merge-action)
-  ├─ ruleset "main-branch-protection": Build + Test gate + Cross-Platform Tests required
+  ├─ ruleset "main-branch-protection": Build + Test gate + Cross-Platform gate + Records integrity required
   └─ pipeline.yml: version bump -> build -> test -> npm trusted publish -> release -> Pages docs
 ```
 
@@ -384,8 +384,9 @@ publish: prerelease to `next`, stable to `latest`) → Release (changelog,
 tag, GitHub release) → Doc (Pages).
 
 **Branch protection**: ruleset `main-branch-protection` requires `Build`,
-`Test gate`, `Cross-Platform Tests (Credential File Permissions)`. The
-`Test gate` job is a stable-named aggregator over the versioned matrix so
+`Test gate`, `Cross-Platform gate` and `Records integrity`. The `Test gate`
+and `Cross-Platform gate` jobs are stable-named aggregators over the matrices
+(the name of a matrix leg carries its Node version or operating system), so
 Node changes never touch the ruleset. `github-actions[bot]` cannot be a
 ruleset bypass actor (only org-owned apps / repository roles); GITHUB_TOKEN
 pushes attribute to the dispatching user, so the admin-role bypass covers
@@ -402,6 +403,8 @@ Markdown files; `Test gate` waits for it. Details in
 The `push` trigger keeps its own `paths-ignore`: besides documentation and
 `pipeline.yml` it lists the Issue Concierge's files (pin, `.github/issue-concierge/`,
 `.github/aw/`, `.github/scripts/*.mjs`, `.github/workflows/*.yml` and `*.md`),
+the Record Keeper's pin and kit (`.github/record-keeper.yml`,
+`.github/record-keeper/`), `.claude/rules/` and the pull request templates,
 because a push is always code and would otherwise rerun everything after an
 update pull request that skipped it.
 
@@ -495,4 +498,5 @@ one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
 | 2026-11-22 | The Polly setup is imported on demand (`src/api/BaseApi.ts`, only with `FRODO_MOCK` set) and stays inside `dist/index.mjs` (`outputOptions.codeSplitting: false`): `require()` of the package is about 14% faster, no longer prints the localStorage warning of Node.js 26 and no longer replaces `fs.close` and `fs.closeSync` (graceful-fs) at load; packed checks T10 (lazy) and T11 (record and replay round trip) added | #1137           |
 | 2026-11-23 | The rule files of Claude Code in `.claude/rules/` are generated from `.github/instructions/` by `scripts/generate-claude-rules.mjs` (core 0026), and `src/claudeRules.test.ts` compares them; the `Validate guidance` job lists it (one added path in `pipeline.yml`). `.claude/rules/` is on neither list of the classifier, so a pull request that changes it runs the whole matrix. Required checks unchanged | — |
 | 2026-12-18 | `pipeline.yml` gets a workflow-level `concurrency` block: a newer run for the same pull request or for `main` cancels the run in progress (full test cycles for outdated commits no longer pile up; superseded `main` runs no longer have to be cancelled by hand), while a manual run (`workflow_dispatch`: the release, `ci-only`) is never cancelled and has a group of manual runs only, so a second manual run on the same branch waits behind the running one (before, two ran side by side). `src/pipelineWorkflow.test.ts` evaluates the group and the cancel expression for each event. Required checks unchanged | this PR |
+| 2026-12-18 | The classifier counts more files as non-code: `.claude/rules/`, the pull request templates (`.github/PULL_REQUEST_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pull_request_template.md`) and the Record Keeper's pin and kit (`.github/record-keeper.yml`, `.github/record-keeper/`); `.claude/rules/` and `.github/record-keeper/` also start the `Validate guidance` job (`src/claudeRules.test.ts` and `src/decisionRecords.test.ts` read them), and the `push` trigger ignores them. `.gitattributes` stays code (`src/test/golden/** -text`), and so does `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule links to exists). `PIPELINE.md` names the four required checks of the ruleset (`Cross-Platform gate` and `Records integrity` were missing or stale). Required checks unchanged | this PR |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |
