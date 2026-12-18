@@ -256,7 +256,8 @@ describe('the push trigger of pipeline.yml', () => {
 
   // The rest of what the classifier calls non-code: the Markdown files of the
   // root (the agent entry points among them), the licence, the decision
-  // records, skills, instruction files, issue templates and the repository
+  // records, skills, Claude Code rules, instruction files, issue and pull
+  // request templates, the Record Keeper's pin and kit, and the repository
   // settings.
   const OTHER_NON_CODE_FILES = [
     'AGENTS.md',
@@ -269,8 +270,16 @@ describe('the push trigger of pipeline.yml', () => {
     'LICENSE',
     'decisions/core/0005-releases-are-started-by-a-maintainer-through-the-pipeline.md',
     '.claude/skills/release-the-lib/SKILL.md',
+    '.claude/rules/tests.instructions.md',
     '.github/ISSUE_TEMPLATE/issue-report.md',
+    '.github/PULL_REQUEST_TEMPLATE/skill.md',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+    '.github/pull_request_template.md',
+    '.github/README.md',
     '.github/instructions/tests.instructions.md',
+    '.github/record-keeper.yml',
+    '.github/record-keeper/record-keeper.mjs',
+    '.github/record-keeper/settings.yml',
     '.github/CODEOWNERS',
     '.github/dependabot.yml',
     '.github/copilot-instructions.md',
@@ -305,6 +314,11 @@ describe('the push trigger of pipeline.yml', () => {
       'src/api/notes.md',
       'tsconfig.json',
       'jest.config.js',
+      // src/test/golden/** -text decides how golden files are checked out
+      '.gitattributes',
+      // look-alikes of the rules folder and of the kit's pin
+      '.claude/rules.json',
+      '.github/record-keeper.mjs',
     ];
     expect(mustRun.filter(ignoredOnPush)).toEqual([]);
   });

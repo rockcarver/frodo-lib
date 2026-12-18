@@ -76,6 +76,17 @@ describe('classify-changes.sh', () => {
         '.github/workflows/dependabot-auto-merge.yml',
       ],
       ['the Copilot instructions', '.github/copilot-instructions.md'],
+      ['a Claude Code rule', '.claude/rules/tests.instructions.md'],
+      ['a pull request template', '.github/PULL_REQUEST_TEMPLATE/skill.md'],
+      ['the pull request template', '.github/PULL_REQUEST_TEMPLATE.md'],
+      [
+        'the pull request template in lower case',
+        '.github/pull_request_template.md',
+      ],
+      ['the .github README (only typedoc reads it)', '.github/README.md'],
+      ['the Record Keeper pin', '.github/record-keeper.yml'],
+      ['a Record Keeper kit file', '.github/record-keeper/record-keeper.mjs'],
+      ['the Record Keeper settings', '.github/record-keeper/settings.yml'],
     ];
     test.each(nonCode)('%s is not code', (_what, file) => {
       if (bash.status !== 0) return;
@@ -121,6 +132,21 @@ describe('classify-changes.sh', () => {
       ['a workflow that is not YAML or Markdown', '.github/workflows/run.sh'],
       ['a workflow in a subfolder', '.github/workflows/sub/a.yml'],
       ['an unlisted .github folder', '.github/actions/setup/action.yml'],
+      [
+        'the git attributes (src/test/golden/** -text decides how golden files are checked out)',
+        '.gitattributes',
+      ],
+      ['a file that only starts like the rules folder', '.claude/rules.json'],
+      ['another folder that starts like the rules', '.claude/rulesets/a.md'],
+      ['a nested .github README', 'x/.github/README.md'],
+      [
+        'a file that only starts like the kit folder',
+        '.github/record-keeper.mjs',
+      ],
+      [
+        'a look-alike of the pull request template folder',
+        '.github/PULL_REQUEST_TEMPLATES/a.md',
+      ],
     ];
     test.each(code)('%s is code', (_what, file) => {
       if (bash.status !== 0) return;
@@ -214,6 +240,9 @@ describe('classify-changes.sh', () => {
       ['CLAUDE.md', 'CLAUDE.md'],
       ['CONTRIBUTE.md', 'CONTRIBUTE.md'],
       ['any root Markdown file', 'BUILD-ENV.md'],
+      ['a Claude Code rule', '.claude/rules/tests.instructions.md'],
+      ['a Record Keeper kit file', '.github/record-keeper/record-keeper.mjs'],
+      ['the Record Keeper settings', '.github/record-keeper/settings.yml'],
     ];
     test.each(guidance)('%s needs the guidance job', (_what, file) => {
       if (bash.status !== 0) return;
@@ -245,6 +274,15 @@ describe('classify-changes.sh', () => {
       ['the licence', 'LICENSE'],
       ['a Markdown file in a source folder', 'src/utils/README.md'],
       ['a Markdown file in a nested docs folder', 'docs/readme.md'],
+      ['the Record Keeper pin', '.github/record-keeper.yml'],
+      ['a pull request template', '.github/PULL_REQUEST_TEMPLATE/skill.md'],
+      ['the pull request template', '.github/PULL_REQUEST_TEMPLATE.md'],
+      ['the .github README', '.github/README.md'],
+      ['a file that only starts like the rules folder', '.claude/rules.json'],
+      [
+        'a file that only starts like the kit folder',
+        '.github/record-keeper.mjs',
+      ],
     ];
     test.each(noGuidance)('%s does not', (_what, file) => {
       if (bash.status !== 0) return;
@@ -293,6 +331,32 @@ describe('classify-changes.sh', () => {
             '.github/workflows/dependabot-auto-merge.yml',
           ])
         ).toMatchObject({ code: false, guidance: true });
+      }
+    );
+
+    bashTest(
+      'a rules-only or Record Keeper update pull request skips the matrix and runs the guidance job',
+      () => {
+        expect(classify(['.claude/rules/tests.instructions.md'])).toMatchObject(
+          { code: false, guidance: true }
+        );
+        // the shape of an update of the Record Keeper kit: pin, kit files, a workflow
+        expect(
+          classify([
+            '.github/record-keeper.yml',
+            '.github/record-keeper/record-keeper.mjs',
+            '.github/record-keeper/updater.mjs',
+            '.github/workflows/records-rerun.yml',
+          ])
+        ).toMatchObject({ code: false, guidance: true });
+        // a template and the .github README start no job but the build
+        expect(
+          classify([
+            '.github/PULL_REQUEST_TEMPLATE.md',
+            '.github/README.md',
+            '.github/record-keeper.yml',
+          ])
+        ).toMatchObject({ code: false, guidance: false });
       }
     );
 
