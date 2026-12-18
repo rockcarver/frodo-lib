@@ -103,7 +103,7 @@ export const refusedMitigations: [string, unknown][] = [
   ],
 ];
 
-/** The same forms for a whole finding that is not a finding that holds a list of plans: forms of the finding itself first. */
+/** What a reader of a whole finding is refused: the forms of the finding itself, and then every form of its `mitigation` in a finding that holds nothing else. */
 export const refusedFindings: [string, unknown][] = (() => {
   const throwingList = { mitigation: [planAt(1)] };
   Object.defineProperty(throwingList, 'mitigation', {

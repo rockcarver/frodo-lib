@@ -49,12 +49,19 @@ const fixturesWithFindings = loaded.checks.flatMap((check) =>
 const runFixture = async (
   check: SecurityCheck,
   fixture: NonNullable<SecurityCheck['tests']>[number],
-  policyOfTheRun: Record<string, unknown> = policy
+  policyOfTheRun: Record<string, unknown> = policy,
+  /** What the engine hands to the function that is called for every finding, besides the finding itself. */
+  handedOver?: { data: unknown; params: unknown }[]
 ) =>
   (
     await runSecurityChecks({
       checks: [check],
       policy: policyOfTheRun,
+      onFinding: handedOver
+        ? ({ data, params }) => {
+            handedOver.push({ data, params });
+          }
+        : undefined,
       deployment: check.applies.deployments[0],
       realm: 'alpha',
       readSource: () => structuredClone(fixture.data),
@@ -114,6 +121,12 @@ const lockout = loaded.checks.find(
   (item) => item.id === 'authn.lockout-disabled'
 ) as SecurityCheck;
 const lockoutFixture = (lockout.tests ?? []).find(
+  (item) => item.expect === 'finding'
+) as NonNullable<SecurityCheck['tests']>[number];
+const implicitGrant = loaded.checks.find(
+  (item) => item.id === 'oauth2.client.implicit-grant'
+) as SecurityCheck;
+const implicitGrantFixture = (implicitGrant.tests ?? []).find(
   (item) => item.expect === 'finding'
 ) as NonNullable<SecurityCheck['tests']>[number];
 
@@ -191,13 +204,15 @@ describe('the plan of a finding is data of its own', () => {
     async (_name, check, fixture) => {
       const ownCheck = structuredClone(check);
       const ownPolicy = structuredClone(policy);
-      const first = await runFixture(ownCheck, fixture, ownPolicy);
-      const second = await runFixture(ownCheck, fixture, ownPolicy);
+      const handedOver: { data: unknown; params: unknown }[] = [];
+      const first = await runFixture(ownCheck, fixture, ownPolicy, handedOver);
+      const second = await runFixture(ownCheck, fixture, ownPolicy, handedOver);
       expect(first.length).toBeGreaterThan(0);
       const findings = [...first, ...second];
       const held = new Set<object>([
         ...objectsIn(ownCheck),
         ...objectsIn(ownPolicy),
+        ...objectsIn(handedOver),
       ]);
       findings.forEach((finding, index) => {
         const restOfFinding = objectsIn({ ...finding, mitigation: undefined });
@@ -222,8 +237,10 @@ describe('the plan of a finding is data of its own', () => {
       const ownPolicy = structuredClone(policy);
       const checkBefore = structuredClone(ownCheck);
       const policyBefore = structuredClone(ownPolicy);
-      const first = await runFixture(ownCheck, fixture, ownPolicy);
-      const second = await runFixture(ownCheck, fixture, ownPolicy);
+      const handedOver: { data: unknown; params: unknown }[] = [];
+      const first = await runFixture(ownCheck, fixture, ownPolicy, handedOver);
+      const second = await runFixture(ownCheck, fixture, ownPolicy, handedOver);
+      const handedOverBefore = structuredClone(handedOver);
       const [changed, ...others] = [...first, ...second];
       const restBefore = structuredClone({ ...changed, mitigation: undefined });
       const plansBefore = structuredClone(changed.mitigation);
@@ -238,6 +255,8 @@ describe('the plan of a finding is data of its own', () => {
       expect(ownCheck).toStrictEqual(checkBefore);
       expect(ownPolicy).toStrictEqual(policyBefore);
       expect(others).toStrictEqual(othersBefore);
+      // and what the engine handed over besides the finding is as it was
+      expect(handedOver).toStrictEqual(handedOverBefore);
     }
   );
 });
@@ -277,6 +296,18 @@ describe('reading the plans of a finding', () => {
           check: lockout,
           finding: finding as SecurityFinding,
           data: lockoutFixture.data,
+          policy,
+          deployment: 'cloud',
+        }),
+    ],
+    // a check that looks for its element by the subject of the finding: the plans are asked for before the subject is read
+    [
+      'the simulation of a mitigation of a check that has elements',
+      (finding) =>
+        simulateSecurityMitigation({
+          check: implicitGrant,
+          finding: finding as SecurityFinding,
+          data: implicitGrantFixture.data,
           policy,
           deployment: 'cloud',
         }),
