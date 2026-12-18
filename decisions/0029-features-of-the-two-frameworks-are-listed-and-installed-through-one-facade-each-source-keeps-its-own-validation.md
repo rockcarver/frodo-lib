@@ -14,7 +14,7 @@ applies-to:
 
 ## Context and problem statement
 
-An Advanced Identity Cloud tenant has features in two places that share no id: the tenant-configuration features of IDM (`/openidm/feature`, ids with up to four names such as `am/2fa/profiles`, no status, an install that cannot be undone) and the features of the environment (`/environment/feature`, one name per id, a status, an install that can be undone). The facade listed only the second and a caller who wants "the features of the tenant" had to know both routes, both shapes and which one an id belongs to. The two sources differ in what is safe: a wrong id sent to the IDM route installs configuration for good, and an id that holds a slash or a query would leave the route of the environment.
+An Advanced Identity Cloud tenant has features in two places that share no id: the tenant-configuration features of IDM (`/openidm/feature`, ids with several names such as `am/2fa/profiles`, no status, an install that cannot be undone) and the features of the environment (`/environment/feature`, one name per id, a status, an install that can be undone). The facade listed only the second and a caller who wants "the features of the tenant" had to know both routes, both shapes and which one an id belongs to. The two sources differ in what is safe: a wrong id sent to the IDM route installs configuration for good, and an id that holds a slash or a query would leave the route of the environment.
 
 ## Decision
 
