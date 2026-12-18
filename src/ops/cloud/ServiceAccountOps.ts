@@ -124,6 +124,13 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES: string[] = [
   s.TelemetryReadScope,
 ];
 
+/**
+ * The scopes that a service account is created with, and that a login with a service account asks for when the connection
+ * has no scope list of its own. The list holds the scope of the features API (`fr:idc:feature:*`). A service account that
+ * was created without that scope is refused it by the platform (`invalid_scope`), and the library then asks once more
+ * without the scopes that the platform names: for such an account every fresh token costs one more token request, and a
+ * cached token costs none. A service account that has the scope needs one request.
+ */
 export const SERVICE_ACCOUNT_DEFAULT_SCOPES: string[] = [
   s.AmFullScope,
   s.AnalyticsFullScope,
