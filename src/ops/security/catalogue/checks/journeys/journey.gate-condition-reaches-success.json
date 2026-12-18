@@ -38,7 +38,7 @@
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > journey > the gate node > its Expired and Cancelled outcomes",
+        "console": "Journeys > <journey>",
         "docs": []
       },
       "script": []

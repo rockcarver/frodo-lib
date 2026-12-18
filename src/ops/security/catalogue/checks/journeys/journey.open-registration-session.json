@@ -39,7 +39,7 @@
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > journey > the path to Success",
+        "console": "Journeys > <journey>",
         "docs": []
       },
       "script": []

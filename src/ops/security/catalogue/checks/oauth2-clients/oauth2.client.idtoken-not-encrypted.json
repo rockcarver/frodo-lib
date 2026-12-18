@@ -52,7 +52,7 @@
       "preconditions": [],
       "reversible": false,
       "manual": {
-        "console": "Applications > client > Advanced > ID Token Encryption",
+        "console": "Applications > <client> > Advanced > ID Token Encryption",
         "docs": [
           "aic:plan-security#encrypt-oidc-id-tokens"
         ]

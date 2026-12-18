@@ -19,6 +19,11 @@
  * It changed a second time on purpose, when the `mitigation` of a finding
  * became a list of plans that each name their level: the same cases moved, and
  * `Evaluate.pin.unit.test.ts` shows that no id, fingerprint or identity did.
+ * It changed a third time on purpose, when the console route of thirteen
+ * bundled checks became one breadcrumb: the 21 cases that have a finding of
+ * those checks moved, because the plan of a finding copies the route (three of
+ * them also because a sentence was added to the summary), and the pin test
+ * again shows that no id, fingerprint or identity did.
  */
 import { createHash } from 'node:crypto';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
@@ -678,23 +683,23 @@ const GOLDEN: Record<string, string> = {
     '74f1b7578560a7859f8a',
   'oauth2.pkce-not-enforced: PKCE enforced': '80db95e3b9e929df5936',
   'oauth2.client.insecure-redirect: http redirect is a finding':
-    '480c5b5eb560793592a8',
+    'cb2b2572d3fbacd20ee8',
   'oauth2.client.insecure-redirect: https redirect is clean':
     '890afbc0a41b1294553b',
   'oauth2.client.insecure-redirect: an upper-case scheme is a finding':
-    '556d46715620eb899e1c',
+    'd0b510739f765a5f50ae',
   'oauth2.client.insecure-redirect: a mixed-case scheme is a finding':
-    '28ea3d92c863b52bc5fd',
+    '53e4c81b5e7190797164',
   'oauth2.client.insecure-redirect: a scheme after white space is a finding':
-    'ba21f31f06a4b3a08464',
+    '9350d7e24c3698289716',
   'oauth2.client.insecure-redirect: a wildcard host is a finding':
-    '1db372ba0174e53dfa86',
+    '2036885e3c2e0adea3cd',
   'oauth2.client.implicit-grant: implicit is removed, others kept':
-    '7ac6e4b5bc6fe09b51b1',
+    '3ff751f6308a7aea47cb',
   'oauth2.client.implicit-grant: code flow only is clean':
     '395d938ab04640879141',
   'oauth2.client.password-grant: password grant is a finding':
-    'b0527bec2fcf262d37e8',
+    'a9b3dc455a8f6d055ae7',
   'oauth2.client.password-grant: implicit only is clean for this check':
     '15bc83a4b781999f0a0e',
   'password.min-length: 8 is raised to the policy default':
@@ -725,61 +730,61 @@ const GOLDEN: Record<string, string> = {
   'password.no-dictionary: an empty validator list': '98e521d495611c4655bf',
   'password.no-dictionary: no validator list': '66b1b85c1e0c23a3ce77',
   'journey.gate-outcome-reaches-success: a deny outcome that leads to Success is a finding':
-    '39bd38aeca56662d7f32',
+    'd2b1087a8a5af8d21182',
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    'd7431c5ebd6c2da9e534',
+    '4d22d70a78c9efb62566',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '148b58f4e06340b28a29',
+    '8fd9e36ffaab6c43f1aa',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
   'journey.session-not-gated-no-subject: a path with no identity source and no caller is a finding':
-    'eef25fef0abbb6462229',
+    '77e53c8c402d3630a698',
   'journey.session-not-gated-no-subject: a gated journey is clean':
     '19a031940788e50f37b8',
   'journey.inner-journey-directly-callable: an ungated fragment that another journey evaluates is a finding':
-    '0e2262c4b430a2972a58',
+    'aa0823b7b34244c954bc',
   'journey.inner-journey-directly-callable: a fragment that is already inner only is clean':
     '280b0007c655e226e861',
   'journey.inner-journey-directly-callable: a gated journey that others evaluate is clean':
     '280b0007c655e226e861',
   'journey.open-registration-session: a path that creates an account and issues a session is a finding':
-    '3dc965d46aa91e790aad',
+    '5723f7d242e1a72725e7',
   'journey.open-registration-session: a gated registration is clean':
     '019e4e42cce6b133b5f0',
   'journey.open-registration-session: a registration that waits for a verified mailbox is gated, so it is clean':
     '019e4e42cce6b133b5f0',
   'journey.session-bound-ungated: an ungated path from Get Session Data is a finding':
-    '2d8d1d11b5fea3f28d39',
+    'b4243099c66cd06a42e6',
   'journey.session-bound-ungated: a gated journey is clean':
     '5e71701796ee4dec17be',
   'journey.gate-condition-reaches-success: an expired outcome that leads to Success is a finding':
-    '65e6f9e6e2ee32260ec3',
+    '6b3039a49905eb4071ae',
   'journey.gate-condition-reaches-success: a gated journey is clean':
     '9e66deed3c3b5085a923',
   'journey.session-gate-unverifiable: a path past an unknown node is a finding':
-    'b086d6ee253174544912',
+    '77cf0c433d634f77b09f',
   'journey.session-gate-unverifiable: a gated journey is clean':
     '3c850717fc144b9f2ad2',
   'journey.custom-gate-undeclared: a decision-shaped unknown node is a finding':
-    '6687db55097fe1efec2b',
+    'e617bc93a8b69b7838e6',
   'journey.custom-gate-undeclared: a gated journey is clean':
     '69267df616ef284ac701',
   'authn.demo-key-alias: the demo key alias is a finding':
     'a979852672b94c520c37',
   'authn.demo-key-alias: another key alias is clean': 'fcb2c59ecde0357a1127',
   'oauth2.client.idtoken-not-encrypted: an openid client without encryption is a finding':
-    'e921e387cc561b0d6d1f',
+    'a82053f979fbc9c4b675',
   'oauth2.client.idtoken-not-encrypted: an encrypting client is clean':
     'ab8db50523778cdb99bf',
   'oauth2.client.password-grant: 1500 grant types and a 5000 character entry':
-    '70b29d92677219b6f6c0',
+    'a1b109eac5f1c579a612',
   'oauth2.client.implicit-grant: two clients whose ids differ beyond the cut':
-    '9f833a5e00e460986fcb',
+    '220b726cb45cc5e9f470',
   'oauth2.client.insecure-redirect: user info in an address':
-    '56c6fb3e3b481852ca7b',
+    '0bdfcb7f802f3ed56973',
   'probe set: a list that holds a template': '12af8c6f5e0fc347133e',
   'probe set: a literal of 1400 items': 'bfbe2624a0fea568c4b5',
   'probe set: a step that does not clear the finding': 'a217d0c3c88ae0d3ff05',

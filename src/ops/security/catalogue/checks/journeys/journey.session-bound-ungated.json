@@ -36,11 +36,11 @@
     {
       "level": 1,
       "strategy": "manual",
-      "summary": "Confirm that the journey fails without an existing session. If it does not, add a gate or set the journey to inner tree only.",
+      "summary": "Confirm that the journey fails without an existing session. If it does not, add a gate or set the journey to inner tree only. The gate goes on the path to Success.",
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > journey > the path to Success",
+        "console": "Journeys > <journey>",
         "docs": []
       },
       "script": []
