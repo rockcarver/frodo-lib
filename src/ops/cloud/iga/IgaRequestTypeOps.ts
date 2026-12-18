@@ -1,5 +1,10 @@
 import { PatchOperationInterface } from '../../../api/ApiTypes';
 import {
+  getRequestFormAssignments,
+  queryRequestForms,
+  RequestFormSkeleton,
+} from '../../../api/cloud/iga/IgaRequestFormApi';
+import {
   createRequestType as _createRequestType,
   deleteRequestType as _deleteRequestType,
   getRequestType,
@@ -17,15 +22,19 @@ import {
   updateProgressIndicator,
 } from '../../../utils/Console';
 import {
-  getErrorCallback,
   getMetadata,
   getResult,
+  updateRemote,
 } from '../../../utils/ExportImportUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { FrodoError } from '../../FrodoError';
 import { keepExactMatches } from '../../internal/ExactMatch';
 import { ExportMetaData, ResultCallback } from '../../OpsTypes';
-import { deleteOrphanedRequestFormAssignments } from './IgaRequestFormOps';
+import {
+  deleteOrphanedRequestFormAssignments,
+  exportRequestForm,
+  importRequestForms,
+} from './IgaRequestFormOps';
 
 export type RequestType = {
   /**
@@ -76,21 +85,23 @@ export type RequestType = {
   /**
    * Export all request types
    * @param {RequestTypeExportOptions} options export options
+   * @param {ResultCallback<RequestTypeExportInterface>} resultCallback Optional callback to process individual results
    * @returns {Promise<RequestTypeExportInterface>} a promise that resolves to a request type export object
    */
   exportRequestTypes(
-    options?: RequestTypeExportOptions
+    options?: RequestTypeExportOptions,
+    resultCallback?: ResultCallback<RequestTypeExportInterface>
   ): Promise<RequestTypeExportInterface>;
   /**
    * Update request type
    * @param {string} typeId the request type id
    * @param {RequestTypeSkeleton} typeData the request type object
-   * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
+   * @returns {Promise<RequestTypeSkeleton | null>} a promise that resolves to a request type object if an update is made, or null if no update is made
    */
   updateRequestType(
     typeId: string,
     typeData: RequestTypeSkeleton
-  ): Promise<RequestTypeSkeleton>;
+  ): Promise<RequestTypeSkeleton | null>;
   /**
    * Import request types
    * @param {RequestTypeExportInterface} importData request type import data
@@ -162,6 +173,7 @@ export default (state: State): RequestType => {
     exportRequestType(
       typeId: string,
       options: RequestTypeExportOptions = {
+        deps: true,
         onlyCustom: false,
         useStringArrays: true,
       }
@@ -175,6 +187,7 @@ export default (state: State): RequestType => {
     exportRequestTypeByName(
       typeName: string,
       options: RequestTypeExportOptions = {
+        deps: true,
         onlyCustom: false,
         useStringArrays: true,
       }
@@ -187,19 +200,22 @@ export default (state: State): RequestType => {
     },
     exportRequestTypes(
       options: RequestTypeExportOptions = {
+        deps: true,
         onlyCustom: false,
         useStringArrays: true,
-      }
+      },
+      resultCallback: ResultCallback<RequestTypeExportInterface> = void 0
     ): Promise<RequestTypeExportInterface> {
       return exportRequestTypes({
         options,
+        resultCallback,
         state,
       });
     },
     updateRequestType(
       typeId: string,
       typeData: RequestTypeSkeleton
-    ): Promise<RequestTypeSkeleton> {
+    ): Promise<RequestTypeSkeleton | null> {
       return updateRequestType({
         typeId,
         typeData,
@@ -210,7 +226,10 @@ export default (state: State): RequestType => {
       importData: RequestTypeExportInterface,
       typeId?: string,
       typeName?: string,
-      options: RequestTypeImportOptions = { onlyCustom: false },
+      options: RequestTypeImportOptions = {
+        deps: true,
+        onlyCustom: false,
+      },
       resultCallback: ResultCallback<RequestTypeSkeleton> = void 0
     ): Promise<RequestTypeSkeleton[]> {
       return importRequestTypes({
@@ -248,12 +267,17 @@ export default (state: State): RequestType => {
 export interface RequestTypeExportInterface {
   meta?: ExportMetaData;
   requestType: Record<string, RequestTypeSkeleton>;
+  requestForm: Record<string, RequestFormSkeleton>;
 }
 
 /**
  * Request type import options
  */
 export interface RequestTypeImportOptions {
+  /**
+   * Include request form dependencies in import if true
+   */
+  deps: boolean;
   /**
    * Include only custom request types in import if true.
    * Note that non-custom request type imports will only modify the workflow ID as in the UI.
@@ -265,6 +289,10 @@ export interface RequestTypeImportOptions {
  * Request type export options
  */
 export interface RequestTypeExportOptions {
+  /**
+   * Include request form dependencies in export if true
+   */
+  deps: boolean;
   /**
    * Include only custom request types in export if true
    */
@@ -287,6 +315,7 @@ export function createRequestTypeExportTemplate({
   return {
     meta: getMetadata({ state }),
     requestType: {},
+    requestForm: {},
   };
 }
 
@@ -390,7 +419,7 @@ export async function readRequestTypes({
  */
 export async function exportRequestType({
   typeId,
-  options = { onlyCustom: false, useStringArrays: true },
+  options = { deps: true, onlyCustom: false, useStringArrays: true },
   state,
 }: {
   typeId: string;
@@ -406,7 +435,7 @@ export async function exportRequestType({
       typeId,
       state,
     });
-    const exportData = prepareRequestTypeForExport({
+    const exportData = await prepareRequestTypeForExport({
       typeData: type,
       options,
       state,
@@ -429,7 +458,7 @@ export async function exportRequestType({
  */
 export async function exportRequestTypeByName({
   typeName,
-  options = { onlyCustom: false, useStringArrays: true },
+  options = { deps: true, onlyCustom: false, useStringArrays: true },
   state,
 }: {
   typeName: string;
@@ -441,19 +470,15 @@ export async function exportRequestTypeByName({
       message: `IgaRequestTypeOps.exportRequestTypeByName: start`,
       state,
     });
-    const exportData = createRequestTypeExportTemplate({ state });
     const type = await readRequestTypeByName({
       typeName,
       state,
     });
-    if (
-      options.useStringArrays &&
-      type.validation &&
-      typeof type.validation.source === 'string'
-    ) {
-      type.validation.source = type.validation.source.split('\n');
-    }
-    exportData.requestType[type.id] = type;
+    const exportData = await prepareRequestTypeForExport({
+      typeData: type,
+      options,
+      state,
+    });
     debugMessage({
       message: `IgaRequestTypeOps.exportRequestTypeByName: end`,
       state,
@@ -467,13 +492,16 @@ export async function exportRequestTypeByName({
 /**
  * Export all request types
  * @param {RequestTypeExportOptions} options export options
+ * @param {ResultCallback<RequestTypeExportInterface>} resultCallback Optional callback to process individual results
  * @returns {Promise<RequestTypeExportInterface>} a promise that resolves to a request type export object
  */
 export async function exportRequestTypes({
-  options = { onlyCustom: false, useStringArrays: true },
+  options = { deps: true, onlyCustom: false, useStringArrays: true },
+  resultCallback = void 0,
   state,
 }: {
   options?: RequestTypeExportOptions;
+  resultCallback?: ResultCallback<RequestTypeExportInterface>;
   state: State;
 }): Promise<RequestTypeExportInterface> {
   let indicatorId: string;
@@ -497,12 +525,18 @@ export async function exportRequestTypes({
         message: `Exporting request type ${requestType.displayName}...`,
         state,
       });
-      const typeExport = prepareRequestTypeForExport({
-        typeData: requestType,
-        options,
-        state,
-      });
+      const typeExport = await getResult(
+        resultCallback,
+        `Error exporting request type ${requestType.displayName}`,
+        prepareRequestTypeForExport,
+        {
+          typeData: requestType,
+          options,
+          state,
+        }
+      );
       Object.assign(exportData.requestType, typeExport.requestType);
+      Object.assign(exportData.requestForm, typeExport.requestForm);
     }
     stopProgressIndicator({
       id: indicatorId,
@@ -530,7 +564,7 @@ export async function exportRequestTypes({
  * Update request type
  * @param {string} typeId the request type id
  * @param {RequestTypeSkeleton} typeData the request type object
- * @returns {Promise<RequestTypeSkeleton>} a promise that resolves to a request type object
+ * @returns {Promise<RequestTypeSkeleton | null>} a promise that resolves to a request type object if an update is made, or null if no update is made
  */
 export async function updateRequestType({
   typeId,
@@ -540,12 +574,20 @@ export async function updateRequestType({
   typeId: string;
   typeData: RequestTypeSkeleton;
   state: State;
-}): Promise<RequestTypeSkeleton> {
+}): Promise<RequestTypeSkeleton | null> {
   try {
     typeData = prepareRequestTypeForImport(typeData);
-    return await putRequestType({
-      typeId,
-      typeData,
+    return await updateRemote({
+      data: typeData,
+      type: 'request type',
+      readFn: async () => await readRequestType({ typeId, state }),
+      updateFn: async () =>
+        await putRequestType({
+          typeId,
+          typeData,
+          state,
+        }),
+      ignoreAttributes: ['metadata'],
       state,
     });
   } catch (error) {
@@ -566,7 +608,10 @@ export async function importRequestTypes({
   typeId,
   typeName,
   importData,
-  options = { onlyCustom: false },
+  options = {
+    deps: true,
+    onlyCustom: false,
+  },
   resultCallback = void 0,
   state,
 }: {
@@ -583,99 +628,94 @@ export async function importRequestTypes({
   });
   const response = [];
   for (const existingId of Object.keys(importData.requestType)) {
-    const requestType = importData.requestType[existingId];
+    let requestType = importData.requestType[existingId];
     const shouldNotImport =
       (typeId && typeId !== requestType.id) ||
       (typeName && typeName !== requestType.displayName) ||
       (!typeId && !typeName && options.onlyCustom && !requestType.custom);
     if (shouldNotImport) continue;
-    let result;
-    if (requestType.custom) {
-      // createRequestType can also be used as updateRequestType to replace existing configuration, so we use this method instead since updateRequestType can't be used to create configuration
-      result = await getResult(
+    requestType = prepareRequestTypeForImport(requestType);
+    response.push(
+      await getResult(
         resultCallback,
         `Error importing request type ${requestType.displayName}`,
-        createRequestType,
+        updateRemote,
         {
-          typeData: requestType,
-          state,
-        }
-      );
-    } else if (!options.onlyCustom) {
-      // Check if the request type exists or not first. If not, import it before we attempt to patch it
-      try {
-        await getRequestType({
-          typeId: requestType.id,
-          state,
-        });
-      } catch (e) {
-        if (
-          e.response?.status === 404 &&
-          e.response?.data?.message === "Request Type Id doesn't exist"
-        ) {
-          await getResult(
-            getErrorCallback(resultCallback),
-            `Error creating request type ${requestType.displayName}`,
-            createRequestType,
-            {
+          data: requestType,
+          type: 'request type',
+          readFn: async () =>
+            await readRequestType({
+              typeId: requestType.id,
+              state,
+            }),
+          updateFn: async () => {
+            if (requestType.custom) {
+              return await createRequestType({
+                typeData: requestType,
+                state,
+              });
+            }
+            const ops: PatchOperationInterface[] = [
+              // For some reason the UI will patch customValidation to null during an update on a non-custom request type, so we do the same here just to be safe
+              {
+                operation: 'replace',
+                field: '/customValidation',
+                value: null,
+              },
+              // We want to remove any custom schema if applicable since it's not a custom request type
+              {
+                operation: 'remove',
+                field: '/schemas/custom',
+              },
+              // We want to set the custom field to false since it's not a custom request type (removing the field doesn't work)
+              {
+                operation: 'replace',
+                field: '/custom',
+                value: false,
+              },
+            ];
+            if (requestType.workflow?.id) {
+              ops.push({
+                operation: 'replace',
+                field: '/workflow/id',
+                value: requestType.workflow.id,
+              });
+            }
+            return await patchRequestType({
+              typeId: requestType.id,
+              ops,
+              // Must use low level api to patch non-custom request types
+              useLowLevelApi: true,
+              state,
+            });
+          },
+          createFn: async () =>
+            await createRequestType({
               typeData: requestType,
               state,
-            }
-          );
-        } else if (resultCallback) {
-          resultCallback(e);
-        } else {
-          throw new FrodoError(
-            `Error reading request type ${requestType.displayName}`,
-            e
-          );
-        }
-      }
-      const ops: PatchOperationInterface[] = [
-        // For some reason the UI will patch customValidation to null during an update on a non-custom request type, so we do the same here just to be safe
-        {
-          operation: 'replace',
-          field: '/customValidation',
-          value: null,
-        },
-        // We want to remove any custom schema if applicable since it's not a custom request type
-        {
-          operation: 'remove',
-          field: '/schemas/custom',
-        },
-        // We want to set the custom field to false since it's not a custom request type (removing the field doesn't work)
-        {
-          operation: 'replace',
-          field: '/custom',
-          value: false,
-        },
-      ];
-      if (requestType.workflow?.id) {
-        ops.push({
-          operation: 'replace',
-          field: '/workflow/id',
-          value: requestType.workflow.id,
-        });
-      }
-      result = await getResult(
-        resultCallback,
-        `Error importing request type ${requestType.displayName}`,
-        patchRequestType,
-        {
-          typeId: requestType.id,
-          ops,
-          // Must use low level api to patch non-custom request types
-          useLowLevelApi: true,
+            }),
+          notFoundCheck: (error) =>
+            // Need to check if it's non custom because, if it is custom, it should return false since it already attempted a create.
+            !requestType.custom &&
+            error.response?.status === 404 &&
+            error.response?.data?.message &&
+            error.response.data.message === "Request Type Id doesn't exist",
+          ignoreAttributes: ['metadata'],
           state,
         }
-      );
-    }
-    if (result) {
-      response.push(result);
-    }
+      )
+    );
+  }
+  // Must import request forms after request types because the request form assignments that get imported as part of the request form imports need the request types to already exist
+  if (options.deps && importData.requestForm) {
+    await importRequestForms({
+      importData,
+      options: { deps: false },
+      state,
+    });
   }
   debugMessage({ message: `IgaRequestTypeOps.importRequestTypes: end`, state });
-  return response;
+  return response.filter((t) => t);
 }
 
 /**
@@ -762,9 +802,9 @@ export async function deleteRequestTypes({
  * Helper that prepares a request type for export
  * @param {RequestTypeSkeleton} typeData the request type data
  * @param {RequestTypeExportOptions} options export options
- * @returns {RequestTypeExportInterface} the request type export object
+ * @returns {Promise<RequestTypeExportInterface>} the request type export object
  */
-function prepareRequestTypeForExport({
+async function prepareRequestTypeForExport({
   typeData,
   options,
   state,
@@ -772,7 +812,7 @@ function prepareRequestTypeForExport({
   typeData: RequestTypeSkeleton;
   options: RequestTypeExportOptions;
   state: State;
-}): RequestTypeExportInterface {
+}): Promise<RequestTypeExportInterface> {
   const exportData = createRequestTypeExportTemplate({ state });
   if (
     options.useStringArrays &&
@@ -781,7 +821,56 @@ function prepareRequestTypeForExport({
   ) {
     typeData.validation.source = typeData.validation.source.split('\n');
   }
+
+  // We do this step before dependencies because if deps is true then it will be overridden by the later version of the request type that is read.
   exportData.requestType[typeData.id] = typeData;
+
+  if (options.deps) {
+    // There are two sources for request form dependencies, so get the ids for all of them before exporting them.
+    //
+    // Note: For assignments, you can only have one form assigned to a specific request type, if you try to assign
+    // the request type to another form it will unassign the previous form assignment (this is also detailed in the docs:
+    // https://docs.pingidentity.com/pingoneaic/identity-governance/administration/governance-forms-custom-request.html#key_points).
+    // However, you can have a request type referenced by multiple forms with the categories attribute, so we pull all forms that
+    // reference the request type.
+    const assignments = await getRequestFormAssignments({
+      requestTypeId: typeData.id,
+      state,
+    });
+    const forms = await queryRequestForms({
+      queryFilter: `categories/requestType eq "${escapeFilterValue(typeData.id, '"')}"`,
+      fields: ['id'],
+      state,
+    });
+
+    const formIds = new Set(
+      assignments.map((a) => a.formId).concat(forms.map((f) => f.id))
+    );
+
+    const dependencyExports = await Promise.all(
+      Array.from(formIds, (formId) =>
+        exportRequestForm({
+          formId,
+          options: {
+            // In practice, this form will not have other request type dependencies, meaning false would be fine here. However, because
+            // it is possible to have multiple request type dependencies on a form, we do deps: true here to pull those types. This has
+            // the downside of exporting this request type twice, but it's not a big deal since request types are small configurations and we
+            // end up just merging it into the final export anyways as if it was the only one exported (along with any others). Since
+            // deps is always false when the request form exports its dependencies, we won't run into an infinite loop here.
+            deps: true,
+            useStringArrays: options.useStringArrays,
+          },
+          state,
+        })
+      )
+    );
+
+    for (const dependencyExport of dependencyExports) {
+      Object.assign(exportData.requestForm, dependencyExport.requestForm);
+      Object.assign(exportData.requestType, dependencyExport.requestType);
+    }
+  }
+
   return exportData;
 }
 

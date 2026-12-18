@@ -9471,13 +9471,13 @@ export const helpMetadata: MethodHelpDoc[] = [
   {
     typeName: "RequestForm",
     methodName: "updateRequestForm",
-    signature: "updateRequestForm( formId: string, formData: RequestFormSkeleton ): Promise<RequestFormSkeleton>",
+    signature: "updateRequestForm( formId: string, formData: RequestFormSkeleton ): Promise<RequestFormSkeleton | null>",
     description: "Update request form",
     params: [
       { name: "formId", type: "string", description: "the request form id", required: true },
       { name: "formData", type: "RequestFormSkeleton", description: "the request form object", required: true },
     ],
-    returns: "{Promise<RequestFormSkeleton>} a promise that resolves to a request form object",
+    returns: "{Promise<RequestFormSkeleton | null>} a promise that resolves to a request form object if an update is made, or null if no update is made",
   },
   {
     typeName: "RequestForm",
@@ -9601,23 +9601,24 @@ export const helpMetadata: MethodHelpDoc[] = [
   {
     typeName: "RequestType",
     methodName: "exportRequestTypes",
-    signature: "exportRequestTypes( options?: RequestTypeExportOptions ): Promise<RequestTypeExportInterface>",
+    signature: "exportRequestTypes( options?: RequestTypeExportOptions, resultCallback?: ResultCallback<RequestTypeExportInterface> ): Promise<RequestTypeExportInterface>",
     description: "Export all request types",
     params: [
       { name: "options", type: "RequestTypeExportOptions", description: "export options", required: false },
+      { name: "resultCallback", type: "ResultCallback<RequestTypeExportInterface>", description: "Optional callback to process individual results", required: false },
     ],
     returns: "{Promise<RequestTypeExportInterface>} a promise that resolves to a request type export object",
   },
   {
     typeName: "RequestType",
     methodName: "updateRequestType",
-    signature: "updateRequestType( typeId: string, typeData: RequestTypeSkeleton ): Promise<RequestTypeSkeleton>",
+    signature: "updateRequestType( typeId: string, typeData: RequestTypeSkeleton ): Promise<RequestTypeSkeleton | null>",
     description: "Update request type",
     params: [
       { name: "typeId", type: "string", description: "the request type id", required: true },
       { name: "typeData", type: "RequestTypeSkeleton", description: "the request type object", required: true },
     ],
-    returns: "{Promise<RequestTypeSkeleton>} a promise that resolves to a request type object",
+    returns: "{Promise<RequestTypeSkeleton | null>} a promise that resolves to a request type object if an update is made, or null if no update is made",
   },
   {
     typeName: "RequestType",

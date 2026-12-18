@@ -26,6 +26,7 @@ import {
   getResult,
   transformScriptArraysToStrings,
   transformScriptStringsToArrays,
+  updateRemote,
 } from '../../../utils/ExportImportUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import { queryApplications } from '../../ApplicationOps';
@@ -88,12 +89,12 @@ export type RequestForm = {
    * Update request form
    * @param {string} formId the request form id
    * @param {RequestFormSkeleton} formData the request form object
-   * @returns {Promise<RequestFormSkeleton>} a promise that resolves to a request form object
+   * @returns {Promise<RequestFormSkeleton | null>} a promise that resolves to a request form object if an update is made, or null if no update is made
    */
   updateRequestForm(
     formId: string,
     formData: RequestFormSkeleton
-  ): Promise<RequestFormSkeleton>;
+  ): Promise<RequestFormSkeleton | null>;
   /**
    * Import request forms
    * @param {RequestFormExportInterface} importData request form import data
@@ -206,7 +207,7 @@ export default (state: State): RequestForm => {
     updateRequestForm(
       formId: string,
       formData: RequestFormSkeleton
-    ): Promise<RequestFormSkeleton> {
+    ): Promise<RequestFormSkeleton | null> {
       return updateRequestForm({
         formId,
         formData,
@@ -534,7 +535,7 @@ export async function exportRequestForms({
  * Update request form
  * @param {string} formId the request form id
  * @param {RequestFormSkeleton} formData the request form object
- * @returns {Promise<RequestFormSkeleton>} a promise that resolves to a request form object
+ * @returns {Promise<RequestFormSkeleton | null>} a promise that resolves to a request form object if an update is made, or null if no update is made
  */
 export async function updateRequestForm({
   formId,
@@ -544,14 +545,18 @@ export async function updateRequestForm({
   formId: string;
   formData: RequestFormSkeleton;
   state: State;
-}): Promise<RequestFormSkeleton> {
+}): Promise<RequestFormSkeleton | null> {
   try {
     const formDataCopy = { ...formData };
     delete formDataCopy.assignments;
     transformScriptArraysToStrings(formDataCopy.form);
-    return await putRequestForm({
-      formId,
-      formData: formDataCopy,
+    return await updateRemote({
+      data: formDataCopy,
+      type: 'request form',
+      readFn: async () => await readRequestForm({ formId, state }),
+      updateFn: async () =>
+        await putRequestForm({ formId, formData: formDataCopy, state }),
+      ignoreAttributes: ['metadata'],
       state,
     });
   } catch (error) {
@@ -597,7 +602,7 @@ export async function importRequestForms({
       await importRequestTypes({
         //@ts-expect-error Since we ensure requestType exists before this, we can ignore the error
         importData,
-        options: { onlyCustom: false },
+        options: { deps: false, onlyCustom: false },
         state,
       });
     } catch (e) {
@@ -615,7 +620,7 @@ export async function importRequestForms({
     const shouldNotImport =
       (formId && formId !== form.id) || (formName && formName !== form.name);
     if (shouldNotImport) continue;
-    const result = await getResult(
+    let result = await getResult(
       resultCallback,
       `Error importing request form ${form.name}`,
       updateRequestForm,
@@ -629,17 +634,36 @@ export async function importRequestForms({
     try {
       // Import assignments
       if (form.assignments && form.assignments.length) {
+        const currentAssignments = state.getForceUpdate()
+          ? []
+          : await getRequestFormAssignments({
+              formId: result.id,
+              state,
+            });
+        let updated = false;
         for (const assignment of form.assignments) {
+          if (
+            currentAssignments.find(
+              (a) =>
+                a.objectId === assignment.objectId && a.formId === result.id
+            )
+          )
+            continue;
+          updated = true;
           await assignRequestForm({
-            formId: assignment.formId,
+            formId: result.id,
             objectId: assignment.objectId,
             state,
           });
         }
+        // If assignments are updated, we still want to return the request form
+        if (updated && !result) {
+          result = await readRequestForm({ formId: result.id, state });
+        }
       }
       // Get all assignments in case there are others not included in the import
       result.assignments = await getRequestFormAssignments({
-        formId: form.id,
+        formId: result.id,
         state,
       });
     } catch (e) {
@@ -655,7 +679,7 @@ export async function importRequestForms({
     response.push(result);
   }
   debugMessage({ message: `IgaRequestFormOps.importRequestForms: end`, state });
-  return response;
+  return response.filter((f) => f);
 }
 
 /**
@@ -913,21 +937,40 @@ async function prepareFormForExport({
     state,
   });
   if (options.deps && form.type === 'request') {
+    // There are two sources for request type dependencies, so get the type IDs from both of them.
+    //
+    // Note: In practice, there should only ever be at most one request type dependency for a form.
+    // This is because the UI only lets you set one type per form. However, you can technically have multiple
+    // request types per form if you create multiple assignments with different request types using the API
+    // or if you have both a requestType category with an assigned requestType as well, so we support exporting
+    // all of them if they exist.
+    const typeIds = new Set(
+      form.assignments
+        .filter((a) => a.objectId.startsWith('requestType/'))
+        .map((a) => a.objectId.split('/').pop())
+        .concat(form.categories.requestType ?? [])
+    );
     exportData.requestType = Object.fromEntries(
       (
         await Promise.all(
-          form.assignments
-            .filter((a) => a.objectId.startsWith('requestType/'))
-            .map((a) =>
-              exportRequestType({
-                typeId: a.objectId.split('/').pop(),
-                options: {
-                  useStringArrays: options.useStringArrays,
-                  onlyCustom: false,
-                },
-                state,
-              })
-            )
+          Array.from(typeIds, (typeId) =>
+            exportRequestType({
+              typeId,
+              options: {
+                // We don't worry about whether there are other form dependencies besides this form associated
+                // with the request type because those other forms are not necessary for the request types
+                // (and by extension this form) to exist. The other reason is that if deps is true here,
+                // since exportRequestType uses deps: true when exporting request form dependencies,
+                // we would end up in an infinite loop of exporting dependencies, so we stop here since
+                // the request forms of the request types are not necessary for this form or it's request types
+                // to exist.
+                deps: false,
+                useStringArrays: options.useStringArrays,
+                onlyCustom: false,
+              },
+              state,
+            })
+          )
         )
       ).flatMap((r) => Object.entries(r.requestType))
     );

@@ -49,6 +49,7 @@ const RICH = {
   api_key_id: 'k1',
   policySetName: 'ps1',
   applicationName: 'ps1',
+  formId: 'id-1',
   _type: { _id: 'T' },
 };
 const ANSWER = {
@@ -170,8 +171,6 @@ async function callIt(
 const FAKE_ANSWER_HAS_NO_VALUE: Record<string, string> = {
   'cloud.telemetry.deleteTelemetry':
     'deletes each exporter of the answer by its `id`, and the exporters of the answer of this server are plain values with none',
-  'cloud.iga.workflow.exportWorkflow':
-    'exports the request form of each assignment of the answer by its `formId`, and the answer of this server has no such field',
 };
 
 /** what is wrong with a call, one line each; empty when the call is right */

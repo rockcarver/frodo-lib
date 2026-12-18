@@ -9,7 +9,9 @@ import {
   autoSetupPolly,
   setupPollyRecordingContext,
 } from '../../utils/AutoSetupPolly';
+import { orderedMatchRequestsBy } from '../../utils/PollyUtils';
 import * as RequestTypeTestData from './IgaRequestTypeSetup';
+import { oldFormIds, stageRequestForm, stageRequestType } from './SharedSetup';
 
 const EXAMPLE_FORM: RequestFormForm = {
   fields: [
@@ -305,12 +307,17 @@ export const requestForm1: RequestFormSkeleton = {
     applicationType: null,
     objectType: null,
     operation: 'create',
+    requestType: RequestTypeTestData.requestType7.id,
   },
   form: EXAMPLE_FORM,
   assignments: [
     {
       formId: '13e5f8d3-0275-48b0-be3f-ec544da78b3b',
       objectId: 'requestType/' + RequestTypeTestData.requestType2.id,
+    },
+    {
+      formId: '13e5f8d3-0275-48b0-be3f-ec544da78b3b',
+      objectId: 'requestType/' + RequestTypeTestData.requestType6.id,
     },
   ],
 };
@@ -324,12 +331,17 @@ export const requestForm2: RequestFormSkeleton = {
     applicationType: null,
     objectType: null,
     operation: 'create',
+    requestType: RequestTypeTestData.requestType8.id,
   },
   form: EXAMPLE_FORM,
   assignments: [
     {
       formId: '9bf59529-5a61-4a37-9053-fda20df22e26',
       objectId: 'requestType/' + RequestTypeTestData.requestType1.id,
+    },
+    {
+      formId: '71335813-3071-4148-8505-6926318f9afe',
+      objectId: 'requestType/' + RequestTypeTestData.requestType9.id,
     },
   ],
 };
@@ -411,31 +423,14 @@ export const requestForm6: RequestFormSkeleton = {
   ],
 };
 
-export async function stageRequestForm(
-  form: RequestFormSkeleton,
-  createNew = false
-) {
-  try {
-    await IgaRequestFormOps.deleteRequestForm({
-      formId: form.id,
-      state,
-    });
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  } catch (error) {
-    // ignore
-  } finally {
-    if (createNew) {
-      await IgaRequestFormOps.importRequestForms({
-        importData: {
-          requestForm: {
-            [form.id]: form,
-          },
-        },
-        state,
-      });
-    }
-  }
-}
+const allForms = [
+  requestForm1,
+  requestForm2,
+  requestForm3,
+  requestForm4,
+  requestForm5,
+  requestForm6,
+];
 
 // These are used for the orphaned request form assignment tests
 
@@ -491,35 +486,41 @@ const requestFormAssignments = [
 ];
 
 export function setup() {
-  const ctx = autoSetupPolly();
+  const ctx = autoSetupPolly(orderedMatchRequestsBy());
+
   beforeEach(async () => {
+    state.setForceUpdate(true);
     if (process.env.FRODO_POLLY_MODE === 'record') {
-      setupPollyRecordingContext(ctx);
+      setupPollyRecordingContext(ctx, [
+        {
+          pathToObj: [],
+          identifier: 'id',
+          testObjs: allForms,
+          oldObjIds: oldFormIds,
+          namesWhereMultipleRequestsMade: [requestForm6.name],
+        },
+      ]);
     }
   });
   // in recording mode, setup test data before recording
   beforeAll(async () => {
     if (process.env.FRODO_POLLY_MODE === 'record') {
       // setup requestForm1 - delete if exists, then create
-      await RequestTypeTestData.stageRequestType(
-        RequestTypeTestData.requestType2,
-        true
-      );
+      await stageRequestType(RequestTypeTestData.requestType2, true);
+      await stageRequestType(RequestTypeTestData.requestType6, true);
+      await stageRequestType(RequestTypeTestData.requestType7, true);
       await stageRequestForm(requestForm1, true);
       // setup requestForm2 - delete if exists
-      await RequestTypeTestData.stageRequestType(
-        RequestTypeTestData.requestType1
-      );
+      await stageRequestType(RequestTypeTestData.requestType1);
+      await stageRequestType(RequestTypeTestData.requestType8, true);
+      await stageRequestType(RequestTypeTestData.requestType9, true);
       await stageRequestForm(requestForm2);
       // setup requestForm3 - delete if exists
       await stageRequestForm(requestForm3);
       // setup requestForm4 - delete if exists, then create
       await stageRequestForm(requestForm4, true);
       // setup requestForm5 - delete if exists, then create
-      await RequestTypeTestData.stageRequestType(
-        RequestTypeTestData.requestType5,
-        true
-      );
+      await stageRequestType(RequestTypeTestData.requestType5, true);
       await stageRequestForm(requestForm5, true);
       // setup requestForm6 - delete if exists, then create
       await stageRequestForm(requestForm6, true);
@@ -529,15 +530,14 @@ export function setup() {
       });
       for (const assignment of requestFormAssignments) {
         // Must have an existing request form in order to create an assignment, so create a bare bones one
-        await stageRequestForm(
-          {
-            id: assignment.formId,
-            name: 'test-orphan-form-' + assignment.formId,
-            type: 'request',
-            form: {},
-          } as RequestFormSkeleton,
-          true
-        );
+        const form = {
+          id: assignment.formId,
+          name: 'test-orphan-form-' + assignment.formId,
+          type: 'request',
+          form: {},
+        } as RequestFormSkeleton;
+        await stageRequestForm(form, true);
+        assignment.formId = form.id;
         await assignRequestForm({
           formId: assignment.formId,
           objectId: assignment.objectId,
@@ -549,21 +549,16 @@ export function setup() {
   // in recording mode, delete test data after recording
   afterAll(async () => {
     if (process.env.FRODO_POLLY_MODE === 'record') {
-      await stageRequestForm(requestForm1);
-      await RequestTypeTestData.stageRequestType(
-        RequestTypeTestData.requestType2
-      );
-      await stageRequestForm(requestForm2);
-      await RequestTypeTestData.stageRequestType(
-        RequestTypeTestData.requestType1
-      );
-      await stageRequestForm(requestForm3);
-      await stageRequestForm(requestForm4);
-      await stageRequestForm(requestForm5);
-      await RequestTypeTestData.stageRequestType(
-        RequestTypeTestData.requestType5
-      );
-      await stageRequestForm(requestForm6);
+      for (const form of allForms) {
+        await stageRequestForm(form);
+      }
+      await stageRequestType(RequestTypeTestData.requestType2);
+      await stageRequestType(RequestTypeTestData.requestType8);
+      await stageRequestType(RequestTypeTestData.requestType9);
+      await stageRequestType(RequestTypeTestData.requestType6);
+      await stageRequestType(RequestTypeTestData.requestType7);
+      await stageRequestType(RequestTypeTestData.requestType1);
+      await stageRequestType(RequestTypeTestData.requestType5);
       for (const assignment of requestFormAssignments) {
         await stageRequestForm({
           id: assignment.formId,
