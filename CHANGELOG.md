@@ -10,6 +10,14 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-80] - 2026-12-18
+
+### Changed
+- Renamed MCP catalog entries from "skill" to "capability". This affects the public API: `frodo_find_skills` and `frodo_describe_skill` are now `frodo_find_capabilities` and `frodo_describe_capability`. Similarly, `skillId` and `skillIdPrefix` are now `capabilityId` and `capabilityIdPrefix`, and the find result array `skills` is now `capabilities` (#1353).
+
+### Security
+- Security checks now require `mitigation` to be a list of levels, rejecting single-object mitigations. This enforces a structured approach to security mitigations, enhancing clarity and consistency (#1352, #1351).
+
 ## [v5.0.0-79] - 2026-12-18
 
 ### Added
@@ -3367,6 +3375,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-80]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-79...v5.0.0-80
 [v5.0.0-79]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-78...v5.0.0-79
 [v5.0.0-78]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-77...v5.0.0-78
 [v5.0.0-77]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-76...v5.0.0-77

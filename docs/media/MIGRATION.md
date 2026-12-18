@@ -460,14 +460,16 @@ releases missed):
   `metadata.pagination.isPartial` is `false` for an array that holds exactly
   the item ceiling and was not cut (it was `true`); a result that the platform
   pages reports `isPartial: true` and `hasMore: true` in `metadata.pagination`
-  when it carries a cookie (it was always `false`); `frodo_find_skills` adds
-  `executionTruncated: true` and a different `nextAction` when the capability
-  that it ran returned a cut result (the `nextAction` also says what to read
-  when `total` is `null`); `frodo_describe_skill` returns a `paging` block for
-  list and search capabilities; and the descriptions of
+  when it carries a cookie (it was always `false`); `frodo_find_capabilities`
+  adds `executionTruncated: true` and a different `nextAction` when the
+  capability that it ran returned a cut result (the `nextAction` also says what
+  to read when `total` is `null`); `frodo_describe_capability` returns a
+  `paging` block for list and search capabilities; and the descriptions of
   `frodo_dispatch_read_only` and of the list and search capabilities name the
-  fields; the description of `frodo_find_skills` says to read on when the answer
-  has `executionTruncated`.
+  fields; the description of `frodo_find_capabilities` says to read on when the
+  answer has `executionTruncated`. (These two tools were called
+  `frodo_find_skills` and `frodo_describe_skill` when this change was made; see
+  the entry on the capability names below.)
 - `frodo.oauth2oidc.issuer.deleteOAuth2TrustedJwtIssuer`
   (`src/ops/OAuth2TrustedJwtIssuerOps.ts`) now rejects with a `FrodoError`
   that names the realm and the issuer and carries the original error. Before,
@@ -2672,6 +2674,64 @@ releases missed):
   longer appends the property name to the `order` of the type when `order` does not
   list it (it did, through `setSchemaProperty`); the property keeps its place in
   `properties` and its place, or its absence, in `order`.
+- **A check of a security layer holds its `mitigation` as a list.** The
+  security scan (`frodo.security`, experimental) reads the `mitigation` of a
+  check as a list of one to five entries, each with its own `level`, and no
+  longer loads a check whose `mitigation` is a single object, as every check
+  was before levels. A scan leaves such a check out and says
+  `invalid definition: acme.check: mitigation must be a list`, and
+  `frodo.security.checks.validate` reports that one problem and nothing else of
+  the check. To migrate a layer, put the object in a list and give it
+  `"level": 1`. The bundled checks are lists already, with one entry each, and
+  their catalogue version is `2026-12-18`.
+
+- **The MCP catalog entries are called capabilities, not skills.** What the
+  MCP surface of the library called a skill is an entry of the capability
+  catalog, and it is now called a capability in every tool name, argument,
+  result field, message and type. A skill is only an agent skill, a folder with
+  a SKILL.md. The words are fixed by
+  [a capability is an entry of the library's catalog, a tool is an MCP tool,
+  and a skill is a folder with a SKILL.md](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0031-a-capability-is-an-entry-of-the-library-catalog-a-tool-is-an-mcp-tool-and-a-skill-is-a-folder-with-a-skill-md.md).
+  It is a clean break: the old names are not kept as aliases, no message points
+  from an old name to a new one, and nothing else changes. The capabilities,
+  their ids, policies, trust tiers and risk classes are the same. The old names
+  shipped in the stable releases of this library from 4.2.0 on, so a client
+  that was written against them needs the changes below.
+
+  | What | Before | Now |
+  | --- | --- | --- |
+  | tool that searches the catalog | `frodo_find_skills` | `frodo_find_capabilities` |
+  | tool that describes one entry | `frodo_describe_skill` | `frodo_describe_capability` |
+  | argument of the describe tool and of both dispatch tools | `skillId` | `capabilityId` |
+  | argument of the find tool that filters by id | `skillIdPrefix` | `capabilityIdPrefix` |
+  | array in the result of the find tool | `skills` | `capabilities` |
+  | id of one entry of that array | `skills[].skillId` | `capabilities[].capabilityId` |
+  | argument of the recommended dispatch of a find | `recommendedDispatch.arguments.skillId` | `recommendedDispatch.arguments.capabilityId` |
+  | count in the data of `frodo_discover` | `skillCount` | `capabilityCount` |
+  | tool names in `nextSteps` and in the guidance of `frodo_discover` | the old tool names | the new tool names |
+  | `McpToolRuntimeTraceCandidate` and `McpToolRuntimeTraceCriteria` (types on the package root) | `skillId`, `skillIdPrefix` | `capabilityId`, `capabilityIdPrefix` |
+  | `McpCanonicalTool['toolName']` and `McpToolExecutionRequest['arguments']` (types on the package root) | the old tool names and argument types | the new ones |
+  | argument types of `@rockcarver/frodo-lib/types/mcp/ToolRuntime` (deep import) | `McpFindSkillsArguments`, `McpDescribeSkillArguments`, `McpDispatchExecutionArguments.skillId` | `McpFindCapabilitiesArguments`, `McpDescribeCapabilityArguments`, `McpDispatchExecutionArguments.capabilityId` |
+  | field of `McpCapabilityDescriptor`, and so of the descriptor that `frodo_describe_capability` returns | `toolName` (always `frodo.` plus the `id`) | removed: the `id` says the same |
+
+  What a client that still uses the old names sees: the two old tool names are
+  unknown tools (`MCP runtime error: unknown tool '...'.`); the describe tool
+  and both dispatch tools refuse a call that has only a `skillId` (the describe
+  tool says it requires `capabilityId`, the dispatch tools say they require
+  `capabilityId` or the selector tuple `{ operationType, domain, objectType }`),
+  and a `skillId` next to a selector tuple is not read; a call of the find tool
+  with `skillIdPrefix` is not refused, but the library ignores the key, so the
+  answer is not filtered by the prefix. No message names the old names or the
+  new ones as a way back.
+
+  What to change: the configuration of every MCP client and every saved
+  permission rule that names `mcp__<server>__frodo_find_skills` or
+  `mcp__<server>__frodo_describe_skill` (use the new tool names); saved prompts
+  and instructions that tell an agent to call the old tools; your own calls
+  that pass `skillId` or `skillIdPrefix`, and your own readers of the find
+  result (`skills`, `skills[].skillId`) and of the data of `frodo_discover`
+  (`skillCount`); your own readers of a trace event of the find tool; the three
+  deep-import type names; and any reader of the `toolName` of a descriptor.
 
 **Deprecation**:
 
