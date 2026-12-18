@@ -22,7 +22,7 @@
  * It changed a third time on purpose, when the console route of thirteen
  * bundled checks became one breadcrumb: the 21 cases that have a finding of
  * those checks moved, because the plan of a finding copies the route (three of
- * them also because a sentence was added to the summary), and the pin test
+ * them also because the summary of two checks was reworded), and the pin test
  * again shows that no id, fingerprint or identity did.
  */
 import { createHash } from 'node:crypto';
@@ -734,9 +734,9 @@ const GOLDEN: Record<string, string> = {
   'journey.gate-outcome-reaches-success: a gate wired correctly is clean':
     '2b892bf9f50744f38f66',
   'journey.session-not-gated: the incident path is a finding':
-    '4d22d70a78c9efb62566',
+    '9b0cc506a0c3af764b16',
   'journey.session-not-gated: a journey that is used as an inner journey is still a finding':
-    '8fd9e36ffaab6c43f1aa',
+    'a9e8422412af1f566884',
   'journey.session-not-gated: a gated journey is clean': '8ef1805ae528eb1e91ef',
   'journey.session-not-gated: a path past an opaque node is not definite':
     '8ef1805ae528eb1e91ef',
@@ -757,7 +757,7 @@ const GOLDEN: Record<string, string> = {
   'journey.open-registration-session: a registration that waits for a verified mailbox is gated, so it is clean':
     '019e4e42cce6b133b5f0',
   'journey.session-bound-ungated: an ungated path from Get Session Data is a finding':
-    'b4243099c66cd06a42e6',
+    'f3c83fa59c54560771a3',
   'journey.session-bound-ungated: a gated journey is clean':
     '5e71701796ee4dec17be',
   'journey.gate-condition-reaches-success: an expired outcome that leads to Success is a finding':
