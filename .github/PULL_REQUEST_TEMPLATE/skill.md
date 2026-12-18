@@ -20,3 +20,5 @@ What it does, in one or two sentences:
 ## Evaluation (optional)
 
 Three tasks that a user would ask, each run with and without the skill, and what changed:
+
+<!-- live check of the classifier: this file only; closed unmerged -->
