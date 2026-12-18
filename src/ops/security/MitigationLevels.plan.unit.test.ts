@@ -30,6 +30,7 @@ import {
   simulateSecurityMitigation,
 } from './Evaluate';
 import {
+  SECURITY_HARD_STOP_BY_WORD,
   SECURITY_HARD_STOP_SENTENCE,
   SECURITY_NO_MITIGATION_AT_LEVEL,
   SECURITY_NOT_A_LEVEL,
@@ -164,7 +165,7 @@ describe('a finding of a check with three levels', () => {
     expect(JSON.stringify(found.levels)).not.toContain('safe');
   });
 
-  it.each([1, 2, 3])(
+  it.each([1, 2])(
     'is planned at level %s when the call asks for it',
     async (level) => {
       const [finding] = await scan(check, BOTH);
@@ -177,7 +178,7 @@ describe('a finding of a check with three levels', () => {
         assertsOk: true,
       });
       const writes = writeOf(found);
-      expect(writes?.to).toEqual(level === 1 ? [] : level === 2 ? SAFE : []);
+      expect(writes?.to).toEqual(level === 1 ? [] : SAFE);
       expect(writes?.path).toBe(GRANTS);
     }
   );
@@ -191,9 +192,7 @@ describe('a finding of a check with three levels', () => {
       kind: 'confirm',
       message: SECURITY_HARD_STOP_SENTENCE,
     });
-    // the same plan as the one that the number of the hard stop gives
-    const [byNumber] = await plan(check, [finding], BOTH, { level: 3 });
-    expect(found.writesDigest).toBe(byNumber.writesDigest);
+    expect(found.writesDigest).toBeDefined();
   });
 
   it('takes the hard stop that is not the highest level by its word, and never the highest level', async () => {
@@ -251,6 +250,98 @@ describe('a finding of a check with three levels', () => {
     const found = await plan(check, findings, data, { level: 2 });
     expect(found.map((item) => item.level)).toEqual([2, 2]);
     expect(found.map((item) => item.status)).toEqual(['ready', 'ready']);
+  });
+});
+
+describe('the hard stop is asked for by its word and never by its number', () => {
+  /** Three levels, and the hard stop is the one in the middle. */
+  const middle = () => {
+    const entries = levelsOf();
+    entries[1].hardStop = true;
+    delete entries[2].hardStop;
+    return checkOf({ mitigation: entries });
+  };
+
+  it.each([1, 3])(
+    'plans level %s of a check whose hard stop is level 2, as any level that is not the hard stop',
+    async (level) => {
+      const own = middle();
+      const [finding] = await scan(own, BOTH);
+      const [found] = await plan(own, [finding], BOTH, { level });
+      expect(found).toMatchObject({ status: 'ready', level });
+      expect(found.report?.preconditions[0]?.message).not.toBe(
+        SECURITY_HARD_STOP_SENTENCE
+      );
+    }
+  );
+
+  it('refuses the number of the hard stop with one fixed sentence that says to use the word, and writes nothing', async () => {
+    const own = middle();
+    const [finding] = await scan(own, BOTH);
+    const [found] = await plan(own, [finding], BOTH, { level: 2 });
+    expect(found).toMatchObject({
+      status: 'refused',
+      level: 2,
+      findingId: finding.id,
+      reason: SECURITY_HARD_STOP_BY_WORD,
+      writes: [],
+    });
+    expect(found.reason).toBe(
+      'This level is the hard stop: ask for it with the word hard-stop'
+    );
+    expect(found.levels).toEqual([
+      { level: 1, strategy: 'guarded' },
+      { level: 2, hardStop: true, strategy: 'guarded' },
+      { level: 3, strategy: 'guarded' },
+    ]);
+    expect(found.writesDigest).toBeUndefined();
+    expect(found.report).toBeUndefined();
+    expect(found.simulation).toBeUndefined();
+  });
+
+  it('refuses the number of the hard stop of a check on a finding that the hard stop does not apply to as well, so that the answer does not depend on the data', async () => {
+    const entries = levelsOf({
+      '2': {
+        script: [
+          {
+            op: 'set',
+            path: GRANTS,
+            to: ['safe'],
+            when: { path: GRANTS, op: 'containsAny', value: ['never'] },
+          },
+        ] as SecurityScriptStep[],
+      },
+    });
+    entries[1].hardStop = true;
+    delete entries[2].hardStop;
+    const own = checkOf({ mitigation: entries });
+    const [finding] = await scan(own, BOTH);
+    const [byNumber] = await plan(own, [finding], BOTH, { level: 2 });
+    expect(byNumber).toMatchObject({
+      status: 'refused',
+      reason: SECURITY_HARD_STOP_BY_WORD,
+    });
+    // the word finds no plan of the hard stop on that data: it is not the sentence about the number
+    const [byWord] = await plan(own, [finding], BOTH, { level: 'hard-stop' });
+    expect(byWord).toMatchObject({
+      status: 'refused',
+      reason: SECURITY_NO_MITIGATION_AT_LEVEL,
+    });
+  });
+
+  it('refuses the default level too when level 1 is the hard stop: nothing is the hard stop by default', async () => {
+    const [only] = levelsOf();
+    only.hardStop = true;
+    const own = checkOf({ mitigation: [only] });
+    const [finding] = await scan(own, BOTH);
+    const [byDefault] = await plan(own, [finding], BOTH);
+    expect(byDefault).toMatchObject({
+      status: 'refused',
+      level: 1,
+      reason: SECURITY_HARD_STOP_BY_WORD,
+    });
+    const [byWord] = await plan(own, [finding], BOTH, { level: 'hard-stop' });
+    expect(byWord).toMatchObject({ status: 'ready', level: 1 });
   });
 });
 
@@ -387,6 +478,47 @@ describe('the level that a call asks for', () => {
           );
       }
     );
+  });
+
+  it('is read before the findings are: no finding, and findings of two realms, are refused with the sentence of the level, and nothing is read', async () => {
+    const [finding] = await scan(check, BOTH);
+    const reader = readerOf(BOTH);
+    const said = async (call: () => Promise<unknown>): Promise<string> => {
+      try {
+        await call();
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return 'no error';
+    };
+    const asked = (findings: SecurityFinding[]) =>
+      planMitigation({
+        state,
+        findings,
+        versions,
+        readSource: reader as never,
+        layers: [layerOf([check])],
+        level: 'x' as never,
+      });
+    expect(await said(() => asked([]))).toBe(SECURITY_NOT_A_LEVEL);
+    expect(
+      await said(() => asked([finding, { ...finding, realm: '/bravo' }]))
+    ).toBe(SECURITY_NOT_A_LEVEL);
+    expect(await said(() => asked([{ ...finding, realm: '/bravo' }]))).toBe(
+      SECURITY_NOT_A_LEVEL
+    );
+    expect(
+      await said(() =>
+        Security(state).mitigate.plan([], { level: 'x' as never })
+      )
+    ).toBe(SECURITY_NOT_A_LEVEL);
+    expect(reader).not.toHaveBeenCalled();
+  });
+
+  it('is a rejection and never a throw of the call when the options cannot be read, as for every other call of the group', async () => {
+    const promise = Security(state).mitigate.plan([], revoked({}) as never);
+    expect(promise).toBeInstanceOf(Promise);
+    await expect(promise).rejects.toThrow('The options cannot be read');
   });
 
   it('is read once, as a member of the options that the call has itself: one that cannot be read is a fixed refusal', async () => {
@@ -633,5 +765,40 @@ describe('the simulation of a level', () => {
         params: {},
       })
     ).rejects.toThrow(SECURITY_NO_MITIGATION_AT_LEVEL);
+  });
+
+  describe('without a level', () => {
+    const KEEP = [client('c3', ['bad', 'worse', 'keep'])];
+    const simulate = async (data: unknown) => {
+      const raw = checkOf();
+      const [finding] = await scan(raw, data);
+      return simulateSecurityMitigation({
+        check: raw,
+        finding,
+        data,
+        policy: {},
+        deployment: 'cloud',
+        params: {},
+      });
+    };
+
+    it('is level 1, and never another: the plans of the other levels are not simulated in its place', async () => {
+      const result = await simulate(KEEP);
+      expect(result).toMatchObject({ ok: true, remaining: 0 });
+      // level 1 takes out `bad` and `worse` and leaves the rest; level 2 would set the safe grant and level 3 none
+      expect(
+        (
+          result.after as {
+            advancedOAuth2ClientConfig: { grantTypes: string[] };
+          }[]
+        )[0].advancedOAuth2ClientConfig.grantTypes
+      ).toEqual(['keep']);
+    });
+
+    it('throws the fixed sentence when the finding has no plan at level 1, and does not simulate the first plan that it has', async () => {
+      await expect(simulate(ONLY_WORSE)).rejects.toThrow(
+        SECURITY_NO_MITIGATION_AT_LEVEL
+      );
+    });
   });
 });

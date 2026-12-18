@@ -94,7 +94,7 @@ describe('the level of an apply', () => {
   ])(
     'is refused with a fixed reason and no write when the finding has no plan at %s',
     async (_label, level) => {
-      const { apply, probe, mark, finding } = await ready();
+      const { apply, probe, mark, finding, plan } = await ready();
       const [result] = await apply({ level });
       expect(result).toMatchObject({
         findingId: finding.id,
@@ -102,6 +102,11 @@ describe('the level of an apply', () => {
         reason: SECURITY_NO_MITIGATION_AT_LEVEL,
       });
       expect(result.reason).toBe('This check has no mitigation at this level');
+      // the levels that the finding has, as the plan lists them, and none of their values
+      expect(result.levels).toEqual(plan.levels);
+      expect(result.levels).toEqual([
+        { level: 1, strategy: expect.any(String) },
+      ]);
       expect(result.entry).toBeUndefined();
       // nothing was written, and the journal hook was never called
       expect(putsOf()).toHaveLength(0);
@@ -145,14 +150,42 @@ describe('the level of an apply', () => {
 
   it('is read before the journal hook is: a call with a bad level and no hook says the level, and asks nothing', async () => {
     const { frodo, finding, approval, mark } = await ready();
-    await expect(
-      frodo.security.mitigate.apply([finding], {
-        versions: KIT_VERSIONS,
-        approvals: [approval],
-        level: 9,
-      } as never)
-    ).rejects.toBeInstanceOf(FrodoError);
+    const said = async (options: Record<string, unknown>) => {
+      try {
+        await frodo.security.mitigate.apply([finding], {
+          versions: KIT_VERSIONS,
+          approvals: [approval],
+          ...options,
+        } as never);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return 'no error';
+    };
+    expect(await said({ level: 9 })).toBe(SECURITY_NOT_A_LEVEL);
+    // and the hook is still asked for, when the level is one
+    expect(await said({ level: 2 })).toContain('A journal hook (saveJournal)');
+    expect(await said({})).toContain('A journal hook (saveJournal)');
     expect(sinceMark(tenant, mark)).toEqual([]);
+  });
+
+  it('is read before the findings are: no finding at all, and a bad level, is refused with the sentence of the level', async () => {
+    const { frodo, probe, mark } = await ready();
+    let caught: unknown;
+    try {
+      await frodo.security.mitigate.apply([], {
+        versions: KIT_VERSIONS,
+        approvals: [],
+        saveJournal: probe.saveJournal,
+        level: 'x',
+      } as never);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(FrodoError);
+    expect((caught as FrodoError).message).toBe(SECURITY_NOT_A_LEVEL);
+    expect(sinceMark(tenant, mark)).toEqual([]);
+    expect(probe.calls).toHaveLength(0);
   });
 
   it('is a member that the call has itself: a getter that throws is a fixed refusal and not the error of the caller', async () => {

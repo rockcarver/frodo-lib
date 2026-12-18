@@ -3,6 +3,7 @@ import { types } from 'node:util';
 import { FrodoError } from '../FrodoError';
 import { securityComponentOfSource } from './Components';
 import {
+  SECURITY_DEFAULT_LEVEL,
   SECURITY_NO_MITIGATION_AT_LEVEL,
   securityHardStopPreconditions,
   securityMitigationEntries,
@@ -1251,7 +1252,7 @@ export async function runSecurityChecks({
 export interface SimulateSecurityMitigationOptions {
   check: SecurityCheck;
   finding: SecurityFinding;
-  /** The level to simulate; the first plan of the finding when it is left out. */
+  /** The level to simulate; level 1 when it is left out, and never another: a finding that has no plan at that level is refused. */
   level?: number;
   data: unknown;
   policy?: DataObject;
@@ -1334,10 +1335,9 @@ export async function simulateSecurityMitigation({
   // the plans come first: a finding that is not a list of plans is refused
   // before anything else of it is looked at
   const plans = securityMitigationPlansOf(finding);
-  const chosen =
-    level === undefined
-      ? plans[0]
-      : plans.find((candidate) => candidate.level === level);
+  const chosen = plans.find(
+    (candidate) => candidate.level === (level ?? SECURITY_DEFAULT_LEVEL)
+  );
   if (!chosen) throw new Error(SECURITY_NO_MITIGATION_AT_LEVEL);
   const { steps } = chosen;
   const copy = structuredClone(data);

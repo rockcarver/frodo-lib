@@ -14,6 +14,7 @@ import { CALLER_SECRET, revoked } from '../../test/utils/HostileOptions';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
 import {
   checkOf,
+  client,
   GRANTS,
   layerOf,
   levelsOf,
@@ -194,6 +195,20 @@ describe('a check that holds the single object of before', () => {
     expect(problemsOf(checkOf({ mitigation: value as never }))).toEqual([
       'xx.grant: mitigation.strategy must be one of automatic,guarded,manual',
     ]);
+  });
+
+  it('keeps the message of a condition of a type that the library does not know, and says it for a list of one too', () => {
+    const value: Record<string, unknown> = {
+      ...single(),
+      preconditions: [{ kind: 'nope', message: 'A person looks at it.' }],
+    };
+    delete value.level;
+    expect(problemsOf(checkOf({ mitigation: value as never }))).toEqual([
+      'xx.grant: unknown precondition kind nope',
+    ]);
+    expect(
+      problemsOf(checkOf({ mitigation: [{ ...value, level: 1 }] as never }))
+    ).toEqual(['xx.grant: unknown precondition kind nope']);
   });
 });
 
@@ -576,6 +591,43 @@ describe('the rules of the levels of a check', () => {
         `xx.grant: mitigation script needs frodo-lib ${BASELINE}`
       );
     });
+
+    it('ask of a level the version that its own script needs, and not what the script of another level needs', () => {
+      // every capability of today needs the same version, so one is made to need more
+      const capabilities = SECURITY_CAPABILITIES as unknown as Record<
+        string,
+        Record<string, string>
+      >;
+      const was = capabilities.script.foreach;
+      capabilities.script.foreach = '5.0.0-99';
+      try {
+        const entries = levelsOf({
+          '2': {
+            script: [
+              {
+                op: 'foreach',
+                in: GRANTS,
+                as: 'grant',
+                do: [{ op: 'set', path: GRANTS, to: ['safe'] }],
+              },
+            ] as never,
+          },
+        });
+        const needs = (list: SecurityMitigationEntry[]) =>
+          problemsOf(checkOf({ mitigation: list })).filter((problem) =>
+            problem.includes('script needs')
+          );
+        // only the second level uses the capability: only the second level is asked for more
+        expect(needs(entries)).toEqual([
+          'xx.grant: mitigation[1] script needs frodo-lib 5.0.0-99',
+        ]);
+        // and it is no problem when that level says so itself
+        entries[1].requires = { lib: '5.0.0-99' };
+        expect(needs(entries)).toEqual([]);
+      } finally {
+        capabilities.script.foreach = was;
+      }
+    });
   });
 });
 
@@ -735,6 +787,71 @@ describe('the validation of a catalogue, level by level', () => {
     });
     const result = await validate(checkOf({ mitigation: entries }));
     expect(result.ok).toBe(true);
+  });
+
+  describe('a level with a script that no fixture applies to', () => {
+    /** A script that would leave the finding, if it applied: the data of the fixtures never holds the grant that its `when` asks for. */
+    const never = (to: string[]): SecurityScriptStep[] =>
+      [
+        {
+          op: 'set',
+          path: GRANTS,
+          to,
+          when: { path: GRANTS, op: 'containsAny', value: ['never'] },
+        },
+      ] as SecurityScriptStep[];
+    const sentence = (level: number) =>
+      `xx.grant: level ${level} has a script that no test of the check applies to, so it was not simulated`;
+
+    it('is a problem of the check, and the check is not ok, though every fixture is', async () => {
+      const entries = levelsOf({ '2': { script: never(['bad']) } });
+      const result = await validate(checkOf({ mitigation: entries }));
+      expect(result.problems).toEqual([sentence(2)]);
+      expect(
+        result.testResults
+          .filter((row) => row.check === 'xx.grant')
+          .every((row) => row.ok)
+      ).toBe(true);
+      expect(result.ok).toBe(false);
+    });
+
+    it('is a problem for the hard stop too: the hard stop does not pass unsimulated', async () => {
+      const entries = levelsOf({ '3': { script: never(['bad']) } });
+      const result = await validate(checkOf({ mitigation: entries }));
+      expect(result.problems).toEqual([sentence(3)]);
+      expect(result.ok).toBe(false);
+    });
+
+    it('is a problem for each such level, in the order of the levels', async () => {
+      const entries = levelsOf({
+        '2': { script: never(['bad']) },
+        '3': { script: never(['worse']) },
+      });
+      // one fixture only: on the other one of the check the first level applies to nothing, and that is a failure of its own
+      const own = checkOf({ mitigation: entries });
+      own.tests = [(own.tests as NonNullable<SecurityCheck['tests']>)[0]];
+      const result = await validate(own);
+      expect(result.problems).toEqual([sentence(2), sentence(3)]);
+    });
+
+    it('is left to the failed fixture when a fixture failed: the check is not said to have more problems than it has', async () => {
+      const entries = levelsOf({ '2': { script: never(['bad']) } });
+      const own = checkOf({ mitigation: entries });
+      own.tests = [
+        ...(own.tests ?? []),
+        {
+          name: 'a client that has no finding',
+          data: [client('c9', ['safe'])],
+          expect: 'finding',
+        },
+      ];
+      const result = await validate(own);
+      expect(result.ok).toBe(false);
+      expect(result.problems).toEqual([]);
+      expect(result.testResults.find((row) => !row.ok)?.detail).toBe(
+        'Expected a finding, got none'
+      );
+    });
   });
 
   it('keeps the message of a check of one level as it was', async () => {

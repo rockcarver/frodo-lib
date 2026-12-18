@@ -15,7 +15,7 @@ import {
   type SecurityJournalEntry,
 } from './Journal';
 import {
-  SECURITY_NO_MITIGATION_AT_LEVEL,
+  SECURITY_LEVEL_REASONS,
   securityMitigationEntryAt,
   type SecurityLevelChoice,
 } from './Levels';
@@ -333,7 +333,7 @@ export interface ApplySecurityMitigationsOptions {
   realm: string;
   versions: { lib: string; catalogue: string };
   params?: Record<string, Record<string, unknown>>;
-  /** The level to apply, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. */
+  /** The level to apply, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. The hard stop is asked for by its word and never by its number: a number that names it is refused, with the levels that the finding has. */
   level?: SecurityLevelChoice;
   approvals: SecurityWriteApproval[];
   /** The journal of the caller, already checked. It is copied, never changed. */
@@ -491,20 +491,25 @@ async function applyOne(
     return refuse(error instanceof FrodoError ? error.message : CANNOT_PLAN);
   }
   const { plan } = resolved;
-  if (plan.status !== 'ready')
+  if (plan.status !== 'ready') {
+    // the refusals because of the level that was asked for have a fixed text of the library that the person needs, and the levels that the finding has
+    const ofTheLevel =
+      plan.status === 'refused' &&
+      SECURITY_LEVEL_REASONS.includes(
+        securityOwnMember(plan, 'reason') as string
+      );
+    const levels = ofTheLevel ? securityOwnMember(plan, 'levels') : undefined;
     return {
       result: {
         findingId: finding.id,
         status: planResultStatus[plan.status],
-        ...(plan.status === 'changed' ||
-        plan.status === 'gone' ||
-        // the one refusal whose reason is a fixed text of the library, and the person needs it
-        (plan.status === 'refused' &&
-          securityOwnMember(plan, 'reason') === SECURITY_NO_MITIGATION_AT_LEVEL)
+        ...(plan.status === 'changed' || plan.status === 'gone' || ofTheLevel
           ? { reason: securityOwnMember(plan, 'reason') as string | undefined }
           : { reason: planResultReason[plan.status] }),
+        ...(Array.isArray(levels) ? { levels: structuredClone(levels) } : {}),
       },
     };
+  }
   const live = securityOwnMember(resolved, 'check') as
     SecurityCheck | undefined;
   const resolvedData = securityOwnMember(resolved, 'data');

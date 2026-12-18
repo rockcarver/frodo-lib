@@ -26,6 +26,7 @@ import { BUILTIN_SECURITY_CATALOGUE, loadSecurityCatalogue } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import { runSecurityChecks } from './Evaluate';
 import type { SecurityJournal } from './Journal';
+import { securityMitigationEntriesOf } from './Levels';
 import { resolveSecurityWritePlans } from './Mitigate';
 import {
   planMitigation,
@@ -250,6 +251,104 @@ describe('the conditions of a mitigation', () => {
     const { call } = await setup();
     const { writer } = memoryWriter();
     const [result] = await call({ readEnvInfo: open, writerFor: () => writer });
+    expect(result.status).toBe('applied');
+    expect(writer.write).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the level that is applied', () => {
+  /** A check of two levels that make the same write (the loader would refuse that, and the seam does not ask). */
+  const twoLevels = (conditionAt?: 1 | 2, hardStop = false) =>
+    loadedWith((check) => {
+      const [entry] = securityMitigationEntriesOf(check);
+      const level = (n: 1 | 2) => ({
+        ...structuredClone(entry),
+        level: n,
+        summary: `Level ${n} of the same write.`,
+        ...(hardStop && n === 2 ? { hardStop: true } : {}),
+        preconditions: [
+          ...(entry.preconditions ?? []),
+          ...(n === conditionAt
+            ? [{ kind: 'references', message: 'A person looks at it.' }]
+            : []),
+        ],
+      });
+      check.mitigation = [level(1), level(2)] as never;
+    });
+
+  /** Apply at a level, with the approval that a plan of that level gets. */
+  async function applyAt(
+    loaded: SecurityLoadedCatalogue,
+    level: number | 'hard-stop'
+  ) {
+    const data = settings();
+    const { options } = await setup([TREE_COOKIE], { data, loaded });
+    const [plan] = await resolveSecurityWritePlans({
+      findings: options.findings,
+      loaded,
+      policy,
+      deployment: 'cloud',
+      realm: '/alpha',
+      readSource: () => structuredClone(data),
+      level,
+    });
+    const { writer } = memoryWriter(data);
+    const [result] = await applySecurityMitigations(
+      {
+        ...options,
+        level,
+        approvals: [
+          {
+            findingId: plan.findingId,
+            writesDigest: (plan.writesDigest ?? 'no digest') as string,
+          },
+        ],
+      },
+      { readEnvInfo: open, writerFor: () => writer }
+    );
+    return { result, writer, plan };
+  }
+
+  it.each<[1 | 2, 1 | 2, string]>([
+    [1, 2, 'applied'],
+    [2, 1, 'applied'],
+    [1, 1, 'refused'],
+    [2, 2, 'refused'],
+  ])(
+    'checks the conditions of that level only: a condition that the library cannot check at level %s, applied at level %s, is %s',
+    async (conditionAt, level, status) => {
+      const { result, writer } = await applyAt(twoLevels(conditionAt), level);
+      expect(result.status).toBe(status);
+      expect(writer.write).toHaveBeenCalledTimes(status === 'applied' ? 1 : 0);
+      if (status === 'refused')
+        expect(result.reason).toBe(
+          'The mitigation has a condition that the library cannot check, so the change is made by a person'
+        );
+    }
+  );
+
+  it('refuses the number of the hard stop with the fixed sentence and the levels of the finding, and writes nothing', async () => {
+    const { result, writer } = await applyAt(twoLevels(undefined, true), 2);
+    expect(result).toEqual({
+      findingId: expect.any(String),
+      status: 'refused',
+      reason: 'This level is the hard stop: ask for it with the word hard-stop',
+      levels: [
+        { level: 1, strategy: 'guarded' },
+        { level: 2, hardStop: true, strategy: 'guarded' },
+      ],
+    });
+    expect(writer.write).not.toHaveBeenCalled();
+  });
+
+  it('applies the hard stop when its word is given, with the approval of the plan that has the sentence of the library', async () => {
+    const { result, writer, plan } = await applyAt(
+      twoLevels(undefined, true),
+      'hard-stop'
+    );
+    expect(plan.report?.preconditions?.[0]?.message).toContain(
+      'This is a hard stop.'
+    );
     expect(result.status).toBe('applied');
     expect(writer.write).toHaveBeenCalledTimes(1);
   });

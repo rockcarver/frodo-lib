@@ -201,7 +201,13 @@ export interface SecurityCheck {
    * What can be done about a finding of the check: a list of one to five
    * entries, one for each level, from the lowest. A check file that holds the
    * single object that a check had before levels is read as a list of one entry
-   * at level 1.
+   * at level 1. For the time being a check that was loaded and not degraded
+   * keeps the shape of its file, so that a loaded check of a single object still
+   * holds that object while it is typed as a list: the frodo-cli that exists
+   * reads `mitigation.strategy` and `mitigation.summary` of a loaded check. The
+   * library itself reads it only through the one function that reads either
+   * shape as a list. The next slice changes the bundled files to lists, removes
+   * that reading, and the command line with it.
    */
   mitigation: SecurityMitigationEntry[];
   tests?: SecurityCheckTest[];

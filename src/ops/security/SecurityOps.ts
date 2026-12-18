@@ -53,6 +53,7 @@ import type {
   SecurityDeployment,
   SecurityFinding,
   SecurityLoadedCatalogue,
+  SecurityMitigationLevel,
   SecurityRisk,
   SecurityScanReport,
   SecuritySourceNotApplicable,
@@ -226,7 +227,9 @@ export interface PlanSecurityMitigationOptions {
   /**
    * The level to plan, for every finding of the call: a whole number from 1 to 5, or the text `hard-stop`, which is the level
    * of the check that is the hard stop. Level 1 when it is left out, and never another level: a finding that has no plan at the
-   * level that was asked for is refused, with the levels that it has. Anything else is an error, raised before anything is read.
+   * level that was asked for is refused, with the levels that it has. The hard stop is asked for by its word and never by its
+   * number: a number that names the level that is the hard stop of a check is refused with a fixed text. Anything else is an
+   * error, raised before anything is read.
    */
   level?: number | 'hard-stop';
 }
@@ -294,6 +297,8 @@ export interface SecurityWriteResult {
   status: SecurityWriteResultStatus;
   /** Why nothing was written, or what went wrong. A fixed text that names no value of the configuration. */
   reason?: string;
+  /** The levels that the finding has a plan for (the level, whether it is the hard stop, and the strategy of each, and no value); present when the finding was refused because it has no plan at the level that was asked for, or because that level is the hard stop, which is asked for by its word. */
+  levels?: SecurityMitigationLevel[];
   /** The journal entry of the write, in the state it ended in; present when an entry was made (apply) or selected (revert). */
   entry?: SecurityJournalEntry;
   /** The paths where the read-back differs from what was expected: names only, never values. Present when the status is `unexpected`, and then empty when the object is as expected but the finding is still there. */
@@ -881,9 +886,9 @@ export async function applyMitigation(
   },
   internals?: SecurityWriteInternals
 ): Promise<SecurityWriteResult[]> {
-  if (typeof saveJournal !== 'function') throw new FrodoError(NO_JOURNAL_HOOK);
-  // the level that is asked for: level 1 when none is given, and never another
+  // the level that is asked for, before anything else is looked at: level 1 when none is given, and never another
   const choice = securityLevelChoiceOf(level);
+  if (typeof saveJournal !== 'function') throw new FrodoError(NO_JOURNAL_HOOK);
   // the journal first, and as data: what is checked is what is used
   const held: SecurityJournal =
     journal === null
@@ -1064,6 +1069,9 @@ export async function validateChecks({
   ];
   const testResults: SecurityCheckTestResult[] = [];
   for (const check of loaded.checks) {
+    // the levels with a script that a fixture simulated, and whether a fixture that expects a finding failed
+    const simulatedLevels = new Set<number>();
+    let findingFixtureFailed = false;
     for (const fixture of check.tests ?? []) {
       const result: SecurityCheckTestResult = {
         check: check.id,
@@ -1102,8 +1110,9 @@ export async function validateChecks({
               throw new Error('Custom mitigation plan has no warning');
             // every level of the check that has a script is simulated, on the
             // finding's plan for that level (a level that does not apply to
-            // the data of this fixture has no plan, and is simulated by a
-            // fixture that it applies to)
+            // the data of this fixture has no plan here, and is simulated by a
+            // fixture that it applies to: a level that no fixture applies to
+            // is a problem of the check, said below)
             const entries = securityMitigationEntriesOf(check);
             for (const entry of entries) {
               if (entry.strategy === 'manual') continue;
@@ -1111,6 +1120,7 @@ export async function validateChecks({
                 (candidate) => candidate.level === entry.level
               );
               if (!levelPlan) continue;
+              simulatedLevels.add(entry.level);
               const simulated = await simulateSecurityMitigation({
                 check,
                 finding,
@@ -1132,8 +1142,18 @@ export async function validateChecks({
         result.ok = false;
         result.detail = error instanceof Error ? error.message : String(error);
       }
+      if (fixture.expect === 'finding' && !result.ok)
+        findingFixtureFailed = true;
       testResults.push(result);
     }
+    // a level with a script that no fixture applies to was never simulated, and a level that is never simulated is not
+    // proven to clear the finding: it is a problem of the check (the failed fixtures say why when one failed)
+    if (!findingFixtureFailed)
+      for (const entry of securityMitigationEntriesOf(check))
+        if (entry.strategy !== 'manual' && !simulatedLevels.has(entry.level))
+          problems.push(
+            `${check.id}: level ${entry.level} has a script that no test of the check applies to, so it was not simulated`
+          );
   }
   return {
     problems,
@@ -1221,14 +1241,14 @@ export default (state: State): Security => ({
     },
   },
   mitigate: {
-    plan(
+    // async, like every call of this group: what is wrong with the options is
+    // a rejection, as for every other refusal of the call
+    async plan(
       findings: SecurityFinding[],
       options: PlanSecurityMitigationOptions = {}
     ) {
       return planMitigation(optionsOfCall(options, { findings, state }));
     },
-    // async: what is wrong with the options is a rejection, as for every
-    // other refusal of the call
     async apply(
       findings: SecurityFinding[],
       options: ApplySecurityMitigationOptions

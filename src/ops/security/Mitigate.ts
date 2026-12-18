@@ -9,6 +9,7 @@ import {
   type SecurityFindingCapture,
 } from './Evaluate';
 import {
+  SECURITY_HARD_STOP_BY_WORD,
   SECURITY_NO_MITIGATION_AT_LEVEL,
   securityLevelChoiceOf,
   securityLevelsOf,
@@ -47,7 +48,7 @@ export interface ResolveSecurityWritePlansOptions {
   realm: string;
   readSource: SecuritySourceReader;
   params?: Record<string, Record<string, unknown>>;
-  /** The level to plan, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. */
+  /** The level to plan, for every finding of the call: a level from 1 to 5, or `hard-stop`. Level 1 when it is left out, and never another. The hard stop is asked for by its word and never by its number: a number that names it is refused. */
   level?: SecurityLevelChoice;
 }
 
@@ -349,6 +350,20 @@ export async function resolveSecurityWritePlansDetailed({
         status: 'changed',
         writes: [],
         reason: 'What the finding shows is not what it showed before',
+      };
+      continue;
+    }
+    // the hard stop is asked for by its word, never by its number: a number that names it is refused
+    const named =
+      typeof choice === 'number'
+        ? securityMitigationEntryAt(check, choice)
+        : undefined;
+    if (named && securityOwnMember(named, 'hardStop') === true) {
+      plans[index] = {
+        ...known,
+        status: 'refused',
+        writes: [],
+        reason: SECURITY_HARD_STOP_BY_WORD,
       };
       continue;
     }

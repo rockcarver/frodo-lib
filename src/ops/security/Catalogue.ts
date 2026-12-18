@@ -450,7 +450,7 @@ export function validateSecurityCheck(
       }
       for (const precondition of mitigation.preconditions ?? [])
         if (!PRECONDITIONS.includes(precondition.kind))
-          at(`unknown precondition type ${precondition.kind}`);
+          at(`unknown precondition kind ${precondition.kind}`);
       if (typeof mitigation.reversible !== 'boolean')
         atPlace(`${label}.reversible must be true or false`);
     }
@@ -879,6 +879,10 @@ export function loadSecurityCatalogue({
             },
           };
         });
+        // only a degraded check holds its entries as a list: a check that was not degraded keeps the shape of its file (a single object
+        // for every bundled check today), because the frodo-cli that exists reads `mitigation.strategy` and `mitigation.summary` of a
+        // loaded check. The library reads either shape through securityMitigationEntries; the transitional line there and this
+        // shape go together when the bundled files are lists.
         if (degradedAny) check = { ...check, mitigation };
         loaded.push(check);
       } catch (error) {

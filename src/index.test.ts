@@ -110,6 +110,23 @@ describe('package root exports', () => {
     });
   });
 
+  test('exports the types that name the entries and the levels of a security mitigation, as types only', () => {
+    // the element type of `SecurityCheck.mitigation` and of `SecurityWritePlan.levels`: a caller has to name them to read either
+    const { types, values } = exportsFrom(
+      'index.ts',
+      './ops/security/SecurityTypes'
+    );
+    expect(types).toEqual(
+      expect.arrayContaining([
+        'SecurityMitigation',
+        'SecurityMitigationEntry',
+        'SecurityMitigationLevel',
+        'SecurityMitigationPlan',
+      ])
+    );
+    expect(values).toEqual([]);
+  });
+
   test('preserves type-only exports', () => {
     const types: [
       TerminalContrastFilter | undefined,

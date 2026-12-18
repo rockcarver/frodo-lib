@@ -36,6 +36,20 @@ export const SECURITY_HARD_STOP_SENTENCE =
 export const SECURITY_NO_MITIGATION_AT_LEVEL =
   'This check has no mitigation at this level';
 
+/**
+ * The answer for a number that names the hard stop of a check: the hard stop is
+ * asked for by its word, never by its number, since a number moves when a level
+ * is added and the word does not.
+ */
+export const SECURITY_HARD_STOP_BY_WORD =
+  'This level is the hard stop: ask for it with the word hard-stop';
+
+/** The reasons that the library fixes for a finding that is refused because of the level that was asked for; apply tells these as they are. */
+export const SECURITY_LEVEL_REASONS: readonly string[] = [
+  SECURITY_NO_MITIGATION_AT_LEVEL,
+  SECURITY_HARD_STOP_BY_WORD,
+];
+
 /** The sentence for a level that is not a level. */
 export const SECURITY_NOT_A_LEVEL =
   'The level is a whole number from 1 to 5, or the word hard-stop';

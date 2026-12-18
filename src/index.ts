@@ -386,6 +386,8 @@ export type {
   SecurityFinding,
   SecurityLoadedCatalogue,
   SecurityMitigation,
+  SecurityMitigationEntry,
+  SecurityMitigationLevel,
   SecurityMitigationPlan,
   SecurityNotLoaded,
   SecurityOrigin,
