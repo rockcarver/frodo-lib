@@ -613,6 +613,9 @@ cases.push(
   }
 );
 
+/** The cases, for the pin of `Evaluate.pin.unit.test.ts`, which is about the names of the findings and reads the same corpus. */
+export const goldenCases = cases;
+
 /** The digest of what a scan and the simulation of its mitigation answer for one case. */
 const outcomeOf = async ({ check, data, params }: Case) => {
   const checkParams = { [check.id]: params ?? {} };
