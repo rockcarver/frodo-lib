@@ -71,6 +71,16 @@ on:
         default: false
         required: true
 
+# Cancel superseded runs: a new push to a pull request, or to main, cancels the
+# run still in progress for the same ref instead of piling up full test
+# cycles. A cancelled run for a main commit is covered by the run for the newer
+# commit, which contains it. A manual run (the release) is never cancelled: its
+# group holds manual runs only. A second manual run on the same ref waits behind
+# the running one, and a third replaces the waiting second.
+concurrency:
+  group: pipeline-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 env:
   NODE_VERSION: 24
 

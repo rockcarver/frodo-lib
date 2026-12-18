@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 
 /*
  * Pins how .github/workflows/pipeline.yml uses the change classifier
@@ -816,5 +817,106 @@ describe('the "Proxy Tests" step of the "test" job', () => {
       fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
     ).scripts as Record<string, string>;
     expect(scripts['test:proxy']).toBeDefined();
+  });
+});
+
+/*
+ * A new push to a pull request, or to main, cancels the run still in progress
+ * for the same ref. A release (workflow_dispatch) is never cancelled: its group
+ * holds manual runs only (the event name is in the group), so a push never
+ * meets it, and the group holds no run id, so a second manual run on the same
+ * ref waits behind the running one instead of running beside it. The workflow
+ * is read as text (the repository has no YAML parser among its dependencies);
+ * the two expressions are evaluated for each event.
+ */
+describe('the concurrency of pipeline.yml', () => {
+  /** The keys of the workflow's own `concurrency` block, comments left out. */
+  function concurrency(): Record<string, string> {
+    const lines = WORKFLOW.split('\n');
+    const start = lines.findIndex((l) => l === 'concurrency:');
+    if (start < 0) throw new Error('pipeline.yml has no concurrency block');
+    const keys: Record<string, string> = {};
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i].trim().startsWith('#')) continue;
+      const m = lines[i].match(/^ {2}([a-z-]+):[ \t]*(.*)$/);
+      if (!m) break;
+      keys[m[1]] = m[2].trim();
+    }
+    return keys;
+  }
+
+  /** Fills the `${{ ... }}` expressions of a value for one event. */
+  function evaluate(
+    value: string,
+    event: { event_name: string; ref: string; run_id: string }
+  ): string {
+    return value.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_m, expr: string) =>
+      String(vm.runInNewContext(expr, { github: event }))
+    );
+  }
+
+  const pr = (n: number) => ({
+    event_name: 'pull_request',
+    ref: `refs/pull/${n}/merge`,
+    run_id: `${1000 + n}`,
+  });
+  const push = (runId: number) => ({
+    event_name: 'push',
+    ref: 'refs/heads/main',
+    run_id: `${runId}`,
+  });
+  const dispatch = (runId: number) => ({
+    event_name: 'workflow_dispatch',
+    ref: 'refs/heads/main',
+    run_id: `${runId}`,
+  });
+  const group = (event: ReturnType<typeof pr>) =>
+    evaluate(concurrency().group, event);
+  const cancels = (event: ReturnType<typeof pr>) =>
+    evaluate(concurrency()['cancel-in-progress'], event);
+
+  test('is a block of the workflow itself with exactly the two keys', () => {
+    expect(Object.keys(concurrency()).sort()).toEqual([
+      'cancel-in-progress',
+      'group',
+    ]);
+  });
+
+  test('a pull request has one group, and a newer run of it cancels the older', () => {
+    expect(group(pr(7))).toBe(group({ ...pr(7), run_id: '99' }));
+    expect(group(pr(7))).not.toBe(group(pr(8)));
+    expect(cancels(pr(7))).toBe('true');
+  });
+
+  test('main has one group, and a newer push cancels the older one', () => {
+    expect(group(push(1))).toBe(group(push(2)));
+    expect(cancels(push(1))).toBe('true');
+  });
+
+  test('a release run is never cancelled', () => {
+    expect(cancels(dispatch(1))).toBe('false');
+  });
+
+  test('two manual runs on one branch share a group, so the second waits and never runs beside the first', () => {
+    expect(group(dispatch(1))).toBe(group(dispatch(2)));
+    // another branch has its own group
+    expect(group(dispatch(1))).not.toBe(
+      group({ ...dispatch(1), ref: 'refs/heads/other' })
+    );
+    // no run id in any group: it would put every run in a group of its own
+    for (const event of [pr(1), push(4711), dispatch(4711)]) {
+      expect(group(event)).not.toContain('4711');
+      expect(group(event)).not.toContain(event.run_id);
+    }
+  });
+
+  test('a push and a manual run on the same branch never share a group, so a push cannot cancel a release', () => {
+    expect(push(5).ref).toBe(dispatch(5).ref);
+    expect(group(push(5))).not.toBe(group(dispatch(5)));
+  });
+
+  test('the groups of the three events never meet', () => {
+    const groups = [group(pr(1)), group(push(3)), group(dispatch(3))];
+    expect(new Set(groups).size).toBe(3);
   });
 });
