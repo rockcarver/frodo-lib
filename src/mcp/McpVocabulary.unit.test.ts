@@ -192,11 +192,11 @@ describe('the tools of the manifest', () => {
 });
 
 describe('the capabilities', () => {
-  const inventory = buildCapabilityInventory(frodo, { includeUtils: true });
+  const fullInventory = buildCapabilityInventory(frodo, { includeUtils: true });
 
   test('there is a catalog to read, and every note, parameter description and alias in it is free of the word', () => {
-    expect(inventory.length).toBeGreaterThan(500);
-    const found = inventory.flatMap((descriptor) =>
+    expect(fullInventory.length).toBeGreaterThan(500);
+    const found = fullInventory.flatMap((descriptor) =>
       wordingIn(descriptor.id, {
         notes: descriptor.notes,
         parameters: descriptor.parameters?.map(
@@ -210,60 +210,61 @@ describe('the capabilities', () => {
   });
 
   test('the descriptors as a whole are free of the word (names, ids, paths, schemas, examples)', () => {
-    const found = inventory.flatMap((descriptor) =>
+    const found = fullInventory.flatMap((descriptor) =>
       wordingIn(descriptor.id, descriptor)
     );
     expect(found).toEqual([]);
   });
 });
 
-describe('the answers of the tools', () => {
-  const context = {
-    auth: { mode: 'state-config', config: { deploymentType: 'cloud' } },
-  } as McpToolExecutionRequest['context'];
-  const managedObjectTypes = ['alpha_user', 'bravo_user', 'alpha_role'];
-  const inventory = buildCapabilityInventory(frodo, {
-    includeTopLevelDomains: ['authn', 'idm'],
-    includeUtils: false,
-  });
-  const root = {
-    login: { getTokens: jest.fn(async () => undefined) },
-    idm: {
-      managed: {
-        readManagedObjects: jest.fn(async () => [{ _id: 'u1' }]),
-        createManagedObject: jest.fn(async () => ({ _id: 'u2' })),
-      },
+/** The runtime of the five tools over the real catalog of the idm and authn domains, with a fake root that never leaves the process. */
+const context = {
+  auth: { mode: 'state-config', config: { deploymentType: 'cloud' } },
+} as McpToolExecutionRequest['context'];
+const managedObjectTypes = ['alpha_user', 'bravo_user', 'alpha_role'];
+const inventory = buildCapabilityInventory(frodo, {
+  includeTopLevelDomains: ['authn', 'idm'],
+  includeUtils: false,
+});
+const root = {
+  login: { getTokens: jest.fn(async () => undefined) },
+  idm: {
+    managed: {
+      readManagedObjects: jest.fn(async () => [{ _id: 'u1' }]),
+      createManagedObject: jest.fn(async () => ({ _id: 'u2' })),
     },
-  };
-  const runtime = createToolRuntime(
-    buildToolManifest(inventory, { managedObjectTypes }),
-    inventory,
-    frodo,
-    {
-      managedObjectTypes,
-      managedObjectHydrationStatus: 'available',
-      resolveFrodoForRequest: () => root as never,
-    }
-  );
-
-  /** What the caller sees: the answer, or the message of the refusal. */
-  async function seen(
-    toolName: string,
-    args?: Record<string, unknown>
-  ): Promise<{ answer?: unknown; refused?: string }> {
-    try {
-      return {
-        answer: await runtime.executeTool({
-          toolName,
-          arguments: args as McpToolExecutionRequest['arguments'],
-          context,
-        }),
-      };
-    } catch (error) {
-      return { refused: (error as Error).message };
-    }
+  },
+};
+const runtime = createToolRuntime(
+  buildToolManifest(inventory, { managedObjectTypes }),
+  inventory,
+  frodo,
+  {
+    managedObjectTypes,
+    managedObjectHydrationStatus: 'available',
+    resolveFrodoForRequest: () => root as never,
   }
+);
 
+/** What the caller sees: the answer, or the message of the refusal. */
+async function seen(
+  toolName: string,
+  args?: Record<string, unknown>
+): Promise<{ answer?: unknown; refused?: string }> {
+  try {
+    return {
+      answer: await runtime.executeTool({
+        toolName,
+        arguments: args as McpToolExecutionRequest['arguments'],
+        context,
+      }),
+    };
+  } catch (error) {
+    return { refused: (error as Error).message };
+  }
+}
+
+describe('the answers of the tools', () => {
   test.each([
     ['the summary of discover', 'frodo_discover', undefined],
     ['the catalog of discover', 'frodo_discover', { detail: 'catalog' }],
@@ -431,6 +432,185 @@ describe('the answers of the tools', () => {
     expect((answer as { data: { guidance?: string } }).data.guidance).toContain(
       'domain, objectType, and capabilityIdPrefix'
     );
+  });
+});
+
+/** The ids that a find returned, best first. */
+function idsOf(answer: unknown): string[] {
+  return (
+    answer as { data: { capabilities: { capabilityId: string }[] } }
+  ).data.capabilities.map((entry) => entry.capabilityId);
+}
+
+describe('the answers carry the new names and only the new names', () => {
+  test('discover counts capabilities and names the four tools that come next', async () => {
+    const { answer } = await seen('frodo_discover');
+    const data = (answer as { data: Record<string, unknown> }).data;
+
+    expect(data.capabilityCount).toBe(inventory.length);
+    expect(data).not.toHaveProperty('skillCount');
+    expect(data.nextSteps).toEqual([
+      'frodo_find_capabilities',
+      'frodo_describe_capability',
+      'frodo_dispatch_read_only',
+      'frodo_dispatch',
+    ]);
+    expect(data.guidance).toContain('Call frodo_find_capabilities once');
+  });
+
+  test('find returns capabilities, each with its capabilityId, and no skills', async () => {
+    const { answer } = await seen('frodo_find_capabilities', {
+      query: 'list alpha_user',
+      executeRecommended: false,
+      limit: 5,
+    });
+    const data = (answer as { data: Record<string, unknown> }).data;
+
+    expect(data).not.toHaveProperty('skills');
+    expect(idsOf(answer)).toContain('idm.managed.readManagedObjects');
+    for (const entry of data.capabilities as Record<string, unknown>[]) {
+      expect(entry).toHaveProperty('capabilityId');
+      expect(entry).not.toHaveProperty('skillId');
+    }
+  });
+
+  test('the recommended dispatch of a find is accepted back by the read-only dispatch tool', async () => {
+    root.idm.managed.readManagedObjects.mockClear();
+    const { answer } = await seen('frodo_find_capabilities', {
+      query: 'list alpha_user',
+      capabilityIdPrefix: 'idm.managed.readManagedObjects',
+      executeRecommended: false,
+    });
+    const recommended = (
+      answer as {
+        data: {
+          recommendedDispatch?: {
+            toolName: string;
+            arguments: Record<string, unknown>;
+          };
+        };
+      }
+    ).data.recommendedDispatch;
+
+    expect(recommended).toEqual({
+      toolName: 'frodo_dispatch_read_only',
+      arguments: {
+        capabilityId: 'idm.managed.readManagedObjects',
+        namedArgs: { type: 'alpha_user' },
+      },
+    });
+
+    const run = await seen(recommended!.toolName, recommended!.arguments);
+
+    expect(run.refused).toBeUndefined();
+    expect((run.answer as { data: unknown }).data).toEqual([{ _id: 'u1' }]);
+    expect(root.idm.managed.readManagedObjects).toHaveBeenCalledWith(
+      'alpha_user',
+      undefined
+    );
+  });
+
+  test('a find with a capabilityIdPrefix returns the capability of that id and the capabilities below it, and nothing else', async () => {
+    const below = await seen('frodo_find_capabilities', {
+      capabilityIdPrefix: 'idm.managed.schema',
+      limit: 100,
+      executeRecommended: false,
+    });
+    const exact = await seen('frodo_find_capabilities', {
+      capabilityIdPrefix: 'idm.managed.readManagedObjects',
+      limit: 100,
+      executeRecommended: false,
+    });
+    const partial = await seen('frodo_find_capabilities', {
+      capabilityIdPrefix: 'idm.managed.sch',
+      limit: 100,
+      executeRecommended: false,
+    });
+
+    const belowIds = idsOf(below.answer);
+    expect(belowIds.length).toBeGreaterThan(1);
+    expect(belowIds.every((id) => id.startsWith('idm.managed.schema.'))).toBe(
+      true
+    );
+    expect(idsOf(exact.answer)).toEqual(['idm.managed.readManagedObjects']);
+    expect(idsOf(partial.answer)).toEqual([]);
+  });
+});
+
+describe('the old names are refused, and no message names a way back', () => {
+  test.each(['frodo_find_skills', 'frodo_describe_skill'])(
+    'the tool %s is an unknown tool',
+    async (toolName) => {
+      const { answer, refused } = await seen(toolName, {
+        skillId: 'idm.managed.readManagedObjects',
+      });
+
+      expect(answer).toBeUndefined();
+      expect(refused).toBe(`MCP runtime error: unknown tool '${toolName}'.`);
+    }
+  );
+
+  test('describe with only a skillId asks for a capabilityId', async () => {
+    const { answer, refused } = await seen('frodo_describe_capability', {
+      skillId: 'idm.managed.readManagedObjects',
+    });
+
+    expect(answer).toBeUndefined();
+    expect(refused).toBe(
+      "MCP runtime error: 'frodo_describe_capability' requires capabilityId."
+    );
+  });
+
+  test.each(['frodo_dispatch_read_only', 'frodo_dispatch'])(
+    '%s with only a skillId asks for a capabilityId or the selector tuple',
+    async (toolName) => {
+      const { answer, refused } = await seen(toolName, {
+        skillId: 'idm.managed.readManagedObjects',
+        namedArgs: { type: 'alpha_user' },
+      });
+
+      expect(answer).toBeUndefined();
+      expect(refused).toBe(
+        'MCP runtime error: dispatch tools require capabilityId or the selector tuple { operationType, domain, objectType }.'
+      );
+    }
+  );
+
+  test('a skillId beside a selector tuple is not read: the selector decides', async () => {
+    root.idm.managed.createManagedObject.mockClear();
+    root.idm.managed.readManagedObjects.mockClear();
+
+    const { answer, refused } = await seen('frodo_dispatch_read_only', {
+      skillId: 'idm.managed.createManagedObject',
+      operationType: 'list',
+      domain: 'idm',
+      objectType: 'ManagedObject',
+      namedArgs: { type: 'alpha_user' },
+    });
+
+    expect(refused).toBeUndefined();
+    expect((answer as { descriptorId: string }).descriptorId).toBe(
+      'idm.managed.readManagedObjects'
+    );
+    expect(root.idm.managed.createManagedObject).not.toHaveBeenCalled();
+  });
+
+  test('a find with the old skillIdPrefix is not stopped and does not filter: the key is ignored without a word', async () => {
+    const plain = await seen('frodo_find_capabilities', {
+      query: 'list alpha_user',
+      executeRecommended: false,
+      limit: 5,
+    });
+    const old = await seen('frodo_find_capabilities', {
+      query: 'list alpha_user',
+      skillIdPrefix: 'nothing.at.all',
+      executeRecommended: false,
+      limit: 5,
+    });
+
+    expect(old.refused).toBeUndefined();
+    expect(old.answer).toEqual(plain.answer);
+    expect(wordingIn('find with skillIdPrefix', old.answer)).toEqual([]);
   });
 });
 

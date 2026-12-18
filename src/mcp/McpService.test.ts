@@ -44,6 +44,56 @@ function makeDescriptor(
   };
 }
 
+/** The five tools of the MCP surface, with the annotation hints that each of them carries. */
+const FIVE_TOOLS = [
+  'frodo_find_capabilities',
+  'frodo_describe_capability',
+  'frodo_dispatch_read_only',
+  'frodo_dispatch',
+  'frodo_discover',
+] as const;
+
+const FIVE_TOOL_ANNOTATIONS: Record<
+  (typeof FIVE_TOOLS)[number],
+  {
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+    openWorldHint: boolean;
+  }
+> = {
+  frodo_find_capabilities: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  frodo_describe_capability: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  frodo_dispatch_read_only: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  frodo_dispatch: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  frodo_discover: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
 describe('composeCapabilityPolicy', () => {
   test('merges override fields on top of preset', () => {
     const policy = composeCapabilityPolicy('read-only', {
@@ -164,6 +214,29 @@ describe('createMcpService', () => {
     expect(findCapabilities?.description.length).toBeGreaterThan(0);
   });
 
+  test.each(['read-only', 'agentic', 'standard', 'admin'] as const)(
+    'lists exactly the five tools, each with its annotation hints, under the %s policy',
+    (policyPreset) => {
+      const service = createMcpService(frodo, {
+        inventoryOptions: { includeTopLevelDomains: ['authn'] },
+        policyPreset,
+      });
+
+      const tools = service.listTools();
+      expect(tools).toHaveLength(5);
+      expect(new Set(tools.map((tool) => tool.name))).toEqual(
+        new Set(FIVE_TOOLS)
+      );
+      for (const tool of tools) {
+        expect([tool.name, tool.annotations]).toEqual([
+          tool.name,
+          FIVE_TOOL_ANNOTATIONS[tool.name as (typeof FIVE_TOOLS)[number]],
+        ]);
+        expect(tool.description.length).toBeGreaterThan(0);
+      }
+    }
+  );
+
   test('supports policyOverride to exclude authn domain', () => {
     const service = createMcpService(frodo, {
       inventoryOptions: { includeTopLevelDomains: ['authn'] },
@@ -177,14 +250,8 @@ describe('createMcpService', () => {
     expect(service.manifest.backingDescriptorCount).toBe(0);
     expect(service.manifest.totalToolCount).toBe(5);
     expect(service.listTools()).toHaveLength(5);
-    expect(service.listTools().map((tool) => tool.name)).toEqual(
-      expect.arrayContaining([
-        'frodo_find_capabilities',
-        'frodo_describe_capability',
-        'frodo_dispatch_read_only',
-        'frodo_dispatch',
-        'frodo_discover',
-      ])
+    expect(new Set(service.listTools().map((tool) => tool.name))).toEqual(
+      new Set(FIVE_TOOLS)
     );
   });
 
