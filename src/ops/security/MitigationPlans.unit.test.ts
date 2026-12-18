@@ -103,7 +103,7 @@ describe('what a scan makes of the mitigation of a finding', () => {
     expect(plan.preconditions).not.toBe(check.mitigation.preconditions);
     expect(plan.manual).not.toBe(check.mitigation.manual);
     // whoever changes the plan of a finding changes neither the check nor another finding
-    plan.preconditions?.push({ kind: 'confirm', message: 'added' });
+    plan.preconditions?.push({ ...plan.preconditions[0], message: 'added' });
     plan.preconditions![0].message = 'changed';
     (plan.manual as { console: string }).console = 'changed';
     expect(check.mitigation).toEqual(before);
