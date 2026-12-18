@@ -27,6 +27,7 @@ import type {
   RunSecurityChecksOptions,
   RunSecurityChecksResult,
 } from './Evaluate';
+import { securityMitigationEntriesOf } from './Levels';
 import type {
   SecurityCatalogueDocument,
   SecurityCheck,
@@ -130,7 +131,10 @@ const readsTheMitigation = (result: { check: string; name: string }) => {
   return (
     check !== undefined &&
     fixture?.expect === 'finding' &&
-    (check.mitigation.strategy !== 'manual' || fixture.expectTo !== undefined)
+    (securityMitigationEntriesOf(check).some(
+      (entry) => entry.strategy !== 'manual'
+    ) ||
+      fixture.expectTo !== undefined)
   );
 };
 

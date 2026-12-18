@@ -15,6 +15,7 @@ import {
   validateSecurityCheck,
 } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import { securityMitigationEntriesOf } from './Levels';
 import { scanSecurity, statusChecks, validateChecks } from './SecurityOps';
 import type {
   SecurityCatalogueDocument,
@@ -1240,8 +1241,8 @@ describe('runtime versions', () => {
       versions: { lib: NEWEST_VERSION, cli: '5.0.0' },
     });
     const loaded = result.checks.find((entry) => entry.id === 'xx.probe');
-    expect(loaded?.mitigation.strategy).toBe('manual');
-    expect(loaded?.mitigation.degraded).toMatchObject({
+    expect(securityMitigationEntriesOf(loaded)[0].strategy).toBe('manual');
+    expect(securityMitigationEntriesOf(loaded)[0].degraded).toMatchObject({
       need: 'frodo-cli >= 9.0.0',
     });
     expect(result.notLoaded[0]).toMatchObject({ scope: 'mitigation' });

@@ -18,6 +18,7 @@ import {
   simulateSecurityMitigation,
   type SecurityFindingCapture,
 } from './Evaluate';
+import { securityMitigationEntriesOf } from './Levels';
 import type {
   SecurityCatalogueDocument,
   SecurityCheck,
@@ -176,8 +177,12 @@ describe('catalogue layers', () => {
     const disabledCheck = disabled.checks.find(
       (check) => check.id === 'acme.session-idle'
     ) as SecurityCheck;
-    expect(disabledCheck.mitigation.strategy).toBe('manual');
-    expect(disabledCheck.mitigation.degraded?.was).toBe('automatic');
+    expect(securityMitigationEntriesOf(disabledCheck)[0].strategy).toBe(
+      'manual'
+    );
+    expect(securityMitigationEntriesOf(disabledCheck)[0].degraded?.was).toBe(
+      'automatic'
+    );
     const disabledRun = await runSecurityChecks({
       checks: [disabledCheck],
       policy,
@@ -194,8 +199,9 @@ describe('catalogue layers', () => {
       allowCustomAutomatic: true,
     });
     expect(
-      enabled.checks.find((check) => check.id === 'acme.session-idle')
-        ?.mitigation.strategy
+      securityMitigationEntriesOf(
+        enabled.checks.find((check) => check.id === 'acme.session-idle')
+      )[0].strategy
     ).toBe('automatic');
   });
 
