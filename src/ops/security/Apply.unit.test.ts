@@ -205,8 +205,8 @@ describe('the journal of the call', () => {
 describe('the conditions of a mitigation', () => {
   const withKind = (kind: string) =>
     loadedWith((check) => {
-      check.mitigation.preconditions = [
-        ...(check.mitigation.preconditions ?? []),
+      check.mitigation[0].preconditions = [
+        ...(check.mitigation[0].preconditions ?? []),
         { kind, message: 'A person looks at it.' } as never,
       ];
     });
@@ -231,8 +231,8 @@ describe('the conditions of a mitigation', () => {
   it('are not covered by an approval that was made before another confirmation was added', async () => {
     const { call } = await setup([TREE_COOKIE], {
       loaded: loadedWith((check) => {
-        check.mitigation.preconditions = [
-          ...(check.mitigation.preconditions ?? []),
+        check.mitigation[0].preconditions = [
+          ...(check.mitigation[0].preconditions ?? []),
           { kind: 'confirm', message: 'Another thing to confirm.' },
         ];
       }),
@@ -358,7 +358,7 @@ describe('the plan that a finding gets when it is read again', () => {
   it('maps a plan that is refused to a result that is refused, with a fixed text', async () => {
     const { call } = await setup([TREE_COOKIE], {
       loaded: loadedWith((check) => {
-        check.mitigation.script = [];
+        check.mitigation[0].script = [];
       }),
     });
     const { writer } = memoryWriter();

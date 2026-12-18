@@ -33,30 +33,33 @@
   "evidence": [
     "maxSessionTime"
   ],
-  "mitigation": {
-    "strategy": "guarded",
-    "summary": "Reduce the maximum session time to the policy value.",
-    "preconditions": [
-      {
-        "kind": "confirm",
-        "message": "Users must sign in again after the new maximum."
-      }
-    ],
-    "reversible": true,
-    "manual": {
-      "console": "Realm > Services > Session",
-      "docs": [
-        "am:security/session-state-session-termination"
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "guarded",
+      "summary": "Reduce the maximum session time to the policy value.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Users must sign in again after the new maximum."
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "console": "Realm > Services > Session",
+        "docs": [
+          "am:security/session-state-session-termination"
+        ]
+      },
+      "script": [
+        {
+          "op": "set",
+          "path": "maxSessionTime",
+          "to": "${policy.session.maxSessionMinutes}"
+        }
       ]
-    },
-    "script": [
-      {
-        "op": "set",
-        "path": "maxSessionTime",
-        "to": "${policy.session.maxSessionMinutes}"
-      }
-    ]
-  },
+    }
+  ],
   "requires": {
     "lib": "5.0.0-71"
   },

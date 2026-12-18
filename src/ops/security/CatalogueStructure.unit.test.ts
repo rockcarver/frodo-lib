@@ -53,7 +53,7 @@ describe('bundled per-check catalogue structure', () => {
     const references = new Set(
       fileChecks.flatMap((check) => [
         ...(check.guide ?? []),
-        ...(check.mitigation.manual?.docs ?? []),
+        ...check.mitigation.flatMap((entry) => entry.manual?.docs ?? []),
       ])
     );
     for (const reference of references) {

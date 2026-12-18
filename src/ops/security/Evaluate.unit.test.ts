@@ -67,7 +67,7 @@ describe('bundled security catalogue', () => {
           )?.to;
           expect(JSON.stringify(actual)).toBe(JSON.stringify(fixture.expectTo));
         }
-        if (check.mitigation.strategy !== 'manual') {
+        if (check.mitigation[0].strategy !== 'manual') {
           for (const finding of findings) {
             const simulated = await simulateSecurityMitigation({
               check,
@@ -106,10 +106,12 @@ describe('catalogue layers', () => {
         ...structuredClone(base),
         id: 'acme.session-idle',
         family: 'XSE',
-        mitigation: {
-          ...structuredClone(base.mitigation),
-          strategy: automatic ? 'automatic' : 'guarded',
-        },
+        mitigation: [
+          {
+            ...structuredClone(base.mitigation[0]),
+            strategy: automatic ? 'automatic' : 'guarded',
+          },
+        ],
         origin: undefined,
       },
     ],
@@ -253,14 +255,14 @@ describe('catalogue layers', () => {
     const unsafe = makeCustom();
     unsafe.checks[0].evidence = ['security.sharedSecret'];
     const prototype = makeCustom();
-    const write = prototype.checks[0].mitigation.script?.find(
+    const write = prototype.checks[0].mitigation[0].script?.find(
       (step) => step.op === 'set'
     );
     if (write) write.path = '__proto__.polluted';
     const invalidVersion = makeCustom();
-    invalidVersion.checks[0].mitigation.requires = { cli: 'not-a-version' };
+    invalidVersion.checks[0].mitigation[0].requires = { cli: 'not-a-version' };
     const malformedScript = makeCustom();
-    malformedScript.checks[0].mitigation.script = {} as SecurityScriptStep[];
+    malformedScript.checks[0].mitigation[0].script = {} as SecurityScriptStep[];
     const loadedBad = loadSecurityCatalogue({
       layers: [
         null as unknown as SecurityCatalogueDocument,
@@ -582,15 +584,18 @@ describe('the values a mitigation plan would write are bounded', () => {
           op: 'present',
         },
       },
-      mitigation: {
-        strategy: 'guarded',
-        summary: 'probe',
-        manual: { console: 'Probe' },
-        reversible: true,
-        preconditions: [],
-        script,
-        params: { p: { type: 'string', default: 'default' } },
-      },
+      mitigation: [
+        {
+          level: 1,
+          strategy: 'guarded',
+          summary: 'probe',
+          manual: { console: 'Probe' },
+          reversible: true,
+          preconditions: [],
+          script,
+          params: { p: { type: 'string', default: 'default' } },
+        },
+      ],
       requires: { lib: SECURITY_CAPABILITIES.baseline },
       tests: [{ name: 'finds', data, expect: 'finding' }],
       ...over,
@@ -1043,14 +1048,17 @@ describe('the values a mitigation plan would write are bounded', () => {
         [],
         {
           title: 'Client "{element._id}" has a redirect URI',
-          mitigation: {
-            strategy: 'manual',
-            summary: 'probe',
-            manual: { console: 'Probe' },
-            reversible: false,
-            preconditions: [],
-            script: [],
-          },
+          mitigation: [
+            {
+              level: 1,
+              strategy: 'manual',
+              summary: 'probe',
+              manual: { console: 'Probe' },
+              reversible: false,
+              preconditions: [],
+              script: [],
+            },
+          ],
         },
         [clientFixture]
       );

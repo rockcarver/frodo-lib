@@ -29,17 +29,20 @@
     "id": "{element._id}"
   },
   "evidence": ["path", "denyReachesSuccess", "verdict"],
-  "mitigation": {
-    "strategy": "manual",
-    "summary": "Wire the outcome that denies (False, Locked and the others that are not a pass) to Failure or to a retry step, so that only the pass outcome of the gate leads to Success.",
-    "preconditions": [],
-    "reversible": true,
-    "manual": {
-      "console": "Journeys > journey > the gate node > its outcomes",
-      "docs": []
-    },
-    "script": []
-  },
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Wire the outcome that denies (False, Locked and the others that are not a pass) to Failure or to a retry step, so that only the pass outcome of the gate leads to Success.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "console": "Journeys > journey > the gate node > its outcomes",
+        "docs": []
+      },
+      "script": []
+    }
+  ],
   "requires": {
     "lib": "5.0.0-72"
   },

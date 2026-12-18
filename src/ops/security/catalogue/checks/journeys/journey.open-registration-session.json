@@ -31,17 +31,20 @@
     "id": "{element._id}"
   },
   "evidence": ["path", "verdict", "identitySource"],
-  "mitigation": {
-    "strategy": "manual",
-    "summary": "Confirm that open registration is intended. If it is, add a verification step (for example an email suspend node that looks up the subject) before Success, or issue no session at registration and let the user log in afterwards.",
-    "preconditions": [],
-    "reversible": true,
-    "manual": {
-      "console": "Journeys > journey > the path to Success",
-      "docs": []
-    },
-    "script": []
-  },
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Confirm that open registration is intended. If it is, add a verification step (for example an email suspend node that looks up the subject) before Success, or issue no session at registration and let the user log in afterwards.",
+      "preconditions": [],
+      "reversible": true,
+      "manual": {
+        "console": "Journeys > journey > the path to Success",
+        "docs": []
+      },
+      "script": []
+    }
+  ],
   "requires": {
     "lib": "5.0.0-72"
   },

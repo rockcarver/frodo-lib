@@ -32,19 +32,22 @@
   "evidence": [
     "security.keyAlias"
   ],
-  "mitigation": {
-    "strategy": "manual",
-    "summary": "Self-managed AM: create a production key alias and point the realm at it. On Advanced Identity Cloud the platform manages the keys; confirm with Ping before changing it.",
-    "preconditions": [],
-    "reversible": false,
-    "manual": {
-      "console": "Realm > Authentication > Settings > Security > Key alias",
-      "docs": [
-        "am:security/change-signing-key"
-      ]
-    },
-    "script": []
-  },
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "manual",
+      "summary": "Self-managed AM: create a production key alias and point the realm at it. On Advanced Identity Cloud the platform manages the keys; confirm with Ping before changing it.",
+      "preconditions": [],
+      "reversible": false,
+      "manual": {
+        "console": "Realm > Authentication > Settings > Security > Key alias",
+        "docs": [
+          "am:security/change-signing-key"
+        ]
+      },
+      "script": []
+    }
+  ],
   "requires": {
     "lib": "5.0.0-71"
   }

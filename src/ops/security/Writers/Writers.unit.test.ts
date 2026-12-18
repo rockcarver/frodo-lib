@@ -68,13 +68,13 @@ describe('the list of writes', () => {
         (item) => item.id === row.check
       );
       expect(check).toBeDefined();
-      expect(check?.mitigation.strategy).toBe('guarded');
-      expect(check?.mitigation.reversible).toBe(true);
+      expect(check?.mitigation[0].strategy).toBe('guarded');
+      expect(check?.mitigation[0].reversible).toBe(true);
       expect(check?.origin ?? 'frodo').toBe('frodo');
       expect(SAFE_SECURITY_PATHS[check!.read].has(row.path)).toBe(true);
-      expect(check?.mitigation.preconditions?.map((item) => item.kind)).toEqual(
-        ['confirm']
-      );
+      expect(
+        check?.mitigation[0].preconditions?.map((item) => item.kind)
+      ).toEqual(['confirm']);
     }
   });
 

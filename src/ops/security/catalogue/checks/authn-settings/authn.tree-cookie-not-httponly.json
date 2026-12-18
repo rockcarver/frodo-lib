@@ -31,38 +31,41 @@
   "evidence": [
     "trees.authenticationTreeCookieHttpOnly"
   ],
-  "mitigation": {
-    "strategy": "guarded",
-    "summary": "Enable the HttpOnly flag on the journey cookie.",
-    "preconditions": [
-      {
-        "kind": "confirm",
-        "message": "Any client script that reads the journey cookie will stop working when HttpOnly is enabled."
-      }
-    ],
-    "script": [
-      {
-        "op": "set",
-        "path": "trees.authenticationTreeCookieHttpOnly",
-        "to": true
-      },
-      {
-        "op": "assert",
-        "that": {
-          "path": "trees.authenticationTreeCookieHttpOnly",
-          "op": "eq",
-          "value": true
+  "mitigation": [
+    {
+      "level": 1,
+      "strategy": "guarded",
+      "summary": "Enable the HttpOnly flag on the journey cookie.",
+      "preconditions": [
+        {
+          "kind": "confirm",
+          "message": "Any client script that reads the journey cookie will stop working when HttpOnly is enabled."
         }
+      ],
+      "script": [
+        {
+          "op": "set",
+          "path": "trees.authenticationTreeCookieHttpOnly",
+          "to": true
+        },
+        {
+          "op": "assert",
+          "that": {
+            "path": "trees.authenticationTreeCookieHttpOnly",
+            "op": "eq",
+            "value": true
+          }
+        }
+      ],
+      "reversible": true,
+      "manual": {
+        "console": "Realm > Authentication > Settings > Trees",
+        "docs": [
+          "am:security/sec-rest-httponly"
+        ]
       }
-    ],
-    "reversible": true,
-    "manual": {
-      "console": "Realm > Authentication > Settings > Trees",
-      "docs": [
-        "am:security/sec-rest-httponly"
-      ]
     }
-  },
+  ],
   "requires": {
     "lib": "5.0.0-71"
   },
