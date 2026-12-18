@@ -408,6 +408,12 @@ the Record Keeper's pin and kit (`.github/record-keeper.yml`,
 because a push is always code and would otherwise rerun everything after an
 update pull request that skipped it.
 
+**concurrency**: one workflow-level block cancels a run in progress when a newer
+run starts for the same pull request or the same push target (`main`); a manual
+run (`workflow_dispatch`, the release) is never cancelled, has a group of manual
+runs only, and a second manual run on the same branch waits behind the running
+one (new: before, two ran side by side). Details in [PIPELINE.md](PIPELINE.md).
+
 ---
 
 ## 8. Dependency automation
@@ -491,5 +497,6 @@ update pull request that skipped it.
 | 2026-11-21 | The axios dts patch is the `prepare` script instead of `postinstall`, and `scripts/patch-axios-types.cjs` leaves the `files` list: a consumer install runs and lists no script of the package (npm 12 printed "install scripts blocked" for it); `npm ci` still patches, after `npm ci --ignore-scripts` run the script by hand (§2.3). The `test:packed` tarball check fails on an install script |
 | 2026-11-22 | The Polly setup is imported on demand (`src/api/BaseApi.ts`, only with `FRODO_MOCK` set) and stays inside `dist/index.mjs` (`outputOptions.codeSplitting: false`): `require()` of the package is about 14% faster, no longer prints the localStorage warning of Node.js 26 and no longer replaces `fs.close` and `fs.closeSync` (graceful-fs) at load; packed checks T10 (lazy) and T11 (record and replay round trip) added | #1137           |
 | 2026-11-23 | The rule files of Claude Code in `.claude/rules/` are generated from `.github/instructions/` by `scripts/generate-claude-rules.mjs` (core 0026), and `src/claudeRules.test.ts` compares them; the `Validate guidance` job lists it (one added path in `pipeline.yml`). `.claude/rules/` is on neither list of the classifier, so a pull request that changes it runs the whole matrix. Required checks unchanged | — |
+| 2026-12-18 | `pipeline.yml` gets a workflow-level `concurrency` block: a newer run for the same pull request or for `main` cancels the run in progress (full test cycles for outdated commits no longer pile up; superseded `main` runs no longer have to be cancelled by hand), while a manual run (`workflow_dispatch`: the release, `ci-only`) is never cancelled and has a group of manual runs only, so a second manual run on the same branch waits behind the running one (before, two ran side by side). `src/pipelineWorkflow.test.ts` evaluates the group and the cancel expression for each event. Required checks unchanged | this PR |
 | 2026-12-18 | The classifier counts more files as non-code: `.claude/rules/`, the pull request templates (`.github/PULL_REQUEST_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pull_request_template.md`) and the Record Keeper's pin and kit (`.github/record-keeper.yml`, `.github/record-keeper/`); `.claude/rules/` and `.github/record-keeper/` also start the `Validate guidance` job (`src/claudeRules.test.ts` and `src/decisionRecords.test.ts` read them), and the `push` trigger ignores them. `.gitattributes` stays code (`src/test/golden/** -text`), and so does `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule links to exists). `PIPELINE.md` names the four required checks of the ruleset (`Cross-Platform gate` and `Records integrity` were missing or stale). Required checks unchanged | this PR |
 | planned    | Polly→nock — DEFERRED (deep record-harness coupling; revisit on Node 28 or real breakage)                                                                                                                                                                           | —               |
