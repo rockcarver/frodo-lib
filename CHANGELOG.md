@@ -10,6 +10,17 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-79] - 2026-12-18
+
+### Added
+- Introduced a unified facade to list and install features from both IDM and environment frameworks. This enhancement allows developers to manage features across different frameworks more efficiently through a single interface (#1349).
+- Enabled the writing and reading of scripts in all supported languages within file sets. This update ensures that scripts, regardless of language, are correctly handled and can be pushed from files, addressing previous limitations with non-JavaScript scripts (#1348).
+- Added an option to disable validation in `pushJourneys`. Developers can now opt-out of journey validation by setting the `validate` option to false, providing more flexibility in managing journey deployments (#1347).
+
+### Security
+- Enhanced security findings to list mitigations as a series of plans, each with a defined level. This change provides a more detailed view of security mitigations, facilitating better planning and execution (#1350).
+- Security baseline records now match findings by identity, using the finding ID merely as a handle. This change refines how baselines are associated with findings, focusing on identity attributes rather than IDs (#1345).
+
 ## [v5.0.0-78] - 2026-12-17
 
 ### Added
@@ -3356,6 +3367,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-79]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-78...v5.0.0-79
 [v5.0.0-78]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-77...v5.0.0-78
 [v5.0.0-77]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-76...v5.0.0-77
 [v5.0.0-76]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-75...v5.0.0-76
