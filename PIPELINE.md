@@ -146,19 +146,18 @@ which prints two results:
   `docs/`, `LICENSE`, `decisions/`, `.claude/skills/`, `.claude/rules/`, and
   under `.github/` the issue templates, the pull request templates (the folder
   `PULL_REQUEST_TEMPLATE/` and the files `PULL_REQUEST_TEMPLATE.md` and
-  `pull_request_template.md`), the Issue
-  Concierge's folder `issue-concierge/` and pin `issue-concierge.yml`, `aw/`,
-  `instructions/`, the Record Keeper's pin `record-keeper.yml` and kit folder
-  `record-keeper/`, `scripts/`, every workflow file except `pipeline.yml`,
-  `CODEOWNERS`, `dependabot.yml` and `copilot-instructions.md`. Anything else
-  counts as code, including `package.json`, the lockfile, `scripts/`, `src/`,
-  `.gitattributes` (its `src/test/golden/** -text` line decides how the golden
-  files are checked out, and the classifier sees names, not lines),
-  `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule
-  links to exists), `pipeline.yml` and the classifier itself. API errors, more than 3000
-  changed files, a missing classifier, pushes, `workflow_dispatch` and
-  release runs all resolve to `code=true`, so the filter can only ever skip
-  work, never hide it.
+  `pull_request_template.md`), the Issue Concierge's folder `issue-concierge/`
+  and pin `issue-concierge.yml`, `aw/`, `instructions/`, the Record Keeper's pin
+  `record-keeper.yml` and kit folder `record-keeper/`, `scripts/`, every
+  workflow file except `pipeline.yml`, `CODEOWNERS`, `dependabot.yml` and
+  `copilot-instructions.md`. Anything else counts as code, including
+  `package.json`, the lockfile, `scripts/`, `src/`, `.gitattributes` (its
+  `src/test/golden/** -text` line decides how the golden files are checked out,
+  and the classifier sees names, not lines), `.github/README.md`
+  (`src/claudeRules.test.ts` checks that the file a rule links to exists),
+  `pipeline.yml` and the classifier itself. API errors, more than 3000 changed
+  files, a missing classifier, pushes, `workflow_dispatch` and release runs all
+  resolve to `code=true`, so the filter can only ever skip work, never hide it.
 - `guidance=true` when a file changed that a validation test reads (see
   [Validate guidance](#validate-guidance)): `decisions/`, `.claude/skills/`,
   `.claude/rules/`, `.github/instructions/`, the Record Keeper's kit folder
@@ -214,17 +213,16 @@ non-code:
 Most of these are guidance files that a test reads (`decisions/`, the Markdown
 files of the root, `.claude/skills/`, `.claude/rules/`, `.github/instructions/`,
 `.github/record-keeper/`, the drift check, `dependabot.yml` and the auto-merge
-workflow). A pull request that changes them runs the fast `Validate guidance` job;
-the push after the merge does not repeat it. `pipeline.yml` is on the list too,
-although the classifier counts it as code: a pull request that changes it runs
-everything, and the push after its merge does not. The classifier itself
+workflow). A pull request that changes them runs the fast `Validate guidance`
+job; the push after the merge does not repeat it. `pipeline.yml` is on the list
+too, although the classifier counts it as code: a pull request that changes it
+runs everything, and the push after its merge does not. The classifier itself
 (`classify-changes.sh`), `.gitattributes` and files in deeper folders (other
 than a nested `README.md`) are not on the list: their push still runs
-everything.
-`src/pipelineWorkflow.test.ts` checks that nothing is ignored on push that the
-classifier counts as code. The list is allowed to be narrower than the
-classifier's, never wider. To run everything for a push that was skipped, see
-[Full CI by hand](#full-ci-by-hand).
+everything. `src/pipelineWorkflow.test.ts` checks that nothing is ignored on
+push that the classifier counts as code. The list is allowed to be narrower than
+the classifier's, never wider. To run everything for a push that was skipped,
+see [Full CI by hand](#full-ci-by-hand).
 
 ### Validate guidance
 
@@ -334,8 +332,8 @@ silently accept. A skip is only accepted when `Detect code changes` reported
 `Test gate` also waits for `Validate guidance`: when the classifier asked for
 it (`guidance=true`) the job must have succeeded, and when it did not, the job
 must have been skipped. A skipped long matrix therefore never skips the
-validation, and the required checks stay `Build`, `Test gate`, `Cross-Platform
-gate` and `Records integrity`, so no ruleset change was needed.
+validation, and the required checks stay `Build`, `Test gate`,
+`Cross-Platform gate` and `Records integrity`, so no ruleset change was needed.
 
 ### npm-release
 
