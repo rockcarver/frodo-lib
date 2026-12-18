@@ -1,5 +1,5 @@
 /**
- * Live-socket tests for readFeatures() and hasFeature().
+ * Live-socket tests for hasFeature().
  *
  * Run with:
  *
@@ -7,9 +7,10 @@
  *
  * A local loopback HTTP server (no Polly) answers the feature request.
  *
- * readFeatures() tells the truth: an empty list means that the tenant has no features, a refused or failed read
- * is a FrodoError (frodo-lib#1085), and a failed read is not kept. hasFeature() is the tolerant gate: it answers
- * false when the list cannot be read, says why in the debug output and does not ask again for the same host.
+ * hasFeature() is the tolerant gate: it answers false when the list cannot be read, says why in the debug output and does
+ * not ask again for the same host. The list that it decides on is the one that the library has always read from
+ * `/feature` and kept in the state (frodo-lib#1085); `readFeatures()` lists the features of both frameworks and has its
+ * own tests (FeatureOps.unified.unit.test.ts), and a refused read stays visible there.
  */
 import http from 'http';
 import { AddressInfo } from 'net';
@@ -63,97 +64,6 @@ async function startServer(answer: () => Answer) {
       ),
   };
 }
-
-describe('readFeatures()', () => {
-  test('1: lists the features of the tenant (an empty list is a tenant without features)', async () => {
-    const srv = await startServer(() => ({ status: 200, body: FEATURES }));
-    try {
-      const features = await readFeatures({ state: srv.stateFor() });
-      expect(features.map((f) => f._id)).toEqual(['service-accounts', 'iga']);
-    } finally {
-      await srv.close();
-    }
-    const empty = await startServer(() => ({
-      status: 200,
-      body: { result: [] },
-    }));
-    try {
-      expect(await readFeatures({ state: empty.stateFor() })).toEqual([]);
-    } finally {
-      await empty.close();
-    }
-  });
-
-  test('2: a refused read (403) throws a FrodoError that carries the HTTP status', async () => {
-    const srv = await startServer(() => ({
-      status: 403,
-      body: { message: 'denied' },
-    }));
-    try {
-      const state = srv.stateFor();
-      let thrown: unknown;
-      try {
-        await readFeatures({ state });
-      } catch (error) {
-        thrown = error;
-      }
-      expect(thrown).toBeInstanceOf(FrodoError);
-      const error = thrown as FrodoError;
-      expect(error.message).toBe('Error reading the features');
-      expect(error.getCombinedMessage()).toContain('403');
-      expect(
-        (error.originalErrors[0] as { response?: { status?: number } }).response
-          ?.status
-      ).toBe(403);
-    } finally {
-      await srv.close();
-    }
-  });
-
-  test('3: a failed read is not kept as an empty list: the next call asks again and can succeed', async () => {
-    let answer: Answer = { status: 403, body: { message: 'denied' } };
-    const srv = await startServer(() => answer);
-    try {
-      const state = srv.stateFor();
-      await expect(readFeatures({ state })).rejects.toBeInstanceOf(FrodoError);
-      expect(state.getFeatures()).toBeUndefined();
-      await expect(readFeatures({ state })).rejects.toBeInstanceOf(FrodoError);
-      expect(srv.requests).toHaveLength(2);
-      answer = { status: 200, body: FEATURES };
-      const features = await readFeatures({ state });
-      expect(features).toHaveLength(2);
-      expect(srv.requests).toHaveLength(3);
-    } finally {
-      await srv.close();
-    }
-  });
-
-  test('4: a successful read is kept: the second call makes no request', async () => {
-    const srv = await startServer(() => ({ status: 200, body: FEATURES }));
-    try {
-      const state = srv.stateFor();
-      await readFeatures({ state });
-      await readFeatures({ state });
-      expect(srv.requests).toHaveLength(1);
-    } finally {
-      await srv.close();
-    }
-  });
-
-  test('5: a server error (500) also throws', async () => {
-    const srv = await startServer(() => ({
-      status: 500,
-      body: { message: 'boom' },
-    }));
-    try {
-      await expect(
-        readFeatures({ state: srv.stateFor() })
-      ).rejects.toBeInstanceOf(FrodoError);
-    } finally {
-      await srv.close();
-    }
-  });
-});
 
 describe('hasFeature()', () => {
   test('6: answers true for a feature in the list and false for one that is not', async () => {

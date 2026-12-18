@@ -713,15 +713,57 @@ releases missed):
   agent for every later request of the process). A caller that relied on one
   of the errors has to check the values first; such callers cannot be counted
   from here.
-- `frodo.cloud.feature.readFeatures` (`src/ops/cloud/FeatureOps.ts`) now throws
-  a `FrodoError` when the list of features cannot be read, for example HTTP 403
-  for a credential without the scope `fr:idc:feature:*`. Before, it returned an
-  empty list, so a caller could not tell a tenant without features from a
-  credential that may not read them; a failed read is not kept, the next call
-  asks again. `frodo.cloud.feature.hasFeature` (and so
-  `isServiceAccountsFeatureAvailable`) is unchanged: it still answers `false`
-  when the list cannot be read. A caller that wants the old behaviour catches
-  the error and uses an empty list.
+- **`frodo.cloud.feature.readFeatures` lists the features of both frameworks
+  and returns `{ rows, outcomes }`, not an array; it throws when no source can
+  be read, and it no longer keeps the list in the state.** The features of the
+  environment (`remote-mcp`, and the others of `GET /environment/feature`) and
+  the tenant-configuration features of IDM (`GET /openidm/feature`) are two
+  lists with no id in common, and the function read the older route
+  `GET /feature` only (it answered the same entries as the environment route on
+  the tenant where this was measured). It now reads both lists: every call makes
+  two requests, and nothing is kept between calls (before, the list of one
+  request was kept per state and `state.getFeatures()` held it; now only
+  `frodo.cloud.feature.hasFeature` still reads `GET /feature` and fills it, so
+  a caller of both makes three requests). `rows` holds one row per feature,
+  `{ id, source, status, installedVersion, availableVersions }`, with `source`
+  `idm` or `cloud`; an IDM row has no `status` (the IDM list has none, and the
+  library does not make one up: read `installedVersion`), a cloud row has the
+  `status` in the words of the platform. `outcomes` says for each source
+  whether it was read: `ok`, `not-applicable` with the reason (the credential
+  lacks the scope that the source needs; it is found out before a request is
+  sent, so no request goes out), or `failed` with the reason and the error. A
+  source that was not read is never an empty list, and a refused read is never
+  hidden: when no source could be read the call throws a `FrodoError` (before,
+  it returned an empty list, so a caller could not tell a tenant without
+  features from a credential that may not read them), and its code is
+  `INSUFFICIENT_SCOPE` when every source lacked its scope. A caller that used
+  the array reads the rows with `source: 'cloud'`, under `id` (it was `_id`).
+  Nothing was removed: `frodo.cloud.feature.hasFeature` (it still answers
+  `false` when the list cannot be read) and
+  `frodo.cloud.serviceAccount.isServiceAccountsFeatureAvailable` are unchanged.
+  New: `readFeature`, `installFeature` and `uninstallFeature` of
+  `frodo.cloud.feature` (an IDM install cannot be undone, so an uninstall of an
+  IDM feature is refused with an error; an id that both sources list needs the
+  `source` argument), and `readEnvFeatures`, `readEnvFeature`,
+  `installEnvFeature` and `uninstallEnvFeature` of `frodo.cloud.env`
+  (experimental: the shape of their results may change before the stable
+  release). The install and the uninstall of an environment feature answer 409
+  while the platform is busy or when the feature already is in the wanted state;
+  the library returns that as an `outcome` (`in-progress`, `already-installed`,
+  `already-uninstalled`) when the whole text is one of the documented ones (case,
+  blanks around it and one full stop at its end are ignored; a text with another
+  word, or with a negation, is not one of them), and throws for any other 409
+  text. Any HTTP 2xx answer that does not say
+  `success` false is `accepted`, and only the option `wait` (the status of the
+  feature) proves the new status; `wait` has a `timeout` (default 20 minutes,
+  at most 2147483647 ms), an `interval` (default 5 seconds) and an `AbortSignal`
+  named `signal`. The scopes of the features API (`fr:idc:feature:read`,
+  `fr:idc:feature:*`) are now in the list of available scopes and in the default
+  scopes of a service account. A service account that was created without
+  `fr:idc:feature:*` is refused the scope by the platform at login; the library
+  asks once more without it, so every fresh token of such an account costs one
+  more token request (a cached token costs none). A connection that names its
+  scopes is not affected.
 - `frodo.conn.initConnectionProfiles` (`src/ops/ConnectionProfileOps.ts`) no
   longer contains the migration of the legacy profiles file `~/.frodo/.frodorc`.
   Frodo versions before 0.16.2-11 kept their connection profiles in that file;
@@ -2282,7 +2324,7 @@ releases missed):
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0019-experimental-features-are-not-bound-by-compatibility-records.md
   (experimental features are not bound by compatibility records). The signatures are
   `pullJourneys(realm?, select?, dependencies?)` and
-  `pushJourneys(reader, realm?, select?, dependencies?)`.
+  `pushJourneys(reader, realm?, select?, dependencies?, validate?)`.
   - `select` is the selection of the other types of the file sets, exactly one of
     `{ id }`, `{ name }` (the name of a journey is its id) and `{ prefixes }`. A pull
     of one journey reads that journey with the requests for it, and not the list of
@@ -2300,15 +2342,18 @@ releases missed):
     (a pull gives one `refused` finding, a push throws before it reads a file).
   - **A pull** now also writes the scripts that the nodes of the journeys name, in the
     files of a pull of the scripts (`realms/<realm folder>/scripts/scripts-config/<id>.json`
-    and the text in `scripts-content/<context>/<name>.js`), where 5.0.0-77 wrote the
+    and the text in `scripts-content/<context>/<name>.groovy` for a Groovy script and
+    in `<name>.js` for every other script; up to 5.0.0-78 it was `<name>.js`, for the
+    JavaScript scripts, the only ones that were written), where 5.0.0-77 wrote the
     journeys and nothing else. A scripted node counts when its script is an id and
     not `[Empty]`, and when the node uses its script by the rule that the validation
     of a journey has (a decision node that is scripted always does; a device match
     node does when its `useScript` is true). Each script is read once for each
     realm, by its id, whatever the number of the journeys that name it, and the files
     are those that `pullScriptsConfig` writes for the same scripts (the same bytes,
-    the same `_rev` handling, the same text of the script); a script that is not
-    JavaScript is the finding of the scripts, and has no file. A folder of the scripts
+    the same `_rev` handling, the same text of the script); a script of any language
+    is written (up to 5.0.0-78 a script that was not JavaScript was the finding of
+    the scripts, and had no file). A folder of the scripts
     is never owned by the pull, for it holds scripts that no journey names. A journey
     or a script that is needed and cannot be read is one `unreadable` finding for it
     and the others are written.
@@ -2328,17 +2373,27 @@ releases missed):
     reads no file of the scripts. `['journeys']` is the same for a call that has no
     selection (the journeys that are needed are already all of the journeys), and
     with a selection it adds the journeys that the selected ones need.
+  - `validate` is a boolean that switches the validation of a push off: `false`
+    writes the journeys without the validation that the import runs, so that a
+    journey that does not validate is written as its files hold it and no outcome
+    says anything of a validation; left out, `undefined` or `true`, the journeys are
+    validated, as they are without the argument. It turns off nothing else: the
+    check of the ESVs, the order of what the journeys need and the check of the ids
+    stay. A value that is not `true` or `false` is refused with one sentence,
+    before a folder is listed or a file is read.
   - Other things that a caller sees in the scripts and the journeys that a journey
     needs: a text that has no final newline gets one in its file, and a tab or a line
     end is kept as the text has it (the files of the pull of the scripts); a script
-    that is not JavaScript is not written, and is a `not-of-type` finding; a script
+    of any language is written (up to 5.0.0-78 a script that was not JavaScript was
+    not written, and was a `not-of-type` finding); a script
     that cannot be read is an `unreadable` finding that has its id; a journey that a
     node names and that the tenant does not have is an `unreadable` finding that has
     its id, and a back channel initialization node is followed to its journey as an
     inner journey node is.
 
 - New in 5.x: `frodo.script.pullScriptsConfig` and `pushScriptsConfig` (the
-  JavaScript scripts of every realm, or of one realm). They carry the logic that
+  scripts of every realm, or of one realm; up to 5.0.0-78 only the JavaScript scripts).
+  They carry the logic that
   the config-manager commands of frodo-cli had for scripts, with the same requests
   in the same order (a pull is the read of the list of realms and then one list of
   scripts for each realm, the one request of `readScripts`, and no read of a
@@ -2348,7 +2403,9 @@ releases missed):
   `<name> - imported (1)` when the tenant answers 409) and the same files:
   `realms/<realm folder>/scripts/scripts-config/<id>.json`, with
   `{ "file": "scripts-content/<context>/<name>.js" }` as its `script`, and the
-  text in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`,
+  text in `realms/<realm folder>/scripts/scripts-content/<context>/<name>.js`
+  (`.groovy` instead of `.js` for a Groovy script, as the item on the scripts of every
+  language below says; up to 5.0.0-78 it was `.js` for every script that was written),
   with the tabs, the line ends and every `${` of the text as the tenant has them,
   and a newline at the end when the text has none, as the commands wrote them (a
   text that ends with one newline or more is written as it is, and none is cut).
@@ -2398,8 +2455,9 @@ releases missed):
     of the tenant holds twice stands for the script that comes first, the one
     whose files are written: a selection that names only a later script with
     that id gives no file.
-  - A script that is not a JavaScript script is a `not-of-type` finding of its own
-    and has no file, where the commands left it out without a word. A script that
+  - A script of any language has its files (up to 5.0.0-78 a script that was not a
+    JavaScript script was a `not-of-type` finding of its own and had no file, where
+    the commands left it out without a word). A script that
     cannot be written is a `refused` finding and no file is written for it: a text
     that is not a text, a name or a context that is not a name that a file can have
     (empty, `..`, a device name), an `_id` that is absent, not one name or has `${`
@@ -2447,6 +2505,52 @@ releases missed):
     of a root with no `realms` folder gives no outcome and no error, where the
     commands failed with exit code 1 in these three cases and made no request, so
     the command has to keep that exit code itself.
+
+- New in 5.x (after 5.0.0-78): the file sets of the scripts write and read the scripts
+  of every language, the text of a Groovy script in a `.groovy` file. This covers
+  `pullScriptsConfig` and `pushScriptsConfig`, and the scripts that `pullJourneys` and
+  `pushJourneys` carry with the journeys. Up to 5.0.0-78 only a JavaScript script had
+  files, and a script of another language was a `not-of-type` finding with no file.
+  Now a script whose language is exactly `GROOVY` has its text in
+  `scripts-content/<context>/<name>.groovy`, and every other script (JavaScript, a
+  script with no language, a language that the tenant does not know) in
+  `scripts-content/<context>/<name>.js`; the JSON file keeps the language as the
+  tenant has it. A script whose language is a value of the script itself that is not
+  a text (a number, a list or an object; a tenant never answers one) is not written
+  and is a `not-of-type` finding, as every script that was not JavaScript was up to
+  5.0.0-78. The ending is a name and nothing more: a push takes the language
+  from the JSON file and the text from the file that its `script` refers to,
+  whatever the ending of that file is, and never turns an ending into a language, so
+  a tree that holds a Groovy text in a `.js` file (an earlier pull, or another tool)
+  still pushes. What a caller sees:
+  - **The first pull over a folder that an earlier pull wrote** writes, for each
+    Groovy script, the JSON file with its reference changed to `<name>.groovy` (a
+    difference in a version control system) and the new text file. The old
+    `<name>.js` of a Groovy script is not touched by a pull: nothing reads it (a push
+    follows the reference), and a caller that cleans the folders that a file set owns
+    removes it. A person who edited that old file has to edit the new one. The files
+    of the JavaScript scripts are the bytes that they were.
+  - **A script whose language changes at the tenant** gets, at the next pull, a JSON
+    file that refers to the text file of its new ending and that file; the text file
+    of the other ending stays, unreferenced, as the old text file of a script that
+    was renamed does.
+  - **Trees of other tools** that write `.js` for a Groovy text flip the ending when
+    the two tools take turns on one folder.
+  - **The default Groovy scripts** of a ForgeOps or a Classic deployment are written
+    too, as the default JavaScript scripts are: a pull writes more files, and a push
+    reads those scripts once more and writes none that is unchanged.
+  - **The name of the text file is budgeted for its ending**: a name that does not fit
+    in a file name is cut and ends with a checksum of the whole name, and `.groovy`
+    takes seven bytes where `.js` takes three, so a Groovy script is cut from a name
+    of 249 bytes where a JavaScript script keeps its name up to 252 bytes. A
+    JavaScript script keeps exactly the file name that it had.
+  - **A journey that names a Groovy script** is pulled with the files of that script
+    and can be pushed from them; up to 5.0.0-78 it was refused by a push, for no
+    file held the script.
+  The rule is the library's proposed record
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/0028-a-script-of-any-language-is-a-file-of-the-scripts-file-set-and-a-groovy-text-ends-in-groovy.md
+  (a script of any language is a file of the scripts file set, and the text of a Groovy
+  script ends in .groovy).
 
 - **A value that fills a placeholder is put in as it is, and a placeholder that is
   also written escaped is read right.** `frodo.utils.readJsonFile`, the pushes of

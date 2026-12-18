@@ -97,6 +97,9 @@ const AVAILABLE_SCOPES = {
   ESVUpdateScope: 'fr:idc:esv:update', //                                   Create, modify, and delete ESVs
   ESVRestartScope: 'fr:idc:esv:restart', //                                 Restart workloads that consume ESVs
 
+  FeatureFullScope: 'fr:idc:feature:*', //                                  All features APIs
+  FeatureReadScope: 'fr:idc:feature:read', //                               Read features
+
   AdminFederationFullScope: 'fr:idc:federation:*', //                       Create, modify, and delete Admin Federation configuration
   AdminFederationReadScope: 'fr:idc:federation:read', //                    Read Admin Federation configuration
 

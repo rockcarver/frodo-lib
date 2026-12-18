@@ -71,6 +71,7 @@ export type AccessAreaId =
   | 'governance'
   | 'promotion'
   | 'release'
+  | 'feature'
   | 'certificates'
   | 'custom-domains'
   | 'content-security-policy'
@@ -219,6 +220,12 @@ export const ACCESS_AREAS: readonly AreaDefinition[] = [
     title: 'Release information',
     domain: 'direct',
     scopes: [s.ReleaseReadScope],
+  },
+  {
+    id: 'feature',
+    title: 'Environment features',
+    domain: 'direct',
+    scopes: [s.FeatureReadScope, s.FeatureFullScope],
   },
   {
     id: 'certificates',

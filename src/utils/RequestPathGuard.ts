@@ -110,6 +110,14 @@ export type RequestPathRow = {
  * never 4), five queries seen live; no source says that nothing is deeper. The row is a maximum depth, which cannot refuse a
  * path that has less.
  *
+ * `env-feature`: the id of a feature of the environment is one name. DOCUMENTED: `POST /environment/feature/{id}?_action=install`
+ * (the page of the remote MCP server names `remote-mcp`). SEEN LIVE: the 49 ids of a Cloud development tenant, every one a
+ * single name made of letters, digits and hyphens, none with a slash; the list `GET /environment/feature` is the route
+ * itself (depth 0). No recording of the library holds the route. The route has no trailing or empty name. The row is a
+ * maximum depth and refuses an empty name; it cannot refuse a path that has less. The ids of the IDM features
+ * (`/openidm/feature/{id}`, up to four names, for example `audit/activity/watchedFields/wildcard`) are a different route
+ * and have no row: a path below them is not an escape of the route.
+ *
  * `cimd-profile-id`: the id of a CIMD profile is a URL, sent as one encoded segment (`encodeCIMDProfileId`).
  *
  * `service-next-descendent`: the type and the id of the next descendent of a service are encoded into one segment each
@@ -136,6 +144,13 @@ export const REQUEST_PATH_ROWS: readonly RequestPathRow[] = [
     match: ['system'],
     tail: { max: 3 },
     why: 'the path of an IDM system object has more than three names',
+  },
+  {
+    id: 'env-feature',
+    at: 'any',
+    match: ['environment', 'feature'],
+    tail: { max: 1, noEmpty: true },
+    why: 'the path of a feature of the environment has more than one name or an empty name',
   },
   {
     id: 'cimd-profile-id',
