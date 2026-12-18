@@ -83,7 +83,6 @@ describe('classify-changes.sh', () => {
         'the pull request template in lower case',
         '.github/pull_request_template.md',
       ],
-      ['the .github README (only typedoc reads it)', '.github/README.md'],
       ['the Record Keeper pin', '.github/record-keeper.yml'],
       ['a Record Keeper kit file', '.github/record-keeper/record-keeper.mjs'],
       ['the Record Keeper settings', '.github/record-keeper/settings.yml'],
@@ -138,6 +137,10 @@ describe('classify-changes.sh', () => {
       ],
       ['a file that only starts like the rules folder', '.claude/rules.json'],
       ['another folder that starts like the rules', '.claude/rulesets/a.md'],
+      [
+        'the .github README (src/claudeRules.test.ts checks that the file a rule links to exists)',
+        '.github/README.md',
+      ],
       ['a nested .github README', 'x/.github/README.md'],
       [
         'a file that only starts like the kit folder',
@@ -146,6 +149,10 @@ describe('classify-changes.sh', () => {
       [
         'a look-alike of the pull request template folder',
         '.github/PULL_REQUEST_TEMPLATES/a.md',
+      ],
+      [
+        'a pull request template folder in lower case (only the files are read in that spelling)',
+        '.github/pull_request_template/a.md',
       ],
     ];
     test.each(code)('%s is code', (_what, file) => {
@@ -349,14 +356,17 @@ describe('classify-changes.sh', () => {
             '.github/workflows/records-rerun.yml',
           ])
         ).toMatchObject({ code: false, guidance: true });
-        // a template and the .github README start no job but the build
+        // a template and the pin start no job but the build
         expect(
           classify([
             '.github/PULL_REQUEST_TEMPLATE.md',
-            '.github/README.md',
             '.github/record-keeper.yml',
           ])
         ).toMatchObject({ code: false, guidance: false });
+        // the .github README stays code: a link to it is checked by claudeRules.test.ts
+        expect(
+          classify(['.github/PULL_REQUEST_TEMPLATE.md', '.github/README.md'])
+        ).toMatchObject({ code: true, guidance: false });
       }
     );
 

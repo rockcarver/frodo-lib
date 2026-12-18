@@ -275,7 +275,6 @@ describe('the push trigger of pipeline.yml', () => {
     '.github/PULL_REQUEST_TEMPLATE/skill.md',
     '.github/PULL_REQUEST_TEMPLATE.md',
     '.github/pull_request_template.md',
-    '.github/README.md',
     '.github/instructions/tests.instructions.md',
     '.github/record-keeper.yml',
     '.github/record-keeper/record-keeper.mjs',
