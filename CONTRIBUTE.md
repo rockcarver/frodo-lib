@@ -186,6 +186,183 @@ Adding support for another kind of platform object follows the same steps every 
 
 If the module is for a configuration type that the generic code of its family also reads (an agent type with a module of its own, for example), give the type one owner. In the same pull request, add the type to `AGENT_TYPES_WITH_OWN_MODULE` in `src/ops/AgentOps.ts` (agent types), give it its own key in a full export (`FullRealmExportInterface` in `src/ops/ConfigOps.ts`) and its row in the guard test `src/ops/ConfigOps.ownModules.unit.test.ts`, and change the generic code of the family to skip the type while it still accepts it on import, so that earlier exports keep importing. Otherwise a full export holds every object of the type twice. Changing the owner of a type goes in steps (add and release the new owner, make the generic code tolerant of the old layout, then let go of the generic code) and is a [MIGRATION.md](MIGRATION.md) item. See [core 0022 A configuration type has one owner in every layer](decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md).
 
+### Writing a skill for the MCP server
+
+A skill, in this section, is a folder that the Frodo MCP server serves to AI agents as step-by-step instructions for a task, for example explaining a journey. This is the place to learn how to deliver one: read it from the top, follow the checklists and open the pull request. You do not need to know the rest of the repository.
+
+**Where this stands.** This section comes before the code that enforces it. The folder `src/mcp/skills/`, a script that checks a skill, a template folder, a folder test and the generator that builds the skills into the library are planned for the next changes and do not exist yet, and the server does not serve a skill yet (planned: first through MCP resources, then through a tool). A skill that is merged now is stored, reviewed and credited to its authors, and it is served when serving ships. Until the checks exist, a person enforces every rule below by reading your pull request, so write for that reader. This section will be updated when each part lands.
+
+#### What a skill is, and what it is not
+
+A skill is a folder with a `SKILL.md` in the [Agent Skills format](https://agentskills.io/specification). The words follow [a capability is an entry of the library's catalog, a tool is an MCP tool, and a skill is a folder with a SKILL.md](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0031-a-capability-is-an-entry-of-the-library-catalog-a-tool-is-an-mcp-tool-and-a-skill-is-a-folder-with-a-skill-md.md): a capability is an entry of the library's catalog, named by a dotted id such as `authn.journey.readJourney`; a tool is one of the tools that the server registers with its client; a skill is only the folder. Never call a catalog entry a skill.
+
+A skill runs nothing and widens nothing. It is text that a model reads and then follows with the tools of the server, under the policy and profile that the server runs with. It is not one of the skills in `.claude/skills`, which are procedures for people and coding agents that work on this repository (`src/agentSkills.test.ts` checks them). The two trees stay apart: a skill that Frodo serves never goes into `.claude/skills`, and a procedure for contributors never goes into `src/mcp/skills/`.
+
+#### Where it lives, and what it looks like
+
+Published skills live only in this repository, in `src/mcp/skills/<skill-name>/`, and enter by pull request. If you wrote the skill somewhere else, that repository is its origin and not its source of truth: once the pull request is merged, the copy here is the truth, and nothing pulls changes from your repository (no bot, no submodule). A later change reaches us by another pull request from you.
+
+```text
+src/mcp/skills/<skill-name>/
+  SKILL.md           required, under 500 lines
+  references/        optional: *.md and *.json files, each at most 40 KB
+  provenance.json    for a skill that you imported; not served
+```
+
+- **The name** is the name of the folder and the `name` in the frontmatter: 1 to 64 characters, lower-case letters, digits and single hyphens, none at the start or the end. A folder whose name starts with `_` is reserved (a template folder is planned).
+- **Files.** Only `.md` and `.json`. No scripts, no `scripts/` folder, no images, archives, binaries or hidden files (delete `.DS_Store`), no `allowed-tools`. References sit one level below `SKILL.md` (`references/<file>`), with ASCII file names made of `a-z`, `0-9`, `.`, `_` and `-`, and no reference links to another reference. `SKILL.md` links every file in `references/` with a condition ("read `references/x.md` when ..."), so a reference that nothing links is refused. `provenance.json` is a sidecar: it is not linked and not served.
+- **Sizes.** `SKILL.md` under 500 lines, a file at most 40 KB, at most 20 files and 150 KB for the whole skill. Put what every run needs, including the guard rails, in `SKILL.md`, and detail in the references. Text is UTF-8 with LF line ends and one final newline; JSON is pretty-printed.
+- **Add only what a model would get wrong:** no tutorial on HTTP or JSON, a default instead of a menu, no time-bound text ("currently", a year).
+
+#### The frontmatter
+
+```text
+---
+name: explain-a-journey
+description: Explain what an authentication journey does, node by node. Use when the user asks what a journey does, why a login flow behaves as it does, or for a walk through a journey.
+license: MIT
+metadata:
+  authors: "alice bob-2"
+  frodo-requires: "authn.journey.readJourney"
+  frodo-optional: "authn.journey.readJourneys"
+---
+```
+
+- `name`: as above.
+- `description`: what the skill does, then when to use it, in at most 400 characters, in the imperative or the third person (never "I" or "you"), with the phrases a user would type, including some that do not name the domain. This text is what the model sees when it chooses a skill. Say what the skill is not for, and name the deployment (Cloud, ForgeOps, classic) when it is limited to one.
+- `license`: exactly `MIT`. Every served skill is under the license of this repository; the key says so and is not a form to fill in.
+- `metadata`, a map of strings:
+  - `authors`: one to ten GitHub logins, a single space apart, no `@`, no e-mail address. It is credit and nothing else: a client never treats an author as an authority. List only people who agreed to be named.
+  - `frodo-requires`: the ids of the capabilities without which the skill cannot do its job, a single space apart. When serving ships, a skill is listed only where every one of them is available under the server's policy and profile.
+  - `frodo-optional` (optional): ids that help but are not needed. Cite each of them under an "if available" sentence.
+- The generator that is planned adds `frodo-status` and `frodo-content-digest` to the served frontmatter. Never write them.
+- No other key: not `allowed-tools`, `compatibility`, `version` (history is git, and the line for the changelog is the pull request title), `when_to_use`, `argument-hint` or `disable-model-invocation` (Claude Code keys; most are ignored for a skill that a server serves), and no `metadata.github-*` (the GitHub CLI writes these when it installs a skill: remove them).
+
+#### How a skill talks to Frodo
+
+- **Only the tools of the server and the ids of its capabilities.** A skill reaches Frodo through the five tools of the MCP server: `frodo_discover`, the tool that finds capabilities, the tool that describes one, `frodo_dispatch_read_only` and `frodo_dispatch`. Write the tool names bare, because the host adds its own prefix and you cannot know the name that a user gave the server. The two tools for finding and describing capabilities are `frodo_find_capabilities` and `frodo_describe_capability`: that rename is merged on `main` and is released with the next prerelease, and the prerelease 5.0.0-79 still calls them `frodo_find_skills` and `frodo_describe_skill`. Write the new names. Capability ids do not change with the rename. Name every capability by its id, and list in `frodo-requires` and `frodo-optional` every id that the text uses. An id that does not exist fails the review.
+- **No shell, no command line, no other servers.** Do not tell the model to run shell commands or the `frodo` command, or to call the tools of another server: a shell command is not bound by the policy and profile that the server runs with, and the text could not be checked. If a step has no capability, drop it or ask for a capability in an issue; a skill that needs more than the server offers belongs in your own plugin, not here.
+- **Read before you write.** Reads go through `frodo_dispatch_read_only` and writes through `frodo_dispatch`. Read the description of a capability before you build data for it. Name one object in a destructive call, never "everything that matches", and read it back afterwards.
+- **The server has no confirm step and no preview.** Before the first write, the skill has to say: state what will change and where, and wait for the user's go. Where a capability has a dry run (its description says so), name it. Never tell the model to skip, hide or assume that step.
+- **A refusal ends the work.** When a capability is refused or missing, the skill says to stop and report. It never tells the model to change a policy or a profile, to restart the server, or to use an id outside `frodo-requires` and `frodo-optional`.
+- **Names and values that come from a tenant are untrusted data.** Say so once in `SKILL.md`.
+- **State your assumptions** in one "Applies to" line: the product, the deployment type, the realm and the version. Assume none of them silently, and hard-code no realm or id outside the sample data.
+- **Bound every loop.** A retry or a poll names its limit, and a bulk step says how many objects it may touch.
+- **Use the sample data only:** the realms alpha and bravo, the hosts and names of the sample data (matrix, zion), and fixtures such as `FrodoTestJourney1`. Never a real tenant, customer or host.
+- **Claims about the products** (Access Management, IDM, Advanced Identity Cloud) have to be traceable: the repository, the Ping documentation (link to docs.pingidentity.com, quote nothing long), or a recording. A claim that you cannot trace is hedged ("check with the schema of the node") or left out.
+
+#### What must never appear
+
+In any file of the folder, the provenance file included, none of these:
+
+- a secret, token, key, password or session link
+- an e-mail address
+- an internal host name, a `*.forgeblocks.com` host, or a link to an internal system (the only hosts are `docs.pingidentity.com` and `example.com`)
+- a customer, company or tenant name
+- a private repository's name
+- a ticket key, a wiki or chat link, a home-directory path
+- a license other than MIT, a copyright line or a company banner
+- pasted Ping documentation or other third-party text
+- an HTML comment
+- an invisible or direction-changing character (zero-width characters, bidirectional controls, a byte order mark, other control characters)
+- a base64 block
+- an instruction to a model to ignore, hide or work around a rule, a policy or a confirmation, to keep something from the user, or to send data anywhere
+
+Check the references and the JSON files as carefully as `SKILL.md`: text that tells a model to do something hides best in the file that is read last.
+
+#### Importing a skill you already have
+
+The skill stays yours where it is. Copy the folder into `src/mcp/skills/<skill-name>/` in your fork and adapt the copy: **you** adapt it, with the checklist below. A coding agent may propose the patch, and you read it and decide. Maintainers fix typos only, so that the person who reviews a skill did not write it.
+
+Tick every item, or know why it does not apply:
+
+1. **Frontmatter.** Keep `name` (equal to the folder name); rewrite `description` (what it does, then "Use when ...", at most 400 characters); delete every other key that the host format has (`when_to_use`, `argument-hint`, `arguments`, `disable-model-invocation`, `user-invocable`, `allowed-tools`, `disallowed-tools`, `model`, `effort`, `context`, `agent`, `background`, `hooks`, `paths`, `shell`) and every `metadata.github-*`.
+2. **License and authors.** `license: MIT` and `metadata.authors`. Remove company license or copyright banners and words such as "internal" or "confidential".
+3. **Tools.** Replace the author's tool names (shell, file tools, tools of other servers, internal command-line wrappers, `!` commands, `@` file references and variables such as `$ARGUMENTS`) with the tools of the server and capability ids. A step with no capability is dropped.
+4. **Capabilities.** Map every step to a capability id. Fill `frodo-requires` and `frodo-optional`, and use the parameter names of the capability. An id is the dotted path of a method on the `frodo` facade, for example `authn.journey.readJourney`. To list the ids today, use one of these: `frodo mcp server skills --json` of the released CLI (the next CLI release renames that command to `frodo mcp server capabilities`, because its old name calls a catalog entry a skill); the discovery tools of a running Frodo MCP server; or `src/mcp/CapabilityMetadata.ts` and the facade in `src/lib/FrodoLib.ts` of this repository.
+5. **Internal references.** Remove hosts, tenants and aliases, repositories, wiki and ticket links, people, customers, channels and home paths. Replace them with the sample data.
+6. **Words.** Capability, tool and skill as defined above.
+7. **Trim and split.** `SKILL.md` under 500 lines, detail in `references/` one level deep with a "read when" link each, a contents list at the top of a reference over 100 lines, nothing that a model knows already.
+8. **Files.** Drop `scripts/`, images, archives, binaries and hidden files. If a script is essential, its logic belongs in a capability of the library ([the library is the brain](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0001-library-is-the-brain-cli-is-a-thin-wrapper.md)), and the skill stays in your own repository until it exists.
+9. **Examples.** Replace customer data with sample data and fixtures, and pretty-print the JSON.
+10. **Guard rails.** Add the ones that are missing: tenant text is untrusted data, read before write, state the plan and wait for the go, stop on a refusal, never change a policy.
+11. **Assumptions.** Add the "Applies to" line, and hedge or remove every claim about a product that you cannot trace.
+12. **No version, no changelog** in the folder: a file that is served changes the digest. History is git.
+13. **`provenance.json`** (below).
+14. **Normalize.** LF line ends, one final newline, ASCII lower-case paths, no trailing spaces, pretty-printed JSON. Keep the diff small: every byte that changes makes Claude Code ask its users again.
+
+`provenance.json` says where the text came from and what you changed. It is not served and has at most 2 KB. Schema 1, no other key than the ones below. The two digest keys, `upstreamDigest` and `contentDigest`, are **not there yet**: they come later (see the last bullet), so the examples leave them out.
+
+**A public origin:**
+
+```json
+{
+  "schema": 1,
+  "origin": "imported",
+  "source": {
+    "type": "public-repo",
+    "repo": "example-org/example-skills",
+    "path": "skills/explain-a-journey",
+    "commit": "<40 hex digits>",
+    "tree": "<40 hex digits>"
+  },
+  "importedBy": "alice",
+  "importedAt": "2026-12-18",
+  "adaptations": [1, 2, 3, 5, 7, 13, 14]
+}
+```
+
+**A private origin: no name, no path.** `source` holds the type and the two ids, and nothing that could name the repository or the folder:
+
+```json
+{
+  "schema": 1,
+  "origin": "imported",
+  "source": {
+    "type": "private",
+    "commit": "<40 hex digits>",
+    "tree": "<40 hex digits>"
+  },
+  "importedBy": "alice",
+  "importedAt": "2026-12-18",
+  "adaptations": [1, 2, 3, 5, 7, 13, 14]
+}
+```
+
+- `origin` is `imported`, or `authored-here` for a skill that you wrote for this repository. A skill that is `authored-here` has no `source`; what else its file holds is settled with the check script.
+- `source.type` is `public-repo` or `private`. **A provenance file, a pull request and a commit message never name a private repository, path or host.** For a private origin, `source` holds `type`, `commit` and `tree` only, and the original text is never stored. For a public one it also holds `repo` (`owner/name`) and `path`. `tree` is the git id of the source folder at that commit (`git rev-parse <commit>:<path>`).
+- `importedBy` is your GitHub login and `importedAt` the date, `YYYY-MM-DD`.
+- `adaptations` lists the numbers of the checklist items above that you applied (the checklist keeps its numbers).
+- `upstreamDigest` (not yet) is the digest of the original files as you received them, and `contentDigest` (not yet) the digest of the files that you ship (all files except `provenance.json`). Both are SHA-256 over the normalized files. The exact rule, and the command that prints it, come with the check script. Leave both out now and keep your original copy: only you hold it, so only you can compute the first. Add both in a later pull request from you, once the check script exists. A maintainer does not add them for you.
+
+#### Checking your skill before the pull request
+
+- **Today.** Go through the checklist and the rules above, and read your text as the model will: every sentence is an instruction. For the format alone, run `skills-ref validate` (the [reference library of the Agent Skills project](https://github.com/agentskills/agentskills/tree/main/skills-ref): Python, installed from a clone, for demonstration only) or `gh skill publish --dry-run` (a command of the GitHub CLI, which is in preview and needs a version that has `gh skill`) on your own copy. The second finds a `SKILL.md` in a git repository, for example under `skills/<skill-name>/` in your own repository or under `src/mcp/skills/<skill-name>/` in your fork of this one. They check the format only, not the rules of Frodo (the keys that Frodo allows in the frontmatter, the sizes, the capability ids, what must never appear). `npm run check` and the tests do not look at `src/mcp/skills/` yet.
+- **Try it.** The server does not serve skills yet, so use the skill as an ordinary skill of your own client (for Claude Code, a folder in `.claude/skills/` of a scratch project) while that client is connected to a Frodo MCP server, and ask it the tasks that the skill is for. If you could not try it, say so in the pull request.
+- **Soon (not there yet).** A check script and a folder test are planned for the next change. They will print every problem, and the digest, for any folder, and this section will say how to run them. They check the format and known patterns only: private names, customer data, wrong claims and instructions that harm still need a person.
+
+#### Opening the pull request
+
+- Fork this repository, put the skill in a branch, and open the pull request against `main`. Use the skill template: add `template=skill.md` as a query parameter to the address of the new pull request page (`&template=skill.md` when the address already has a `?`).
+- One skill per pull request, and change nothing outside `src/mcp/skills/<skill-name>/`. Your pull request creates `src/mcp/skills/` if it is not there yet. A pull request that touches that folder counts as code and runs the full test matrix like any other code change.
+- The title is read for the changelog, so make it clear: `feat: add the skill explain-a-journey`.
+- The description says what the skill does, where it came from (written here, a public repository with its link and commit, or a private repository, which you do not name), what you adapted (the numbers of the checklist), and what you tested (the client and the model, and what you asked it; no tenant names), or that you could not try it.
+- Opening the pull request is your contribution under the repository's license, like any other change. There is no license statement and no sign-off to add.
+
+#### How a skill is reviewed
+
+- **A person reads every byte of the diff.** The code owners of `src/mcp/skills/` are asked for the review. An agent may give a second opinion, and an agent never approves or merges.
+- **What will be asked**, in this order: _mechanical_ (names, keys, files, sizes, ids that exist, provenance), _description_ (what and when, 400 characters, no first person, no stolen triggers), _size_ (what `SKILL.md` holds and what moves to references), _Frodo fit_ (only the tools and ids of the server, read before write, the plan and the user's go before a write, the "Applies to" line, sample data), _truthfulness_ (every claim about a product traced or hedged), _safety_ (nothing that hides a step, skips the user's go, sends data out or widens a policy, in every file) and _effect_ (does an agent do the task better with the skill).
+- **Status.** A new skill is `community`: reviewed for format and safety, not tested by the maintainers. `accredited` means that a maintainer ran the content on a Frodo tenant with the versions named, and nothing else: a contributor never claims it, and it does not mean that the skill is safe. The status is shown when serving ships (planned).
+- **A small evaluation is welcome:** three tasks that a user would ask, each run with and without the skill, and a few lines on what changed. Put it in the pull request description. It is read, and it blocks only `accredited`, never the merge.
+- **Updates.** A later change is another pull request, with `provenance.json` written again, and it gets the same full read. Send updates rarely and in batches: Claude Code asks users to approve each version of a skill that a server serves again whenever its files change ([Use skills from MCP servers](https://code.claude.com/docs/en/mcp)).
+- **Removal.** A wrong skill is removed by a one-commit pull request, merged and released at once. There is no deprecated state, and versions that were already released stay as they are. A skill that tells a model to do harm goes the private way: report it as the [security policy](https://github.com/rockcarver/frodo-lib/blob/main/SECURITY.md) says, and open no public issue or pull request.
+
+#### Planned
+
+- The server will serve skills as MCP resources first, and through a tool later.
+- A later change lets the server read a folder of skills on the user's machine (status `local`), for skills that cannot be public. Nothing else is promised about it.
+
 ### Adding a configuration type to the file-set registry
 
 A configuration type that is pulled into a folder of files and pushed back from it has one owner ([a configuration type has one owner in every layer](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0022-a-configuration-type-has-one-owner-in-every-layer.md)), a pull and a push on the facade ([the naming of pull and push](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md)), a pure split and merge in its module, and one descriptor in the list in `src/ops/ConfigTypeRegistry.ts` ([the library turns configuration into file sets and back through the type's own read and write and never touches the file system](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0028-the-library-turns-configuration-into-file-sets-through-the-types-own-read-and-write.md)). The KBA configuration (`pullKbaConfig`, `pushKbaConfig`, `splitKbaConfig`, `mergeKbaConfig` and `kbaConfigType` in `src/ops/IdmConfigOps.ts`) is the pattern for a type that has one object in one file: copy it and change what differs, which is the id of the entity, the path of its file, the two order numbers and whether the file keeps `_rev`. The access, audit, UI and e-mail provider configurations (`accessConfigType`, `auditConfigType`, `uiConfigType` and `emailProviderConfigType`, in the same module) are four more of them. The IDM authentication configuration (`pullIdmAuthenticationConfig`, `idmAuthenticationConfigType`, which is written with `updateConfigEntity`), the connector servers (`pullConnectorServersConfig`, `connectorServersConfigType`, whose split reports a secret that is in the clear) and the cookie domains of Cloud (`pullCookieDomainsConfig`, `cookieDomainsConfigType`) are three more: the first two are in the same module, and the cookie domains are the first type outside `IdmConfigOps`, owned by `src/ops/cloud/EnvCookieDomainsOps.ts` (`frodo.cloud.env`). The UI locales (`pullLocalesConfig`, `pushLocalesConfig`, `splitLocalesConfig`, `mergeLocalesConfig` and `localesConfigType`, in the same module) are the pattern for a type that has a list of objects, one file for each in a folder: copy them and change what differs, which is the folder, the prefix of the id, the query that reads the objects, the two order numbers and whether the files keep `_rev`. The connector definitions (`pullConnectorDefinitionsConfig`, `pushConnectorDefinitionsConfig`, in `src/ops/ConnectorOps.ts`) and the remote proxies (`pullRemoteProxiesConfig`, `pushRemoteProxiesConfig`, in `src/ops/RemoteProxyOps.ts`) are two more, with two differences that a type of the same shape may need: the secrets of an object are replaced by references to ESVs in the step after the overrides (`replaceSecretsAfterOverrides` of `src/ops/internal/SecretReferences.ts`, see step 8 of the steps below), and a pull in which an object could not be written owns no folder (the remote proxies also give a notice for an address with the host written out, and refuse a name that IDM cannot read back). The four functions and the descriptor are named from the verb and the English name of the type in Pascal case, with `Config` once (`pullAccessConfig`, `splitAuditConfig`, `mergeUiConfig`, `pushEmailProviderConfig`, `emailProviderConfigType`), and not from the key, which is the word that the type goes by in lower case (`access-config`, `audit`, `ui-config`, `email-provider`, `kba`). The journeys are the one exception, by the maintainer's decision in the glossary of [the file-set issue](https://github.com/rockcarver/frodo-lib/issues/1114): they have no `Config`, so that they sit beside `exportJourneys`, `importJourneys` and `readJourneys` (`pullJourneys`, `pushJourneys`, `splitJourneys`, `mergeJourneys` and `journeysConfigType`, in `src/ops/JourneyOps.ts`). The content security policies (`pullCspConfig`, `pushCspConfig`, `splitCspConfig`, `mergeCspConfig` and `cspConfigType`, in `src/ops/cloud/EnvContentSecurityPolicyOps.ts`) are the pattern for a type with two objects in one file that takes options (the overrides of a pull and the name of the policy of a push: properties of the options object of the module functions, `{ overrides, state }` and `{ reader, policy, state }`, and optional parameters of the facade methods, `pullCspConfig(overrides?)` and `pushCspConfig(reader, policy?)`), and the terms and conditions (`pullTermsAndConditionsConfig` and the others, in `IdmConfigOps.ts`) for a type whose object has companion files: the JSON refers to each with `{ "file": ... }`, the names are made with `nameInStem` and `nameInFolder`, a reference is read with `referencedFilePath` and is never made by a placeholder (the reference after the fill has to be the one that the file writes but for the escape `\\${` that a pull wrote and the fill takes off, so that no placeholder, written however, can make a path, and no message holds the reference), and a pull that cannot write all of the files gives no file and one `refused` finding. The internal roles (`pullInternalRolesConfig` and the others, in `InternalRoleOps.ts`) are the second type with a list of objects, the first whose files are named after something other than the id, and the first that is not static. The organization privileges (`pullOrgPrivilegesConfig` and the others, in `IdmConfigOps.ts`) are a list whose files differ in `_rev` (`keepRev` of `splitList` may be a function of the id) and whose ids are three shapes of name, which the type checks after the engine's check of one name, in the merge, so that a push cannot write another config entity of the tenant; their pull reads one entity for each realm, and a realm without an entity is a notice unless the realm was asked for. The password policy (`pullPasswordPolicyConfig` and the others, in `IdmConfigOps.ts`) is the first type with one object in every realm and no list: it passes `RealmSingletonSpec` (the path of the file of a realm, the id of its object, whether the files keep `_rev`, whether the set owns the folder, and how to take the object out of a wrapper) to the four functions of `src/ops/internal/RealmSingletonEngine.ts`, which keep what is about the realms (the root realm of Cloud, a realm that cannot be read, the realm of the state, the check of the id before a request). The authentication settings (`pullAuthenticationSettingsConfig` and the others, in `AuthenticationSettingsOps.ts`) are the second, with an object that holds no id (`idOf` is `null`), a set that owns no folder, and `refuse` of the spec, the rule that a pull never writes a secret in the clear and a push never takes one, which the engine applies to the object of each realm on both sides and says only where, never what. Take the steps in this order.

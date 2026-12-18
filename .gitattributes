@@ -1,3 +1,4 @@
 .github/workflows/*.lock.yml linguist-generated=true
 .claude/rules/** linguist-generated=true
 src/test/golden/** -text
+src/mcp/skills/** text eol=lf
