@@ -48,6 +48,19 @@ The workflow runs on:
   [Full CI by hand](#full-ci-by-hand)); with an explicit release type, the full
   release flow.
 
+### Superseded runs
+
+`pipeline.yml` has a `concurrency` block. A new run for a pull request cancels
+the run still in progress for the same pull request, and a push to `main`
+cancels the run still in progress for an earlier push to `main`, so full test
+cycles for outdated commits do not pile up. The cancelled run for an earlier
+commit of `main` is covered by the run for the newer commit, which contains it;
+that earlier commit alone is never checked green by itself. A manual run
+(`workflow_dispatch`, the release and `ci-only` alike) has a group of its own
+per run id: it is never cancelled and never waits behind another manual run.
+Do not cancel a release run by hand either: it can be left half done (see
+"The package is published but the `Release` job failed").
+
 ### Full CI by hand
 
 A pull request that changes no code skips the long test jobs, and a push that
