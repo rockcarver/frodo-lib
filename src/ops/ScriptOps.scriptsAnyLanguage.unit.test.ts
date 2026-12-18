@@ -7,13 +7,14 @@
  * script of a language other than JavaScript, and what it never does: it takes the language from the JSON file of the script
  * and the text from the file that the JSON refers to, whatever the ending of that file is, and it never infers the one from
  * the other. A tree whose Groovy texts are in `.js` files (the tree of an earlier pull, or of another tool), a tree whose Groovy
- * texts are in `.groovy` files and a tree of both must push the same way. The tests say nothing of how a pull names the
+ * texts are in `.groovy` files and a tree of both must push the same way. The push tests say nothing of how a pull names the
  * text file of a script: they hold for every ending that a pull may write.
  *
  * The pull and the split give every script two files, whatever its language: the text of a script whose language is exactly
- * `GROOVY` is in a file that ends in `.groovy`, and the text of every other script, of any other value of the language or of none,
+ * `GROOVY` is in a file that ends in `.groovy`, and the text of every other script, of any other text as the language or of none,
  * in a file that ends in `.js`; the language is kept in the configuration as the tenant has it, and the name of the text file is
- * budgeted for the ending that it gets.
+ * budgeted for the ending that it gets. A script whose language is a value of its own that is not a text (a number, a list, an
+ * object, a symbol, a big integer) is a `not-of-type` finding with no file, and never a throw.
  *
  * Hostile values of the `language` member are compared with the result for a JavaScript script, which is the oracle: the same
  * outcomes, the same requests, the same file read, and the value sent as the file held it; the same files, with the ending that
@@ -899,11 +900,6 @@ describe('the text file of a script that a split gives', () => {
     ['GROOVY with a blank', 'GROOVY '],
     ['GROOVY with a line break', 'GROOVY\n'],
     ['an empty text', ''],
-    ['null', null],
-    ['the number 7', 7],
-    ['true', true],
-    ['a list that holds GROOVY', ['GROOVY']],
-    ['an object that holds GROOVY', { language: 'GROOVY' }],
     ['the text __proto__', '__proto__'],
     ['a path', '../../x'],
     ['a text of 70,000 characters', 'G'.repeat(70_000)],
@@ -928,6 +924,55 @@ describe('the text file of a script that a split gives', () => {
       delete config.language;
       delete oracleConfig.language;
       expect(config).toEqual(oracleConfig);
+    }
+  );
+
+  const NOT_A_TEXT: [string, unknown][] = [
+    ['a big integer', BigInt(7)],
+    [
+      'a big integer that is the text of GROOVY as a number',
+      BigInt('0x47524f4f5659'),
+    ],
+    ['a symbol', Symbol('GROOVY')],
+    ['the number 7', 7],
+    ['the number 0', 0],
+    ['NaN', Number.NaN],
+    ['true', true],
+    ['false', false],
+    ['null', null],
+    ['a list that holds GROOVY', ['GROOVY']],
+    ['an empty list', []],
+    ['a list with a hole', new Array(3)],
+    ['an object that holds GROOVY', { language: 'GROOVY' }],
+    ['an object with no member', {}],
+    ['a text object that holds GROOVY', new String('GROOVY')],
+    ['a function', () => 'GROOVY'],
+  ];
+
+  it.each(NOT_A_TEXT)(
+    'is a `not-of-type` finding and has no file when its language is %s, and never a throw, and the scripts next to it are written',
+    (_why, language) => {
+      const result = splitOf(
+        entryOf(A, 'First', 'JAVASCRIPT'),
+        entryOf(B, 'Odd', language),
+        entryOf(C, 'Third', 'GROOVY')
+      );
+
+      expect(result.findings).toEqual([
+        {
+          kind: 'not-of-type',
+          id: `alpha/${B}`,
+          message: 'its language is not a text',
+        },
+      ]);
+      expect(result.fileSet.files.map(({ path }) => path).sort()).toEqual(
+        [
+          CONFIG('alpha', A),
+          CONFIG('alpha', C),
+          `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/First.js`,
+          `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Third.groovy`,
+        ].sort()
+      );
     }
   );
 
@@ -1157,6 +1202,44 @@ describe('a pull of the scripts', () => {
         .filter((path) => path.endsWith('.groovy'))
     ).toHaveLength(2);
   });
+
+  it.each([
+    ['a number', 7],
+    ['null', null],
+    ['true', true],
+    ['a list', ['GROOVY']],
+    ['an object', { language: 'GROOVY' }],
+  ])(
+    'gives a script whose language in the answer is %s one `not-of-type` finding and no file, and the scripts next to it their files, by a pull of every script and by a selection of it',
+    async (_why, language) => {
+      const entries = [
+        entryOf(A, 'Odd', language),
+        entryOf(C, 'Plain', 'JAVASCRIPT'),
+      ];
+      const finding = {
+        kind: 'not-of-type',
+        id: `alpha/${A}`,
+        message: 'its language is not a text',
+      };
+
+      const all = await pullScriptsConfig({
+        state: routedTenant(routes(...entries)).state,
+      });
+      const one = await pullScriptsConfig({
+        realm: 'alpha',
+        select: { id: A },
+        state: routedTenant(routes(...entries)).state,
+      });
+
+      expect(all.findings).toEqual([finding]);
+      expect(all.fileSet.files.map(({ path }) => path)).toEqual([
+        CONFIG('alpha', C),
+        `${FOLDER('alpha')}/scripts-content/AUTHENTICATION_SERVER_SIDE/Plain.js`,
+      ]);
+      expect(one.findings).toEqual([{ ...finding, name: 'Odd' }]);
+      expect(one.fileSet.files).toEqual([]);
+    }
+  );
 
   it('gives a Groovy script that a selection names its files and no finding, by id, by name and by prefix', async () => {
     const entries = [
