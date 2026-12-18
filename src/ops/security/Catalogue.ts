@@ -170,7 +170,7 @@ export function validateSecurityCheck(
       }
     }
   if (!check.requires?.lib) at('requires.lib is required');
-  // the mitigation of the check as a list of entries: the list, or the single object of a check file as a list of one
+  // the mitigation of the check as a list of entries; a value that is not a list of one to five objects has none
   const rawMitigation = securityOwnMember(check, 'mitigation');
   const entries = rawMitigation
     ? securityMitigationEntries(rawMitigation)
@@ -811,7 +811,7 @@ export function loadSecurityCatalogue({
           continue;
         }
 
-        // the check is valid: its mitigation is a list of entries (or the single object, as a list of one)
+        // the check is valid: its mitigation is a list of entries
         const entries = securityMitigationEntriesOf(original);
         const documentationReferences = [
           ...new Set([
@@ -835,7 +835,6 @@ export function loadSecurityCatalogue({
         // an entry whose requirements are not met, or that is an automatic
         // mitigation of a customer layer that may not have one, becomes a
         // manual entry: the others keep what they are
-        let degradedAny = false;
         const mitigation = entries.map((entry): SecurityMitigationEntry => {
           const mitigationUnmet = unmetRequirement(entry.requires, versions);
           const automaticDisabled =
@@ -847,7 +846,6 @@ export function loadSecurityCatalogue({
             entry.strategy === 'manual'
           )
             return entry;
-          degradedAny = true;
           const reasons: string[] = [];
           if (automaticDisabled)
             reasons.push('custom automatic mitigation is disabled');
@@ -879,11 +877,7 @@ export function loadSecurityCatalogue({
             },
           };
         });
-        // only a degraded check holds its entries as a list: a check that was not degraded keeps the shape of its file (a single object
-        // for every bundled check today), because the frodo-cli that exists reads `mitigation.strategy` and `mitigation.summary` of a
-        // loaded check. The library reads either shape through securityMitigationEntries; the transitional line there and this
-        // shape go together when the bundled files are lists.
-        if (degradedAny) check = { ...check, mitigation };
+        check = { ...check, mitigation };
         loaded.push(check);
       } catch (error) {
         const reason = `malformed definition: ${failureText(error)}`;

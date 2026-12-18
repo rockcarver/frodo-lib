@@ -121,9 +121,9 @@ export interface SecurityManualMitigation {
 }
 
 /**
- * One way to mitigate a check, without its level: the single object that a check
- * file used to hold as its `mitigation`. A check lists its mitigations as
- * {@link SecurityMitigationEntry} entries, one for each level.
+ * One way to mitigate a check, without its level: what an entry of the
+ * mitigation of a check says besides the level it is for. A check lists its
+ * mitigations as {@link SecurityMitigationEntry} entries, one for each level.
  */
 export interface SecurityMitigation {
   strategy: SecurityMitigationStrategy;
@@ -199,15 +199,11 @@ export interface SecurityCheck {
   evidence: SecurityEvidence[];
   /**
    * What can be done about a finding of the check: a list of one to five
-   * entries, one for each level, from the lowest. A check file that holds the
-   * single object that a check had before levels is read as a list of one entry
-   * at level 1. For the time being a check that was loaded and not degraded
-   * keeps the shape of its file, so that a loaded check of a single object still
-   * holds that object while it is typed as a list: the frodo-cli that exists
-   * reads `mitigation.strategy` and `mitigation.summary` of a loaded check. The
-   * library itself reads it only through the one function that reads either
-   * shape as a list. The next slice changes the bundled files to lists, removes
-   * that reading, and the command line with it.
+   * entries, one for each level, from the lowest. A check file that holds a
+   * single object instead of a list, as every check file did before levels, is
+   * refused with the one problem "mitigation must be a list": the check is not
+   * loaded when a scan runs and is a problem of the layer when a catalogue is
+   * validated. Every bundled check is a list.
    */
   mitigation: SecurityMitigationEntry[];
   tests?: SecurityCheckTest[];
