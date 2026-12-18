@@ -905,7 +905,7 @@ describe('a pull with the scripts that the journeys name', () => {
       ).toEqual([CONFIG('alpha', ZION), CONFIG('alpha', TEMPLATE)]);
     });
 
-    it('is a finding of the pull of the scripts, and no file, for a script that is not JavaScript', async () => {
+    it('is written like any other script, whatever its language: the configuration, and the text in a `.groovy` file for a Groovy script', async () => {
       const journeys = {
         alpha: { Groovy: journeyWith('Groovy', { scripts: [GROOVY] }) },
       };
@@ -916,15 +916,12 @@ describe('a pull with the scripts that the journeys name', () => {
         state: pullTenant(journeys).state,
       });
 
-      expect(scriptFiles(result)).toEqual([]);
-      expect(journeyFolders(result)).toEqual(['Groovy']);
-      expect(result.findings).toEqual([
-        {
-          kind: 'not-of-type',
-          id: `alpha/${GROOVY}`,
-          message: expect.stringContaining('JavaScript'),
-        },
+      expect(scriptFiles(result)).toEqual([
+        CONFIG('alpha', GROOVY),
+        'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy',
       ]);
+      expect(journeyFolders(result)).toEqual(['Groovy']);
+      expect(result.findings).toEqual([]);
     });
   });
 
@@ -3022,15 +3019,24 @@ describe('the scripts that a split is given', () => {
   it('are the files of the scripts, and findings of the split of the scripts, and the file set owns no folder of scripts', () => {
     const result = splitJourneys({
       journeys: journeys(),
-      scripts: { alpha: [SCRIPTS.alpha[0], SCRIPTS.alpha[3]] },
+      scripts: {
+        alpha: [
+          SCRIPTS.alpha[0],
+          SCRIPTS.alpha[3],
+          { ...SCRIPTS.alpha[0], _id: 'not-text', name: 'Not Text', script: 5 },
+        ],
+      },
     });
 
+    // the files of the configuration come first, then the texts, each in the order of its path
     expect(scriptFiles(result)).toEqual([
       CONFIG('alpha', ZION),
+      CONFIG('alpha', GROOVY),
+      'realms/alpha/scripts/scripts-content/AUTHENTICATION_SERVER_SIDE/Matrix Groovy.groovy',
       CONTENT('alpha', 'AUTHENTICATION_TREE_DECISION_NODE', 'Zion Decision'),
     ]);
     expect(result.fileSet.ownedFolders).toEqual(['realms/alpha/journeys']);
-    expect(result.findings.map(({ kind }) => kind)).toEqual(['not-of-type']);
+    expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
   });
 
   it('are left out for a realm that is not written, and for a realm that has none of its own', () => {

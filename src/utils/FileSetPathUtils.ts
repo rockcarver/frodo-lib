@@ -359,8 +359,9 @@ function namedOrRefused(text: string, suffix: string): string {
 }
 
 /**
- * The file name of a name that a file is always named after in its encoded form (the script of a pull is `<name>.js`,
- * with `:`, `?` and the other characters of a path written as `%XX`). It is {@link fileNameOf} that is not empty: it refuses
+ * The file name of a name that a file is always named after in its encoded form (the text file of a script of a pull is
+ * `<name>.groovy` for a Groovy script and `<name>.js` for every other, with `:`, `?` and the other characters of a path
+ * written as `%XX`). It is {@link fileNameOf} that is not empty: it refuses
  * a name that leaves nothing (`.`, `..`, a run of dots, a device name of Windows) and gives a shortened name to a name that
  * was not a valid file name with the suffix (cut by the sanitizer, or more than 255 bytes with the suffix), and to a value that
  * is not text, so that long names that start alike have their own names. Like {@link nameInFolder} it looks at the name
