@@ -245,8 +245,15 @@ export interface SecurityResolvedWrite {
  * later release must resolve every value from the live data again and must not
  * read the printed `to`: the library does that for it, see
  * {@link SecurityWritePlan}.
+ *
+ * A finding lists its plans in `mitigation`, one for each level that applies to
+ * it, in the order of the levels. Every plan says which level it is for.
  */
 export interface SecurityMitigationPlan {
+  /** The level of this plan, a whole number from 1. The plans of a finding have each their own level, and are listed from the lowest. */
+  level: number;
+  /** True only on the plan that is the hard stop of the check; absent on every other plan. No bundled check has one yet. */
+  hardStop?: boolean;
   strategy: SecurityMitigationStrategy;
   summary: string;
   params: Record<string, unknown>;
@@ -312,7 +319,7 @@ export interface SecurityWritePlan {
   fingerprint?: string;
   /** The raw writes in the order they would be made, assertions included (`writes: false`). Never print, log, store or send them. */
   writes: SecurityResolvedWrite[];
-  /** The printable plan of the finding on the fresh read, cut and masked like the plan of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved. */
+  /** The printable plan of the finding on the fresh read (the plan of its first level), cut and masked like the plans of a finding; present when the status is `ready`, `manual`, or `refused` after a plan was resolved. */
   report?: SecurityMitigationPlan;
   /** What the simulation of the writes on a copy of the live data answered; present when the writes were simulated. */
   simulation?: {
@@ -431,7 +438,8 @@ export interface SecurityFinding {
   origin: SecurityOrigin;
   guide?: string[];
   documentation?: SecurityDocumentation[];
-  mitigation: SecurityMitigationPlan;
+  /** What can be done about the finding, as a list of plans in the order of their levels: one for each level that applies to the finding, and always at least one. Each check has one level today, so the list has one plan. */
+  mitigation: SecurityMitigationPlan[];
 }
 
 export interface SecurityCapabilities {

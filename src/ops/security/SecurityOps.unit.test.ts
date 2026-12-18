@@ -376,7 +376,7 @@ describe('the planning of mitigations on the facade', () => {
       to: true,
       writes: true,
     });
-    expect(plan.report).toEqual(scanned.findings[0].mitigation);
+    expect(plan.report).toEqual(scanned.findings[0].mitigation[0]);
   });
 
   it('refuses the options that a scan refuses', async () => {

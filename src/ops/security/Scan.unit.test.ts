@@ -1082,10 +1082,10 @@ describe('evidence lists and deployment gates', () => {
       readSource: () => ({ security: { keyAlias: 'test' } }),
     });
     expect(result.findings[0]).toMatchObject({ origin: 'custom' });
-    expect(result.findings[0].mitigation.warning).toBe(
+    expect(result.findings[0].mitigation[0].warning).toBe(
       'Custom mitigation: review the definition before applying it.'
     );
-    expect(result.findings[0].mitigation.warning).not.toMatch(
+    expect(result.findings[0].mitigation[0].warning).not.toMatch(
       /frodo security|mitigate/
     );
   });
@@ -1322,7 +1322,7 @@ describe('the user info of a URL never reaches a scan result', () => {
     });
     expect(result.findings).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain('S3CRET');
-    const steps = result.findings[0].mitigation.steps;
+    const steps = result.findings[0].mitigation[0].steps;
     expect((steps[0].to as string[]).length).toBeGreaterThan(0);
     for (const uri of steps[0].to as string[]) expect(uri).toContain('***@');
     expect(JSON.stringify(steps[1].to)).toContain('***@');
@@ -1412,7 +1412,10 @@ describe('a regular expression is run on the first characters of a value whereve
       },
     ]);
     const result = await run(custom, [inside, beyond, 'ab', 'keep']);
-    expect(result.findings[0].mitigation.steps[0].to).toEqual([beyond, 'keep']);
+    expect(result.findings[0].mitigation[0].steps[0].to).toEqual([
+      beyond,
+      'keep',
+    ]);
   });
 });
 

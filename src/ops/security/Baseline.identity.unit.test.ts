@@ -52,13 +52,16 @@ const finding = (
   evidence: {},
   fingerprint: 'fingerprint-1',
   origin: 'frodo',
-  mitigation: {
-    strategy: 'manual',
-    summary: 'review it',
-    params: {},
-    steps: [],
-    reversible: true,
-  },
+  mitigation: [
+    {
+      level: 1,
+      strategy: 'manual',
+      summary: 'review it',
+      params: {},
+      steps: [],
+      reversible: true,
+    },
+  ],
   ...over,
 });
 
