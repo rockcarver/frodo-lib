@@ -79,7 +79,13 @@ export type FeatureList = {
   outcomes: FeatureSourceOutcome[];
 };
 
-/** What `installFeature` and `uninstallFeature` answer: which source did it, and the result of that source. */
+/**
+ * What `installFeature` and `uninstallFeature` answer: which source did it, and the result of that source. For a cloud
+ * feature the `outcome` of the result is `accepted` for any HTTP 2xx answer that does not say `success` false, also when
+ * its body is not an object; only the `wait` option (the `status` of the result) proves that the feature has the new
+ * status. For a cloud feature `in-progress` can mean that the other action is running (the platform uses one text for
+ * both); the `status` of the result shows it.
+ */
 export type FeatureActionResult =
   | { id: string; source: 'idm'; result: IdmFeatureActionResult }
   | { id: string; source: 'cloud'; result: EnvFeatureActionResult };
@@ -93,15 +99,17 @@ export type Feature = {
    * before a request is sent, and the source is reported with the reason, not read and not hidden) or `failed` (with the
    * error). The other source is read in every case, so a login that cannot read the cloud features gets the IDM rows.
    * A source that was not read adds no rows: it is never an empty list, and when no source could be read at all the call
-   * throws a `FrodoError` that holds each cause.
+   * throws a `FrodoError` that holds each cause. Every call reads both lists again (two requests): the list is not kept
+   * in the state, only `hasFeature` keeps one.
    * @experimental
    * @returns {Promise<FeatureList>} a promise that resolves to the rows and the outcome of each source
    */
   readFeatures(): Promise<FeatureList>;
   /**
    * Read one feature. With `source` the call reads that source only. Without it the feature is looked up in both
-   * sources: an id that is in no readable source is an error that says which source could not be read, and an id that
-   * is in both sources (none is today) is an error that asks for the source.
+   * sources: an id that is in no readable source is an error that says which source could not be read, an id that is in
+   * both sources (none is today) is an error that asks for the source, and an id that one source lists twice is an
+   * error that says so.
    * @experimental
    * @param {string} featureId feature id; an IDM id can hold slashes, a cloud id is one name. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources
@@ -112,13 +120,16 @@ export type Feature = {
    * Install a feature. The call goes to the source that holds the id (`source` names it when the id is in both). An
    * IDM install cannot be undone: it is the one-way install of the IDM tenant-configuration features, and its result is
    * the result of `installIdmFeature`. A cloud install can be undone with `uninstallFeature`; its result is the one of
-   * `installEnvFeature` (a 409 of the platform is the outcome `in-progress` or `already-installed`, not an error).
-   * `options` (`wait`, `timeout` and `interval` in milliseconds) apply to a cloud feature; an IDM install makes one
-   * request and returns. With `source` the call sends no request to find the source.
+   * `installEnvFeature` (a 409 of the platform is the outcome `in-progress` or `already-installed`, not an error; any
+   * HTTP 2xx answer that does not say `success` false is `accepted`, and only `wait` proves the new status; the
+   * platform uses one 409 text while an install and while an uninstall runs, so `in-progress` can mean the other
+   * action, and the `status` of the result shows it). `options` (`wait`, `timeout` and `interval` in milliseconds,
+   * `signal`) apply to a cloud feature; an IDM install makes one request and returns. With `source` the call sends no
+   * request to find the source.
    * @experimental
    * @param {string} featureId feature id; an IDM id can hold slashes, a cloud id is one name. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources
-   * @param {EnvFeatureActionOptions} options `wait`, `timeout` (milliseconds) and `interval` (milliseconds), for a cloud feature
+   * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds) and `signal`, for a cloud feature
    * @returns {Promise<FeatureActionResult>} a promise that resolves to the source that did it and its result
    */
   installFeature(
@@ -129,11 +140,14 @@ export type Feature = {
   /**
    * Uninstall a feature. Only a cloud feature can be uninstalled: the install of an IDM feature cannot be undone, and an
    * IDM id is refused with an error that says so, before any request that changes something. The result is the one of
-   * `uninstallEnvFeature` (a 409 of the platform is the outcome `in-progress` or `already-uninstalled`, not an error).
+   * `uninstallEnvFeature` (a 409 of the platform is the outcome `in-progress` or `already-uninstalled`, not an error;
+   * any HTTP 2xx answer that does not say `success` false is `accepted`, and only `wait` proves the new status; the
+   * platform uses one 409 text while an install and while an uninstall runs, so `in-progress` can mean the other
+   * action, and the `status` of the result shows it).
    * @experimental
    * @param {string} featureId feature id. An id that holds a `?`, a `#`, a `;`, a `%`, a backslash, a blank or an empty name is refused before a request is sent
    * @param {FeatureSource} source `idm` or `cloud`; needed only when the id is in both sources (`idm` is always refused)
-   * @param {EnvFeatureActionOptions} options `wait`, `timeout` (milliseconds) and `interval` (milliseconds)
+   * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds) and `signal`
    * @returns {Promise<FeatureActionResult>} a promise that resolves to the source that did it and its result
    */
   uninstallFeature(
@@ -317,7 +331,8 @@ async function readBothSources(state: State): Promise<FeatureList> {
   const outcomes: FeatureSourceOutcome[] = [];
   for (const source of SOURCES) {
     const read = await readSource(source, state);
-    rows.push(...read.rows);
+    // a loop, never `push(...rows)`: a list of a hundred thousand entries would exceed the arguments of one call
+    for (const row of read.rows) rows.push(row);
     outcomes.push(read.outcome);
   }
   if (outcomes.every((outcome) => outcome.outcome !== 'ok')) {
@@ -397,6 +412,14 @@ async function findRow({
   const matches = rows.filter((row) => row.id === featureId);
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) {
+    const holders = SOURCES.filter((source) =>
+      matches.some((row) => row.source === source)
+    );
+    if (holders.length === 1) {
+      throw new FrodoError(
+        `Error ${doing} feature ${featureId}: the ${holders[0]} source lists the id more than once`
+      );
+    }
     throw new FrodoError(
       `Error ${doing} feature ${featureId}: the id is in both sources, name the source`
     );

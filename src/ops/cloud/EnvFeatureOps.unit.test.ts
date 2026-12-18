@@ -9,7 +9,8 @@
  * options of the wrong type), and the wait. A tenant on the loopback interface plays the platform: no Polly, no recording,
  * no real credential.
  */
-import { describe, expect, test } from '@jest/globals';
+import { getEventListeners } from 'events';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import {
   installEnvFeature as installEnvFeatureApi,
   uninstallEnvFeature as uninstallEnvFeatureApi,
@@ -27,9 +28,14 @@ import {
 import { FrodoError } from '../FrodoError';
 import { InsufficientScopeError } from '../RequiredScopesOps';
 import {
+  DEFAULT_WAIT_INTERVAL,
+  DEFAULT_WAIT_TIMEOUT,
+  EnvFeatureClock,
   installEnvFeature,
+  MAX_WAIT_MILLISECONDS,
   readEnvFeature,
   readEnvFeatures,
+  realEnvFeatureClock,
   uninstallEnvFeature,
 } from './EnvFeatureOps';
 
@@ -72,6 +78,33 @@ const thrown = async (call: () => Promise<unknown>): Promise<FrodoError> => {
     return error as FrodoError;
   }
   throw new Error('the call did not throw');
+};
+
+/** The function of an action (a table of tests names the action, so that the title of a test never holds a function). */
+const actOf = (action: 'install' | 'uninstall') =>
+  action === 'install' ? installEnvFeature : uninstallEnvFeature;
+
+/**
+ * A clock that runs on a virtual time: a sleep moves the time and returns at once, so no test waits for a timer and no
+ * count of reads depends on the machine. `onSleep` runs at the start of every sleep (a test aborts a signal there).
+ */
+const fakeClock = (onSleep?: (milliseconds: number) => void) => {
+  let time = 1_000_000;
+  const sleeps: number[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
+  const clock: EnvFeatureClock = {
+    now: () => time,
+    sleep: async (milliseconds, signal) => {
+      sleeps.push(milliseconds);
+      signals.push(signal);
+      // a wait of the longest test makes 240 sleeps: more is a loop that does not end, which must fail and not hang
+      if (sleeps.length > 1000) throw new Error('a wait that does not end');
+      onSleep?.(milliseconds);
+      if (signal?.aborted) return;
+      time += milliseconds;
+    },
+  };
+  return { clock, sleeps, signals, elapsed: () => time - 1_000_000 };
 };
 
 describe('readEnvFeatures', () => {
@@ -380,33 +413,14 @@ describe('install and uninstall', () => {
   });
 
   test.each([
-    [
-      'install',
-      installEnvFeature,
-      'operation not allowed at this time',
-      'in-progress',
-    ],
-    [
-      'uninstall',
-      uninstallEnvFeature,
-      'operation not allowed at this time',
-      'in-progress',
-    ],
-    [
-      'install',
-      installEnvFeature,
-      'feature is already installed',
-      'already-installed',
-    ],
-    [
-      'uninstall',
-      uninstallEnvFeature,
-      'feature is already uninstalled',
-      'already-uninstalled',
-    ],
+    ['install', 'operation not allowed at this time', 'in-progress'],
+    ['uninstall', 'operation not allowed at this time', 'in-progress'],
+    ['install', 'feature is already installed', 'already-installed'],
+    ['uninstall', 'feature is already uninstalled', 'already-uninstalled'],
   ] as const)(
     '15: a 409 to %s that says "%s" is the outcome %s, not an error',
-    async (action, act, text, outcome) => {
+    async (action, text, outcome) => {
+      const act = actOf(action);
       await withFeatureTenant(
         () => conflict(text),
         async (tenant) => {
@@ -427,14 +441,15 @@ describe('install and uninstall', () => {
   );
 
   test.each([
-    ['install', installEnvFeature, 'feature is already uninstalled'],
-    ['uninstall', uninstallEnvFeature, 'feature is already installed'],
-    ['install', installEnvFeature, 'something else is wrong'],
-    ['install', installEnvFeature, ''],
-    ['uninstall', uninstallEnvFeature, 42],
+    ['install', 'feature is already uninstalled'],
+    ['uninstall', 'feature is already installed'],
+    ['install', 'something else is wrong'],
+    ['install', ''],
+    ['uninstall', 42],
   ] as const)(
     '16: a 409 to %s that says %j is not one of the documented ones and is not guessed at: it throws',
-    async (_action, act, text) => {
+    async (action, text) => {
+      const act = actOf(action);
       await withFeatureTenant(
         () => conflict(text),
         async (tenant) => {
@@ -451,20 +466,105 @@ describe('install and uninstall', () => {
     }
   );
 
-  test('17: a 409 with no body at all throws', async () => {
-    await withFeatureTenant(
-      () => ({ status: 409, raw: '' }),
-      async (tenant) => {
-        const error = await thrown(() =>
-          installEnvFeature({
+  test.each([
+    // a negation of the documented text
+    ['install', 'Feature is not already installed'],
+    ['uninstall', 'Feature is not already uninstalled'],
+    ['install', 'feature is NOT already installed'],
+    ['install', 'feature is not installed'],
+    ['install', 'this operation is not allowed at this time'],
+    ['install', 'operation not allowed at this time, retry'],
+    // the documented text with more words around it
+    ['install', 'dependency postgres is already installed, remove it first'],
+    [
+      'uninstall',
+      'dependency postgres is already uninstalled, remove it first',
+    ],
+    ['install', 'the feature is already installed'],
+    ['install', 'feature is already installed twice'],
+    ['uninstall', 'feature is already uninstalled here'],
+    ['install', 'feature is already installed. Try again'],
+    ['install', 'feature is already installed..'],
+    ['install', 'feature is already installed!'],
+    ['install', 'feature is already install'],
+    ['install', 'feature  is already installed'],
+    ['uninstall', 'operation not allowed at this time now'],
+    ['install', 'operation not allowed'],
+  ] as const)(
+    '16b: a 409 to %s that says "%s" holds the documented words but is not the documented text: it throws, with the status kept',
+    async (action, text) => {
+      const act = actOf(action);
+      await withFeatureTenant(
+        () => conflict(text),
+        async (tenant) => {
+          const error = await thrown(() =>
+            act({
+              featureId: 'remote-mcp',
+              state: tenant.stateFor(ALL_SCOPES),
+            })
+          );
+          expect(error).toBeInstanceOf(FrodoError);
+          expect(error.httpStatus).toBe(409);
+        }
+      );
+    }
+  );
+
+  test.each([
+    ['install', 'Feature is already installed', 'already-installed'],
+    ['install', '  feature is already installed  ', 'already-installed'],
+    ['install', 'Feature is already installed.', 'already-installed'],
+    ['uninstall', 'FEATURE IS ALREADY UNINSTALLED', 'already-uninstalled'],
+    ['install', 'Operation not allowed at this time.', 'in-progress'],
+    ['uninstall', 'operation not allowed at this time', 'in-progress'],
+  ] as const)(
+    '16c: a 409 to %s that says "%s" differs from the documented text only in case, blanks or one full stop at the end: it is %s, and the message is kept as the platform sent it',
+    async (action, text, outcome) => {
+      const act = actOf(action);
+      await withFeatureTenant(
+        () => conflict(text),
+        async (tenant) => {
+          const result = await act({
             featureId: 'remote-mcp',
             state: tenant.stateFor(ALL_SCOPES),
-          })
-        );
-        expect(error.httpStatus).toBe(409);
-      }
-    );
-  });
+          });
+          expect(result.outcome).toBe(outcome);
+          expect(result.message).toBe(text);
+        }
+      );
+    }
+  );
+
+  // only HTTP 409 is classified: the documented text with any other status is a failure, whatever the text says
+  test.each(
+    [400, 401, 403, 404, 408, 410, 412, 422, 429, 500, 502, 503].flatMap(
+      (status) =>
+        [
+          ['install', 'operation not allowed at this time'],
+          ['uninstall', 'operation not allowed at this time'],
+          ['install', 'feature is already installed'],
+          ['uninstall', 'feature is already uninstalled'],
+        ].map(([action, text]) => [status, action, text])
+    ) as [number, 'install' | 'uninstall', string][]
+  )(
+    '16d: HTTP %i with the text of a documented 409 to %s ("%s") is a failure that keeps the status, never an outcome',
+    async (status, action, text) => {
+      const act = actOf(action);
+      await withFeatureTenant(
+        () => ({ status, body: { code: status, message: text } }),
+        async (tenant) => {
+          const error = await thrown(() =>
+            act({
+              featureId: 'remote-mcp',
+              state: tenant.stateFor(ALL_SCOPES),
+            })
+          );
+          expect(error).toBeInstanceOf(FrodoError);
+          expect(error.httpStatus).toBe(status);
+        }
+      );
+    }
+  );
 
   test.each([
     [401, 'unauthorized'],
@@ -533,6 +633,34 @@ describe('install and uninstall', () => {
       }
     );
   });
+
+  test.each([
+    ['an HTML page', { status: 200, raw: '<html><body>Sign in</body></html>' }],
+    ['an empty list', { status: 200, body: [] }],
+    ['a number', { status: 200, raw: '7' }],
+    ['null', { status: 200, raw: 'null' }],
+    ['a text', { status: 200, raw: '"ok"' }],
+    ['no content (204)', { status: 204, raw: '' }],
+    ['an object that holds no message', { status: 200, body: { status: 200 } }],
+  ] as const)(
+    '20b: any 2xx whose body is %s is accepted with an empty message: only the wait proves the new status',
+    async (_label, answer) => {
+      for (const act of [installEnvFeature, uninstallEnvFeature]) {
+        await withFeatureTenant(
+          () => answer as LoopbackAnswer,
+          async (tenant) => {
+            const result = await act({
+              featureId: 'remote-mcp',
+              state: tenant.stateFor(ALL_SCOPES),
+            });
+            expect(result.outcome).toBe('accepted');
+            expect(result.message).toBe('');
+            expect('status' in result).toBe(false);
+          }
+        );
+      }
+    }
+  );
 });
 
 describe('an id that is not one name cannot leave its route', () => {
@@ -639,6 +767,30 @@ describe('an id that is not one name cannot leave its route', () => {
   });
 });
 
+describe('the length of an id', () => {
+  test('23b: an id of 255 and of 256 characters goes to the tenant, an id of 257 is refused before a request is sent', async () => {
+    await withFeatureTenant(
+      (request) => documented(request),
+      async (tenant) => {
+        const state = tenant.stateFor(ALL_SCOPES);
+        for (const length of [255, 256]) {
+          const featureId = 'a'.repeat(length);
+          const result = await installEnvFeature({ featureId, state });
+          expect(result.outcome).toBe('accepted');
+        }
+        expect(tenant.writes()).toHaveLength(2);
+        for (const act of [installEnvFeature, uninstallEnvFeature]) {
+          const error = await thrown(() =>
+            act({ featureId: 'a'.repeat(257), state })
+          );
+          expect(error.message).toContain('the feature id is too long');
+        }
+        expect(tenant.writes()).toHaveLength(2);
+      }
+    );
+  });
+});
+
 describe('the wait', () => {
   /** A platform whose status of `remote-mcp` follows `statuses`, one per read of the list. */
   const following = (statuses: string[]) => {
@@ -657,33 +809,42 @@ describe('the wait', () => {
   };
   const reads = (requests: LoopbackRequest[]) => requests.filter(isList).length;
 
-  test('24: without wait the status is not read', async () => {
+  test('24: without wait the status is not read and the clock is not used', async () => {
     await withFeatureTenant(following(['installed']), async (tenant) => {
-      const result = await installEnvFeature({
-        featureId: 'remote-mcp',
-        state: tenant.stateFor(ALL_SCOPES),
-      });
+      const { clock, sleeps } = fakeClock();
+      const result = await installEnvFeature(
+        { featureId: 'remote-mcp', state: tenant.stateFor(ALL_SCOPES) },
+        clock
+      );
       expect(result.status).toBeUndefined();
       expect(result.timedOut).toBeUndefined();
+      expect(result.aborted).toBeUndefined();
       expect(reads(tenant.requests)).toBe(0);
+      expect(sleeps).toEqual([]);
     });
   });
 
-  test('25: an install with wait polls until the status is installed, and says so', async () => {
+  test('25: an install with wait polls until the status is installed, sleeping one interval between two reads', async () => {
     await withFeatureTenant(
       following(['uninstalled', 'installing', 'installing', 'installed']),
       async (tenant) => {
-        const result = await installEnvFeature({
-          featureId: 'remote-mcp',
-          options: { wait: true, interval: 5, timeout: 10_000 },
-          state: tenant.stateFor(ALL_SCOPES),
-        });
+        const { clock, sleeps } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, interval: 7, timeout: 10_000 },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
         expect(result).toMatchObject({
           outcome: 'accepted',
           status: 'installed',
           timedOut: false,
         });
+        expect(result.aborted).toBeUndefined();
         expect(reads(tenant.requests)).toBe(4);
+        expect(sleeps).toEqual([7, 7, 7]);
       }
     );
   });
@@ -692,48 +853,62 @@ describe('the wait', () => {
     await withFeatureTenant(
       following(['installed', 'uninstalling', 'uninstalled']),
       async (tenant) => {
-        const result = await uninstallEnvFeature({
-          featureId: 'remote-mcp',
-          options: { wait: true, interval: 5, timeout: 10_000 },
-          state: tenant.stateFor(ALL_SCOPES),
-        });
+        const { clock, sleeps } = fakeClock();
+        const result = await uninstallEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, interval: 5, timeout: 10_000 },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
         expect(result).toMatchObject({
           action: 'uninstall',
           status: 'uninstalled',
           timedOut: false,
         });
         expect(reads(tenant.requests)).toBe(3);
+        expect(sleeps).toEqual([5, 5]);
       }
     );
   });
 
   test('27: a status that is not reached before the timeout is a result with timedOut, not an error, and the last status is kept', async () => {
     await withFeatureTenant(following(['installing']), async (tenant) => {
-      const result = await installEnvFeature({
-        featureId: 'remote-mcp',
-        options: { wait: true, interval: 5, timeout: 60 },
-        state: tenant.stateFor(ALL_SCOPES),
-      });
+      const { clock, sleeps } = fakeClock();
+      const result = await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: { wait: true, interval: 5, timeout: 60 },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
       expect(result).toMatchObject({
         outcome: 'accepted',
         status: 'installing',
         timedOut: true,
       });
-      // how many reads fit into the time depends on the machine; that the wait repeats its reads until the status is
-      // reached is proved by the tests that follow a sequence of statuses
-      expect(reads(tenant.requests)).toBeGreaterThanOrEqual(1);
+      // reads at 0, 5, ... 60 ms of the virtual time: 13 reads, 12 sleeps
+      expect(reads(tenant.requests)).toBe(13);
+      expect(sleeps).toEqual(new Array(12).fill(5));
     });
   });
 
   test('28: a timeout of 0 reads the status once and does not sleep', async () => {
     await withFeatureTenant(following(['installing']), async (tenant) => {
-      const result = await installEnvFeature({
-        featureId: 'remote-mcp',
-        options: { wait: true, timeout: 0, interval: 60_000 },
-        state: tenant.stateFor(ALL_SCOPES),
-      });
+      const { clock, sleeps } = fakeClock();
+      const result = await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: { wait: true, timeout: 0, interval: 60_000 },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
       expect(result.timedOut).toBe(true);
       expect(reads(tenant.requests)).toBe(1);
+      expect(sleeps).toEqual([]);
     });
   });
 
@@ -747,17 +922,22 @@ describe('the wait', () => {
               body: { code: 409, message: 'feature is already installed' },
             },
       async (tenant) => {
-        const result = await installEnvFeature({
-          featureId: 'remote-mcp',
-          options: { wait: true, interval: 60_000, timeout: 120_000 },
-          state: tenant.stateFor(ALL_SCOPES),
-        });
+        const { clock, sleeps } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, interval: 60_000, timeout: 120_000 },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
         expect(result).toMatchObject({
           outcome: 'already-installed',
           status: 'installed',
           timedOut: false,
         });
         expect(reads(tenant.requests)).toBe(1);
+        expect(sleeps).toEqual([]);
       }
     );
   });
@@ -776,15 +956,50 @@ describe('the wait', () => {
               },
             },
       async (tenant) => {
-        const result = await installEnvFeature({
-          featureId: 'remote-mcp',
-          options: { wait: true, interval: 5, timeout: 10_000 },
-          state: tenant.stateFor(ALL_SCOPES),
-        });
+        const { clock } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, interval: 5, timeout: 10_000 },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
         expect(result).toMatchObject({
           outcome: 'in-progress',
           status: 'installed',
           timedOut: false,
+        });
+      }
+    );
+  });
+
+  test('30b: an install that is asked while an uninstall runs gets the same 409 text and waits for installed, which the uninstall never reaches: it ends timedOut with the status that shows the other action', async () => {
+    await withFeatureTenant(
+      (request) =>
+        isList(request)
+          ? following(['uninstalling'])(request)
+          : {
+              status: 409,
+              body: {
+                code: 409,
+                message: 'operation not allowed at this time',
+              },
+            },
+      async (tenant) => {
+        const { clock } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, interval: 1000, timeout: 5000 },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
+        expect(result).toMatchObject({
+          outcome: 'in-progress',
+          status: 'uninstalling',
+          timedOut: true,
         });
       }
     );
@@ -806,12 +1021,16 @@ describe('the wait', () => {
         return documented(request);
       },
       async (tenant) => {
+        const { clock } = fakeClock();
         const error = await thrown(() =>
-          installEnvFeature({
-            featureId: 'remote-mcp',
-            options: { wait: true, interval: 5, timeout: 10_000 },
-            state: tenant.stateFor(ALL_SCOPES),
-          })
+          installEnvFeature(
+            {
+              featureId: 'remote-mcp',
+              options: { wait: true, interval: 5, timeout: 10_000 },
+              state: tenant.stateFor(ALL_SCOPES),
+            },
+            clock
+          )
         );
         expect(error.message).toBe('Error reading environment features');
         expect(error.httpStatus).toBe(500);
@@ -826,15 +1045,334 @@ describe('the wait', () => {
           ? { status: 200, body: { result: [] } }
           : documented(request),
       async (tenant) => {
-        const result = await installEnvFeature({
-          featureId: 'remote-mcp',
-          options: { wait: true, interval: 5, timeout: 20 },
-          state: tenant.stateFor(ALL_SCOPES),
-        });
+        const { clock } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, interval: 5, timeout: 20 },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
         expect(result.timedOut).toBe(true);
         expect('status' in result).toBe(false);
       }
     );
+  });
+
+  test('32b: the defaults are a timeout of 20 minutes and an interval of 5 seconds (pinned on the virtual clock)', async () => {
+    expect(DEFAULT_WAIT_TIMEOUT).toBe(1_200_000);
+    expect(DEFAULT_WAIT_INTERVAL).toBe(5_000);
+    await withFeatureTenant(following(['installing']), async (tenant) => {
+      const { clock, sleeps, elapsed } = fakeClock();
+      const result = await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: { wait: true },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
+      expect(result.timedOut).toBe(true);
+      // 20 minutes at 5 seconds: reads at 0, 5, ... 1,200 seconds
+      expect(sleeps).toHaveLength(240);
+      expect(new Set(sleeps)).toEqual(new Set([5_000]));
+      expect(reads(tenant.requests)).toBe(241);
+      expect(elapsed()).toBe(1_200_000);
+    });
+  });
+
+  test('32c: the last sleep is cut to the time that is left, so the wait never overshoots its timeout', async () => {
+    await withFeatureTenant(following(['installing']), async (tenant) => {
+      const { clock, sleeps, elapsed } = fakeClock();
+      await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: { wait: true, interval: 5_000, timeout: 12_000 },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
+      expect(sleeps).toEqual([5_000, 5_000, 2_000]);
+      expect(elapsed()).toBe(12_000);
+    });
+  });
+
+  test('32d: an interval above the timeout sleeps once, for the timeout', async () => {
+    await withFeatureTenant(following(['installing']), async (tenant) => {
+      const { clock, sleeps } = fakeClock();
+      await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: { wait: true, interval: 5_000, timeout: 1_000 },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
+      expect(sleeps).toEqual([1_000]);
+    });
+  });
+
+  test('32e: the ceiling of a timeout and an interval is accepted and used as given', async () => {
+    await withFeatureTenant(
+      following(['installing', 'installed']),
+      async (tenant) => {
+        const { clock, sleeps } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: {
+              wait: true,
+              timeout: MAX_WAIT_MILLISECONDS,
+              interval: MAX_WAIT_MILLISECONDS,
+            },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
+        expect(result.status).toBe('installed');
+        expect(sleeps).toEqual([MAX_WAIT_MILLISECONDS]);
+      }
+    );
+  });
+});
+
+describe('the signal that ends a wait', () => {
+  const stillInstalling = (request: LoopbackRequest): LoopbackAnswer =>
+    isList(request)
+      ? {
+          status: 200,
+          body: { result: [cloudEntry('remote-mcp', 'installing')] },
+        }
+      : documented(request);
+  const reads = (requests: LoopbackRequest[]) => requests.filter(isList).length;
+
+  test('37: a signal that is aborted during a sleep ends the wait at once: aborted true, timedOut false, the last status kept, no further read', async () => {
+    await withFeatureTenant(stillInstalling, async (tenant) => {
+      const controller = new AbortController();
+      const { clock, sleeps, signals } = fakeClock(() => controller.abort());
+      const result = await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: {
+            wait: true,
+            interval: 5,
+            timeout: 10_000,
+            signal: controller.signal,
+          },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
+      expect(result).toMatchObject({
+        outcome: 'accepted',
+        status: 'installing',
+        timedOut: false,
+        aborted: true,
+      });
+      expect(reads(tenant.requests)).toBe(1);
+      expect(sleeps).toEqual([5]);
+      // the signal itself reaches the sleep, so that a real sleep ends when it is aborted
+      expect(signals).toEqual([controller.signal]);
+    });
+  });
+
+  test('38: a signal that is aborted while the platform answers the action ends the wait before the first read', async () => {
+    const controller = new AbortController();
+    await withFeatureTenant(
+      (request) => {
+        if (request.method === 'POST') controller.abort();
+        return stillInstalling(request);
+      },
+      async (tenant) => {
+        const { clock, sleeps } = fakeClock();
+        const result = await installEnvFeature(
+          {
+            featureId: 'remote-mcp',
+            options: { wait: true, signal: controller.signal },
+            state: tenant.stateFor(ALL_SCOPES),
+          },
+          clock
+        );
+        expect(result).toMatchObject({
+          outcome: 'accepted',
+          timedOut: false,
+          aborted: true,
+        });
+        expect('status' in result).toBe(false);
+        expect(reads(tenant.requests)).toBe(0);
+        expect(sleeps).toEqual([]);
+      }
+    );
+  });
+
+  test('39: a signal that is aborted before the call starts is refused before any request: no install is begun that the caller gave up on', async () => {
+    await withFeatureTenant(stillInstalling, async (tenant) => {
+      const controller = new AbortController();
+      controller.abort();
+      for (const act of [installEnvFeature, uninstallEnvFeature]) {
+        const error = await thrown(() =>
+          act({
+            featureId: 'remote-mcp',
+            options: { wait: true, signal: controller.signal },
+            state: tenant.stateFor(ALL_SCOPES),
+          })
+        );
+        expect(error.message).toMatch(
+          /^Error (installing|uninstalling) environment feature remote-mcp: the signal was aborted before the call started, so nothing was sent$/
+        );
+      }
+      expect(tenant.requests).toHaveLength(0);
+    });
+  });
+
+  test('40: a signal that is not aborted changes nothing: the wait runs as without it', async () => {
+    await withFeatureTenant(stillInstalling, async (tenant) => {
+      const controller = new AbortController();
+      const { clock, sleeps, signals } = fakeClock();
+      const result = await installEnvFeature(
+        {
+          featureId: 'remote-mcp',
+          options: {
+            wait: true,
+            interval: 5,
+            timeout: 20,
+            signal: controller.signal,
+          },
+          state: tenant.stateFor(ALL_SCOPES),
+        },
+        clock
+      );
+      expect(result).toMatchObject({ timedOut: true });
+      expect(result.aborted).toBeUndefined();
+      expect(sleeps).toEqual([5, 5, 5, 5]);
+      expect(signals).toEqual(new Array(4).fill(controller.signal));
+    });
+  });
+
+  test.each([
+    ['an object', {}],
+    ['null', null],
+    ['a text', 'abort'],
+    [
+      'an object that looks like a signal',
+      { aborted: false, addEventListener() {} },
+    ],
+    ['a function', () => undefined],
+  ])(
+    '41: %s as the signal is refused before a request is sent',
+    async (_label, signal) => {
+      await withFeatureTenant(stillInstalling, async (tenant) => {
+        const error = await thrown(() =>
+          installEnvFeature(
+            {
+              featureId: 'remote-mcp',
+              options: { wait: true, signal: signal as never },
+              state: tenant.stateFor(ALL_SCOPES),
+            },
+            fakeClock().clock
+          )
+        );
+        expect(error.message).toContain('Error with the options of the call');
+        expect(tenant.requests).toHaveLength(0);
+      });
+    }
+  );
+
+  test('42: a signal that only a prototype holds is not an option', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const polluted = Object.prototype as Record<string, unknown>;
+    polluted['signal'] = controller.signal;
+    try {
+      await withFeatureTenant(stillInstalling, async (tenant) => {
+        const result = await installEnvFeature({
+          featureId: 'remote-mcp',
+          options: {},
+          state: tenant.stateFor(ALL_SCOPES),
+        });
+        expect(result.outcome).toBe('accepted');
+        expect(tenant.requests).toHaveLength(1);
+      });
+    } finally {
+      delete polluted['signal'];
+    }
+  });
+
+  describe('the real clock', () => {
+    // fake timers are on in these tests: a sleep that never resolves must fail the test, not hang the file, and the real
+    // timers are back after every test
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+    /** Let the promises that are ready run, then say whether `done` was set (microtasks only: no timer is needed). */
+    const flush = async () => {
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    };
+
+    test('43: a sleep that is aborted resolves at once and clears its timer: no timer is left', async () => {
+      jest.useFakeTimers();
+      const controller = new AbortController();
+      let done = false;
+      const sleeping = realEnvFeatureClock
+        .sleep(60_000, controller.signal)
+        .then(() => {
+          done = true;
+        });
+      expect(jest.getTimerCount()).toBe(1);
+      expect(done).toBe(false);
+      controller.abort();
+      await flush();
+      expect(done).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+      await sleeping;
+    });
+
+    test('44: a sleep that is not aborted resolves after its time and leaves no listener on the signal', async () => {
+      jest.useFakeTimers();
+      const controller = new AbortController();
+      let done = false;
+      const sleeping = realEnvFeatureClock
+        .sleep(1_000, controller.signal)
+        .then(() => {
+          done = true;
+        });
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+      jest.advanceTimersByTime(999);
+      await flush();
+      expect(done).toBe(false);
+      expect(jest.getTimerCount()).toBe(1);
+      jest.advanceTimersByTime(1);
+      await flush();
+      expect(done).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+      await sleeping;
+    });
+
+    test('45: a sleep with a signal that is aborted already sets no timer and resolves', async () => {
+      jest.useFakeTimers();
+      const controller = new AbortController();
+      controller.abort();
+      let done = false;
+      const sleeping = realEnvFeatureClock
+        .sleep(60_000, controller.signal)
+        .then(() => {
+          done = true;
+        });
+      await flush();
+      expect(done).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+      await sleeping;
+    });
+
+    test('46: the real clock tells the time of the machine', () => {
+      const before = Date.now();
+      const now = realEnvFeatureClock.now();
+      expect(now).toBeGreaterThanOrEqual(before);
+      expect(now).toBeLessThanOrEqual(Date.now());
+    });
   });
 });
 
@@ -844,6 +1382,22 @@ describe('the options', () => {
     ['a negative timeout', { wait: true, timeout: -1 }],
     ['a timeout that is not a number', { wait: true, timeout: '5' }],
     ['a timeout that is NaN', { wait: true, timeout: Number.NaN }],
+    ['a timeout that is Infinity', { wait: true, timeout: Infinity }],
+    ['a timeout that is -Infinity', { wait: true, timeout: -Infinity }],
+    [
+      'a timeout above the ceiling of a timer',
+      { wait: true, timeout: MAX_WAIT_MILLISECONDS + 1 },
+    ],
+    ['an interval that is Infinity', { wait: true, interval: Infinity }],
+    ['an interval that is NaN', { wait: true, interval: Number.NaN }],
+    [
+      'an interval above the ceiling of a timer',
+      { wait: true, interval: MAX_WAIT_MILLISECONDS + 1 },
+    ],
+    [
+      'the interval and the timeout that polled the tenant in a tight loop',
+      { wait: true, interval: 3e9, timeout: Infinity },
+    ],
     ['an interval of 0', { wait: true, interval: 0 }],
     ['a negative interval', { wait: true, interval: -5 }],
     ['an interval that is not a number', { wait: true, interval: '5' }],
@@ -855,15 +1409,57 @@ describe('the options', () => {
     await withFeatureTenant(
       (request) => documented(request),
       async (tenant) => {
+        // a fake clock: an option that is wrongly accepted must fail this test fast and not poll for ever
         const error = await thrown(() =>
-          installEnvFeature({
-            featureId: 'remote-mcp',
-            options: options as never,
-            state: tenant.stateFor(ALL_SCOPES),
-          })
+          installEnvFeature(
+            {
+              featureId: 'remote-mcp',
+              options: options as never,
+              state: tenant.stateFor(ALL_SCOPES),
+            },
+            fakeClock().clock
+          )
         );
         expect(error.message).toContain('Error with the options of the call');
         expect(tenant.requests).toHaveLength(0);
+      }
+    );
+  });
+
+  test('33b: the ceiling of a timer is 2147483647 milliseconds: that is accepted and one more is refused (literal numbers)', async () => {
+    expect(MAX_WAIT_MILLISECONDS).toBe(2147483647);
+    await withFeatureTenant(
+      (request) => documented(request),
+      async (tenant) => {
+        const state = tenant.stateFor(ALL_SCOPES);
+        for (const options of [
+          { wait: true, timeout: 2147483648 },
+          { wait: true, interval: 2147483648 },
+          { wait: true, timeout: 3e9, interval: 3e9 },
+        ]) {
+          const error = await thrown(() =>
+            installEnvFeature(
+              { featureId: 'remote-mcp', options, state },
+              fakeClock().clock
+            )
+          );
+          expect(error.message).toContain('Error with the options of the call');
+        }
+        expect(tenant.requests).toHaveLength(0);
+        await expect(
+          installEnvFeature(
+            {
+              featureId: 'remote-mcp',
+              options: {
+                wait: true,
+                timeout: 2147483647,
+                interval: 2147483647,
+              },
+              state,
+            },
+            fakeClock().clock
+          )
+        ).resolves.toMatchObject({ outcome: 'accepted', timedOut: true });
       }
     );
   });
@@ -875,11 +1471,14 @@ describe('the options', () => {
       (request) => documented(request),
       async (tenant) => {
         const error = await thrown(() =>
-          uninstallEnvFeature({
-            featureId: 'remote-mcp',
-            options: proxy,
-            state: tenant.stateFor(ALL_SCOPES),
-          })
+          uninstallEnvFeature(
+            {
+              featureId: 'remote-mcp',
+              options: proxy,
+              state: tenant.stateFor(ALL_SCOPES),
+            },
+            fakeClock().clock
+          )
         );
         expect(error.message).toContain('Error with the options of the call');
         expect(tenant.requests).toHaveLength(0);
@@ -948,11 +1547,14 @@ describe('a polluted prototype does not end a wait', () => {
               }
             : documented(request),
         async (tenant) => {
-          const result = await installEnvFeature({
-            featureId: 'remote-mcp',
-            options: { wait: true, interval: 5, timeout: 30 },
-            state: tenant.stateFor(ALL_SCOPES),
-          });
+          const result = await installEnvFeature(
+            {
+              featureId: 'remote-mcp',
+              options: { wait: true, interval: 5, timeout: 30 },
+              state: tenant.stateFor(ALL_SCOPES),
+            },
+            fakeClock().clock
+          );
           expect(result.timedOut).toBe(true);
           // the result has no status of its own (reading `result.status` would read the polluted prototype)
           expect(Object.prototype.hasOwnProperty.call(result, 'status')).toBe(

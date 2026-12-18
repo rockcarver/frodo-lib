@@ -483,6 +483,93 @@ describe('readFeature', () => {
   });
 });
 
+describe('an id that one source lists twice', () => {
+  const twice = {
+    cloud: {
+      status: 200,
+      body: {
+        result: [
+          cloudEntry('remote-mcp', 'uninstalled'),
+          cloudEntry('remote-mcp', 'installed'),
+        ],
+      },
+    },
+  } as const;
+  const idmTwice = {
+    idm: {
+      status: 200,
+      body: { result: [idmEntry('groups', '1'), idmEntry('groups')] },
+    },
+  } as const;
+
+  test('21b: a cloud id that the cloud list names twice says that the cloud source lists it more than once, not that it is in both sources', async () => {
+    await withFeatureTenant(tenantOf(twice), async (tenant) => {
+      const state = tenant.stateFor(ALL_SCOPES);
+      const read = await thrown(() =>
+        readFeature({ featureId: 'remote-mcp', state })
+      );
+      expect(read.message).toBe(
+        'Error reading feature remote-mcp: the cloud source lists the id more than once'
+      );
+      const install = await thrown(() =>
+        installFeature({ featureId: 'remote-mcp', state })
+      );
+      expect(install.message).toBe(
+        'Error installing feature remote-mcp: the cloud source lists the id more than once'
+      );
+      const uninstall = await thrown(() =>
+        uninstallFeature({ featureId: 'remote-mcp', state })
+      );
+      expect(uninstall.message).toBe(
+        'Error uninstalling feature remote-mcp: the cloud source lists the id more than once'
+      );
+      expect(tenant.writes()).toHaveLength(0);
+    });
+  });
+
+  test('21c: an IDM id that the IDM list names twice says that the idm source lists it more than once', async () => {
+    await withFeatureTenant(tenantOf(idmTwice), async (tenant) => {
+      const error = await thrown(() =>
+        installFeature({
+          featureId: 'groups',
+          state: tenant.stateFor(ALL_SCOPES),
+        })
+      );
+      expect(error.message).toBe(
+        'Error installing feature groups: the idm source lists the id more than once'
+      );
+      expect(tenant.writes()).toHaveLength(0);
+    });
+  });
+
+  test('21d: an id that both sources list, one of them twice, is still the one in both sources: name the source', async () => {
+    await withFeatureTenant(
+      tenantOf({
+        cloud: {
+          status: 200,
+          body: {
+            result: [
+              cloudEntry('groups', 'installed'),
+              cloudEntry('groups', 'installed'),
+            ],
+          },
+        },
+      }),
+      async (tenant) => {
+        const error = await thrown(() =>
+          readFeature({
+            featureId: 'groups',
+            state: tenant.stateFor(ALL_SCOPES),
+          })
+        );
+        expect(error.message).toBe(
+          'Error reading feature groups: the id is in both sources, name the source'
+        );
+      }
+    );
+  });
+});
+
 describe('the source that a caller names', () => {
   test.each([
     ['a name that an object inherits', 'toString'],
@@ -749,23 +836,56 @@ describe('installFeature routes by id', () => {
     );
   });
 
-  test('32: the options reach the cloud install: with wait the status is read until the timeout, and the result says so', async () => {
-    // the cloud list says `uninstalled` on every read, so the wait cannot reach `installed`
+  test('32: the options reach the cloud install: with wait and a timeout of 0 the status is read exactly once and the result says it was not reached', async () => {
+    // the cloud list says `uninstalled` on every read, so the wait cannot reach `installed`; a timeout of 0 makes the
+    // number of reads exact, with no clock and no timer
     await withFeatureTenant(tenantOf(), async (tenant) => {
       await expect(
         installFeature({
           featureId: 'remote-mcp',
           source: 'cloud',
-          options: { wait: true, interval: 5, timeout: 40 },
+          options: { wait: true, interval: 5, timeout: 0 },
           state: tenant.stateFor(ALL_SCOPES),
         })
       ).resolves.toMatchObject({
         source: 'cloud',
         result: { outcome: 'accepted', status: 'uninstalled', timedOut: true },
       });
-      const reads = tenant.requests.filter((r) => r.url === CLOUD_LIST);
-      // how many reads fit into the time depends on the machine
-      expect(reads.length).toBeGreaterThanOrEqual(1);
+      expect(tenant.requests.filter((r) => r.url === CLOUD_LIST)).toHaveLength(
+        1
+      );
+    });
+  });
+
+  test('32b: without options no status is read', async () => {
+    await withFeatureTenant(tenantOf(), async (tenant) => {
+      const done = await installFeature({
+        featureId: 'remote-mcp',
+        source: 'cloud',
+        state: tenant.stateFor(ALL_SCOPES),
+      });
+      expect('timedOut' in (done.result as object)).toBe(false);
+      expect(tenant.requests.filter((r) => r.url === CLOUD_LIST)).toHaveLength(
+        0
+      );
+    });
+  });
+
+  test('32c: the signal reaches the cloud install: one that is aborted already is refused before any request, for an install and for an uninstall', async () => {
+    await withFeatureTenant(tenantOf(), async (tenant) => {
+      const controller = new AbortController();
+      controller.abort();
+      const state = tenant.stateFor(ALL_SCOPES);
+      const options = { wait: true, signal: controller.signal };
+      for (const act of [installFeature, uninstallFeature]) {
+        const error = await thrown(() =>
+          act({ featureId: 'remote-mcp', source: 'cloud', options, state })
+        );
+        expect(error.message).toContain(
+          'the signal was aborted before the call started'
+        );
+      }
+      expect(tenant.requests).toHaveLength(0);
     });
   });
 
@@ -876,6 +996,66 @@ describe('uninstallFeature works for cloud features only', () => {
         ]);
       }
     );
+  });
+
+  test('37b: the options reach the cloud uninstall: with wait and a timeout of 0 the status is read exactly once', async () => {
+    // the list says `installed`: the status that an uninstall leads to is not reached
+    await withFeatureTenant(
+      tenantOf({
+        act: () => ({
+          status: 200,
+          body: { message: 'feature uninstalled', status: 200, success: true },
+        }),
+      }),
+      async (tenant) => {
+        const state = tenant.stateFor(ALL_SCOPES);
+        await expect(
+          uninstallFeature({
+            featureId: 'iga',
+            source: 'cloud',
+            options: { wait: true, timeout: 0 },
+            state,
+          })
+        ).resolves.toMatchObject({
+          source: 'cloud',
+          result: {
+            action: 'uninstall',
+            outcome: 'accepted',
+            status: 'installed',
+            timedOut: true,
+          },
+        });
+        expect(
+          tenant.requests.filter((r) => r.url === CLOUD_LIST)
+        ).toHaveLength(1);
+        // and the same call that is reached at once is not a timeout
+        await expect(
+          uninstallFeature({
+            featureId: 'remote-mcp',
+            source: 'cloud',
+            options: { wait: true, timeout: 0 },
+            state,
+          })
+        ).resolves.toMatchObject({
+          result: { status: 'uninstalled', timedOut: false },
+        });
+      }
+    );
+  });
+
+  test('37c: options that are refused are refused for an uninstall too, before a request is sent', async () => {
+    await withFeatureTenant(tenantOf(), async (tenant) => {
+      const error = await thrown(() =>
+        uninstallFeature({
+          featureId: 'iga',
+          source: 'cloud',
+          options: { wait: true, timeout: Infinity },
+          state: tenant.stateFor(ALL_SCOPES),
+        })
+      );
+      expect(error.message).toContain('Error with the options of the call');
+      expect(tenant.requests).toHaveLength(0);
+    });
   });
 
   test('38: the read scope cannot uninstall: the check fails before the request', async () => {

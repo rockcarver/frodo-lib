@@ -49,14 +49,24 @@ describe('values that are not a usable feature id', () => {
     expect(featureIdProblem(proxy, ONE)).toBe('the feature id is not a text');
   });
 
-  test('the empty text, and a text over the limit', () => {
+  test('the empty text', () => {
     expect(featureIdProblem('', ONE)).toBe('the feature id is empty');
-    expect(
-      featureIdProblem('a'.repeat(FEATURE_ID_MAX_LENGTH), ONE)
-    ).toBeUndefined();
-    expect(featureIdProblem('a'.repeat(FEATURE_ID_MAX_LENGTH + 1), ONE)).toBe(
+  });
+
+  test('the limit of the length is 256 characters: 255 and 256 are accepted, 257 is refused (literal numbers, not the constant)', () => {
+    expect(FEATURE_ID_MAX_LENGTH).toBe(256);
+    expect(featureIdProblem('a'.repeat(255), ONE)).toBeUndefined();
+    expect(featureIdProblem('a'.repeat(256), ONE)).toBeUndefined();
+    expect(featureIdProblem('a'.repeat(257), ONE)).toBe(
       'the feature id is too long'
     );
+    // also for an id of several names, which counts the slashes
+    expect(
+      featureIdProblem(`${'a'.repeat(127)}/${'b'.repeat(128)}`, Infinity)
+    ).toBeUndefined();
+    expect(
+      featureIdProblem(`${'a'.repeat(128)}/${'b'.repeat(128)}`, Infinity)
+    ).toBe('the feature id is too long');
   });
 
   test.each([

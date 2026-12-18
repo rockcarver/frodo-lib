@@ -172,7 +172,7 @@ describe('an id, a source or options that cannot be read', () => {
         })
       );
       expect(error.message).toBe(
-        'Error with the options of the call: wait must be true or false, timeout a number of milliseconds that is not negative and interval a number of milliseconds above zero'
+        'Error with the options of the call: wait must be true or false, timeout a number of milliseconds from 0 to 2147483647, interval a number of milliseconds above 0 and up to 2147483647, and signal an AbortSignal'
       );
       noCall();
     }
@@ -362,4 +362,66 @@ describe('an error of the api layer that cannot be read', () => {
     expect(outcomes[1].outcome).toBe('failed');
     expect(run).toBeGreaterThanOrEqual(0);
   });
+});
+
+describe('a list of a size that a tenant can hold', () => {
+  // 300,000 entries per source: a list this size must not be spread into the arguments of one call (a RangeError at about
+  // 125,000 entries) or otherwise walked in a way that fails for its size
+  const COUNT = 300_000;
+  const idmList = () => ({
+    result: Array.from({ length: COUNT }, (_, index) => ({
+      _id: `idm-${index}`,
+      installedVersion: null,
+      availableVersions: ['1'],
+    })),
+  });
+  const cloudList = () => ({
+    result: Array.from({ length: COUNT }, (_, index) => ({
+      _id: `cloud-${index}`,
+      availableVersions: ['v1'],
+      status: 'uninstalled',
+    })),
+  });
+
+  test('11: readFeatures with 300,000 entries per source returns every row of both, the IDM rows first, without an error', async () => {
+    getIdmFeaturesApi.mockResolvedValue(idmList());
+    getEnvFeaturesApi.mockResolvedValue(cloudList());
+    const list = await readFeatures({ state });
+    expect(list.rows).toHaveLength(2 * COUNT);
+    expect(list.outcomes.map((outcome) => outcome.outcome)).toEqual([
+      'ok',
+      'ok',
+    ]);
+    expect(list.rows[0]).toMatchObject({ id: 'idm-0', source: 'idm' });
+    expect(list.rows[COUNT - 1]).toMatchObject({
+      id: `idm-${COUNT - 1}`,
+      source: 'idm',
+    });
+    expect(list.rows[COUNT]).toMatchObject({ id: 'cloud-0', source: 'cloud' });
+    expect(list.rows[2 * COUNT - 1]).toMatchObject({
+      id: `cloud-${COUNT - 1}`,
+      source: 'cloud',
+    });
+  }, 120_000);
+
+  test('12: readFeature without a source finds the id in a list of 300,000 entries per source, and an id that is last in the cloud list too', async () => {
+    getIdmFeaturesApi.mockResolvedValue(idmList());
+    getEnvFeaturesApi.mockResolvedValue(cloudList());
+    await expect(
+      readFeature({ featureId: `cloud-${COUNT - 1}`, state })
+    ).resolves.toMatchObject({ id: `cloud-${COUNT - 1}`, source: 'cloud' });
+    await expect(
+      readFeature({ featureId: 'idm-0', state })
+    ).resolves.toMatchObject({ id: 'idm-0', source: 'idm' });
+  }, 120_000);
+
+  test('13: installFeature without a source finds the id in such a list and installs it through the one source that holds it', async () => {
+    getIdmFeaturesApi.mockResolvedValue(idmList());
+    getEnvFeaturesApi.mockResolvedValue(cloudList());
+    installEnvFeatureApi.mockResolvedValue({ message: 'feature installed' });
+    await expect(
+      installFeature({ featureId: `cloud-${COUNT - 1}`, state })
+    ).resolves.toMatchObject({ source: 'cloud' });
+    expect(installEnvFeatureApi).toHaveBeenCalledTimes(1);
+  }, 120_000);
 });

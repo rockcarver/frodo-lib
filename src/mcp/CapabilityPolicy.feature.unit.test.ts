@@ -67,7 +67,8 @@ describe('the feature capabilities in the inventory', () => {
     expect(byId(id).annotations.destructiveHint).toBe(true);
   });
 
-  test('5: installFeature is marked irreversible, because its id may name an IDM feature that only support can roll back', () => {
+  test('5: installFeature carries the flag irreversible, because its id may name an IDM feature that only support can roll back; no other feature capability does', () => {
+    expect(byId('cloud.feature.installFeature').irreversible).toBe(true);
     expect(byId('cloud.feature.installFeature').annotations).toMatchObject({
       readOnlyHint: false,
       destructiveHint: false,
@@ -75,6 +76,11 @@ describe('the feature capabilities in the inventory', () => {
     expect(byId('cloud.feature.installFeature').notes).toContain(
       'Irreversible because the id may name an IDM feature'
     );
+    for (const id of [...READS, ...WRITES]) {
+      if (id !== 'cloud.feature.installFeature') {
+        expect(byId(id).irreversible).not.toBe(true);
+      }
+    }
   });
 
   test('6: the notes of the two installs say how to tell them from the one-way IDM install', () => {

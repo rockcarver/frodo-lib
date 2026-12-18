@@ -25,13 +25,13 @@ import {
  * IDM tenant-configuration feature management (`GET/POST /openidm/feature`).
  *
  * @remarks
- * This is a distinct resource from `cloud.feature` (`FeatureOps.ts`), despite
- * the overlapping "feature" terminology and shared `installedVersion` field
- * name -- confirmed live against a real tenant that they return entirely
- * different, unrelated lists. `cloud.feature.readFeatures`/`hasFeature` read
- * environment-level entitlement/licensing flags (e.g. `identity-cloud`,
- * `workforce`, `service-accounts`) via a bare `{host}/feature` path already
- * used internally by `ServiceAccountOps.ts` -- left untouched here. This
+ * This is the IDM layer of the features. `cloud.feature` (`FeatureOps.ts`) lists, installs and uninstalls the features
+ * of both frameworks through one facade: its rows come from this module (`GET /openidm/feature`, ids with several
+ * names such as `am/2fa/profiles`, no status, an install that cannot be undone) and from the features of the
+ * environment (`GET /environment/feature`, one name per id, a status, an install that can be undone;
+ * `EnvFeatureOps.ts`). The two lists have no id in common, although both have an `installedVersion`.
+ * `cloud.feature.hasFeature` still reads the older route `GET /feature`, as `ServiceAccountOps.ts` does, which
+ * answered the same entries as `GET /environment/feature` on the tenant where it was measured. This
  * module is for IDM's own tenant-configuration features (`groups`, `aiagent`,
  * `am/2fa/profiles`, `indexed/strings/6thru20`, `password/timestamps`, etc.)
  * that install new managed-object types/properties or repository indexes

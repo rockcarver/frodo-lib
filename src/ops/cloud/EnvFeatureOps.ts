@@ -15,28 +15,79 @@ export const ENV_FEATURE_STATUS_INSTALLED = 'installed';
 export const ENV_FEATURE_STATUS_UNINSTALLED = 'uninstalled';
 
 /** How long `wait` polls by default, in milliseconds: 20 minutes, as the wait of the repair of an IDM feature. */
-const DEFAULT_WAIT_TIMEOUT = 1_200_000;
+export const DEFAULT_WAIT_TIMEOUT = 1_200_000;
 /** How often `wait` reads the status by default, in milliseconds. */
-const DEFAULT_WAIT_INTERVAL = 5_000;
+export const DEFAULT_WAIT_INTERVAL = 5_000;
+/**
+ * The largest `timeout` or `interval` that a call takes, in milliseconds: the largest time that a timer of the runtime
+ * holds (a longer time makes the runtime fire the timer after one millisecond, so a wait would poll the tenant in a
+ * tight loop).
+ */
+export const MAX_WAIT_MILLISECONDS = 2_147_483_647;
+
+/**
+ * The clock of a wait; a test replaces it. `sleep` resolves after the given time, or at once when the signal is aborted
+ * (it then clears its timer and leaves no listener on the signal).
+ */
+export type EnvFeatureClock = {
+  now(): number;
+  sleep(milliseconds: number, signal?: AbortSignal): Promise<void>;
+};
+
+/** The clock that a call uses unless a test gives another one. */
+export const realEnvFeatureClock: EnvFeatureClock = {
+  now: () => Date.now(),
+  sleep: (milliseconds, signal) =>
+    new Promise<void>((resolve) => {
+      if (signal?.aborted) {
+        resolve();
+        return;
+      }
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, milliseconds);
+      signal?.addEventListener('abort', done, { once: true });
+    }),
+};
 
 /** What `installEnvFeature` and `uninstallEnvFeature` take besides the id. */
 export type EnvFeatureActionOptions = {
   /**
    * Poll the status of the feature until it has the status that the action leads to (`installed` after an install,
-   * `uninstalled` after an uninstall), or until `timeout` is over. Default false: the call returns after the
-   * platform answered.
+   * `uninstalled` after an uninstall), or until `timeout` is over, or until `signal` is aborted. Default false: the
+   * call returns after the platform answered.
    */
   wait?: boolean;
-  /** With `wait`, the longest time to poll, in milliseconds (default 1,200,000, 20 minutes). 0 reads the status once. */
+  /**
+   * With `wait`, the longest time to poll, in milliseconds (default 1,200,000, 20 minutes). 0 reads the status once.
+   * A finite number from 0 to 2,147,483,647: anything else is refused before a request is sent.
+   */
   timeout?: number;
-  /** With `wait`, the time between two reads of the status, in milliseconds (default 5,000). */
+  /**
+   * With `wait`, the time between two reads of the status, in milliseconds (default 5,000). A finite number above 0
+   * and up to 2,147,483,647. The last sleep is cut to the time that is left, so a wait never overshoots its timeout by
+   * a whole interval.
+   */
   interval?: number;
+  /**
+   * With `wait`, an `AbortSignal` that ends the wait: the call returns at once with `aborted` true in the result
+   * (`timedOut` false), and the status that was read last. A signal that is aborted before the call starts is refused
+   * before a request is sent, so no install is started that the caller has already given up on. The signal does not
+   * stop the request of the action itself; it is read before the action and between the reads of the status.
+   */
+  signal?: AbortSignal;
 };
 
 /**
  * What came of an install or an uninstall of a feature of the environment.
- * - `accepted`: the platform carried out the request (answer 200 with `success` true).
- * - `in-progress`: the platform answered 409 because an install or an uninstall of the feature is running; nothing was changed by this call.
+ * - `accepted`: the platform answered with a success status (HTTP 2xx) and did not say `success` false. The library
+ *   does not look for more: an answer whose body is not an object (an HTML page, a list, an empty body) is `accepted`
+ *   too, because the status says that the platform took the request. Only `wait` (the status of the feature) proves
+ *   that the feature has the new status.
+ * - `in-progress`: the platform answered 409 because an install or an uninstall of the feature is running; nothing was changed by this call. The platform uses the same text while an install and while an uninstall runs, so the action that is running may not be the one that was asked for: with `wait` the status polled is the one that this call leads to, and a different action that is running ends the wait with `timedOut`. The `status` of the result shows what the feature is doing.
  * - `already-installed`: the platform answered 409 to an install because the feature is installed already.
  * - `already-uninstalled`: the platform answered 409 to an uninstall because the feature is not installed.
  */
@@ -51,12 +102,14 @@ export type EnvFeatureActionResult = {
   action: 'install' | 'uninstall';
   /** What came of it. */
   outcome: EnvFeatureActionOutcome;
-  /** The message of the platform, unchanged (for example `feature installed`, or the text of the 409 answer). */
+  /** The message of the platform, unchanged (for example `feature installed`, or the text of the 409 answer); empty when the body held none. */
   message: string;
-  /** With `wait`: the last status that was read (the platform's word, absent when the feature was not listed). */
+  /** With `wait`: the last status that was read (the platform's word, absent when the feature was not listed or was not read). */
   status?: string;
   /** With `wait`: true when the status that the action leads to was not reached before the timeout. */
   timedOut?: boolean;
+  /** With `wait` and `signal`: true when the signal was aborted before the status was reached; `timedOut` is then false. */
+  aborted?: boolean;
 };
 
 /**
@@ -93,12 +146,15 @@ export type EnvFeature = {
    * Install a feature of the environment (for example `remote-mcp`), which can start workloads in the tenant. The
    * platform answers 409 when an install or an uninstall of the feature is running or when the feature is installed
    * already; this is a result (`in-progress`, `already-installed`), not an error. A 409 whose text is not one of the
-   * documented ones, and every other failure, throws a `FrodoError`. The id is one name: an id that holds a slash, a
-   * `?`, a `#`, a `;`, a `%` or a blank is refused before a request is sent. With `wait` the status is polled until the
-   * feature is `installed` or the timeout is over (`timedOut`), which is not an error.
+   * documented ones, and every other failure, throws a `FrodoError`. Any HTTP 2xx answer that does not say `success`
+   * false is `accepted`, also when its body is not an object: only `wait` proves that the feature is `installed`. The
+   * platform uses the same 409 text while an install and while an uninstall runs, so `in-progress` can mean the other
+   * action: the `status` of the result shows it. The id is one name: an id that holds a slash, a `?`, a `#`, a `;`, a
+   * `%` or a blank is refused before a request is sent. With `wait` the status is polled until the feature is
+   * `installed`, the timeout is over (`timedOut`) or the signal is aborted (`aborted`); none of the three is an error.
    * @experimental
    * @param {string} featureId feature id, one name, for example `remote-mcp`
-   * @param {EnvFeatureActionOptions} options `wait`, `timeout` (milliseconds) and `interval` (milliseconds)
+   * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds), `signal`
    * @returns {Promise<EnvFeatureActionResult>} a promise that resolves to what came of the install
    */
   installEnvFeature(
@@ -109,12 +165,15 @@ export type EnvFeature = {
    * Uninstall a feature of the environment (for example `remote-mcp`). The platform answers 409 when an install or an
    * uninstall of the feature is running or when the feature is not installed; this is a result (`in-progress`,
    * `already-uninstalled`), not an error. A 409 whose text is not one of the documented ones, and every other failure,
-   * throws a `FrodoError`. The id is one name: an id that holds a slash, a `?`, a `#`, a `;`, a `%` or a blank is
-   * refused before a request is sent. With `wait` the status is polled until the feature is `uninstalled` or the
-   * timeout is over (`timedOut`), which is not an error.
+   * throws a `FrodoError`. Any HTTP 2xx answer that does not say `success` false is `accepted`, also when its body is
+   * not an object: only `wait` proves that the feature is `uninstalled`. The platform uses the same 409 text while an
+   * install and while an uninstall runs, so `in-progress` can mean the other action: the `status` of the result shows
+   * it. The id is one name: an id that holds a slash, a `?`, a `#`, a `;`, a `%` or a blank is refused before a request
+   * is sent. With `wait` the status is polled until the feature is `uninstalled`, the timeout is over (`timedOut`) or
+   * the signal is aborted (`aborted`); none of the three is an error.
    * @experimental
    * @param {string} featureId feature id, one name, for example `remote-mcp`
-   * @param {EnvFeatureActionOptions} options `wait`, `timeout` (milliseconds) and `interval` (milliseconds)
+   * @param {EnvFeatureActionOptions} options `wait`, `timeout` and `interval` (milliseconds), `signal`
    * @returns {Promise<EnvFeatureActionResult>} a promise that resolves to what came of the uninstall
    */
   uninstallEnvFeature(
@@ -335,19 +394,30 @@ function assertEnvFeatureId(doing: string, featureId: unknown): void {
   }
 }
 
-type WaitSettings = { wait: boolean; timeout: number; interval: number };
+type WaitSettings = {
+  wait: boolean;
+  timeout: number;
+  interval: number;
+  signal: AbortSignal | undefined;
+};
+
+const OPTIONS_MESSAGE =
+  'Error with the options of the call: wait must be true or false, timeout a number of milliseconds from 0 to 2147483647, interval a number of milliseconds above 0 and up to 2147483647, and signal an AbortSignal';
 
 /**
  * Read the options of a call: own fields only, never a getter and never a prototype (a field that only a prototype
- * holds is not an option), and a value of the wrong type is refused.
+ * holds is not an option), and a value of the wrong type is refused. A `timeout` or an `interval` that is not a finite
+ * number, or that is above what a timer holds, is refused: a wait has an end.
  * @param {unknown} options what the caller gave
  * @returns {WaitSettings} the settings with their defaults
  */
 function waitSettingsOf(options: unknown): WaitSettings {
+  // every key is an own property, so that a polluted Object.prototype is never read through an absent key
   const settings: WaitSettings = {
     wait: false,
     timeout: DEFAULT_WAIT_TIMEOUT,
     interval: DEFAULT_WAIT_INTERVAL,
+    signal: undefined,
   };
   if (options === undefined) return settings;
   try {
@@ -365,26 +435,39 @@ function waitSettingsOf(options: unknown): WaitSettings {
     const wait = own('wait');
     const timeout = own('timeout');
     const interval = own('interval');
+    const signal = own('signal');
     if (wait !== undefined) {
       if (typeof wait !== 'boolean') throw new Error('wait');
       settings.wait = wait;
     }
     if (timeout !== undefined) {
-      if (typeof timeout !== 'number' || !(timeout >= 0)) {
+      if (
+        typeof timeout !== 'number' ||
+        !Number.isFinite(timeout) ||
+        timeout < 0 ||
+        timeout > MAX_WAIT_MILLISECONDS
+      ) {
         throw new Error('timeout');
       }
       settings.timeout = timeout;
     }
     if (interval !== undefined) {
-      if (typeof interval !== 'number' || !(interval > 0)) {
+      if (
+        typeof interval !== 'number' ||
+        !Number.isFinite(interval) ||
+        interval <= 0 ||
+        interval > MAX_WAIT_MILLISECONDS
+      ) {
         throw new Error('interval');
       }
       settings.interval = interval;
     }
+    if (signal !== undefined) {
+      if (!(signal instanceof AbortSignal)) throw new Error('signal');
+      settings.signal = signal;
+    }
   } catch {
-    throw new FrodoError(
-      'Error with the options of the call: wait must be true or false, timeout a number of milliseconds that is not negative and interval a number of milliseconds above zero'
-    );
+    throw new FrodoError(OPTIONS_MESSAGE);
   }
   return settings;
 }
@@ -411,11 +494,18 @@ function conflictOf(error: unknown): { message: string } | undefined {
   }
 }
 
+/** The texts of the answer 409 that the platform documents, compared whole. */
+const CONFLICT_TEXT_IN_PROGRESS = 'operation not allowed at this time';
+const CONFLICT_TEXT_ALREADY_INSTALLED = 'feature is already installed';
+const CONFLICT_TEXT_ALREADY_UNINSTALLED = 'feature is already uninstalled';
+
 /**
  * The outcome that a 409 of the platform stands for, from the documented texts of the answer: "operation not allowed at
  * this time" while an install or an uninstall runs, "feature is already installed" for an install of an installed
- * feature and "feature is already uninstalled" for an uninstall of a feature that is not installed. A text that is none
- * of these (or one that does not fit the action) is not guessed at.
+ * feature and "feature is already uninstalled" for an uninstall of a feature that is not installed. The whole text is
+ * compared (without case, blanks around it and one full stop at its end): a text that holds more or other words, or that
+ * negates the documented one ("feature is not already installed"), is none of these and is not guessed at, and neither
+ * is a text that does not fit the action.
  * @param {'install' | 'uninstall'} action the action that was asked for
  * @param {string} message the message of the body of the answer
  * @returns {EnvFeatureActionOutcome | undefined} the outcome, or undefined when the text is not a documented one
@@ -424,75 +514,87 @@ function outcomeOfConflict(
   action: 'install' | 'uninstall',
   message: string
 ): EnvFeatureActionOutcome | undefined {
-  const text = message.toLowerCase();
-  if (text.includes('operation not allowed at this time')) return 'in-progress';
-  if (action === 'install' && text.includes('already installed')) {
+  const text = message.trim().toLowerCase().replace(/\.$/, '');
+  if (text === CONFLICT_TEXT_IN_PROGRESS) return 'in-progress';
+  if (action === 'install' && text === CONFLICT_TEXT_ALREADY_INSTALLED) {
     return 'already-installed';
   }
-  if (action === 'uninstall' && text.includes('already uninstalled')) {
+  if (action === 'uninstall' && text === CONFLICT_TEXT_ALREADY_UNINSTALLED) {
     return 'already-uninstalled';
   }
   return undefined;
 }
 
-const sleep = (milliseconds: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, milliseconds));
-
 /**
- * Read the status of a feature until it is the one the action leads to, for at most `timeout` milliseconds.
+ * Read the status of a feature until it is the one the action leads to, for at most `timeout` milliseconds, or until the
+ * signal is aborted. The last sleep is cut to the time that is left.
  * @param {object} params parameters object
  * @param {string} params.featureId feature id
  * @param {string} params.target the status to wait for
- * @param {WaitSettings} params.settings the time limit and the time between two reads
+ * @param {WaitSettings} params.settings the time limit, the time between two reads and the signal
+ * @param {EnvFeatureClock} params.clock the clock
  * @param {State} params.state library state
- * @returns {Promise<{ status?: string; timedOut: boolean }>} the last status that was read and whether the time was over
+ * @returns {Promise<{ status?: string; timedOut: boolean; aborted: boolean }>} the last status that was read, whether the time was over and whether the signal ended the wait
  */
 async function waitForStatus({
   featureId,
   target,
   settings,
+  clock,
   state,
 }: {
   featureId: string;
   target: string;
   settings: WaitSettings;
+  clock: EnvFeatureClock;
   state: State;
-}): Promise<{ status?: string; timedOut: boolean }> {
-  const started = Date.now();
+}): Promise<{ status?: string; timedOut: boolean; aborted: boolean }> {
+  const started = clock.now();
   let status: string | undefined;
   for (;;) {
+    if (settings.signal?.aborted) {
+      return { status, timedOut: false, aborted: true };
+    }
     const features = await readEnvFeatures({ state });
     const listed = features.find((feature) => feature._id === featureId);
     // an own field only: an entry without a status is not given one by a prototype
     const said = listed && ownValue(listed, 'status');
     status = typeof said === 'string' ? said : undefined;
-    if (status === target) return { status, timedOut: false };
-    const left = settings.timeout - (Date.now() - started);
+    if (status === target) return { status, timedOut: false, aborted: false };
+    const left = settings.timeout - (clock.now() - started);
     if (left <= 0) {
       debugMessage({
         message: `EnvFeatureOps.waitForStatus: ${featureId} did not reach ${target} within ${settings.timeout} ms`,
         state,
       });
-      return { status, timedOut: true };
+      return { status, timedOut: true, aborted: false };
     }
-    await sleep(Math.min(settings.interval, left));
+    await clock.sleep(Math.min(settings.interval, left), settings.signal);
   }
 }
 
-async function actOnEnvFeature({
-  action,
-  featureId,
-  options,
-  state,
-}: {
-  action: 'install' | 'uninstall';
-  featureId: string;
-  options?: EnvFeatureActionOptions;
-  state: State;
-}): Promise<EnvFeatureActionResult> {
+async function actOnEnvFeature(
+  {
+    action,
+    featureId,
+    options,
+    state,
+  }: {
+    action: 'install' | 'uninstall';
+    featureId: string;
+    options?: EnvFeatureActionOptions;
+    state: State;
+  },
+  clock: EnvFeatureClock
+): Promise<EnvFeatureActionResult> {
   const doing = action === 'install' ? 'installing' : 'uninstalling';
   assertEnvFeatureId(doing, featureId);
   const settings = waitSettingsOf(options);
+  if (settings.signal?.aborted) {
+    throw new FrodoError(
+      `Error ${doing} environment feature ${featureId}: the signal was aborted before the call started, so nothing was sent`
+    );
+  }
   const target =
     action === 'install'
       ? ENV_FEATURE_STATUS_INSTALLED
@@ -538,9 +640,16 @@ async function actOnEnvFeature({
     message,
   };
   if (settings.wait) {
-    const waited = await waitForStatus({ featureId, target, settings, state });
+    const waited = await waitForStatus({
+      featureId,
+      target,
+      settings,
+      clock,
+      state,
+    });
     if (waited.status !== undefined) result.status = waited.status;
     result.timedOut = waited.timedOut;
+    if (waited.aborted) result.aborted = true;
   }
   return result;
 }
@@ -549,38 +658,52 @@ async function actOnEnvFeature({
  * Install a feature of the environment. See {@link EnvFeature.installEnvFeature}.
  * @param {object} params parameters object
  * @param {string} params.featureId feature id, one name
- * @param {EnvFeatureActionOptions} params.options `wait`, `timeout` and `interval`
+ * @param {EnvFeatureActionOptions} params.options `wait`, `timeout` and `interval` (milliseconds), `signal`
  * @param {State} params.state library state
+ * @param {EnvFeatureClock} clock the clock of the wait; a test replaces it
  * @returns {Promise<EnvFeatureActionResult>} a promise that resolves to what came of the install
  */
-export async function installEnvFeature({
-  featureId,
-  options,
-  state,
-}: {
-  featureId: string;
-  options?: EnvFeatureActionOptions;
-  state: State;
-}): Promise<EnvFeatureActionResult> {
-  return actOnEnvFeature({ action: 'install', featureId, options, state });
+export async function installEnvFeature(
+  {
+    featureId,
+    options,
+    state,
+  }: {
+    featureId: string;
+    options?: EnvFeatureActionOptions;
+    state: State;
+  },
+  clock: EnvFeatureClock = realEnvFeatureClock
+): Promise<EnvFeatureActionResult> {
+  return actOnEnvFeature(
+    { action: 'install', featureId, options, state },
+    clock
+  );
 }
 
 /**
  * Uninstall a feature of the environment. See {@link EnvFeature.uninstallEnvFeature}.
  * @param {object} params parameters object
  * @param {string} params.featureId feature id, one name
- * @param {EnvFeatureActionOptions} params.options `wait`, `timeout` and `interval`
+ * @param {EnvFeatureActionOptions} params.options `wait`, `timeout` and `interval` (milliseconds), `signal`
  * @param {State} params.state library state
+ * @param {EnvFeatureClock} clock the clock of the wait; a test replaces it
  * @returns {Promise<EnvFeatureActionResult>} a promise that resolves to what came of the uninstall
  */
-export async function uninstallEnvFeature({
-  featureId,
-  options,
-  state,
-}: {
-  featureId: string;
-  options?: EnvFeatureActionOptions;
-  state: State;
-}): Promise<EnvFeatureActionResult> {
-  return actOnEnvFeature({ action: 'uninstall', featureId, options, state });
+export async function uninstallEnvFeature(
+  {
+    featureId,
+    options,
+    state,
+  }: {
+    featureId: string;
+    options?: EnvFeatureActionOptions;
+    state: State;
+  },
+  clock: EnvFeatureClock = realEnvFeatureClock
+): Promise<EnvFeatureActionResult> {
+  return actOnEnvFeature(
+    { action: 'uninstall', featureId, options, state },
+    clock
+  );
 }

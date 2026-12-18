@@ -29,6 +29,14 @@ describe('the access area feature', () => {
     });
   });
 
+  test('1b: the area is direct, as the areas that a service account reaches by the scope of its token (not an area of Access Management)', () => {
+    const area = ACCESS_AREAS.find((candidate) => candidate.id === 'feature');
+    expect(area?.domain).toBe('direct');
+    expect(area?.domain).toBe(
+      ACCESS_AREAS.find((candidate) => candidate.id === 'release')?.domain
+    );
+  });
+
   test('2: each scope of the features API belongs to this area and to no other', () => {
     expect(areaOfScope('fr:idc:feature:read')).toBe('feature');
     expect(areaOfScope('fr:idc:feature:*')).toBe('feature');
