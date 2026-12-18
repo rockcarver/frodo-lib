@@ -122,9 +122,9 @@ which prints two results:
 
 - `code=false` only when **every** file is on the non-code list: root `*.md`,
   `docs/`, `LICENSE`, `decisions/`, `.claude/skills/`, `.claude/rules/`, and
-  under `.github/` the issue templates, the pull request templates
-  (`PULL_REQUEST_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md` and the lower case
-  `pull_request_template.md`), `README.md` (only typedoc reads it), the Issue
+  under `.github/` the issue templates, the pull request templates (the folder
+  `PULL_REQUEST_TEMPLATE/` and the files `PULL_REQUEST_TEMPLATE.md` and
+  `pull_request_template.md`), the Issue
   Concierge's folder `issue-concierge/` and pin `issue-concierge.yml`, `aw/`,
   `instructions/`, the Record Keeper's pin `record-keeper.yml` and kit folder
   `record-keeper/`, `scripts/`, every workflow file except `pipeline.yml`,
@@ -132,7 +132,8 @@ which prints two results:
   counts as code, including `package.json`, the lockfile, `scripts/`, `src/`,
   `.gitattributes` (its `src/test/golden/** -text` line decides how the golden
   files are checked out, and the classifier sees names, not lines),
-  `pipeline.yml` and the classifier itself. API errors, more than 3000
+  `.github/README.md` (`src/claudeRules.test.ts` checks that the file a rule
+  links to exists), `pipeline.yml` and the classifier itself. API errors, more than 3000
   changed files, a missing classifier, pushes, `workflow_dispatch` and
   release runs all resolve to `code=true`, so the filter can only ever skip
   work, never hide it.
@@ -178,9 +179,9 @@ non-code:
   `.claude/rules/`;
 - under `.github/`: `instructions/`, `ISSUE_TEMPLATE/`, the pull request
   templates (`PULL_REQUEST_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`,
-  `pull_request_template.md`), `README.md` (covered by `**/README.md`),
-  `CODEOWNERS`, `dependabot.yml`, `copilot-instructions.md`, and the Record
-  Keeper's pin `record-keeper.yml` and kit folder `record-keeper/`;
+  `pull_request_template.md`), `CODEOWNERS`, `dependabot.yml`,
+  `copilot-instructions.md`, and the Record Keeper's pin `record-keeper.yml`
+  and kit folder `record-keeper/`;
 - the Issue Concierge's files: its pin `.github/issue-concierge.yml`, its folder
   `.github/issue-concierge/`, `.github/aw/`, and the scripts
   (`.github/scripts/*.mjs`) and workflow definitions (`.github/workflows/*.yml`
