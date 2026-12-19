@@ -376,6 +376,25 @@ describe('a scope that cannot be read', () => {
     }
   );
 
+  it('does not run a getter that answers a subject, and refuses the scope', async () => {
+    let runs = 0;
+    const subjects = ['other'];
+    Object.defineProperty(subjects, 0, {
+      get: () => {
+        runs++;
+        return 'mid';
+      },
+    });
+    const counting = countingReaders(realm());
+    const failure = await readJourneysSecuritySource(
+      { state, scope: { subjects } },
+      counting.readers
+    ).catch((error) => error);
+    expect(failure.message).toBe(SECURITY_SCOPE_NOT_READABLE);
+    expect(runs).toBe(0);
+    expect(counting.log).toEqual([]);
+  });
+
   it('reads only the members that the scope has itself: subjects that a prototype holds narrow nothing', async () => {
     const world = realm();
     const counting = countingReaders(world);

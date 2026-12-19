@@ -66,8 +66,9 @@ function holdsCycle(
         continue;
       }
       const callee = top.next[top.at++];
-      if (callee === top.name || done.has(callee)) continue;
+      if (callee === top.name) continue;
       if (onPath.has(callee)) return true;
+      if (done.has(callee)) continue;
       onPath.add(callee);
       stack.push({ name: callee, next: calleesByName(callee), at: 0 });
     }

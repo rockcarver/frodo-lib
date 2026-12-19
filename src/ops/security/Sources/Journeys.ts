@@ -194,14 +194,13 @@ function subjectsOfScope(scope: unknown): Set<string> | undefined {
       throw refusal();
     const subjects = new Set<string>();
     for (let index = 0; index < list.length; index++) {
-      const entry = Object.getOwnPropertyDescriptor(list, index);
-      if (
-        entry === undefined ||
-        !Object.hasOwn(entry, 'value') ||
-        typeof entry.value !== 'string'
-      )
-        throw refusal();
-      subjects.add(entry.value);
+      // an own data property only: a hole and a getter have no value, and the getter is never run
+      const value: unknown = Object.getOwnPropertyDescriptor(
+        list,
+        index
+      )?.value;
+      if (typeof value !== 'string') throw refusal();
+      subjects.add(value);
     }
     return subjects;
   } catch {

@@ -88,6 +88,13 @@ describe('the closure of a scope', () => {
     expect(scopeOf({ a: ['p'], p: ['q'], q: ['p'] }, ['a']).widened).toBe(true);
   });
 
+  it('is widened by a cycle that only the second of two subjects reaches', () => {
+    const calls = { a: ['b'], b: [], c: ['d'], d: ['c'] };
+    expect(scopeOf(calls, ['a']).widened).toBe(false);
+    expect(scopeOf(calls, ['a', 'c']).widened).toBe(true);
+    expect(scopeOf(calls, ['c', 'a']).widened).toBe(true);
+  });
+
   it.each([
     ['two journeys', { a: ['b'], b: ['a'] }],
     ['three journeys', { a: ['b'], b: ['c'], c: ['a'] }],
