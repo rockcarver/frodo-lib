@@ -37,7 +37,16 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBES = path.join(REPO, 'test', 'pack-smoke');
 const PKG = '@rockcarver/frodo-lib';
-const MAX_UNPACKED_BYTES = 30 * 1024 * 1024;
+/**
+ * The most that the unpacked package may hold: the sum of the sizes of the files that `npm pack` puts in the tarball.
+ * It is a tripwire, not a limit of npm: growth of the package is a thing that a person sees and decides.
+ * It was 30 MiB, set with the one ES module build
+ * (decisions/0020-frodo-lib-ships-one-es-module-build-that-commonjs-programs-can-require.md), and main passed it on
+ * 2026-12-19 at 31,475,103 bytes. The published package grew from 27,804,565 bytes (5.0.0-70) to 31,158,370 bytes
+ * (5.0.0-80), about 0.3 MB for each prerelease, and the source maps are about half of it. 32 MiB leaves room for six
+ * or seven more prereleases at that rate. Every further raise is a decision for the maintainer.
+ */
+const MAX_UNPACKED_BYTES = 32 * 1024 * 1024;
 
 /** The `exports` map the package must have (decisions/0020). */
 const EXPECTED_EXPORTS = {
