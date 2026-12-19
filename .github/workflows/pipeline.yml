@@ -189,7 +189,8 @@ jobs:
             src/decisionRecords.test.ts \
             src/dependabotPolicy.unit.test.ts \
             src/dependabotWorkflow.unit.test.ts \
-            src/index.test.ts
+            src/index.test.ts \
+            src/mcp/skills/McpSkillFolders.unit.test.ts
 
   build:
     name: Build

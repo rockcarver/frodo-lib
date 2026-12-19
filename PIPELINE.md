@@ -256,6 +256,9 @@ only the tests that validate files the filter treats as non-code:
   [gearsnlevers/dependabot-auto-merge-action](https://github.com/gearsnlevers/dependabot-auto-merge-action),
   which has its own tests;
 - `src/index.test.ts`: the contributor guide the export guard points at.
+- `src/mcp/skills/McpSkillFolders.unit.test.ts`: every folder of `src/mcp/skills/`
+  against the check script and the capability ids of the library, and the
+  digest that the contributor guide prints for the template of a skill.
 
 A code change runs the same tests again in the full suite, so this job only
 gives the answer sooner. `src/pipelineWorkflow.test.ts` fails when a test that

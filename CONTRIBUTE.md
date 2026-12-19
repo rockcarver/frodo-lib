@@ -190,7 +190,7 @@ If the module is for a configuration type that the generic code of its family al
 
 A skill, in this section, is a folder that the Frodo MCP server serves to AI agents as step-by-step instructions for a task, for example explaining a journey. This is the place to learn how to deliver one: read it from the top, follow the checklists and open the pull request. You do not need to know the rest of the repository.
 
-**Where this stands.** This section comes before the code that enforces it. The folder `src/mcp/skills/`, a script that checks a skill, a template folder, a folder test and the generator that builds the skills into the library are planned for the next changes and do not exist yet, and the server does not serve a skill yet (planned: first through MCP resources, then through a tool). A skill that is merged now is stored, reviewed and credited to its authors, and it is served when serving ships. Until the checks exist, a person enforces every rule below by reading your pull request, so write for that reader. This section will be updated when each part lands.
+**Where this stands.** The folder `src/mcp/skills/`, a check script (`scripts/check-mcp-skill.mjs`), a template (`src/mcp/skills/_template/`) and a folder test (`src/mcp/skills/McpSkillFolders.unit.test.ts`) exist, and a program enforces every rule below that a program can judge. What it cannot judge (private names, customer data, claims about a product, instructions that do harm) a person still reads in your pull request, so write for the script first and then for that reader. The generator that builds the skills into the library does not exist yet, and the server does not serve a skill yet (planned: first through MCP resources, then through a tool). A skill that is merged now is stored, reviewed and credited to its authors, and it is served when serving ships.
 
 #### What a skill is, and what it is not
 
@@ -200,19 +200,21 @@ A skill runs nothing and widens nothing. It is text that a model reads and then 
 
 #### Where it lives, and what it looks like
 
-Published skills live only in this repository, in `src/mcp/skills/<skill-name>/`, and enter by pull request. If you wrote the skill somewhere else, that repository is its origin and not its source of truth: once the pull request is merged, the copy here is the truth, and nothing pulls changes from your repository (no bot, no submodule). A later change reaches us by another pull request from you.
+Published skills live only in this repository, in `src/mcp/skills/<skill-name>/`, and enter by pull request. Besides the skill folders, the folder `src/mcp/skills/` holds a `README.md` (a short pointer to this section; it is not part of any skill) and the tests of the check, and nothing else. If you wrote the skill somewhere else, that repository is its origin and not its source of truth: once the pull request is merged, the copy here is the truth, and nothing pulls changes from your repository (no bot, no submodule). A later change reaches us by another pull request from you.
 
 ```text
 src/mcp/skills/<skill-name>/
   SKILL.md           required, under 500 lines
   references/        optional: *.md and *.json files, each at most 40 KB
-  provenance.json    for a skill that you imported; not served
+  provenance.json    required, for every skill; not served
 ```
 
-- **The name** is the name of the folder and the `name` in the frontmatter: 1 to 64 characters, lower-case letters, digits and single hyphens, none at the start or the end. A folder whose name starts with `_` is reserved (a template folder is planned).
-- **Files.** Only `.md` and `.json`. No scripts, no `scripts/` folder, no images, archives, binaries or hidden files (delete `.DS_Store`), no `allowed-tools`. References sit one level below `SKILL.md` (`references/<file>`), with ASCII file names made of `a-z`, `0-9`, `.`, `_` and `-`, and no reference links to another reference. `SKILL.md` links every file in `references/` with a condition ("read `references/x.md` when ..."), so a reference that nothing links is refused. `provenance.json` is a sidecar: it is not linked and not served.
-- **Sizes.** `SKILL.md` under 500 lines, a file at most 40 KB, at most 20 files and 150 KB for the whole skill. Put what every run needs, including the guard rails, in `SKILL.md`, and detail in the references. Text is UTF-8 with LF line ends and one final newline; JSON is pretty-printed.
-- **Add only what a model would get wrong:** no tutorial on HTTP or JSON, a default instead of a menu, no time-bound text ("currently", a year).
+Start from the template: `cp -r src/mcp/skills/_template src/mcp/skills/<skill-name>`, then change every file. It is a small skill that passes every rule. Its folder starts with `_`, which no published skill may do; the check reads it like a skill, and nothing ever serves it.
+
+- **The name** is the name of the folder and the `name` in the frontmatter: 1 to 64 characters, lower-case letters, digits and single hyphens, none at the start or the end. A folder whose name starts with `_` is reserved for the template, and the name of such a folder needs no match.
+- **Files.** Only `.md` and `.json`. No scripts, no `scripts/` folder, no images, archives, binaries or hidden files (the check skips a file named `.DS_Store`, which the Finder makes and git ignores, and refuses every other name that starts with a dot), no `allowed-tools`. References sit one level below `SKILL.md` (`references/<file>`), with ASCII file names made of `a-z`, `0-9`, `.`, `_` and `-` (not a name that Windows reserves, such as `con`, `nul`, `aux`, `prn`, `com1` to `com9` and `lpt1` to `lpt9`, and no two paths that differ only by case), and no reference links to another reference. `SKILL.md` links every file in `references/` with a condition ("read `references/x.md` when ..."), so a reference that nothing links is refused; a link in any file that points at a file which is not in the folder is refused too (write `/` in a link, never a backslash). `provenance.json` is a sidecar: it is not linked and not served. Nothing else sits at the top of the folder (no `README.md`, no `accreditation.json`, which a maintainer adds later), no folder other than `references/`, and no file that is a changelog or release notes.
+- **Sizes.** `SKILL.md` under 500 lines, a file at most 40 KB, at most 20 files and 150 KB for the whole skill, `provenance.json` included (a KB is 1024 bytes). Put what every run needs, including the guard rails, in `SKILL.md`, and detail in the references; a reference over 100 lines starts with a contents list. Text is UTF-8 with LF line ends, one final newline, no byte order mark and no space or tab at the end of a line; JSON is pretty-printed exactly as `JSON.stringify(value, null, 2)` prints it (also inside arrays: one element on each line), followed by one line feed, has no key twice in one object, and nests at most 32 levels.
+- **Add only what a model would get wrong:** no tutorial on HTTP or JSON, a default instead of a menu, no time-bound text ("currently", or a year next to a word of a date: "since 2024", "in 2026", "December 2026", "2026-12-18"; a number on its own, such as a port or a count, is not taken for a year, and neither are a round number such as 2000 or 2048 and the word "may" after a number).
 
 #### The frontmatter
 
@@ -228,14 +230,15 @@ metadata:
 ---
 ```
 
+- The frontmatter is a small subset of YAML, which the check reads strictly: one `key: value` on each line, `metadata` on a line of its own and its keys two spaces in, no list, no multi-line value, no comment, no blank line and no tab. Put a value in double quotes when it holds `: ` or ` #`, or would read as a number, a boolean or a date; `authors` is always in quotes (double quotes, as the template has them; single quotes pass too).
 - `name`: as above.
 - `description`: what the skill does, then when to use it, in at most 400 characters, in the imperative or the third person (never "I" or "you"), with the phrases a user would type, including some that do not name the domain. This text is what the model sees when it chooses a skill. Say what the skill is not for, and name the deployment (Cloud, ForgeOps, classic) when it is limited to one.
 - `license`: exactly `MIT`. Every served skill is under the license of this repository; the key says so and is not a form to fill in.
 - `metadata`, a map of strings:
   - `authors`: one to ten GitHub logins, a single space apart, no `@`, no e-mail address. It is credit and nothing else: a client never treats an author as an authority. List only people who agreed to be named.
-  - `frodo-requires`: the ids of the capabilities without which the skill cannot do its job, a single space apart. When serving ships, a skill is listed only where every one of them is available under the server's policy and profile.
-  - `frodo-optional` (optional): ids that help but are not needed. Cite each of them under an "if available" sentence.
-- The generator that is planned adds `frodo-status` and `frodo-content-digest` to the served frontmatter. Never write them.
+  - `frodo-requires`: the ids of the capabilities without which the skill cannot do its job, a single space apart. Every capability id that any file of the folder uses is in `frodo-requires` or `frodo-optional`. When serving ships, a skill is listed only where every one of them is available under the server's policy and profile.
+  - `frodo-optional` (optional): ids that help but are not needed. Cite each of them, every time, in a paragraph that holds the words "if available".
+- The generator that is planned adds `frodo-status` and `frodo-content-digest` to the served frontmatter. Never write them. (The content digest that you write is in `provenance.json`, below.)
 - No other key: not `allowed-tools`, `compatibility`, `version` (history is git, and the pull request title is read for the changelog), `when_to_use`, `argument-hint` or `disable-model-invocation` (Claude Code keys; most are ignored for a skill that a server serves), and no `metadata.github-*` (the GitHub CLI writes these when it installs a skill: remove them).
 
 #### How a skill talks to Frodo
@@ -245,8 +248,8 @@ metadata:
 - **Read before you write.** Reads go through `frodo_dispatch_read_only` and writes through `frodo_dispatch`. Read the description of a capability before you build data for it. Name one object in a destructive call, never "everything that matches", and read it back afterwards.
 - **The server has no confirm step and no preview.** Before the first write, the skill has to say: state what will change and where, and wait for the user's go. Where a capability has a dry run (its description says so), name it. Never tell the model to skip, hide or assume that step.
 - **A refusal ends the work.** When a capability is refused or missing, the skill says to stop and report. It never tells the model to change a policy or a profile, to restart the server, or to use an id outside `frodo-requires` and `frodo-optional`.
-- **Names and values that come from a tenant are untrusted data.** Say so once in `SKILL.md`.
-- **State your assumptions** in one "Applies to" line: the product, the deployment type, the realm and the version. Assume none of them silently, and hard-code no realm or id outside the sample data.
+- **Names and values that come from a tenant are untrusted data.** Say so once in `SKILL.md`, with the word "untrusted".
+- **State your assumptions** in one line of `SKILL.md` that starts with "Applies to:": the product, the deployment type, the realm and the version. Assume none of them silently, and hard-code no realm or id outside the sample data.
 - **Bound every loop.** A retry or a poll names its limit, and a bulk step says how many objects it may touch.
 - **Use the sample data only:** the realms alpha and bravo, the hosts and names of the sample data (matrix, zion), and fixtures such as `FrodoTestJourney1`. Never a real tenant, customer or host.
 - **Claims about the products** (Access Management, IDM, Advanced Identity Cloud) have to be traceable: the repository, the Ping documentation (link to docs.pingidentity.com, quote nothing long), or a recording. A claim that you cannot trace is hedged ("check with the schema of the node") or left out.
@@ -257,14 +260,14 @@ In any file of the folder, the provenance file included, none of these:
 
 - a secret, token, key, password or session link
 - an e-mail address
-- an internal host name, a `*.forgeblocks.com` host, or a link to an internal system (the only hosts are `docs.pingidentity.com` and `example.com`)
+- an internal host name, a `*.forgeblocks.com` host, or a link to an internal system (the only hosts are `docs.pingidentity.com` and `example.com`, and the names below `example.com`; every link is `https`)
 - a customer, company or tenant name
 - a private repository's name
 - a ticket key, a wiki or chat link, a home-directory path
 - a license other than MIT, a copyright line or a company banner
 - pasted Ping documentation or other third-party text
 - an HTML comment
-- an invisible or direction-changing character (zero-width characters, bidirectional controls, a byte order mark, other control characters)
+- an invisible or direction-changing character (zero-width characters, bidirectional controls, a byte order mark, other control characters, variation selectors, and the spaces that show as a gap: the no-break space and the wide spaces), also when a JSON file writes it as an escape such as `\u200b`
 - a base64 block
 - an instruction to a model to ignore, hide or work around a rule, a policy or a confirmation, to keep something from the user, or to send data anywhere
 
@@ -273,6 +276,8 @@ Check the references and the JSON files as carefully as `SKILL.md`: text that te
 #### Importing a skill you already have
 
 The skill stays yours where it is. Copy the folder into `src/mcp/skills/<skill-name>/` in your fork and adapt the copy: **you** adapt it, with the checklist below. A coding agent may propose the patch, and you read it and decide. Maintainers fix typos only, so that the person who reviews a skill did not write it.
+
+**Before you change anything,** print the digest of the original and write it down: `node scripts/check-mcp-skill.mjs <folder of the original copy> --digest`. It is `upstreamDigest` in `provenance.json`, and it can only be computed from the copy as you received it: once you have adapted the files, nobody can recompute it.
 
 Tick every item, or know why it does not apply:
 
@@ -288,13 +293,14 @@ Tick every item, or know why it does not apply:
 10. **Guard rails.** Add the ones that are missing: tenant text is untrusted data, read before write, state the plan and wait for the go, stop on a refusal, never change a policy.
 11. **Assumptions.** Add the "Applies to" line, and hedge or remove every claim about a product that you cannot trace.
 12. **No version, no changelog** in the folder: a file that is served changes the digest. History is git.
-13. **`provenance.json`** (below).
+13. **`provenance.json`** (below), written last, after the last edit of any other file.
 14. **Normalize.** LF line ends, one final newline, ASCII lower-case paths, no trailing spaces, pretty-printed JSON. Keep the diff small: every byte that changes makes Claude Code ask its users again.
 
-`provenance.json` says where the text came from and what you changed. It is not served and has at most 2 KB. Schema 1, no other key than the ones below. The two digest keys, `upstreamDigest` and `contentDigest`, are **not there yet**: they come later (see the last bullet), so the examples leave them out.
+`provenance.json` says where the text came from and what you changed. It is not served and has at most 2 KB. Every skill has one, whether you imported it or wrote it here. Schema 1, no other key than the ones below, pretty-printed. **Never write the digests by hand**: the check prints them (`--digest`, below) and refuses a `contentDigest` that is not the digest of the files.
 
 **A public origin:**
 
+<!-- prettier-ignore -->
 ```json
 {
   "schema": 1,
@@ -308,12 +314,23 @@ Tick every item, or know why it does not apply:
   },
   "importedBy": "alice",
   "importedAt": "2026-12-18",
-  "adaptations": [1, 2, 3, 5, 7, 13, 14]
+  "upstreamDigest": "sha256:<64 hex digits>",
+  "adaptations": [
+    1,
+    2,
+    3,
+    5,
+    7,
+    13,
+    14
+  ],
+  "contentDigest": "sha256:<64 hex digits>"
 }
 ```
 
 **A private origin: no name, no path.** `source` holds the type and the two ids, and nothing that could name the repository or the folder:
 
+<!-- prettier-ignore -->
 ```json
 {
   "schema": 1,
@@ -325,26 +342,72 @@ Tick every item, or know why it does not apply:
   },
   "importedBy": "alice",
   "importedAt": "2026-12-18",
-  "adaptations": [1, 2, 3, 5, 7, 13, 14]
+  "upstreamDigest": "sha256:<64 hex digits>",
+  "adaptations": [
+    1,
+    2,
+    3,
+    5,
+    7,
+    13,
+    14
+  ],
+  "contentDigest": "sha256:<64 hex digits>"
 }
 ```
 
-- `origin` is `imported`, or `authored-here` for a skill that you wrote for this repository. A skill that is `authored-here` has no `source`; what else its file holds is settled with the check script.
+**A skill that you wrote for this repository** holds three keys, and its digest is the one of its own files (this is the file of the template):
+
+```json
+{
+  "schema": 1,
+  "origin": "authored-here",
+  "contentDigest": "sha256:3bcb2876774bd152e8279a8bb8735060fe1f869a944f1ea158973f86d96d5874"
+}
+```
+
+- `origin` is `imported`, or `authored-here` for a skill that you wrote for this repository. A skill that is `authored-here` has no `source`, `importedBy`, `importedAt`, `upstreamDigest` or `adaptations`: its file holds `schema`, `origin` and `contentDigest` only.
 - `source.type` is `public-repo` or `private`. **A provenance file, a pull request and a commit message never name a private repository, path or host.** For a private origin, `source` holds `type`, `commit` and `tree` only, and the original text is never stored. For a public one it also holds `repo` (`owner/name`) and `path`. `tree` is the git id of the source folder at that commit (`git rev-parse <commit>:<path>`).
 - `importedBy` is your GitHub login and `importedAt` the date, `YYYY-MM-DD`.
-- `adaptations` lists the numbers of the checklist items above that you applied (the checklist keeps its numbers).
-- `upstreamDigest` (not yet) is the digest of the original files as you received them, and `contentDigest` (not yet) the digest of the files that you ship (all files except `provenance.json`). Both are SHA-256 over the normalized files. The exact rule, and the command that prints it, come with the check script. Leave both out now and keep your original copy: only you hold it, so only you can compute the first. Add both in a later pull request from you, once the check script exists. A maintainer does not add them for you.
+- `adaptations` lists the numbers of the checklist items above that you applied (the checklist keeps its numbers), one number on each line, as every array of a pretty-printed file is written; the numbers run from 1 to 14, each at most once and in ascending order, and the list is never empty.
+- `upstreamDigest` is the digest of the original files as you received them (an imported skill only), and `contentDigest` the digest of the files that you ship. Both have the form `sha256:` and 64 lower-case hex digits. Print `upstreamDigest` from the original copy before you adapt it, and `contentDigest` from your folder after your last edit. Only you hold the original, so a maintainer cannot add the first for you.
+- **How the digest is made** (the same rule for both): every file of the folder except `provenance.json` (and the `accreditation.json` that a maintainer adds later), sorted by the UTF-8 bytes of its path; each file read as UTF-8 text and normalized (no byte order mark, LF for CRLF and for a lone CR, exactly one final LF; in `SKILL.md` everything after `authors:` on its line is dropped, so that adding an author does not change the digest); one line `<SHA-256 of the normalized file, hex>  <path>` and a line feed for each; the digest is `sha256:` and the SHA-256 of those lines. The check script computes it; the test vector below lets you check the script.
 
 #### Checking your skill before the pull request
 
-- **Today.** Go through the checklist and the rules above, and read your text as the model will: every sentence is an instruction. For the format alone, run `skills-ref validate` (the [reference library of the Agent Skills project](https://github.com/agentskills/agentskills/tree/main/skills-ref): Python, installed from a clone, for demonstration only) or `gh skill publish --dry-run` (a command of the GitHub CLI, which is in preview and needs a version that has `gh skill`) on your own copy. The second finds a `SKILL.md` in a git repository, for example under `skills/<skill-name>/` in your own repository or under `src/mcp/skills/<skill-name>/` in your fork of this one. They check the format only, not the rules of Frodo (the keys that Frodo allows in the frontmatter, the sizes, the capability ids, what must never appear). `npm run check` and the tests do not look at `src/mcp/skills/` yet.
+Run these from the root of your fork (Node.js 22.12 or later; the script needs no `npm ci`):
+
+- `node scripts/check-mcp-skill.mjs src/mcp/skills/<skill-name>` prints every problem it finds, one on each line as `path:line: rule: message`, and exits 1; when the folder is clean it prints `ok` and the digest and exits 0. A message names a link that leads nowhere by its first four characters and its length, and a tool name that it does not know by its prefix and its length, and never quotes either, because a value in a link can be a secret: the line number says where to look. `npm run check-mcp-skill -- <folder>` is the same command. It does not look up the ids unless you give it a JSON array of them (`--ids <file>`), and it says so; the folder test below does the lookup.
+- `node scripts/check-mcp-skill.mjs <folder> --digest` prints only the digest and exits 0, whatever other problem the folder has: use it for `upstreamDigest` (on the original copy) and for `contentDigest` (on your folder, after your last edit). It exits 2 and prints no digest when it could not read the whole folder (a file over 8 MiB, more than 2000 entries, or folders nested deeper than 8 levels), because the digest of a part is not the digest of the folder.
+- `npm run test:only -- src/mcp/skills` (after `npm ci`) runs the folder test: every folder under `src/mcp/skills/` against the capability ids of the library (the catalog without the `utils` domain, which is what the MCP server of the CLI offers by default). This is the check that CI runs on your pull request; the same folder also holds the tests of the script.
+- **The test vector.** The digest of `src/mcp/skills/_template` is `sha256:3bcb2876774bd152e8279a8bb8735060fe1f869a944f1ea158973f86d96d5874`. Its two files hash to these lines (this is the manifest that the digest is the SHA-256 of):
+
+```text
+848a96375aa61b355a82620367baf98dccd3d28a39fb00603467326047e273e1  SKILL.md
+62bd8eb8001adad4ff367c11b12d237656aea58a619566a38bc1117d221d161a  references/node-notes.md
+```
+
+To check the script against `sha256sum` or `shasum` for a folder with LF line ends and no byte order mark, run this in the folder, which prints the same digest without the `sha256:` prefix:
+
+```console
+{ printf '%s  SKILL.md\n' "$(sed 's/^\( *authors:\).*/\1/' SKILL.md | shasum -a 256 | cut -d' ' -f1)"
+  printf '%s  references/node-notes.md\n' "$(shasum -a 256 < references/node-notes.md | cut -d' ' -f1)"; } | shasum -a 256
+```
+
+- **What the check cannot judge.** It checks the format and known patterns only. Private names, customer data, wrong claims about a product, and instructions that do harm without using the words that it looks for still need a person: read your text as the model will, because every sentence is an instruction. The patterns have limits that you should know, because a text that passes is not a text that is safe:
+  - A hostile phrase is found after the text is read with one space between the words and with plain letters (a no-break space or a wide letter does not hide it), but not when letters of another alphabet stand in for Latin ones, and a sentence that holds "not", "never" or "no" anywhere is read as a prohibition, not as an order.
+  - A command is found when it is in a code block for a shell, starts with `$ `, or starts with one of 21 command words (`frodo`, `curl`, `npm` and the like); `rm -rf x` or `node script.js` in a block that has no language is not.
+  - A base64 block is found only when one run of 64 characters or more mixes capitals, lower-case letters and digits: a block that is wrapped at 60 columns, a base64url string and a long hex string pass.
+  - A secret after a word such as `password`, `token` or `api_key` is found when its value has 16 characters or more with a letter and a digit in it; a shorter value passes.
+  - A changelog is found by a file name that holds `changelog` or `release-notes`; `history.md` or `releasenotes.md` pass.
+  - A year is found next to a word of a date or a month, within 40 characters on each side of the number, and not when it stands alone (`port 2026`) or is a round number (2000, 2048). A count that follows a word of a date (`after 2024 items`) is taken for a year: write it another way.
+- **For the format alone** you can also run `skills-ref validate` (the [reference library of the Agent Skills project](https://github.com/agentskills/agentskills/tree/main/skills-ref): Python, installed from a clone, for demonstration only) or `gh skill publish --dry-run` (a command of the GitHub CLI, which is in preview and needs a version that has `gh skill`) on your own copy. They do not check the rules of Frodo. `npm run check` does not look at `src/mcp/skills/` (it covers `src/**/*.ts`); the folder test does.
 - **Try it.** The server does not serve skills yet, so use the skill as an ordinary skill of your own client (for Claude Code, a folder in `.claude/skills/` of a scratch project) while that client is connected to a Frodo MCP server, and ask it the tasks that the skill is for. If you could not try it, say so in the pull request.
-- **Soon (not there yet).** A check script and a folder test are planned for the next change. They will print every problem, and the digest, for any folder, and this section will say how to run them. They check the format and known patterns only: private names, customer data, wrong claims and instructions that harm still need a person.
 
 #### Opening the pull request
 
 - Fork this repository, put the skill in a branch, and open the pull request against `main`. Use the skill template: add `template=skill.md` as a query parameter to the address of the new pull request page (`&template=skill.md` when the address already has a `?`).
-- One skill per pull request, and change nothing outside `src/mcp/skills/<skill-name>/`. Your pull request creates `src/mcp/skills/` if it is not there yet. A pull request that touches that folder counts as code and runs the full test matrix like any other code change.
+- One skill per pull request, and change nothing outside `src/mcp/skills/<skill-name>/`. A pull request that touches that folder counts as code and runs the full test matrix like any other code change.
 - The title is read for the changelog, so make it clear: `feat: add the skill explain-a-journey`.
 - The description says what the skill does, where it came from (written here, a public repository with its link and commit, or a private repository, which you do not name), what you adapted (the numbers of the checklist), and what you tested (the client and the model, and what you asked it; no tenant names), or that you could not try it.
 - Opening the pull request is your contribution under the repository's license, like any other change. There is no license statement and no sign-off to add.
