@@ -12,9 +12,9 @@ export interface JourneyScope {
   /**
    * Whether the nodes of journeys outside the closure could still change a
    * record of a subject, so that the read must not leave them out. That is
-   * so when the closure holds a cycle of two journeys or more, or when the
-   * journeys that reach the closure and the closure itself are as many as the
-   * nesting that the analysis follows. See {@link scopeOfJourneys}.
+   * so when the closure holds a cycle of two journeys or more, or when a chain
+   * of more journeys than the analysis follows (its nesting limit) can run
+   * through the closure. See {@link scopeOfJourneys}.
    */
   widened: boolean;
 }
@@ -77,6 +77,53 @@ function holdsCycle(
 }
 
 /**
+ * Whether a chain of journeys that evaluate each other, longer than `nesting`,
+ * can run through `region`: the longest chain of a region without a cycle,
+ * and, when the region holds one, the number of its journeys, which no path
+ * can exceed. A journey that names itself is no step of a chain. Iterative
+ * (the order of Kahn), so that a chain of ten thousand journeys cannot
+ * overflow the stack.
+ */
+function holdsLongChain(
+  region: Set<string>,
+  calleesByName: (name: string) => string[],
+  nesting: number
+): boolean {
+  // no path of `nesting` journeys or fewer is too long, cycle or not
+  if (region.size <= nesting) return false;
+  const waiting = new Map<string, number>();
+  for (const name of region) waiting.set(name, 0);
+  for (const name of region)
+    for (const callee of calleesByName(name))
+      if (callee !== name && region.has(callee))
+        waiting.set(callee, (waiting.get(callee) as number) + 1);
+  // the journeys of the longest chain that ends at a journey, counting it
+  const chain = new Map<string, number>();
+  const ready: string[] = [];
+  for (const [name, callers] of waiting)
+    if (callers === 0) {
+      ready.push(name);
+      chain.set(name, 1);
+    }
+  let placed = 0;
+  let longest = 0;
+  while (ready.length) {
+    const name = ready.pop() as string;
+    const length = chain.get(name) as number;
+    placed++;
+    longest = Math.max(longest, length);
+    for (const callee of calleesByName(name))
+      if (callee !== name && region.has(callee)) {
+        chain.set(callee, Math.max(chain.get(callee) ?? 1, length + 1));
+        const left = (waiting.get(callee) as number) - 1;
+        waiting.set(callee, left);
+        if (left === 0) ready.push(callee);
+      }
+  }
+  return placed < region.size || longest > nesting;
+}
+
+/**
  * The journeys that a read for given subjects must read the gates of.
  *
  * A record of a journey is made from its own nodes, the nodes of every journey
@@ -92,9 +139,15 @@ function holdsCycle(
  * - the closure holds a cycle of two journeys or more: which of them was
  *   reached first, and so where the cycle was cut, depends on a journey outside
  *   the cycle that calls into it, and that journey's path depends on its gates;
- * - the closure and the journeys that reach it together are as many as the
- *   deepest nesting that the analysis follows: how far a path may go depends
- *   on how many journeys were on it already, however far above.
+ * - a chain of more journeys than the analysis follows can run through the
+ *   closure: how far a path may go depends on how many journeys were on it
+ *   already, however far above. The analysis cuts a path when `nesting`
+ *   journeys are on it, so a chain of 64 journeys is followed whole and a chain
+ *   of 65 is not. The chains that count are those of the journeys that reach
+ *   the closure, the closure itself and the journeys below it (the region):
+ *   journeys that merely share a callee make no longer chain, however many they
+ *   are, and a cycle among the journeys that reach the closure counts the
+ *   region by its journeys, as no path can be longer.
  *
  * In both the read is widened to the gates of every journey. That costs the
  * reads that a full read of the gates makes, and never gives another record.
@@ -154,7 +207,7 @@ export function scopeOfJourneys(
         region.add(caller);
         upward.push(caller);
       }
-  return { closure, widened: region.size >= nesting };
+  return { closure, widened: holdsLongChain(region, calleesByName, nesting) };
 }
 
 /**

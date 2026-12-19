@@ -654,10 +654,14 @@ export interface SecurityBaselineComparison {
 
 /**
  * A narrowing of one read of a source to what a caller asks about. Only the
- * `journeys` source honours it, and only `subjects`: it reads what the analysis
- * of those journeys needs and nothing else, and answers with the records of
- * those journeys. Every other source ignores it and answers as it always does,
- * and so does a reader that was written before the scope existed.
+ * `journeys` source honours it, and only `subjects`: it answers with the records
+ * of those journeys. It reads the pages and inner evaluators of every journey,
+ * and the gates of the journeys that the subjects evaluate; the gates of the
+ * others are left unread, unless the read is widened to them (the coverage of
+ * the read says so). Every other source ignores the scope and answers as it
+ * always does, and so does a reader that was written before the scope existed.
+ * A scope without `subjects` narrows nothing, also when the member is
+ * misspelled: a caller that meant to narrow looks at `coverage.scoped`.
  *
  * @experimental
  */
@@ -665,7 +669,10 @@ export interface SecurityScope {
   /**
    * The subject ids to read: for the `journeys` source the names of journeys.
    * Absent or undefined, nothing is narrowed; an empty list asks about no
-   * subject, and a subject that the realm does not list is not an error.
+   * subject, and a subject that the realm does not list is not an error. The id
+   * of a finding is made from all findings of a run (a short id that two
+   * findings share is lengthened), so a caller that must show the ids of a
+   * full scan names every journey that could share one in the same list.
    */
   subjects?: readonly string[];
   /**
