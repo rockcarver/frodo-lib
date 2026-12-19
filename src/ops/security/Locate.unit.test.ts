@@ -272,6 +272,18 @@ describe('what is refused before anything is read', () => {
     expect(spies.readRealms).not.toHaveBeenCalled();
   });
 
+  it('does not take a check whose family is written in lower case for the family of the id', async () => {
+    const lower = { ...journeyCheck, family: 'jrn' } as SecurityCheck;
+    const spies = dependencies({ journeys: ['bravo'] });
+    const result = await locate(
+      idOf(journeyCheck, 'bravo'),
+      { checks: [lower] },
+      spies.dependencies
+    );
+    expect(result.refusal?.reason).toBe('unknown-family');
+    expect(spies.journeys).not.toHaveBeenCalled();
+  });
+
   it('refuses a family whose checks do not apply to the deployment, and one whose source has no component', async () => {
     const spies = dependencies({ journeys: ['bravo'] });
     const cloudOnly = checks.map((check) => ({
@@ -1177,6 +1189,54 @@ describe('the bounds of a search', () => {
     expect(result.searched.realms).toEqual(['/alpha']);
     expect(two.journeys).toHaveBeenCalledTimes(1);
     expect(result.complete).toBe(false);
+  });
+
+  it('reads no list for the checks that come after the bound', async () => {
+    const family = journeyCheck.family;
+    const later = { ...clientCheck, family } as SecurityCheck;
+    const both = dependencies({
+      journeys: ids,
+      clients: ['client-1', 'client-2'],
+    });
+    const result = await locate(
+      typed,
+      { checks: [journeyCheck, later], limits: { pairs: 10 } },
+      both.dependencies
+    );
+    expect(result.searched.pairs).toBe(10);
+    expect(result.complete).toBe(false);
+    expect(both.journeys).toHaveBeenCalledTimes(1);
+    expect(both.clients).not.toHaveBeenCalled();
+    expect(result.read.map((read) => read.source)).toEqual(['journeys']);
+    // and both are read when the bound is not reached
+    const whole = dependencies({ journeys: ids, clients: ['client-1'] });
+    const all = await locate(
+      typed,
+      { checks: [journeyCheck, later], limits: { pairs: 11 } },
+      whole.dependencies
+    );
+    expect(whole.clients).toHaveBeenCalledTimes(1);
+    expect(all.searched.pairs).toBe(11);
+    expect(all.complete).toBe(true);
+  });
+
+  it('works out the one subject of a check that does not use the element once, and not once for each element', async () => {
+    const fixed = {
+      ...journeyCheck,
+      id: 'xx.fixed-subject',
+      subject: { type: 'journey', id: 'all:{realm}' },
+    } as SecurityCheck;
+    const listed = dependencies({ journeys: ids });
+    const result = await locate(
+      idOf(fixed, 'all:/alpha'),
+      { checks: [fixed] },
+      listed.dependencies
+    );
+    expect(result.searched.pairs).toBe(1);
+    expect(result.status).toBe('found');
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0].subjectId).toBe('all:/alpha');
+    expect(result.complete).toBe(true);
   });
 
   it.each([

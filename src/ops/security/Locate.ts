@@ -445,8 +445,6 @@ export async function locateSecurityFinding(
   const subjectBound = limitOf(input.limits, 'subjects');
   const realmBound = limitOf(input.limits, 'realms');
   const pairBound = limitOf(input.limits, 'pairs');
-  let complete = true;
-
   if (needsRealm && input.realm === undefined) {
     let listed: ReturnType<typeof usableRealms>;
     let failure: string | undefined;
@@ -464,7 +462,6 @@ export async function locateSecurityFinding(
       ...(failure === undefined ? {} : { error: failure }),
     });
     realms = listed?.realms ?? [];
-    complete = failure === undefined && listed.complete;
   }
 
   const unsearched = new Set<string>();
@@ -611,10 +608,9 @@ export async function locateSecurityFinding(
   }
 
   const reads = result.read;
-  const wholeLists = reads.every(
-    (read) => read.status === 'not-applicable' || read.complete
-  );
-  complete = complete && wholeLists && !cut && unsearched.size === 0;
+  // a source that does not exist on the deployment has a whole (empty) list; a list that failed, was cut or has no lister is not whole
+  const complete =
+    reads.every((read) => read.complete) && !cut && unsearched.size === 0;
   return {
     ...result,
     status: candidates.length ? 'found' : 'not-found',
