@@ -10,6 +10,22 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-81] - 2026-12-19
+
+### Added
+- Added a check script, template, and folder test for MCP skills, facilitating pre-pull request validation of skill contributions (#1361).
+
+### Changed
+- Node type versions are now explicitly required at the API level, removing the default version assignment. This prepares for future updates without altering current behavior (#1367).
+
+### Fixed
+- Corrected the scoped journeys read by the longest chain of journeys, ensuring completeness of findings (#1366).
+
+### Security
+- Introduced `frodo.security.find(id, options)`, allowing retrieval of a security finding by its ID, reading only the necessary data. This feature is experimental (#1365).
+- Enabled reading of the journeys security source for specified journeys only, optimizing data retrieval (#1362).
+- Improved the console route output for bundled security checks, clarifying navigation paths in `frodo security describe` (#1360).
+
 ## [v5.0.0-80] - 2026-12-18
 
 ### Changed
@@ -3375,6 +3391,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-81]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-80...v5.0.0-81
 [v5.0.0-80]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-79...v5.0.0-80
 [v5.0.0-79]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-78...v5.0.0-79
 [v5.0.0-78]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-77...v5.0.0-78
