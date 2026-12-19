@@ -142,6 +142,9 @@ describe('the skills of the repository', () => {
     expect(nameOf('---\nname: "explain-a-journey\n---\n')).toBe(
       '"explain-a-journey'
     );
+    // a lone quote is no pair of quotes
+    expect(nameOf('---\nname: "\n---\n')).toBe('"');
+    expect(nameOf("---\nname: '\n---\n")).toBe("'");
     expect(nameOf('---\ndescription: x\n---\n')).toBeUndefined();
     // the script accepts the quoted form, so a skill that uses it passes the check as well as this test
     const { files } = check('_template');

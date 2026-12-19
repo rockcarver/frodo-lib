@@ -373,6 +373,15 @@ function forEachRun(text, isMember, visit) {
   }
 }
 
+/** `text` without the dots at its start and at its end: a loop, because `/\.+$/` would be quadratic on a long run of dots. */
+function trimDots(text) {
+  let from = 0;
+  let to = text.length;
+  while (from < to && text.charCodeAt(from) === 46) from++;
+  while (to > from && text.charCodeAt(to - 1) === 46) to--;
+  return text.slice(from, to);
+}
+
 const isWordChar = (code) => isLetterOrDigit(code) || code === 95;
 const isDottedChar = (code) =>
   isLetterOrDigit(code) || code === 95 || code === 46;
@@ -1134,10 +1143,15 @@ function readSentences(markdown) {
       starts.push({ offset: buffer.length, line: part.line });
       buffer += part.prose;
     }
+    // the sentences come in order, so the line of the last one is found by moving on from the line of the one before it
+    let current = 0;
     const lineOf = (offset) => {
-      let line = starts[0].line;
-      for (const start of starts) if (start.offset <= offset) line = start.line;
-      return line;
+      while (
+        current + 1 < starts.length &&
+        starts[current + 1].offset <= offset
+      )
+        current++;
+      return starts[current].line;
     };
     let start = 0;
     for (let i = 0; i < buffer.length; i++) {
@@ -1343,7 +1357,7 @@ const SECRET_VALUE_CHARS = (code) =>
   code === 45;
 
 function privateHostName(host) {
-  const lower = host.toLowerCase().replace(/^\.+|\.+$/g, '');
+  const lower = trimDots(host.toLowerCase());
   if (lower === '') return false;
   if (lower === 'forgeblocks.com' || lower.endsWith('.forgeblocks.com'))
     return true;
@@ -1611,6 +1625,7 @@ function scanPublicText(filePath, lines, add) {
       if (end - at - 7 >= 20) add(filePath, lineNo, 'secret', 'a bearer token');
     }
     for (const word of SECRET_WORDS) {
+      let valueEnd = 0; // where the value that this word read last ends
       for (
         let at = lower.indexOf(word);
         at !== -1;
@@ -1621,9 +1636,12 @@ function scanPublicText(filePath, lines, add) {
         if (line[cursor] !== ':' && line[cursor] !== '=') continue;
         cursor++;
         while (cursor < line.length && '"\' '.includes(line[cursor])) cursor++;
+        // a word inside the value of the one before reads the end of that value again: a part of it, with nothing new in it
+        if (cursor < valueEnd) continue;
         let end = cursor;
         while (end < line.length && SECRET_VALUE_CHARS(line.charCodeAt(end)))
           end++;
+        valueEnd = end;
         const value = line.slice(cursor, end);
         if (value.length >= 16 && /\d/.test(value) && /[A-Za-z]/.test(value))
           add(
@@ -1697,6 +1715,18 @@ function shown(value, max) {
   return `"${value.length > max ? `${value.slice(0, max)}...` : value}"`;
 }
 
+/**
+ * A value of the folder that a message names by its shape and never quotes: its first four characters and its length. A
+ * value that a link or a name holds may be a secret that glues to the letters around it, which no rule can tell from a word.
+ */
+function outline(value) {
+  const first = Array.from(value.slice(0, 8)).slice(0, 4).join('');
+  const length = characterCount(value);
+  return length <= 4
+    ? `"${first}" (${length} characters)`
+    : `"${first}..." (${length} characters)`;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The check.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1718,6 +1748,12 @@ function resolveLink(fromPath, target) {
   return base.join('/');
 }
 
+/**
+ * A link target is cut after this many characters: no path of a skill is longer than 200, and a longer target would cost its
+ * length once for every `](` of a line.
+ */
+const MAX_TARGET = 500;
+
 /** The targets of the markdown links of a line: inline `](target)`, autolinks `<...>` and reference definitions. */
 function linkTargets(line) {
   const targets = [];
@@ -1726,14 +1762,23 @@ function linkTargets(line) {
     at !== -1;
     at = line.indexOf('](', at + 2)
   ) {
-    let start = at + 2;
+    const start = at + 2;
     if (line[start] === '<') {
-      const end = line.indexOf('>', start);
-      if (end !== -1) targets.push(line.slice(start + 1, end));
+      const close = line.indexOf('>', start);
+      if (close !== -1)
+        targets.push(
+          line.slice(start + 1, Math.min(close, start + 1 + MAX_TARGET))
+        );
       continue;
     }
     let end = start;
-    while (end < line.length && line[end] !== ')' && line[end] !== ' ') end++;
+    while (
+      end < line.length &&
+      end - start < MAX_TARGET &&
+      line[end] !== ')' &&
+      line[end] !== ' '
+    )
+      end++;
     targets.push(line.slice(start, end));
   }
   const definition = /^ {0,3}\[[^\]]{1,200}\]:\s*(\S+)/.exec(line);
@@ -2182,7 +2227,7 @@ function run(files, options, out, result) {
             filePath,
             entry.line,
             'link-target',
-            `the link "${target.split(/[?#]/)[0].slice(0, 80)}" does not lead to a file of this skill${target.includes('\\') ? ' (write / in a link, never a backslash)' : ''}`
+            `the link ${outline(target.split(/[?#]/)[0])} does not lead to a file of this skill${target.includes('\\') ? ' (write / in a link, never a backslash)' : ''}`
           );
         } else if (
           filePath.startsWith('references/') &&
@@ -2230,6 +2275,18 @@ function markdownLinksTo(markdown, fromPath, target) {
     }
   }
   return false;
+}
+
+/** What is wrong with a name that is not a skill name, in a phrase that follows "the name". */
+function nameCause(value) {
+  if (characterCount(value) > LIMITS.nameMax)
+    return `is ${characterCount(value)} characters long`;
+  if (/[^a-z0-9-]/.test(value))
+    return 'holds a character that is not a lower-case letter, a digit or a hyphen (a capital letter, an underscore, a space)';
+  if (value.startsWith('-') || value.endsWith('-'))
+    return 'starts or ends with a hyphen';
+  if (value.includes('--')) return 'holds two hyphens in a row';
+  return 'is not a skill name';
 }
 
 function checkFrontmatter(frontmatter, settings, declared, add) {
@@ -2285,7 +2342,7 @@ function checkFrontmatter(frontmatter, settings, declared, add) {
       fail(
         name.line,
         'name',
-        `the name is 1 to ${LIMITS.nameMax} characters: lower-case letters, digits and single hyphens, none at the start or the end`
+        `the name ${nameCause(name.value)}: a name is 1 to ${LIMITS.nameMax} characters, lower-case letters, digits and single hyphens, none at the start or the end`
       );
     } else if (
       settings.folderName !== undefined &&
@@ -2380,7 +2437,7 @@ function checkFrontmatter(frontmatter, settings, declared, add) {
         fail(
           authors.line,
           'authors-count',
-          `one to ${LIMITS.authorsMax} GitHub logins`
+          `one to ${LIMITS.authorsMax} GitHub logins (this line has ${logins.filter((login) => login !== '').length})`
         );
       if (logins.some((login) => login === '') && authors.value !== '')
         fail(
@@ -2493,6 +2550,10 @@ function scanIdsAndTools(
     paragraphOf.push(current);
     paragraphText[current] += `${line.toLowerCase()}\n`;
   }
+  // whether the words "if available" stand in the paragraph: asked once for each paragraph, not for each id
+  const conditional = paragraphText.map((text) =>
+    text.includes('if available')
+  );
   lines.forEach((line, index) => {
     const lineNo = index + 1;
     // the id lists of the frontmatter declare the ids; they are not citations
@@ -2502,7 +2563,7 @@ function scanIdsAndTools(
     )
       return;
     forEachRun(line, isDottedChar, (run) => {
-      const trimmed = run.replace(/^\.+|\.+$/g, '');
+      const trimmed = trimDots(run);
       if (
         !trimmed.includes('.') ||
         trimmed.includes('..') ||
@@ -2526,8 +2587,7 @@ function scanIdsAndTools(
       const state = citations.get(trimmed);
       if (state) {
         state.cited = true;
-        if (!(paragraphText[paragraphOf[index]] ?? '').includes('if available'))
-          state.unconditional = true;
+        if (!conditional[paragraphOf[index]]) state.unconditional = true;
       }
     });
     forEachRun(line, isWordChar, (run) => {
@@ -2544,7 +2604,7 @@ function scanIdsAndTools(
           'tool-name',
           renamed
             ? `${run} is the old name of ${renamed}: write the new name`
-            : `${run} is not one of the five tools of the server (${FRODO_TOOL_NAMES.join(', ')})`
+            : `a name that starts with "frodo_" and is ${run.length} characters long is not one of the five tools of the server (${FRODO_TOOL_NAMES.join(', ')})`
         );
       } else if (run.startsWith('mcp__') && run.length > 5) {
         add(
@@ -2575,7 +2635,12 @@ const MONTH_NAMES =
 const MONTH_BEFORE_RE = new RegExp(
   `(?:^|[^a-z])(?:${MONTH_NAMES})[.,]?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?$`
 );
-const MONTH_AFTER_RE = new RegExp(`^\\s+(?:${MONTH_NAMES})(?![a-z])`);
+// after a number "may" is a verb ("2000 may fail"), and the other names are months ("2026 December")
+const MONTH_AFTER_RE = new RegExp(
+  `^\\s+(?:${MONTH_NAMES.replace('|may|', '|')})(?![a-z])`
+);
+/** How many characters on each side of a number `readsAsYear` reads. */
+const YEAR_CONTEXT = 40;
 /** The words that put a year in time: "since 2024", "in 2026", "by 2027". */
 const DATING_WORDS = new Set([
   'since',
@@ -2598,21 +2663,29 @@ const DATING_WORDS = new Set([
 
 /**
  * Whether the four-digit number `run`, which starts at `start` of `prose`, reads as a year that dates the text: it is part of
- * a date (`2026-12`, `2026/12/18`), it stands next to the name of a month, it follows `Q1`, `H2` or `as of`, or it follows a
- * word such as `since`, `in` or `by` (and is not a round number such as 2000, which is a count more often than a year). A
- * number that stands alone (`port 2026`, `at most 2000 objects`) is left to the person who reads the text.
+ * a date (`2026-12`, `2026/12/18`), it stands next to the name of a month (but "may" after the number is a verb), it follows
+ * `Q1`, `H2` or `as of`, or it follows a word such as `since`, `in` or `by` (and is not a round number such as 2000, nor
+ * 2048, which are counts more often than years). A number that stands alone (`port 2026`, `at most 2000 objects`) is left to
+ * the person who reads the text.
  */
 function readsAsYear(prose, run, start) {
-  const before = prose.slice(0, start).toLowerCase();
-  const after = prose.slice(start + run.length).toLowerCase();
+  // only the words next to the number matter: a window of YEAR_CONTEXT characters on each side keeps the cost of one number
+  // constant, where the whole text of the line before it made the check cubic on a long line
+  const before = prose
+    .slice(Math.max(0, start - YEAR_CONTEXT), start)
+    .toLowerCase();
+  const after = prose
+    .slice(start + run.length, start + run.length + YEAR_CONTEXT)
+    .toLowerCase();
   if (/^[-/](?:0[1-9]|1[0-2])(?![0-9])/.test(after)) return true;
   if (MONTH_BEFORE_RE.test(before) || MONTH_AFTER_RE.test(after)) return true;
-  if (/(?:^|[^a-z0-9])(?:[qh][1-4]|as of)\s+$/.test(before)) return true;
+  if (/(?:^|[^a-z0-9])(?:q[1-4]|h[12]|as of)\s+$/.test(before)) return true;
   const previous = /([a-z]+)\s+$/.exec(before)?.[1];
   return (
     previous !== undefined &&
     DATING_WORDS.has(previous) &&
-    Number(run) % 100 !== 0
+    Number(run) % 100 !== 0 &&
+    run !== '2048'
   );
 }
 
@@ -2676,13 +2749,14 @@ function scanMarkdownRules(filePath, markdown, add) {
       }
     }
     if (filePath.endsWith('.md')) {
+      const hasLink = entry.prose.includes('://');
       forEachRun(
         entry.prose,
         (code) => isLetterOrDigit(code),
         (run, start) => {
           if (
             /^(?:19|20)\d\d$/.test(run) &&
-            !entry.prose.includes('://') &&
+            !hasLink &&
             readsAsYear(entry.prose, run, start)
           )
             add(
@@ -3318,9 +3392,14 @@ export function main(argv, io) {
     if (!fs.statSync(folder).isDirectory()) throw new Error('not a folder');
     read = readSkillFolder(folder);
   } catch (error) {
-    io.stderr(`cannot read the folder ${folder}: ${errorText(error)}\n`);
+    io.stderr(
+      `${printable(`cannot read the folder ${folder}: ${errorText(error)}`)}\n`
+    );
     return 2;
   }
+  const partial = read.problems.find(
+    (problem) => problem.rule === 'file-count' || problem.rule === 'file-depth'
+  );
   if (digestOnly) {
     if (read.unreadable.length > 0) {
       io.stderr(
@@ -3328,10 +3407,6 @@ export function main(argv, io) {
       );
       return 2;
     }
-    const partial = read.problems.find(
-      (problem) =>
-        problem.rule === 'file-count' || problem.rule === 'file-depth'
-    );
     if (partial) {
       io.stderr(
         `${printable(`cannot compute the digest: the folder was read in part (${partial.message}), and the digest of a part is not the digest of the folder`)}\n`
@@ -3346,7 +3421,15 @@ export function main(argv, io) {
     folderName,
     ...(ids ? { ids } : {}),
   });
-  const problems = [...read.problems, ...checked.problems];
+  // the digest of a folder that was read in part is not the digest of the folder: its mismatch would be a false lead, and the
+  // problem of the part that was not read is listed
+  const unread = partial !== undefined || read.unreadable.length > 0;
+  const problems = [
+    ...read.problems,
+    ...checked.problems.filter(
+      (problem) => !(unread && problem.rule === 'provenance-digest-mismatch')
+    ),
+  ];
   problems.sort(
     (a, b) =>
       (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
@@ -3360,11 +3443,11 @@ export function main(argv, io) {
     );
   if (problems.length > 0) {
     io.stderr(
-      `${problems.length} problem${problems.length === 1 ? '' : 's'} in ${folder}\n`
+      `${printable(`${problems.length} problem${problems.length === 1 ? '' : 's'} in ${folder}`)}\n`
     );
     return 1;
   }
-  io.stdout(`ok: ${folder}\ndigest: ${checked.digest}\n`);
+  io.stdout(`${printable(`ok: ${folder}`)}\ndigest: ${checked.digest}\n`);
   return 0;
 }
 
