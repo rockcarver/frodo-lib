@@ -498,6 +498,102 @@ describe('a scope that cannot be read', () => {
     );
   });
 
+  /** A proxy of the list `['mid']` that answers the length that `lengths` says, one answer for each read, and counts the reads. */
+  const proxyOf = (lengths: unknown[]) => {
+    const reads = { length: 0 };
+    const subjects = new Proxy(['mid'], {
+      get: (target, key, receiver) => {
+        if (key !== 'length') return Reflect.get(target, key, receiver);
+        return lengths[Math.min(reads.length++, lengths.length - 1)];
+      },
+      // an entry for every index, so that a loop that runs past the first answer finds subjects
+      getOwnPropertyDescriptor: (target, key) =>
+        /^\d+$/.test(String(key))
+          ? {
+              value: key === '0' ? 'mid' : `s${String(key)}`,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            }
+          : Reflect.getOwnPropertyDescriptor(target, key),
+    });
+    return { reads, scope: { subjects } };
+  };
+
+  it('reads the length of the subjects once, so that a proxy that answers another length for each read cannot change what is checked', async () => {
+    const lying = proxyOf([1, 5_000]);
+    const records = await readJourneysSecuritySource(
+      { state, scope: lying.scope as never },
+      countingReaders(realm()).readers
+    );
+    expect(lying.reads.length).toBe(1);
+    expect(records).toEqual(
+      await readJourneysSecuritySource(
+        { state, scope: { subjects: ['mid'] } },
+        countingReaders(realm()).readers
+      )
+    );
+    // a length that is over the limit when it is read is refused, whatever it answers later
+    const over = proxyOf([MAX_SECURITY_SCOPE_SUBJECTS + 1, 1]);
+    const counting = countingReaders(realm());
+    const failure = await readJourneysSecuritySource(
+      { state, scope: over.scope as never },
+      counting.readers
+    ).catch((error) => error);
+    expect(failure.message).toBe(SECURITY_SCOPE_REFUSALS.tooMany);
+    expect(over.reads.length).toBe(1);
+    expect(counting.log).toEqual([]);
+  });
+
+  it.each([
+    ['not a number', Number.NaN],
+    ['negative', -1],
+    ['a fraction', 1.5],
+    ['a text', '1'],
+    ['not a safe integer', 2 ** 53],
+    ['infinite', Number.POSITIVE_INFINITY],
+    ['undefined', undefined],
+  ])(
+    'refuses subjects whose length is %s, as a scope that cannot be read',
+    async (_, length) => {
+      const counting = countingReaders(realm());
+      const failure = await readJourneysSecuritySource(
+        { state, scope: proxyOf([length]).scope as never },
+        counting.readers
+      ).catch((error) => error);
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure.message).toBe(SECURITY_SCOPE_REFUSALS.unreadable);
+      expect(counting.log).toEqual([]);
+    }
+  );
+
+  it('refuses subjects whose length throws when it is read, and one whose entries throw, without a word of what they say', async () => {
+    const secret = 'a-secret-that-must-not-be-printed';
+    for (const subjects of [
+      new Proxy(['mid'], {
+        get: (target, key, receiver) => {
+          if (key === 'length') throw new Error(secret);
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+      new Proxy(['mid'], {
+        getOwnPropertyDescriptor: () => {
+          throw new Error(secret);
+        },
+      }),
+    ]) {
+      const counting = countingReaders(realm());
+      const failure = await readJourneysSecuritySource(
+        { state, scope: { subjects } as never },
+        counting.readers
+      ).catch((error) => error);
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure.message).toBe(SECURITY_SCOPE_REFUSALS.unreadable);
+      expect(JSON.stringify(failure)).not.toContain(secret);
+      expect(counting.log).toEqual([]);
+    }
+  });
+
   it('does not put what was given into a sentence, whatever the cause', async () => {
     const secret = ['hunter', '2', 'canary'].join('-');
     for (const scope of [
@@ -1257,6 +1353,25 @@ describe('an observer of the coverage never changes what was read', () => {
       expect(answers[0].catch).toHaveBeenCalledTimes(1);
     }
   );
+
+  it('reads the observer from the options once, and an option that is a getter that throws is an observer that fails', async () => {
+    let reads = 0;
+    const options = { state, scope: { subjects: ['mid'] } };
+    Object.defineProperty(options, 'onCoverage', {
+      get: () => {
+        reads++;
+        throw new Error(OWN);
+      },
+      enumerable: true,
+    });
+    const records = await readJourneysSecuritySource(
+      options,
+      countingReaders(realm()).readers
+    );
+    expect(records).toEqual(await reference());
+    expect(reads).toBe(1);
+    expect(JSON.stringify(records)).not.toContain(OWN);
+  });
 
   it('calls it as a function of its own: no `this`, and a copy of the coverage that it may change', async () => {
     let self: unknown = 'not called';

@@ -725,9 +725,10 @@ export async function locateSecurityFinding(
       complete: false,
     };
     result.read.push(read);
-    const lister = securityOwnMember(dependencies.listers, source);
-    if (typeof lister !== 'function') return undefined;
     try {
+      // read inside the try: a revoked proxy or a proxy that throws, given as the listers, is a read that failed and never a rejection
+      const lister = securityOwnMember(dependencies.listers, source);
+      if (typeof lister !== 'function') return undefined;
       const list = usableList(
         await within(
           () => lister({ realm, keep: keepOf(siblings, realm) }),
@@ -882,8 +883,15 @@ export interface SecuritySubjectReaders {
 export interface SecuritySubjectHold {
   /** The answer of the read of the journeys, by realm. */
   journeys: Map<string, unknown[]>;
-  /** The clients that the search asked to keep, in the order in which they were listed, by realm. */
-  clients: Map<string, unknown[]>;
+  /**
+   * The clients that the search asked to keep, by realm: one list for each page
+   * of the read that kept a client, in the order of the pages, and in each the
+   * clients in the order in which they were listed. The evaluation of a scan
+   * looks at one page after the other, and the id that a finding gets when
+   * another finding shares its first 12 digits depends on that order, so a
+   * search that evaluates what it kept gives it the pages again.
+   */
+  clients: Map<string, unknown[][]>;
 }
 
 /** An empty hold, for {@link createSecuritySubjectListers}. */
@@ -945,16 +953,19 @@ export function createSecuritySubjectListers(
     },
     'oauth2-clients': async ({ realm, keep }) => {
       const ids: string[] = [];
-      const kept: unknown[] = [];
+      const kept: unknown[][] = [];
       for await (const clients of readers.readOAuth2ClientPages({
         state: viewOf(realm),
       })) {
+        const ofPage: unknown[] = [];
         for (const client of clients) {
           const id = securityOwnMember(client, '_id');
           if (typeof id !== 'string') continue;
           ids.push(id);
-          if (hold && typeof keep === 'function' && keep(id)) kept.push(client);
+          if (hold && typeof keep === 'function' && keep(id))
+            ofPage.push(client);
         }
+        if (ofPage.length) kept.push(ofPage);
         // more than the bound is cut; exactly the bound is whole
         if (ids.length > MAX_LISTED_CLIENTS) {
           if (hold && realm !== undefined) hold.clients.set(realm, kept);

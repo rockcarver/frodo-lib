@@ -227,9 +227,13 @@ function readScope(scope: unknown): ScopeReading {
   const list: unknown = member.value;
   if (list === undefined) return { subjects: undefined };
   if (!Array.isArray(list)) return { refused: 'subjectsNotAList' };
-  if (list.length > MAX_SECURITY_SCOPE_SUBJECTS) return { refused: 'tooMany' };
+  // read once: a proxy of a list may answer another length at every read, and the limit holds for the one that was checked
+  const length: unknown = list.length;
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0)
+    return { refused: 'unreadable' };
+  if (length > MAX_SECURITY_SCOPE_SUBJECTS) return { refused: 'tooMany' };
   const subjects = new Set<string>();
-  for (let index = 0; index < list.length; index++) {
+  for (let index = 0; index < length; index++) {
     // an own data property only: a hole and a getter have no value, and the getter is never run
     const entry = Object.getOwnPropertyDescriptor(list, index);
     if (!entry || !Object.hasOwn(entry, 'value'))
@@ -251,7 +255,7 @@ export interface JourneysReadCoverage {
    * cycle of two journeys or more, or because a chain of more than 64 journeys
    * (the nesting that the analysis follows) can run through the closure: a
    * chain counts journeys that evaluate each other, not journeys that share one
-   * (see `scopeOfJourneys`). The read of a scope then saves the other sources
+   * (the section on the journeys source in SPEC-security.md has the rule). The read of a scope then saves the other sources
    * only.
    */
   widened: boolean;
@@ -455,14 +459,19 @@ export async function readJourneysSecuritySource(
     options,
     readers
   );
-  tell(options.onCoverage, coverage);
+  tell(options, coverage);
   return records;
 }
 
-/** Tell an observer what a read did. The observer is the caller's own code: nothing that it does or fails with reaches the read. */
-function tell(onCoverage: unknown, coverage: JourneysReadCoverage): void {
-  if (typeof onCoverage !== 'function') return;
+/** Tell the observer of the options what a read did. The observer is the caller's own code: nothing that it does or fails with, reading it from the options included, reaches the read. */
+function tell(
+  options: { onCoverage?: unknown },
+  coverage: JourneysReadCoverage
+): void {
   try {
+    // read once, inside the try: a getter that throws is an observer that fails
+    const onCoverage = options.onCoverage;
+    if (typeof onCoverage !== 'function') return;
     const answer: unknown = Reflect.apply(onCoverage, undefined, [
       { ...coverage },
     ]);

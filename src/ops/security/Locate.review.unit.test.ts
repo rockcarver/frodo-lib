@@ -533,9 +533,10 @@ describe('a list of exactly 100,000 clients is whole', () => {
         realm: '/alpha',
         keep: (id) => id === 'client-5' || id === 'client-99999',
       });
+      // the pages are 25,000 clients each: one list for each page that kept a client
       expect(hold.clients.get('/alpha')).toEqual([
-        { _id: 'client-5' },
-        { _id: 'client-99999' },
+        [{ _id: 'client-5' }],
+        [{ _id: 'client-99999' }],
       ]);
     }
   }, 120_000);
@@ -589,10 +590,11 @@ describe('what the listers keep for the evaluation of the candidates', () => {
     const keep = jest.fn((id: string) => id.startsWith('k'));
     const answer = await listers['oauth2-clients']?.({ realm: '/alpha', keep });
     expect(answer?.ids).toEqual(['k1', 'a', 'k2', 'b', 'k3']);
+    // a list for each page that kept a client, in the order of the pages
     expect(hold.clients.get('/alpha')).toEqual([
-      { _id: 'k1' },
-      { _id: 'k2' },
-      { _id: 'k3' },
+      [{ _id: 'k1' }],
+      [{ _id: 'k2' }],
+      [{ _id: 'k3' }],
     ]);
     // every listed id was asked once, and nothing of the others was kept
     expect(keep).toHaveBeenCalledTimes(5);

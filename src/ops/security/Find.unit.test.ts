@@ -27,13 +27,21 @@ import {
   ref,
   SUCCESS,
 } from '../../test/utils/SecurityJourneyKit';
-import { countingReaders } from '../../test/utils/SecurityScopedJourneysKit';
+import {
+  countingReaders,
+  nodeReadsOf,
+} from '../../test/utils/SecurityScopedJourneysKit';
 import { FrodoError } from '../FrodoError';
 import { loadSecurityCatalogue } from './Catalogue';
 import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
 import { securityFindingDigest, securityFindingShortId } from './Evaluate';
 import { findSecurityFinding, securityRealmPaths } from './Find';
-import type { SecuritySubjectLister } from './Locate';
+import {
+  createSecuritySubjectHold,
+  createSecuritySubjectListers,
+  type SecuritySubjectLister,
+} from './Locate';
+import { SECURITY_LAYERS_NOT_A_LIST } from './Prepare';
 import Security from './SecurityOps';
 import type {
   SecurityBaseline,
@@ -507,6 +515,63 @@ describe('what it reads', () => {
       'status',
     ]);
     expect(result.scope.scoped).toBe(true);
+  });
+});
+
+describe('what it shows of the subjects that it located', () => {
+  const shortOfImplicit = (id: string) => digestOf(implicit, id).slice(0, 8);
+
+  it('shows a subject as a finding shows it and never whole, and has no member that holds the whole one, for a candidate and for a partner', async () => {
+    // two clients that share the short form, and the second has an id of more than 4,096 characters
+    const [near, far] = findShortCollisionBetween(
+      shortOfImplicit,
+      shortOfImplicit,
+      (index) => `client-${index}`,
+      (index) => `long-${'x'.repeat(4200)}-${index}`
+    );
+    expect(far.length).toBeGreaterThan(4100);
+    for (const typed of [
+      shortOfImplicit(near),
+      digestOf(implicit, near).slice(0, 12),
+      digestOf(implicit, far).slice(0, 12),
+    ].map((digits) => `SEC-OA2-${digits}`)) {
+      const world = worldOf({
+        'oauth2-clients': [near, far].map((id) => client(id, ['implicit'])),
+      });
+      const result = await security.find(typed, world.options);
+      expect(result.status).toBe('found');
+      const pairs = [...result.located.candidates, ...result.located.partners];
+      // the short form names both; twelve digits name one and the other is its partner
+      expect(pairs).toHaveLength(2);
+      for (const pair of pairs) {
+        expect('subjectId' in pair).toBe(false);
+        expect('longId' in pair).toBe(false);
+        expect(pair.subjectIdShown.length).toBeLessThan(far.length);
+      }
+      // nothing of the result holds the long id whole, in whatever member (the cut is at 4,096 characters)
+      expect(JSON.stringify(result)).not.toContain(far);
+    }
+  }, 60_000);
+
+  it('shows a subject of more than 4,096 characters as the scan shows it: cut', async () => {
+    const long = `long-${'y'.repeat(6000)}`;
+    const answers = { 'oauth2-clients': [client(long, ['implicit'])] };
+    const full = await scanOf(answers);
+    const result = await security.find(
+      shortOf(implicit, long),
+      worldOf(answers).options
+    );
+    expect(result.status).toBe('found');
+    expect(result.findings).toEqual(
+      full.findings.filter(
+        (finding) =>
+          finding.check === implicit.id && finding.id === result.findings[0]?.id
+      )
+    );
+    expect(result.located.candidates[0].subjectIdShown).toBe(
+      result.findings[0].subject.id
+    );
+    expect(result.located.candidates[0].subjectIdShown).not.toBe(long);
   });
 });
 
@@ -1019,6 +1084,104 @@ describe('findings that collide on the short form of the id are numbered as the 
   });
 });
 
+describe('findings that agree on the first 12 digits of their ids, in different pages of the clients', () => {
+  // Two clients of two checks of one family whose digests agree on 12 digits and not on 16, found by a search with the digest
+  // of today. If the recipe of the id changes they stop agreeing: the first test fails and says so, and the others are not
+  // green for nothing. The client of the password grant is in the first page, the one of the implicit grant in the second.
+  const early = 'xb98704229';
+  const late = 'xa85556368';
+  const pages = [
+    [client(early, ['password']), client('p1-other', ['code'])],
+    [client('p2-other', ['code']), client(late, ['implicit'])],
+    [client('p3-other', ['code'])],
+  ];
+  const digestsOf = (finding: { check: string; subject: { id: string } }) =>
+    digestOf(byId(finding.check), finding.subject.id);
+
+  it('is a pair that agrees on 12 digits and on no more (a guard of this test)', () => {
+    const left = digestOf(password, early);
+    const right = digestOf(implicit, late);
+    expect(left.slice(0, 12)).toBe(right.slice(0, 12));
+    expect(left.slice(0, 16)).not.toBe(right.slice(0, 16));
+  });
+
+  it('are numbered as the scan numbers them: the finding of the first page keeps 12 digits, the other gets 16', async () => {
+    let reads = 0;
+    const readers = {
+      readOAuth2ClientPages: async function* () {
+        reads++;
+        for (const page of pages) yield structuredClone(page) as never;
+      } as never,
+      readJourneys: (async () => []) as never,
+    };
+    const full = await security.scan({
+      realm: 'alpha',
+      versions,
+      readSource: async (name) =>
+        name === 'oauth2-clients'
+          ? (async function* () {
+              for (const page of pages) yield structuredClone(page);
+            })()
+          : undefined,
+    });
+    const idOf = (subject: string) =>
+      full.findings.find((finding) => finding.subject.id === subject)?.id;
+    // what the scan prints: the one that is found first has the 12 digits
+    expect(idOf(early)).toBe(
+      `SEC-OA2-${digestOf(password, early).slice(0, 12)}`
+    );
+    expect(idOf(late)).toBe(`SEC-OA2-${digestOf(implicit, late).slice(0, 16)}`);
+    for (const digits of [8, 12, 16, 20, 64]) {
+      for (const [check, subject] of [
+        [password, early],
+        [implicit, late],
+      ] as const) {
+        const typed = `SEC-OA2-${digestOf(check, subject).slice(0, digits)}`;
+        const wanted = full.findings.filter((finding) =>
+          digestsOf(finding).startsWith(typed.slice('SEC-OA2-'.length))
+        );
+        reads = 0;
+        const result = await findSecurityFinding(
+          { id: typed, realm: 'alpha', versions, state },
+          {
+            readers,
+            readerFor: () => () => {
+              throw new Error('a source that the search must not read');
+            },
+          }
+        );
+        expect(wanted.length).toBeGreaterThan(0);
+        expect(result.findings).toEqual(wanted);
+        // the list is read once, for the lister, and the evaluation reads what it kept
+        expect(reads).toBe(1);
+        expect(result.coverage.complete).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the pages that the clients came in, and the order of the clients in a page', async () => {
+    const hold = createSecuritySubjectHold();
+    const listers = createSecuritySubjectListers(
+      { state },
+      {
+        readOAuth2ClientPages: async function* () {
+          for (const page of pages) yield structuredClone(page) as never;
+        } as never,
+        readJourneys: (async () => []) as never,
+      },
+      hold
+    );
+    await listers['oauth2-clients']?.({
+      realm: '/alpha',
+      keep: (id) => id === early || id === late || id === 'p2-other',
+    });
+    expect(hold.clients.get('/alpha')).toEqual([
+      [client(early, ['password'])],
+      [client('p2-other', ['code']), client(late, ['implicit'])],
+    ]);
+  });
+});
+
 describe('a custom check', () => {
   const custom = (over: Record<string, unknown>) => ({
     ...password,
@@ -1218,16 +1381,157 @@ describe('answers of the lists and of the realms that are not what they should b
     expect(world.calls).toEqual([]);
   });
 
-  it('throws for layers that are not a list, as a scan does, and reads nothing', async () => {
-    const world = worldOf({});
-    await expect(
-      security.find('SEC-OA2-5A9D4C1D', {
+  it('does not take listers that are a proxy that fails for the lister of a source: the read fails alone, the result is incomplete, and the call does not reject', async () => {
+    const revokedObject = (() => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      return proxy;
+    })();
+    const trapped = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('a trap that throws');
+        },
+        getOwnPropertyDescriptor: () => {
+          throw new Error('a trap that throws');
+        },
+      }
+    );
+    const journeyCheck = loaded.checks.find(
+      (check) => check.read === 'journeys'
+    ) as SecurityCheck;
+    for (const [source, id] of [
+      ['oauth2-clients', shortOf(implicit, 'c1')],
+      ['journeys', shortOf(journeyCheck, 'login')],
+    ] as const)
+      for (const listers of [revokedObject, trapped]) {
+        const world = worldOf({
+          'oauth2-clients': [client('c1', ['implicit'])],
+        });
+        const result = await security.find(id, {
+          ...world.options,
+          listers: listers as never,
+        });
+        expect(result.status).toBe('not-found');
+        expect(result.coverage.complete).toBe(false);
+        const read = result.located.read.find((one) => one.source === source);
+        expect(read).toMatchObject({ status: 'failed', complete: false });
+        // printable, whatever the engine says about a proxy that fails
+        expect(read?.error).toMatch(/^[\x20-\x7e]+$/);
+        expect(world.calls).toEqual([]);
+      }
+  });
+
+  it.each([
+    [
+      'a getter, which is never run',
+      Object.defineProperty({}, 'oauth2-clients', {
+        get: () => {
+          throw new Error('this must not be run');
+        },
+        enumerable: true,
+      }),
+    ],
+    [
+      'a function that only a prototype holds',
+      Object.create({ 'oauth2-clients': () => ({ ids: ['c1'] }) }),
+    ],
+    ['a member that is not a function', { 'oauth2-clients': { ids: ['c1'] } }],
+    ['a text', 'oauth2-clients'],
+    ['a number', 5],
+  ])(
+    'takes listers that are %s for no lister: the read says so, and the result is incomplete',
+    async (_name, listers) => {
+      const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+      const result = await security.find(shortOf(implicit, 'c1'), {
         ...world.options,
-        layers: 5 as never,
-      })
-    ).rejects.toThrow();
-    await expect(scanOf({}, { layers: 5 })).rejects.toThrow();
+        listers: listers as never,
+      });
+      expect(result.status).toBe('not-found');
+      expect(result.coverage.complete).toBe(false);
+      expect(
+        result.located.read.find((one) => one.source === 'oauth2-clients')
+          ?.status
+      ).toBe('no-lister');
+      expect(world.calls).toEqual([]);
+    }
+  );
+});
+
+describe('layers that are not a list of layers are an error with a fixed sentence, for the search and for a scan', () => {
+  const SECRET = 'a-secret-that-must-not-be-printed';
+  const sparse: unknown[] = [{}];
+  sparse[2] = {};
+  const getter = [{}] as unknown[];
+  Object.defineProperty(getter, 0, {
+    get: () => {
+      throw new Error(SECRET);
+    },
+    enumerable: true,
+  });
+  const revoked = (() => {
+    const { proxy, revoke } = Proxy.revocable([] as unknown[], {});
+    revoke();
+    return proxy;
+  })();
+  const trapped = new Proxy([] as unknown[], {
+    get: () => {
+      throw new Error(SECRET);
+    },
+    getOwnPropertyDescriptor: () => {
+      throw new Error(SECRET);
+    },
+  });
+
+  it.each([
+    ['a text', 'layers'],
+    ['an object', {}],
+    ['an object that only looks like a list', { length: 0 }],
+    ['a number', 5],
+    ['null', null],
+    ['a list with a hole', sparse],
+    ['a list with an entry that is a getter', getter],
+    ['a revoked proxy', revoked],
+    ['a proxy whose traps throw', trapped],
+  ])('throws a FrodoError for %s, and reads nothing', async (_name, layers) => {
+    const world = worldOf({});
+    const scanned = jest.fn();
+    const failures = await Promise.all([
+      security
+        .find('SEC-OA2-5A9D4C1D', {
+          ...world.options,
+          layers: layers as never,
+        })
+        .catch((error) => error),
+      security
+        .scan({
+          realm: 'alpha',
+          versions,
+          layers: layers as never,
+          readSource: scanned,
+        })
+        .catch((error) => error),
+    ]);
+    for (const failure of failures) {
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(failure.message).toBe(SECURITY_LAYERS_NOT_A_LIST);
+      expect(failure.message).not.toContain(SECRET);
+    }
     expect(world.calls).toEqual([]);
+    expect(world.clients).not.toHaveBeenCalled();
+    expect(scanned).not.toHaveBeenCalled();
+  });
+
+  it('still takes a list that a proxy forwards, as a scan always did', async () => {
+    const answers = { 'oauth2-clients': [client('c1', ['implicit'])] };
+    const full = await scanOf(answers, { layers: new Proxy([], {}) });
+    expect(full.findings.length).toBeGreaterThan(0);
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      ...worldOf(answers).options,
+      layers: new Proxy([], {}) as never,
+    });
+    expect(result.status).toBe('found');
   });
 });
 
@@ -1352,7 +1656,7 @@ describe('the journeys of a realm', () => {
           : undefined,
     });
 
-  it('reads the list once for the search and the evaluation, and the nodes of the closure only', async () => {
+  it('reads the list once for the search and the evaluation, and the gates of the closure only', async () => {
     const reference = countingReaders(world());
     const everything = await scanOfWorld(reference);
     const target = everything.findings.find(
@@ -1384,6 +1688,53 @@ describe('the journeys of a realm', () => {
       capReached: false,
     });
     expect(result.coverage.complete).toBe(true);
+  });
+
+  it('reads the page and the inner evaluator of a journey outside the closure too, because the callers are found in them, and no gate of it', async () => {
+    const PAGE = 'PageNode';
+    const INNER = 'InnerTreeEvaluatorNode';
+    const trees = [
+      badJourney('login'),
+      // a journey outside the closure of `login`: a gate, a page and an inner evaluator
+      journey('other', 'other.g', {
+        'other.g': ref(GATE, BAD),
+        'other.p': ref(PAGE, { outcome: SUCCESS }),
+        'other.i': ref(INNER, { true: SUCCESS, false: FAILURE }),
+      }),
+    ];
+    const singles = new Map<string, unknown>([
+      ['login.g', config('login.g', OUTCOMES)],
+      ['other.g', config('other.g', OUTCOMES)],
+      ['other.p', config('other.p', ['outcome'], { nodes: [] })],
+      ['other.i', config('other.i', ['true', 'false'], { tree: 'login' })],
+    ]);
+    const reference = countingReaders({ trees, bulk: [], singles });
+    const everything = await scanOfWorld(reference);
+    const target = everything.findings.find(
+      (finding) => finding.subject.id === 'login'
+    );
+    expect(target).toBeDefined();
+    const counting = countingReaders({ trees, bulk: [], singles });
+    const result = await findSecurityFinding(
+      { id: target?.id as string, realm: 'alpha', versions, state },
+      { readers: counting.readers }
+    );
+    expect(result.findings).toEqual(
+      everything.findings.filter((finding) => finding.id === target?.id)
+    );
+    // the scan read the four nodes; the search read the gate of `login` and the page and the inner evaluator of `other`, and not the gate of `other`
+    expect(nodeReadsOf(reference.log).sort()).toEqual(
+      ['login.g', 'other.g', 'other.i', 'other.p'].sort()
+    );
+    expect(nodeReadsOf(counting.log).sort()).toEqual(
+      ['login.g', 'other.i', 'other.p'].sort()
+    );
+    expect(result.coverage.journeys[0]).toMatchObject({
+      scoped: true,
+      closure: 1,
+      nodeReads: 3,
+      nodeReadsSkipped: 1,
+    });
   });
 
   it('reads no node for an id that names no journey, and no source', async () => {

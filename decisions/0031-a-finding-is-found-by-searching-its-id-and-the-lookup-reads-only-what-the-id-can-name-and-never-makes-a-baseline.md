@@ -27,7 +27,7 @@ A person or a program quotes the id of a finding and wants that finding, not a s
 
 ## Consequences
 
-- One id costs the lists of its family and the sources of its checks, not the realm. A journey id reads the nodes of its closure and not of every journey.
+- One id costs the lists of its family and the sources of its checks, not the realm. A journey id reads the pages and the inner evaluators of every journey, because the callers of a journey are found in them, and the gates of its closure and not of every journey.
 - The result of `find` is not a scan and not a baseline, so no caller can accept or prune from it. A caller that wants a baseline still scans.
 - A change of the engine, of the id recipe or of the baseline comparison is covered by one test that, for every finding of a scan, finds it by its id and compares it deeply.
 - A search over a realm with more than the bound of subjects is incomplete and says so.

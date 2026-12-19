@@ -1,8 +1,9 @@
 /**
  * A process of its own that times the closure of a scoped read of the journeys source for realms of two sizes, for
  * `src/ops/security/Sources/JourneyClosure.growth.unit.test.ts`. Started with `node --expose-gc -r
- * test/support/register-ts.cjs`; takes one JSON argument and prints one JSON line for each shape of realm as soon as the
- * shape is done, so that a test that kills the process knows which shape ran away.
+ * test/support/register-ts.cjs`; takes one JSON argument and prints one JSON line `{ "start": <shape> }` before each shape
+ * of realm and one row for the shape as soon as it is done, so that a test that stops the process knows which shape was
+ * running, exactly. The first shape that runs away (a run over `limitMs`) ends the work: its row is the last one.
  *
  * A shape is timed for `small` journeys and for `small * factor`. Each size is run once unmeasured (the compiler warms up),
  * then up to `runs` times (the small size as often as the large one is larger, and the mean counts), with the garbage of the runs before collected first; the runs stop as soon as the ratio of the
@@ -237,14 +238,14 @@ const collect = (): void => (globalThis as { gc?: () => void }).gc?.();
  * Time `small` and `large`, up to `runs` times each, until the ratio of the least times is settled. A time is the least of
  * several runs (`factor` of the small size, `largeRuns` of the large one): a pause, the garbage collector or a busy machine
  * only make a run longer. Before the first measurement `small` runs as many times as it is measured and `large` once, so
- * that the code is optimised.
+ * that the code is optimised. The answer is false when a run did not end in time: the shape ran away.
  */
 async function measure(
   shape: string,
   args: Args,
   small: () => Promise<number>,
   large: () => Promise<number>
-) {
+): Promise<boolean> {
   const times: [number[], number[]] = [[], []];
   let ratio = Infinity;
   const least = async (run: () => Promise<number>, count: number) => {
@@ -263,28 +264,33 @@ async function measure(
     }
   } catch (error) {
     say({ shape, runaway: String((error as Error).message), times });
-    return;
+    return false;
   }
   say({ shape, times });
+  return true;
 }
 
 async function main(args: Args) {
   const limit = (run: () => void) => () =>
     Promise.resolve(cpuMilliseconds(run, args.limitMs));
   for (const [shape, make] of SHAPES) {
+    // before the realms are made, so that a process that is stopped while it makes them says which shape it was
+    say({ start: shape });
     const small = make(args.small);
     const large = make(args.small * args.factor);
-    await measure(shape, args, limit(small), limit(large));
+    if (!(await measure(shape, args, limit(small), limit(large)))) return;
   }
   for (const [shape, make, subject, times] of READER_SHAPES) {
+    say({ start: shape });
     const small = make(args.readerSmall * times);
     const large = make(args.readerSmall * times * args.factor);
-    await measure(
+    const done = await measure(
       shape,
       args,
       () => readOnce(small, subject),
       () => readOnce(large, subject)
     );
+    if (!done) return;
   }
 }
 

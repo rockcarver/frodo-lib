@@ -20,8 +20,10 @@
  * - the ratio is that of the least times of up to three attempts, and the attempts stop when it is under six;
  * - the ceiling is eleven: a linear walk came to 8.1 at most in 32 runs on Node 22, 24 and 26 at a load of 28 to 87 (typically 6), and the
  *   planted quadratic walks to 14 or more;
- * - a run of the closure that takes longer than 20 seconds is interrupted, and the process is killed after TIMEOUT_MS, so that
- *   a walk that runs away fails the test with the name of the shape and does not take the test run with it.
+ * - a run of the closure that takes longer than `limitMs` is interrupted, the work ends at the first shape that does that, and
+ *   a process that prints nothing for SHAPE_LIMIT_MS is stopped (the shapes of the reader cannot be interrupted from the
+ *   inside), so that a walk that runs away fails the test within about half a minute, with the name of the shape that was
+ *   running (the process says which one it starts before it makes the realm), and does not take the test run with it.
  *
  * What it sees: a walk that is quadratic in the number of journeys, in the callers of one journey, in its callees or in its
  * nodes, in `scopeOfJourneys`, `nodesOfClosure` or the plan of the reads of the reader, whatever construct it is written
@@ -29,7 +31,7 @@
  * own that the quadratic part has to rise above). What it does not see: a cheaper walk, a loop that only some shape of realm
  * runs that is not among these, and a loop that the compiler removes because it has no effect.
  */
-import { spawnSync } from 'child_process';
+import { spawn } from 'child_process';
 import { resolve } from 'path';
 import { isolatedChildEnv } from '../../../../test/support/runWorkers';
 
@@ -59,8 +61,11 @@ const ARGS = {
   runs: 3,
   /** a ratio under this ends the measurement: no more runs would change the verdict */
   settled: 6,
-  limitMs: 20_000,
+  limitMs: 10_000,
 };
+/** The process is stopped when it prints nothing for this long: no shape takes more than a few seconds, unless a walk runs away. */
+const SHAPE_LIMIT_MS = 25_000;
+/** The process is stopped after this long whatever it prints. */
 const TIMEOUT_MS = 240_000;
 
 const SHAPES = [
@@ -78,32 +83,107 @@ const SHAPES = [
 
 type Row = { shape: string; times?: [number[], number[]]; runaway?: string };
 
-describe('the time of the closure', () => {
-  it('grows with the number of journeys, not with its square, for every shape of realm', () => {
-    const result = spawnSync(
+/** What the process did: the rows that it printed, the shape that it was running when it ended, and how it ended. */
+type Outcome = {
+  rows: Row[];
+  running: string | undefined;
+  /** Why this test stopped the process, when it did. */
+  stopped?: string;
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  stderr: string;
+};
+
+/**
+ * Run the worker, line by line. A line is the start of a shape or its row; the process is stopped when it is silent for
+ * SHAPE_LIMIT_MS or has run for TIMEOUT_MS, and `running` is then the shape that it had started and not finished.
+ */
+function runWorker(): Promise<Outcome> {
+  return new Promise((done, fail) => {
+    const child = spawn(
       process.execPath,
       [...NODE_FLAGS, '-r', HOOK, WORKER, JSON.stringify(ARGS)],
       {
         cwd: resolve('.'),
         env: isolatedChildEnv(),
-        encoding: 'utf8',
-        timeout: TIMEOUT_MS,
-        maxBuffer: 1 << 24,
+        stdio: ['ignore', 'pipe', 'pipe'],
       }
     );
-    const rows: Row[] = result.stdout
-      .split('\n')
-      .filter((line) => line !== '')
-      .map((line) => JSON.parse(line));
-    if (result.status !== 0)
-      throw new Error(
-        `the process did not end well (${result.signal ?? `exit ${result.status}`}, at most ${TIMEOUT_MS} ms): the shape "${SHAPES[rows.length]}" ran away, or the process failed: ${result.stderr.slice(0, 500)}`
+    const rows: Row[] = [];
+    let running: string | undefined;
+    let stopped: string | undefined;
+    let stderr = '';
+    let buffer = '';
+    const stop = (why: string) => {
+      stopped ??= why;
+      child.kill('SIGKILL');
+    };
+    let silence: NodeJS.Timeout;
+    const listen = () => {
+      clearTimeout(silence);
+      silence = setTimeout(
+        () => stop(`it printed nothing for ${SHAPE_LIMIT_MS} ms`),
+        SHAPE_LIMIT_MS
       );
-    expect(rows.map((row) => row.shape)).toEqual(SHAPES);
+    };
+    const whole = setTimeout(
+      () => stop(`it ran for ${TIMEOUT_MS} ms`),
+      TIMEOUT_MS
+    );
+    child.stdout.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString();
+      for (
+        let end = buffer.indexOf('\n');
+        end >= 0;
+        end = buffer.indexOf('\n')
+      ) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        if (line === '') continue;
+        const printed = JSON.parse(line) as Row & { start?: string };
+        if (printed.start !== undefined) running = printed.start;
+        else {
+          rows.push(printed);
+          running = undefined;
+        }
+      }
+      listen();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(0, 2000);
+    });
+    child.on('error', (error) => {
+      clearTimeout(silence);
+      clearTimeout(whole);
+      fail(error);
+    });
+    child.on('close', (status, signal) => {
+      clearTimeout(silence);
+      clearTimeout(whole);
+      done({ rows, running, stopped, status, signal, stderr });
+    });
+    listen();
+  });
+}
+
+describe('the time of the closure', () => {
+  it('grows with the number of journeys, not with its square, for every shape of realm', async () => {
+    const { rows, running, stopped, status, signal, stderr } =
+      await runWorker();
     const failures: string[] = [];
+    if (stopped)
+      failures.push(
+        `${running ?? 'a shape that was not started'}: this shape ran away, or the process hung: it was stopped because ${stopped}`
+      );
+    else if (status !== 0)
+      failures.push(
+        `the process failed (${signal ?? `exit ${status}`}) ${running ? `while it ran the shape "${running}"` : 'between two shapes'}: ${stderr.slice(0, 500)}`
+      );
     for (const row of rows) {
       if (row.runaway || !row.times) {
-        failures.push(`${row.shape}: ${row.runaway}`);
+        failures.push(
+          `${row.shape}: a run of it did not end in ${ARGS.limitMs} ms, so it grows faster than the number of journeys (${row.runaway})`
+        );
         continue;
       }
       const [small, large] = row.times.map((times) => Math.min(...times));
@@ -113,6 +193,9 @@ describe('the time of the closure', () => {
           `${row.shape}: ${Math.round(large)} ms for ${ARGS.factor} times as many journeys, ${Math.round(small)} ms for the others, a ratio of ${ratio.toFixed(1)} (every run: ${row.times.map((times) => times.map((t) => Math.round(t)).join(', ')).join(' / ')})`
         );
     }
+    // a process that ended well has done every shape, in order; one that did not has the rows that it printed
+    if (failures.length === 0)
+      expect(rows.map((row) => row.shape)).toEqual(SHAPES);
     expect(failures).toEqual([]);
   }, 300_000);
 });

@@ -30,6 +30,35 @@ export function mergePolicy(
   }
 }
 
+/** The refusal of layers that are not a list of catalogue layers; it repeats nothing of what was given. */
+export const SECURITY_LAYERS_NOT_A_LIST =
+  'The layers must be a list of catalogue layers that holds no hole and no accessor';
+
+/**
+ * Whether the layers of a call are a list that holds its entries itself. A
+ * value that is not a list, a list with a hole or an accessor in it (never run),
+ * a revoked proxy and a proxy that throws are refused with a fixed sentence
+ * before anything is read, and not with the error of whatever read them first.
+ * The length is read once. What a layer holds is the business of the loader,
+ * which reports it as a problem of that layer.
+ */
+function assertSecurityLayers(layers: unknown): void {
+  try {
+    if (Array.isArray(layers)) {
+      const length = layers.length;
+      let whole = Number.isSafeInteger(length);
+      for (let index = 0; whole && index < length; index++) {
+        const entry = Object.getOwnPropertyDescriptor(layers, index);
+        whole = entry !== undefined && Object.hasOwn(entry, 'value');
+      }
+      if (whole) return;
+    }
+  } catch {
+    // a revoked proxy, a trap that throws
+  }
+  throw new FrodoError(SECURITY_LAYERS_NOT_A_LIST);
+}
+
 /**
  * What a scan, a plan and a search for a finding by its id all start from: the
  * deployment, the realm, the versions, the merged and checked policy, and the
@@ -48,6 +77,7 @@ export function prepareSecurity({
   ScanSecurityOptions,
   'realm' | 'policy' | 'layers' | 'versions' | 'allowCustomAutomatic'
 > & { state: State }) {
+  assertSecurityLayers(layers);
   const deployment = (state.getDeploymentType() ||
     'cloud') as SecurityDeployment;
   const requestedRealm =
