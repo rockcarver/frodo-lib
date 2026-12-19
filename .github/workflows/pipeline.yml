@@ -36,7 +36,8 @@ on:
       - '.github/workflows/*.md'
       # The other files the classifier calls non-code: the Markdown files of
       # the root (the agent entry points among them), the licence, the
-      # decision records, skills, instruction files, issue templates and the
+      # decision records, skills, Claude Code rules, instruction files, issue
+      # and pull request templates, the Record Keeper's pin and kit, and the
       # repository settings. A pull request that changes only these skipped
       # the long tests (for the guidance files it ran the fast `Validate
       # guidance` job instead); the push after the merge would start
@@ -46,8 +47,14 @@ on:
       - 'LICENSE'
       - 'decisions/**'
       - '.claude/skills/**'
+      - '.claude/rules/**'
       - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/pull_request_template.md'
       - '.github/instructions/**'
+      - '.github/record-keeper.yml'
+      - '.github/record-keeper/**'
       - '.github/CODEOWNERS'
       - '.github/dependabot.yml'
       - '.github/copilot-instructions.md'
@@ -70,6 +77,16 @@ on:
         type: boolean
         default: false
         required: true
+
+# Cancel superseded runs: a new push to a pull request, or to main, cancels the
+# run still in progress for the same ref instead of piling up full test
+# cycles. A cancelled run for a main commit is covered by the run for the newer
+# commit, which contains it. A manual run (the release) is never cancelled: its
+# group holds manual runs only. A second manual run on the same ref waits behind
+# the running one, and a third replaces the waiting second.
+concurrency:
+  group: pipeline-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   NODE_VERSION: 24

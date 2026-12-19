@@ -45,7 +45,7 @@
       "preconditions": [],
       "reversible": false,
       "manual": {
-        "console": "Applications > client > Sign-in URLs",
+        "console": "Applications > <client> > Sign-in URLs",
         "docs": [
           "am:oauth2-authz-grant"
         ]

@@ -14,7 +14,7 @@ description: "Change how frodo-lib's pull request pipeline decides what to run: 
 1. `Detect code changes` lists the files of the pull request and pipes the names to `.github/scripts/classify-changes.sh`, which prints `code=` and `guidance=`. It runs the copy of the script from the commit the pull request targets, not the one in the pull request.
 2. `code=false` skips the `Test` matrix and the cross-platform tests. `Build` always runs.
 3. `guidance=true` starts `Validate guidance`, which runs the few tests that read records, skills, instruction files and root Markdown files. It runs also when `code=false`, so those files are still checked.
-4. `Test gate` waits for both and fails when the guidance job was wanted and did not succeed, or ran when it was not wanted. The required checks stay `Build`, `Test gate` and the cross-platform check.
+4. `Test gate` waits for both and fails when the guidance job was wanted and did not succeed, or ran when it was not wanted. The required checks stay `Build`, `Test gate`, `Cross-Platform gate` and `Records integrity`.
 
 The three path lists are `NON_CODE`, `ALWAYS_CODE` and `GUIDANCE` at the top of the script. Nothing else decides what counts as code.
 
@@ -22,7 +22,7 @@ The three path lists are `NON_CODE`, `ALWAYS_CODE` and `GUIDANCE` at the top of 
 
 - No `paths-ignore` on the `pull_request` trigger. A required check that never runs stays "expected" and blocks the merge.
 - The filter can only skip work, never hide it. An empty list, 3000 or more entries, an API error, a missing script, a push, a manual run: all count as code. Keep every new branch of the script and the step failing towards `code=true`.
-- Do not rename a required check (`Build`, `Test gate`, `Cross-Platform Tests (Credential File Permissions)`) and do not add a new required one. Either needs a ruleset change only a maintainer can make; change the matrix or add a job behind `Test gate` instead.
+- Do not rename a required check (`Build`, `Test gate`, `Cross-Platform gate`, `Records integrity`) and do not add a new required one. Either needs a ruleset change only a maintainer can make; change the matrix or add a job behind `Test gate` instead.
 - `pipeline.yml` and the classifier count as code, so a pull request that changes them runs everything.
 - Change `PIPELINE.md` and `BUILD-ENV.md` in the same pull request.
 

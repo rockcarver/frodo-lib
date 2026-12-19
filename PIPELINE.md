@@ -48,6 +48,28 @@ The workflow runs on:
   [Full CI by hand](#full-ci-by-hand)); with an explicit release type, the full
   release flow.
 
+### Superseded runs
+
+`pipeline.yml` has a `concurrency` block. A new run for a pull request cancels
+the run still in progress for the same pull request, and a push to `main`
+cancels the run still in progress for an earlier push to `main`, so full test
+cycles for outdated commits do not pile up. The cancelled run for an earlier
+commit of `main` is covered by the run for the newer commit, which contains it;
+that earlier commit alone is never checked green by itself.
+
+A manual run (`workflow_dispatch`, the release and `ci-only` alike) is never
+cancelled by the block. Its group holds manual runs only: a push or a pull
+request never shares it, so it cannot cancel a release. The group is the same
+for every manual run on one branch, so a second manual run on that branch waits
+behind the running one instead of running beside it, and a third replaces the
+second while that one still waits. A replaced run never started, so nothing is
+left half done; start it again when the first has finished. A `ci-only` run on
+`main` therefore also queues behind a running release, and the reverse. Before
+this block the workflow had none, so two manual runs on one branch ran side by
+side; that no longer happens. Do not cancel a release run by hand either: it
+can be left half done (see "The package is published but the `Release` job
+failed").
+
 ### Full CI by hand
 
 A pull request that changes no code skips the long test jobs, and a push that
@@ -94,12 +116,16 @@ is nothing to rehearse.
 
 ### Branch protection
 
-The `main-branch-protection` ruleset requires three checks before anything
+The `main-branch-protection` ruleset requires four checks before anything
 merges to `main`:
 
 - `Build`
 - `Test gate`
-- `Cross-Platform Tests (Credential File Permissions)`
+- `Cross-Platform gate` (the aggregator job of the cross-platform matrix; the
+  matrix jobs named `Cross-Platform Tests (Credential File Permissions)` are
+  not required themselves, because the name of a matrix leg carries its
+  operating system)
+- `Records integrity` (its own workflow, `records-integrity.yml`)
 
 Release bot commits to `main` (changelog/version/docs updates) are covered
 by the ruleset's bypass: the Release job authenticates with the org-wide
@@ -117,18 +143,25 @@ list to [`.github/scripts/classify-changes.sh`](.github/scripts/classify-changes
 which prints two results:
 
 - `code=false` only when **every** file is on the non-code list: root `*.md`,
-  `docs/`, `LICENSE`, `decisions/`, `.claude/skills/`, and under `.github/`
-  the issue templates, the Issue Concierge's folder `issue-concierge/` and pin `issue-concierge.yml`, `aw/`,
-  `instructions/`, `scripts/`, every workflow file except `pipeline.yml`,
-  `CODEOWNERS`, `dependabot.yml` and `copilot-instructions.md`. Anything else
-  counts as code, including `package.json`, the lockfile, `scripts/`, `src/`,
-  `pipeline.yml` and the classifier itself. API errors, more than 3000
-  changed files, a missing classifier, pushes, `workflow_dispatch` and
-  release runs all resolve to `code=true`, so the filter can only ever skip
-  work, never hide it.
+  `docs/`, `LICENSE`, `decisions/`, `.claude/skills/`, `.claude/rules/`, and
+  under `.github/` the issue templates, the pull request templates (the folder
+  `PULL_REQUEST_TEMPLATE/` and the files `PULL_REQUEST_TEMPLATE.md` and
+  `pull_request_template.md`), the Issue Concierge's folder `issue-concierge/`
+  and pin `issue-concierge.yml`, `aw/`, `instructions/`, the Record Keeper's pin
+  `record-keeper.yml` and kit folder `record-keeper/`, `scripts/`, every
+  workflow file except `pipeline.yml`, `CODEOWNERS`, `dependabot.yml` and
+  `copilot-instructions.md`. Anything else counts as code, including
+  `package.json`, the lockfile, `scripts/`, `src/`, `.gitattributes` (its
+  `src/test/golden/** -text` line decides how the golden files are checked out,
+  and the classifier sees names, not lines), `.github/README.md`
+  (`src/claudeRules.test.ts` checks that the file a rule links to exists),
+  `pipeline.yml` and the classifier itself. API errors, more than 3000 changed
+  files, a missing classifier, pushes, `workflow_dispatch` and release runs all
+  resolve to `code=true`, so the filter can only ever skip work, never hide it.
 - `guidance=true` when a file changed that a validation test reads (see
   [Validate guidance](#validate-guidance)): `decisions/`, `.claude/skills/`,
-  `.github/instructions/`, the core records drift check
+  `.claude/rules/`, `.github/instructions/`, the Record Keeper's kit folder
+  `.github/record-keeper/`, the core records drift check
   (`.github/scripts/check-core-records-drift.mjs`) and its workflow, the
   Dependabot policy files (`.github/dependabot.yml` and
   `.github/workflows/dependabot-auto-merge.yml`), or any Markdown file in the
@@ -163,9 +196,13 @@ non-code:
 - documentation: `docs/`, `README.md`, `CONTRIBUTE.md`, `PIPELINE.md`,
   `CODE_OF_CONDUCT.md`, and every other Markdown file in the repository root
   (`AGENTS.md`, `CLAUDE.md`, `BUILD-ENV.md`, ...);
-- `LICENSE`, the decision records in `decisions/` and `.claude/skills/`;
-- under `.github/`: `instructions/`, `ISSUE_TEMPLATE/`, `CODEOWNERS`,
-  `dependabot.yml` and `copilot-instructions.md`;
+- `LICENSE`, the decision records in `decisions/`, `.claude/skills/` and
+  `.claude/rules/`;
+- under `.github/`: `instructions/`, `ISSUE_TEMPLATE/`, the pull request
+  templates (`PULL_REQUEST_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`,
+  `pull_request_template.md`), `CODEOWNERS`, `dependabot.yml`,
+  `copilot-instructions.md`, and the Record Keeper's pin `record-keeper.yml`
+  and kit folder `record-keeper/`;
 - the Issue Concierge's files: its pin `.github/issue-concierge.yml`, its folder
   `.github/issue-concierge/`, `.github/aw/`, and the scripts
   (`.github/scripts/*.mjs`) and workflow definitions (`.github/workflows/*.yml`
@@ -174,17 +211,18 @@ non-code:
   `core-records-drift.yml`).
 
 Most of these are guidance files that a test reads (`decisions/`, the Markdown
-files of the root, `.claude/skills/`, `.github/instructions/`, the drift
-check, `dependabot.yml` and the auto-merge workflow). A pull request that changes them runs the fast `Validate guidance` job;
-the push after the merge does not repeat it. `pipeline.yml` is on the list too,
-although the classifier counts it as code: a pull request that changes it runs
-everything, and the push after its merge does not. The classifier itself
-(`classify-changes.sh`) and files in deeper folders (other than a nested
-`README.md`) are not on the list: their push still runs everything.
-`src/pipelineWorkflow.test.ts` checks that nothing is ignored on push that the
-classifier counts as code. The list is allowed to be narrower than the
-classifier's, never wider. To run everything for a push that was skipped, see
-[Full CI by hand](#full-ci-by-hand).
+files of the root, `.claude/skills/`, `.claude/rules/`, `.github/instructions/`,
+`.github/record-keeper/`, the drift check, `dependabot.yml` and the auto-merge
+workflow). A pull request that changes them runs the fast `Validate guidance`
+job; the push after the merge does not repeat it. `pipeline.yml` is on the list
+too, although the classifier counts it as code: a pull request that changes it
+runs everything, and the push after its merge does not. The classifier itself
+(`classify-changes.sh`), `.gitattributes` and files in deeper folders (other
+than a nested `README.md`) are not on the list: their push still runs
+everything. `src/pipelineWorkflow.test.ts` checks that nothing is ignored on
+push that the classifier counts as code. The list is allowed to be narrower than
+the classifier's, never wider. To run everything for a push that was skipped,
+see [Full CI by hand](#full-ci-by-hand).
 
 ### Validate guidance
 
@@ -197,13 +235,14 @@ only the tests that validate files the filter treats as non-code:
 - `src/claudeRules.test.ts`: every file of `.claude/rules/` against the
   instruction file of `.github/instructions/` that it is generated from
   ([core 0026](decisions/core/0026-agent-guidance-has-one-source-and-per-tool-copies-are-generated-from-it.md)),
-  and the size and the five laws of `AGENTS.md`. `.claude/rules/` is on
-  neither list of the classifier, so a pull request that changes it counts as
-  code and runs the whole matrix, where this test runs too;
+  and the size and the five laws of `AGENTS.md`. `.claude/rules/` is on both
+  lists of the classifier (non-code and guidance), so a pull request that
+  changes only it skips the matrix and runs this job;
 - `src/decisionRecords.test.ts`: every record in `decisions/` and in
-  `decisions/core/` (the core records, with their index), the weekly core
-  records drift check and its workflow (`core-records-drift.yml`, which only
-  reads and compares `decisions/core/` with frodo-cli's);
+  `decisions/core/` (the core records, with their index), the Record Keeper's
+  kit and settings in `.github/record-keeper/`, the weekly core records drift
+  check and its workflow (`core-records-drift.yml`, which only reads and
+  compares `decisions/core/` with frodo-cli's);
 - `src/dependabotPolicy.unit.test.ts` and `src/dependabotWorkflow.unit.test.ts`:
   the part of the Dependabot policy of [core 0023](decisions/core/0023-dependency-updates-arrive-late-and-only-tooling-merges-without-a-person.md)
   that only this repository can check: the group `tooling` and the cooldown of
@@ -293,8 +332,8 @@ silently accept. A skip is only accepted when `Detect code changes` reported
 `Test gate` also waits for `Validate guidance`: when the classifier asked for
 it (`guidance=true`) the job must have succeeded, and when it did not, the job
 must have been skipped. A skipped long matrix therefore never skips the
-validation, and the required checks stay `Build`, `Test gate` and the
-cross-platform check, so no ruleset change was needed.
+validation, and the required checks stay `Build`, `Test gate`,
+`Cross-Platform gate` and `Records integrity`, so no ruleset change was needed.
 
 ### npm-release
 

@@ -13,7 +13,7 @@ import {
   securityMitigationEntries,
   securityMitigationListProblems,
 } from './Levels';
-import type { SecurityCheck } from './SecurityTypes';
+import type { SecurityCheck, SecurityManualMitigation } from './SecurityTypes';
 import { securityVersionAtLeast } from './Version';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -33,6 +33,57 @@ const manifest = JSON.parse(
   history: { version: string; checks: number }[];
   checks: number;
   files: Record<string, string>;
+};
+
+/**
+ * The rule for the manual route of a bundled check (SPEC-security.md, the
+ * paragraph on `describe`): `console` is ONE breadcrumb of the names that the
+ * console shows (menus, tabs, fields), joined by " > ", and the object that the
+ * reader picked is a placeholder in angle brackets; `rest` starts with an HTTP
+ * method. What the reader must DO is the summary's business, never the route's.
+ *
+ * A part is refused unless it starts with a capital letter (a console name) or
+ * is a placeholder: that refuses a lowercase stand-in such as `journey` and a
+ * fragment of a sentence such as `the path to Success` in one rule. `;`, `(`,
+ * `)`, `<` and `>` are refused inside a name, because they join two routes,
+ * explain one or break a placeholder, and so are a few words that start the
+ * tail of a fragment (`the`, `its`, `for`) and that no console name uses.
+ * Custom layers are not held to this.
+ */
+const CONSOLE_PART = /^(?:[A-Z](?:[^;()<>]*[^;()<>\s])?|<[a-z]+(?:-[a-z]+)*>)$/;
+const FRAGMENT_WORD = /(?:^|\s)(?:the|its|for)(?:\s|$)/;
+const REST_ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE) \S/;
+
+/** Why a part of a console route is refused, in the words of the rule that refuses it; undefined when it is fine. */
+const partProblem = (part: string): string | undefined => {
+  if (!CONSOLE_PART.test(part)) {
+    if (!/^[A-Z]/.test(part))
+      return 'does not start with a capital letter and is not a <placeholder>';
+    const character = part.match(/[;()<>]/);
+    if (character) return `holds the character "${character[0]}"`;
+    return 'ends with a space';
+  }
+  const word = part.match(FRAGMENT_WORD);
+  if (word)
+    return `holds the word "${word[0].trim()}", which starts a sentence fragment`;
+  return undefined;
+};
+
+const routeProblems = (manual: SecurityManualMitigation): string[] => {
+  const problems: string[] = [];
+  if (manual.console !== undefined) {
+    if (typeof manual.console !== 'string')
+      problems.push('console is not one string');
+    else
+      for (const part of manual.console.split(' > ')) {
+        const problem = partProblem(part);
+        if (problem)
+          problems.push(`console part "${part}" ${problem}: ${manual.console}`);
+      }
+  }
+  if (manual.rest !== undefined && !REST_ROUTE.test(String(manual.rest)))
+    problems.push(`rest does not start with an HTTP method: ${manual.rest}`);
+  return problems;
 };
 
 describe('bundled per-check catalogue structure', () => {
@@ -95,6 +146,154 @@ describe('bundled per-check catalogue structure', () => {
     expect(resolveSecurityDocumentation('acme:internal-guide')).toEqual({
       reference: 'acme:internal-guide',
     });
+  });
+
+  it('writes the console route of every bundled check as one breadcrumb and its REST route with a method', () => {
+    const routes = fileChecks.flatMap((check) =>
+      check.mitigation.map((entry) => ({
+        check: check.id,
+        level: entry.level,
+        manual: entry.manual,
+      }))
+    );
+    // a guard against a loop that checks nothing; a check may have several levels, or a route that is only docs
+    expect(
+      routes.filter((route) => route.manual?.console).length
+    ).toBeGreaterThan(0);
+    for (const { check, level, manual } of routes)
+      expect({ check, level, problems: routeProblems(manual ?? {}) }).toEqual({
+        check,
+        level,
+        problems: [],
+      });
+  });
+
+  it('refuses a route that is a sentence, two routes, a lowercase stand-in or a REST route without a method, each for its own reason', () => {
+    const accepted = [
+      { console: 'Journeys > <journey>' },
+      {
+        console: 'Journeys > <journey> > Edit Details > More > Inner tree only',
+      },
+      { console: 'Applications > <client> > Sign-in URLs' },
+      { console: 'Realm > Authentication > Settings > Security > Key alias' },
+      { console: 'Security > Password Policy' },
+      ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({
+        rest: `${method} /am/json/realms/root/realms/alpha/realm-config/authentication`,
+      })),
+    ];
+    for (const manual of accepted)
+      expect({ manual, problems: routeProblems(manual) }).toEqual({
+        manual,
+        problems: [],
+      });
+    // each literal has ONE fault and the problem must name it: [route, words the problem holds]
+    const refused: [Record<string, unknown>, string][] = [
+      // the route that the maintainer saw: two routes in one string, and a place on the canvas
+      [
+        {
+          console:
+            'Journeys > journey > the path to Success; Edit Details > More for the inner tree only and no session options',
+        },
+        'does not start with a capital letter',
+      ],
+      // the picked object as a word that looks like a menu name
+      [
+        {
+          console: 'Journeys > journey > Edit Details > More > Inner tree only',
+        },
+        'does not start with a capital letter',
+      ],
+      [
+        { console: 'Applications > client > Advanced > Grant types' },
+        'does not start with a capital letter',
+      ],
+      // a fragment of a sentence as a whole part
+      [
+        {
+          console:
+            'Journeys > <journey> > the custom node on the path to Success',
+        },
+        'does not start with a capital letter',
+      ],
+      // a placeholder that is not one
+      [
+        { console: 'Journeys > <Journey>' },
+        'does not start with a capital letter',
+      ],
+      [
+        { console: 'Journeys > <journey' },
+        'does not start with a capital letter',
+      ],
+      // a character that joins two routes, explains one or breaks a placeholder, in a part that is capitalised
+      [
+        { console: 'Journeys > <journey> > Edit Details; More' },
+        'the character ";"',
+      ],
+      [
+        { console: 'Journeys > <journey> > Edit Details > More (enabled)' },
+        'the character "("',
+      ],
+      [
+        { console: 'Journeys > <journey> > Edit Details) > More' },
+        'the character ")"',
+      ],
+      [
+        { console: 'Journeys > <journey> > Edit <Details>' },
+        'the character "<"',
+      ],
+      [
+        { console: 'Journeys > <journey> >' },
+        'does not start with a capital letter',
+      ],
+      [{ console: 'Journeys >> Edit Details' }, 'the character ">"'],
+      // a part that ends in a space, and an empty part
+      [
+        { console: 'Journeys > <journey> > Edit Details ' },
+        'ends with a space',
+      ],
+      [
+        { console: 'Journeys >  > Edit Details' },
+        'does not start with a capital letter',
+      ],
+      // one word of the list in a capitalised part, one word at a time
+      [
+        { console: 'Journeys > <journey> > Settings for gates' },
+        'the word "for"',
+      ],
+      [
+        { console: 'Journeys > <journey> > Edit the Details' },
+        'the word "the"',
+      ],
+      [
+        { console: 'Journeys > <journey> > Gate and its outcomes' },
+        'the word "its"',
+      ],
+      // the route stays one string: a list is not read by a command that prints one
+      [{ console: ['Journeys', '<journey>'] }, 'console is not one string'],
+      // a REST route without a method, with a bare method and with a sentence
+      [
+        {
+          rest: '/am/json/realms/root/realms/alpha/realm-config/authentication',
+        },
+        'rest does not start with an HTTP method',
+      ],
+      [{ rest: 'GET' }, 'rest does not start with an HTTP method'],
+      [
+        { rest: 'the authentication settings of the realm' },
+        'rest does not start with an HTTP method',
+      ],
+    ];
+    for (const [route, words] of refused) {
+      const problems = routeProblems(route as SecurityManualMitigation);
+      expect({ route, refused: problems.length > 0 }).toEqual({
+        route,
+        refused: true,
+      });
+      expect({ route, problem: problems.join('\n') }).toEqual({
+        route,
+        problem: expect.stringContaining(words),
+      });
+    }
   });
 
   it('names catalogued families without losing their codes', () => {
