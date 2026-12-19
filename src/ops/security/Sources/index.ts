@@ -7,7 +7,10 @@ import type {
 } from '../SecurityTypes';
 import { readAuthenticationSecuritySource } from './AuthenticationSettings';
 import { readIdmAccessSecuritySource } from './IdmAccess';
-import { readJourneysSecuritySource } from './Journeys';
+import {
+  readJourneysSecuritySource,
+  type JourneysReadCoverage,
+} from './Journeys';
 import { readClientsSecuritySource } from './OAuth2Clients';
 import { readProviderSecuritySource } from './OAuth2Provider';
 import { readPasswordSecuritySource } from './PasswordPolicy';
@@ -23,14 +26,20 @@ export const SECURITY_SOURCE_NEEDS_REALM =
  * with a fixed text (the scan reports the source as unreadable); a source of
  * any other component belongs to no realm and is read without one. A scope,
  * the second argument of the reader, narrows the read of the `journeys` source
- * to the journeys it names; every other source ignores it.
+ * to the journeys it names; every other source ignores it. `onCoverage` is told
+ * what each read of the `journeys` source did (whether it was scoped, widened or
+ * limited): the answer of a reader holds the records only. A read that fails
+ * tells nobody, and an observer that throws, rejects or is no function changes
+ * nothing that was read.
  */
 export function createSecuritySourceReader({
   realm,
   state,
+  onCoverage,
 }: {
   realm?: string;
   state: State;
+  onCoverage?: (coverage: JourneysReadCoverage) => void;
 }): SecuritySourceReader {
   // Readers resolve realms from state, so use a view rather than mutating the
   // authenticated global state while one or more scans are in flight.
@@ -54,7 +63,11 @@ export function createSecuritySourceReader({
       case 'password-policy':
         return readPasswordSecuritySource({ realm, state: realmState });
       case 'journeys':
-        return readJourneysSecuritySource({ state: realmState, scope });
+        return readJourneysSecuritySource({
+          state: realmState,
+          scope,
+          onCoverage,
+        });
     }
   };
 }
