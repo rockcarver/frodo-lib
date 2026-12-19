@@ -1299,15 +1299,13 @@ const MORE_CASES: Case[] = [
     name: 'a session link',
     files: () =>
       skill(
-        addToNotes(
-          'See https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv.'
-        )
+        addToNotes('See https://claude.ai/code/session_EXAMPLEEXAMPLEEXAMPLE.')
       ),
   },
   {
     rule: 'session-link',
     name: 'a session id',
-    files: () => skill(addToNotes('session_01AbCdEfGhIjKlMnOpQrStUvWx')),
+    files: () => skill(addToNotes('session_EXAMPLEEXAMPLEEXAMPLE')),
   },
   ...[
     ['/Users/', 'See /Users/someone/notes.'],
