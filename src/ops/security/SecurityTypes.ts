@@ -652,8 +652,33 @@ export interface SecurityBaselineComparison {
   summary: Record<SecurityComparisonStatus, number>;
 }
 
+/**
+ * A narrowing of one read of a source to what a caller asks about. Only the
+ * `journeys` source honours it, and only `subjects`: it reads what the analysis
+ * of those journeys needs and nothing else, and answers with the records of
+ * those journeys. Every other source ignores it and answers as it always does,
+ * and so does a reader that was written before the scope existed.
+ *
+ * @experimental
+ */
+export interface SecurityScope {
+  /**
+   * The subject ids to read: for the `journeys` source the names of journeys.
+   * Absent or undefined, nothing is narrowed; an empty list asks about no
+   * subject, and a subject that the realm does not list is not an error.
+   */
+  subjects?: readonly string[];
+  /**
+   * The ids of the checks that the caller evaluates. No source narrows by it
+   * today: the `journeys` source gives the nine checks of its family one
+   * analysis, and every check needs all of it.
+   */
+  checks?: readonly string[];
+}
+
 export type SecuritySourceReader = (
-  name: SecuritySourceName
+  name: SecuritySourceName,
+  scope?: SecurityScope
 ) => unknown | Promise<unknown>;
 
 export interface SecurityScanReport {
