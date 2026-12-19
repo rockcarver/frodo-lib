@@ -632,6 +632,15 @@ describe('MCP capability foundation', () => {
       deleteJourney?.parameters?.map((parameter) => parameter.name)
     ).toEqual(['journeyId', 'options']);
 
+    const createNode = byId.get('authn.node.createNode');
+    expect(createNode).toBeDefined();
+    expect(createNode?.argumentMode).toBe('named');
+    expect(createNode?.parameters?.map((parameter) => parameter.name)).toEqual([
+      'nodeType',
+      'nodeData',
+      'nodeTypeVersion',
+    ]);
+
     const updateNode = byId.get('authn.node.updateNode');
     expect(updateNode).toBeDefined();
     expect(updateNode?.argumentMode).toBe('named');
@@ -639,7 +648,32 @@ describe('MCP capability foundation', () => {
       'nodeId',
       'nodeType',
       'nodeData',
+      'nodeTypeVersion',
     ]);
+
+    const deleteNode = byId.get('authn.node.deleteNode');
+    expect(deleteNode).toBeDefined();
+    expect(deleteNode?.argumentMode).toBe('named');
+    expect(deleteNode?.parameters?.map((parameter) => parameter.name)).toEqual([
+      'nodeId',
+      'nodeType',
+      'nodeTypeVersion',
+    ]);
+
+    // the node type version is the last parameter of the three writes, optional, as text, with an example and no default of
+    // its own (the library chooses the version when it is left out)
+    for (const write of [createNode, updateNode, deleteNode]) {
+      const version = write?.parameters?.find(
+        (parameter) => parameter.name === 'nodeTypeVersion'
+      );
+      expect(version?.required).toBe(false);
+      expect(version?.position).toBe((write?.parameters?.length ?? 0) - 1);
+      expect(version?.examples).toEqual(['2.0']);
+      expect(version?.description).toContain('text');
+      expect(version).not.toHaveProperty('defaultValue');
+      // descriptor text never names the folder of a skill
+      expect(version?.description).not.toMatch(/skill/i);
+    }
 
     const readNodeType = byId.get('authn.node.readNodeType');
     expect(readNodeType).toBeDefined();
@@ -648,12 +682,32 @@ describe('MCP capability foundation', () => {
       readNodeType?.parameters?.map((parameter) => parameter.name)
     ).toEqual(['nodeType', 'nodeTypeVersion']);
 
+    const readNodeSchema = byId.get('authn.node.readNodeSchema');
+    expect(readNodeSchema).toBeDefined();
+    const schemaVersion = readNodeSchema?.parameters?.find(
+      (parameter) => parameter.name === 'nodeTypeVersion'
+    );
+    // the text that an agent reads is its own descriptor text, not the sentence of the facade type
+    expect(schemaVersion?.required).toBe(false);
+    expect(schemaVersion?.examples).toEqual(['2.0']);
+    expect(schemaVersion?.description).toContain('as text');
+    expect(schemaVersion?.description).not.toMatch(/skill/i);
+
     const readNodesByType = byId.get('authn.node.readNodesByType');
     expect(readNodesByType).toBeDefined();
     expect(readNodesByType?.argumentMode).toBe('named');
     expect(
       readNodesByType?.parameters?.map((parameter) => parameter.name)
     ).toEqual(['nodeType', 'nodeTypeVersion']);
+
+    // the two reads keep a default of '1.0' in their descriptors in this release (the library chooses it): the next change
+    // of the series removes both defaults, and this is the line that tells it to
+    for (const read of [readNodeType, readNodesByType]) {
+      const version = read?.parameters?.find(
+        (parameter) => parameter.name === 'nodeTypeVersion'
+      );
+      expect(version?.defaultValue).toBe('1.0');
+    }
 
     const readCustomNode = byId.get('authn.node.readCustomNode');
     expect(readCustomNode).toBeDefined();

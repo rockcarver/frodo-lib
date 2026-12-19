@@ -4946,6 +4946,7 @@ export async function deleteJourney({
                   await deleteNode({
                     nodeId: innerNodeObject._id,
                     nodeType: innerNodeObject.nodeType,
+                    nodeTypeVersion: innerNodeObject.nodeVersion || '1.0',
                     state,
                   });
                   status.nodes[innerNodeObject._id] = { status: 'success' };
@@ -4979,6 +4980,11 @@ export async function deleteJourney({
                   await deleteNode({
                     nodeId: containerNode._id,
                     nodeType: containerNode['_type']['_id'],
+                    // the version that the container node answered with, else the one of its reference in the tree
+                    nodeTypeVersion:
+                      containerNode['_type']['version'] ||
+                      nodeObject['version'] ||
+                      '1.0',
                     state,
                   });
                   status.nodes[containerNode._id] = { status: 'success' };
@@ -5043,6 +5049,7 @@ export async function deleteJourney({
               await deleteNode({
                 nodeId,
                 nodeType: nodeObject['nodeType'],
+                nodeTypeVersion: nodeObject['version'] || '1.0',
                 state,
               });
               status.nodes[nodeId] = { status: 'success' };

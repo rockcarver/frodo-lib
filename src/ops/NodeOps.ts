@@ -43,6 +43,7 @@ import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
+import { normaliseNodeTypeVersion } from './internal/NodeVersionInput';
 import {
   mergeAndWriteObjectFolders,
   mergeObjectFolders,
@@ -99,17 +100,19 @@ export type Node = {
   /**
    * Read a specific node type
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it means `'1.0'` for now. A valid version is ignored below AM 8.1.0, which has no versions; a value that is not a valid version is refused on every deployment
    * @returns {Promise<any>} a promise that resolves to a node type object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
    */
   readNodeType(nodeType: string, nodeTypeVersion?: string): Promise<any>;
   /**
    * Read a node type's configurable-property schema (the schema an agent or UI
    * needs to construct valid node config before creating/updating a node instance).
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @param {boolean} refreshCache whether to refresh the schema cache for the specified node type/version
    * @returns {Promise<NodeSkeleton>} a promise that resolves to a node schema object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNodeSchema(
     nodeType: string,
@@ -132,8 +135,9 @@ export type Node = {
   /**
    * Read all nodes by type
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNodesByType(
     nodeType: string,
@@ -143,8 +147,9 @@ export type Node = {
    * Read node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNode(
     nodeId: string,
@@ -160,29 +165,43 @@ export type Node = {
    * Create node by type
    * @param {string} nodeType node type
    * @param {NodeSkeleton} nodeData node object
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
-  createNode(nodeType: string, nodeData: NodeSkeleton): Promise<NodeSkeleton>;
+  createNode(
+    nodeType: string,
+    nodeData: NodeSkeleton,
+    nodeTypeVersion?: string
+  ): Promise<NodeSkeleton>;
   /**
    * Update or create node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
    * @param {NodeSkeleton} nodeData node object
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   updateNode(
     nodeId: string,
     nodeType: string,
-    nodeData: NodeSkeleton
+    nodeData: NodeSkeleton,
+    nodeTypeVersion?: string
   ): Promise<NodeSkeleton>;
   /**
    * Delete node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
-   * @throws {FrodoError} If the node id, the node type or the version of the type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the node id, the node type or the version of the type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. With the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`.
    */
-  deleteNode(nodeId: string, nodeType: string): Promise<NodeSkeleton>;
+  deleteNode(
+    nodeId: string,
+    nodeType: string,
+    nodeTypeVersion?: string
+  ): Promise<NodeSkeleton>;
   /**
    * Read custom node. Either ID or name must be provided.
    * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
@@ -356,19 +375,25 @@ export default (state: State): Node => {
     },
     async createNode(
       nodeType: string,
-      nodeData: NodeSkeleton
+      nodeData: NodeSkeleton,
+      nodeTypeVersion?: string
     ): Promise<NodeSkeleton> {
-      return createNode({ nodeType, nodeData, state });
+      return createNode({ nodeType, nodeTypeVersion, nodeData, state });
     },
     async updateNode(
       nodeId: string,
       nodeType: string,
-      nodeData: NodeSkeleton
+      nodeData: NodeSkeleton,
+      nodeTypeVersion?: string
     ): Promise<NodeSkeleton> {
-      return updateNode({ nodeId, nodeType, nodeData, state });
+      return updateNode({ nodeId, nodeType, nodeTypeVersion, nodeData, state });
     },
-    async deleteNode(nodeId: string, nodeType: string): Promise<NodeSkeleton> {
-      return deleteNode({ nodeId, nodeType, state });
+    async deleteNode(
+      nodeId: string,
+      nodeType: string,
+      nodeTypeVersion?: string
+    ): Promise<NodeSkeleton> {
+      return deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
     },
     async readCustomNode(
       nodeId?: string,
@@ -591,21 +616,28 @@ export async function readNodeTypes({
 /**
  * Read a specific node type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {State} state state object
  * @returns {Promise<NodeTypeSkeleton[]>} a promise that resolves to an array of node type objects
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodeType({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeTypeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
-    const result = await _getNodeType({ nodeType, nodeTypeVersion, state });
+    const result = await _getNodeType({
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
     return result;
   } catch (error) {
     throw new FrodoError(`Error reading node type ${nodeType}`, error);
@@ -623,14 +655,15 @@ const nodeSchemaCache = createStateScopedCache<NodeSkeleton>();
 /**
  * Read a node type's configurable-property schema.
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {boolean} refreshCache whether to refresh the schema cache for the specified node type/version
  * @param {State} state state object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node schema object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodeSchema({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   refreshCache = false,
   state,
 }: {
@@ -639,17 +672,23 @@ export async function readNodeSchema({
   refreshCache?: boolean;
   state: State;
 }): Promise<NodeSkeleton> {
-  const cacheKey = `${nodeType}:${nodeTypeVersion}`;
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
+  const cacheKey = `${nodeType}:${version}`;
   try {
     const cached = nodeSchemaCache.get(state, cacheKey);
     if (!refreshCache && cached) {
       debugMessage({
-        message: `NodeOps.readNodeSchema: Using cached schema for node type "${nodeType}" version "${nodeTypeVersion}"`,
+        message: `NodeOps.readNodeSchema: Using cached schema for node type "${nodeType}" version "${version}"`,
         state,
       });
       return cloneDeep(cached);
     }
-    const schema = await _getNodeSchema({ nodeType, nodeTypeVersion, state });
+    const schema = await _getNodeSchema({
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
     nodeSchemaCache.set(state, cacheKey, cloneDeep(schema));
     return schema;
   } catch (error) {
@@ -804,6 +843,7 @@ export async function readNodesByVersion({
       : (Object.values(typeResult || {}) as NodeTypeSkeleton[]);
     const nodes: NodeSkeleton[] = [];
     for (const type of types) {
+      // a type that lists no versions (and every type below AM 8.1.0) is read at '1.0', as it always was
       const versions =
         requireVersion(state) && type.versions && type.versions.length > 0
           ? type.versions
@@ -840,22 +880,25 @@ export async function readNodesByVersion({
 /**
  * Read all nodes by type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodesByType({
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeType: string;
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton[]> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
     const { result } = await _getNodesByType({
       nodeType,
-      nodeTypeVersion,
+      nodeTypeVersion: version,
       state,
     });
     return result;
@@ -868,12 +911,14 @@ export async function readNodesByType({
  * Read node
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
+ * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise} a promise that resolves to a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeId: string;
@@ -881,8 +926,15 @@ export async function readNode({
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
-    return await _getNode({ nodeId, nodeType, nodeTypeVersion, state });
+    return await _getNode({
+      nodeId,
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(`Error reading ${nodeType} node ${nodeId}`, error);
   }
@@ -937,13 +989,15 @@ export async function exportNodes({
  * Create node
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {NodeSkeleton} nodeData node object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function createNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   nodeData,
   state,
 }: {
@@ -953,10 +1007,17 @@ export async function createNode({
   nodeData: NodeSkeleton;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
     if (nodeId) {
       try {
-        await readNode({ nodeId, nodeType, nodeTypeVersion, state });
+        await readNode({
+          nodeId,
+          nodeType,
+          nodeTypeVersion: version,
+          state,
+        });
       } catch (error) {
         if (!isNotFoundError(error)) {
           throw error;
@@ -964,7 +1025,7 @@ export async function createNode({
         const result = await updateNode({
           nodeId,
           nodeType,
-          nodeTypeVersion,
+          nodeTypeVersion: version,
           nodeData,
           state,
         });
@@ -972,7 +1033,12 @@ export async function createNode({
       }
       throw new FrodoError(`Node ${nodeId} already exists!`);
     }
-    return await _createNode({ nodeType, nodeTypeVersion, nodeData, state });
+    return await _createNode({
+      nodeType,
+      nodeTypeVersion: version,
+      nodeData,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(`Error creating ${nodeType} node ${nodeId}`, error);
   }
@@ -982,13 +1048,15 @@ export async function createNode({
  * Put node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {object} nodeData node object
  * @returns {Promise} a promise that resolves to an object containing a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function updateNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   nodeData,
   state,
 }: {
@@ -998,11 +1066,13 @@ export async function updateNode({
   nodeData: NodeSkeleton;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
     return await _putNode({
       nodeId,
       nodeType,
-      nodeTypeVersion,
+      nodeTypeVersion: version,
       nodeData,
       state,
     });
@@ -1015,13 +1085,14 @@ export async function updateNode({
  * Delete node by uuid and type
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
- * @param {String} nodeTypeVersion node type version
+ * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise} a promise that resolves to an object containing a node object
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function deleteNode({
   nodeId,
   nodeType,
-  nodeTypeVersion = '1.0',
+  nodeTypeVersion,
   state,
 }: {
   nodeId: string;
@@ -1029,8 +1100,15 @@ export async function deleteNode({
   nodeTypeVersion?: string;
   state: State;
 }): Promise<NodeSkeleton> {
+  // S2 replaces this with the resolver
+  const version = normaliseNodeTypeVersion(nodeTypeVersion) ?? '1.0';
   try {
-    return await _deleteNode({ nodeId, nodeType, nodeTypeVersion, state });
+    return await _deleteNode({
+      nodeId,
+      nodeType,
+      nodeTypeVersion: version,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(`Error deleting ${nodeType} node ${nodeId}`, error);
   }
@@ -1527,8 +1605,14 @@ export async function findOrphanedNodes({
       }
     } else {
       try {
-        const nodes = (await _getNodesByType({ nodeType: type._id, state }))
-          .result;
+        // a type that lists no versions is read at '1.0', as it always was: the api layer has no default of its own
+        const nodes = (
+          await _getNodesByType({
+            nodeType: type._id,
+            nodeTypeVersion: '1.0',
+            state,
+          })
+        ).result;
         for (const node of nodes) {
           allNodes.push(node);
           if (!allNodeMap.has(node._id)) {

@@ -4197,7 +4197,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     description: "Read a specific node type",
     params: [
       { name: "nodeType", type: "string", description: "node type", required: true },
-      { name: "nodeTypeVersion", type: "string", description: "node type version", required: false },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it means `'1.0'` for now. A valid version is ignored below AM 8.1.0, which has no versions; a value that is not a valid version is refused on every deployment", required: false },
     ],
     returns: "{Promise<any>} a promise that resolves to a node type object",
   },
@@ -4208,7 +4208,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     description: "Read a node type's configurable-property schema (the schema an agent or UI needs to construct valid node config before creating/updating a node instance).",
     params: [
       { name: "nodeType", type: "string", description: "node type", required: true },
-      { name: "nodeTypeVersion", type: "string", description: "node type version", required: false },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`; optional, see `readNodeType`", required: false },
       { name: "refreshCache", type: "boolean", description: "whether to refresh the schema cache for the specified node type/version", required: false },
     ],
     returns: "{Promise<NodeSkeleton>} a promise that resolves to a node schema object",
@@ -4238,7 +4238,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     description: "Read all nodes by type",
     params: [
       { name: "nodeType", type: "string", description: "node type", required: true },
-      { name: "nodeTypeVersion", type: "string", description: "node type version", required: false },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`; optional, see `readNodeType`", required: false },
     ],
     returns: "{Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type",
   },
@@ -4250,7 +4250,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "nodeId", type: "string", description: "node uuid", required: true },
       { name: "nodeType", type: "string", description: "node type", required: true },
-      { name: "nodeTypeVersion", type: "string", description: "node type version", required: false },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`; optional, see `readNodeType`", required: false },
     ],
     returns: "{Promise<NodeSkeleton>} a promise that resolves to a node object",
   },
@@ -4265,34 +4265,37 @@ export const helpMetadata: MethodHelpDoc[] = [
   {
     typeName: "Node",
     methodName: "createNode",
-    signature: "createNode(nodeType: string, nodeData: NodeSkeleton): Promise<NodeSkeleton>",
+    signature: "createNode( nodeType: string, nodeData: NodeSkeleton, nodeTypeVersion?: string ): Promise<NodeSkeleton>",
     description: "Create node by type",
     params: [
       { name: "nodeType", type: "string", description: "node type", required: true },
       { name: "nodeData", type: "NodeSkeleton", description: "node object", required: true },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`; optional, see `readNodeType`", required: false },
     ],
     returns: "{Promise<NodeSkeleton>} a promise that resolves to an object containing a node object",
   },
   {
     typeName: "Node",
     methodName: "updateNode",
-    signature: "updateNode( nodeId: string, nodeType: string, nodeData: NodeSkeleton ): Promise<NodeSkeleton>",
+    signature: "updateNode( nodeId: string, nodeType: string, nodeData: NodeSkeleton, nodeTypeVersion?: string ): Promise<NodeSkeleton>",
     description: "Update or create node by uuid and type",
     params: [
       { name: "nodeId", type: "string", description: "node uuid", required: true },
       { name: "nodeType", type: "string", description: "node type", required: true },
       { name: "nodeData", type: "NodeSkeleton", description: "node object", required: true },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`; optional, see `readNodeType`", required: false },
     ],
     returns: "{Promise<NodeSkeleton>} a promise that resolves to an object containing a node object",
   },
   {
     typeName: "Node",
     methodName: "deleteNode",
-    signature: "deleteNode(nodeId: string, nodeType: string): Promise<NodeSkeleton>",
+    signature: "deleteNode( nodeId: string, nodeType: string, nodeTypeVersion?: string ): Promise<NodeSkeleton>",
     description: "Delete node by uuid and type",
     params: [
       { name: "nodeId", type: "string", description: "node uuid", required: true },
       { name: "nodeType", type: "string", description: "node type", required: true },
+      { name: "nodeTypeVersion", type: "string", description: "node type version as text, for example `'2.0'`; optional, see `readNodeType`", required: false },
     ],
     returns: "{Promise<NodeSkeleton>} a promise that resolves to an object containing a node object",
   },

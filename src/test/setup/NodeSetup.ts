@@ -224,6 +224,8 @@ export async function stageNode(node: NodeApi.NodeSkeleton, createNew = false) {
     await NodeApi.deleteNode({
       nodeId: node._id,
       nodeType: node._type._id,
+      // the api layer has no default version: the staged nodes are '1.0' nodes, as they always were
+      nodeTypeVersion: '1.0',
       state,
     });
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -234,6 +236,7 @@ export async function stageNode(node: NodeApi.NodeSkeleton, createNew = false) {
       await NodeApi.putNode({
         nodeId: node._id,
         nodeType: node._type._id,
+        nodeTypeVersion: '1.0',
         nodeData: node,
         state,
       });
