@@ -3,8 +3,8 @@
  *
  *        npm run test:only src/mcp/skills/CheckMcpSkill
  *
- * The check script `scripts/check-mcp-skill.mjs` is the code that enforces the guide "Writing a skill for the MCP server" in
- * CONTRIBUTE.md. This file gives every rule of the script a failing fixture (and the message that it prints), pins the numbers
+ * The check script `scripts/check-mcp-skill.mjs` is the code that enforces the guide "Writing a skill for the MCP server"
+ * of the contributor guide. This file gives every rule of the script a failing fixture (and the message that it prints), pins the numbers
  * of the guide with their boundaries, tests the content digest against a vector that a shell computed, feeds the function the
  * hostile inputs that an untrusted pull request can hold, and runs the command line. Unit test: no tenant, no recordings.
  */
@@ -560,7 +560,7 @@ const CASES: Case[] = [
   {
     rule: 'link-target',
     name: 'a link that leaves the folder',
-    files: () => skill(addToSkill('See [more](../../CONTRIBUTE.md).')),
+    files: () => skill(addToSkill('See [more](../../package.json).')),
   },
   {
     rule: 'reference-contents',
