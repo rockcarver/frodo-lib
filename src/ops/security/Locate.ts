@@ -876,15 +876,14 @@ export interface SecuritySubjectReaders {
  * What the real listers keep of the reads that they make, for the evaluation
  * of the candidates: the answer of the read of the journeys of each realm, and,
  * of the OAuth 2.0 clients of each realm, the ones that the search asked to
- * keep with the number of the page that each came on. The realm is its
- * canonical form. Nothing in it is part of a result: it can hold the whole
+ * keep. The realm is its canonical form. Nothing in it is part of a result: it can hold the whole
  * configuration of a client, which a finding never shows.
  */
 export interface SecuritySubjectHold {
   /** The answer of the read of the journeys, by realm. */
   journeys: Map<string, unknown[]>;
-  /** The clients that the search asked to keep, in the order of the pages, by realm. */
-  clients: Map<string, Array<{ page: number; element: unknown }>>;
+  /** The clients that the search asked to keep, in the order in which they were listed, by realm. */
+  clients: Map<string, unknown[]>;
 }
 
 /** An empty hold, for {@link createSecuritySubjectListers}. */
@@ -946,8 +945,7 @@ export function createSecuritySubjectListers(
     },
     'oauth2-clients': async ({ realm, keep }) => {
       const ids: string[] = [];
-      const kept: Array<{ page: number; element: unknown }> = [];
-      let page = 0;
+      const kept: unknown[] = [];
       for await (const clients of readers.readOAuth2ClientPages({
         state: viewOf(realm),
       })) {
@@ -955,10 +953,8 @@ export function createSecuritySubjectListers(
           const id = securityOwnMember(client, '_id');
           if (typeof id !== 'string') continue;
           ids.push(id);
-          if (hold && typeof keep === 'function' && keep(id))
-            kept.push({ page, element: client });
+          if (hold && typeof keep === 'function' && keep(id)) kept.push(client);
         }
-        page++;
         // more than the bound is cut; exactly the bound is whole
         if (ids.length > MAX_LISTED_CLIENTS) {
           if (hold && realm !== undefined) hold.clients.set(realm, kept);

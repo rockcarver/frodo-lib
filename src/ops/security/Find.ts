@@ -212,21 +212,18 @@ export function securityRealmPaths(realms: unknown): string[] {
   return paths;
 }
 
-/** The elements that a list kept, as the pages that they came on, in the order of the pages. */
+/**
+ * The clients that a list kept, as the one page that the evaluation reads. The
+ * order of the pages of a scan changes no id that the evaluation gives, except
+ * for findings whose digests agree in their first 12 characters: a finding that
+ * collides gets the first 12 characters of its digest, and only a finding that
+ * has the same 12 characters looks at the order. The findings are put in order
+ * by their risk and their id at the end of a run.
+ */
 async function* keptPages(
-  kept: ReadonlyArray<{ page: number; element: unknown }>
+  kept: readonly unknown[]
 ): AsyncGenerator<unknown[], void, void> {
-  let page = -1;
-  let batch: unknown[] = [];
-  for (const entry of kept) {
-    if (entry.page !== page && batch.length) {
-      yield batch;
-      batch = [];
-    }
-    page = entry.page;
-    batch.push(entry.element);
-  }
-  if (batch.length) yield batch;
+  if (kept.length) yield [...kept];
 }
 
 /** The public form of a candidate: the subject is shown cut and masked, and the id is the short form that the digest gives. */

@@ -534,8 +534,8 @@ describe('a list of exactly 100,000 clients is whole', () => {
         keep: (id) => id === 'client-5' || id === 'client-99999',
       });
       expect(hold.clients.get('/alpha')).toEqual([
-        { page: 0, element: { _id: 'client-5' } },
-        { page: 3, element: { _id: 'client-99999' } },
+        { _id: 'client-5' },
+        { _id: 'client-99999' },
       ]);
     }
   }, 120_000);
@@ -581,7 +581,7 @@ describe('what the listers keep for the evaluation of the candidates', () => {
     } as never,
   });
 
-  it('keeps the answer of the journeys of the realm, and the clients that the search asked to keep with their page', async () => {
+  it('keeps the answer of the journeys of the realm, and the clients that the search asked to keep', async () => {
     const hold = createSecuritySubjectHold();
     const listers = createSecuritySubjectListers({ state }, readers(), hold);
     await listers.journeys?.({ realm: '/alpha' });
@@ -590,9 +590,9 @@ describe('what the listers keep for the evaluation of the candidates', () => {
     const answer = await listers['oauth2-clients']?.({ realm: '/alpha', keep });
     expect(answer?.ids).toEqual(['k1', 'a', 'k2', 'b', 'k3']);
     expect(hold.clients.get('/alpha')).toEqual([
-      { page: 0, element: { _id: 'k1' } },
-      { page: 1, element: { _id: 'k2' } },
-      { page: 2, element: { _id: 'k3' } },
+      { _id: 'k1' },
+      { _id: 'k2' },
+      { _id: 'k3' },
     ]);
     // every listed id was asked once, and nothing of the others was kept
     expect(keep).toHaveBeenCalledTimes(5);
