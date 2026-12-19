@@ -520,6 +520,22 @@ export function securityFindingDigest({
   ).toUpperCase();
 }
 
+/** How many characters of the digest the short form of a finding id holds. */
+export const SECURITY_SHORT_ID_DIGITS = 8;
+
+/**
+ * The short form of the id of a finding: `SEC-<family>-` and the first
+ * characters of its digest. The only place that writes the form of an id.
+ *
+ * @internal
+ * @param family - The family of the check of the finding.
+ * @param digest - The digest of the finding, as {@link securityFindingDigest} returns it.
+ * @returns The short id.
+ */
+export function securityFindingShortId(family: string, digest: string): string {
+  return `SEC-${family}-${digest.slice(0, SECURITY_SHORT_ID_DIGITS)}`;
+}
+
 /**
  * Whether an id is the id that a finding of this family and digest has: the
  * short form, or a longer form of the same digest (a finding whose short id
@@ -535,7 +551,53 @@ export function securityFindingIdMatches(
   const prefix = `SEC-${family}-`;
   if (!id.startsWith(prefix)) return false;
   const tail = id.slice(prefix.length);
-  return tail.length >= 8 && digest.startsWith(tail);
+  return tail.length >= SECURITY_SHORT_ID_DIGITS && digest.startsWith(tail);
+}
+
+/** The characters of the digest that the longer id of a colliding finding starts with, and how many it gains each time that it still collides. */
+const LONG_ID_DIGITS = 12;
+const LONG_ID_STEP = 4;
+
+/**
+ * The ids that a run gives to its findings once the ones that collide are made
+ * longer. A finding whose short id another finding of the run has too gets the
+ * stem of its id (`SEC-<family>-`) and the first 12 characters of its digest,
+ * and four more at a time until no other finding of the run has that id. The
+ * ids are looked at in the order of the findings, and a finding looks at the
+ * ids that the findings before it already have. A finding that no other finding
+ * collides with keeps its id. The digest is asked for only by a finding that
+ * collides. An id can never be longer than its digest, so findings whose
+ * digests are alike all the way keep one id and the work ends.
+ *
+ * One function, for the scan that makes the ids and for the search that has to
+ * give a candidate the id that the scan would give it.
+ *
+ * @internal
+ * @param findings - The short id and the digest of each finding of the run, in the order of the findings.
+ * @returns The id of each finding, in the same order. The input is not changed.
+ */
+export function extendCollidingSecurityIds(
+  findings: ReadonlyArray<{ id: string; digest: () => string }>
+): string[] {
+  const ids = findings.map((finding) => finding.id);
+  const collisions = new Map<string, number>();
+  for (const id of ids) collisions.set(id, (collisions.get(id) ?? 0) + 1);
+  findings.forEach((finding, index) => {
+    if ((collisions.get(finding.id) ?? 0) < 2) return;
+    const digest = finding.digest();
+    const stem = finding.id.slice(0, -SECURITY_SHORT_ID_DIGITS);
+    let length = LONG_ID_DIGITS;
+    let extended = `${stem}${digest.slice(0, length)}`;
+    while (
+      length < digest.length &&
+      ids.some((other, at) => at !== index && other === extended)
+    ) {
+      length += LONG_ID_STEP;
+      extended = `${stem}${digest.slice(0, length)}`;
+    }
+    ids[index] = extended;
+  });
+  return ids;
 }
 
 /** The most plans that a finding lists: a check has at most five levels. */
@@ -813,6 +875,77 @@ export function interpretSecurityScript(
   return output;
 }
 
+/**
+ * A template of a check (a title, a subject id) with its placeholders filled:
+ * `{realm}`, `{element._id}` and `{policy.<path>}`. The one place that does it,
+ * for the scan and for the search that works out which subject an id was made
+ * from, so that the two cannot give one check two subjects.
+ *
+ * @internal
+ * @param options - The template, the element that `{element._id}` is taken from, the realm and the policy; `bounded` cuts and masks the id of the element, as the title of a finding does; `component` is the component of the check, because a finding of any component but `am` has no realm to put in its text.
+ * @returns The filled text.
+ */
+export function fillSecurityTemplate({
+  template,
+  element,
+  realm,
+  policy,
+  bounded = false,
+  component,
+}: {
+  template: string;
+  element?: DataObject;
+  realm?: string;
+  policy: DataObject;
+  bounded?: boolean;
+  component?: SecurityComponent;
+}): string {
+  return template.replace(
+    /\{(realm|element\._id|policy\.[a-zA-Z.]+)\}/g,
+    (match: string, key: string) => {
+      // a finding of another component has no realm to put in its text
+      if (key === 'realm') return component === 'am' ? realm : match;
+      if (key === 'element._id') {
+        const id = String(element?._id);
+        return bounded ? boundedSecurityText(id) : id;
+      }
+      return String(securityGet(policy, key.slice(7)));
+    }
+  );
+}
+
+/**
+ * The subject that a check makes a finding about: its type, and its id filled
+ * from the realm, the policy and (for an `each` check) the element, whole, not
+ * cut. The id of a finding is made from it.
+ *
+ * @internal
+ * @param options - The check, the element of an `each` check, the realm and the policy.
+ * @returns The subject type and the whole subject id.
+ */
+export function securityCheckSubject({
+  check,
+  element,
+  realm,
+  policy,
+}: {
+  check: SecurityCheck;
+  element?: DataObject;
+  realm?: string;
+  policy: DataObject;
+}): { type: string; id: string } {
+  return {
+    type: check.subject.type,
+    id: fillSecurityTemplate({
+      template: check.subject.id,
+      element,
+      realm,
+      policy,
+      component: securityComponentOfSource(check.read),
+    }),
+  };
+}
+
 /** Evaluate checks against caller-supplied source data, reading each source once. */
 export async function runSecurityChecks({
   checks,
@@ -858,18 +991,14 @@ export async function runSecurityChecks({
     bounded = false,
     component?: SecurityComponent
   ): string =>
-    template.replace(
-      /\{(realm|element\._id|policy\.[a-zA-Z.]+)\}/g,
-      (match: string, key: string) => {
-        // a finding of another component has no realm to put in its text
-        if (key === 'realm') return component === 'am' ? realm : match;
-        if (key === 'element._id') {
-          const id = String(context.element?._id);
-          return bounded ? boundedSecurityText(id) : id;
-        }
-        return String(securityGet(policy, key.slice(7)));
-      }
-    );
+    fillSecurityTemplate({
+      template,
+      element: context.element,
+      realm,
+      policy,
+      bounded,
+      component,
+    });
 
   /**
    * The plan of one level of a finding, as data of its own: the whole plan is
@@ -965,7 +1094,7 @@ export async function runSecurityChecks({
       subjectType: subject.type,
       subjectId: subject.id,
     });
-    const id = `SEC-${check.family}-${digest.slice(0, 8)}`;
+    const id = securityFindingShortId(check.family, digest);
     const evidence = Object.fromEntries(
       check.evidence.map((entry) => {
         if (typeof entry === 'string')
@@ -1039,15 +1168,13 @@ export async function runSecurityChecks({
 
   const evaluateCheck = (check: SecurityCheck, data: unknown): void => {
     const evaluation = check.evaluate;
-    const subjectOf = (context: { element?: DataObject }) => ({
-      type: check.subject.type,
-      id: fill(
-        check.subject.id,
-        context,
-        false,
-        securityComponentOfSource(check.read)
-      ),
-    });
+    const subjectOf = (context: { element?: DataObject }) =>
+      securityCheckSubject({
+        check,
+        element: context.element,
+        realm,
+        policy,
+      });
     if (evaluation.type === 'property') {
       if (testPredicate(evaluation, data, { policy }))
         add(check, subjectOf({}), data, {});
@@ -1209,31 +1336,25 @@ export async function runSecurityChecks({
   // within one run, by this loop, and a baseline never reads it to decide what a
   // record is about (it matches by the identity of the finding), so a longer id
   // never makes a finding a different finding.
-  const collisions = new Map<string, number>();
-  for (const finding of findings)
-    collisions.set(finding.id, (collisions.get(finding.id) ?? 0) + 1);
-  for (const finding of findings) {
-    if ((collisions.get(finding.id) ?? 0) < 2) continue;
-    // the realm as the first digest of this run took it: the realm of the run
-    // for a finding of the component `am`, none for every other component, and
-    // never a member that a prototype gives the finding
-    const digest = securityFindingDigest({
-      component: finding.component,
-      check: finding.check,
-      realm: finding.component === 'am' ? realm : undefined,
-      subjectType: finding.subject.type,
-      subjectId: wholeSubjectIds.get(finding) ?? finding.subject.id,
-    });
-    let length = 12;
-    let extended = `${finding.id.slice(0, -8)}${digest.slice(0, length)}`;
-    while (
-      findings.some((other) => other !== finding && other.id === extended)
-    ) {
-      length += 4;
-      extended = `${finding.id.slice(0, -8)}${digest.slice(0, length)}`;
-    }
-    finding.id = extended;
-  }
+  const extended = extendCollidingSecurityIds(
+    findings.map((finding) => ({
+      id: finding.id,
+      // the realm as the first digest of this run took it: the realm of the run
+      // for a finding of the component `am`, none for every other component, and
+      // never a member that a prototype gives the finding
+      digest: () =>
+        securityFindingDigest({
+          component: finding.component,
+          check: finding.check,
+          realm: finding.component === 'am' ? realm : undefined,
+          subjectType: finding.subject.type,
+          subjectId: wholeSubjectIds.get(finding) ?? finding.subject.id,
+        }),
+    }))
+  );
+  findings.forEach((finding, index) => {
+    finding.id = extended[index];
+  });
   findings.sort(
     (a, b) =>
       RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk) ||
