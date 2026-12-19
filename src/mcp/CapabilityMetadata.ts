@@ -4147,6 +4147,17 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     notes:
       'Reads realm security configuration (and, for the component idm, the Identity Management access rules, which have no realm) and returns allow-listed findings with explicit coverage, each with its mitigation as a list of plans (one for each level that applies to it); never applies mitigations. The components option selects what is covered. Deferred to W7 for MCP policy review.',
   },
+  'security.find': {
+    excluded: true,
+    operationType: 'special',
+    objectType: 'SecurityFinding',
+    argumentMode: 'named',
+    supportsRealm: true,
+    mutating: false,
+    riskClass: 'low',
+    notes:
+      'Reads, for one finding id, only the sources of the checks that the id can name (the journeys of the candidates and those they evaluate, the OAuth 2.0 clients of the realm, the settings of the realm) and returns the findings with that id, allow-listed as a scan returns them, with an explicit scope and coverage; never applies mitigations, never makes a baseline, and never falls back to a scan of the realm. Deferred to W7 for MCP policy review.',
+  },
   'security.describe': {
     excluded: true,
     operationType: 'special',

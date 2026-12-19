@@ -10030,6 +10030,17 @@ export const helpMetadata: MethodHelpDoc[] = [
   },
   {
     typeName: "Security",
+    methodName: "find",
+    signature: "find(id: string, options?: SecurityFindOptions): Promise<SecurityFindResult>",
+    description: "EXPERIMENTAL: find the finding that an id names, without a scan. A finding id is searched, not decoded: the family in it names the checks it can be, the realm is given or one of the realms of the deployment, and the subjects of a check are made from the realm or are the elements of one list (the journeys, the OAuth 2.0 clients) that is read once; the pairs of a check and a subject whose digest starts like the id are the candidates. Only the sources of the checks of the candidates are read, and a journey source is read for the candidates and the journeys they evaluate and not for the others. The checks are then evaluated by the engine of the scan over what was read, so a finding is the one that a full scan makes, with the id, fingerprint, risk, evidence and mitigation that the scan gives it (a longer id when another finding shares the short one), and its status is the one that the identity of the finding has in the baseline that was given. The result says that it is scoped and never makes a baseline or a record resolved: a run over some subjects says nothing about the others. An id that names nothing is `not-found` after the lists were read, and never leads to a scan. A baseline record is no evidence: a finding whose subject is gone is not found. The id and the realm are refused before anything is read when they cannot be an id or a realm, and the answer does not repeat them. `findingIds` of `scan` stays a filter of the findings of a scan and does not narrow what it reads.",
+    params: [
+      { name: "id", type: "string", description: "A finding id as a scan prints it, `SEC-<family>-<8 to 64 upper case hex digits>`", required: true },
+      { name: "options", type: "SecurityFindOptions", description: "Realm, baseline, policy, layers, versions, custom-automatic setting, failure threshold, date, source reader, listers, realms and time limit", required: false },
+    ],
+    returns: "{Promise<SecurityFindResult>} a promise resolving to the status, the findings with their baseline status, the scope and the coverage of the search, and what was located",
+  },
+  {
+    typeName: "Security",
     methodName: "describe",
     signature: "describe(finding: SecurityFinding): SecurityFinding",
     description: "Resolve the complete description of a finding.",
