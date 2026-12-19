@@ -500,7 +500,7 @@ describe('the "Detect code changes" job', () => {
 describe('the "Validate guidance" job', () => {
   const block = job('guidance');
   const listed = (
-    block.match(/^\s+src\/[A-Za-z0-9_.-]+\.test\.ts\s*\\?$/gm) ?? []
+    block.match(/^\s+src\/[A-Za-z0-9_./-]+\.test\.ts\s*\\?$/gm) ?? []
   )
     .map((l) => l.replace(/[\s\\]/g, ''))
     .sort();
