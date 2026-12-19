@@ -60,7 +60,7 @@ import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
 
 /** The options of a search for a finding by its id, as the facade takes them. */
 export interface SecurityFindOptions {
-  /** The realm to search; `alpha`, `/alpha` and `/alpha/` are the same realm. When it is left out, every realm of the deployment is searched. */
+  /** The realm to search; `alpha`, `/alpha` and `/alpha/` are the same realm. When it is left out, every realm of the deployment is searched. An empty text is refused with the reason `realm`: for a scan it means the default realm of the deployment, and the search does not guess which realm was meant. A text of white space only is the root realm, as it is for a scan. */
   realm?: string;
   /** The baseline to take the status of the findings from. It is used for the identities of the findings that were found and for nothing else: a record whose subject is gone is not a finding. */
   baseline?: SecurityBaseline | null;
@@ -96,7 +96,12 @@ export interface SecurityFindOptions {
    * The time that the lists and the realm list may be read in together, in
    * milliseconds; no limit when it is left out, or when it is not a whole number
    * above 0. It does not bound `readSource` or the reads that evaluate the
-   * candidates, which a scan makes without a limit too.
+   * candidates, which a scan makes without a limit too. A list that is not done
+   * when the time is over is given up on (the result is incomplete), and the
+   * library's own list of the clients stops asking the tenant for pages at the
+   * next client, so that no more than the page that is already requested
+   * comes. A lister of your own that never calls the `keep` of its request is
+   * not stopped and runs on.
    */
   timeoutMs?: number;
 }
@@ -110,7 +115,10 @@ export type SecurityFindCandidate = Omit<
 /**
  * What the search for the candidates did, as the result shows it. Its `status`
  * and its `refusal` are the ones of the result, repeated, and its `typed` is the
- * first 40 characters of the typed id, quoted and escaped, as data.
+ * first 40 characters of the typed id, quoted and escaped, as data. `typed`
+ * repeats what was typed, also when the id is refused: a secret that was pasted
+ * in the place of the id by mistake is repeated in those 40 characters, so a
+ * result of a refused id is handled as the text that was typed is.
  */
 export interface SecurityFindLocated extends Omit<
   SecurityLocateResult,

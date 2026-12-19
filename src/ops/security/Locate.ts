@@ -156,7 +156,11 @@ export interface SecuritySubjectRequest {
    * it for each subject it lists and keep what the evaluation of a candidate
    * needs of the ones for which it answers `true`, and nothing of the others,
    * so that the list is read once and the memory is that of the candidates. A
-   * lister that does not need it ignores it.
+   * lister that does not need it ignores it. When the search has a time limit
+   * (`timeoutMs`) and it has passed, it throws instead: the read was given up
+   * on, and a lister that asks for each subject is ended by it, so that the
+   * requests that it makes to the tenant stop. A lister that never calls it runs
+   * on until it is done, and so does a request that is already sent.
    */
   keep?: (id: string) => boolean;
 }
@@ -218,7 +222,7 @@ const limitOf = (
 export interface LocateSecurityFindingInput {
   /** The id as it was typed. */
   id: string;
-  /** The realm to search; `alpha`, `/alpha` and `/alpha/` are one realm. When it is left out, every realm that `readRealms` lists. */
+  /** The realm to search; `alpha`, `/alpha` and `/alpha/` are one realm. When it is left out, every realm that `readRealms` lists. An empty text is refused with the reason `realm`; a text of white space only is the root realm, as for a scan. */
   realm?: string;
   /** The checks that the scan loaded, from the loader that the scan uses (layers, policy and versions as the scan has them). */
   checks: SecurityCheck[];
@@ -237,9 +241,11 @@ export interface LocateSecurityFindingInput {
    * The time that the whole search may spend reading, in milliseconds. The
    * realms and every list are read within it: a read that has not answered
    * when it is over is a failed read (`complete` is then false), and no read
-   * starts after it. The request that was already sent is not called back. A
-   * value that is not a whole number above 0 is left out, and then no time is
-   * limited: the caller owns the deadline.
+   * starts after it. The request that was already sent is not called back, and
+   * the read of a lister that asks `keep` for each subject is ended by the
+   * first call after it; a lister that does not is not stopped. A value that is
+   * not a whole number above 0 is left out, and then no time is limited: the
+   * caller owns the deadline.
    */
   timeoutMs?: number;
 }
@@ -615,8 +621,10 @@ export async function locateSecurityFinding(
   let realms: string[] = [];
   if (needsRealm) {
     if (given.realm !== undefined) {
+      // an empty text is refused: for a scan it is no realm at all (the default realm of the deployment), and the search does not guess which realm was meant. White space only is the root realm, as it is for a scan.
       if (
         typeof given.realm !== 'string' ||
+        given.realm === '' ||
         given.realm.length > REALM_MAX_LENGTH ||
         securityRealmProblem(given.realm) !== null
       )
@@ -696,8 +704,11 @@ export async function locateSecurityFinding(
    */
   const keepOf =
     (siblings: SecurityCheck[], realm: string | undefined) =>
-    (id: string): boolean =>
-      siblings.some((check) => {
+    (id: string): boolean => {
+      // A read that was given up on at the deadline goes on in the background, and what it asks the tenant for is nobody's answer. A lister that asks for a subject (the library's own does, for every client) is ended here, so that the pages stop at the one that is in flight.
+      if (deadline !== undefined && Date.now() >= deadline)
+        throw new Error(DEADLINE_REACHED);
+      return siblings.some((check) => {
         try {
           const subject = securityCheckSubject({
             check,
@@ -710,6 +721,7 @@ export async function locateSecurityFinding(
           return false;
         }
       });
+    };
 
   /** The subjects of one list, read once for a realm: a source that has no lister, or whose read failed, has none. */
   const listOf = async (
@@ -962,8 +974,9 @@ export function createSecuritySubjectListers(
           const id = securityOwnMember(client, '_id');
           if (typeof id !== 'string') continue;
           ids.push(id);
-          if (hold && typeof keep === 'function' && keep(id))
-            ofPage.push(client);
+          // asked also when nothing is held: `keep` is what ends this read when the time of the search is over
+          const wanted = typeof keep === 'function' && keep(id);
+          if (hold && wanted) ofPage.push(client);
         }
         if (ofPage.length) kept.push(ofPage);
         // more than the bound is cut; exactly the bound is whole

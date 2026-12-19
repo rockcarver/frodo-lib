@@ -197,6 +197,7 @@ describe('what is refused before anything is read', () => {
   });
 
   it.each([
+    ['an empty text', ''],
     ['a path that climbs', '../alpha'],
     ['a realm with a NUL character', 'al\u0000pha'],
     ['a realm with a control character', 'al\u001bpha'],
