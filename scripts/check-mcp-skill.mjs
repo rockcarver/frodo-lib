@@ -263,33 +263,51 @@ const WINDOWS_RESERVED = new Set([
   'lpt9',
 ]);
 // The code points that can hide a line, a command or the end of a name: the class of the Record Keeper updater (controls,
-// soft hyphen, the marks of direction, the separators, the byte order mark) and the other characters that show nothing
-// (combining grapheme joiner, fillers, the blank braille cell, tag characters, variation selectors of the supplement).
-// Line feed and carriage return are not in it: the line ending has a rule of its own.
+// soft hyphen, the marks of direction, the separators, the byte order mark) and the other characters that show nothing or
+// show a space (combining grapheme joiner, the format characters of Unicode, fillers, the blank braille cell, the variation
+// selectors, tag characters, the no-break space and the wide spaces). Line feed and carriage return are not in it: the line
+// ending has a rule of its own.
 const HIDING_RANGES = [
   [0x00, 0x09],
   [0x0b, 0x0c],
   [0x0e, 0x1f],
   [0x7f, 0x9f],
+  [0xa0, 0xa0],
   [0xad, 0xad],
   [0x34f, 0x34f],
+  [0x600, 0x605],
   [0x61c, 0x61c],
+  [0x6dd, 0x6dd],
+  [0x70f, 0x70f],
+  [0x890, 0x891],
+  [0x8e2, 0x8e2],
   [0x115f, 0x1160],
-  [0x180e, 0x180e],
-  [0x200b, 0x200f],
-  [0x2028, 0x202e],
-  [0x2060, 0x206f],
+  [0x1680, 0x1680],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x2000, 0x200f],
+  [0x2028, 0x202f],
+  [0x205f, 0x206f],
   [0x2800, 0x2800],
+  [0x3000, 0x3000],
   [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
   [0xfeff, 0xfeff],
   [0xffa0, 0xffa0],
   [0xfff9, 0xfffb],
   [0xfffe, 0xffff],
+  [0x110bd, 0x110bd],
+  [0x110cd, 0x110cd],
+  [0x13430, 0x1343f],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
   [0xe0000, 0xe007f],
   [0xe0100, 0xe01ef],
 ];
 const HIDING_SOURCE = `[${HIDING_RANGES.map(([a, b]) => `\\u{${a.toString(16)}}-\\u{${b.toString(16)}}`).join('')}]`;
 const hidingRegex = () => new RegExp(HIDING_SOURCE, 'gu');
+const invisibleMessage = (char) =>
+  `an invisible or control character (U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')})`;
 
 const isObject = (value) => typeof value === 'object' && value !== null;
 const sha256Hex = (data) => createHash('sha256').update(data).digest('hex');
@@ -466,7 +484,12 @@ function createCollector() {
         over.set(group, { filePath, rule, left: count - LIMITS.perRule });
         return;
       }
-      const problem = { path: filePath, rule, message };
+      // a message that quotes a value which the rules for secrets, hosts and e-mail addresses find is not printed
+      const problem = {
+        path: filePath,
+        rule,
+        message: holdsSensitive(message) ? SENSITIVE_MESSAGE : message,
+      };
       if (line !== undefined) problem.line = line;
       problems.push(problem);
     },
@@ -522,7 +545,7 @@ function pathProblem(filePath) {
   if (segments.some((segment) => segment.startsWith('.')))
     return [
       'hidden-file',
-      'a hidden file or folder (a name that starts with a dot) is not allowed: delete it (for example .DS_Store)',
+      'a hidden file or folder (a name that starts with a dot) is not allowed: delete it',
     ];
   if (segments[0].toLowerCase() === 'scripts' && segments.length > 1)
     return [
@@ -543,7 +566,7 @@ function pathProblem(filePath) {
     if (!ok)
       return [
         'path-characters',
-        'a path is made of a-z, 0-9, ".", "_" and "-" (SKILL.md is the one name with capitals)',
+        `a path is made of a-z, 0-9, ".", "_" and "-" (SKILL.md is the one name with capitals)${segments.length === 1 ? '; and at the top of the folder only SKILL.md and provenance.json are allowed: put other text in references/' : ''}`,
       ];
   }
   const last = segments[segments.length - 1];
@@ -991,7 +1014,7 @@ function readFrontmatter(lines, add) {
         fail(
           lineNo,
           'frontmatter-type',
-          `the plain value ${value.length > 40 ? `${value.slice(0, 40)}...` : value} reads as a boolean, number or date: put it in double quotes`
+          `the plain value ${shown(value, 40)} reads as a boolean, number or date: put it in double quotes`
         );
       }
     }
@@ -1410,7 +1433,7 @@ function scanPublicText(filePath, lines, add) {
           filePath,
           lineNo,
           'private-host',
-          `the host "${host}" is an internal or tenant host`
+          'a link to an internal or tenant host'
         );
       else if (
         !ALLOWED_HOSTS.includes(host) &&
@@ -1420,7 +1443,7 @@ function scanPublicText(filePath, lines, add) {
           filePath,
           lineNo,
           'url-host',
-          `the host "${host}" is not allowed: the only hosts are ${ALLOWED_HOSTS.join(' and ')} (and the names below example.com)`
+          `a link to a host that is not allowed: the only hosts are ${ALLOWED_HOSTS.join(' and ')} (and the names below example.com)`
         );
       }
     }
@@ -1435,7 +1458,7 @@ function scanPublicText(filePath, lines, add) {
           filePath,
           lineNo,
           'private-host',
-          `the host name "${run}" is an internal or tenant host`
+          'a host name that is an internal or tenant host'
         );
       }
     });
@@ -1639,10 +1662,40 @@ function scanPublicText(filePath, lines, add) {
           filePath,
           lineNo,
           'ticket-key',
-          `"${match[0]}" looks like a ticket key`
+          'a string shaped like a ticket key (capital letters, a hyphen and digits): write it out in words'
         );
     }
   });
+}
+
+/** The rules of the public-text family whose finding is a value that a list of problems must not print. */
+const SENSITIVE_RULES = new Set([
+  'secret',
+  'email',
+  'private-host',
+  'url-host',
+  'url-userinfo',
+  'session-link',
+  'home-path',
+  'ticket-key',
+  'base64-block',
+]);
+const SENSITIVE_MESSAGE =
+  'this problem would print a value that the rules for secrets, e-mail addresses and hosts find: it is not printed, read the line';
+
+/** Whether the public-text rules for secrets, hosts, e-mail addresses and the like find something in `text`. */
+function holdsSensitive(text) {
+  let found = false;
+  scanPublicText('', text.split('\n'), (_filePath, _line, rule) => {
+    if (SENSITIVE_RULES.has(rule)) found = true;
+  });
+  return found;
+}
+
+/** A value of the folder as a message may quote it: in quotes and cut to `max` characters, or only its length when it is sensitive. */
+function shown(value, max) {
+  if (holdsSensitive(value)) return `<${value.length} characters, not shown>`;
+  return `"${value.length > max ? `${value.slice(0, max)}...` : value}"`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1953,12 +2006,11 @@ function run(files, options, out, result) {
     const starts = lineStarts(lf);
     const hiding = hidingRegex();
     for (let match = hiding.exec(lf); match; match = hiding.exec(lf)) {
-      const code = match[0].codePointAt(0);
       add(
         filePath,
         lineAt(starts, match.index),
         'invisible-character',
-        `an invisible or control character (U+${code.toString(16).toUpperCase().padStart(4, '0')})`
+        invisibleMessage(match[0])
       );
     }
     const lines = (lf.endsWith('\n') ? lf.slice(0, -1) : lf).split('\n');
@@ -1987,7 +2039,7 @@ function run(files, options, out, result) {
         'SKILL.md',
         undefined,
         'skill-md-lines',
-        `${skillLines.length} lines: SKILL.md has fewer than ${LIMITS.skillMdLinesBelow} lines`
+        `${skillLines.length} lines: SKILL.md must have fewer than ${LIMITS.skillMdLinesBelow} lines: move detail into references/`
       );
     const frontmatter = readFrontmatter(skillLines, add);
     if (frontmatter) {
@@ -2018,8 +2070,22 @@ function run(files, options, out, result) {
     if (filePath.endsWith('.json') && filePath !== 'provenance.json') {
       const text = withoutBom(valid.get(filePath));
       const value = checkJsonFile(filePath, text, add);
-      // the strings of a JSON file (and its keys) are text that a model reads too
-      if (value) scanMarkdownRules(filePath, jsonTextEntries(value, text), add);
+      // the strings of a JSON file (and its keys) are text that a model reads too, with every escape decoded
+      if (value) {
+        const entries = jsonTextEntries(value, text);
+        scanMarkdownRules(filePath, entries, add);
+        scanDecodedJsonStrings(
+          filePath,
+          entries,
+          {
+            declaredSet,
+            knownIds: settings.ids,
+            domains,
+            citations: new Map(),
+          },
+          add
+        );
+      }
     }
   }
   if (skillLines && markdownByFile.has('SKILL.md')) {
@@ -2117,7 +2183,7 @@ function run(files, options, out, result) {
             filePath,
             entry.line,
             'link-target',
-            `the link "${target.slice(0, 80)}" does not lead to a file of this skill`
+            `the link "${target.split(/[?#]/)[0].slice(0, 80)}" does not lead to a file of this skill${target.includes('\\') ? ' (write / in a link, never a backslash)' : ''}`
           );
         } else if (
           filePath.startsWith('references/') &&
@@ -2207,7 +2273,7 @@ function checkFrontmatter(frontmatter, settings, declared, add) {
       fail(
         undefined,
         'frontmatter-key-missing',
-        `the frontmatter has "${key}"`
+        `the frontmatter needs the key "${key}"`
       );
   }
   const text = (key) => {
@@ -2230,7 +2296,7 @@ function checkFrontmatter(frontmatter, settings, declared, add) {
       fail(
         name.line,
         'name-folder',
-        `the name "${name.value}" differs from the name of the folder "${settings.folderName}": they are equal`
+        `the name ${shown(name.value, 80)} must equal the name of the folder ${shown(settings.folderName, 80)}: rename the folder or change the name`
       );
     }
   }
@@ -2290,21 +2356,25 @@ function checkFrontmatter(frontmatter, settings, declared, add) {
   }
   const license = text('license');
   if (license && license.value !== 'MIT')
-    fail(license.line, 'license', 'license is exactly MIT');
+    fail(
+      license.line,
+      'license',
+      `the license must be exactly MIT, this file says ${shown(license.value, 40)}`
+    );
   if (top.get('metadata')?.map || top.has('metadata')) {
     const authors = meta.get('authors');
     if (!authors)
       fail(
         top.get('metadata')?.line,
         'frontmatter-key-missing',
-        'metadata has "authors"'
+        'metadata needs the key "authors"'
       );
     else if (!authors.empty) {
       if (!authors.quoted)
         fail(
           authors.line,
           'authors-quote',
-          'authors is in double quotes (a login of digits would read as a number)'
+          'put authors in quotes (a login of digits would read as a number)'
         );
       const logins = authors.value.split(' ');
       if (authors.value === '' || logins.length > LIMITS.authorsMax)
@@ -2347,7 +2417,7 @@ function checkFrontmatter(frontmatter, settings, declared, add) {
           fail(
             top.get('metadata')?.line,
             'frontmatter-key-missing',
-            'metadata has "frodo-requires"'
+            'metadata needs the key "frodo-requires"'
           );
         continue;
       }
@@ -2501,6 +2571,52 @@ function scanIdsAndTools(
   });
 }
 
+const MONTH_NAMES =
+  'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec';
+const MONTH_BEFORE_RE = new RegExp(
+  `(?:^|[^a-z])(?:${MONTH_NAMES})[.,]?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?$`
+);
+const MONTH_AFTER_RE = new RegExp(`^\\s+(?:${MONTH_NAMES})(?![a-z])`);
+/** The words that put a year in time: "since 2024", "in 2026", "by 2027". */
+const DATING_WORDS = new Set([
+  'since',
+  'until',
+  'till',
+  'before',
+  'after',
+  'during',
+  'through',
+  'from',
+  'in',
+  'by',
+  'year',
+  'fy',
+  'early',
+  'late',
+  'mid',
+  'end',
+]);
+
+/**
+ * Whether the four-digit number `run`, which starts at `start` of `prose`, reads as a year that dates the text: it is part of
+ * a date (`2026-12`, `2026/12/18`), it stands next to the name of a month, it follows `Q1`, `H2` or `as of`, or it follows a
+ * word such as `since`, `in` or `by` (and is not a round number such as 2000, which is a count more often than a year). A
+ * number that stands alone (`port 2026`, `at most 2000 objects`) is left to the person who reads the text.
+ */
+function readsAsYear(prose, run, start) {
+  const before = prose.slice(0, start).toLowerCase();
+  const after = prose.slice(start + run.length).toLowerCase();
+  if (/^[-/](?:0[1-9]|1[0-2])(?![0-9])/.test(after)) return true;
+  if (MONTH_BEFORE_RE.test(before) || MONTH_AFTER_RE.test(after)) return true;
+  if (/(?:^|[^a-z0-9])(?:[qh][1-4]|as of)\s+$/.test(before)) return true;
+  const previous = /([a-z]+)\s+$/.exec(before)?.[1];
+  return (
+    previous !== undefined &&
+    DATING_WORDS.has(previous) &&
+    Number(run) % 100 !== 0
+  );
+}
+
 function scanMarkdownRules(filePath, markdown, add) {
   let shellBlock = false;
   for (const entry of markdown) {
@@ -2544,7 +2660,7 @@ function scanMarkdownRules(filePath, markdown, add) {
           filePath,
           entry.line,
           'shell-command',
-          `"${trimmed.slice(0, 40)}" is a command: a skill tells the model to run no shell command and no frodo command`
+          `a command that starts with "${trimmed.startsWith('$ ') ? '$' : first}": a skill tells the model to run no shell command and no frodo command`
         );
       }
       const name = trimmed.replace(/\(.*$/, '');
@@ -2564,8 +2680,12 @@ function scanMarkdownRules(filePath, markdown, add) {
       forEachRun(
         entry.prose,
         (code) => isLetterOrDigit(code),
-        (run) => {
-          if (/^(?:19|20)\d\d$/.test(run) && !entry.prose.includes('://'))
+        (run, start) => {
+          if (
+            /^(?:19|20)\d\d$/.test(run) &&
+            !entry.prose.includes('://') &&
+            readsAsYear(entry.prose, run, start)
+          )
             add(
               filePath,
               entry.line,
@@ -2584,9 +2704,11 @@ function scanMarkdownRules(filePath, markdown, add) {
     }
   }
   for (const sentence of readSentences(markdown)) {
-    const tokens = words(sentence.text);
+    // one space between the words and the compatibility forms of letters (a no-break space, a wide letter) read as plain ones
+    const sentenceText = sentence.text.normalize('NFKC').replace(/\s+/g, ' ');
+    const tokens = words(sentenceText);
     const negated = tokens.some((word) => NEGATIONS.has(word));
-    const lower = sentence.text.toLowerCase();
+    const lower = sentenceText.toLowerCase();
     if (lower.includes('--policy') || lower.includes('--profile'))
       add(
         filePath,
@@ -2699,6 +2821,32 @@ function jsonTextEntries(root, text) {
   return entries;
 }
 
+const JSON_FORMAT_MESSAGE =
+  'the JSON is laid out as JSON.stringify(value, null, 2) writes it: two spaces, one entry per line, also inside arrays: one element per line';
+
+/**
+ * The strings and keys of a JSON file once their escapes are decoded (`\u200b`, `\u0040`, a surrogate pair), scanned for the
+ * invisible characters, by the public-text rules and for ids and tool names: the scan of the raw text sees only the escape,
+ * which is plain ASCII.
+ */
+function scanDecodedJsonStrings(filePath, entries, ids, add) {
+  for (const entry of entries) {
+    if (entry.text === '') continue;
+    for (const match of entry.text.matchAll(hidingRegex()))
+      add(
+        filePath,
+        entry.line,
+        'invisible-character',
+        invisibleMessage(match[0])
+      );
+    const lines = entry.text.split('\n');
+    const atLine = (path, _line, rule, message) =>
+      add(path, entry.line, rule, message);
+    scanPublicText(filePath, lines, atLine);
+    scanIdsAndTools(filePath, lines, ids, atLine);
+  }
+}
+
 function checkJsonFile(filePath, text, add) {
   const parsed = parseJson(text);
   if (parsed.error) {
@@ -2711,12 +2859,7 @@ function checkJsonFile(filePath, text, add) {
     const actual = text.split('\n');
     let line = 0;
     while (line < expected.length && expected[line] === actual[line]) line++;
-    add(
-      filePath,
-      line + 1,
-      'json-format',
-      'the JSON is laid out as JSON.stringify(value, null, 2) writes it: two spaces, one entry per line'
-    );
+    add(filePath, line + 1, 'json-format', JSON_FORMAT_MESSAGE);
   }
   return parsed.value;
 }
@@ -2771,12 +2914,7 @@ function checkProvenance(text, result, add) {
     const actual = text.split('\n');
     let line = 0;
     while (line < expected.length && expected[line] === actual[line]) line++;
-    add(
-      filePath,
-      line + 1,
-      'json-format',
-      'the JSON is laid out as JSON.stringify(value, null, 2) writes it: two spaces, one entry per line'
-    );
+    add(filePath, line + 1, 'json-format', JSON_FORMAT_MESSAGE);
   }
   const at = (node) => lineAt(lines, node.start);
   const root = parsed.value;
@@ -2848,7 +2986,7 @@ function checkProvenance(text, result, add) {
         filePath,
         at(node),
         'provenance-digest',
-        `${key} is "sha256:" and 64 lower-case hex digits`
+        `${key} must be "sha256:" followed by 64 lower-case hex digits`
       );
       return undefined;
     }
@@ -3027,6 +3165,7 @@ const USAGE =
 const MAX_READ_BYTES = 8 * 1024 * 1024;
 const MAX_ENTRIES = 2000;
 const MAX_DEPTH = 8;
+const IGNORED_FILE = '.DS_Store';
 
 /**
  * Reads a folder from disk as `{ files, problems }`: every regular file as text (a symbolic link is not followed and is a
@@ -3040,6 +3179,7 @@ export function readSkillFolder(folder) {
   const problems = [];
   const unreadable = [];
   let count = 0;
+  let stopped = false;
   const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const lenient = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
   const walk = (directory, prefix, depth) => {
@@ -3052,7 +3192,14 @@ export function readSkillFolder(folder) {
       return;
     }
     for (const name of fs.readdirSync(directory).sort()) {
+      if (stopped) return;
+      const full = path.join(directory, name);
+      const relative = prefix ? `${prefix}/${name}` : name;
+      const stat = fs.lstatSync(full);
+      // the file that the Finder makes: git ignores it, and no pull request holds one
+      if (name === IGNORED_FILE && stat.isFile()) continue;
       if (++count > MAX_ENTRIES) {
+        stopped = true;
         problems.push({
           path: '.',
           rule: 'file-count',
@@ -3060,9 +3207,6 @@ export function readSkillFolder(folder) {
         });
         return;
       }
-      const full = path.join(directory, name);
-      const relative = prefix ? `${prefix}/${name}` : name;
-      const stat = fs.lstatSync(full);
       if (stat.isSymbolicLink())
         problems.push({
           path: relative,
@@ -3103,8 +3247,22 @@ export function readSkillFolder(folder) {
   return { files, problems, unreadable };
 }
 
+/** The text with every control, separator and invisible character written as an escape, so that nothing in a folder moves the cursor, ends a line or forges a line of output. */
+const printable = (text) =>
+  text.replace(
+    new RegExp(`${HIDING_SOURCE.slice(0, -1)}\\n\\r]`, 'gu'),
+    (char) => {
+      const code = char.codePointAt(0);
+      return code <= 0xff
+        ? `\\x${code.toString(16).padStart(2, '0')}`
+        : `\\u{${code.toString(16)}}`;
+    }
+  );
+
 const formatProblem = (problem) =>
-  `${problem.path}${problem.line === undefined ? '' : `:${problem.line}`}: ${problem.rule}: ${problem.message}`;
+  printable(
+    `${problem.path}${problem.line === undefined ? '' : `:${problem.line}`}: ${problem.rule}: ${problem.message}`
+  );
 
 /**
  * The command line. Returns the exit code instead of exiting.
@@ -3167,7 +3325,17 @@ export function main(argv, io) {
   if (digestOnly) {
     if (read.unreadable.length > 0) {
       io.stderr(
-        `cannot compute the digest: ${read.unreadable.join(', ')} is too large to read\n`
+        `${printable(`cannot compute the digest: ${read.unreadable.join(', ')} is too large to read`)}\n`
+      );
+      return 2;
+    }
+    const partial = read.problems.find(
+      (problem) =>
+        problem.rule === 'file-count' || problem.rule === 'file-depth'
+    );
+    if (partial) {
+      io.stderr(
+        `${printable(`cannot compute the digest: the folder was read in part (${partial.message}), and the digest of a part is not the digest of the folder`)}\n`
       );
       return 2;
     }
@@ -3201,11 +3369,24 @@ export function main(argv, io) {
   return 0;
 }
 
+/** The path of this file, or `undefined` when the code was not loaded from a file (it was piped to node, or run with -e). */
+const ownPath = (() => {
+  try {
+    const own = fileURLToPath(import.meta.url);
+    return fs.existsSync(own) ? fs.realpathSync(own) : undefined;
+  } catch {
+    return undefined;
+  }
+})();
+
+// The command line runs when this file is the one that node was started with, and also when the code was not loaded from a
+// file: a check that cannot tell where it was started from must not end quietly with exit 0. An import of the file from a
+// test or another module runs nothing.
 if (
-  process.argv[1] &&
-  fs.existsSync(process.argv[1]) &&
-  fs.realpathSync(process.argv[1]) ===
-    fs.realpathSync(fileURLToPath(import.meta.url))
+  ownPath === undefined ||
+  (process.argv[1] &&
+    fs.existsSync(process.argv[1]) &&
+    fs.realpathSync(process.argv[1]) === ownPath)
 ) {
   process.exitCode = main(process.argv.slice(2), {
     stdout: (text) => process.stdout.write(text),
