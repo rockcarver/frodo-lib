@@ -420,13 +420,61 @@ describe('a read that does not answer is given up on after the time that the sea
   );
 
   it('takes a very long time as a time, and not as a timer that fires at once', async () => {
+    const slow = jest.fn<SecuritySubjectLister>(async () => {
+      await sleep(40);
+      return { ids: ['login'] };
+    });
     const result = await locate(
       idOf(journeyCheck, 'login'),
       { timeoutMs: Number.MAX_SAFE_INTEGER },
-      { listers: { journeys: lister(['login']) } }
+      { listers: { journeys: slow } }
     );
     expect(result.status).toBe('found');
     expect(result.complete).toBe(true);
+  });
+
+  it('clears the timer of every read that answered in time, so that nothing is left pending', async () => {
+    const timers: unknown[] = [];
+    const cleared: unknown[] = [];
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+      const timer = realSet(...args);
+      timers.push(timer);
+      return timer;
+    }) as never;
+    globalThis.clearTimeout = ((timer: never) => {
+      cleared.push(timer);
+      return realClear(timer);
+    }) as never;
+    try {
+      const result = await locate(
+        idOf(journeyCheck, 'login'),
+        { timeoutMs: 60_000 },
+        { listers: { journeys: lister(['login']) } }
+      );
+      expect(result.status).toBe('found');
+    } finally {
+      globalThis.setTimeout = realSet;
+      globalThis.clearTimeout = realClear;
+    }
+    expect(timers.length).toBeGreaterThan(0);
+    for (const timer of timers) expect(cleared).toContain(timer);
+  });
+
+  it('writes the failure of a read as printable text, however it was worded', async () => {
+    const failing = jest.fn<SecuritySubjectLister>(async () => {
+      throw new Error('boom\u001b[31m\nsecond line\u0000');
+    });
+    const result = await locate(
+      idOf(journeyCheck, 'login'),
+      {},
+      { listers: { journeys: failing } }
+    );
+    expect(result.read[0].status).toBe('failed');
+    expect(result.read[0].error).toMatch(/^[\x20-\x7e]+$/);
+    expect(result.read[0].error).toContain('\\u{1b}[31m');
+    expect(result.read[0].error).toContain('\\u{a}second line');
   });
 });
 
@@ -472,6 +520,25 @@ describe('a list of exactly 100,000 clients is whole', () => {
     expect(answer?.ids).toHaveLength(Math.min(count, 100_000));
     expect(answer?.complete !== false).toBe(whole);
   });
+
+  it('keeps the clients that were asked for of a list that was cut, and of one that was not', async () => {
+    for (const count of [100_000, 100_001]) {
+      const hold = createSecuritySubjectHold();
+      const listers = createSecuritySubjectListers(
+        { state },
+        readersOf(count),
+        hold
+      );
+      await listers['oauth2-clients']?.({
+        realm: '/alpha',
+        keep: (id) => id === 'client-5' || id === 'client-99999',
+      });
+      expect(hold.clients.get('/alpha')).toEqual([
+        { page: 0, element: { _id: 'client-5' } },
+        { page: 3, element: { _id: 'client-99999' } },
+      ]);
+    }
+  }, 120_000);
 
   it('reaches the last client of a list of exactly 100,000, and not the one after the bound', async () => {
     const listers = createSecuritySubjectListers({ state }, readersOf(100_000));

@@ -327,19 +327,27 @@ describe('what it reads', () => {
   });
 
   it('finds the two ids that the library pins from the realm alone: no list, no realms, one source', async () => {
-    for (const [id, source, answer] of [
+    for (const [id, source, answer, check] of [
       [
         'SEC-ATH-5A9D4C1D',
         'authn-settings',
         { accountlockout: { loginFailureLockoutMode: false } },
+        'authn.lockout-disabled',
       ],
-      ['SEC-SES-B998955A', 'session-service', { maxIdleTime: 30 }],
+      [
+        'SEC-SES-B998955A',
+        'session-service',
+        { maxIdleTime: 30 },
+        'session.idle-timeout-long',
+      ],
     ] as const) {
       const world = worldOf({ [source]: answer });
       const result = await security.find(id, world.options);
       expect(result.status).toBe('found');
       expect(result.findings.map((finding) => finding.id)).toEqual([id]);
       expect(world.calls.map((call) => call.name)).toEqual([source]);
+      // a source that has no list is read for its checks, and no subject is a scope for it
+      expect(world.calls[0].scope).toEqual({ checks: [check] });
       expect(world.journeys).not.toHaveBeenCalled();
       expect(world.clients).not.toHaveBeenCalled();
       expect(world.readRealms).not.toHaveBeenCalled();
@@ -372,6 +380,21 @@ describe('what it reads', () => {
     const settings = await security.find('SEC-SES-00000000', world.options);
     expect(settings.status).toBe('not-found');
     expect(world.calls).toEqual([]);
+  });
+
+  it('is not found for a subject that is there and is no finding: a candidate is not a finding', async () => {
+    const answers = { 'oauth2-clients': [client('c1', ['code'])] };
+    const world = worldOf(answers);
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    expect(result.status).toBe('not-found');
+    expect(result.findings).toEqual([]);
+    expect(result.scope.candidates).toBe(1);
+    expect(result.scope.sources).toEqual(['oauth2-clients']);
+    expect(result.coverage.complete).toBe(true);
+    const full = await scanOf(answers);
+    expect(
+      full.findings.filter((finding) => finding.check === implicit.id)
+    ).toEqual([]);
   });
 
   it('is not found for a subject that is gone, and the record of a baseline is no evidence of it', async () => {
@@ -430,6 +453,36 @@ describe('what it reads', () => {
         ).findings[0].status
       );
     expect(statuses).toEqual(['new', 'known', 'acknowledged']);
+  });
+
+  it('reads the status of an acknowledgement at the date that it is given', async () => {
+    const answers = { 'oauth2-clients': [client('c1', ['implicit'])] };
+    const id = shortOf(implicit, 'c1');
+    const first = await scanOf(answers);
+    const accepted = security.baseline.accept(
+      first.nextBaseline as SecurityBaseline,
+      {
+        id,
+        owner: 'alpha',
+        reason: 'known',
+        expires: '2026-12-10',
+        now: new Date('2026-12-01'),
+      }
+    );
+    const statusAt = async (now: string) => {
+      const options = { baseline: accepted, now: new Date(now) };
+      const found = await security.find(id, {
+        ...worldOf(answers).options,
+        ...options,
+      });
+      const full = await scanOf(answers, options);
+      expect(found.findings).toEqual(
+        full.findings.filter((finding) => finding.id === id)
+      );
+      return found.findings[0].status;
+    };
+    expect(await statusAt('2026-12-05')).toBe('acknowledged');
+    expect(await statusAt('2026-12-20')).toBe('reopened');
   });
 
   it('is never a baseline: no next baseline, no resolved record, no claim about another finding', async () => {
@@ -592,6 +645,212 @@ describe('the realms of a search', () => {
     });
     expect(securityRealmPaths([realm])).toEqual([]);
     expect(run).toBe(false);
+  });
+});
+
+describe('a finding of the component that has no realm', () => {
+  const rule = (id: string, pattern: string) => ({ _id: id, pattern });
+  const idmCheck = {
+    ...implicit,
+    id: 'xx.idm-rules',
+    family: 'XID',
+    read: 'idm-access',
+    guide: [],
+    requires: { lib: '5.0.0-78' },
+    subject: { type: 'idm-rule', id: '{element._id}' },
+    evidence: ['pattern'],
+    evaluate: { type: 'each', where: { path: 'pattern', op: 'present' } },
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'manual',
+        summary: 'Review the rule.',
+        manual: { console: 'Access' },
+        reversible: false,
+      },
+    ],
+  } as unknown as SecurityCheck;
+  // the source of the component that has no realm needs a newer library than the other sources
+  const idmVersions = { lib: '5.0.0-99' };
+  const answers = {
+    'idm-access': [rule('open', '*'), rule('other', '*')],
+  };
+  const idmId = (subject: string) =>
+    securityFindingShortId(
+      'XID',
+      securityFindingDigest({
+        component: 'idm',
+        check: 'xx.idm-rules',
+        subjectType: 'idm-rule',
+        subjectId: subject,
+      })
+    );
+  const lister = jest.fn<SecuritySubjectLister>(() => ({
+    ids: ['open', 'other'],
+  }));
+  beforeEach(() => lister.mockClear());
+
+  it('is found whatever realm was given, with the id that a scan of that realm gives it', async () => {
+    const full = await scanOf(answers, {
+      layers: [idmCheck],
+      versions: idmVersions,
+    });
+    const mine = full.findings.find(
+      (finding) =>
+        finding.subject.id === 'open' && finding.check === idmCheck.id
+    );
+    expect(mine?.id).toBe(idmId('open'));
+    expect('realm' in (mine as object)).toBe(false);
+    const world = worldOf(answers);
+    const result = await security.find(idmId('open'), {
+      ...world.options,
+      layers: [idmCheck],
+      versions: idmVersions,
+      listers: { 'idm-access': lister },
+    });
+    expect(result.findings).toEqual([mine]);
+    // a family whose checks all have no realm is searched and evaluated without one
+    expect(result.scope.realms).toEqual([]);
+    expect(world.calls).toEqual([
+      {
+        name: 'idm-access',
+        scope: { checks: ['xx.idm-rules'] },
+      },
+    ]);
+    // the realm that was given is not part of what the finding is
+    const elsewhere = await security.find(idmId('open'), {
+      ...world.options,
+      realm: 'bravo',
+      layers: [idmCheck],
+      versions: idmVersions,
+      listers: { 'idm-access': lister },
+    });
+    expect(elsewhere.findings).toEqual([mine]);
+  });
+
+  it('is found in a run of no realm when several realms are searched, and no realm is read for it', async () => {
+    const full = await scanOf(answers, {
+      layers: [idmCheck],
+      versions: idmVersions,
+      components: ['idm'],
+      realm: undefined,
+    });
+    const mine = full.findings.find((finding) => finding.subject.id === 'open');
+    const readerFor = jest.fn((realm: string | undefined) => (name: string) => {
+      void realm;
+      return structuredClone((answers as Record<string, unknown>)[name]);
+    });
+    const readRealms = jest.fn(async () => ['/alpha', '/bravo']);
+    const result = await findSecurityFinding(
+      {
+        id: idmId('open'),
+        versions: idmVersions,
+        state,
+        layers: [idmCheck],
+        listers: { 'idm-access': lister },
+        readRealms,
+      },
+      { readerFor }
+    );
+    expect(result.findings).toEqual([mine]);
+    expect(result.scope.realms).toEqual([]);
+    expect(readerFor.mock.calls).toEqual([[undefined]]);
+    // the list of the component that has no realm is read once, and not for each realm
+    expect(lister).toHaveBeenCalledTimes(1);
+    expect(lister.mock.calls[0][0].realm).toBeUndefined();
+  });
+});
+
+describe('a finding of a component that has a realm and one that has none, in one family', () => {
+  const manual = [
+    {
+      level: 1,
+      strategy: 'manual',
+      summary: 'Review.',
+      manual: { console: 'Console' },
+      reversible: false,
+    },
+  ];
+  const amCheck = {
+    ...implicit,
+    id: 'xx.am-clients',
+    family: 'XCL',
+    guide: [],
+    mitigation: manual,
+    evidence: ['coreOAuth2ClientConfig.redirectionUris'],
+    evaluate: {
+      type: 'each',
+      where: { path: 'coreOAuth2ClientConfig.redirectionUris', op: 'present' },
+    },
+  } as unknown as SecurityCheck;
+  const idmCheck = {
+    ...implicit,
+    id: 'xx.idm-rules',
+    family: 'XCL',
+    read: 'idm-access',
+    guide: [],
+    requires: { lib: '5.0.0-78' },
+    mitigation: manual,
+    subject: { type: 'idm-rule', id: '{element._id}' },
+    evidence: ['pattern'],
+    evaluate: { type: 'each', where: { path: 'pattern', op: 'present' } },
+  } as unknown as SecurityCheck;
+  const idmDigest = (id: string) =>
+    securityFindingDigest({
+      component: 'idm',
+      check: 'xx.idm-rules',
+      subjectType: 'idm-rule',
+      subjectId: id,
+    });
+  const [clientId, ruleId] = findShortCollisionBetween(
+    (id) => digestOf(amCheck, id).slice(0, 8),
+    (id) => idmDigest(id).slice(0, 8),
+    (index) => `thing-${index}`,
+    (index) => `thing-${index}`
+  );
+  const answers = {
+    'oauth2-clients': [
+      { _id: clientId, coreOAuth2ClientConfig: { redirectionUris: ['x'] } },
+    ],
+    'idm-access': [{ _id: ruleId, pattern: '*' }],
+  };
+  const options = {
+    layers: [amCheck, idmCheck],
+    versions: { lib: '5.0.0-99' },
+  };
+
+  it('numbers both in the run of the realm, with the longer ids that the scan of that realm gives them', async () => {
+    const full = await scanOf(answers, options);
+    const both = full.findings.filter((finding) =>
+      ['xx.am-clients', 'xx.idm-rules'].includes(finding.check)
+    );
+    expect(both).toHaveLength(2);
+    expect(both[0].id).toHaveLength('SEC-XCL-'.length + 12);
+    const world = worldOf(answers);
+    const result = await security.find(
+      `SEC-XCL-${digestOf(amCheck, clientId).slice(0, 8)}`,
+      {
+        ...world.options,
+        ...options,
+        listers: {
+          ...world.options.listers,
+          'idm-access': () => ({ ids: [ruleId] }),
+        },
+      }
+    );
+    expect(result.findings).toEqual(both);
+    expect(result.scope.realms).toEqual(['/alpha']);
+    expect(result.scope.checks).toEqual(['xx.am-clients', 'xx.idm-rules']);
+    // the one that has a realm, named by the digits that it has
+    const named = await security.find(both[0].id, {
+      ...world.options,
+      ...options,
+      listers: {
+        ...world.options.listers,
+        'idm-access': () => ({ ids: [ruleId] }),
+      },
+    });
+    expect(named.findings).toEqual([both[0]]);
   });
 });
 

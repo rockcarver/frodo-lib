@@ -465,9 +465,8 @@ async function within<T>(
   const left = deadline - Date.now();
   if (left <= 0) throw new Error(DEADLINE_REACHED);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // the race holds a handler of the read until it ends, so that a read that is given up on and fails later is nobody's error
   const pending = Promise.resolve().then(read);
-  // a read that is given up on may still fail later, and that is nobody's error
-  pending.catch(() => undefined);
   try {
     return await Promise.race([
       pending,
