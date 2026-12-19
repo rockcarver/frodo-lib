@@ -2166,7 +2166,9 @@ describe('the content digest', () => {
 });
 
 describe('hostile input', () => {
-  const FAST_MS = 2500;
+  // The guard is for a scan that runs away (a second per kilobyte, an endless loop). The two slowest cases take about half a
+  // second on a laptop and about three seconds on a CI runner, so the limit is not close to either.
+  const FAST_MS = 8000;
   const timed = (run: () => void) => {
     const start = Date.now();
     run();
