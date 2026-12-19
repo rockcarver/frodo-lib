@@ -271,8 +271,7 @@ const HIDING_RANGES = [
   [0x00, 0x09],
   [0x0b, 0x0c],
   [0x0e, 0x1f],
-  [0x7f, 0x9f],
-  [0xa0, 0xa0],
+  [0x7f, 0xa0],
   [0xad, 0xad],
   [0x34f, 0x34f],
   [0x600, 0x605],
@@ -2660,7 +2659,7 @@ function scanMarkdownRules(filePath, markdown, add) {
           filePath,
           entry.line,
           'shell-command',
-          `a command that starts with "${trimmed.startsWith('$ ') ? '$' : first}": a skill tells the model to run no shell command and no frodo command`
+          `a command that starts with "${first}": a skill tells the model to run no shell command and no frodo command`
         );
       }
       const name = trimmed.replace(/\(.*$/, '');
