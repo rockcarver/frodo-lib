@@ -8,6 +8,7 @@
  * answers that are not what they should be. The equality with the full read is proved in `Journeys.scope.equality`.
  * Readers are injected; no tenant, no recording.
  */
+import { jest } from '@jest/globals';
 import type { State } from '../../../shared/State';
 import {
   config,
@@ -31,7 +32,7 @@ import {
   MAX_SECURITY_SCOPE_SUBJECTS,
   readJourneysSecuritySource,
   readJourneysSecuritySourceWithCoverage,
-  SECURITY_SCOPE_NOT_READABLE,
+  SECURITY_SCOPE_REFUSALS,
   type JourneysReadCoverage,
 } from './Journeys';
 
@@ -133,8 +134,11 @@ function chainWorld(length: number): JourneysWorld {
   return { trees, bulk: [], singles };
 }
 
-/** One hub that `callers` journeys evaluate, each of them behind a gate of its own that keeps it from calling the hub. */
-function hubWorld(callers: number): JourneysWorld {
+/**
+ * One hub that `callers` journeys evaluate, each of them behind a gate of its own that keeps it from calling the hub.
+ * With `cycle`, the first two callers also evaluate each other.
+ */
+function hubWorld(callers: number, cycle = false): JourneysWorld {
   const name = (index: number) => `c${String(index).padStart(3, '0')}`;
   const trees: unknown[] = [
     journey('hub', 'hub.g', { 'hub.g': ref(GATE, OPEN) }),
@@ -144,10 +148,17 @@ function hubWorld(callers: number): JourneysWorld {
   ]);
   for (let index = 0; index < callers; index++) {
     const id = name(index);
+    const other = cycle && index < 2 ? name(1 - index) : undefined;
     trees.push(
       journey(id, `${id}.g`, {
         [`${id}.g`]: ref(GATE, { TRUE: `${id}.i`, FALSE: FAILURE }),
-        [`${id}.i`]: ref(INNER, { true: SUCCESS, false: FAILURE }),
+        [`${id}.i`]: ref(INNER, {
+          true: other ? `${id}.j` : SUCCESS,
+          false: FAILURE,
+        }),
+        ...(other
+          ? { [`${id}.j`]: ref(INNER, { true: SUCCESS, false: FAILURE }) }
+          : {}),
       })
     );
     singles.set(`${id}.g`, config(`${id}.g`, ['TRUE', 'FALSE']));
@@ -155,6 +166,11 @@ function hubWorld(callers: number): JourneysWorld {
       `${id}.i`,
       config(`${id}.i`, ['true', 'false'], { tree: 'hub' })
     );
+    if (other)
+      singles.set(
+        `${id}.j`,
+        config(`${id}.j`, ['true', 'false'], { tree: other })
+      );
   }
   return { trees, bulk: [], singles };
 }
@@ -405,21 +421,39 @@ describe('a scope that cannot be read', () => {
   const huge = () => ({ subjects: { length: 10 } });
 
   it.each([
-    ['null', () => null],
-    ['a text', () => 'mid'],
-    ['a number', () => 7],
-    ['a list', () => ['mid']],
-    ['a function', () => () => ['mid']],
-    ['a revoked proxy', revoked],
-    ['an object whose subjects are a getter', getter],
-    ['subjects that are a revoked proxy', revokedList],
-    ['subjects that are not a list', () => ({ subjects: 'mid' })],
-    ['subjects that are an object with a length', huge],
-    ['subjects with a hole', hole],
-    ['subjects with an entry that is a getter', listGetter],
-    ['subjects with an entry that is not a text', () => ({ subjects: [7] })],
-    ['subjects with an entry that is null', () => ({ subjects: [null] })],
-    ['subjects with an entry that is an object', () => ({ subjects: [{}] })],
+    ['null', () => null, 'notAnObject'],
+    ['a text', () => 'mid', 'notAnObject'],
+    ['a number', () => 7, 'notAnObject'],
+    ['a function', () => () => ['mid'], 'notAnObject'],
+    ['a list', () => ['mid'], 'aList'],
+    ['an empty list', () => [], 'aList'],
+    ['a revoked proxy', revoked, 'unreadable'],
+    ['subjects that are a revoked proxy', revokedList, 'unreadable'],
+    ['an object whose subjects are a getter', getter, 'holeOrAccessor'],
+    ['subjects with a hole', hole, 'holeOrAccessor'],
+    ['subjects with an entry that is a getter', listGetter, 'holeOrAccessor'],
+    [
+      'subjects that are a text',
+      () => ({ subjects: 'mid' }),
+      'subjectsNotAList',
+    ],
+    ['subjects that are an object with a length', huge, 'subjectsNotAList'],
+    ['subjects that are null', () => ({ subjects: null }), 'subjectsNotAList'],
+    [
+      'subjects with an entry that is a number',
+      () => ({ subjects: [7] }),
+      'notAText',
+    ],
+    [
+      'subjects with an entry that is null',
+      () => ({ subjects: [null] }),
+      'notAText',
+    ],
+    [
+      'subjects with an entry that is an object',
+      () => ({ subjects: [{}] }),
+      'notAText',
+    ],
     [
       'more subjects than the limit',
       () => ({
@@ -428,25 +462,59 @@ describe('a scope that cannot be read', () => {
           (_, index) => `j${index}`
         ),
       }),
+      'tooMany',
     ],
-  ])(
-    'is refused with a fixed sentence before anything is read: %s',
-    async (_, make) => {
+  ] as [string, () => unknown, keyof typeof SECURITY_SCOPE_REFUSALS][])(
+    'is refused before anything is read, with the sentence of its cause: %s',
+    async (_, make, cause) => {
       const counting = countingReaders(realm());
       const failure = await readJourneysSecuritySource(
         { state, scope: make() as never },
         counting.readers
       ).catch((error) => error);
       expect(failure).toBeInstanceOf(FrodoError);
-      expect(failure.message).toBe(SECURITY_SCOPE_NOT_READABLE);
+      expect(failure.message).toBe(SECURITY_SCOPE_REFUSALS[cause]);
       expect(counting.log).toEqual([]);
     }
   );
 
-  it('says that a scope is an object whose subjects are a list, so that a list given as the scope is told what to change', () => {
-    expect(SECURITY_SCOPE_NOT_READABLE).toBe(
-      'The scope must be an object, and its subjects a list of ids that can be read'
+  it('has one sentence for each cause, and each says what to change and repeats nothing', () => {
+    const sentences = Object.values(SECURITY_SCOPE_REFUSALS);
+    expect(new Set(sentences).size).toBe(sentences.length);
+    expect(SECURITY_SCOPE_REFUSALS).toEqual({
+      notAnObject: 'The scope must be an object',
+      aList:
+        'The scope must be an object that has a `subjects` member, not a list',
+      unreadable: 'The scope cannot be read',
+      subjectsNotAList: 'The `subjects` of the scope must be a list',
+      tooMany: 'The scope names more than 10,000 subjects',
+      holeOrAccessor:
+        'The `subjects` of the scope must hold no hole and no accessor',
+      notAText: 'Every entry of the `subjects` must be a text',
+    });
+    // the limit that the sentence names is the limit that is applied
+    expect(SECURITY_SCOPE_REFUSALS.tooMany).toContain(
+      MAX_SECURITY_SCOPE_SUBJECTS.toLocaleString('en-US')
     );
+  });
+
+  it('does not put what was given into a sentence, whatever the cause', async () => {
+    const secret = ['hunter', '2', 'canary'].join('-');
+    for (const scope of [
+      secret,
+      [secret],
+      { subjects: secret },
+      { subjects: [secret, 7] },
+      { subjects: [secret, undefined] },
+      { subjects: Array.from({ length: 10_001 }, () => secret) },
+    ]) {
+      const failure = await readJourneysSecuritySource(
+        { state, scope: scope as never },
+        countingReaders(realm()).readers
+      ).catch((error) => error);
+      expect(Object.values(SECURITY_SCOPE_REFUSALS)).toContain(failure.message);
+      expect(JSON.stringify(failure)).not.toContain(secret);
+    }
   });
 
   it('reads the whole source for a member that is misspelled, and says so in the coverage', async () => {
@@ -475,7 +543,7 @@ describe('a scope that cannot be read', () => {
       { state, scope: { subjects } },
       counting.readers
     ).catch((error) => error);
-    expect(failure.message).toBe(SECURITY_SCOPE_NOT_READABLE);
+    expect(failure.message).toBe(SECURITY_SCOPE_REFUSALS.holeOrAccessor);
     expect(runs).toBe(0);
     expect(counting.log).toEqual([]);
   });
@@ -736,6 +804,37 @@ describe('a read that is widened to the gates of every journey', () => {
     }
   );
 
+  it.each([98, 200])(
+    'is not widened by a cycle of two among the %i callers of a hub: only the journeys of the cycle count, and the record is the full one',
+    async (callers) => {
+      const world = hubWorld(callers, true);
+      const full = await read(world);
+      const scoped = await read(world, ['c005']);
+      expect(scoped.coverage).toMatchObject({
+        scoped: true,
+        closure: 2,
+        widened: false,
+        nodeReadsSkipped: callers - 1,
+      });
+      // the gate of the subject and of the hub, and every evaluator (the hub's callers' and the two of the cycle), after the list reads
+      expect(scoped.log).toHaveLength(2 + callers + 2 + 2);
+      expect(full.log).toHaveLength(2 + 2 * callers + 2 + 1);
+      for (const name of [
+        'c005',
+        'hub',
+        `c${String(callers - 1).padStart(3, '0')}`,
+      ])
+        expect((await read(world, [name])).records).toEqual(
+          full.records.filter((record) => record._id === name)
+        );
+      // a journey of the cycle itself has the cycle in its closure
+      expect((await read(world, ['c000'])).coverage.widened).toBe(true);
+      expect((await read(world, ['c000'])).records).toEqual(
+        full.records.filter((record) => record._id === 'c000')
+      );
+    }
+  );
+
   it('says what widened it: a cycle, or a chain that is too long, and neither for a hub', async () => {
     expect((await read(cycle(), ['b'])).coverage.widened).toBe(true);
     expect((await read(chainWorld(64), ['c000'])).coverage.widened).toBe(true);
@@ -989,26 +1088,214 @@ describe('what a read says it did, when it answers with the records only', () =>
     );
   });
 
-  it('is not told of a read that fails, and the failure of the one who is told is the caller’s own', async () => {
+  it('says that the limit was reached only for a read that planned something: no subject that the realm lists, no plan', async () => {
+    // the realm has more nodes to read than the limit of one
+    const listed = await read(realm(), ['mid'], 1);
+    expect(listed.coverage.capReached).toBe(true);
+    for (const subjects of [['nothing'], []]) {
+      const none = await read(realm(), subjects, 1);
+      expect(none.coverage).toEqual({
+        scoped: true,
+        closure: 0,
+        widened: false,
+        nodeReads: 0,
+        nodeReadsSkipped: 0,
+        capReached: false,
+      });
+      expect(none.log).toEqual(['trees', 'nodes']);
+    }
+    expect((await read(realm(), undefined, 1)).coverage.capReached).toBe(true);
+  });
+
+  it('is not told of a read that fails', async () => {
     let told = 0;
+    const onCoverage = () => told++;
     const failure = await readJourneysSecuritySource(
-      { state, scope: 7 as never, onCoverage: () => told++ },
+      { state, scope: 7 as never, onCoverage },
       countingReaders(realm()).readers
     ).catch((error) => error);
-    expect(failure.message).toBe(SECURITY_SCOPE_NOT_READABLE);
+    expect(failure.message).toBe(SECURITY_SCOPE_REFUSALS.notAnObject);
+    const { readers } = countingReaders(realm());
+    for (const broken of [
+      {
+        ...readers,
+        readJourneys: () => Promise.reject(new Error('the list is down')),
+      },
+      { ...readers, readNodes: () => Promise.resolve('not a list' as never) },
+    ])
+      await expect(
+        readJourneysSecuritySource({ state, onCoverage }, broken as never)
+      ).rejects.toBeInstanceOf(FrodoError);
     expect(told).toBe(0);
-    const own = new Error('mine');
-    await expect(
-      readJourneysSecuritySource(
+  });
+});
+
+describe('an observer of the coverage never changes what was read', () => {
+  const OWN = 'observer-text-that-must-not-reach-the-result';
+
+  /** The reference: the records of the same read, with nobody told. */
+  async function reference() {
+    return readJourneysSecuritySource(
+      { state, scope: { subjects: ['mid'] } },
+      countingReaders(realm()).readers
+    );
+  }
+
+  /** What each way of failing of an observer is, as the options that a caller could give. */
+  const OBSERVERS: [string, () => unknown][] = [
+    [
+      'throws',
+      () => () => {
+        throw new Error(OWN);
+      },
+    ],
+    [
+      'throws something that is not an error',
+      () => () => {
+        throw OWN;
+      },
+    ],
+    [
+      'is an async function that throws',
+      () => async () => {
+        throw new Error(OWN);
+      },
+    ],
+    ['returns a promise that is rejected', () => () => Promise.reject(OWN)],
+    [
+      'returns a thenable that rejects',
+      () => () => ({
+        then: (_: unknown, reject: (e: unknown) => void) => reject(OWN),
+      }),
+    ],
+    [
+      'returns a thenable whose then throws',
+      () => () => ({
+        then: () => {
+          throw new Error(OWN);
+        },
+      }),
+    ],
+    [
+      'returns an object whose then is a getter that throws',
+      () => () =>
+        Object.defineProperty({}, 'then', {
+          get: () => {
+            throw new Error(OWN);
+          },
+        }),
+    ],
+    ['is a text', () => OWN],
+    ['is an object', () => ({ call: () => undefined })],
+    ['is a number', () => 7],
+    ['is null', () => null],
+    [
+      'is a revoked proxy of an object',
+      () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        return proxy;
+      },
+    ],
+    [
+      'is a revoked proxy of a function',
+      () => {
+        const { proxy, revoke } = Proxy.revocable(() => undefined, {});
+        revoke();
+        return proxy;
+      },
+    ],
+    [
+      'is a proxy whose call throws',
+      () =>
+        new Proxy(() => undefined, {
+          apply: () => {
+            throw new Error(OWN);
+          },
+        }),
+    ],
+  ];
+
+  it.each(OBSERVERS)(
+    'an observer that %s changes nothing: the same records, and nothing of it in the answer',
+    async (_, make) => {
+      const expected = await reference();
+      const records = await readJourneysSecuritySource(
+        {
+          state,
+          scope: { subjects: ['mid'] },
+          onCoverage: make() as never,
+        },
+        countingReaders(realm()).readers
+      );
+      expect(records).toEqual(expected);
+      expect(JSON.stringify(records)).not.toContain(OWN);
+    }
+  );
+
+  it.each([
+    ['an error', () => new Error(OWN)],
+    ['a text', () => OWN],
+  ])(
+    'handles the rejection of an observer that answers with a promise that is rejected with %s',
+    async (_, reason) => {
+      const answers: Promise<never>[] = [];
+      await readJourneysSecuritySource(
         {
           state,
           onCoverage: () => {
-            throw own;
+            // made here, so that nothing is left unhandled before the read looks at it
+            const answer = Promise.reject(reason());
+            jest.spyOn(answer, 'catch');
+            answers.push(answer);
+            return answer as never;
           },
         },
         countingReaders(realm()).readers
-      )
-    ).rejects.toBe(own);
+      );
+      expect(answers).toHaveLength(1);
+      expect(answers[0].catch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('calls it as a function of its own: no `this`, and a copy of the coverage that it may change', async () => {
+    let self: unknown = 'not called';
+    const given: JourneysReadCoverage[] = [];
+    const onCoverage = function (
+      this: unknown,
+      coverage: JourneysReadCoverage
+    ) {
+      self = this;
+      given.push(coverage);
+      coverage.closure = 99;
+      Object.freeze(coverage);
+    };
+    const options = { state, scope: { subjects: ['mid'] }, onCoverage };
+    await readJourneysSecuritySource(options, countingReaders(realm()).readers);
+    await readJourneysSecuritySource(options, countingReaders(realm()).readers);
+    expect(self).toBeUndefined();
+    expect(given).toHaveLength(2);
+    expect(given[0]).not.toBe(given[1]);
+    // what the same read says to the one who asks for it is not what an observer made of its copy
+    const { coverage } = await readJourneysSecuritySourceWithCoverage(
+      { state, scope: { subjects: ['mid'] } },
+      countingReaders(realm()).readers
+    );
+    expect(coverage.closure).toBe(1);
+  });
+
+  it('is not an observer that has to be fast or sync: it is called once, after the whole read', async () => {
+    const counting = countingReaders(realm());
+    const seen: number[] = [];
+    await readJourneysSecuritySource(
+      {
+        state,
+        scope: { subjects: ['mid'] },
+        onCoverage: () => seen.push(counting.log.length),
+      },
+      counting.readers
+    );
+    expect(seen).toEqual([counting.log.length]);
   });
 });
 

@@ -200,13 +200,45 @@ describe('the closure of a scope', () => {
     expect(scopeOf(calls, ['x'], 1).widened).toBe(true);
   });
 
-  it('counts a region that holds a cycle above the closure by its journeys, as no path can be longer', () => {
-    // p and q evaluate each other, q and r evaluate the closure s: the longest path is three journeys, the region has four
+  it('counts a cycle above the closure by its own journeys and the journeys below it, added to the chain above it', () => {
+    // p and q evaluate each other, q and r evaluate the closure s: the longest path is r-q-p, then s is below q: four journeys at most
     const calls = { p: ['q'], q: ['p', 's'], r: ['q'], s: [] };
     expect(scopeOf(calls, ['s'], 4).widened).toBe(false);
-    // the bound is safe, not exact: 4 journeys are more than 3, though no path holds four
+    // the bound is safe, not exact: p, q and s are below the cycle and r is a chain of one, so 1 + 3
     expect(scopeOf(calls, ['s'], 3).widened).toBe(true);
     expect(scopeOf(calls, ['s'], 3).closure).toEqual(['s']);
+  });
+
+  it('is not widened by a cycle of two among the callers of a hub: the others are no chain, however many they are', () => {
+    for (const callers of [98, 200]) {
+      const calls: Record<string, string[]> = { hub: [] };
+      for (let index = 0; index < callers; index++)
+        calls[`c${String(index).padStart(3, '0')}`] = ['hub'];
+      calls.c000 = ['hub', 'c001'];
+      calls.c001 = ['hub', 'c000'];
+      expect(scopeOf(calls, ['hub']).widened).toBe(false);
+      expect(scopeOf(calls, ['c005']).widened).toBe(false);
+      // c000 and c001 and the hub below them are three, and a caller of one chain with them adds one: four journeys at most
+      expect(scopeOf(calls, ['hub'], 4).widened).toBe(false);
+      expect(scopeOf(calls, ['hub'], 3).widened).toBe(true);
+      // a journey of the cycle holds it in its closure
+      expect(scopeOf(calls, ['c000']).widened).toBe(true);
+    }
+  });
+
+  it('widens a ring around a hub only when ring and hub are more journeys than the nesting', () => {
+    const ring = (size: number) => {
+      const calls: Record<string, string[]> = { hub: [] };
+      for (let index = 0; index < size; index++)
+        calls[`r${String(index).padStart(2, '0')}`] = [
+          `r${String((index + 1) % size).padStart(2, '0')}`,
+          ...(index === 0 ? ['hub'] : []),
+        ];
+      return calls;
+    };
+    // 63 journeys of the ring and the hub: a path of 64 journeys, which is followed whole
+    expect(scopeOf(ring(63), ['hub']).widened).toBe(false);
+    expect(scopeOf(ring(64), ['hub']).widened).toBe(true);
   });
 
   it('follows the default nesting of the analysis, 64: a chain of 64 journeys is followed whole, a chain of 65 is not', () => {
@@ -312,6 +344,10 @@ describe('the closure of a scope', () => {
  * scan a whole list: how many entries they hold, visit or look through. A count
  * of work does not depend on the speed of the machine, as a stopwatch does, so
  * that a walk that looks at all journeys for each journey shows in it at once.
+ * It sees only those constructs: a walk written with `for...of`, `forEach`,
+ * `reduce`, `sort` or `JSON.stringify` is seen by the timing in
+ * `JourneyClosure.growth`, which measures `scopeOfJourneys`, `nodesOfClosure`
+ * and the reader as well.
  */
 function countedWork(run: () => void): number {
   let work = 0;
@@ -505,7 +541,7 @@ describe('the work of the closure', () => {
     }
   );
 
-  it('shows the work of a walk that looks through all journeys for each of them, so that the counts above can fail', () => {
+  it('shows the work of a walk that looks through all journeys for each of them with a scan that it counts, so that the counts above can fail', () => {
     const quadratic = (size: number) =>
       countedWork(() => {
         const seen = new Set<string>();

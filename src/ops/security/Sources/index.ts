@@ -28,7 +28,9 @@ export const SECURITY_SOURCE_NEEDS_REALM =
  * the second argument of the reader, narrows the read of the `journeys` source
  * to the journeys it names; every other source ignores it. `onCoverage` is told
  * what each read of the `journeys` source did (whether it was scoped, widened or
- * limited): the answer of a reader holds the records only.
+ * limited): the answer of a reader holds the records only. A read that fails
+ * tells nobody, and an observer that throws, rejects or is no function changes
+ * nothing that was read.
  */
 export function createSecuritySourceReader({
   realm,

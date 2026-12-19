@@ -78,19 +78,21 @@ function holdsCycle(
 
 /**
  * Whether a chain of journeys that evaluate each other, longer than `nesting`,
- * can run through `region`: the longest chain of a region without a cycle,
- * and, when the region holds one, the number of its journeys, which no path
- * can exceed. A journey that names itself is no step of a chain. Iterative
- * (the order of Kahn), so that a chain of ten thousand journeys cannot
- * overflow the stack.
+ * can run through `region`. A region without a cycle has its longest chain
+ * counted. One that holds a cycle has the longest chain of the journeys that
+ * Kahn's order places, plus every journey that it does not place (those in a
+ * cycle or below one): a path of distinct journeys is a chain of placed
+ * journeys followed by unplaced ones, because what lies below an unplaced
+ * journey is unplaced, so no path is longer than that, and a cycle among the
+ * callers of a hub costs only its own journeys. A journey that names itself is
+ * no step of a chain. Iterative, so that a chain of ten thousand journeys
+ * cannot overflow the stack.
  */
 function holdsLongChain(
   region: Set<string>,
   calleesByName: (name: string) => string[],
   nesting: number
 ): boolean {
-  // no path of `nesting` journeys or fewer is too long, cycle or not
-  if (region.size <= nesting) return false;
   const waiting = new Map<string, number>();
   for (const name of region) waiting.set(name, 0);
   for (const name of region)
@@ -120,7 +122,7 @@ function holdsLongChain(
         if (left === 0) ready.push(callee);
       }
   }
-  return placed < region.size || longest > nesting;
+  return longest + (region.size - placed) > nesting;
 }
 
 /**
@@ -146,8 +148,7 @@ function holdsLongChain(
  *   of 65 is not. The chains that count are those of the journeys that reach
  *   the closure, the closure itself and the journeys below it (the region):
  *   journeys that merely share a callee make no longer chain, however many they
- *   are, and a cycle among the journeys that reach the closure counts the
- *   region by its journeys, as no path can be longer.
+ *   are. A cycle among them counts its journeys, and those below it, in full.
  *
  * In both the read is widened to the gates of every journey. That costs the
  * reads that a full read of the gates makes, and never gives another record.
