@@ -124,6 +124,13 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       'Read nodes by type with namedArgs { nodeType, nodeTypeVersion }. nodeTypeVersion defaults to 1.0.',
   },
   'authn.node.readNodeSchema': {
+    parameterOverrides: {
+      nodeTypeVersion: {
+        description:
+          'Optional node type version as text, for example 2.0 (a number is refused). Leave it out unless a specific version is required.',
+        examples: ['2.0'],
+      },
+    },
     notes:
       "Returns the node type's configurable-property schema. Use this before setting nodeData on authn.node.createNode/updateNode instead of guessing property names. Some node types are part of a paired/family set (e.g. registration + verification nodes) that must be wired together in the same journey to work -- see authn.node.createNode's notes for the known pairs.",
   },

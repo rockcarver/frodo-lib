@@ -192,7 +192,7 @@ export async function getNodeTypes({
 /**
  * Get node type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @param {State} state state object
  * @returns {Promise<QueryResult<NodeTypeSkeleton>>} a promise that resolves to an array of node type objects
  */
@@ -259,7 +259,7 @@ export async function getNodes({
 /**
  * Get all nodes by type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise<PagedResult<NodeSkeleton>>} a promise that resolves to an object containing an array of node objects of the requested type
  */
 export async function getNodesByType({
@@ -292,7 +292,7 @@ export async function getNodesByType({
  * Get node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
  */
 export async function getNode({
@@ -327,7 +327,7 @@ export async function getNode({
 /**
  * Create node by type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @param {object} nodeData node object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
  */
@@ -363,7 +363,7 @@ export async function createNode({
 /**
  * Get node schema by type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
  */
 export async function getNodeSchema({
@@ -418,7 +418,7 @@ export async function getCustomNodeSchema({
  * Put node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @param {object} nodeData node object
  * @returns {Promise} a promise that resolves to an object containing a node object
  */
@@ -460,7 +460,7 @@ export async function putNode({
  * Delete node by uuid and type
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example '2.0'. With AM 8.1.0 or later it is required (this layer has no default), below 8.1.0 it is ignored
+ * @param {string} nodeTypeVersion node type version as text such as '2.0': required with AM 8.1.0 or later (no default here), ignored below
  * @returns {Promise} a promise that resolves to an object containing a node object
  */
 export async function deleteNode({

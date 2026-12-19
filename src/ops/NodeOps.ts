@@ -100,7 +100,7 @@ export type Node = {
   /**
    * Read a specific node type
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it means `'1.0'` for now. A valid version is ignored below AM 8.1.0, which has no versions; a value that is not a valid version is refused on every deployment
    * @returns {Promise<any>} a promise that resolves to a node type object
    * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
    */
@@ -109,10 +109,10 @@ export type Node = {
    * Read a node type's configurable-property schema (the schema an agent or UI
    * needs to construct valid node config before creating/updating a node instance).
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @param {boolean} refreshCache whether to refresh the schema cache for the specified node type/version
    * @returns {Promise<NodeSkeleton>} a promise that resolves to a node schema object
-   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNodeSchema(
     nodeType: string,
@@ -135,9 +135,9 @@ export type Node = {
   /**
    * Read all nodes by type
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type
-   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNodesByType(
     nodeType: string,
@@ -147,9 +147,9 @@ export type Node = {
    * Read node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to a node object
-   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   readNode(
     nodeId: string,
@@ -165,9 +165,9 @@ export type Node = {
    * Create node by type
    * @param {string} nodeType node type
    * @param {NodeSkeleton} nodeData node object
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
-   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   createNode(
     nodeType: string,
@@ -179,9 +179,9 @@ export type Node = {
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
    * @param {NodeSkeleton} nodeData node object
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
-   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out. Nothing is sent.
+   * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`
    */
   updateNode(
     nodeId: string,
@@ -193,9 +193,9 @@ export type Node = {
    * Delete node by uuid and type
    * @param {string} nodeId node uuid
    * @param {string} nodeType node type
-   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now. A number or any other text is refused. AM below 8.1.0 has no versions and ignores it
+   * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType`
    * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
-   * @throws {FrodoError} If the node id, the node type or the version of the type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. With the code `NODE_VERSION_INVALID` if the version is not text of two or three numbers joined by dots (at most 12 characters), `'latest'` or left out.
+   * @throws {FrodoError} If the node id, the node type or the version of the type leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. With the code `NODE_VERSION_INVALID` if the version is not valid, see `readNodeType`.
    */
   deleteNode(
     nodeId: string,
@@ -616,10 +616,10 @@ export async function readNodeTypes({
 /**
  * Read a specific node type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {State} state state object
  * @returns {Promise<NodeTypeSkeleton[]>} a promise that resolves to an array of node type objects
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodeType({
   nodeType,
@@ -655,11 +655,11 @@ const nodeSchemaCache = createStateScopedCache<NodeSkeleton>();
 /**
  * Read a node type's configurable-property schema.
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {boolean} refreshCache whether to refresh the schema cache for the specified node type/version
  * @param {State} state state object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to a node schema object
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodeSchema({
   nodeType,
@@ -880,9 +880,9 @@ export async function readNodesByVersion({
 /**
  * Read all nodes by type
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise<NodeSkeleton[]>} a promise that resolves to an object containing an array of node objects of the requested type
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNodesByType({
   nodeType,
@@ -911,9 +911,9 @@ export async function readNodesByType({
  * Read node
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
- * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise} a promise that resolves to a node object
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function readNode({
   nodeId,
@@ -989,10 +989,10 @@ export async function exportNodes({
  * Create node
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {NodeSkeleton} nodeData node object
  * @returns {Promise<NodeSkeleton>} a promise that resolves to an object containing a node object
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function createNode({
   nodeId,
@@ -1048,10 +1048,10 @@ export async function createNode({
  * Put node by uuid and type
  * @param {string} nodeId node uuid
  * @param {string} nodeType node type
- * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {string} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @param {object} nodeData node object
  * @returns {Promise} a promise that resolves to an object containing a node object
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function updateNode({
   nodeId,
@@ -1085,9 +1085,9 @@ export async function updateNode({
  * Delete node by uuid and type
  * @param {String} nodeId node uuid
  * @param {String} nodeType node type
- * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`. Optional: left out, or the word `'latest'`, it is `'1.0'` for now
+ * @param {String} nodeTypeVersion node type version as text, for example `'2.0'`; optional, see `readNodeType` of the facade
  * @returns {Promise} a promise that resolves to an object containing a node object
- * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid, before any request
+ * @throws {FrodoError} with the code `NODE_VERSION_INVALID` if the version is not valid
  */
 export async function deleteNode({
   nodeId,

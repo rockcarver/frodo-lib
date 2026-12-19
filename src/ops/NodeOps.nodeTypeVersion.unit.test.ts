@@ -100,7 +100,7 @@ function instance(amVersion?: string): Frodo {
   return frodo;
 }
 
-/** the three kinds of deployment: AM 8.1.0 or later, below it, and one whose version is not known */
+/** the three deployment cases: AM 8.1.0 or later, below it, and one whose version is not known */
 const modern = instance('9.0.0');
 const legacy = instance('7.5.0');
 const unknown = instance();
