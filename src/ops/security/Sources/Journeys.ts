@@ -24,9 +24,17 @@ export const MAX_SECURITY_NODE_READS = 2000;
 const NODE_READ_CONCURRENCY = 8;
 /** The most subjects that a scope may name; a longer list is refused before anything is read. */
 export const MAX_SECURITY_SCOPE_SUBJECTS = 10_000;
-/** The sentence of the refusal of a scope that cannot be read as a list of subjects. */
-export const SECURITY_SCOPE_NOT_READABLE =
-  'The scope is not a list of subject ids that can be read';
+/** The refusals of a scope that cannot be read, one fixed sentence for each cause; none repeats what was given. */
+export const SECURITY_SCOPE_REFUSALS = {
+  notAnObject: 'The scope must be an object',
+  aList: 'The scope must be an object that has a `subjects` member, not a list',
+  unreadable: 'The scope cannot be read',
+  subjectsNotAList: 'The `subjects` of the scope must be a list',
+  tooMany: 'The scope names more than 10,000 subjects',
+  holeOrAccessor:
+    'The `subjects` of the scope must hold no hole and no accessor',
+  notAText: 'Every entry of the `subjects` must be a text',
+} as const;
 
 /** The readers of the journeys source; a test injects its own. */
 export interface SecurityJourneyReaders {
@@ -128,6 +136,16 @@ const needsOwnRead = (nodeType: string): boolean =>
  * unread: a gate that is not a page and not an inner evaluator. The pages and
  * the inner evaluators of every journey are read, because the callers of a
  * journey are found in them.
+ *
+ * That the read of a gate may be left out and the plan of the reads stays the
+ * one of the full read rests on two facts of the platform that nothing here
+ * can check, as a gate that is left out is never read: a gate lists no nodes
+ * inside it (only a page does), and a node id has one type in every journey
+ * that names it. The analysis needs neither. A realm that broke them (a test
+ * pins both) can make a scoped record differ from the full one: the nodes that
+ * a skipped gate lists are not in the plan, so the limit of reads falls
+ * elsewhere, and a node that one journey calls a gate and another a page is not
+ * read, so the callers that its page shows are not counted.
  */
 const mayBeSkipped = (nodeType: string): boolean =>
   !SESSION_GATE_READ_TYPES.includes(nodeType) && isGate(nodeType);
@@ -171,9 +189,10 @@ function lackingNodes(
  * scope is data from a caller: only its own members are read, a list must be
  * dense and hold texts only, and anything else (a getter, a proxy that throws,
  * a hole, a number, a list longer than {@link MAX_SECURITY_SCOPE_SUBJECTS}) is
- * refused with a fixed sentence that does not repeat what was given. The
- * subjects are compared as they are, so that a name with control characters, a
- * prefix of another name or `__proto__` names that journey and no other.
+ * refused with the fixed sentence of its cause (`SECURITY_SCOPE_REFUSALS`),
+ * which does not repeat what was given. The subjects are compared as they are,
+ * so that a name with control characters, a prefix of another name or
+ * `__proto__` names that journey and no other.
  *
  * @param scope - What the caller gave.
  * @returns The subject ids, or undefined when the scope narrows nothing.
@@ -181,31 +200,44 @@ function lackingNodes(
  */
 function subjectsOfScope(scope: unknown): Set<string> | undefined {
   if (scope === undefined) return undefined;
-  const refusal = () => new FrodoError(SECURITY_SCOPE_NOT_READABLE);
+  let outcome: ScopeReading;
   try {
-    if (scope === null || typeof scope !== 'object' || Array.isArray(scope))
-      throw refusal();
-    const member = Object.getOwnPropertyDescriptor(scope, 'subjects');
-    if (member === undefined) return undefined;
-    if (!Object.hasOwn(member, 'value')) throw refusal();
-    const list: unknown = member.value;
-    if (list === undefined) return undefined;
-    if (!Array.isArray(list) || list.length > MAX_SECURITY_SCOPE_SUBJECTS)
-      throw refusal();
-    const subjects = new Set<string>();
-    for (let index = 0; index < list.length; index++) {
-      // an own data property only: a hole and a getter have no value, and the getter is never run
-      const value: unknown = Object.getOwnPropertyDescriptor(
-        list,
-        index
-      )?.value;
-      if (typeof value !== 'string') throw refusal();
-      subjects.add(value);
-    }
-    return subjects;
+    outcome = readScope(scope);
   } catch {
-    throw refusal();
+    // a proxy that throws, a revoked one
+    outcome = { refused: 'unreadable' };
   }
+  if ('refused' in outcome)
+    throw new FrodoError(SECURITY_SCOPE_REFUSALS[outcome.refused]);
+  return outcome.subjects;
+}
+
+type ScopeReading =
+  | { subjects: Set<string> | undefined }
+  | { refused: keyof typeof SECURITY_SCOPE_REFUSALS };
+
+/** The subjects of a scope, or the cause that it is refused for; may throw for an object that is not what it seems. */
+function readScope(scope: unknown): ScopeReading {
+  if (scope === null || typeof scope !== 'object')
+    return { refused: 'notAnObject' };
+  if (Array.isArray(scope)) return { refused: 'aList' };
+  const member = Object.getOwnPropertyDescriptor(scope, 'subjects');
+  if (member === undefined) return { subjects: undefined };
+  if (!Object.hasOwn(member, 'value')) return { refused: 'holeOrAccessor' };
+  const list: unknown = member.value;
+  if (list === undefined) return { subjects: undefined };
+  if (!Array.isArray(list)) return { refused: 'subjectsNotAList' };
+  if (list.length > MAX_SECURITY_SCOPE_SUBJECTS) return { refused: 'tooMany' };
+  const subjects = new Set<string>();
+  for (let index = 0; index < list.length; index++) {
+    // an own data property only: a hole and a getter have no value, and the getter is never run
+    const entry = Object.getOwnPropertyDescriptor(list, index);
+    if (!entry || !Object.hasOwn(entry, 'value'))
+      return { refused: 'holeOrAccessor' };
+    if (typeof entry.value !== 'string') return { refused: 'notAText' };
+    subjects.add(entry.value);
+  }
+  return { subjects };
 }
 
 /** What a read of the journeys source did, for a caller that must say how far its answer can be trusted. */
@@ -216,9 +248,11 @@ export interface JourneysReadCoverage {
   closure: number;
   /**
    * Whether the gates of every journey were read, because the closure holds a
-   * cycle or the journeys that reach it are as many as the nesting that the
-   * analysis follows (see `scopeOfJourneys`); the read of a scope then saves
-   * the other sources only.
+   * cycle of two journeys or more, or because a chain of more than 64 journeys
+   * (the nesting that the analysis follows) can run through the closure: a
+   * chain counts journeys that evaluate each other, not journeys that share one
+   * (see `scopeOfJourneys`). The read of a scope then saves the other sources
+   * only.
    */
   widened: boolean;
   /** The nodes that were read one by one. */
@@ -226,11 +260,14 @@ export interface JourneysReadCoverage {
   /** The reads that a full read of the realm makes and this one did not: the gates of journeys outside the closure. */
   nodeReadsSkipped: number;
   /**
-   * Whether the plan of the reads went beyond `maxNodeReads`: the nodes beyond
-   * it are opaque, in the order in which a full read lists them. The plan is
-   * the one of the full read, whether the read is scoped or not, so a scoped
-   * record is the one the full read makes also then; a caller that wants to
-   * say that the read was limited has this to say it with.
+   * Whether the plan of the reads went beyond `maxNodeReads` (2,000 unless it is
+   * given): a statement about the realm, not about the subjects, and false when
+   * no subject was read (the realm lists none of them: nothing was planned).
+   * The nodes beyond the limit are opaque, in the order in which a full read
+   * lists them. The plan is the one of the full read, whether the read is scoped
+   * or not, so a scoped record is the one the full read makes also then. It does
+   * not say that a subject has such a node, and a record counts a node beyond
+   * the limit and a node whose read failed alike, in `opaqueNodes`.
    */
   capReached: boolean;
 }
@@ -252,10 +289,10 @@ export interface JourneysReadCoverage {
  * list of journeys and the bulk nodes as the full read does, then the pages and
  * the inner evaluators of every journey (the callers of a journey are found in
  * them), and the gates of the journeys that the subjects evaluate as inner
- * journeys, recursively; the gates of the other journeys are not read. The
- * plan of the reads, and so the nodes beyond the limit, are those of the full
- * read. A subject that the realm does not list gives no record and no further
- * read.
+ * journeys, recursively; the gates of the other journeys are not read, unless
+ * `coverage.widened` says that the read was widened to them. The plan of the
+ * reads, and so the nodes beyond the limit, are those of the full read. A
+ * subject that the realm does not list gives no record and no further read.
  *
  * @param options - The state, the most nodes to read one by one, and the scope.
  * @param readers - The readers; the library's own when left out.
@@ -394,17 +431,44 @@ export async function readJourneysSecuritySourceWithCoverage(
 /**
  * Read the journeys source of a realm: one record per journey, or, with a
  * scope that names subjects, the records of those journeys only. See
- * {@link readJourneysSecuritySourceWithCoverage}, which also says what the
- * read did.
+ * {@link readJourneysSecuritySourceWithCoverage}. The answer holds the records
+ * only: what the read did (`widened`, `capReached`) goes to `onCoverage`, once
+ * and after the read, with a copy that is the observer's own. A read that fails
+ * tells nobody. The observer never changes what was read: one that throws,
+ * rejects, is not a function or is a revoked proxy changes nothing, and what it
+ * fails with goes nowhere.
  *
- * @param options - The state, the most nodes to read one by one, and the scope.
+ * @param options - The state, the most nodes to read one by one, the scope, and who is told what the read did.
  * @param readers - The readers; the library's own when left out.
  * @returns The records.
  */
 export async function readJourneysSecuritySource(
-  options: { state: State; maxNodeReads?: number; scope?: SecurityScope },
+  options: {
+    state: State;
+    maxNodeReads?: number;
+    scope?: SecurityScope;
+    onCoverage?: (coverage: JourneysReadCoverage) => void;
+  },
   readers?: SecurityJourneyReaders
 ): Promise<SessionGateRecord[]> {
-  return (await readJourneysSecuritySourceWithCoverage(options, readers))
-    .records;
+  const { records, coverage } = await readJourneysSecuritySourceWithCoverage(
+    options,
+    readers
+  );
+  tell(options.onCoverage, coverage);
+  return records;
+}
+
+/** Tell an observer what a read did. The observer is the caller's own code: nothing that it does or fails with reaches the read. */
+function tell(onCoverage: unknown, coverage: JourneysReadCoverage): void {
+  if (typeof onCoverage !== 'function') return;
+  try {
+    const answer: unknown = Reflect.apply(onCoverage, undefined, [
+      { ...coverage },
+    ]);
+    if (answer && typeof (answer as PromiseLike<unknown>).then === 'function')
+      Promise.resolve(answer).catch(() => undefined);
+  } catch {
+    // an observer that fails does not change the records
+  }
 }

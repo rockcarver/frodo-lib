@@ -3,8 +3,8 @@
  *
  *        npm run test:only Sources.scope
  *
- * The scope that a source reader takes as its second argument reaches the journeys source and no other source, and a
- * reader that was written with one parameter is still a source reader.
+ * The scope that a source reader takes as its second argument reaches the journeys source and no other source, so does the
+ * function that is told what a read did, and a reader that was written with one parameter is still a source reader.
  */
 import { jest } from '@jest/globals';
 import StateImpl from '../../../shared/State';
@@ -91,13 +91,34 @@ describe('the scope of a source reader', () => {
     expect(options.scope).toBeUndefined();
   });
 
+  it('hands the function that is told what a read did to the journeys source, which a reader that has none does not', async () => {
+    const onCoverage = jest.fn();
+    await createSecuritySourceReader({ realm: 'alpha', state, onCoverage })(
+      'journeys',
+      { subjects: ['bravo'] }
+    );
+    const [options] = readJourneys.mock.calls[0] as unknown as [
+      { onCoverage: unknown },
+    ];
+    expect(options.onCoverage).toBe(onCoverage);
+    readJourneys.mockClear();
+    await createSecuritySourceReader({ realm: 'alpha', state })('journeys');
+    const [bare] = readJourneys.mock.calls[0] as unknown as [
+      { onCoverage: unknown },
+    ];
+    expect(bare.onCoverage).toBeUndefined();
+  });
+
   it.each(SOURCES)('is not handed to the source %s', async (source) => {
-    await createSecuritySourceReader({ realm: 'alpha', state })(source, {
-      subjects: ['bravo'],
-    });
+    const onCoverage = jest.fn();
+    await createSecuritySourceReader({ realm: 'alpha', state, onCoverage })(
+      source,
+      { subjects: ['bravo'] }
+    );
     const calls = OTHERS.flatMap((mock) => mock.mock.calls as unknown[][]);
     expect(calls).toHaveLength(1);
     expect(JSON.stringify(calls[0])).not.toContain('bravo');
+    expect(calls[0][0]).not.toHaveProperty('onCoverage');
     expect(readJourneys).not.toHaveBeenCalled();
   });
 
