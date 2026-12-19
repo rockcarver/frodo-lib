@@ -1684,6 +1684,7 @@ describe('what a plan can reach', () => {
         'PagedResult',
         'getEnvInfo',
         'getOAuth2Clients',
+        'getRealms',
         'getService',
         'readAuthenticationSettings',
         'readConfigEntity',

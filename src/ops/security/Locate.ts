@@ -34,6 +34,11 @@ import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
  * clients). Working out the digest of every (check, subject) pair and keeping
  * the pairs whose digest starts with the typed digits finds the finding. What is
  * read is the lists, never the configuration of a subject.
+ *
+ * A list is read once. What the evaluation of the candidates needs of it (the
+ * journeys that the trees read answered, the clients whose digest could be that
+ * of the id) is kept by the real listers in a hold that the caller made, and
+ * handed on to the reads that evaluate the candidates.
  */
 
 /** The longest digest that an id can name: the whole SHA-256 digest in hexadecimal. */
@@ -115,18 +120,20 @@ function shownTypedId(typed: unknown): string {
 
 /** Why an id was refused, before anything was read. */
 export type SecurityLocateRefusal =
-  'malformed' | 'unknown-family' | 'no-checks' | 'realm' | 'no-realm';
+  'malformed' | 'unknown-family' | 'no-checks' | 'realm' | 'no-realm' | 'input';
 
 /** The fixed sentence of each refusal. None of them holds a part of what was typed. */
 const REFUSALS: Record<SecurityLocateRefusal, string> = {
   malformed:
     'A finding id is SEC-, a family of three upper case letters or digits, a hyphen and 8 to 64 upper case hexadecimal digits',
-  'unknown-family':
-    'The catalogue has no check of the family that the finding id names',
+  // true for a family that no catalogue has and for one whose checks a layer switched off or a version gate left out
+  'unknown-family': 'No loaded check has the family that the finding id names',
   'no-checks':
     'No check of the family that the finding id names can be searched on this deployment',
   realm: 'The realm is not the name of a realm',
   'no-realm': 'No realm was given and the realms cannot be listed',
+  input:
+    'The input of the search cannot be read: it needs an id, the loaded checks, the policy and the deployment',
 };
 
 /** The subjects that one source lists, as a lister answers them. */
@@ -138,14 +145,30 @@ export interface SecuritySubjectList {
 }
 
 /**
+ * What a search asks of the lister of a source.
+ */
+export interface SecuritySubjectRequest {
+  /** The realm in its canonical form; absent for a source of a component that has no realm. */
+  realm?: string;
+  /**
+   * Whether a subject of the list could be one that the typed id names: its
+   * digest, for some check of the source, starts like the id. A lister may call
+   * it for each subject it lists and keep what the evaluation of a candidate
+   * needs of the ones for which it answers `true`, and nothing of the others,
+   * so that the list is read once and the memory is that of the candidates. A
+   * lister that does not need it ignores it.
+   */
+  keep?: (id: string) => boolean;
+}
+
+/**
  * The function that lists the subjects of one source in one realm: one cheap
  * read (the journeys of the realm, the OAuth 2.0 clients of the realm), never
- * the configuration of a subject. The realm is in its canonical form; it is
- * absent for a source of a component that has no realm.
+ * the configuration of a subject.
  */
-export type SecuritySubjectLister = (request: {
-  realm?: string;
-}) => SecuritySubjectList | Promise<SecuritySubjectList>;
+export type SecuritySubjectLister = (
+  request: SecuritySubjectRequest
+) => SecuritySubjectList | Promise<SecuritySubjectList>;
 
 /**
  * One lister for each source whose checks have a subject for each element of a
@@ -184,7 +207,8 @@ const limitOf = (
   limits: Partial<SecurityLocateLimits> | undefined,
   name: keyof SecurityLocateLimits
 ): number => {
-  const value = limits === undefined ? undefined : limits[name];
+  // a member that the bounds have themselves, as data: a getter is never run
+  const value = securityOwnMember(limits, name);
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
     ? value
     : DEFAULT_LIMITS[name];
@@ -198,11 +222,26 @@ export interface LocateSecurityFindingInput {
   realm?: string;
   /** The checks that the scan loaded, from the loader that the scan uses (layers, policy and versions as the scan has them). */
   checks: SecurityCheck[];
-  /** The policy of the scan: a subject id can be made from it. */
-  policy?: Record<string, unknown>;
-  /** The deployment: a check that does not apply to it is not searched, as the scan does not run it. Cloud when left out. */
-  deployment?: SecurityDeployment;
+  /**
+   * The policy of the scan, merged with the defaults of the catalogue as the
+   * scan merges it: a subject id can be made from it, and a policy that is left
+   * out would change those subjects without a word. It is required, and an input
+   * that has none is refused.
+   */
+  policy: Record<string, unknown>;
+  /** The deployment of the scan: a check that does not apply to it is not searched, as the scan does not run it. Required, and an input that has none is refused. */
+  deployment: SecurityDeployment;
+  /** The bounds of the search, each a whole number of 0 or more; one that is not is left out, and the default holds. */
   limits?: Partial<SecurityLocateLimits>;
+  /**
+   * The time that the whole search may spend reading, in milliseconds. The
+   * realms and every list are read within it: a read that has not answered
+   * when it is over is a failed read (`complete` is then false), and no read
+   * starts after it. The request that was already sent is not called back. A
+   * value that is not a whole number above 0 is left out, and then no time is
+   * limited: the caller owns the deadline.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -212,6 +251,8 @@ export interface LocateSecurityFindingInput {
  */
 export interface SecurityFindingCandidate {
   check: string;
+  /** The source that the check reads: what its evaluation reads. */
+  source: SecuritySourceName;
   family: string;
   component: SecurityComponent;
   /** The realm in its canonical form; absent for a check of a component that has no realm. */
@@ -229,6 +270,13 @@ export interface SecurityFindingCandidate {
    * pair is its realm, and every pair that has no realm is in every run; a pair
    * that has no realm is in the run of the realm that was searched, and in none
    * when several realms were searched, because its id is another one in each.
+   *
+   * It is a guess about findings that were not evaluated. When one of the pairs
+   * that share the short id is not a finding, a scan prints the short id for
+   * the other, and this is not that id. A caller that evaluates the candidates
+   * and the partners numbers the findings that it really has with
+   * `extendCollidingSecurityIds` and never prints `longId ?? id` as the id of a
+   * finding.
    */
   longId?: string;
   /** The whole digest, 64 upper case hexadecimal digits. */
@@ -266,6 +314,15 @@ export interface SecurityLocateResult {
   typed: string;
   /** Every candidate, in the order of the realms, the checks and the lists. More than one means that the typed digits do not tell the findings apart. */
   candidates: SecurityFindingCandidate[];
+  /**
+   * The pairs that share the short form of the id with a candidate, in the run
+   * of its realm, and do not start like all the digits that were typed (they
+   * can only exist when more than 8 digits were typed). They are not the
+   * finding that the id names, but when they are findings too they change the
+   * id that a scan gives it, so a caller that evaluates the candidates
+   * evaluates them with it.
+   */
+  partners: SecurityFindingCandidate[];
   /** What was read: the realms, if they were listed, and each list. */
   read: SecurityLocateRead[];
   searched: {
@@ -329,6 +386,9 @@ function usableList(answer: unknown, bound: number): UsableList | undefined {
   }
 }
 
+/** The longest realm path that a search takes: a longer text is not a realm, and is refused before any work is done. */
+const REALM_MAX_LENGTH = 512;
+
 /** The realms that `readRealms` answered, as canonical paths of realms that have a name, each once. */
 function usableRealms(
   answer: unknown,
@@ -342,7 +402,11 @@ function usableRealms(
     let complete = length <= bound;
     for (let index = 0; index < Math.min(length, bound); index++) {
       const value = Object.getOwnPropertyDescriptor(answer, index)?.value;
-      if (typeof value === 'string' && securityRealmProblem(value) === null)
+      if (
+        typeof value === 'string' &&
+        value.length <= REALM_MAX_LENGTH &&
+        securityRealmProblem(value) === null
+      )
         seen.add(canonicalSecurityRealm(value));
       else complete = false;
     }
@@ -360,17 +424,118 @@ const isNotApplicable = (error: unknown): boolean => {
   }
 };
 
-/** The text of a failed read: cut and masked, and never more than a line of a few hundred characters. */
+/** A text with every character that is not a printable ascii character written as `\u{code}`, so that nothing in it can move a cursor, set a colour or end a line. */
+const printable = (text: string): string =>
+  text.replace(
+    /[^\x20-\x7e]/gu,
+    (character) => `\\u{${(character.codePointAt(0) as number).toString(16)}}`
+  );
+
+/** The text of a failed read: cut, masked and printable, and never more than a line of a few hundred characters. */
 const failureOf = (error: unknown): string => {
   try {
     const text = String(error instanceof Error ? error.message : error);
-    return boundedSecurityText(
-      text.length > 300 ? `${text.slice(0, 300)}...` : text
+    return printable(
+      boundedSecurityText(text.length > 300 ? `${text.slice(0, 300)}...` : text)
     );
   } catch {
     return 'The read failed with an error that cannot be printed';
   }
 };
+
+/** The sentence of a read that did not answer in the time that the search was given. */
+const DEADLINE_REACHED =
+  'The read did not answer in the time that the search was given';
+
+/** The longest wait that a timer takes: a longer one fires at once. */
+const TIMER_MAX = 2 ** 31 - 1;
+
+/**
+ * Run one read within the time that is left. A read that has not answered
+ * when the deadline comes is a failure with a fixed sentence, and the answer
+ * that may still come is not looked at (the request is not called back). No
+ * read is started once the deadline is over. Without a deadline the read is
+ * awaited as it is.
+ */
+async function within<T>(
+  read: () => T | Promise<T>,
+  deadline: number | undefined
+): Promise<T> {
+  if (deadline === undefined) return await read();
+  const left = deadline - Date.now();
+  if (left <= 0) throw new Error(DEADLINE_REACHED);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = Promise.resolve().then(read);
+  // a read that is given up on may still fail later, and that is nobody's error
+  pending.catch(() => undefined);
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(DEADLINE_REACHED)),
+          Math.min(left, TIMER_MAX)
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** What the search works from, read once from the input as members that the input has itself. */
+interface ReadInput {
+  id: unknown;
+  realm: unknown;
+  checks: SecurityCheck[];
+  policy: Record<string, unknown>;
+  deployment: SecurityDeployment;
+  limits: Partial<SecurityLocateLimits> | undefined;
+  timeoutMs: unknown;
+}
+
+const DEPLOYMENTS: readonly string[] = ['cloud', 'forgeops', 'classic'];
+
+/**
+ * The input of a search as data. Only the members that the input has itself, as
+ * data, are read (a getter is never run and a member that only a prototype
+ * holds is not there), each once, and the checks, the policy and the deployment
+ * must be what they are typed as. An input that cannot be read, a proxy that
+ * throws included, is `undefined`: the search refuses it and never rejects.
+ */
+function readInput(input: unknown): ReadInput | undefined {
+  try {
+    if (input === null || typeof input !== 'object') return undefined;
+    const checks = securityOwnMember(input, 'checks');
+    const policy = securityOwnMember(input, 'policy');
+    const deployment = securityOwnMember(input, 'deployment');
+    const limits = securityOwnMember(input, 'limits');
+    if (
+      !Array.isArray(checks) ||
+      types.isProxy(checks) ||
+      policy === null ||
+      typeof policy !== 'object' ||
+      Array.isArray(policy) ||
+      typeof deployment !== 'string' ||
+      !DEPLOYMENTS.includes(deployment)
+    )
+      return undefined;
+    return {
+      id: securityOwnMember(input, 'id'),
+      realm: securityOwnMember(input, 'realm'),
+      checks: checks as SecurityCheck[],
+      policy: policy as Record<string, unknown>,
+      deployment: deployment as SecurityDeployment,
+      limits:
+        limits !== null && typeof limits === 'object' && !types.isProxy(limits)
+          ? (limits as Partial<SecurityLocateLimits>)
+          : undefined,
+      timeoutMs: securityOwnMember(input, 'timeoutMs'),
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Find the check and the subject that a typed finding id was made from.
@@ -387,9 +552,17 @@ const failureOf = (error: unknown): string => {
  * no pair has is `not-found` after the lists: the search never falls back to a
  * scan.
  *
- * Two pairs can share the short form of an id. Both are candidates, and each
- * has the `longId` that the scan gives it when both are findings, made by the
- * function that the scan makes it with.
+ * Two pairs can share the short form of an id. Both are candidates (when only
+ * the short form was typed), and each has the `longId` that the scan gives it
+ * when both are findings. That is a guess: whether a pair is a finding is not
+ * known here. A caller that evaluates the candidates, and the `partners` that
+ * share the short form when more was typed, numbers the findings that it really
+ * has with `extendCollidingSecurityIds`, and never prints `longId ?? id` as the
+ * id of a finding.
+ *
+ * The search never rejects: an input that cannot be read, or has no policy or
+ * no deployment, is refused with the reason `input`, as an id that is not an id
+ * is refused, and nothing is read.
  *
  * @internal
  * @param input - The typed id, the realm, the checks, the policy and the deployment.
@@ -400,11 +573,13 @@ export async function locateSecurityFinding(
   input: LocateSecurityFindingInput,
   dependencies: LocateSecurityFindingDependencies = {}
 ): Promise<SecurityLocateResult> {
-  const typed = shownTypedId(input.id);
+  const given = readInput(input);
+  const typed = shownTypedId(given?.id);
   const result: SecurityLocateResult = {
     status: 'refused',
     typed,
     candidates: [],
+    partners: [],
     read: [],
     searched: { realms: [], checks: [], pairs: 0 },
     unsearched: [],
@@ -417,39 +592,59 @@ export async function locateSecurityFinding(
 
   // Everything that can be decided from the text and the catalogue is decided
   // here, before the first read: a refused id never reaches the network.
-  const parsed = parseSecurityFindingId(input.id);
+  if (given === undefined) return refuse('input');
+  const parsed = parseSecurityFindingId(given.id);
   if (!parsed) return refuse('malformed');
   const { family, digits } = parsed;
-  const ofFamily = input.checks.filter((check) => check.family === family);
-  if (!ofFamily.length) return refuse('unknown-family');
-  const deployment = input.deployment ?? 'cloud';
-  const checks = ofFamily.filter(
-    (check) =>
-      check.applies.deployments.includes(deployment) &&
-      securityComponentOfSource(check.read) !== undefined
-  );
+  let checks: SecurityCheck[];
+  try {
+    const ofFamily = given.checks.filter((check) => check.family === family);
+    if (!ofFamily.length) return refuse('unknown-family');
+    checks = ofFamily.filter(
+      (check) =>
+        check.applies.deployments.includes(given.deployment) &&
+        securityComponentOfSource(check.read) !== undefined
+    );
+  } catch {
+    // a catalogue that cannot be read is not one that can be searched
+    return refuse('input');
+  }
   if (!checks.length) return refuse('no-checks');
   const needsRealm = checks.some(
     (check) => securityComponentOfSource(check.read) === 'am'
   );
   let realms: string[] = [];
   if (needsRealm) {
-    if (input.realm !== undefined) {
-      if (securityRealmProblem(input.realm) !== null) return refuse('realm');
-      realms = [canonicalSecurityRealm(input.realm)];
+    if (given.realm !== undefined) {
+      if (
+        typeof given.realm !== 'string' ||
+        given.realm.length > REALM_MAX_LENGTH ||
+        securityRealmProblem(given.realm) !== null
+      )
+        return refuse('realm');
+      realms = [canonicalSecurityRealm(given.realm)];
     } else if (typeof dependencies.readRealms !== 'function')
       return refuse('no-realm');
   }
 
-  const policy = input.policy ?? {};
-  const subjectBound = limitOf(input.limits, 'subjects');
-  const realmBound = limitOf(input.limits, 'realms');
-  const pairBound = limitOf(input.limits, 'pairs');
-  if (needsRealm && input.realm === undefined) {
+  const policy = given.policy;
+  const subjectBound = limitOf(given.limits, 'subjects');
+  const realmBound = limitOf(given.limits, 'realms');
+  const pairBound = limitOf(given.limits, 'pairs');
+  const deadline =
+    typeof given.timeoutMs === 'number' &&
+    Number.isSafeInteger(given.timeoutMs) &&
+    given.timeoutMs > 0
+      ? Date.now() + given.timeoutMs
+      : undefined;
+  if (needsRealm && given.realm === undefined) {
     let listed: ReturnType<typeof usableRealms>;
     let failure: string | undefined;
     try {
-      listed = usableRealms(await dependencies.readRealms?.(), realmBound);
+      listed = usableRealms(
+        await within(() => dependencies.readRealms?.(), deadline),
+        realmBound
+      );
       if (listed === undefined) failure = 'The realms are not a list of names';
     } catch (error) {
       failure = failureOf(error);
@@ -477,10 +672,51 @@ export async function locateSecurityFinding(
     return cut;
   };
 
+  /** The digest of a check on one subject id, or `undefined` when the pair cannot be hashed. */
+  const digestOfPair = (
+    check: SecurityCheck,
+    realm: string | undefined,
+    subject: { type: string; id: string }
+  ): string | undefined => {
+    try {
+      return securityFindingDigest({
+        component: securityComponentOfSource(check.read) as SecurityComponent,
+        check: check.id,
+        realm,
+        subjectType: subject.type,
+        subjectId: subject.id,
+      });
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * Whether an id of a list could be a subject that the typed id names, for one
+   * of the checks that read the list: what a lister may keep of it.
+   */
+  const keepOf =
+    (siblings: SecurityCheck[], realm: string | undefined) =>
+    (id: string): boolean =>
+      siblings.some((check) => {
+        try {
+          const subject = securityCheckSubject({
+            check,
+            element: { _id: id },
+            realm,
+            policy,
+          });
+          return digestOfPair(check, realm, subject)?.startsWith(head) ?? false;
+        } catch {
+          return false;
+        }
+      });
+
   /** The subjects of one list, read once for a realm: a source that has no lister, or whose read failed, has none. */
   const listOf = async (
     source: SecuritySourceName,
-    realm: string | undefined
+    realm: string | undefined,
+    siblings: SecurityCheck[]
   ): Promise<string[] | undefined> => {
     const read: SecurityLocateRead = {
       source,
@@ -493,7 +729,13 @@ export async function locateSecurityFinding(
     const lister = securityOwnMember(dependencies.listers, source);
     if (typeof lister !== 'function') return undefined;
     try {
-      const list = usableList(await lister({ realm }), subjectBound);
+      const list = usableList(
+        await within(
+          () => lister({ realm, keep: keepOf(siblings, realm) }),
+          deadline
+        ),
+        subjectBound
+      );
       if (list === undefined) throw new Error('The answer is not a list');
       read.status = 'listed';
       read.subjects = list.ids.length;
@@ -519,13 +761,20 @@ export async function locateSecurityFinding(
     const lists = new Map<SecuritySourceName, string[] | undefined>();
     for (const check of inRealm) {
       if (spent()) return;
-      const component = securityComponentOfSource(
-        check.read
-      ) as SecurityComponent;
       let elements: Array<{ _id: string } | undefined> = [undefined];
       if (check.evaluate.type === 'each') {
         if (!lists.has(check.read))
-          lists.set(check.read, await listOf(check.read, realm));
+          lists.set(
+            check.read,
+            await listOf(
+              check.read,
+              realm,
+              inRealm.filter(
+                (other) =>
+                  other.read === check.read && other.evaluate.type === 'each'
+              )
+            )
+          );
         const ids = lists.get(check.read);
         if (ids === undefined) {
           unsearched.add(check.id);
@@ -540,16 +789,8 @@ export async function locateSecurityFinding(
         if (done.has(subject.id)) continue;
         done.add(subject.id);
         if (spent()) return;
-        let digest: string;
-        try {
-          digest = securityFindingDigest({
-            component,
-            check: check.id,
-            realm,
-            subjectType: subject.type,
-            subjectId: subject.id,
-          });
-        } catch {
+        const digest = digestOfPair(check, realm, subject);
+        if (digest === undefined) {
           // a check or subject type that cannot be hashed is a check that cannot be searched
           unsearched.add(check.id);
           break;
@@ -559,8 +800,9 @@ export async function locateSecurityFinding(
         if (!digest.startsWith(head)) continue;
         shared.push({
           check: check.id,
+          source: check.read,
           family,
-          component,
+          component: securityComponentOfSource(check.read) as SecurityComponent,
           ...(realm === undefined ? {} : { realm }),
           subjectType: subject.type,
           subjectId: subject.id,
@@ -593,12 +835,15 @@ export async function locateSecurityFinding(
   // that the scan uses makes the id.
   const onlyRealm = searchedRealms.length === 1 ? searchedRealms[0] : undefined;
   const candidates: SecurityFindingCandidate[] = [];
+  const partners = new Set<SecurityFindingCandidate>();
   for (const candidate of shared) {
     if (!candidate.digest.startsWith(digits)) continue;
     const realm = candidate.realm ?? onlyRealm;
     const run = shared.filter(
       (other) => other.realm === undefined || other.realm === realm
     );
+    for (const other of run)
+      if (!other.digest.startsWith(digits)) partners.add(other);
     if (run.length > 1) {
       const ids = extendCollidingSecurityIds(
         run.map((other) => ({ id: other.id, digest: () => other.digest }))
@@ -615,6 +860,7 @@ export async function locateSecurityFinding(
     ...result,
     status: candidates.length ? 'found' : 'not-found',
     candidates,
+    partners: [...partners],
     searched: { realms: searchedRealms, checks: [...searchedChecks], pairs },
     unsearched: [...unsearched],
     complete,
@@ -626,6 +872,27 @@ export interface SecuritySubjectReaders {
   readJourneys: typeof readJourneys;
   readOAuth2ClientPages: typeof readOAuth2ClientPages;
 }
+
+/**
+ * What the real listers keep of the reads that they make, for the evaluation
+ * of the candidates: the answer of the read of the journeys of each realm, and,
+ * of the OAuth 2.0 clients of each realm, the ones that the search asked to
+ * keep with the number of the page that each came on. The realm is its
+ * canonical form. Nothing in it is part of a result: it can hold the whole
+ * configuration of a client, which a finding never shows.
+ */
+export interface SecuritySubjectHold {
+  /** The answer of the read of the journeys, by realm. */
+  journeys: Map<string, unknown[]>;
+  /** The clients that the search asked to keep, in the order of the pages, by realm. */
+  clients: Map<string, Array<{ page: number; element: unknown }>>;
+}
+
+/** An empty hold, for {@link createSecuritySubjectListers}. */
+export const createSecuritySubjectHold = (): SecuritySubjectHold => ({
+  journeys: new Map(),
+  clients: new Map(),
+});
 
 /** The most OAuth 2.0 client ids that the lister of the clients collects. */
 const MAX_LISTED_CLIENTS = 100_000;
@@ -639,14 +906,21 @@ const MAX_LISTED_CLIENTS = 100_000;
  * the root realm of Cloud is reported as not offered, as the scan reports it.
  * The sources of the settings have no list: the subject is made from the realm.
  *
+ * With a hold, a lister keeps what the evaluation of the candidates needs of
+ * the read, so that the list is read once: the answer of the journeys, and of
+ * the clients the ones for which the search's `keep` answers true. A read that
+ * failed keeps nothing.
+ *
  * @internal
  * @param options - The authenticated state.
  * @param readers - The reads; the library's own when left out.
+ * @param hold - Where the listers keep what they read; nothing is kept when it is left out.
  * @returns The listers, to give to {@link locateSecurityFinding}.
  */
 export function createSecuritySubjectListers(
   { state }: { state: State },
-  readers: SecuritySubjectReaders = { readJourneys, readOAuth2ClientPages }
+  readers: SecuritySubjectReaders = { readJourneys, readOAuth2ClientPages },
+  hold?: SecuritySubjectHold
 ): SecuritySubjectListers {
   const viewOf = (realm: string | undefined): State =>
     realm === undefined ? state : deriveState(state, { getRealm: () => realm });
@@ -664,24 +938,35 @@ export function createSecuritySubjectListers(
       }
       if (!Array.isArray(trees) || types.isProxy(trees))
         throw new Error('The answer is not a list of journeys');
+      if (hold && realm !== undefined) hold.journeys.set(realm, trees);
       return {
         ids: trees
           .map((tree) => securityOwnMember(tree, '_id'))
           .filter((id): id is string => typeof id === 'string'),
       };
     },
-    'oauth2-clients': async ({ realm }) => {
+    'oauth2-clients': async ({ realm, keep }) => {
       const ids: string[] = [];
-      for await (const page of readers.readOAuth2ClientPages({
+      const kept: Array<{ page: number; element: unknown }> = [];
+      let page = 0;
+      for await (const clients of readers.readOAuth2ClientPages({
         state: viewOf(realm),
       })) {
-        for (const client of page) {
+        for (const client of clients) {
           const id = securityOwnMember(client, '_id');
-          if (typeof id === 'string') ids.push(id);
+          if (typeof id !== 'string') continue;
+          ids.push(id);
+          if (hold && typeof keep === 'function' && keep(id))
+            kept.push({ page, element: client });
         }
-        if (ids.length >= MAX_LISTED_CLIENTS)
+        page++;
+        // more than the bound is cut; exactly the bound is whole
+        if (ids.length > MAX_LISTED_CLIENTS) {
+          if (hold && realm !== undefined) hold.clients.set(realm, kept);
           return { ids: ids.slice(0, MAX_LISTED_CLIENTS), complete: false };
+        }
       }
+      if (hold && realm !== undefined) hold.clients.set(realm, kept);
       return { ids };
     },
   };

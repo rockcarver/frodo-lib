@@ -1,0 +1,1169 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only Find.unit
+ *
+ * `frodo.security.find`: from the id of a finding to the finding. What it
+ * refuses before anything is read, what it reads (the sources of the checks that
+ * the id can name, once each, and nothing else), what it says about itself (it
+ * is scoped, it never makes a baseline), what a baseline is for (the status of
+ * what was found, and never evidence), how it numbers findings that collide, and
+ * what it does when a read does not answer. That it returns what a full scan
+ * returns, for every finding of the golden cases and the recorded journeys, is
+ * `Find.equality`. The scan is the facade's own; the sources and the lists are
+ * injected. No tenant, no recording.
+ */
+import { jest } from '@jest/globals';
+import StateImpl from '../../shared/State';
+import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
+import {
+  findShortCollision,
+  findShortCollisionBetween,
+} from '../../test/utils/SecurityCollisionKit';
+import {
+  config,
+  FAILURE,
+  journey,
+  ref,
+  SUCCESS,
+} from '../../test/utils/SecurityJourneyKit';
+import { countingReaders } from '../../test/utils/SecurityScopedJourneysKit';
+import { FrodoError } from '../FrodoError';
+import { loadSecurityCatalogue } from './Catalogue';
+import policyJson from './catalogue/policy.defaults.json' with { type: 'json' };
+import { securityFindingDigest, securityFindingShortId } from './Evaluate';
+import { findSecurityFinding, securityRealmPaths } from './Find';
+import type { SecuritySubjectLister } from './Locate';
+import Security from './SecurityOps';
+import type {
+  SecurityBaseline,
+  SecurityCheck,
+  SecurityScope,
+} from './SecurityTypes';
+import {
+  MAX_SECURITY_NODE_READS,
+  readJourneysSecuritySourceWithCoverage,
+} from './Sources/Journeys';
+
+const policy = policyJson as Record<string, unknown>;
+const versions = { lib: NEWEST_VERSION };
+const state = StateImpl({
+  deploymentType: 'cloud',
+  host: 'https://example.invalid/am',
+});
+const security = Security(state);
+const loaded = loadSecurityCatalogue({ policy, versions, mode: 'author' });
+const byId = (id: string): SecurityCheck =>
+  loaded.checks.find((check) => check.id === id) as SecurityCheck;
+const implicit = byId('oauth2.client.implicit-grant');
+const password = byId('oauth2.client.password-grant');
+
+const digestOf = (check: SecurityCheck, subjectId: string, realm = '/alpha') =>
+  securityFindingDigest({
+    component: 'am',
+    check: check.id,
+    realm,
+    subjectType: check.subject.type,
+    subjectId,
+  });
+const shortOf = (check: SecurityCheck, subjectId: string, realm = '/alpha') =>
+  securityFindingShortId(check.family, digestOf(check, subjectId, realm));
+
+const client = (id: string, grants: string[]) => ({
+  _id: id,
+  advancedOAuth2ClientConfig: { grantTypes: grants },
+});
+
+type Answers = Record<string, unknown>;
+
+/** What the sources answer, the calls that were made, and the lists, as spies. */
+function worldOf(answers: Answers) {
+  const calls: Array<{ name: string; scope?: SecurityScope }> = [];
+  const readSource = (name: string, scope?: SecurityScope) => {
+    calls.push({ name, scope: structuredClone(scope) });
+    const answer = structuredClone(answers[name]);
+    const subjects = scope?.subjects;
+    if (subjects && Array.isArray(answer))
+      return answer.filter((element) =>
+        subjects.includes((element as { _id?: string })?._id as string)
+      );
+    return answer;
+  };
+  const idsOf = (source: string) =>
+    (Array.isArray(answers[source]) ? (answers[source] as unknown[]) : [])
+      .map((element) => (element as { _id?: unknown })?._id)
+      .filter((id): id is string => typeof id === 'string');
+  const journeys = jest.fn<SecuritySubjectLister>(() => ({
+    ids: idsOf('journeys'),
+  }));
+  const clients = jest.fn<SecuritySubjectLister>(() => ({
+    ids: idsOf('oauth2-clients'),
+  }));
+  const readRealms = jest.fn(async () => ['/alpha']);
+  return {
+    calls,
+    readSource,
+    journeys,
+    clients,
+    readRealms,
+    options: {
+      realm: 'alpha',
+      versions,
+      readSource,
+      listers: { journeys, 'oauth2-clients': clients },
+      readRealms,
+    },
+  };
+}
+
+/** The scan of the same answers: what `find` has to return pieces of. */
+const scanOf = (
+  answers: Answers,
+  options: Record<string, unknown> = {}
+): ReturnType<typeof security.scan> =>
+  security.scan({
+    realm: 'alpha',
+    versions,
+    readSource: (name) => structuredClone(answers[name]),
+    ...options,
+  });
+
+describe('what is refused before anything is read', () => {
+  const NOT_FINDING_IDS: Array<[string, unknown]> = [
+    ['an empty text', ''],
+    ['nothing', undefined],
+    ['null', null],
+    ['a number', 5],
+    ['an object', {}],
+    ['a list', ['SEC-OA2-5A9D4C1D']],
+    ['a NUL character', 'SEC-OA2-5A9D4C1D\u0000'],
+    ['a bell', 'SEC-OA2-5A9D4C1D\u0007'],
+    ['an escape sequence', 'SEC-OA2-\u001b[31m5A9D4C1D'],
+    ['lower case digits', 'SEC-OA2-5a9d4c1d'],
+    ['__proto__', '__proto__'],
+    ['constructor', 'constructor'],
+    ['the family __proto__', 'SEC-__proto__-5A9D4C1D'],
+    ['the family constructor', 'SEC-constructor-5A9D4C1D'],
+    ['a text of ten million characters', `SEC-OA2-${'A'.repeat(10_000_000)}`],
+    ['a family that has no check', 'SEC-ZZZ-5A9D4C1D'],
+  ];
+
+  it.each(NOT_FINDING_IDS)(
+    'refuses %s, reads nothing, and says nothing of it',
+    async (_name, id) => {
+      const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+      const started = Date.now();
+      const result = await security.find(id as string, world.options);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(result.status).toBe('refused');
+      expect(result.findings).toEqual([]);
+      expect(result.refusal?.reason).toMatch(/malformed|unknown-family/);
+      expect(result.scope).toMatchObject({
+        scoped: true,
+        checks: [],
+        realms: [],
+        sources: [],
+        candidates: 0,
+        partners: 0,
+      });
+      expect(result.coverage.complete).toBe(false);
+      expect(world.calls).toEqual([]);
+      expect(world.journeys).not.toHaveBeenCalled();
+      expect(world.clients).not.toHaveBeenCalled();
+      expect(world.readRealms).not.toHaveBeenCalled();
+      // a small answer, whatever was typed
+      expect(JSON.stringify(result).length).toBeLessThan(5000);
+    }
+  );
+
+  it('does not repeat what was typed in the refusal', async () => {
+    const marker = 'SECRETMARKER';
+    for (const id of [
+      `${marker}-1`,
+      `SEC-OA2-${marker}`,
+      `SEC-${marker}-ABCDEF01`,
+    ]) {
+      const result = await security.find(id, worldOf({}).options);
+      expect(result.refusal?.text).not.toContain(marker);
+    }
+  });
+
+  it.each([
+    ['a path that climbs', '../alpha'],
+    ['a realm with a NUL character', 'al\u0000pha'],
+    ['a realm with a control character', 'al\u001bpha'],
+    ['a realm with a space', 'al pha'],
+    ['a text of a megabyte', 'a'.repeat(1_000_000)],
+    ['513 characters', 'a'.repeat(513)],
+  ])('refuses a realm that is %s, and reads nothing', async (_name, realm) => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      ...world.options,
+      realm,
+    });
+    expect(result.status).toBe('refused');
+    expect(result.refusal?.reason).toBe('realm');
+    expect(world.calls).toEqual([]);
+    expect(world.clients).not.toHaveBeenCalled();
+    expect(JSON.stringify(result).length).toBeLessThan(5000);
+  });
+
+  it('refuses an id that needs a realm when there is none to search and no way to list them', async () => {
+    const world = worldOf({});
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      versions,
+      readSource: world.readSource,
+      listers: { 'oauth2-clients': world.clients },
+      readRealms: undefined,
+      // the realms of the deployment are read from the tenant when this is not given: here it is not a function
+      ...({ readRealms: 'alpha' } as never),
+    });
+    expect(result.refusal?.reason).toBe('no-realm');
+    expect(world.calls).toEqual([]);
+  });
+
+  it('says that no loaded check has the family when a layer disabled every check of it', async () => {
+    const world = worldOf({ journeys: [] });
+    const journeyIds = loaded.checks
+      .filter((check) => check.read === 'journeys')
+      .map((check) => check.id);
+    expect(journeyIds.length).toBeGreaterThan(0);
+    const result = await security.find('SEC-JRN-5A9D4C1D', {
+      ...world.options,
+      layers: [
+        {
+          schema: 1,
+          catalogue: 'customer',
+          namespace: 'xx',
+          disable: journeyIds,
+          checks: [],
+        },
+      ],
+    });
+    expect(result.status).toBe('refused');
+    expect(result.refusal).toEqual({
+      reason: 'unknown-family',
+      text: 'No loaded check has the family that the finding id names',
+    });
+    expect(world.journeys).not.toHaveBeenCalled();
+  });
+});
+
+describe('an option that cannot be used is an error, as it is for a scan', () => {
+  const id = 'SEC-OA2-5A9D4C1D';
+  it.each([
+    ['an unknown risk to fail on', { failOn: 'huge' }],
+    ['a baseline that is not a baseline', { baseline: { schema: 7 } }],
+    ['versions without the library', { versions: { cli: '1.0.0' } }],
+  ])('throws for %s, and reads nothing', async (_name, over) => {
+    const world = worldOf({});
+    await expect(
+      security.find(id, { ...world.options, ...(over as object) })
+    ).rejects.toBeInstanceOf(FrodoError);
+    expect(world.calls).toEqual([]);
+    expect(world.clients).not.toHaveBeenCalled();
+  });
+
+  it('refuses options that throw when they are read, with a fixed text', async () => {
+    const hostile = {};
+    Object.defineProperty(hostile, 'realm', {
+      get: () => {
+        throw new Error('SECRETMARKER');
+      },
+      enumerable: true,
+    });
+    await expect(security.find(id, hostile)).rejects.toThrow(
+      'The options cannot be read'
+    );
+    const trap = new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw new Error('SECRETMARKER');
+        },
+      }
+    );
+    await expect(security.find(id, trap)).rejects.toThrow(
+      'The options cannot be read'
+    );
+  });
+});
+
+describe('what it reads', () => {
+  it('reads the sources of the checks that the id can name, once each, and no other', async () => {
+    const answers = {
+      'oauth2-clients': [client('c1', ['implicit']), client('c2', ['code'])],
+      'authn-settings': { accountlockout: { loginFailureLockoutMode: true } },
+      'session-service': { maxIdleTime: 5 },
+      journeys: [{ _id: 'login' }],
+    };
+    const world = worldOf(answers);
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    expect(result.status).toBe('found');
+    expect(result.findings).toHaveLength(1);
+    // the scan reads every source that a loaded check reads; the search read one
+    expect(world.calls).toEqual([
+      {
+        name: 'oauth2-clients',
+        scope: { checks: [implicit.id], subjects: ['c1'] },
+      },
+    ]);
+    expect(world.clients).toHaveBeenCalledTimes(1);
+    expect(world.journeys).not.toHaveBeenCalled();
+    expect(world.readRealms).not.toHaveBeenCalled();
+    expect(result.scope).toEqual({
+      scoped: true,
+      checks: [implicit.id],
+      realms: ['/alpha'],
+      sources: ['oauth2-clients'],
+      candidates: 1,
+      partners: 0,
+    });
+    const full = await scanOf(answers);
+    const mine = full.findings.find(
+      (finding) => finding.check === implicit.id && finding.subject.id === 'c1'
+    );
+    expect(result.findings).toEqual([mine]);
+  });
+
+  it('finds the two ids that the library pins from the realm alone: no list, no realms, one source', async () => {
+    for (const [id, source, answer] of [
+      [
+        'SEC-ATH-5A9D4C1D',
+        'authn-settings',
+        { accountlockout: { loginFailureLockoutMode: false } },
+      ],
+      ['SEC-SES-B998955A', 'session-service', { maxIdleTime: 30 }],
+    ] as const) {
+      const world = worldOf({ [source]: answer });
+      const result = await security.find(id, world.options);
+      expect(result.status).toBe('found');
+      expect(result.findings.map((finding) => finding.id)).toEqual([id]);
+      expect(world.calls.map((call) => call.name)).toEqual([source]);
+      expect(world.journeys).not.toHaveBeenCalled();
+      expect(world.clients).not.toHaveBeenCalled();
+      expect(world.readRealms).not.toHaveBeenCalled();
+      expect(result.located.read).toEqual([]);
+      expect(result.coverage.complete).toBe(true);
+    }
+  });
+
+  it('is not found after the lists, and never reads a source or falls back to a scan', async () => {
+    const world = worldOf({
+      'oauth2-clients': [client('c1', ['implicit'])],
+      journeys: [{ _id: 'login' }],
+    });
+    for (const id of ['SEC-OA2-00000000', 'SEC-JRN-00000000']) {
+      const result = await security.find(id, world.options);
+      expect(result.status).toBe('not-found');
+      expect(result.findings).toEqual([]);
+      expect(result.coverage.complete).toBe(true);
+      expect(result.scope).toMatchObject({
+        sources: [],
+        checks: [],
+        candidates: 0,
+      });
+      expect(result.located.searched.pairs).toBeGreaterThan(0);
+    }
+    expect(world.calls).toEqual([]);
+    expect(world.clients).toHaveBeenCalledTimes(1);
+    expect(world.journeys).toHaveBeenCalledTimes(1);
+    // a settings id that names nothing needs no list at all
+    const settings = await security.find('SEC-SES-00000000', world.options);
+    expect(settings.status).toBe('not-found');
+    expect(world.calls).toEqual([]);
+  });
+
+  it('is not found for a subject that is gone, and the record of a baseline is no evidence of it', async () => {
+    const before = { 'oauth2-clients': [client('gone', ['implicit'])] };
+    const first = await scanOf(before);
+    const id = first.findings.find((finding) => finding.check === implicit.id)
+      ?.id as string;
+    expect(id).toBe(shortOf(implicit, 'gone'));
+    // the record of the finding is in the baseline, and the client is not in the tenant any more
+    const baseline = first.nextBaseline as SecurityBaseline;
+    expect(JSON.stringify(baseline)).toContain(id);
+    const world = worldOf({ 'oauth2-clients': [client('other', ['code'])] });
+    const result = await security.find(id, { ...world.options, baseline });
+    expect(result.status).toBe('not-found');
+    expect(result.findings).toEqual([]);
+    expect(Object.keys(result)).not.toContain('resolved');
+    expect(JSON.stringify(result)).not.toContain('gone');
+    // and the scan agrees: the record is resolved there, and a lookup of it finds no finding
+    const second = await scanOf(
+      { 'oauth2-clients': [client('other', ['code'])] },
+      { baseline }
+    );
+    expect(second.findings.map((finding) => finding.id)).not.toContain(id);
+  });
+
+  it('gives a finding the status that its identity has in the baseline, and the scan gives it', async () => {
+    const answers = { 'oauth2-clients': [client('c1', ['implicit'])] };
+    const first = await scanOf(answers);
+    const id = shortOf(implicit, 'c1');
+    const accepted = security.baseline.accept(
+      first.nextBaseline as SecurityBaseline,
+      { id, owner: 'alpha', reason: 'known', now: new Date('2026-12-01') }
+    );
+    for (const baseline of [null, first.nextBaseline, accepted]) {
+      const world = worldOf(answers);
+      const options = {
+        baseline: baseline as SecurityBaseline | null,
+        now: new Date('2026-12-02'),
+      };
+      const found = await security.find(id, { ...world.options, ...options });
+      const full = await scanOf(answers, options);
+      expect(found.findings).toEqual(
+        full.findings.filter((finding) => finding.id === id)
+      );
+      expect(found.findings).toHaveLength(1);
+    }
+    const statuses = [];
+    for (const baseline of [null, first.nextBaseline, accepted])
+      statuses.push(
+        (
+          await security.find(id, {
+            ...worldOf(answers).options,
+            baseline: baseline as SecurityBaseline | null,
+            now: new Date('2026-12-02'),
+          })
+        ).findings[0].status
+      );
+    expect(statuses).toEqual(['new', 'known', 'acknowledged']);
+  });
+
+  it('is never a baseline: no next baseline, no resolved record, no claim about another finding', async () => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    const names = new Set<string>();
+    const walk = (value: unknown) => {
+      if (value === null || typeof value !== 'object') return;
+      for (const [key, item] of Object.entries(value)) {
+        names.add(key);
+        walk(item);
+      }
+    };
+    walk(result);
+    for (const forbidden of ['nextBaseline', 'resolved', 'baseline'])
+      expect(names.has(forbidden)).toBe(false);
+    expect(Object.keys(result).sort()).toEqual([
+      'coverage',
+      'findings',
+      'located',
+      'scope',
+      'status',
+    ]);
+    expect(result.scope.scoped).toBe(true);
+  });
+});
+
+describe('the realms of a search', () => {
+  /** A deployment with three realms whose clients differ, for the realm that a run reads. */
+  const clientsOf: Record<string, unknown[]> = {
+    '/': [client('root', ['implicit'])],
+    '/alpha': [client('a1', ['code'])],
+    '/bravo': [client('b1', ['implicit']), client('a1', ['code'])],
+  };
+  const lister = jest.fn<SecuritySubjectLister>(({ realm }) => ({
+    ids: (clientsOf[realm as string] as Array<{ _id: string }>).map(
+      (item) => item._id
+    ),
+  }));
+  const readerFor = jest.fn(
+    (realm: string | undefined) => (name: string, scope?: SecurityScope) => {
+      const answer =
+        name === 'oauth2-clients' ? clientsOf[realm as string] : undefined;
+      return structuredClone(
+        scope?.subjects
+          ? (answer ?? []).filter((item) =>
+              scope.subjects?.includes((item as { _id: string })._id)
+            )
+          : answer
+      );
+    }
+  );
+  beforeEach(() => {
+    lister.mockClear();
+    readerFor.mockClear();
+  });
+
+  it('searches every realm of the deployment when none is given, and evaluates only the realm that has the finding', async () => {
+    const readRealms = jest.fn(async () => ['/', '/alpha', '/bravo']);
+    const reference = await security.scan({
+      realm: 'bravo',
+      versions,
+      readSource: (name) =>
+        name === 'oauth2-clients'
+          ? structuredClone(clientsOf['/bravo'])
+          : undefined,
+    });
+    const id = shortOf(implicit, 'b1', '/bravo');
+    const result = await findSecurityFinding(
+      {
+        id,
+        versions,
+        state,
+        listers: { 'oauth2-clients': lister },
+        readRealms,
+      },
+      { readerFor }
+    );
+    expect(result.status).toBe('found');
+    expect(result.findings).toEqual(
+      reference.findings.filter((finding) => finding.id === id)
+    );
+    expect(readRealms).toHaveBeenCalledTimes(1);
+    expect(lister.mock.calls.map(([request]) => request.realm)).toEqual([
+      '/',
+      '/alpha',
+      '/bravo',
+    ]);
+    expect(result.scope.realms).toEqual(['/bravo']);
+    expect(readerFor.mock.calls.map(([realm]) => realm)).toEqual(['/bravo']);
+    expect(result.located.searched.realms).toEqual(['/', '/alpha', '/bravo']);
+  });
+
+  it('searches the one realm that it is given, and does not list the realms', async () => {
+    const readRealms = jest.fn(async () => ['/', '/alpha', '/bravo']);
+    const result = await findSecurityFinding(
+      {
+        id: shortOf(implicit, 'root', '/'),
+        realm: '/',
+        versions,
+        state,
+        listers: { 'oauth2-clients': lister },
+        readRealms,
+      },
+      { readerFor }
+    );
+    expect(result.status).toBe('found');
+    expect(readRealms).not.toHaveBeenCalled();
+    expect(lister).toHaveBeenCalledTimes(1);
+    expect(result.scope.realms).toEqual(['/']);
+    // a client of another realm is not found in this one
+    const other = await findSecurityFinding(
+      {
+        id: shortOf(implicit, 'b1', '/bravo'),
+        realm: 'alpha',
+        versions,
+        state,
+        listers: { 'oauth2-clients': lister },
+        readRealms,
+      },
+      { readerFor }
+    );
+    expect(other.status).toBe('not-found');
+  });
+
+  it.each([
+    ['the root realm', [{ name: '/', parentPath: null }], ['/']],
+    ['the root realm by its name', [{ name: 'root' }], ['/']],
+    ['a realm of the root', [{ name: 'alpha', parentPath: '/' }], ['/alpha']],
+    [
+      'a realm of a realm',
+      [{ name: 'sub', parentPath: '/alpha' }],
+      ['/alpha/sub'],
+    ],
+    ['a realm that has no name', [{ parentPath: '/' }, null, 5, 'x'], []],
+  ])(
+    'takes the path of %s from the realms of the tenant',
+    (_name, realms, paths) => {
+      expect(securityRealmPaths(realms)).toEqual(paths);
+    }
+  );
+
+  it.each([
+    ['nothing', undefined],
+    ['a text', 'alpha'],
+    ['a proxy', new Proxy([{ name: 'alpha' }], {})],
+    ['an object', { name: 'alpha' }],
+  ])('takes no realm from %s', (_name, answer) => {
+    expect(securityRealmPaths(answer)).toEqual([]);
+  });
+
+  it('reads no getter of a realm', () => {
+    let run = false;
+    const realm = {};
+    Object.defineProperty(realm, 'name', {
+      get: () => {
+        run = true;
+        return 'alpha';
+      },
+    });
+    expect(securityRealmPaths([realm])).toEqual([]);
+    expect(run).toBe(false);
+  });
+});
+
+describe('findings that collide on the short form of the id are numbered as the scan numbers them', () => {
+  const [one, two] = findShortCollision(
+    (id) => digestOf(implicit, id).slice(0, 8),
+    (index) => `client-${index}`
+  );
+  const ofSubject = (
+    report: Awaited<ReturnType<typeof scanOf>>,
+    check: SecurityCheck,
+    subject: string
+  ) =>
+    report.findings.find(
+      (finding) => finding.check === check.id && finding.subject.id === subject
+    );
+
+  it('returns every finding that the short form names, each with the longer id that the scan gives it', async () => {
+    const answers = {
+      'oauth2-clients': [client(one, ['implicit']), client(two, ['implicit'])],
+    };
+    const full = await scanOf(answers);
+    const mine = [one, two].map((id) => ofSubject(full, implicit, id));
+    expect(mine[0]?.id).toHaveLength('SEC-OA2-'.length + 12);
+    const world = worldOf(answers);
+    const result = await security.find(shortOf(implicit, one), world.options);
+    expect(result.status).toBe('found');
+    expect(result.findings).toEqual(
+      full.findings.filter((finding) => [one, two].includes(finding.subject.id))
+    );
+    expect(result.scope.candidates).toBe(2);
+    expect(result.scope.partners).toBe(0);
+    expect(world.calls).toHaveLength(1);
+  });
+
+  it.each([12, 20, 64])(
+    'returns the one that %d digits name, with the id that the scan gives it, because the other is evaluated with it',
+    async (length) => {
+      const answers = {
+        'oauth2-clients': [
+          client(one, ['implicit']),
+          client(two, ['implicit']),
+        ],
+      };
+      const full = await scanOf(answers);
+      const typed = `SEC-OA2-${digestOf(implicit, one).slice(0, length)}`;
+      const world = worldOf(answers);
+      const result = await security.find(typed, world.options);
+      expect(result.findings).toEqual([ofSubject(full, implicit, one)]);
+      expect(result.findings[0].id).toBe(
+        `SEC-OA2-${digestOf(implicit, one).slice(0, 12)}`
+      );
+      expect(result.scope.candidates).toBe(1);
+      expect(result.scope.partners).toBe(1);
+      // the partner was read for its id, and is not part of the answer
+      expect(world.calls[0].scope?.subjects?.sort()).toEqual([one, two].sort());
+    }
+  );
+
+  it('prints the short id when the pair that shares it is not a finding: the longer id is a guess', async () => {
+    const answers = {
+      'oauth2-clients': [client(one, ['implicit']), client(two, ['code'])],
+    };
+    const full = await scanOf(answers);
+    const mine = ofSubject(full, implicit, one);
+    expect(mine?.id).toBe(shortOf(implicit, one));
+    const result = await security.find(
+      shortOf(implicit, one),
+      worldOf(answers).options
+    );
+    expect(result.located.candidates).toHaveLength(2);
+    expect(
+      result.located.candidates.every((candidate) => !('longId' in candidate))
+    ).toBe(true);
+    expect(result.findings).toEqual([mine]);
+    expect(result.findings[0].id).toHaveLength('SEC-OA2-'.length + 8);
+  });
+
+  it('numbers the findings of two checks of one family that collide, in the order of the catalogue', async () => {
+    const [left, right] = findShortCollisionBetween(
+      (id) => digestOf(implicit, id).slice(0, 8),
+      (id) => digestOf(password, id).slice(0, 8),
+      (index) => `client-${index}`,
+      (index) => `client-${index}`
+    );
+    const answers = {
+      'oauth2-clients': [
+        client(left, ['implicit']),
+        client(right, ['password']),
+      ],
+    };
+    const full = await scanOf(answers);
+    const short = await security.find(
+      shortOf(implicit, left),
+      worldOf(answers).options
+    );
+    expect(short.findings).toEqual(
+      full.findings.filter((finding) =>
+        [left, right].includes(finding.subject.id)
+      )
+    );
+    expect(short.findings).toHaveLength(2);
+    for (const finding of full.findings.filter((item) =>
+      [left, right].includes(item.subject.id)
+    )) {
+      const named = await security.find(finding.id, worldOf(answers).options);
+      expect(named.findings).toEqual([finding]);
+    }
+  });
+
+  it('numbers them by hand-over too: a client list that is read once gives the same ids as a scan of it', async () => {
+    const pages = [
+      [client('x1', ['code']), client(one, ['implicit'])],
+      [client('x2', ['code'])],
+      [client(two, ['implicit']), client('x3', ['code'])],
+    ];
+    let reads = 0;
+    const readers = {
+      readOAuth2ClientPages: async function* () {
+        reads++;
+        for (const page of pages) yield structuredClone(page) as never;
+      } as never,
+      readJourneys: (async () => []) as never,
+    };
+    const full = await security.scan({
+      realm: 'alpha',
+      versions,
+      readSource: async (name) =>
+        name === 'oauth2-clients'
+          ? (async function* () {
+              for (const page of pages) yield structuredClone(page);
+            })()
+          : undefined,
+    });
+    for (const typed of [
+      shortOf(implicit, one),
+      `SEC-OA2-${digestOf(implicit, two).slice(0, 12)}`,
+    ]) {
+      reads = 0;
+      const result = await findSecurityFinding(
+        { id: typed, realm: 'alpha', versions, state },
+        {
+          readers,
+          readerFor: () => () => {
+            throw new Error('a source that the search must not read');
+          },
+        }
+      );
+      const digits = typed.slice('SEC-OA2-'.length);
+      expect(result.findings).toEqual(
+        full.findings.filter(
+          (finding) =>
+            finding.check === implicit.id &&
+            [one, two].some(
+              (id) =>
+                digestOf(implicit, id).startsWith(digits) &&
+                finding.subject.id === id
+            )
+        )
+      );
+      expect(result.findings.length).toBeGreaterThan(0);
+      // one read of the list, for the lister, and the evaluation read what it kept
+      expect(reads).toBe(1);
+      expect(result.coverage.complete).toBe(true);
+    }
+  });
+});
+
+describe('a custom check', () => {
+  const custom = (over: Record<string, unknown>) => ({
+    ...password,
+    id: 'xx.legacy-grant',
+    family: 'XLG',
+    guide: [],
+    mitigation: [
+      {
+        level: 1,
+        strategy: 'manual',
+        summary: 'Review the client.',
+        manual: { console: 'Applications' },
+        reversible: false,
+      },
+    ],
+    ...over,
+  });
+  const client2 = (id: string) => ({
+    _id: id,
+    advancedOAuth2ClientConfig: { grantTypes: ['legacy'] },
+  });
+  const eachLegacy = custom({
+    evaluate: {
+      type: 'each',
+      where: {
+        path: 'advancedOAuth2ClientConfig.grantTypes',
+        op: 'containsAny',
+        value: ['legacy'],
+      },
+    },
+  }) as unknown as SecurityCheck;
+
+  it('is found like a bundled one, through a layer that was given to the search', async () => {
+    const answers = {
+      'oauth2-clients': [client2('c1'), client('c2', ['code'])],
+    };
+    const full = await scanOf(answers, { layers: [eachLegacy] });
+    expect(full.catalogue.notLoaded).toEqual([]);
+    const mine = full.findings.find(
+      (finding) => finding.check === 'xx.legacy-grant'
+    );
+    expect(mine?.id).toMatch(/^SEC-XLG-/);
+    const world = worldOf(answers);
+    const result = await security.find(mine?.id as string, {
+      ...world.options,
+      layers: [eachLegacy],
+    });
+    expect(result.findings).toEqual([mine]);
+    expect(result.findings[0].origin).toBe('custom');
+    expect(world.calls).toEqual([
+      {
+        name: 'oauth2-clients',
+        scope: { checks: ['xx.legacy-grant'], subjects: ['c1'] },
+      },
+    ]);
+    // without the layer the family is not known
+    const without = await security.find(mine?.id as string, world.options);
+    expect(without.refusal?.reason).toBe('unknown-family');
+  });
+
+  it('is not found when a layer disabled it, and a bundled check that a layer disabled is not found either', async () => {
+    const answers = { 'oauth2-clients': [client('c1', ['implicit'])] };
+    const id = shortOf(implicit, 'c1');
+    const disabled = {
+      schema: 1,
+      catalogue: 'customer',
+      namespace: 'xx',
+      disable: [implicit.id],
+      checks: [],
+    };
+    const result = await security.find(id, {
+      ...worldOf(answers).options,
+      layers: [disabled],
+    });
+    expect(result.status).toBe('not-found');
+    expect(result.findings).toEqual([]);
+    expect(result.scope.sources).toEqual([]);
+    const full = await scanOf(answers, { layers: [disabled] });
+    expect(full.findings.map((finding) => finding.id)).not.toContain(id);
+  });
+
+  it('reads the whole list when a check that is not one for each element reads it: no subject is a scope for it', async () => {
+    // fires when no client has the grant `special`, and its subject is the realm
+    const lacking = custom({
+      id: 'xx.no-special',
+      family: 'XNS',
+      subject: { type: 'realm', id: '{realm}' },
+      evidence: ['advancedOAuth2ClientConfig.grantTypes'],
+      evaluate: {
+        type: 'lacks',
+        from: '.',
+        where: {
+          path: 'advancedOAuth2ClientConfig.grantTypes',
+          op: 'containsAny',
+          value: ['special'],
+        },
+      },
+    }) as unknown as SecurityCheck;
+    const lackingId = securityFindingShortId(
+      'XNS',
+      securityFindingDigest({
+        component: 'am',
+        check: 'xx.no-special',
+        realm: '/alpha',
+        subjectType: 'realm',
+        subjectId: '/alpha',
+      })
+    );
+    for (const [answers, fires] of [
+      [{ 'oauth2-clients': [client('c1', ['code'])] }, true],
+      [
+        {
+          'oauth2-clients': [client('c1', ['code']), client('c2', ['special'])],
+        },
+        false,
+      ],
+    ] as const) {
+      const full = await scanOf(answers, { layers: [lacking] });
+      expect(full.catalogue.notLoaded).toEqual([]);
+      expect(
+        full.findings.some((finding) => finding.check === 'xx.no-special')
+      ).toBe(fires);
+      const world = worldOf(answers);
+      const result = await security.find(lackingId, {
+        ...world.options,
+        layers: [lacking],
+      });
+      expect(result.status).toBe(fires ? 'found' : 'not-found');
+      expect(result.findings).toEqual(
+        full.findings.filter((finding) => finding.id === lackingId)
+      );
+      // the read is for the check and not for a subject: the whole list is read
+      expect(world.calls).toEqual([
+        { name: 'oauth2-clients', scope: { checks: ['xx.no-special'] } },
+      ]);
+    }
+  });
+});
+
+describe('answers of the lists and of the realms that are not what they should be', () => {
+  const sparse = [] as unknown[];
+  sparse[3] = 'c1';
+  const getter = [] as unknown[];
+  Object.defineProperty(getter, 0, {
+    get: () => {
+      throw new Error('getter ran');
+    },
+  });
+  const revoked = (() => {
+    const { proxy, revoke } = Proxy.revocable([] as unknown[], {});
+    revoke();
+    return proxy;
+  })();
+
+  it.each([
+    ['a proxy', new Proxy(['c1'], {})],
+    ['a revoked proxy', revoked],
+    ['a list that has a getter', getter],
+    ['nothing', undefined],
+    ['a text', 'c1'],
+  ])('does not take %s for the list of the clients', async (_name, ids) => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    world.clients.mockImplementation(() => ({ ids }) as never);
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    expect(result.status).toBe('not-found');
+    expect(result.coverage.complete).toBe(false);
+    expect(world.calls).toEqual([]);
+  });
+
+  it('counts the holes of a list of clients, and finds the one that is there', async () => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    world.clients.mockImplementation(() => ({ ids: sparse as string[] }));
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    expect(result.status).toBe('found');
+    expect(result.coverage.complete).toBe(false);
+  });
+
+  it.each([
+    ['a proxy', new Proxy(['/alpha'], {})],
+    ['a revoked proxy', revoked],
+    ['a text', '/alpha'],
+    ['nothing', undefined],
+  ])('does not take %s for the list of the realms', async (_name, realms) => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    const { realm: _realm, ...options } = world.options;
+    void _realm;
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      ...options,
+      readRealms: (async () => realms) as never,
+    });
+    expect(result.status).toBe('not-found');
+    expect(result.coverage.complete).toBe(false);
+    expect(result.located.read[0]).toMatchObject({
+      source: 'realms',
+      status: 'failed',
+    });
+    expect(world.calls).toEqual([]);
+  });
+
+  it('throws for layers that are not a list, as a scan does, and reads nothing', async () => {
+    const world = worldOf({});
+    await expect(
+      security.find('SEC-OA2-5A9D4C1D', {
+        ...world.options,
+        layers: 5 as never,
+      })
+    ).rejects.toThrow();
+    await expect(scanOf({}, { layers: 5 })).rejects.toThrow();
+    expect(world.calls).toEqual([]);
+  });
+});
+
+describe('what it says about how far it can be trusted', () => {
+  it('is complete when every list was whole and every source was read', async () => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    expect(result.coverage).toEqual({
+      complete: true,
+      sourcesUnreadable: [],
+      checksNotApplicable: [],
+      journeys: [],
+      capReached: false,
+    });
+  });
+
+  it('is not complete when a source cannot be read, and says which', async () => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      ...world.options,
+      readSource: () => {
+        throw new Error('read failed');
+      },
+    });
+    expect(result.status).toBe('not-found');
+    expect(result.findings).toEqual([]);
+    expect(result.coverage.complete).toBe(false);
+    expect(result.coverage.sourcesUnreadable).toHaveLength(1);
+    expect(result.coverage.sourcesUnreadable[0]).toMatchObject({
+      source: 'oauth2-clients',
+    });
+  });
+
+  it('is not complete when a list was cut, and a found finding may have missed another', async () => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    world.clients.mockImplementation(() => ({ ids: ['c1'], complete: false }));
+    const result = await security.find(shortOf(implicit, 'c1'), world.options);
+    expect(result.status).toBe('found');
+    expect(result.coverage.complete).toBe(false);
+    expect(result.located.complete).toBe(false);
+  });
+
+  it('gives up on a list that does not answer, and is not complete', async () => {
+    const world = worldOf({ 'oauth2-clients': [client('c1', ['implicit'])] });
+    world.clients.mockImplementation(() => new Promise(() => undefined));
+    const started = Date.now();
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      ...world.options,
+      timeoutMs: 40,
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(result.status).toBe('not-found');
+    expect(result.coverage.complete).toBe(false);
+    expect(result.located.read[0]).toMatchObject({
+      source: 'oauth2-clients',
+      status: 'failed',
+    });
+    expect(world.calls).toEqual([]);
+  });
+
+  it('gives up on the realms that do not answer, and is not complete', async () => {
+    const world = worldOf({});
+    const { realm: _realm, ...options } = world.options;
+    void _realm;
+    const result = await security.find(shortOf(implicit, 'c1'), {
+      ...options,
+      readRealms: () => new Promise(() => undefined),
+      timeoutMs: 40,
+    });
+    expect(result.status).toBe('not-found');
+    expect(result.coverage.complete).toBe(false);
+    expect(result.located.read[0]).toMatchObject({
+      source: 'realms',
+      status: 'failed',
+    });
+  });
+});
+
+describe('the journeys of a realm', () => {
+  const GATE = 'IdentityStoreDecisionNode';
+  const OUTCOMES = ['TRUE', 'FALSE', 'LOCKED', 'CANCELLED', 'EXPIRED'];
+  // a gate whose False outcome leads to Success: a finding of the journey
+  const BAD = {
+    TRUE: SUCCESS,
+    FALSE: SUCCESS,
+    LOCKED: FAILURE,
+    CANCELLED: FAILURE,
+    EXPIRED: FAILURE,
+  };
+  const badJourney = (name: string) =>
+    journey(name, `${name}.g`, { [`${name}.g`]: ref(GATE, BAD) });
+  const world = () => {
+    const trees = ['login', 'other', 'third'].map(badJourney);
+    return {
+      trees,
+      bulk: [],
+      singles: new Map<string, unknown>(
+        trees.map((tree) => [
+          `${tree._id}.g`,
+          config(`${tree._id}.g`, OUTCOMES),
+        ])
+      ),
+    };
+  };
+  const journeyIds = loaded.checks
+    .filter((check) => check.read === 'journeys')
+    .map((check) => check.id);
+  /** The scan of a world: the read of every journey, and the checks over it. */
+  const scanOfWorld = async (readers: ReturnType<typeof countingReaders>) =>
+    security.scan({
+      realm: 'alpha',
+      versions,
+      checks: journeyIds,
+      readSource: async (name) =>
+        name === 'journeys'
+          ? (
+              await readJourneysSecuritySourceWithCoverage(
+                { state },
+                readers.readers
+              )
+            ).records
+          : undefined,
+    });
+
+  it('reads the list once for the search and the evaluation, and the nodes of the closure only', async () => {
+    const reference = countingReaders(world());
+    const everything = await scanOfWorld(reference);
+    const target = everything.findings.find(
+      (finding) => finding.subject.id === 'login'
+    );
+    expect(target).toBeDefined();
+    const counting = countingReaders(world());
+    const result = await findSecurityFinding(
+      { id: target?.id as string, realm: 'alpha', versions, state },
+      { readers: counting.readers }
+    );
+    expect(result.findings).toEqual(
+      everything.findings.filter((finding) => finding.id === target?.id)
+    );
+    expect(counting.log.filter((line) => line === 'trees')).toHaveLength(1);
+    expect(counting.log.filter((line) => line === 'nodes')).toHaveLength(1);
+    // the scan read the gate of each of the three journeys, the search the gate of one
+    expect(
+      reference.log.filter((line) => line.startsWith('node:'))
+    ).toHaveLength(3);
+    expect(counting.log.filter((line) => line.startsWith('node:'))).toEqual([
+      'node:login.g',
+    ]);
+    expect(result.coverage.journeys).toHaveLength(1);
+    expect(result.coverage.journeys[0]).toMatchObject({
+      realm: '/alpha',
+      scoped: true,
+      nodeReads: 1,
+      capReached: false,
+    });
+    expect(result.coverage.complete).toBe(true);
+  });
+
+  it('reads no node for an id that names no journey, and no source', async () => {
+    const counting = countingReaders(world());
+    const result = await findSecurityFinding(
+      { id: 'SEC-JRN-00000000', realm: 'alpha', versions, state },
+      { readers: counting.readers }
+    );
+    expect(result.status).toBe('not-found');
+    expect(counting.log).toEqual(['trees']);
+    expect(result.scope.sources).toEqual([]);
+  });
+
+  it('says that a read reached its limit, and that the result is not complete', async () => {
+    const trees: unknown[] = [];
+    const singles = new Map<string, unknown>();
+    for (let index = 0; index < MAX_SECURITY_NODE_READS + 50; index++) {
+      const name = `j${String(index).padStart(5, '0')}`;
+      trees.push(badJourney(name));
+      singles.set(`${name}.g`, config(`${name}.g`, OUTCOMES));
+    }
+    const big = { trees, bulk: [], singles };
+    const everything = await scanOfWorld(countingReaders(big));
+    const target = everything.findings.find(
+      (finding) => finding.subject.id === 'j00000'
+    );
+    expect(target).toBeDefined();
+    const lib = countingReaders(big);
+    const result = await findSecurityFinding(
+      { id: target?.id as string, realm: 'alpha', versions, state },
+      { readers: lib.readers }
+    );
+    expect(result.status).toBe('found');
+    expect(result.findings).toEqual(
+      everything.findings.filter((finding) => finding.id === target?.id)
+    );
+    // the read of this journey is inside the plan, but the plan of the realm was cut, and the result says so
+    expect(result.coverage.capReached).toBe(true);
+    expect(result.coverage.complete).toBe(false);
+    expect(result.coverage.journeys[0].capReached).toBe(true);
+  }, 60_000);
+});
