@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { types } from 'node:util';
-import Constants from '../../shared/Constants';
 import type { State } from '../../shared/State';
 import { FrodoError } from '../FrodoError';
 import { applySecurityMitigations, type SecurityWriteInternals } from './Apply';
@@ -27,7 +26,6 @@ import {
   securityComponentOfSource,
 } from './Components';
 import {
-  deepMergeSecurityPolicy,
   runSecurityChecks,
   securityFirstMitigationPlan,
   securityMitigationPlansOf,
@@ -35,12 +33,18 @@ import {
   simulateSecurityMitigation,
 } from './Evaluate';
 import {
+  findSecurityFinding,
+  type SecurityFindOptions,
+  type SecurityFindResult,
+} from './Find';
+import {
   validateSecurityJournal,
   type SecurityJournal,
   type SecurityJournalEntry,
 } from './Journal';
 import { securityLevelChoiceOf, securityMitigationEntriesOf } from './Levels';
 import { resolveSecurityWritePlans } from './Mitigate';
+import { mergePolicy, prepareSecurity } from './Prepare';
 import { revertSecurityMitigations } from './Revert';
 import { securityOwnMember } from './Safety';
 import type {
@@ -50,7 +54,6 @@ import type {
   SecurityChecksValidationResult,
   SecurityCheckTestResult,
   SecurityComponent,
-  SecurityDeployment,
   SecurityFinding,
   SecurityLoadedCatalogue,
   SecurityMitigationLevel,
@@ -170,6 +173,15 @@ export type Security = {
    */
   scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>;
   /**
+   * EXPERIMENTAL: find the finding that an id names, without a scan. A finding id is searched, not decoded: the family in it names the checks it can be, the realm is given or one of the realms of the deployment, and the subjects of a check are made from the realm or are the elements of one list (the journeys, the OAuth 2.0 clients) that is read once; the pairs of a check and a subject whose digest starts like the id are the candidates. Only the sources of the checks of the candidates are read, and a journey source is read for the candidates and the journeys they evaluate and not for the others. The checks are then evaluated by the engine of the scan over what was read, so a finding is the one that a full scan makes, with the id, fingerprint, risk, evidence and mitigation that the scan gives it (a longer id when another finding shares the short one), and its status is the one that the identity of the finding has in the baseline that was given. The result says that it is scoped and never makes a baseline or a record resolved: a run over some subjects says nothing about the others. An id that names nothing is `not-found` after the lists were read, and never leads to a scan. A baseline record is no evidence: a finding whose subject is gone is not found. The id and the realm are refused before anything is read when they cannot be an id or a realm, and the answer does not repeat them. `findingIds` of `scan` stays a filter of the findings of a scan and does not narrow what it reads.
+   * @experimental
+   * @param {string} id A finding id as a scan prints it, `SEC-<family>-<8 to 64 upper case hex digits>`
+   * @param {SecurityFindOptions} options Realm, baseline, policy, layers, versions, custom-automatic setting, failure threshold, date, source reader, listers, realms and time limit
+   * @returns {Promise<SecurityFindResult>} a promise resolving to the status, the findings with their baseline status, the scope and the coverage of the search, and what was located
+   * @throws {FrodoError} if an option is not usable (an unknown risk in failOn, a baseline that is not usable, an invalid policy, unusable versions or layers); an id or a realm that cannot be searched is a refused result, not an error
+   */
+  find(id: string, options?: SecurityFindOptions): Promise<SecurityFindResult>;
+  /**
    * Resolve the complete description of a finding.
    * @param {SecurityFinding} finding A finding returned by a scan
    * @returns {SecurityFinding} an independent copy of the finding, including its mitigation plans (one for each level that applies to it, in the order of the levels)
@@ -195,6 +207,7 @@ export interface ScanSecurityOptions {
   components?: SecurityComponent[];
   checks?: string[];
   families?: string[];
+  /** Keep only the findings with these ids in the report. A filter of what the scan made: the scan still reads every source of every check. To look one finding up by its id without a scan, use `find`. */
   findingIds?: string[];
   policy?: Record<string, unknown>;
   layers?: SecurityCatalogueInput[];
@@ -303,46 +316,6 @@ export interface SecurityWriteResult {
   entry?: SecurityJournalEntry;
   /** The paths where the read-back differs from what was expected: names only, never values. Present when the status is `unexpected`, and then empty when the object is as expected but the finding is still there. */
   differences?: string[];
-}
-
-/**
- * What a scan and a plan both start from: the deployment, the realm, the
- * versions, the merged and checked policy, and the loaded catalogue. One
- * function, so that the two cannot drift.
- */
-function prepareSecurity({
-  realm,
-  policy: policyOverride,
-  layers = [],
-  versions,
-  allowCustomAutomatic = false,
-  state,
-}: Pick<
-  ScanSecurityOptions,
-  'realm' | 'policy' | 'layers' | 'versions' | 'allowCustomAutomatic'
-> & { state: State }) {
-  const deployment = (state.getDeploymentType() ||
-    'cloud') as SecurityDeployment;
-  const requestedRealm =
-    realm || Constants.DEPLOYMENT_TYPE_REALM_MAP[deployment] || '/';
-  const targetRealm = canonicalSecurityRealm(requestedRealm);
-  const runtimeVersions = resolveSecurityVersions(versions);
-  const policy = mergePolicy(policyOverride);
-  const policyProblems = securityPolicyProblems(
-    policy,
-    policyDefaultsJson as Record<string, unknown>
-  );
-  if (policyProblems.length)
-    throw new FrodoError(
-      `Invalid security policy: ${policyProblems.join('; ')}`
-    );
-  const loaded = loadSecurityCatalogue({
-    layers,
-    policy,
-    versions: runtimeVersions,
-    allowCustomAutomatic,
-  });
-  return { deployment, targetRealm, runtimeVersions, policy, loaded };
 }
 
 /** Scan one realm with declarative checks and explicit source coverage. */
@@ -544,19 +517,6 @@ export async function scanSecurity({
         : `Error scanning security configuration in ${scanRealm}`,
       error
     );
-  }
-}
-
-function mergePolicy(
-  override: Record<string, unknown> | undefined
-): Record<string, unknown> {
-  try {
-    return deepMergeSecurityPolicy(
-      policyDefaultsJson as Record<string, unknown>,
-      override ?? {}
-    );
-  } catch (error) {
-    throw new FrodoError('Invalid security policy', error);
   }
 }
 
@@ -1214,6 +1174,9 @@ export default (state: State): Security => ({
   // nothing, so that no option is read from a prototype
   async scan(options: ScanSecurityOptions = {}) {
     return scanSecurity(optionsOfCall(options, { state }));
+  },
+  async find(id: string, options: SecurityFindOptions = {}) {
+    return findSecurityFinding(optionsOfCall(options, { id, state }));
   },
   describe(finding: SecurityFinding) {
     return describeSecurityFinding({ finding, state });

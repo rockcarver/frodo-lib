@@ -394,6 +394,7 @@ export type {
   SecurityResolvedWrite,
   SecurityRisk,
   SecurityScanReport,
+  SecurityScope,
   SecuritySourceFailure,
   SecuritySourceReader,
   SecurityVersions,
@@ -409,6 +410,24 @@ export type {
   ScanSecurityOptions,
   SecurityWriteResult,
 } from './ops/security/SecurityOps';
+export type {
+  SecurityFindCandidate,
+  SecurityFindCoverage,
+  SecurityFindJourneysCoverage,
+  SecurityFindLocated,
+  SecurityFindOptions,
+  SecurityFindResult,
+  SecurityFindScope,
+} from './ops/security/Find';
+export type {
+  SecurityLocateRead,
+  SecurityLocateRefusal,
+  SecuritySubjectList,
+  SecuritySubjectLister,
+  SecuritySubjectListers,
+  SecuritySubjectRequest,
+} from './ops/security/Locate';
+export type { JourneysReadCoverage } from './ops/security/Sources/Journeys';
 export type {
   SecurityJournal,
   SecurityJournalChange,

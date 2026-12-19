@@ -90,7 +90,14 @@ const locate = (
   deps: LocateSecurityFindingDependencies = {}
 ): Promise<SecurityLocateResult> =>
   locateSecurityFinding(
-    { id: id as string, realm: 'alpha', checks, policy, ...rest },
+    {
+      id: id as string,
+      realm: 'alpha',
+      checks,
+      policy,
+      deployment: 'cloud',
+      ...rest,
+    },
     deps
   );
 
@@ -267,7 +274,7 @@ describe('what is refused before anything is read', () => {
     const result = await locate(typed, {}, spies.dependencies);
     expect(result.status).toBe('refused');
     expect(result.refusal?.reason).toBe(reason);
-    expect(result.refusal?.text).toMatch(/no check of the family/);
+    expect(result.refusal?.text).toMatch(/No loaded check has the family/);
     expect(spies.journeys).not.toHaveBeenCalled();
     expect(spies.readRealms).not.toHaveBeenCalled();
   });
@@ -552,7 +559,10 @@ describe('a finding whose subject is an element of a list', () => {
     expect(result.complete).toBe(true);
     // one list read for the realm, however many checks use it, and nothing else
     expect(spies.journeys).toHaveBeenCalledTimes(1);
-    expect(spies.journeys).toHaveBeenCalledWith({ realm: '/alpha' });
+    expect(spies.journeys).toHaveBeenCalledWith({
+      realm: '/alpha',
+      keep: expect.any(Function),
+    });
     expect(spies.clients).not.toHaveBeenCalled();
   });
 
@@ -626,10 +636,10 @@ describe('a finding whose subject is an element of a list', () => {
     ]);
     expect(spies.readRealms).toHaveBeenCalledTimes(1);
     expect(spies.journeys.mock.calls).toEqual([
-      [{ realm: '/alpha' }],
-      [{ realm: '/bravo' }],
-      [{ realm: '/bravo/sub' }],
-      [{ realm: '/' }],
+      [{ realm: '/alpha', keep: expect.any(Function) }],
+      [{ realm: '/bravo', keep: expect.any(Function) }],
+      [{ realm: '/bravo/sub', keep: expect.any(Function) }],
+      [{ realm: '/', keep: expect.any(Function) }],
     ]);
     expect(result.read[0]).toEqual({
       source: 'realms',

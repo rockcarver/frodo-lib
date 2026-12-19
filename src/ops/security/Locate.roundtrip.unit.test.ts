@@ -217,7 +217,13 @@ describe('the two ids that the library pins', () => {
     const lister = jest.fn<SecuritySubjectLister>();
     const readRealms = jest.fn(async () => ['/alpha']);
     const result = await locateSecurityFinding(
-      { id, realm: 'alpha', checks: loaded.checks, policy },
+      {
+        id,
+        realm: 'alpha',
+        checks: loaded.checks,
+        policy,
+        deployment: 'cloud',
+      },
       { listers: { journeys: lister, 'oauth2-clients': lister }, readRealms }
     );
     expect(result.candidates.map((candidate) => candidate.check)).toEqual([
@@ -461,7 +467,7 @@ describe('findings whose short ids collide', () => {
     const universe = [...loaded.checks, amCheck, idmCheck];
     const findIn = (typed: string, realm: string) =>
       locateSecurityFinding(
-        { id: typed, realm, checks: universe, policy },
+        { id: typed, realm, checks: universe, policy, deployment: 'cloud' },
         {
           listers: {
             ...listersFor(answers),
@@ -492,7 +498,7 @@ describe('findings whose short ids collide', () => {
     it('leave the pair that has no realm without a longer id when several realms are searched, because its id is another one in each of them', async () => {
       const typed = `SEC-XCL-${digestOf(amCheck, clientId).slice(0, 8)}`;
       const result = await locateSecurityFinding(
-        { id: typed, checks: universe, policy },
+        { id: typed, checks: universe, policy, deployment: 'cloud' },
         {
           listers: {
             ...listersFor(answers),
