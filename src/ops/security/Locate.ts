@@ -313,11 +313,8 @@ function usableList(answer: unknown, bound: number): UsableList | undefined {
     const seen = new Set<string>();
     let ignored = Math.max(0, length - bound);
     for (let index = 0; index < Math.min(length, bound); index++) {
-      const descriptor = Object.getOwnPropertyDescriptor(list, index);
-      const value =
-        descriptor !== undefined && Object.hasOwn(descriptor, 'value')
-          ? descriptor.value
-          : undefined;
+      // the value of a descriptor is there for an entry that the array holds itself, and not for a hole or a getter, which is never run
+      const value = Object.getOwnPropertyDescriptor(list, index)?.value;
       if (typeof value === 'string') seen.add(value);
       else ignored++;
     }
@@ -344,11 +341,7 @@ function usableRealms(
     const seen = new Set<string>();
     let complete = length <= bound;
     for (let index = 0; index < Math.min(length, bound); index++) {
-      const descriptor = Object.getOwnPropertyDescriptor(answer, index);
-      const value =
-        descriptor !== undefined && Object.hasOwn(descriptor, 'value')
-          ? descriptor.value
-          : undefined;
+      const value = Object.getOwnPropertyDescriptor(answer, index)?.value;
       if (typeof value === 'string' && securityRealmProblem(value) === null)
         seen.add(canonicalSecurityRealm(value));
       else complete = false;
@@ -555,7 +548,7 @@ export async function locateSecurityFinding(
           digest = securityFindingDigest({
             component,
             check: check.id,
-            realm: component === 'am' ? realm : undefined,
+            realm,
             subjectType: subject.type,
             subjectId: subject.id,
           });
@@ -571,7 +564,7 @@ export async function locateSecurityFinding(
           check: check.id,
           family,
           component,
-          ...(component === 'am' ? { realm } : {}),
+          ...(realm === undefined ? {} : { realm }),
           subjectType: subject.type,
           subjectId: subject.id,
           subjectIdShown: boundedSecurityText(subject.id),

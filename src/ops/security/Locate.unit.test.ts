@@ -244,6 +244,12 @@ describe('what is refused before anything is read', () => {
     expect((await locate('x'.repeat(41))).typed).toBe(`"${'x'.repeat(40)}..."`);
   });
 
+  it('writes the control characters and the delete character as codes and the characters from the space to the tilde as they are', async () => {
+    expect((await locate('\u001f \u007e\u007f')).typed).toBe(
+      '"\\u{1f} ~\\u{7f}"'
+    );
+  });
+
   it.each([
     ['a family that no check has', 'SEC-ZZZ-0123ABCD', 'unknown-family'],
     [
@@ -341,6 +347,9 @@ describe('what is refused before anything is read', () => {
       { listers: spies.dependencies.listers }
     );
     expect(result.refusal?.reason).toBe('no-realm');
+    expect(result.refusal?.text).toBe(
+      'No realm was given and the realms cannot be listed'
+    );
     expect(spies.journeys).not.toHaveBeenCalled();
     const notAFunction = await locate(
       idOf(journeyCheck, 'bravo'),
