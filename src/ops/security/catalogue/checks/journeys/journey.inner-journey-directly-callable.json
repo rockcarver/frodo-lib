@@ -42,7 +42,7 @@
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > journey > Edit Details > More > Inner tree only",
+        "console": "Journeys > <journey> > Edit Details > More > Inner tree only",
         "docs": []
       },
       "script": []

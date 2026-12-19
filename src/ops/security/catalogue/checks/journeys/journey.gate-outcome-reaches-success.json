@@ -37,7 +37,7 @@
       "preconditions": [],
       "reversible": true,
       "manual": {
-        "console": "Journeys > journey > the gate node > its outcomes",
+        "console": "Journeys > <journey>",
         "docs": []
       },
       "script": []

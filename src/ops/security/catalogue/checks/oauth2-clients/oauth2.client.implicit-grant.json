@@ -50,7 +50,7 @@
       ],
       "reversible": true,
       "manual": {
-        "console": "Applications > client > Advanced > Grant types",
+        "console": "Applications > <client> > Advanced > Grant types",
         "docs": [
           "am:oauth2-implicit-grant"
         ]
