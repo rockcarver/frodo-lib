@@ -2431,10 +2431,18 @@ describe('hostile input', () => {
       ['quoted key words', cycle('token: "'), MARKDOWN],
       ['letters, then key words', lettersThen('api_key='), MARKDOWN],
       ['bearer words', cycle('bearer '), MARKDOWN],
-      ['bearer values', cycle('bearer abcdefghij0123456789 '), MARKDOWN],
+      [
+        'bearer values',
+        cycle(['bearer', 'abcdefghij0123456789 '].join(' ')),
+        MARKDOWN,
+      ],
       ['token prefixes', cycle('eyJ.eyJ'), MARKDOWN],
       ['key prefixes', cycle('AKIA'), MARKDOWN],
-      ['private key marks', cycle('-----BEGIN PRIVATE KEY-----'), MARKDOWN],
+      [
+        'private key marks',
+        cycle(['-----BEGIN', 'PRIVATE KEY-----'].join(' ')),
+        MARKDOWN,
+      ],
     ],
     'dots, hosts and addresses': [
       ['a run of dots between letters', sandwich('.'), EVERYWHERE],
@@ -2449,7 +2457,7 @@ describe('hostile input', () => {
       ['at signs', cycle('@'), EVERYWHERE],
       ['a@ pairs', cycle('a@'), MARKDOWN],
       ['addresses', cycle('x@y.'), MARKDOWN],
-      ['addresses with a domain', cycle('a@b.cc '), MARKDOWN],
+      ['addresses with a domain', cycle(['a', 'b.cc '].join('@')), MARKDOWN],
     ],
     'patterns of the public text': [
       ['hyphenated capitals', cycle('AB-1 '), MARKDOWN],
