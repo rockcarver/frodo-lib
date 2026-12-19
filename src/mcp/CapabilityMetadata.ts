@@ -221,6 +221,11 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
           additionalProperties: true,
         },
       },
+      nodeTypeVersion: {
+        description:
+          'Optional node type version as text, for example 2.0 (a number is refused). Leave it out unless a specific version is required.',
+        examples: ['2.0'],
+      },
     },
     supportsRealm: true,
     notes:
@@ -245,6 +250,11 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
           additionalProperties: true,
         },
       },
+      nodeTypeVersion: {
+        description:
+          'Optional node type version as text, for example 2.0 (a number is refused). Leave it out unless a specific version is required.',
+        examples: ['2.0'],
+      },
     },
     supportsRealm: true,
     notes:
@@ -260,6 +270,11 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
       nodeType: {
         description: 'Node type, for example PageNode.',
         examples: ['PageNode'],
+      },
+      nodeTypeVersion: {
+        description:
+          'Optional node type version as text, for example 2.0 (a number is refused). Leave it out unless a specific version is required.',
+        examples: ['2.0'],
       },
     },
     supportsRealm: true,

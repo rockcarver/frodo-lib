@@ -109,6 +109,14 @@ export const FRODO_ERROR_CODES = [
    * `originalErrors`. The write is allowed when the state allows unresolved ESV placeholders.
    */
   'ESV_PLACEHOLDER_UNVERIFIED',
+  /**
+   * The node type version that a caller gave is not one that the library sends: it is not text (a number, an object, a
+   * `null`), or it is text that is not two or three numbers joined by dots (`'2'`, `''`, blanks, `'LATEST'`, a path), or it
+   * has more than 12 characters. Also raised when AM 8.1.0 or later needs a version in the path of the request and none was given (a call of
+   * the api layer; the ops layer has a default for now). Raised before any request is sent. The message tells how to give the
+   * version (as text, for example `'2.0'`, or left out) and never holds the value that was given.
+   */
+  'NODE_VERSION_INVALID',
 ] as const;
 
 /** The identity of an error condition, see {@link FRODO_ERROR_CODES}. */
