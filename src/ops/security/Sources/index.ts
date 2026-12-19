@@ -1,6 +1,7 @@
 import { deriveState, type State } from '../../../shared/State';
 import { FrodoError } from '../../FrodoError';
 import type {
+  SecurityScope,
   SecuritySourceName,
   SecuritySourceReader,
 } from '../SecurityTypes';
@@ -20,7 +21,9 @@ export const SECURITY_SOURCE_NEEDS_REALM =
  * Construct the reader used by a security scan. A source of the component `am`
  * is read for one realm, and a reader that was made without a realm refuses it
  * with a fixed text (the scan reports the source as unreadable); a source of
- * any other component belongs to no realm and is read without one.
+ * any other component belongs to no realm and is read without one. A scope,
+ * the second argument of the reader, narrows the read of the `journeys` source
+ * to the journeys it names; every other source ignores it.
  */
 export function createSecuritySourceReader({
   realm,
@@ -35,7 +38,7 @@ export function createSecuritySourceReader({
     realm === undefined
       ? undefined
       : deriveState(state, { getRealm: () => realm });
-  return (source: SecuritySourceName) => {
+  return (source: SecuritySourceName, scope?: SecurityScope) => {
     if (source === 'idm-access') return readIdmAccessSecuritySource({ state });
     if (realmState === undefined)
       throw new FrodoError(SECURITY_SOURCE_NEEDS_REALM);
@@ -51,7 +54,7 @@ export function createSecuritySourceReader({
       case 'password-policy':
         return readPasswordSecuritySource({ realm, state: realmState });
       case 'journeys':
-        return readJourneysSecuritySource({ state: realmState });
+        return readJourneysSecuritySource({ state: realmState, scope });
     }
   };
 }

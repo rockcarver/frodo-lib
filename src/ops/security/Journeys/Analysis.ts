@@ -8,7 +8,8 @@ import {
 /** The id of the Success terminal of every journey. */
 const SUCCESS_NODE_ID = '70e691a5-1e33-4ac3-a356-e7b6d60d92e0';
 const PAGE_NODE_TYPES = ['PageNode', 'CustomPageNode'];
-const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
+/** The node type that evaluates another journey: the only node whose configuration names a journey to follow. */
+export const INNER_TREE_NODE_TYPE = 'InnerTreeEvaluatorNode';
 const CONFIG_PROVIDER_NODE_TYPE = 'ConfigProviderNode';
 const CREATE_OBJECT_NODE_TYPE = 'CreateObjectNode';
 const SESSION_DATA_NODE_TYPE = 'SessionDataNode';
