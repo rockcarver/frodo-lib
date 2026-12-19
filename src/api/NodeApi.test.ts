@@ -207,11 +207,6 @@ describe('NodeApi', () => {
     test('returns expected path segment across versions and inputs', async () => {
       const testCases = [
         {
-          name: 'unset nodeTypeVersion defaults to 1.0 at 8.1.0',
-          state: createVersionedState('8.1.0'),
-          expected: '/1.0',
-        },
-        {
           name: 'explicit nodeTypeVersion is included at 8.1.0',
           state: createVersionedState('8.1.0'),
           nodeTypeVersion: '2.0',
@@ -244,6 +239,14 @@ describe('NodeApi', () => {
         });
         expect(actual).toBe(testCase.expected);
       }
+    });
+
+    test('an unset nodeTypeVersion at 8.1.0 is refused: the api layer has no default', async () => {
+      expect(() =>
+        NodeApi.getNodeVersionPathSegment({
+          state: createVersionedState('8.1.0'),
+        })
+      ).toThrow(expect.objectContaining({ code: 'NODE_VERSION_INVALID' }));
     });
 
     test('ignores nodeTypeVersion below AM 8.1.0', async () => {
