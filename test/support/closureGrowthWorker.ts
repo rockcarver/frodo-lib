@@ -27,6 +27,8 @@ type Args = {
   runs: number;
   settled: number;
   limitMs: number;
+  /** Only the shapes with these names, when given: a test that measures again the shapes that were slow. */
+  only?: string[];
 };
 
 const INNER = 'InnerTreeEvaluatorNode';
@@ -273,7 +275,9 @@ async function measure(
 async function main(args: Args) {
   const limit = (run: () => void) => () =>
     Promise.resolve(cpuMilliseconds(run, args.limitMs));
+  const wanted = (shape: string) => !args.only || args.only.includes(shape);
   for (const [shape, make] of SHAPES) {
+    if (!wanted(shape)) continue;
     // before the realms are made, so that a process that is stopped while it makes them says which shape it was
     say({ start: shape });
     const small = make(args.small);
@@ -281,6 +285,7 @@ async function main(args: Args) {
     if (!(await measure(shape, args, limit(small), limit(large)))) return;
   }
   for (const [shape, make, subject, times] of READER_SHAPES) {
+    if (!wanted(shape)) continue;
     say({ start: shape });
     const small = make(args.readerSmall * times);
     const large = make(args.readerSmall * times * args.factor);

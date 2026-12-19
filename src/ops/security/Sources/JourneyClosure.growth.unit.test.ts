@@ -19,7 +19,9 @@
  *   a busy machine only make a run longer, and the first runs, before the code is optimised, are slower than the rest;
  * - the ratio is that of the least times of up to three attempts, and the attempts stop when it is under six;
  * - the ceiling is eleven: a linear walk came to 8.1 at most in 32 runs on Node 22, 24 and 26 at a load of 28 to 87 (typically 6), and the
- *   planted quadratic walks to 14 or more;
+ *   planted quadratic walks to 14 or more; a shape that is over it is measured once more, alone, and the lower of the two ratios
+ *   counts, because a linear walk was measured at 11.1 once on a build machine that runs the whole suite in parallel. A walk that
+ *   is quadratic is over the ceiling in both, and one that runs away is not measured again;
  * - a run of the closure that takes longer than `limitMs` is interrupted, the work ends at the first shape that does that, and
  *   a process that prints nothing for SHAPE_LIMIT_MS is stopped (the shapes of the reader cannot be interrupted from the
  *   inside), so that a walk that runs away fails the test within about half a minute, with the name of the shape that was
@@ -64,7 +66,7 @@ const ARGS = {
   limitMs: 10_000,
 };
 /** The process is stopped when it prints nothing for this long: no shape takes more than a few seconds, unless a walk runs away. */
-const SHAPE_LIMIT_MS = 25_000;
+const SHAPE_LIMIT_MS = 30_000;
 /** The process is stopped after this long whatever it prints. */
 const TIMEOUT_MS = 240_000;
 
@@ -96,13 +98,20 @@ type Outcome = {
 
 /**
  * Run the worker, line by line. A line is the start of a shape or its row; the process is stopped when it is silent for
- * SHAPE_LIMIT_MS or has run for TIMEOUT_MS, and `running` is then the shape that it had started and not finished.
+ * SHAPE_LIMIT_MS or has run for TIMEOUT_MS, and `running` is then the shape that it had started and not finished. Only
+ * the shapes in `only` are run when it is given.
  */
-function runWorker(): Promise<Outcome> {
+function runWorker(only?: string[]): Promise<Outcome> {
   return new Promise((done, fail) => {
     const child = spawn(
       process.execPath,
-      [...NODE_FLAGS, '-r', HOOK, WORKER, JSON.stringify(ARGS)],
+      [
+        ...NODE_FLAGS,
+        '-r',
+        HOOK,
+        WORKER,
+        JSON.stringify(only ? { ...ARGS, only } : ARGS),
+      ],
       {
         cwd: resolve('.'),
         env: isolatedChildEnv(),
@@ -166,19 +175,59 @@ function runWorker(): Promise<Outcome> {
   });
 }
 
+/** The ratio of the least time for the large realm to the least time for the small one. */
+const ratioOf = (times: [number[], number[]]): number => {
+  const [small, large] = times.map((each) => Math.min(...each));
+  return large / small;
+};
+
+/** Whether a row measured a ratio at or above the ceiling: a shape to measure again. */
+const isSlow = (row: Row): boolean =>
+  !row.runaway && row.times !== undefined && !(ratioOf(row.times) < CEILING);
+
+/** Why the process did not end well, if it did not: the shape that ran away or hung, or the way it failed. */
+function endFailures({
+  running,
+  stopped,
+  status,
+  signal,
+  stderr,
+}: Outcome): string[] {
+  if (stopped)
+    return [
+      `${running ?? 'a shape that was not started'}: this shape ran away, or the process hung: it was stopped because ${stopped}`,
+    ];
+  if (status !== 0)
+    return [
+      `the process failed (${signal ?? `exit ${status}`}) ${running ? `while it ran the shape "${running}"` : 'between two shapes'}: ${stderr.slice(0, 500)}`,
+    ];
+  return [];
+}
+
 describe('the time of the closure', () => {
   it('grows with the number of journeys, not with its square, for every shape of realm', async () => {
-    const { rows, running, stopped, status, signal, stderr } =
-      await runWorker();
-    const failures: string[] = [];
-    if (stopped)
-      failures.push(
-        `${running ?? 'a shape that was not started'}: this shape ran away, or the process hung: it was stopped because ${stopped}`
-      );
-    else if (status !== 0)
-      failures.push(
-        `the process failed (${signal ?? `exit ${status}`}) ${running ? `while it ran the shape "${running}"` : 'between two shapes'}: ${stderr.slice(0, 500)}`
-      );
+    const first = await runWorker();
+    const failures = endFailures(first);
+    let rows = first.rows;
+    // A busy machine can make one measurement of a linear walk look steeper than it is, for one shape. A shape over the
+    // ceiling is measured once more, alone, and the lower of the two ratios counts: a walk that grows with the square of
+    // the journeys is far over the ceiling every time, and a runaway is never measured again.
+    const slow = rows.filter(isSlow);
+    const again: Map<string, Row> = new Map();
+    if (
+      failures.length === 0 &&
+      slow.length > 0 &&
+      !rows.some((row) => row.runaway)
+    ) {
+      const second = await runWorker(slow.map((row) => row.shape));
+      failures.push(...endFailures(second));
+      for (const row of second.rows) again.set(row.shape, row);
+    }
+    rows = rows.map((row) => {
+      const other = again.get(row.shape);
+      if (!other?.times || !row.times) return row;
+      return ratioOf(other.times) < ratioOf(row.times) ? other : row;
+    });
     for (const row of rows) {
       if (row.runaway || !row.times) {
         failures.push(
@@ -190,12 +239,12 @@ describe('the time of the closure', () => {
       const ratio = large / small;
       if (!(ratio < CEILING))
         failures.push(
-          `${row.shape}: ${Math.round(large)} ms for ${ARGS.factor} times as many journeys, ${Math.round(small)} ms for the others, a ratio of ${ratio.toFixed(1)} (every run: ${row.times.map((times) => times.map((t) => Math.round(t)).join(', ')).join(' / ')})`
+          `${row.shape}: ${Math.round(large)} ms for ${ARGS.factor} times as many journeys, ${Math.round(small)} ms for the others, a ratio of ${ratio.toFixed(1)}${again.has(row.shape) ? ', the lower of two measurements' : ''} (every run: ${row.times.map((times) => times.map((t) => Math.round(t)).join(', ')).join(' / ')})`
         );
     }
     // a process that ended well has done every shape, in order; one that did not has the rows that it printed
     if (failures.length === 0)
       expect(rows.map((row) => row.shape)).toEqual(SHAPES);
     expect(failures).toEqual([]);
-  }, 300_000);
+  }, 400_000);
 });
