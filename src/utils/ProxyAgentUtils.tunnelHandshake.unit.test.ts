@@ -29,12 +29,19 @@ type Given = { socket: Socket | null; error?: Error };
 class StandInRequest {
   given: Given[] = [];
   reusedSocket = false;
+  destroyed = false;
+  destroyedWith: Error | undefined;
   getHeader(name: string): string | undefined {
     return name === 'host' ? 'target.invalid' : undefined;
   }
   path = '/am/json/serverinfo/*';
   onSocket(socket: Socket | null, error?: Error): void {
     this.given.push({ socket, error });
+  }
+  destroy(error?: Error): this {
+    this.destroyed = true;
+    this.destroyedWith = error;
+    return this;
   }
 }
 
@@ -47,6 +54,13 @@ function tlsSocket(): TLSSocket {
   const socket = Object.create(TLSSocket.prototype) as TLSSocket;
   EventEmitter.call(socket);
   Object.defineProperty(socket, 'destroyed', { value: false, writable: true });
+  // counts the closing, and closes the way a socket does
+  Object.defineProperty(socket, 'destroy', {
+    value: jest.fn(() => {
+      (socket as { destroyed: boolean }).destroyed = true;
+      return socket;
+    }),
+  });
   return socket;
 }
 
@@ -175,6 +189,97 @@ describe('holdTunnelSocketUntilSecure', () => {
     const socket = tlsSocket();
     standIn.onSocket(socket);
     expect(standIn.given).toEqual([{ socket, error: undefined }]);
+  });
+
+  describe('a request that is destroyed or aborted', () => {
+    test('while it waits: does not wait for the handshake, its socket is closed and given to it, and nothing is left behind', () => {
+      jest.useFakeTimers();
+      try {
+        const standIn = request();
+        const socket = tlsSocket();
+        standIn.onSocket(socket);
+        expect(jest.getTimerCount()).toBe(1);
+        const reason = new Error('aborted');
+
+        standIn.destroy(reason);
+
+        // the request's own destroy was called, with what it was given
+        expect(standIn.destroyed).toBe(true);
+        expect(standIn.destroyedWith).toBe(reason);
+        // at once, not after HANDSHAKE_WAIT_MS: the socket is closed, and the
+        // request is given it, closed, without an error (the request knows why)
+        expect(socket.destroy).toHaveBeenCalledTimes(1);
+        expect(standIn.given).toEqual([{ socket, error: undefined }]);
+        // timer, listeners and the wrapped methods are gone
+        expect(jest.getTimerCount()).toBe(0);
+        for (const name of ['secureConnect', 'error', 'close'])
+          expect(socket.listenerCount(name)).toBe(0);
+        expect(Object.keys(standIn)).not.toContain('destroy');
+        expect(Object.keys(standIn)).not.toContain('onSocket');
+        // a late event of the closed socket does nothing
+        socket.emit('close');
+        socket.emit('secureConnect');
+        jest.advanceTimersByTime(HANDSHAKE_WAIT_MS);
+        expect(standIn.given).toHaveLength(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('before the socket comes: the socket is closed and given to it at once, without a wait', () => {
+      jest.useFakeTimers();
+      try {
+        const standIn = request();
+        standIn.destroy();
+        const socket = tlsSocket();
+
+        standIn.onSocket(socket);
+
+        expect(socket.destroy).toHaveBeenCalledTimes(1);
+        expect(standIn.given).toEqual([{ socket, error: undefined }]);
+        expect(jest.getTimerCount()).toBe(0);
+        expect(socket.listenerCount('secureConnect')).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('after the handshake is done: the socket is the request’s own, and destroy is the request’s own method again', () => {
+      const standIn = request();
+      const socket = tlsSocket();
+      standIn.onSocket(socket);
+      socket.emit('secureConnect');
+      expect(Object.keys(standIn)).not.toContain('destroy');
+
+      standIn.destroy();
+
+      expect(standIn.destroyed).toBe(true);
+      expect(socket.destroy).not.toHaveBeenCalled();
+      expect(standIn.given).toHaveLength(1);
+    });
+
+    test('a request that destroyed itself without telling (destroyed is set) gets a closed socket at the end of the wait', () => {
+      const standIn = request();
+      const socket = tlsSocket();
+      standIn.onSocket(socket);
+      standIn.destroyed = true;
+
+      socket.emit('secureConnect');
+
+      expect(socket.destroy).toHaveBeenCalledTimes(1);
+      expect(standIn.given).toEqual([{ socket, error: undefined }]);
+    });
+
+    test('puts back a destroy the request had of its own', () => {
+      const standIn = new StandInRequest();
+      const own = jest.fn(() => standIn);
+      (standIn as unknown as { destroy: unknown }).destroy = own;
+      holdTunnelSocketUntilSecure(standIn as unknown as ClientRequest);
+      const socket = tlsSocket();
+      standIn.onSocket(socket);
+      socket.emit('secureConnect');
+      expect(standIn.destroy).toBe(own);
+    });
   });
 
   test('passes on an error it is given at once', () => {

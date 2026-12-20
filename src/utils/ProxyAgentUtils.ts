@@ -34,9 +34,10 @@ import { noteProxyDecision } from './ProxyFailureUtils';
  *   the request, so that the error can say that a proxy was used and which
  *   (see ProxyFailureUtils). Only the proxy URL without its user info is passed
  *   on.
- * - A request for an https: target that goes through a proxy gets its socket
- *   when the TLS handshake with the target is done, and not before (see
- *   holdTunnelSocketUntilSecure).
+ * - A request for an https: target that goes through a proxy (a CONNECT proxy,
+ *   a SOCKS proxy, and whatever a PAC file names, an answer of `DIRECT`
+ *   included) gets its socket when the TLS handshake with the target is done,
+ *   and not before (see holdTunnelSocketUntilSecure).
  */
 
 /** What an agent is named when it is serialised or inspected. */
@@ -81,7 +82,9 @@ function assertSupportedProxy(proxy: string | undefined): string | undefined {
  */
 type RequestTakingSockets = {
   onSocket?: (socket: Socket | null, error?: Error) => void;
+  destroy?: (error?: Error) => unknown;
   reusedSocket: boolean;
+  destroyed: boolean;
 };
 
 /**
@@ -103,10 +106,16 @@ export const HANDSHAKE_WAIT_MS = 3000;
  * connection) when bytes of the peer are already waiting on it: the answer of
  * the target to our handshake, when the process is slow to pick it up
  * (nodejs/node#68144, https://github.com/nodejs/node/issues/68144). A request
- * that gets its socket when the handshake is done does not meet that answer:
- * `secureConnect` is emitted when the last message of the target has been read,
- * and before our own last message (the Finished message) is written, so the
- * target has nothing more to say until the request has its socket.
+ * that gets its socket when the handshake is done does not meet that answer.
+ *
+ * Why that is enough: `secureConnect` is emitted when the last message of the
+ * target has been read, and before our own last message (the Finished message)
+ * is written. A target that sends its TLS 1.3 session tickets after that
+ * message (OpenSSL, Node.js and Java do) has nothing more to say until the
+ * request has its socket. A target that puts them in its first flight is not
+ * covered by a test; what could be waiting then is what arrives between the
+ * read of its last message and the hand-over, which is a few microseconds and
+ * not more than before.
  *
  * What the request meets after that is what it met before:
  *
@@ -117,6 +126,10 @@ export const HANDSHAKE_WAIT_MS = 3000;
  *   failed. The socket is not given with the error: the socket has failed
  *   already, and a request that is given a failed socket and an error does not
  *   report the error.
+ * - A request that is destroyed or aborted, before the socket comes or while
+ *   it waits, does not wait for the handshake: its socket is closed at once, as
+ *   a request that has its socket closes it, and is not given back to the agent
+ *   to be used again (the handshake of that socket may never be done).
  * - A handshake that is not done after {@link HANDSHAKE_WAIT_MS} (a target that
  *   does not answer) hands the socket over as it is, and the request's own
  *   timeout applies from then on. A request that gives up on a silent target
@@ -124,8 +137,8 @@ export const HANDSHAKE_WAIT_MS = 3000;
  * - A socket that is not a TLS socket, that is a kept-alive one (the request
  *   says `reusedSocket`) or that is closed is passed on at once.
  *
- * It changes only this request: the request's own `onSocket`, which is on its
- * prototype, is called when the wait is over.
+ * It changes only this request: the request's own `onSocket` and `destroy`,
+ * which are on its prototype, are called when the wait is over.
  * @param {ClientRequest} req the request that is about to get its socket
  */
 export function holdTunnelSocketUntilSecure(req: ClientRequest): void {
@@ -146,24 +159,44 @@ export function holdTunnelSocketUntilSecure(req: ClientRequest): void {
       giveSocket.call(request, socket, error);
       return;
     }
-    waitForHandshake(socket, (failure) =>
-      giveSocket.call(request, failure ? null : socket, failure)
-    );
+    if (request.destroyed) {
+      // aborted before it had a socket: the socket is closed, not pooled
+      socket.destroy();
+      giveSocket.call(request, socket);
+      return;
+    }
+    waitForHandshake(request, socket, (failure) => {
+      // a request that was aborted meanwhile: its socket is closed, not pooled
+      if (!failure && request.destroyed) socket.destroy();
+      giveSocket.call(request, failure ? null : socket, failure);
+    });
   };
 }
 
 /**
  * Call `done` when the handshake of a TLS socket is over, when the socket
- * cannot get any further, or when it has taken too long.
+ * cannot get any further, when the request that waits for it is destroyed, or
+ * when it has taken too long.
+ * @param {RequestTakingSockets} request the request that waits for the socket
  * @param {TLSSocket} socket a socket whose handshake has started
  * @param {(error?: Error) => void} done called once, with the error the request has to be given, if any
  */
 function waitForHandshake(
+  request: RequestTakingSockets,
   socket: TLSSocket,
   done: (error?: Error) => void
 ): void {
+  const destroy = request.destroy;
+  const hadOwnDestroy = Object.prototype.hasOwnProperty.call(
+    request,
+    'destroy'
+  );
   const finish = (error?: Error) => {
     clearTimeout(timer);
+    if (typeof destroy === 'function') {
+      if (hadOwnDestroy) request.destroy = destroy;
+      else delete request.destroy;
+    }
     socket.off('secureConnect', finish);
     socket.off('error', finish);
     socket.off('close', onClose);
@@ -178,6 +211,15 @@ function waitForHandshake(
   socket.once('secureConnect', finish);
   socket.once('error', finish);
   socket.once('close', onClose);
+  // a request that has no socket yet has nothing to close when it is destroyed
+  // (`abort()` destroys it too), so it is told here
+  if (typeof destroy === 'function') {
+    request.destroy = function (this: unknown, ...args: [Error?]) {
+      const result = destroy.apply(request, args);
+      finish();
+      return result;
+    };
+  }
 }
 
 /**

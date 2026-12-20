@@ -23,20 +23,27 @@
  * the worker has written the first answer of the target to the client. That
  * case fails every time on a Node that has the problem, whatever the machine.
  *
- * On a Node that does not have the problem, these tests pass with and without
- * the fix; they show that the requests still work. What the library does about
- * it is in ProxyAgentUtils.ts, and the stand-in tests of its parts are in
- * src/utils/ProxyAgentUtils.tunnelHandshake.unit.test.ts.
+ * The same is done through a SOCKS proxy (the library holds those requests as
+ * well). A request that is aborted while it waits is tested with a target that
+ * never answers the first tunnel.
+ *
+ * On a Node that does not have the problem, the tests of the answer that is
+ * waiting pass with and without the fix; they show that the requests still
+ * work. The test of the abort fails without the fix on every Node. What the
+ * library does is in ProxyAgentUtils.ts, and the stand-in tests of its parts are
+ * in src/utils/ProxyAgentUtils.tunnelHandshake.unit.test.ts.
  *
  * `FRODO_TUNNEL_HANDSHAKE_ROUNDS` makes each case run that many times, one
  * tunnel and one worker for each.
  */
+import https from 'https';
 import tls from 'tls';
 import { Worker } from 'worker_threads';
 import 'reflect-metadata';
 import { jest } from '@jest/globals';
 import StateImpl from '../shared/State';
 import { createLoopbackCertificate } from '../test/utils/LoopbackCertificate';
+import { HANDSHAKE_WAIT_MS, ProxyAgent } from '../utils/ProxyAgentUtils';
 import { getServerInfo } from './ServerInfoApi';
 
 const ROUNDS = Number(process.env.FRODO_TUNNEL_HANDSHAKE_ROUNDS) || 3;
@@ -64,14 +71,21 @@ const ENV_NAMES = [
 const ANSWERED = 1;
 const CONNECTS = 2;
 const SERVED = 3;
+/** `counters[CLOSED]`: how many tunnels the client has closed */
+const CLOSED = 4;
 
-/** The proxy (CONNECT only) and the target (https), in a worker. */
+/**
+ * The proxy and the target (https), in a worker. The proxy takes CONNECT, or
+ * SOCKS5 without authentication with `socks`. With `stallFirst` the target
+ * never answers the first tunnel (it reads what the client sends and says
+ * nothing), with `dropHello` it closes the tunnel at the ClientHello.
+ */
 const WORKER = `
 const { parentPort, workerData } = require('worker_threads');
 const http = require('http');
 const https = require('https');
 const net = require('net');
-const { key, cert, shared, tlsVersion, dropHello } = workerData;
+const { key, cert, shared, tlsVersion, dropHello, stallFirst, socks } = workerData;
 const counters = new Int32Array(shared);
 const bump = (index) => { Atomics.add(counters, index, 1); Atomics.notify(counters, index); };
 
@@ -84,13 +98,16 @@ const target = https.createServer(
     res.end(JSON.stringify({ cookieName: '${COOKIE_NAME}' }));
   }
 );
-const proxy = http.createServer();
-proxy.on('connect', (req, client) => {
-  bump(${CONNECTS});
+
+/** Opens a tunnel from a client to the target; accept() tells the client that it is open. */
+function tunnel(client, accept) {
+  const nth = Atomics.add(counters, ${CONNECTS}, 1) + 1;
+  Atomics.notify(counters, ${CONNECTS});
   let hellos = 0;
   const upstream = net.connect(target.address().port, '127.0.0.1', () => {
-    client.write('HTTP/1.1 200 Connection Established\\r\\n\\r\\n');
+    accept();
     client.on('data', (chunk) => {
+      if (stallFirst && nth === 1) return;
       if (dropHello && hellos++ === 0) { client.destroy(); upstream.destroy(); return; }
       upstream.write(chunk);
     });
@@ -99,8 +116,36 @@ proxy.on('connect', (req, client) => {
   upstream.on('error', () => client.destroy());
   upstream.on('close', () => client.destroy());
   client.on('error', () => upstream.destroy());
-  client.on('close', () => upstream.destroy());
-});
+  // a server socket of Node's http server stays half open when the peer ends it
+  let gone = false;
+  const leave = () => {
+    if (gone) return;
+    gone = true;
+    upstream.destroy();
+    client.destroy();
+    bump(${CLOSED});
+  };
+  client.on('end', leave);
+  client.on('close', leave);
+}
+
+const proxy = socks
+  ? net.createServer((client) => {
+      client.on('error', () => {});
+      client.once('data', () => {
+        client.write(Buffer.from([5, 0]));
+        client.once('data', (request) => {
+          let host;
+          let port;
+          if (request[3] === 1) { host = [...request.subarray(4, 8)].join('.'); port = request.readUInt16BE(8); }
+          else { const length = request[4]; host = request.subarray(5, 5 + length).toString(); port = request.readUInt16BE(5 + length); }
+          tunnel(client, () => client.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])));
+        });
+      });
+    })
+  : http.createServer().on('connect', (req, client) => {
+      tunnel(client, () => client.write('HTTP/1.1 200 Connection Established\\r\\n\\r\\n'));
+    });
 target.listen(0, '127.0.0.1', () => {
   proxy.listen(0, '127.0.0.1', () => {
     parentPort.postMessage({ proxyPort: proxy.address().port, targetPort: target.address().port });
@@ -109,7 +154,7 @@ target.listen(0, '127.0.0.1', () => {
 `;
 
 type Tunnel = {
-  /** `http://127.0.0.1:<port>`, for HTTPS_PROXY */
+  /** `http://127.0.0.1:<port>` (`socks5://` for a SOCKS proxy), for HTTPS_PROXY */
   proxy: string;
   /** The `host` of a state that points at the target */
   host: string;
@@ -120,7 +165,12 @@ const workers: Worker[] = [];
 
 async function startTunnel(
   certificate: { key: string; cert: string },
-  options: { tlsVersion?: 'TLSv1.2' | 'TLSv1.3'; dropHello?: boolean } = {}
+  options: {
+    tlsVersion?: 'TLSv1.2' | 'TLSv1.3';
+    dropHello?: boolean;
+    stallFirst?: boolean;
+    socks?: boolean;
+  } = {}
 ): Promise<Tunnel> {
   const counters = new Int32Array(new SharedArrayBuffer(4 * 16));
   const worker = new Worker(WORKER, {
@@ -130,6 +180,8 @@ async function startTunnel(
       shared: counters.buffer,
       tlsVersion: options.tlsVersion ?? 'TLSv1.3',
       dropHello: options.dropHello ?? false,
+      stallFirst: options.stallFirst ?? false,
+      socks: options.socks ?? false,
     },
   });
   workers.push(worker);
@@ -140,7 +192,7 @@ async function startTunnel(
     }
   );
   return {
-    proxy: `http://127.0.0.1:${ports.proxyPort}`,
+    proxy: `${options.socks ? 'socks5' : 'http'}://127.0.0.1:${ports.proxyPort}`,
     host: `https://127.0.0.1:${ports.targetPort}/am`,
     counters,
   };
@@ -153,6 +205,19 @@ function holdUntilAnswered(counters: Int32Array): void {
     const left = deadline - Date.now();
     if (left <= 0) throw new Error('the target did not answer in time');
     Atomics.wait(counters, ANSWERED, 0, left);
+  }
+}
+
+/** Waits, with the event loop running, until the worker has counted at least one, or throws. */
+async function waitUntilCounted(
+  counters: Int32Array,
+  index: number
+): Promise<void> {
+  const deadline = Date.now() + 20000;
+  while (Atomics.load(counters, index) === 0) {
+    if (Date.now() > deadline)
+      throw new Error('the worker did not count in time');
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
 
@@ -279,6 +344,87 @@ describe('a request through a CONNECT tunnel whose peer has answered the handsha
 
     expect(Atomics.load(tunnel.counters, CONNECTS)).toBe(1);
     expect(Atomics.load(tunnel.counters, SERVED)).toBe(2);
+  });
+
+  test.each([
+    ['TLS 1.3', 'TLSv1.3'],
+    ['TLS 1.2', 'TLSv1.2'],
+  ] as const)(
+    'a request through a SOCKS proxy is held as well (%s)',
+    async (_name, tlsVersion) => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const tunnel = await startTunnel(certificate, {
+          tlsVersion,
+          socks: true,
+        });
+        process.env.HTTPS_PROXY = tunnel.proxy;
+        const held = holdTunnelHandshakes(tunnel);
+
+        const info = await ask(tunnel.host);
+
+        expect(held.held).toBe(1);
+        expect(info).toMatchObject({ cookieName: COOKIE_NAME });
+        expect(Atomics.load(tunnel.counters, CONNECTS)).toBe(1);
+        expect(Atomics.load(tunnel.counters, SERVED)).toBe(1);
+        delete process.env.HTTPS_PROXY;
+        jest.restoreAllMocks();
+      }
+    }
+  );
+
+  test('a request that is aborted while its tunnel waits for the handshake ends at once, its socket is closed and not kept, and the next request opens a new tunnel', async () => {
+    // the target never answers the first tunnel, as a middlebox that swallows a connection
+    const tunnel = await startTunnel(certificate, { stallFirst: true });
+    const agent = new ProxyAgent({
+      keepAlive: true,
+      maxFreeSockets: 16,
+      timeout: 30000,
+      rejectUnauthorized: false,
+      getProxyForUrl: () => tunnel.proxy,
+    });
+    const { port } = new URL(tunnel.host);
+    const get = (abortAfter?: number) =>
+      new Promise<{ ms: number; outcome: string }>((resolve) => {
+        const start = Date.now();
+        const done = (outcome: string) =>
+          resolve({ ms: Date.now() - start, outcome });
+        const req = https.request(
+          { host: '127.0.0.1', port, path: '/am', agent },
+          (res) => {
+            res.resume();
+            res.on('end', () => done(`status ${res.statusCode}`));
+          }
+        );
+        req.on('error', (error: NodeJS.ErrnoException) =>
+          done(`error ${error.code ?? error.message}`)
+        );
+        req.end();
+        if (abortAfter !== undefined)
+          setTimeout(() => req.destroy(), abortAfter);
+      });
+
+    const aborted = await get(300);
+
+    // the request ended long before the wait for the handshake is over
+    expect(aborted.ms).toBeLessThan(HANDSHAKE_WAIT_MS - 1000);
+    expect(aborted.outcome).toMatch(/^error/);
+    // the tunnel was closed by the client, and the agent keeps no socket
+    await waitUntilCounted(tunnel.counters, CLOSED);
+    await new Promise((resolve) => setImmediate(resolve));
+    const poolOf = (inner: any) =>
+      [...Object.values(inner.sockets), ...Object.values(inner.freeSockets)]
+        .flat()
+        .filter((socket: any) => !socket.destroyed);
+    const inner = [...agent.cache.values()];
+    expect(inner.length).toBeGreaterThan(0);
+    for (const one of inner) expect(poolOf(one)).toEqual([]);
+
+    // the next request does not get the socket that never answered
+    const next = await get();
+    expect(next.outcome).toBe('status 200');
+    expect(Atomics.load(tunnel.counters, CONNECTS)).toBe(2);
+    expect(Atomics.load(tunnel.counters, SERVED)).toBe(1);
+    agent.destroy();
   });
 
   test('a request that goes straight to its target is not held and works', async () => {
