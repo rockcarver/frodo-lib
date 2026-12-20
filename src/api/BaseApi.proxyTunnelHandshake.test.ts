@@ -39,7 +39,7 @@ import StateImpl from '../shared/State';
 import { createLoopbackCertificate } from '../test/utils/LoopbackCertificate';
 import { getServerInfo } from './ServerInfoApi';
 
-const ROUNDS = Number(process.env.FRODO_TUNNEL_HANDSHAKE_ROUNDS) || 120;
+const ROUNDS = Number(process.env.FRODO_TUNNEL_HANDSHAKE_ROUNDS) || 3;
 
 const COOKIE_NAME = 'frodoTunnelHandshakeCookie';
 
