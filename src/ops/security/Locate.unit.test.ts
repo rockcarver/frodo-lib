@@ -53,6 +53,13 @@ const digestOf = (check: SecurityCheck, subjectId: string, realm = '/alpha') =>
 const idOf = (check: SecurityCheck, subjectId: string, realm = '/alpha') =>
   securityFindingShortId(check.family, digestOf(check, subjectId, realm));
 
+/** A proxy that was revoked: every use of it throws. */
+function revokedProxy(): object {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  return proxy;
+}
+
 const journeyCheck = byId('journey.session-not-gated');
 const clientCheck = byId('oauth2.client.implicit-grant');
 
@@ -341,6 +348,11 @@ describe('what is refused before anything is read', () => {
     ['a number', 5],
     ['null', null],
     ['a list', ['alpha']],
+    ['an empty text', ''],
+    ['an empty text in a String object', Object('')],
+    ['an object', {}],
+    ['a function', () => 'alpha'],
+    ['a revoked proxy', revokedProxy()],
   ])(
     'refuses a realm that is %s, before anything is read',
     async (_name, realm) => {

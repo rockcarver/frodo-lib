@@ -263,6 +263,40 @@ describe('a realm of more than 512 characters is refused before any work', () =>
     expect(readRealms).not.toHaveBeenCalled();
   });
 
+  it('takes white space only as the root realm, as a scan does, and not as an empty text', async () => {
+    const spy = lister(['login']);
+    const readRealms = jest.fn(async () => ['/alpha']);
+    for (const realm of [' ', '   ', '\t', '/', '//']) {
+      const result = await locate(
+        idOf(journeyCheck, 'login', '/'),
+        { realm },
+        { listers: { journeys: spy }, readRealms }
+      );
+      expect(result.refusal).toBeUndefined();
+      expect(result.status).toBe('found');
+      expect(result.searched.realms).toEqual(['/']);
+    }
+    expect(readRealms).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty realm with the fixed sentence, also when the realms could be listed', async () => {
+    const spy = lister(['login']);
+    const readRealms = jest.fn(async () => ['/alpha']);
+    const result = await locate(
+      idOf(journeyCheck, 'login'),
+      { realm: '' },
+      { listers: { journeys: spy }, readRealms }
+    );
+    expect(result.status).toBe('refused');
+    expect(result.refusal).toEqual({
+      reason: 'realm',
+      text: 'The realm is not the name of a realm',
+    });
+    expect(result.read).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+    expect(readRealms).not.toHaveBeenCalled();
+  });
+
   it('takes 512 characters as a realm', async () => {
     const realm = 'a'.repeat(512);
     const result = await locate(
@@ -462,6 +496,141 @@ describe('a read that does not answer is given up on after the time that the sea
     for (const timer of timers) expect(cleared).toContain(timer);
   });
 
+  describe('what the time of the search does to the lister that goes on in the background', () => {
+    const FIXED =
+      'The read did not answer in the time that the search was given';
+
+    /** A lister that asks `keep` for a subject now and again after a pause, and writes down what each call did. */
+    const asking = (pauseMs: number) => {
+      const calls: string[] = [];
+      let done!: () => void;
+      const finished = new Promise<void>((resolve) => (done = resolve));
+      const run = jest.fn<SecuritySubjectLister>(async ({ keep }) => {
+        const ask = (id: string) => {
+          try {
+            calls.push(`${id}:${String(keep?.(id))}`);
+          } catch (error) {
+            calls.push(`${id}:throws ${(error as Error).message}`);
+          }
+        };
+        ask('before');
+        await sleep(pauseMs);
+        ask('after');
+        done();
+        return { ids: ['login'] };
+      });
+      return { run, calls, finished };
+    };
+
+    it('lets keep answer before the time is over and ends the read at the first call after it, with the fixed sentence', async () => {
+      const probe = asking(120);
+      const result = await locate(
+        idOf(journeyCheck, 'login'),
+        { timeoutMs: 40 },
+        { listers: { journeys: probe.run } }
+      );
+      expect(result.status).toBe('not-found');
+      expect(result.complete).toBe(false);
+      expect(result.read[0]).toMatchObject({ status: 'failed', error: FIXED });
+      await probe.finished;
+      expect(probe.calls).toEqual(['before:false', `after:throws ${FIXED}`]);
+    });
+
+    it('never ends a read that is within its time, or one that has no time limit', async () => {
+      const within = asking(10);
+      const found = await locate(
+        idOf(journeyCheck, 'login'),
+        { timeoutMs: 60_000 },
+        { listers: { journeys: within.run } }
+      );
+      expect(found.status).toBe('found');
+      expect(within.calls).toEqual(['before:false', 'after:false']);
+      for (const timeoutMs of [undefined, 0, -5, 1.5, Number.NaN, '40']) {
+        const unlimited = asking(80);
+        const result = await locate(
+          idOf(journeyCheck, 'login'),
+          { timeoutMs },
+          { listers: { journeys: unlimited.run } }
+        );
+        expect(result.status).toBe('found');
+        expect(unlimited.calls).toEqual(['before:false', 'after:false']);
+      }
+    });
+
+    it('does not stop a lister that never asks keep: it runs on, and the answer is the fixed sentence', async () => {
+      let finished = false;
+      const ignoring = jest.fn<SecuritySubjectLister>(async () => {
+        await sleep(100);
+        finished = true;
+        return { ids: ['login'] };
+      });
+      const result = await locate(
+        idOf(journeyCheck, 'login'),
+        { timeoutMs: 30 },
+        { listers: { journeys: ignoring } }
+      );
+      expect(result.read[0]).toMatchObject({ status: 'failed', error: FIXED });
+      expect(finished).toBe(false);
+      await sleep(250);
+      expect(finished).toBe(true);
+    });
+
+    it('ends the library lister of the clients at the first client after the time: no page is asked for after the one in flight, and the page reader is closed', async () => {
+      const state = StateImpl({
+        deploymentType: 'cloud',
+        host: 'https://example.invalid/am',
+      });
+      let asked = 0;
+      let closed = false;
+      const readers: SecuritySubjectReaders = {
+        readJourneys: (async () => []) as never,
+        readOAuth2ClientPages: async function* () {
+          try {
+            for (let page = 0; page < 50; page++) {
+              asked++;
+              await sleep(30);
+              yield [{ _id: `c${page}-a` }, { _id: `c${page}-b` }] as never;
+            }
+          } finally {
+            closed = true;
+          }
+        } as never,
+      };
+      const hold = createSecuritySubjectHold();
+      const listers = createSecuritySubjectListers({ state }, readers, hold);
+      const result = await locate(
+        idOf(clientCheck, 'c0-a'),
+        { timeoutMs: 80 },
+        { listers }
+      );
+      expect(result.read[0]).toMatchObject({ status: 'failed', error: FIXED });
+      const atReturn = asked;
+      await sleep(300);
+      // at most the page that was in flight when the time was over
+      expect(asked - atReturn).toBeLessThanOrEqual(1);
+      expect(asked).toBeLessThan(10);
+      expect(closed).toBe(true);
+    });
+
+    it('asks keep also when nothing is held, because it is what ends the read', async () => {
+      const state = StateImpl({
+        deploymentType: 'cloud',
+        host: 'https://example.invalid/am',
+      });
+      const readers: SecuritySubjectReaders = {
+        readJourneys: (async () => []) as never,
+        readOAuth2ClientPages: async function* () {
+          yield [{ _id: 'a' }, { _id: 'b' }] as never;
+        } as never,
+      };
+      const keep = jest.fn(() => false);
+      await createSecuritySubjectListers({ state }, readers)[
+        'oauth2-clients'
+      ]?.({ realm: '/alpha', keep });
+      expect(keep).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('writes the failure of a read as printable text, however it was worded', async () => {
     const failing = jest.fn<SecuritySubjectLister>(async () => {
       throw new Error('boom\u001b[31m\nsecond line\u0000');
@@ -533,9 +702,10 @@ describe('a list of exactly 100,000 clients is whole', () => {
         realm: '/alpha',
         keep: (id) => id === 'client-5' || id === 'client-99999',
       });
+      // the pages are 25,000 clients each: one list for each page that kept a client
       expect(hold.clients.get('/alpha')).toEqual([
-        { _id: 'client-5' },
-        { _id: 'client-99999' },
+        [{ _id: 'client-5' }],
+        [{ _id: 'client-99999' }],
       ]);
     }
   }, 120_000);
@@ -589,10 +759,11 @@ describe('what the listers keep for the evaluation of the candidates', () => {
     const keep = jest.fn((id: string) => id.startsWith('k'));
     const answer = await listers['oauth2-clients']?.({ realm: '/alpha', keep });
     expect(answer?.ids).toEqual(['k1', 'a', 'k2', 'b', 'k3']);
+    // a list for each page that kept a client, in the order of the pages
     expect(hold.clients.get('/alpha')).toEqual([
-      { _id: 'k1' },
-      { _id: 'k2' },
-      { _id: 'k3' },
+      [{ _id: 'k1' }],
+      [{ _id: 'k2' }],
+      [{ _id: 'k3' }],
     ]);
     // every listed id was asked once, and nothing of the others was kept
     expect(keep).toHaveBeenCalledTimes(5);

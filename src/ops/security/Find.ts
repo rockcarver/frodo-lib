@@ -50,16 +50,18 @@ import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
  * The id is searched (see Locate.ts) to the checks and the subjects that it can
  * name, and only the sources of those checks are read, scoped to those subjects
  * where the source can be: the journeys of the candidates and the journeys that
- * they evaluate, the clients that the list kept. The checks are evaluated by the
+ * they evaluate (the pages and the inner evaluators of every journey are read,
+ * the gates of the journeys of the closure, and of every journey when the read
+ * is widened), the clients that the list kept. The checks are evaluated by the
  * engine of the scan, unchanged, over what was read, so the finding is the one
  * that the scan makes, with the id that the scan gives it. No baseline is made
  * and no record is declared resolved: a run over some subjects says nothing
  * about the others.
  */
 
-/** The options of {@link findSecurityFinding}, as the facade takes them. */
+/** The options of a search for a finding by its id, as the facade takes them. */
 export interface SecurityFindOptions {
-  /** The realm to search; `alpha`, `/alpha` and `/alpha/` are the same realm. When it is left out, every realm of the deployment is searched. */
+  /** The realm to search; `alpha`, `/alpha` and `/alpha/` are the same realm. When it is left out, every realm of the deployment is searched. An empty text is refused with the reason `realm`: for a scan it means the default realm of the deployment, and the search does not guess which realm was meant. A text of white space only is the root realm, as it is for a scan. */
   realm?: string;
   /** The baseline to take the status of the findings from. It is used for the identities of the findings that were found and for nothing else: a record whose subject is gone is not a finding. */
   baseline?: SecurityBaseline | null;
@@ -69,6 +71,7 @@ export interface SecurityFindOptions {
   layers?: SecurityCatalogueInput[];
   /** Runtime versions; `lib` is required when this is given. Defaults to the running library. */
   versions?: SecurityVersions;
+  /** Whether an automatic mitigation of a customer layer is kept in the findings, as for a scan; when it is false (left out), the finding lists a manual plan in its place. */
   allowCustomAutomatic?: boolean;
   /** The lowest risk that makes a finding fail, as for a scan. `high` when left out. */
   failOn?: SecurityRisk;
@@ -76,26 +79,48 @@ export interface SecurityFindOptions {
   now?: Date;
   /**
    * The reader of the sources, as for a scan. It is called for the sources of
-   * the checks that the id can name, and only for them, once for each, with the
-   * scope of the search as its second argument. When it is given, nothing of
-   * what the search read is handed on to it.
+   * the checks that the id can name, and only for them, once for each realm that
+   * is evaluated, with the scope of the search as its second argument. It is told
+   * the name of the source and the scope and not the realm: when no `realm` is
+   * given and several are searched, give a `realm`, or a reader that does not
+   * need to know it. When it is given, nothing of what the search read is
+   * handed on to it, and it does not replace `listers` or `readRealms`: without
+   * them the search lists the subjects, and the realms when none is given, with
+   * the library's own reads.
    */
   readSource?: SecuritySourceReader;
   /** The listers of the subjects of the sources that have a list (the journeys, the OAuth 2.0 clients). The library's own when left out. */
   listers?: SecuritySubjectListers;
   /** The paths of the realms of the deployment, read only when no realm was given. The realms of the tenant when left out. */
   readRealms?: () => string[] | Promise<string[]>;
-  /** The time that the lists and the realms may be read in, in milliseconds; no limit when it is left out. */
+  /**
+   * The time that the lists and the realm list may be read in together, in
+   * milliseconds; no limit when it is left out, or when it is not a whole number
+   * above 0. It does not bound `readSource` or the reads that evaluate the
+   * candidates, which a scan makes without a limit too. A list that is not done
+   * when the time is over is given up on (the result is incomplete), and the
+   * library's own list of the clients stops asking the tenant for pages at the
+   * next client, so that no more than the page that is already requested
+   * comes. A lister of your own that never calls the `keep` of its request is
+   * not stopped and runs on.
+   */
   timeoutMs?: number;
 }
 
-/** One pair of a check and a subject that the id can name: what a search found, without the subject whole and without a guess at the id. */
+/** One pair of a check and a subject that the id can name: what a search found, with the subject as a finding shows it (`subjectIdShown`, cut and masked) and not whole, and without a guess at the id. */
 export type SecurityFindCandidate = Omit<
   SecurityFindingCandidate,
   'subjectId' | 'longId'
 >;
 
-/** What the search for the candidates did, as the result shows it. */
+/**
+ * What the search for the candidates did, as the result shows it. Its `status`
+ * and its `refusal` are the ones of the result, repeated, and its `typed` is the
+ * first 40 characters of the typed id, quoted and escaped, as data. `typed`
+ * repeats what was typed, also when the id is refused: a secret that was pasted
+ * in the place of the id by mistake is repeated in those 40 characters, so a
+ * result of a refused id is handled as the text that was typed is.
+ */
 export interface SecurityFindLocated extends Omit<
   SecurityLocateResult,
   'candidates' | 'partners'
@@ -213,17 +238,16 @@ export function securityRealmPaths(realms: unknown): string[] {
 }
 
 /**
- * The clients that a list kept, as the one page that the evaluation reads. The
- * order of the pages of a scan changes no id that the evaluation gives, except
- * for findings whose digests agree in their first 12 characters: a finding that
- * collides gets the first 12 characters of its digest, and only a finding that
- * has the same 12 characters looks at the order. The findings are put in order
- * by their risk and their id at the end of a run.
+ * The clients that a list kept, as the pages that the evaluation reads: one page
+ * for each page of the read that kept a client, in the order of the pages. A scan
+ * evaluates its pages one after the other, and the finding that is found first
+ * keeps the first 12 digits when two findings agree on them, so the pages keep
+ * their order here, and the findings get the ids that a scan gives them.
  */
 async function* keptPages(
-  kept: readonly unknown[]
+  kept: readonly (readonly unknown[])[]
 ): AsyncGenerator<unknown[], void, void> {
-  if (kept.length) yield [...kept];
+  for (const page of kept) yield [...page];
 }
 
 /** The public form of a candidate: the subject is shown cut and masked, and the id is the short form that the digest gives. */
