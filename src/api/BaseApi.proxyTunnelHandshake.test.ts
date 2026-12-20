@@ -372,6 +372,51 @@ describe('a request through a CONNECT tunnel whose peer has answered the handsha
     }
   );
 
+  test('a certificate that is refused through a SOCKS proxy settles the request once: one error with the error of the handshake, one close, nothing uncaught', async () => {
+    const tunnel = await startTunnel(certificate, { socks: true });
+    // certificates are checked: the certificate of the target is not trusted
+    const agent = new ProxyAgent({
+      keepAlive: true,
+      timeout: 30000,
+      getProxyForUrl: () => tunnel.proxy,
+    });
+    const { port } = new URL(tunnel.host);
+    try {
+      const req = https.request({
+        host: '127.0.0.1',
+        port,
+        path: '/am',
+        agent,
+      });
+      // what the request emits, in the order it emits it
+      const events: string[] = [];
+      const errors: NodeJS.ErrnoException[] = [];
+      const emit = req.emit.bind(req);
+      req.emit = ((name: string, ...args: unknown[]) => {
+        if (name === 'error' || name === 'close') events.push(name);
+        return emit(name, ...args);
+      }) as typeof req.emit;
+      // `once`, as a caller does that expects one answer: a second `error`
+      // has no listener and is thrown
+      req.once('error', (error: NodeJS.ErrnoException) => errors.push(error));
+      const closed = new Promise<void>((resolve) => req.once('close', resolve));
+      req.end();
+
+      await closed;
+      // what is still on its way after the first close would show here
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(events).toEqual(['error', 'close']);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].code).toMatch(
+        /^(DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|INVALID_PURPOSE|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/
+      );
+      expect(Atomics.load(tunnel.counters, SERVED)).toBe(0);
+    } finally {
+      agent.destroy();
+    }
+  });
+
   test('a request that is aborted while its tunnel waits for the handshake ends at once, its socket is closed and not kept, and the next request opens a new tunnel', async () => {
     // the target never answers the first tunnel, as a middlebox that swallows a connection
     const tunnel = await startTunnel(certificate, { stallFirst: true });

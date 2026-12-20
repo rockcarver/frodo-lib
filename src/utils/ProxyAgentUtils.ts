@@ -191,9 +191,19 @@ function waitForHandshake(
     request,
     'destroy'
   );
+  // the `destroy` that tells this wait that the request is gone
+  let watching: RequestTakingSockets['destroy'];
+  let settled = false;
   const finish = (error?: Error) => {
+    // once: the first thing that happens ends the wait, and the rest that is
+    // already on its way (a second listener of the same `error` event, a
+    // `destroy` that follows it) finds the request settled
+    if (settled) return;
+    settled = true;
     clearTimeout(timer);
-    if (typeof destroy === 'function') {
+    // the request's own `destroy` comes back, unless somebody else has put a
+    // method of their own over ours meanwhile: that one stays
+    if (typeof destroy === 'function' && request.destroy === watching) {
       if (hadOwnDestroy) request.destroy = destroy;
       else delete request.destroy;
     }
@@ -209,16 +219,21 @@ function waitForHandshake(
   const timer = setTimeout(finish, HANDSHAKE_WAIT_MS);
   timer.unref();
   socket.once('secureConnect', finish);
-  socket.once('error', finish);
+  // First in line: a listener that was there before this one (the SOCKS agent
+  // has one) may destroy the request when the error comes, and the destroy
+  // would end the wait without the error. The request has to be given the
+  // error that made the handshake fail.
+  socket.prependOnceListener('error', finish);
   socket.once('close', onClose);
   // a request that has no socket yet has nothing to close when it is destroyed
   // (`abort()` destroys it too), so it is told here
   if (typeof destroy === 'function') {
-    request.destroy = function (this: unknown, ...args: [Error?]) {
+    watching = function (this: unknown, ...args: [Error?]) {
       const result = destroy.apply(request, args);
       finish();
       return result;
     };
+    request.destroy = watching;
   }
 }
 

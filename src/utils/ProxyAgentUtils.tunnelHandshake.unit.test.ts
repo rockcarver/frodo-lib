@@ -270,6 +270,54 @@ describe('holdTunnelSocketUntilSecure', () => {
       expect(standIn.given).toEqual([{ socket, error: undefined }]);
     });
 
+    test('puts back the destroy of the request when the handshake fails and when the wait runs out', () => {
+      jest.useFakeTimers();
+      try {
+        const failing = request();
+        const failingSocket = tlsSocket();
+        failing.onSocket(failingSocket);
+        expect(Object.keys(failing)).toContain('destroy');
+        failingSocket.emit('error', new Error('refused'));
+        expect(Object.keys(failing)).not.toContain('destroy');
+
+        const slow = request();
+        const slowSocket = tlsSocket();
+        slow.onSocket(slowSocket);
+        expect(Object.keys(slow)).toContain('destroy');
+        jest.advanceTimersByTime(HANDSHAKE_WAIT_MS);
+        expect(Object.keys(slow)).not.toContain('destroy');
+        expect(jest.getTimerCount()).toBe(0);
+
+        // from here on a destroy is the request's own: nothing waits for it
+        slow.destroy();
+        expect(slow.given).toHaveLength(1);
+        expect(slowSocket.destroy).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('leaves the destroy that another layer put over ours while the request waited', () => {
+      const standIn = request();
+      const socket = tlsSocket();
+      standIn.onSocket(socket);
+      const ours = standIn.destroy;
+      const theirs = jest.fn(function (this: StandInRequest, error?: Error) {
+        return ours.call(this, error);
+      });
+      standIn.destroy = theirs;
+
+      socket.emit('secureConnect');
+
+      expect(standIn.destroy).toBe(theirs);
+      // theirs still works, and what it calls (ours) does nothing a second time
+      standIn.destroy();
+      expect(theirs).toHaveBeenCalledTimes(1);
+      expect(standIn.destroyed).toBe(true);
+      expect(standIn.given).toHaveLength(1);
+      expect(socket.destroy).not.toHaveBeenCalled();
+    });
+
     test('puts back a destroy the request had of its own', () => {
       const standIn = new StandInRequest();
       const own = jest.fn(() => standIn);
@@ -280,6 +328,29 @@ describe('holdTunnelSocketUntilSecure', () => {
       socket.emit('secureConnect');
       expect(standIn.destroy).toBe(own);
     });
+  });
+
+  test('a listener of the socket that destroys the request when the error comes (as the SOCKS agent has) does not settle the request a second time, and the request gets the error', () => {
+    const standIn = request();
+    const socket = tlsSocket();
+    // there before the request is given the socket, and first in line without
+    // the care of the wait
+    socket.once('error', () => standIn.destroy());
+    const refused = Object.assign(new Error('unsuitable certificate purpose'), {
+      code: 'INVALID_PURPOSE',
+    });
+
+    standIn.onSocket(socket);
+    socket.emit('error', refused);
+
+    expect(standIn.given).toEqual([{ socket: null, error: refused }]);
+    expect(standIn.given[0].error).toBe(refused);
+    expect(standIn.destroyed).toBe(true);
+    expect(socket.destroy).not.toHaveBeenCalled();
+    expect(Object.keys(standIn)).not.toContain('destroy');
+    expect(Object.keys(standIn)).not.toContain('onSocket');
+    for (const name of ['secureConnect', 'error', 'close'])
+      expect(socket.listenerCount(name)).toBe(0);
   });
 
   test('passes on an error it is given at once', () => {
