@@ -1744,6 +1744,7 @@ describe('the test:proxy script of package.json', () => {
     'src/api/BaseApi.agentConfig.unit.test.ts',
     'src/api/BaseApi.connectionReuse.test.ts',
     'src/api/BaseApi.proxy.live.test.ts',
+    'src/api/BaseApi.proxyTunnelHandshake.test.ts',
   ];
   const scripts = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')
