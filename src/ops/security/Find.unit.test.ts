@@ -41,7 +41,6 @@ import {
   createSecuritySubjectListers,
   type SecuritySubjectLister,
 } from './Locate';
-import { SECURITY_LAYERS_NOT_A_LIST } from './Prepare';
 import Security from './SecurityOps';
 import type {
   SecurityBaseline,
@@ -1462,6 +1461,29 @@ describe('answers of the lists and of the realms that are not what they should b
 
 describe('layers that are not a list of layers are an error with a fixed sentence, for the search and for a scan', () => {
   const SECRET = 'a-secret-that-must-not-be-printed';
+  /** The sentence itself, written out here: a change of its wording is a change of what a caller sees. */
+  const NOT_A_LIST =
+    'The layers must be a list of catalogue layers that holds no hole and no accessor';
+  /** A proxy of an empty list that says another length than the list has. */
+  const lying = (length: unknown) =>
+    new Proxy([] as unknown[], {
+      get: (target, key, receiver) =>
+        key === 'length' ? length : Reflect.get(target, key, receiver),
+    });
+  /** A proxy of an empty list that answers as a list the first time it is read, and with an error after that. */
+  const flaky = (reads: number) => {
+    let seen = 0;
+    return new Proxy([] as unknown[], {
+      get: (target, key, receiver) => {
+        if (++seen > reads) throw new Error(SECRET);
+        return Reflect.get(target, key, receiver);
+      },
+      getOwnPropertyDescriptor: (target, key) => {
+        if (++seen > reads) throw new Error(SECRET);
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+  };
   const sparse: unknown[] = [{}];
   sparse[2] = {};
   const getter = [{}] as unknown[];
@@ -1495,6 +1517,13 @@ describe('layers that are not a list of layers are an error with a fixed sentenc
     ['a list with an entry that is a getter', getter],
     ['a revoked proxy', revoked],
     ['a proxy whose traps throw', trapped],
+    ['a proxy of a list whose length is not a number', lying(Number.NaN)],
+    ['a proxy of a list whose length is negative', lying(-1)],
+    ['a proxy of a list whose length is a fraction', lying(1.5)],
+    ['a proxy of a list whose length is a text', lying('x')],
+    ['a proxy of a list whose length is a number text', lying('0')],
+    ['a proxy of a list whose length is infinite', lying(Infinity)],
+    ['a proxy of a list whose length is not a safe integer', lying(2 ** 53)],
   ])('throws a FrodoError for %s, and reads nothing', async (_name, layers) => {
     const world = worldOf({});
     const scanned = jest.fn();
@@ -1516,13 +1545,28 @@ describe('layers that are not a list of layers are an error with a fixed sentenc
     ]);
     for (const failure of failures) {
       expect(failure).toBeInstanceOf(FrodoError);
-      expect(failure.message).toBe(SECURITY_LAYERS_NOT_A_LIST);
+      expect(failure.message).toBe(NOT_A_LIST);
       expect(failure.message).not.toContain(SECRET);
     }
     expect(world.calls).toEqual([]);
     expect(world.clients).not.toHaveBeenCalled();
     expect(scanned).not.toHaveBeenCalled();
   });
+
+  it.each([1, 2, 5])(
+    'reads the layers once: a list that fails after %d reads is the list that was read, for the search and for a scan',
+    async (reads) => {
+      const answers = { 'oauth2-clients': [client('c1', ['implicit'])] };
+      const full = await scanOf(answers, { layers: flaky(reads) });
+      expect(full.findings.length).toBeGreaterThan(0);
+      const result = await security.find(shortOf(implicit, 'c1'), {
+        ...worldOf(answers).options,
+        layers: flaky(reads) as never,
+      });
+      expect(result.status).toBe('found');
+      expect(JSON.stringify([full, result])).not.toContain(SECRET);
+    }
+  );
 
   it('still takes a list that a proxy forwards, as a scan always did', async () => {
     const answers = { 'oauth2-clients': [client('c1', ['implicit'])] };
@@ -1657,7 +1701,7 @@ describe('the journeys of a realm', () => {
           : undefined,
     });
 
-  it('reads the list once for the search and the evaluation, and the gates of the closure only', async () => {
+  it('reads the list once for the search and the evaluation, and the gates of the journeys of the closure when the read is not widened', async () => {
     const reference = countingReaders(world());
     const everything = await scanOfWorld(reference);
     const target = everything.findings.find(

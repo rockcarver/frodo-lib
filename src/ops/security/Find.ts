@@ -51,7 +51,8 @@ import { readOAuth2ClientPages } from './Sources/OAuth2Clients';
  * name, and only the sources of those checks are read, scoped to those subjects
  * where the source can be: the journeys of the candidates and the journeys that
  * they evaluate (the pages and the inner evaluators of every journey are read,
- * the gates of the closure only), the clients that the list kept. The checks are evaluated by the
+ * the gates of the journeys of the closure, and of every journey when the read
+ * is widened), the clients that the list kept. The checks are evaluated by the
  * engine of the scan, unchanged, over what was read, so the finding is the one
  * that the scan makes, with the id that the scan gives it. No baseline is made
  * and no record is declared resolved: a run over some subjects says nothing
