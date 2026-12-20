@@ -1,3 +1,6 @@
+import type { ClientRequest } from 'http';
+import type { Socket } from 'net';
+import { TLSSocket } from 'tls';
 import { inspect } from 'util';
 import {
   ProxyAgent as BaseProxyAgent,
@@ -31,6 +34,9 @@ import { noteProxyDecision } from './ProxyFailureUtils';
  *   the request, so that the error can say that a proxy was used and which
  *   (see ProxyFailureUtils). Only the proxy URL without its user info is passed
  *   on.
+ * - A request for an https: target that goes through a proxy gets its socket
+ *   when the TLS handshake with the target is done, and not before (see
+ *   holdTunnelSocketUntilSecure).
  */
 
 /** What an agent is named when it is serialised or inspected. */
@@ -69,6 +75,112 @@ function assertSupportedProxy(proxy: string | undefined): string | undefined {
 }
 
 /**
+ * The part of a request that the HTTP agents use to give it a socket. Node.js
+ * does not document `onSocket`, and its second argument (an error the request
+ * ends with) is not in the typings.
+ */
+type RequestTakingSockets = {
+  onSocket?: (socket: Socket | null, error?: Error) => void;
+  reusedSocket: boolean;
+};
+
+/**
+ * How long a request waits at most for the TLS handshake of its socket, in
+ * milliseconds. A handshake takes the time of a few round trips to the target
+ * (a few hundred milliseconds through a proxy), and a request is not meant to
+ * wait for one that does not come: its own timeout, which can start only when it
+ * has a socket, must not be held off for long.
+ */
+export const HANDSHAKE_WAIT_MS = 3000;
+
+/**
+ * Make a request wait for the TLS handshake of its socket, once.
+ *
+ * Why: a tunnel through a proxy hands the library a socket that is already
+ * connected (to the proxy), and the handshake with the target starts on it at
+ * that moment. Node.js 22.24, 24.24 and 26.15 look at a socket they give to a
+ * new request and fail the request with `socket hang up` (and reset the
+ * connection) when bytes of the peer are already waiting on it: the answer of
+ * the target to our handshake, when the process is slow to pick it up
+ * (nodejs/node#68144, https://github.com/nodejs/node/issues/68144). A request
+ * that gets its socket when the handshake is done does not meet that answer:
+ * `secureConnect` is emitted when the last message of the target has been read,
+ * and before our own last message (the Finished message) is written, so the
+ * target has nothing more to say until the request has its socket.
+ *
+ * What the request meets after that is what it met before:
+ *
+ * - A handshake that fails gives the request the error of the socket (a
+ *   certificate that is refused, for example), a socket that closes before the
+ *   handshake is done gives it `socket hang up` (`ECONNRESET`), both through
+ *   `onSocket(null, error)`, which is what an agent does with a connection that
+ *   failed. The socket is not given with the error: the socket has failed
+ *   already, and a request that is given a failed socket and an error does not
+ *   report the error.
+ * - A handshake that is not done after {@link HANDSHAKE_WAIT_MS} (a target that
+ *   does not answer) hands the socket over as it is, and the request's own
+ *   timeout applies from then on. A request that gives up on a silent target
+ *   does so that much later than before.
+ * - A socket that is not a TLS socket, that is a kept-alive one (the request
+ *   says `reusedSocket`) or that is closed is passed on at once.
+ *
+ * It changes only this request: the request's own `onSocket`, which is on its
+ * prototype, is called when the wait is over.
+ * @param {ClientRequest} req the request that is about to get its socket
+ */
+export function holdTunnelSocketUntilSecure(req: ClientRequest): void {
+  const request = req as unknown as RequestTakingSockets;
+  const giveSocket = request.onSocket;
+  if (typeof giveSocket !== 'function') return;
+  const hadOwn = Object.prototype.hasOwnProperty.call(request, 'onSocket');
+  request.onSocket = (socket, error) => {
+    // the request has the method it had before from here on
+    if (hadOwn) request.onSocket = giveSocket;
+    else delete request.onSocket;
+    if (
+      error ||
+      request.reusedSocket ||
+      !(socket instanceof TLSSocket) ||
+      socket.destroyed
+    ) {
+      giveSocket.call(request, socket, error);
+      return;
+    }
+    waitForHandshake(socket, (failure) =>
+      giveSocket.call(request, failure ? null : socket, failure)
+    );
+  };
+}
+
+/**
+ * Call `done` when the handshake of a TLS socket is over, when the socket
+ * cannot get any further, or when it has taken too long.
+ * @param {TLSSocket} socket a socket whose handshake has started
+ * @param {(error?: Error) => void} done called once, with the error the request has to be given, if any
+ */
+function waitForHandshake(
+  socket: TLSSocket,
+  done: (error?: Error) => void
+): void {
+  const finish = (error?: Error) => {
+    clearTimeout(timer);
+    socket.off('secureConnect', finish);
+    socket.off('error', finish);
+    socket.off('close', onClose);
+    done(error);
+  };
+  const onClose = () =>
+    finish(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
+  // `finish` is also what `secureConnect` and the timer call: they have no
+  // argument, an `error` has the error
+  const timer = setTimeout(finish, HANDSHAKE_WAIT_MS);
+  timer.unref();
+  socket.once('secureConnect', finish);
+  socket.once('error', finish);
+  socket.once('close', onClose);
+}
+
+/**
  * The agent for requests that may go through a proxy named by the environment
  * (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY and their lower case names).
  * It is proxy-agent's `ProxyAgent`; which proxy a request uses, and which
@@ -87,6 +199,25 @@ export class ProxyAgent extends BaseProxyAgent {
       );
       return proxy;
     };
+  }
+
+  /**
+   * What proxy-agent does, and for a request that goes through a proxy to an
+   * https: target: the request is given its socket when the TLS handshake with
+   * the target is done (see holdTunnelSocketUntilSecure). A request that goes
+   * straight to its target is left as it is.
+   * @param {ClientRequest} req the request
+   * @param {Parameters<BaseProxyAgent['connect']>[1]} opts what proxy-agent is told about the connection
+   * @returns {Promise<Agent>} the agent that makes the connection
+   */
+  async connect(
+    req: ClientRequest,
+    opts: Parameters<BaseProxyAgent['connect']>[1]
+  ): ReturnType<BaseProxyAgent['connect']> {
+    const agent = await super.connect(req, opts);
+    if (opts.secureEndpoint && agent !== this.httpsAgent)
+      holdTunnelSocketUntilSecure(req);
+    return agent;
   }
 
   toJSON(): string {
