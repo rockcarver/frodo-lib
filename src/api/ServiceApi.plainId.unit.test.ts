@@ -135,6 +135,30 @@ const ODD_IDS: [string, string][] = [
   ['federation/ a', 'a blank after the federation prefix'],
   ['federation/..', 'the parent folder after the federation prefix'],
   ['federations/a', 'a prefix that is not the federation prefix'],
+  [
+    'federation?x',
+    'the word federation and a question mark: no slash, so no prefix',
+  ],
+  [
+    'federation;x',
+    'the word federation and a path parameter: no slash, so no prefix',
+  ],
+  [
+    'federation ',
+    'the word federation and a blank at the end: no slash, so no prefix',
+  ],
+  [
+    'federation#x',
+    'the word federation and a fragment: no slash, so no prefix',
+  ],
+  [
+    'federation%2fx',
+    'the word federation and an escaped slash: no slash, so no prefix',
+  ],
+  [
+    'federation\\x',
+    'the word federation and a backslash: no slash, so no prefix',
+  ],
   ['Federation/a', 'a prefix that differs in case'],
   ['..', 'the parent folder'],
   ['.', 'the current folder'],
@@ -156,6 +180,10 @@ const PLAIN_IDS = [
   'federation/common',
   'federation/saml2soapbinding',
   'federation/My Name',
+  // the word alone, and words that start with it, hold no slash: they are ids of their own and not a prefix of anything
+  'federation',
+  'federationx',
+  'federation-common',
 ];
 
 beforeEach(() => {

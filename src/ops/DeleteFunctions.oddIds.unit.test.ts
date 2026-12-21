@@ -139,9 +139,12 @@ const ODD_IDS: [string, string][] = [
   [`;${MARK}`, 'a path parameter and no name'],
 ];
 
-/** what a refusal looks like: the fixed sentence of the check that refused it, which says what an id has to be and never holds it */
+/**
+ * what a refusal looks like: the fixed sentence of the check that refused it, which says what an id has to be and never holds it.
+ * The last sentence is the one of a custom node that has neither an id that can be read nor a display name.
+ */
 const REFUSAL =
-  /^(The [A-Za-z0-9 ]+ is not (a plain id|one name) |The request was not sent: )/;
+  /^(The [A-Za-z0-9 ]+ is not (a plain id|one name) |The request was not sent: |No custom node ID or display name provided)/;
 
 type Route = [
   method: string,
@@ -209,6 +212,8 @@ type Scenario = {
   failures?: (run: Run) => number;
   /** the facade functions of the group that a typed id goes to, which are one item of their own */
   typed?: boolean;
+  /** a function that looks one object up by its name in a list that the tenant gave, and deletes it by the id that the list holds */
+  byName?: boolean;
 };
 
 async function execute(
@@ -306,12 +311,14 @@ SCENARIOS.push(
   {
     method: 'script.deleteScriptByName',
     items: 1,
+    byName: true,
+    entity: (id) => ({ _id: id, name: 'a script', default: false }),
     tenant: (entities) =>
       tenant([
         [
           'GET',
           new RegExp(`^${escaped(AM)}/scripts\\?_queryFilter=name`),
-          { result: [{ ...(entities[0] as object), name: 'a script' }] },
+          { result: entities },
         ],
       ]),
     run: (f) => f.script.deleteScriptByName('a script'),
@@ -345,14 +352,10 @@ SCENARIOS.push(
   {
     method: 'authn.node.deleteCustomNode (by the display name)',
     items: 1,
+    byName: true,
+    entity: (id) => ({ _id: id, displayName: 'a node' }),
     tenant: (entities) =>
-      tenant([
-        [
-          'GET',
-          `${NODES}?_queryFilter=true`,
-          { result: [{ ...(entities[0] as object), displayName: 'a node' }] },
-        ],
-      ]),
+      tenant([['GET', `${NODES}?_queryFilter=true`, { result: entities }]]),
     run: (f) => f.authn.node.deleteCustomNode(undefined, 'a node'),
     // the node that is found by its display name is deleted by the id that the tenant lists for it, as it is listed
     deleteUrl: (id) => `${NODES}/${id}`,
@@ -369,32 +372,27 @@ SCENARIOS.push(
 
 // ---- the new-style mappings: the id is `mapping/` and the name that the configuration holds
 const SYNC = `${IDM}/config/sync`;
-const mappingRoutes = (names: string[]): Route[] => [
+/** the configuration entry of a new-style mapping: its id is not read, the library derives it from the name */
+const mappingEntry = (name: string) => ({
+  _id: `mapping/${name}`,
+  name,
+  source: 'managed/alpha_user',
+  target: 'system/ldap/account',
+});
+const mappingRoutes = (entries: unknown[]): Route[] => [
   ['GET', SYNC, { _id: 'sync', mappings: [] }],
   [
     'GET',
     new RegExp(`^${escaped(IDM)}/config\\?_queryFilter=`),
-    {
-      result: names.map((name) => ({
-        _id: `mapping/${name}`,
-        name,
-        source: 'managed/alpha_user',
-        target: 'system/ldap/account',
-      })),
-    },
+    { result: entries },
   ],
 ];
 SCENARIOS.push(
   {
     method: 'idm.mapping.deleteMappings',
     items: 3,
-    entity: (id) => ({ _id: id, name: id }),
-    tenant: (entities) =>
-      tenant(
-        mappingRoutes(
-          entities.map((entity) => (entity as { name: string }).name)
-        )
-      ),
+    entity: mappingEntry,
+    tenant: (entities) => tenant(mappingRoutes(entities)),
     run: (f, _ids, onError) =>
       f.idm.mapping.deleteMappings(undefined, undefined, onError),
     deleteUrl: (id) => `${IDM}/config/mapping/${id}`,
@@ -430,12 +428,14 @@ SCENARIOS.push(
   {
     method: 'role.deleteInternalRoleByName',
     items: 1,
+    byName: true,
+    entity: (id) => ({ _id: id, name: 'a role' }),
     tenant: (entities) =>
       tenant([
         [
           'GET',
           new RegExp(`^${escaped(ROLES)}\\?_queryFilter=`),
-          page([{ ...(entities[0] as object), name: 'a role' }]),
+          page(entities),
         ],
       ]),
     run: (f) => f.role.deleteInternalRoleByName('a role'),
@@ -604,6 +604,13 @@ describe.each(SCENARIOS.filter((s) => s.items === 3))(
 );
 
 /** the ways that an object of a list can hold an id that no delete may use: each is one failed item, with no request for it */
+/** the entity without its id: the other properties stay own properties of the hostile entity, so that only the id is odd */
+const withoutId = (entity: Record<string, unknown>) => {
+  const rest = { ...entity };
+  delete rest._id;
+  return rest;
+};
+
 const HOSTILE_ENTITIES: [string, Item][] = [
   ['an id that is a number', (e) => ({ ...e, _id: 7 })],
   ['an id that is a list', (e) => ({ ...e, _id: [e._id] })],
@@ -617,19 +624,30 @@ const HOSTILE_ENTITIES: [string, Item][] = [
     (e) => ({ ...e, _id: new String(String(e._id)) }),
   ],
   [
-    `an id that is inherited (the id would be good: only an own property counts), with ${MARK} in it`,
-    (e) => Object.create({ _id: `${MARK}?${String(e._id)}` }),
+    `an id that is inherited and odd (it holds ${MARK})`,
+    (e) =>
+      Object.assign(
+        Object.create({ _id: `${MARK}?${String(e._id)}` }),
+        withoutId(e)
+      ),
   ],
   [
-    'an id that is inherited, and good: only an own property counts',
+    'an id that is inherited and good: only an own property counts',
+    (e) => Object.assign(Object.create({ _id: e._id }), withoutId(e)),
+  ],
+  [
+    'an id that is a getter that answers a good id: a getter is not run',
     (e) =>
-      Object.assign(Object.create({ _id: e._id }), { ...e, _id: undefined }),
+      Object.defineProperty(withoutId(e), '_id', {
+        enumerable: true,
+        get: () => e._id,
+      }),
   ],
   [
     'an id that is a getter that answers a good id the first time and an odd one after',
     (e) => {
       let reads = 0;
-      return Object.defineProperty({ ...e }, '_id', {
+      return Object.defineProperty(withoutId(e), '_id', {
         enumerable: true,
         get: () => (reads++ === 0 ? e._id : `${MARK}?x`),
       });
@@ -659,7 +677,7 @@ const HOSTILE_ENTITIES: [string, Item][] = [
   [
     'an id that is a getter that throws',
     (e) =>
-      Object.defineProperty({ ...e }, '_id', {
+      Object.defineProperty(withoutId(e), '_id', {
         enumerable: true,
         get: () => {
           throw new Error(`${MARK} boom`);
@@ -669,20 +687,28 @@ const HOSTILE_ENTITIES: [string, Item][] = [
 ];
 
 /**
- * The entries that fail the read of the list itself, before the function reaches its first delete: the outcome is the same for
- * the code before this change, and no request is made for the entry. Written as the name of the function, a bar and the entry.
+ * The entries that end the whole call, before the function reaches its first delete or after it deleted the entries before the
+ * odd one: the code before this change ended the same way (the read of the list, or of the display name of the entry, touches
+ * the entry and throws), and no request is made for the entry. The key is the name of the function, a bar and the entry; the
+ * value is the plain ids that were deleted before the call ended.
  */
-const READ_OF_THE_LIST_FAILS = new Set([
-  'role.deleteInternalRoles | an id that is a getter that throws',
-  'script.deleteScripts | an entry that is a revoked proxy',
-  'role.deleteInternalRoles | an entry that is a revoked proxy',
-  'service.deleteFullServices | an entry that is a revoked proxy',
-  'service.getFullServices | an entry that is a revoked proxy',
+const ENTRY_ENDS_THE_CALL = new Map<string, string[]>([
+  ['role.deleteInternalRoles | an id that is a getter that throws', []],
+  ['script.deleteScripts | an entry that is a revoked proxy', []],
+  ['role.deleteInternalRoles | an entry that is a revoked proxy', []],
+  ['service.deleteFullServices | an entry that is a revoked proxy', []],
+  ['service.getFullServices | an entry that is a revoked proxy', []],
+  // the display name of every entry is read inside the loop, so the entries before the revoked proxy are deleted
+  [
+    'authn.node.deleteCustomNodes | an entry that is a revoked proxy',
+    [GOOD_FIRST],
+  ],
 ]);
 
-/** the scenarios of a list whose entries the function reads one by one, where a hostile entry reaches the delete */
+/** the lists whose entries the function reads one by one, where a hostile entry reaches the delete */
 const LIST_SCENARIOS_FOR_HOSTILE_ENTITIES = [
   'script.deleteScripts',
+  'authn.node.deleteCustomNodes',
   'role.deleteInternalRoles',
   'service.deleteFullServices',
   'service.getFullServices',
@@ -703,12 +729,12 @@ describe.each(
       );
 
       expect(run.calls.some(({ url }) => url.includes(MARK))).toBe(false);
-      if (READ_OF_THE_LIST_FAILS.has(`${scenario.method} | ${what}`)) {
-        // the read of the list itself touches the entry before any delete (the roles leave the system roles out of each page, and the
-        // others read a property of every entry), so the call fails as a whole, as it did before this change: nothing at all is
-        // deleted, and the failure is not one that this change makes
+      const early = ENTRY_ENDS_THE_CALL.get(`${scenario.method} | ${what}`);
+      if (early) {
         expect(run.rejected).toBe(true);
-        expect(run.deletes).toEqual([]);
+        expect(writes(scenario, run)).toEqual(
+          early.map((id) => scenario.deleteUrl(id))
+        );
         return;
       }
       const found = refusals(run);
@@ -725,9 +751,179 @@ describe.each(
   );
 });
 
+describe.each(SCENARIOS.filter((s) => s.byName && s.items === 1))(
+  '$method: the entry that the lookup finds holds no usable id',
+  (scenario) => {
+    test.each(HOSTILE_ENTITIES)(
+      'an entry with %s is refused, and nothing is deleted or requested for it',
+      async (_what, hostile) => {
+        const run = await execute(scenario, [hostile], false);
+
+        expect(run.calls.some(({ url }) => url.includes(MARK))).toBe(false);
+        expect(run.rejected).toBe(true);
+        // not one delete: an id that is read as it comes (a getter, an inherited property) would be a good id here
+        expect(writes(scenario, run)).toEqual([]);
+        for (const refusal of refusals(run)) {
+          expect(refusal.message).not.toContain(MARK);
+        }
+      }
+    );
+  }
+);
+
+/**
+ * The id of a listed new-style mapping is not read from the entry: the library derives it from the name, `mapping/` and the name,
+ * as text, and an id that the entry lists is replaced. So what is odd in an entry is its name, and the check is made on the
+ * derived text that is sent.
+ */
+describe('idm.mapping.deleteMappings: the id of a listed mapping is derived from its name', () => {
+  const scenario = SCENARIOS.find(
+    (s) => s.method === 'idm.mapping.deleteMappings'
+  );
+
+  /** the entries whose `_id` is replaced by the derived id: the mapping is deleted at its derived address, once for each entry */
+  const ID_IS_REPLACED = [
+    'an id that is a number',
+    'an id that is a list',
+    'an id that is an object with a toString that answers a good id',
+    'an id that is a String object',
+    `an id that is inherited and odd (it holds ${MARK})`,
+    'an id that is inherited and good: only an own property counts',
+  ];
+
+  test.each(HOSTILE_ENTITIES)('an entry with %s', async (what, hostile) => {
+    const run = await execute(
+      scenario,
+      [GOOD_FIRST, hostile, GOOD_LAST],
+      false
+    );
+
+    expect(run.calls.some(({ url }) => url.includes(MARK))).toBe(false);
+    if (ID_IS_REPLACED.includes(what)) {
+      // the listed id is never read: the entry is deleted at the address that its name makes
+      expect(run.rejected).toBe(false);
+      expect(run.deletes.sort()).toEqual(
+        [GOOD_FIRST, GOOD_LAST, GOOD_LAST]
+          .map((id) => scenario.deleteUrl(id))
+          .sort()
+      );
+    } else {
+      // an entry that cannot be given its derived id (a getter without a setter, a proxy, text) fails the read of the
+      // mappings, before any delete, as it did before this change
+      expect(run.rejected).toBe(true);
+      expect(run.deletes).toEqual([]);
+    }
+  });
+
+  /** the name is what the id is made of: [what is odd, the entry, the ids that are deleted, whether an item fails] */
+  const NAMES: [string, Item, string[], boolean][] = [
+    [
+      'a name that is a number: the id is the text of the number',
+      (e) => ({ ...e, name: 7 }),
+      [GOOD_FIRST, '7', GOOD_LAST],
+      false,
+    ],
+    [
+      'a name that is a list that holds a good name: the id is the text of the list',
+      (e) => ({ ...e, name: [e.name] }),
+      [GOOD_FIRST, GOOD_LAST, GOOD_LAST],
+      false,
+    ],
+    [
+      'a name that is inherited and good: a read of the name finds it',
+      (e) => {
+        const rest = { ...e };
+        delete rest.name;
+        return Object.assign(Object.create({ name: e.name }), rest);
+      },
+      [GOOD_FIRST, GOOD_LAST, GOOD_LAST],
+      false,
+    ],
+    [
+      'a name that is a list that holds an odd name',
+      (e) => ({ ...e, name: [`${MARK}?b`] }),
+      [GOOD_FIRST, GOOD_LAST],
+      true,
+    ],
+    [
+      'a name that is an object with a toString that answers an odd name',
+      (e) => ({ ...e, name: { toString: () => `${MARK};b` } }),
+      [GOOD_FIRST, GOOD_LAST],
+      true,
+    ],
+    [
+      'a name that is inherited and odd',
+      (e) => {
+        const rest = { ...e };
+        delete rest.name;
+        return Object.assign(Object.create({ name: `${MARK}?b` }), rest);
+      },
+      [GOOD_FIRST, GOOD_LAST],
+      true,
+    ],
+    [
+      'a name that is a getter that answers an odd name the first time and a good one after',
+      (e) => {
+        const rest = { ...e };
+        delete rest.name;
+        let reads = 0;
+        return Object.defineProperty(rest, 'name', {
+          enumerable: true,
+          get: () => (reads++ === 0 ? `${MARK}?b` : e.name),
+        });
+      },
+      [GOOD_FIRST, GOOD_LAST],
+      true,
+    ],
+  ];
+
+  test.each(NAMES)('%s', async (_what, entry, deleted, itemFails) => {
+    const run = await execute(scenario, [GOOD_FIRST, entry, GOOD_LAST], false);
+
+    // what is checked is the text that is sent: an odd derived id is refused, a plain one is deleted
+    expect(run.calls.some(({ url }) => url.includes(MARK))).toBe(false);
+    expect(run.deletes.sort()).toEqual(
+      deleted.map((id) => scenario.deleteUrl(id)).sort()
+    );
+    expect(run.callbackErrors.length > 0 || run.rejected).toBe(itemFails);
+    for (const refusal of refusals(run)) {
+      expect(refusal.message).not.toContain(MARK);
+    }
+  });
+
+  test('a name that is a getter that throws fails the read of the mappings, before any delete', async () => {
+    const run = await execute(
+      scenario,
+      [
+        GOOD_FIRST,
+        (e) => {
+          const rest = { ...e };
+          delete rest.name;
+          return Object.defineProperty(rest, 'name', {
+            enumerable: true,
+            get: () => {
+              throw new Error(`${MARK} boom`);
+            },
+          });
+        },
+        GOOD_LAST,
+      ],
+      false
+    );
+
+    expect(run.rejected).toBe(true);
+    expect(run.deletes).toEqual([]);
+    expect(run.calls.some(({ url }) => url.includes(MARK))).toBe(false);
+  });
+});
+
 describe.each(
-  SCENARIOS.filter((s) =>
-    LIST_SCENARIOS_FOR_HOSTILE_ENTITIES.includes(s.method)
+  SCENARIOS.filter(
+    (s) =>
+      s.items === 3 &&
+      (LIST_SCENARIOS_FOR_HOSTILE_ENTITIES.includes(s.method) ||
+        s.method === 'idm.mapping.deleteMappings') &&
+      s.method !== 'authn.node.deleteCustomNodes'
   )
 )('$method: a list with a hole in it', (scenario) => {
   test('the hole is skipped, the other two entries are handled, and no request is made for the hole', async () => {
@@ -751,6 +947,60 @@ describe.each(
       [GOOD_FIRST, GOOD_LAST].map((id) => scenario.deleteUrl(id)).sort()
     );
   });
+});
+
+describe('a list with a hole in it, where the display name of every entry is read', () => {
+  test('authn.node.deleteCustomNodes: the call ends with the error of the read, after the entry before the hole was deleted, as it did before this change', async () => {
+    const scenario = SCENARIOS.find(
+      (s) => s.method === 'authn.node.deleteCustomNodes'
+    );
+    calls.length = 0;
+    const sparse: unknown[] = [];
+    sparse[0] = scenario.entity?.(GOOD_FIRST);
+    sparse[2] = scenario.entity?.(GOOD_LAST);
+    script = scenario.tenant(sparse);
+
+    const error = await scenario
+      .run(cloud, [], () => undefined)
+      .then(
+        () => undefined,
+        (e: unknown) => e as Error
+      );
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+    expect(
+      calls.filter(({ method }) => method === 'DELETE').map(({ url }) => url)
+    ).toEqual([scenario.deleteUrl(GOOD_FIRST)]);
+  });
+
+  test.each([
+    ['script.deleteScriptByName', true],
+    ['role.deleteInternalRoleByName', true],
+    ['authn.node.deleteCustomNode (by the display name)', false],
+  ])(
+    '%s with a hole before the entry that it finds: it finds the entry: %s',
+    async (method, finds) => {
+      const scenario = SCENARIOS.find((s) => s.method === method);
+      calls.length = 0;
+      const sparse: unknown[] = [];
+      sparse[1] = scenario.entity?.(GOOD_LAST);
+      script = scenario.tenant(sparse);
+
+      const run = await scenario
+        .run(cloud, [], () => undefined)
+        .then(
+          () => true,
+          () => false
+        );
+
+      expect(run).toBe(finds);
+      expect(
+        calls.filter(({ method }) => method === 'DELETE').map(({ url }) => url)
+      ).toEqual(finds ? [scenario.deleteUrl(GOOD_LAST)] : []);
+      expect(calls.some(({ url }) => url.includes(MARK))).toBe(false);
+    }
+  );
 });
 
 describe.each(SCENARIOS.filter((s) => s.items === 1))(
@@ -828,6 +1078,66 @@ describe('an id that is not text is refused, and is never written into the path 
       expect(calls).toEqual([]);
     });
   });
+});
+
+/**
+ * The write paths are not covered by the decision: the id of a service that an import writes comes from the file, and the file sets
+ * have their own rule. What follows is the one place where the two meet, shown so that nobody is surprised: the clean step of an
+ * import deletes first, so it is refused with the id, and an import without it writes the id as the file holds it.
+ */
+describe('importService with an id that holds a semicolon: the delete that comes first is refused, the write is not checked', () => {
+  const ID = `${MARK};b`;
+  const importData = {
+    service: { [ID]: { _id: ID, _type: { _id: ID }, location: 'alpha' } },
+  } as never;
+
+  test('with clean, the call fails at the delete and sends nothing', async () => {
+    calls.length = 0;
+    script = undefined;
+
+    await expect(
+      cloud.service.importService(ID, importData, {
+        clean: true,
+        global: false,
+        realm: true,
+      })
+    ).rejects.toBeInstanceOf(FrodoError);
+
+    expect(calls).toEqual([]);
+  });
+
+  test('without clean, the write is sent with the id as the file holds it: this is the known gap of the write paths', async () => {
+    calls.length = 0;
+    script = undefined;
+
+    await cloud.service.importService(ID, importData, {
+      clean: false,
+      global: false,
+      realm: true,
+    });
+
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      `PUT ${SERVICES}/${ID}`,
+    ]);
+  });
+});
+
+describe('service.deleteServiceNextDescendents with a result callback and an id that is not a plain id', () => {
+  test.each(ODD_IDS)(
+    'the id %j (%s) is refused: the function throws, the callback is not called, and nothing is requested',
+    async (odd) => {
+      calls.length = 0;
+      script = undefined;
+      const callback = jest.fn();
+
+      await expect(
+        cloud.service.deleteServiceNextDescendents(odd, false, callback)
+      ).rejects.toBeInstanceOf(FrodoError);
+
+      expect(callback).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+    }
+  );
 });
 
 describe('the functions that take the id from a caller and not from a list', () => {

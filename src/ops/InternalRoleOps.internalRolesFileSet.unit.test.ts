@@ -625,6 +625,33 @@ describe('pushInternalRolesConfig', () => {
     ).toBe(true);
   });
 
+  it('refuses a file whose `_id` holds a `;` (no request for it) and pushes the other files, while the split still writes a file for such a role', async () => {
+    const requests = answer({ data: {} });
+
+    const outcomes = await pushInternalRolesConfig({
+      reader: readerOf({
+        [`${FOLDER}/a-good-one.json`]: JSON.stringify(role('a-good-one')),
+        [`${FOLDER}/a-semicolon.json`]: JSON.stringify(
+          role('a;b', 'a-semicolon')
+        ),
+      }),
+      state: newState(),
+    });
+
+    expect(seen(requests).map(({ method, url }) => `${method} ${url}`)).toEqual(
+      [`PUT ${IDM_URL}/internal/role/a-good-one`]
+    );
+    expect(outcomes.map((outcome) => outcome.error === undefined)).toEqual([
+      true,
+      false,
+    ]);
+    expect(messagesOf(outcomes[1].error)).toContain('is not one name');
+    // the pull decides with the rule of a file name and of one segment, which lets a `;` through: the two do not round-trip
+    expect(pathsOf([role('a;b', 'a-semicolon')])).toEqual([
+      `${FOLDER}/a-semicolon.json`,
+    ]);
+  });
+
   it('does not change the files that it is given: a second push sends the same bodies', async () => {
     const reader = golden();
     const first = answer({ data: {} });
