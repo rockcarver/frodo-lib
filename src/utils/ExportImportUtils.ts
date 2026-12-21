@@ -44,12 +44,17 @@ import {
   findFailedRequest,
   isOperationNotAvailable,
 } from './OperationNotAvailableUtils';
+import { removeUserInfo } from './SensitiveDataUtils';
 
 export { findFailedRequest };
 
 export { escapePlaceholders, getTypedFilename, unescapePlaceholders };
 
 export type ExportImport = {
+  /**
+   * Get the metadata header of an export file: the host of the connection as `origin`, the AM version, the user who exported, the date, and the tool and its version. The `origin` is written without the user info of the host (`https://user:password@host/am` is written as `https://host/am`), because an export file is made to be passed on; a host without user info is written as it is.
+   * @returns {ExportMetaData} the metadata header
+   */
   getMetadata(): ExportMetaData;
   titleCase(input: string): string;
   getRealmString(): string;
@@ -288,9 +293,17 @@ export default (state: State): ExportImport => {
   };
 };
 
+/**
+ * Get the metadata header of an export file. The `origin` is the host of the connection without its user info: an export file is
+ * made to be passed on, so a host that was typed as `https://user:password@host/am` is written as `https://host/am`. A host
+ * without user info is written as it is.
+ * @param {object} params parameters object
+ * @param {State} params.state library state
+ * @returns {ExportMetaData} the metadata header
+ */
 export function getMetadata({ state }: { state: State }): ExportMetaData {
   const metadata: ExportMetaData = {
-    origin: state.getHost(),
+    origin: removeUserInfo(state.getHost()),
     originAmVersion: state.getAmVersion(),
     exportedBy: state.getUsername(),
     exportDate: new Date().toISOString(),
