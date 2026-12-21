@@ -3477,7 +3477,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ManagedObject",
     methodName: "deleteManagedObjects",
     signature: "deleteManagedObjects(type: string, filter: string): Promise<number>",
-    description: "Delete managed objects by filter",
+    description: "Delete managed objects by filter. The id of every matching object is read first (the ids only, one page after the other until the list ends), and only then are the objects deleted, one request each, so that a delete never changes the list between two pages, whatever the paged results cookie of the tenant is. The filter is evaluated on that read. An object that cannot be deleted does not stop the others.",
     params: [
       { name: "type", type: "string", description: "managed object type, e.g. alpha_user or user", required: true },
       { name: "filter", type: "string", description: "filter", required: true },
@@ -3884,7 +3884,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ManagedSystemObject",
     methodName: "deleteManagedSystemObjects",
     signature: "deleteManagedSystemObjects(type: string, filter: string): Promise<number>",
-    description: "Delete managed system objects by filter",
+    description: "Delete managed system objects by filter. The id of every matching object is read first (the ids only, one page after the other until the list ends), and only then are the objects deleted, one request each, so that a delete never changes the list between two pages, whatever the paged results cookie of the tenant is. The filter is evaluated on that read. An object that cannot be deleted does not stop the others.",
     params: [
       { name: "type", type: "string", description: "managed system object type, e.g. alpha_user or user", required: true },
       { name: "filter", type: "string", description: "filter", required: true },
