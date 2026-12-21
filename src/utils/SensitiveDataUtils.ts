@@ -312,6 +312,92 @@ export function redactUrl(url: string): string {
   );
 }
 
+/**
+ * The start of a URL of a special scheme (`http`, `https`, `ws`, `wss`, `ftp`)
+ * up to the last at sign of its authority. A URL parser reads these schemes with
+ * any number of slashes and backslashes after the colon (`https:user@host`,
+ * `https:/user@host`, `http:///user@host`, `https:\\user@host`) and ends the
+ * authority at the first `/`, `\`, `?` or `#`. The first group keeps what stands
+ * in front of the user info: blanks that the parser skips, the scheme and its
+ * separators.
+ */
+const USER_INFO_OF_SPECIAL_URL =
+  /^([\0-\x20]*(?:https?|wss?|ftp):[/\\]*)[^/\\?#]*@/i;
+
+/**
+ * The start of a host or a URL of any other scheme up to the last at sign of its
+ * authority: an optional scheme with its two slashes (or only the two slashes),
+ * then the user info. The authority ends at the first `/`, `?` or `#`, so an at
+ * sign in the path, the query or the fragment is no user info, and a backslash is
+ * a character of the user info, as a parser reads it for these schemes. A
+ * special scheme is left to {@link USER_INFO_OF_SPECIAL_URL}: it is skipped here,
+ * so that a URL of such a scheme without user info (`https://host\a@b`, where the
+ * backslash ends the host) is not read a second time with other rules. The first
+ * group keeps what stands in front of the user info.
+ */
+const USER_INFO_OF_URL =
+  /^((?![\0-\x20]*(?:https?|wss?|ftp):)[\0-\x20]*(?![\0-\x20])(?:[a-z][a-z0-9+.-]*:\/\/|\/\/)?)[^/?#]*@/i;
+
+/** Tab, line feed and carriage return: a URL parser drops them wherever they stand. */
+const SKIPPED_BY_A_URL_PARSER = /[\t\n\r]/;
+const SKIPPED_BY_A_URL_PARSER_EVERYWHERE = /[\t\n\r]+/g;
+
+/**
+ * Removes the user info of a host or a URL whole, user name and password:
+ * `https://user:password@host:8443/am` becomes `https://host:8443/am`. For a
+ * text that goes into a file or a result that is meant to be passed on (a report,
+ * the metadata of an export), where a user name can be as sensitive as the
+ * password, which is why this removes what {@link redactUrl} only replaces in
+ * part. The user info ends at the last at sign of the authority, as a URL parser
+ * reads it, so a password that holds an at sign (`user:p@ss@host`) is removed
+ * whole, and it is removed also when the scheme is in upper case, when there is
+ * none (`//user:password@host`, `user:password@host`) and when the password is
+ * percent-encoded. It is removed in every form that a URL parser reads as a URL
+ * with user info: after one slash, none, three or more slashes or backslashes
+ * (`https:/user:password@host`, `http:///user:password@host`,
+ * `https:\\user:password@host`), behind blanks that the parser skips (they are
+ * kept) and with tabs and line breaks inside the text (the parser drops them).
+ * A host without user info is returned as the same text, byte for byte: the
+ * scheme, the case, the port, the path, a trailing slash and an IPv6 address are
+ * kept, and so is an at sign in the path, the query or the fragment, and a
+ * backslash. The one change that is no user info is an empty one (`https://@host`
+ * becomes `https://host`): nothing was typed there. A backslash ends the
+ * authority of a special scheme, as the parser reads it, so a backslash in a
+ * password of such a URL (`https://user:\pw@host`) is read as the start of a
+ * path: write it percent-encoded (`%5C`) and it is removed with the rest. A value
+ * that is not text (the state holds text only) is returned as it is. The text is
+ * scanned from its start, never once for each character: the time grows with
+ * its length and not with its shape.
+ * @param {string} url the host or URL, for example the host of a connection
+ * @returns {string} the same text without its user info
+ */
+export function removeUserInfo(url: string): string {
+  // no at sign, no user info
+  if (typeof url !== 'string' || !url.includes('@')) return url;
+  const skipped = SKIPPED_BY_A_URL_PARSER.test(url);
+  const text = skipped
+    ? url.replace(SKIPPED_BY_A_URL_PARSER_EVERYWHERE, '')
+    : url;
+  const match =
+    USER_INFO_OF_SPECIAL_URL.exec(text) ?? USER_INFO_OF_URL.exec(text);
+  if (match === null) return url;
+  // the characters to keep in front of the user info, and up to its at sign
+  const keep = match[1].length;
+  const end = match[0].length;
+  if (!skipped) return url.slice(0, keep) + url.slice(end);
+  // the same two counts in the text with its tabs and line breaks
+  let seen = 0;
+  let from = keep === 0 ? 0 : -1;
+  for (let i = 0; i < url.length; i++) {
+    const code = url.charCodeAt(i);
+    if (code === 9 || code === 10 || code === 13) continue;
+    seen++;
+    if (seen === keep) from = i + 1;
+    if (seen === end) return url.slice(0, from) + url.slice(i + 1);
+  }
+  return url;
+}
+
 /** The characters that end a URL in a text: white space, a quote, an angle bracket or a closing bracket. */
 const URL_BODY_END = /[\s'"<>)\]]/;
 

@@ -185,6 +185,23 @@ describe('applyAccessToken', () => {
     expect(authorize).not.toHaveBeenCalled();
   });
 
+  test('2b: cloud — a host typed with user info is named without it in the result', async () => {
+    const state = freshState(
+      'cloud',
+      'https://hostuser:Pw1canary@openam-cloud.example.com/am'
+    );
+    const { applyAccessToken } = AuthenticateOps(state);
+
+    const tokens = await applyAccessToken(externalToken);
+
+    expect(tokens.host).toBe('https://openam-cloud.example.com/am');
+    expect(JSON.stringify(tokens)).not.toMatch(/hostuser|Pw1canary/);
+    // the instance keeps the host as it was typed
+    expect(state.getHost()).toBe(
+      'https://hostuser:Pw1canary@openam-cloud.example.com/am'
+    );
+  });
+
   test('3: cloud — the installed AM credential provider performs the RFC 8693 exchange using the caller-supplied token as the subject token', async () => {
     const state = freshState('cloud', 'https://openam-cloud.example.com/am');
     const { applyAccessToken } = AuthenticateOps(state);

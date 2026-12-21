@@ -692,6 +692,7 @@ export interface SecurityScanReport {
   schema: 1;
   tool: { lib: string; cli?: string };
   environment: {
+    /** The host of the connection without its user info, as it is written into a report that is made to be passed on. */
     host?: string;
     deployment: SecurityDeployment;
     /** The realms that this run covered: none for a run of components that have no realm. */

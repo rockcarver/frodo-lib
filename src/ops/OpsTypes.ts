@@ -3,6 +3,7 @@ import type { FileSetReader, VirtualFileSet } from '../utils/FileSetUtils';
 import { FrodoError } from './FrodoError';
 
 export interface ExportMetaData {
+  /** The host that the export was made from, without its user info. */
   origin: string;
   originAmVersion: string;
   exportedBy: string;

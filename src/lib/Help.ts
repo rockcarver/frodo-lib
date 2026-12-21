@@ -1289,7 +1289,7 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "promptHandler", type: "BrowserLoginPromptHandler", description: "required only when a loaded connection profile prefers browser login; every other case ignores it", required: false },
       { name: "credentialOverride", type: "'user' | 'svcacct' | 'amster' | 'browser'", description: "Not offered over MCP: the call uses the credential of the configuration.", required: false },
     ],
-    returns: "{Promise<Tokens>} object containing the tokens",
+    returns: "{Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info",
   },
   {
     typeName: "Authenticate",
@@ -1299,7 +1299,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "options", type: "BrowserLoginOptions", description: "browser-login options", required: true },
     ],
-    returns: "{Promise<Tokens>} object containing the tokens",
+    returns: "{Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info",
   },
   {
     typeName: "Authenticate",
@@ -1325,7 +1325,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "token", type: "AccessTokenMetaType", description: "the already-obtained access token", required: true },
     ],
-    returns: "{Promise<Tokens>} object containing the tokens",
+    returns: "{Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info",
   },
   {
     typeName: "Authenticate",
@@ -2845,7 +2845,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     signature: "getInfo(): Promise<PlatformInfo>",
     description: "Get info about the platform instance",
     params: [],
-    returns: "{Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens",
+    returns: "{Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens; its `host` is the host of the connection without its user info (`https://user:password@host/am` is written as `https://host/am`)",
   },
   {
     typeName: "InternalRole",
@@ -10025,7 +10025,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Security",
     methodName: "scan",
     signature: "scan(options?: ScanSecurityOptions): Promise<SecurityScanReport>",
-    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans.",
+    description: "Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans. The host of the connection is written into the environment of the report and of the baseline that the scan makes without its user info (`https://user:password@host/am` is written as `https://host/am`), because both are made to be passed on; a host without user info is written as it is.",
     params: [
       { name: "options", type: "ScanSecurityOptions", description: "Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold", required: false },
     ],
@@ -10108,9 +10108,9 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ExportImport",
     methodName: "getMetadata",
     signature: "getMetadata(): ExportMetaData",
-    description: "",
+    description: "Get the metadata header of an export file: the host of the connection as `origin`, the AM version, the user who exported, the date, and the tool and its version. The `origin` is written without the user info of the host (`https://user:password@host/am` is written as `https://host/am`), because an export file is made to be passed on; a host without user info is written as it is.",
     params: [],
-    returns: "",
+    returns: "{ExportMetaData} the metadata header",
   },
   {
     typeName: "ExportImport",

@@ -21,6 +21,7 @@ import { isValidUrl, parseUrl } from '../utils/ExportImportUtils';
 import { mergeDeep } from '../utils/JsonUtils';
 import { decodeJwtPayload } from '../utils/JwtUtils';
 import { createPkcePair } from '../utils/PkceUtils';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import {
   buildAccessProfile,
   listAccessAreas,
@@ -127,7 +128,7 @@ export type Authenticate = {
    * @param {boolean} useDeviceFlow only consulted when a loaded connection profile prefers browser login (`preferredCredential: 'browser'`, or the legacy `authMode: 'interactive'` for a profile predating that field) — falls back to the profile's own `preferredDeviceFlow` when not explicitly passed; see `getTokensInteractive()` (default: false)
    * @param {BrowserLoginPromptHandler} promptHandler required only when a loaded connection profile prefers browser login; every other case ignores it
    * @param {'user' | 'svcacct' | 'amster' | 'browser'} credentialOverride Not offered over MCP: the call uses the credential of the configuration.
-   * @returns {Promise<Tokens>} object containing the tokens
+   * @returns {Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info
    */
   getTokens(
     forceLoginAsUser?: boolean,
@@ -143,7 +144,7 @@ export type Authenticate = {
    * device-authorization grant) instead of a CLI-driven password/service-
    * account/Amster login. Alongside `getTokens()`, not a replacement for it.
    * @param {BrowserLoginOptions} options browser-login options
-   * @returns {Promise<Tokens>} object containing the tokens
+   * @returns {Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info
    */
   getTokensInteractive(options: BrowserLoginOptions): Promise<Tokens>;
   /**
@@ -193,7 +194,7 @@ export type Authenticate = {
    * per request (e.g. an MCP server acting as an OAuth2 resource server)
    * rather than performing a login themselves.
    * @param {AccessTokenMetaType} token the already-obtained access token
-   * @returns {Promise<Tokens>} object containing the tokens
+   * @returns {Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info
    */
   applyAccessToken(token: AccessTokenMetaType): Promise<Tokens>;
   /**
@@ -2627,6 +2628,7 @@ export type Tokens = {
   userSessionToken?: UserSessionMetaType;
   pfBearerToken?: AccessTokenMetaType;
   subject?: string;
+  /** The host of the connection without its user info: a result is printed and passed on. */
   host?: string;
   realm?: string;
   /**
@@ -2724,7 +2726,7 @@ export async function getTokens({
       userSessionToken: state.getUserSessionTokenMeta(),
       pfBearerToken: state.getPfBearerTokenMeta(),
       subject: authenticated.subject,
-      host: state.getHost(),
+      host: removeUserInfo(state.getHost()),
       realm: state.getRealm() ? state.getRealm() : 'root',
     };
   }
@@ -3230,7 +3232,7 @@ export async function getTokens({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: await getLoggedInSubject(state),
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       };
       // remember who this instance is authenticated as (what the credentials
@@ -3626,7 +3628,7 @@ async function applyAccessToken({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: resolvedSubject,
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       },
       state
@@ -3921,7 +3923,7 @@ async function tryReuseCachedBrowserSession({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: resolvedSubject,
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       },
       state
@@ -4298,7 +4300,7 @@ export async function getTokensInteractive({
         userSessionToken: state.getUserSessionTokenMeta(),
         pfBearerToken: state.getPfBearerTokenMeta(),
         subject: resolvedSubject,
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         realm: state.getRealm() ? state.getRealm() : 'root',
       },
       state
