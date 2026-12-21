@@ -14,6 +14,10 @@
  * an empty list: it names no attribute, so the repair would leave out every attribute and send the object with its
  * `_id` only (frodo-lib#1275).
  *
+ * The same holds for a list that names attributes, but none of the attributes the object has (apart from `_id`, `_type`
+ * and `_rev`): the repair would send the object with its `_id` only, or with its `_id` and `_type` only. A list that
+ * names at least one other attribute of the object is used as before.
+ *
  * The node and tree operations are replaced. The node operation throws what the real one throws, a `FrodoError` that
  * wraps the error axios raised; the tree operation throws the raw error of the api layer.
  *
@@ -25,6 +29,8 @@ import {
   failedRequestWithBody,
   INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST,
   INVALID_ATTRIBUTE_ANSWERS_WITHOUT_THE_LIST,
+  invalidAttributeBody,
+  VALID_ATTRIBUTE_LISTS_THAT_KEEP_NOTHING_OF_AN_OBJECT,
 } from '../test/utils/ErrorWrapping';
 import { FrodoError } from './FrodoError';
 
@@ -449,5 +455,309 @@ describe('importJourney(): an answer that carries the list is repaired as before
     expect(Object.keys(sentNodes[1])).toEqual(['_id', '_type', 'script']);
     expect(sentTrees).toHaveLength(2);
     expect(Object.keys(sentTrees[1])).toEqual(['_id', 'entryNodeId', 'nodes']);
+  });
+});
+
+/**
+ * The three places again, now with a server that decides for each write whether it refuses it. `install` makes the
+ * server for one place and returns the bodies that were sent for the refused object (as JSON, so that a later change of
+ * the object does not alter what was sent). `refuse` gets the object and the number of the write and returns the error
+ * of the server, or nothing to take the write; `onSend` sees the object that was sent, before it is answered.
+ */
+type Server = {
+  refuse: (body: any, call: number) => AxiosError | undefined;
+  onSend?: (body: any) => void;
+  serialise?: boolean;
+};
+const SERVERS: {
+  name: string;
+  group: 'innerNodes' | 'nodes' | 'tree';
+  id?: string;
+  install: (server: Server) => any[];
+}[] = [
+  {
+    name: 'an inner node',
+    group: 'innerNodes',
+    id: 'inner',
+    install: ({ refuse, onSend, serialise = true }) => {
+      const sent: any[] = [];
+      updateNode.mockImplementation(async ({ nodeId, nodeData }: any) => {
+        if (nodeId !== 'inner') return nodeData;
+        sent.push(serialise ? JSON.parse(JSON.stringify(nodeData)) : null);
+        onSend?.(nodeData);
+        const error = refuse(nodeData, sent.length);
+        if (error) throw refusedNode(error);
+        return nodeData;
+      });
+      return sent;
+    },
+  },
+  {
+    name: 'a node',
+    group: 'nodes',
+    id: 'node',
+    install: ({ refuse, onSend, serialise = true }) => {
+      const sent: any[] = [];
+      updateNode.mockImplementation(async ({ nodeId, nodeData }: any) => {
+        if (nodeId !== 'node') return nodeData;
+        sent.push(serialise ? JSON.parse(JSON.stringify(nodeData)) : null);
+        onSend?.(nodeData);
+        const error = refuse(nodeData, sent.length);
+        if (error) throw refusedNode(error);
+        return nodeData;
+      });
+      return sent;
+    },
+  },
+  {
+    name: 'the tree',
+    group: 'tree',
+    install: ({ refuse, onSend, serialise = true }) => {
+      const sent: any[] = [];
+      putTree.mockImplementation(async ({ treeData }: any) => {
+        sent.push(serialise ? JSON.parse(JSON.stringify(treeData)) : null);
+        onSend?.(treeData);
+        const error = refuse(treeData, sent.length);
+        if (error) throw error;
+        return treeData;
+      });
+      return sent;
+    },
+  },
+];
+
+/** The object of the export that the server refuses. */
+const refusedObject = (importData: any, site: (typeof SERVERS)[number]): any =>
+  site.group === 'tree' ? importData.tree : importData[site.group][site.id!];
+
+/** The attribute of the refused object that the repair keeps in the tests: one that every object has. */
+const keptBy = (site: (typeof SERVERS)[number]): string =>
+  site.group === 'tree' ? 'entryNodeId' : 'script';
+
+/** A server that refuses an object while it holds the attribute it does not know. */
+const refusesTheUnknownAttribute =
+  (original: AxiosError) =>
+  (body: any): AxiosError | undefined =>
+    'unknownAttribute' in body ? original : undefined;
+
+/** Import the export and return what it rejects with, or undefined. */
+async function importAndCatch(importData: any): Promise<any> {
+  return importJourney({
+    importData,
+    options: { reUuid: false, deps: false },
+    state,
+  }).then(
+    () => undefined,
+    (error) => error
+  );
+}
+
+describe.each(SERVERS)(
+  'importJourney(): $name is refused, and the list names attributes',
+  (site) => {
+    test.each(VALID_ATTRIBUTE_LISTS_THAT_KEEP_NOTHING_OF_AN_OBJECT)(
+      '8: %s: no repair, the object is sent once, the error of the request is the cause and the object keeps every attribute',
+      async (_name, list) => {
+        const original = failedRequestWithBody(400, invalidAttributeBody(list));
+        const sent = site.install({
+          refuse: refusesTheUnknownAttribute(original),
+        });
+        const importData = journeyExport();
+
+        const failure = await importAndCatch(importData);
+
+        expect(failure).toBeInstanceOf(FrodoError);
+        expect(chainOf(failure)).toContain(original);
+        expect(sent).toHaveLength(1);
+        // the object is as it was sent (the import places the nodes of a flow before it sends the tree)
+        expect(refusedObject(importData, site)).toEqual(sent[0]);
+        expect(refusedObject(importData, site)).toHaveProperty(
+          'unknownAttribute',
+          true
+        );
+      }
+    );
+
+    test('9: a list that names one attribute of the object: the second request carries that attribute and the id, as before', async () => {
+      const sent = site.install({
+        refuse: refusesTheUnknownAttribute(
+          failedRequestWithBody(
+            400,
+            invalidAttributeBody([
+              'other',
+              '__proto__',
+              'toString',
+              keptBy(site),
+            ])
+          )
+        ),
+      });
+
+      const failure = await importAndCatch(journeyExport());
+
+      expect(failure).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      expect(Object.keys(sent[1])).toEqual(['_id', keptBy(site)]);
+    });
+
+    test('10: one attribute that matches among 20000 names that do not: the second request is the same as before', async () => {
+      const names = Array.from({ length: 20000 }, (_, i) => `attribute${i}`);
+      const sent = site.install({
+        refuse: refusesTheUnknownAttribute(
+          failedRequestWithBody(
+            400,
+            invalidAttributeBody([...names, keptBy(site)])
+          )
+        ),
+      });
+
+      const failure = await importAndCatch(journeyExport());
+
+      expect(failure).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      expect(Object.keys(sent[1])).toEqual(['_id', keptBy(site)]);
+    });
+
+    test('11: a list that names every attribute of the object: the second request is the same as the first', async () => {
+      const sent = site.install({
+        refuse: (body, call) =>
+          call === 1
+            ? failedRequestWithBody(
+                400,
+                invalidAttributeBody(Object.keys(body))
+              )
+            : undefined,
+      });
+
+      const failure = await importAndCatch(journeyExport());
+
+      expect(failure).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    test('12: an attribute that the object owns and that is named like a member of every object is an attribute like any other', async () => {
+      const importData = journeyExport();
+      refusedObject(importData, site).constructor = 'c';
+      const sent = site.install({
+        refuse: refusesTheUnknownAttribute(
+          failedRequestWithBody(400, invalidAttributeBody(['constructor']))
+        ),
+      });
+
+      const failure = await importAndCatch(importData);
+
+      expect(failure).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      expect(Object.keys(sent[1])).toEqual(['_id', 'constructor']);
+    });
+
+    test('13: a getter is never run when the repair is refused', async () => {
+      let runs = 0;
+      const importData = journeyExport();
+      Object.defineProperty(
+        refusedObject(importData, site),
+        'unknownAttribute',
+        {
+          enumerable: true,
+          configurable: true,
+          get() {
+            runs++;
+            return true;
+          },
+        }
+      );
+      const original = failedRequestWithBody(
+        400,
+        invalidAttributeBody(['_id', '_type'])
+      );
+      const sent = site.install({
+        refuse: () => original,
+        serialise: false,
+      });
+
+      const failure = await importAndCatch(importData);
+
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(chainOf(failure)).toContain(original);
+      expect(sent).toHaveLength(1);
+      expect(runs).toBe(0);
+    });
+  }
+);
+
+// The tree is not in this table: after a failure the import reads the id of the tree again for its message, which a
+// revoked proxy cannot serve, whatever the repair did. A proxy whose reading traps fail but whose `get` still works is
+// tested for the tree below.
+describe.each(SERVERS.filter((site) => site.group !== 'tree'))(
+  'importJourney(): $name is refused, and the object cannot be read any more',
+  (site) => {
+    test('14: an object that cannot be read any more (a revoked proxy) is not repaired and the error of the request is the cause', async () => {
+      const importData = journeyExport();
+      const { proxy, revoke } = Proxy.revocable(
+        refusedObject(importData, site),
+        {}
+      );
+      importData[site.group][site.id!] = proxy;
+      const original = failedRequestWithBody(
+        400,
+        invalidAttributeBody([keptBy(site)])
+      );
+      const sent = site.install({
+        refuse: () => original,
+        onSend: () => revoke(),
+        serialise: false,
+      });
+
+      const failure = await importAndCatch(importData);
+
+      expect(failure).toBeInstanceOf(FrodoError);
+      const errors = chainOf(failure);
+      expect(errors).toContain(original);
+      expect(errors.some((error) => error instanceof TypeError)).toBe(false);
+      expect(sent).toHaveLength(1);
+    });
+  }
+);
+
+describe('importJourney(): the tree is refused, and the traps that list its members fail after the first request', () => {
+  test('15: the tree is not repaired and the error of the request is the cause, not the error of the trap', async () => {
+    const tree = SERVERS.find((site) => site.group === 'tree')!;
+    const importData = journeyExport();
+    let trapped = false;
+    importData.tree = new Proxy(importData.tree, {
+      ownKeys(target) {
+        if (trapped) throw new Error('the trap that lists the members');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        if (trapped) throw new Error('the trap that describes a member');
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const original = failedRequestWithBody(
+      400,
+      invalidAttributeBody(['entryNodeId'])
+    );
+    const sent = tree.install({
+      refuse: () => original,
+      onSend: () => {
+        trapped = true;
+      },
+      serialise: false,
+    });
+
+    const failure = await importAndCatch(importData);
+
+    expect(failure).toBeInstanceOf(FrodoError);
+    const errors = chainOf(failure);
+    expect(errors).toContain(original);
+    expect(errors.map((error) => error.message)).toContain(
+      'Error importing alpha realm journey flow Sample'
+    );
+    expect(errors.map((error) => error.message)).not.toContain(
+      'the trap that lists the members'
+    );
+    expect(sent).toHaveLength(1);
   });
 });

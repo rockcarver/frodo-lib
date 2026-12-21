@@ -22,7 +22,10 @@ import {
   getMetadata,
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
-import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
+import {
+  readValidAttributesToRepair,
+  repairKeepsAMemberOfASection,
+} from '../utils/InvalidAttributeUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   itemsOfPage,
@@ -62,7 +65,7 @@ export type OAuth2Client = {
     clientData: OAuth2ClientSkeleton
   ): Promise<OAuth2ClientSkeleton>;
   /**
-   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.
+   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except `_id`, `_type` and `_rev`): the client would be sent with empty sections.
    * @param {string} clientId client id
    * @param {any} clientData oauth2client object
    * @returns {Promise<any>} a promise that resolves to an oauth2client object
@@ -362,7 +365,8 @@ export async function createOAuth2Client({
  * attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and
  * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
  * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
- * that is thrown.
+ * that is thrown. The same holds for a list that names none of the attributes of the sections of the client (except
+ * `_id`, `_type` and `_rev`): the client would be sent with empty sections.
  * @param {string} clientId client id
  * @param {any} clientData oauth2client object
  * @returns {Promise<OAuth2ClientSkeleton>} a promise that resolves to an oauth2client object
@@ -391,7 +395,9 @@ export async function updateOAuth2Client({
     if (
       error.response?.status === 400 &&
       error.response?.data?.message === 'Invalid attribute specified.' &&
-      validAttributes
+      validAttributes &&
+      // a list that names none of the attributes of the sections would send the client with empty sections
+      repairKeepsAMemberOfASection(clientData, validAttributes)
     ) {
       try {
         sanitizeOAuth2ClientInvalidAttributes({

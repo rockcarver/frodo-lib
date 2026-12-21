@@ -83,7 +83,10 @@ import {
   getCurrentRealmName,
 } from '../utils/ForgeRockUtils';
 import { sleep } from '../utils/FrodoUtils';
-import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
+import {
+  readValidAttributesToRepair,
+  repairKeepsAMember,
+} from '../utils/InvalidAttributeUtils';
 import {
   JOURNEY_CONTAINER_NODE_TYPES,
   validateJourneyDependencies,
@@ -390,7 +393,7 @@ export type Journey = {
     journeyData: TreeSkeleton
   ): Promise<TreeSkeleton>;
   /**
-   * Import journey. When the server refuses a node, an inner node or the tree with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is not sent a second time, and the error of the first request is the cause of the error of the import.
+   * Import journey. When the server refuses a node, an inner node or the tree with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is not sent a second time, and the error of the first request is the cause of the error of the import. The same holds for a list that names none of the attributes of the object except its `_id`, `_type` and `_rev`: the object would be sent with nothing of what the caller gave.
    * @param {SingleTreeExportInterface} treeObject tree object containing tree and all its dependencies
    * @param {TreeImportOptions} options import options
    * @returns {Promise<TreeSkeleton>} a promise that resolves to a journey object
@@ -3419,7 +3422,9 @@ export async function updateJourney({
  * server refuses a node, an inner node or the tree with "Invalid attribute specified." and names the attributes it
  * accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that
  * names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is
- * not sent a second time, and the error of the first request is the cause of the error of the import.
+ * not sent a second time, and the error of the first request is the cause of the error of the import. The same holds
+ * for a list that names none of the attributes of the object except its `_id`, `_type` and `_rev`: the object would be
+ * sent with nothing of what the caller gave.
  * @param {SingleTreeExportInterface} importData tree object containing tree and all its dependencies
  * @param {TreeImportOptions} options import options
  * @returns {Promise<TreeSkeleton>} a promise that resolves to true if no errors occurred during import
@@ -3919,7 +3924,9 @@ export async function importJourney({
             nodeImportResponse?.status === 400 &&
             nodeImportResponse?.data?.message ===
               'Invalid attribute specified.' &&
-            validAttributes
+            validAttributes &&
+            // a list that names none of the attributes of the node would send it with nothing but its id and type
+            repairKeepsAMember(innerNodeData, validAttributes)
           ) {
             validAttributes.push('_id');
             for (const attribute of Object.keys(innerNodeData)) {
@@ -4084,7 +4091,9 @@ export async function importJourney({
             nodeImportResponse?.status === 400 &&
             nodeImportResponse?.data?.message ===
               'Invalid attribute specified.' &&
-            validAttributes
+            validAttributes &&
+            // a list that names none of the attributes of the node would send it with nothing but its id and type
+            repairKeepsAMember(nodeData, validAttributes)
           ) {
             validAttributes.push('_id');
             for (const attribute of Object.keys(nodeData)) {
@@ -4211,7 +4220,9 @@ export async function importJourney({
         importError.response?.status === 400 &&
         importError.response?.data?.message ===
           'Invalid attribute specified.' &&
-        validAttributes
+        validAttributes &&
+        // a list that names none of the attributes of the tree would send it with nothing but its id
+        repairKeepsAMember(importData.tree, validAttributes)
       ) {
         validAttributes.push('_id');
         for (const attribute of Object.keys(importData.tree)) {
