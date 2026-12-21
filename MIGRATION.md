@@ -2733,6 +2733,29 @@ releases missed):
   (`skillCount`); your own readers of a trace event of the find tool; the three
   deep-import type names; and any reader of the `toolName` of a descriptor.
 
+- **A delete-all of managed objects reads every id before it deletes any, and a
+  failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
+  `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
+  `idm.managed.deleteManagedObjects` and
+  `idm.managedSystem.deleteManagedSystemObjects`) used to delete the objects of
+  a page before they asked for the next page. When the paged results cookie of
+  the tenant is a position in the list and not a key, the deletes moved the list
+  forward and the next page skipped as many objects as were deleted, so a call
+  could return a count and leave matching objects behind. They now read the ids
+  of every matching object first (the ids only, one page after the other until
+  the list ends, with the filter evaluated on that read) and then delete from
+  that list, so the result does not depend on the cookie. What changes for a
+  caller: (1) if a page of the ids cannot be read (the request fails, the answer
+  is not a page of objects with an id each, a paged results cookie does not move
+  on, or the list has more than 1000 pages), nothing is deleted and the call
+  throws a `FrodoError` that says `Successfully deleted 0 objects`; before, the
+  objects of the pages that were read were already deleted, and a page that could
+  not be read ended the loop; (2) an object that cannot be deleted no longer stops
+  the rest of its page: every other object is deleted, and the error holds one
+  cause for each failed object and the number of objects that were deleted; (3)
+  an object that is listed twice is deleted once. The return value and the
+  message of the error are otherwise the ones they were.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
