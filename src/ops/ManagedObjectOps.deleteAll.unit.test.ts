@@ -1,4 +1,6 @@
 import { inspect } from 'util';
+import v8 from 'v8';
+import vm from 'vm';
 import { jest } from '@jest/globals';
 import { AxiosError, AxiosHeaders } from 'axios';
 import StateImpl from '../shared/State';
@@ -24,6 +26,18 @@ type Row = { _id: string; userName: string };
 
 const calls: Call[] = [];
 
+/**
+ * A full collection of the garbage on demand, so that a test can count which errors are still held at a moment of the run,
+ * whatever the speed of the machine. The flag makes the function `gc` exist in a context that is made after it.
+ */
+v8.setFlagsFromString('--expose-gc');
+const collectGarbage = vm.runInNewContext('gc') as () => void;
+
+/** One weak reference to each error that the fake made for a failed delete: what a weak reference still reaches is held. */
+const failedDeletes: WeakRef<AxiosError>[] = [];
+const heldFailedDeletes = () =>
+  failedDeletes.filter((reference) => reference.deref() !== undefined).length;
+
 /** The text that a failed request carries in its headers: no error and no message may show it. */
 const SAMPLE_TOKEN = 'zz-sample-credential-4711';
 
@@ -34,7 +48,7 @@ function failure(status: number, call: Call): AxiosError {
     method: call.method.toLowerCase(),
     headers: new AxiosHeaders({ Authorization: `Bearer ${SAMPLE_TOKEN}` }),
   };
-  return new AxiosError(
+  const error = new AxiosError(
     `Request failed with status code ${status}`,
     status >= 500 ? 'ERR_BAD_RESPONSE' : 'ERR_BAD_REQUEST',
     config as never,
@@ -47,12 +61,17 @@ function failure(status: number, call: Call): AxiosError {
       data: { code: status, message: 'sample failure' },
     }
   );
+  if (call.method === 'DELETE') failedDeletes.push(new WeakRef(error));
+  return error;
 }
 
 /**
  * A fake IDM. `cookie` says what its paged results cookie is: `position` is the offset in the list of the objects that
  * match NOW (so the list moves when an object is deleted), `key` is the last id that the page held.
  */
+/** The bound of the read is 1000 pages: a read that asks for more has no bound. */
+const MOST_QUERIES = 1005;
+
 class FakeIdm {
   objects: Row[] = [];
   cookie: 'position' | 'key' = 'position';
@@ -64,6 +83,8 @@ class FakeIdm {
   failDelete: (id: string) => boolean = () => false;
   /** replaces the answer of a query (a hostile answer, a cookie that does not move); the argument is the number of the query */
   answerQuery?: (n: number, cookieSent: string | null) => unknown;
+  /** runs before a delete is answered: a test looks at what the call holds at that moment */
+  beforeDelete?: (id: string) => Promise<void>;
   queries = 0;
 
   matching(filter: string): Row[] {
@@ -77,6 +98,9 @@ class FakeIdm {
   get(call: Call): unknown {
     const url = new URL(call.url);
     this.queries++;
+    // a read that does not stop must fail a test, not use up the memory of the test process and kill it
+    if (this.queries > MOST_QUERIES)
+      throw new Error('the read asks for more pages than it may');
     if (this.failQuery(this.queries)) throw failure(500, call);
     const sent = url.searchParams.get('_pagedResultsCookie');
     if (this.answerQuery) return this.answerQuery(this.queries, sent);
@@ -115,8 +139,9 @@ class FakeIdm {
     };
   }
 
-  delete(call: Call): unknown {
+  async delete(call: Call): Promise<unknown> {
     const id = decodeURIComponent(new URL(call.url).pathname.split('/').pop());
+    await this.beforeDelete?.(id);
     if (this.failDelete(id)) throw failure(500, call);
     const at = this.objects.findIndex((row) => row._id === id);
     if (at < 0) throw failure(404, call);
@@ -134,7 +159,7 @@ function generate() {
       const call = { method, url };
       calls.push(call);
       if (method === 'GET') return { data: idm.get(call) };
-      if (method === 'DELETE') return { data: idm.delete(call) };
+      if (method === 'DELETE') return { data: await idm.delete(call) };
       throw new Error(`the fake IDM has no ${method}`);
     };
   return {
@@ -390,6 +415,94 @@ describe.each(subjects)('$name', (subject) => {
     }
   );
 
+  describe('deletes that fail for many objects', () => {
+    /** The text that the last cause of a call has, when more objects failed than the call lists. */
+    const countedLast = (listed: number, failed: number, deleted: number) =>
+      `Only the first 100 failures are listed. Failed objects not listed: ${failed - listed}. In all: ${failed} failed, ${deleted} deleted.`;
+
+    test('every delete fails (2,500 objects): every delete is tried, the first 100 causes are listed, one last error counts the rest, and the message says what was deleted', async () => {
+      idm.objects = objectsOf(2500);
+      idm.failDelete = () => true;
+
+      const error = await failureOf(() => subject.call());
+
+      expect(deletesOf()).toHaveLength(2500);
+      expect(idm.objects).toHaveLength(2500);
+      expect(error.message).toBe(
+        `Error deleting "${subject.type}" objects matching filter "true". Successfully deleted 0 objects.`
+      );
+      expect(error.originalErrors).toHaveLength(101);
+      expect(error.originalErrors.slice(0, 100).map((e) => e.message)).toEqual(
+        objectsOf(100).map((row) => subject.failedDelete(row._id))
+      );
+      const last = error.originalErrors[100];
+      expect(last).toBeInstanceOf(FrodoError);
+      expect(last.message).toBe(countedLast(100, 2500, 0));
+      expect((last as FrodoError).originalErrors).toEqual([]);
+      expectNoRequestIn(error);
+    });
+
+    test('the errors of the failures that are not listed are not held while the call goes on: at the last delete only the 100 listed ones are alive', async () => {
+      idm.objects = objectsOf(2500);
+      idm.failDelete = () => true;
+      let held = -1;
+      idm.beforeDelete = async (id) => {
+        if (id !== 'u02499') return;
+        // let the jobs of the call end, so that nothing is kept for the current job, then collect what nothing holds
+        await new Promise((resolve) => setImmediate(resolve));
+        collectGarbage();
+        held = heldFailedDeletes();
+      };
+
+      await failureOf(() => subject.call());
+
+      expect(held).toBe(100);
+    });
+
+    test('exactly 100 failures are all listed, and no error counts the rest', async () => {
+      idm.objects = objectsOf(2500);
+      idm.failDelete = (id) => id < 'u00100';
+
+      const error = await failureOf(() => subject.call());
+
+      expect(error.message).toContain('Successfully deleted 2400 objects.');
+      expect(error.originalErrors.map((e) => e.message)).toEqual(
+        objectsOf(100).map((row) => subject.failedDelete(row._id))
+      );
+      expect(idm.objects).toHaveLength(100);
+    });
+
+    test('101 failures are 100 listed and one error that counts the 1 that is not', async () => {
+      idm.objects = objectsOf(2500);
+      idm.failDelete = (id) => id < 'u00101';
+
+      const error = await failureOf(() => subject.call());
+
+      expect(error.message).toContain('Successfully deleted 2399 objects.');
+      expect(error.originalErrors).toHaveLength(101);
+      expect(error.originalErrors[100].message).toBe(
+        countedLast(100, 101, 2399)
+      );
+      expect(deletesOf()).toHaveLength(2500);
+    });
+
+    test('150 failures among the objects that are deleted: the deleted ones are counted, the failures at the end of the list are counted too', async () => {
+      idm.objects = objectsOf(2500);
+      idm.failDelete = (id) => id >= 'u02350';
+
+      const error = await failureOf(() => subject.call());
+
+      expect(error.message).toContain('Successfully deleted 2350 objects.');
+      expect(error.originalErrors).toHaveLength(101);
+      expect(error.originalErrors[0].message).toBe(
+        subject.failedDelete('u02350')
+      );
+      expect(error.originalErrors[100].message).toBe(
+        countedLast(100, 150, 2350)
+      );
+    });
+  });
+
   describe('an answer that cannot be trusted deletes nothing', () => {
     beforeEach(() => {
       idm.objects = objectsOf(5);
@@ -477,7 +590,9 @@ describe.each(subjects)('$name', (subject) => {
 
       expect(queriesOf()).toHaveLength(1000);
       expect(error.originalErrors).toHaveLength(1);
-      expect(error.originalErrors[0].message).toContain('more than 1000 pages');
+      expect(error.originalErrors[0].message).toBe(
+        'The list has more than 1000 pages of 1000 ids (1000000 ids), so every id cannot be read'
+      );
       expect(deletesOf()).toEqual([]);
     });
   });

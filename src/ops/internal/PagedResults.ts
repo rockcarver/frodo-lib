@@ -29,6 +29,8 @@ export const MAX_PAGES_OF_AN_ID_READ = 1000;
 const NOT_A_PAGE = 'The answer is not a page of objects';
 const NO_OWN_ID = 'An object of the answer has no id of its own';
 const BAD_COOKIE = 'The answer carries a paged results cookie that is not text';
+const CUT_PAGE =
+  'The answer says that more results remain and carries no paged results cookie to ask for them';
 
 /** The value of an own data member of an object, or `undefined`: an inherited member, a getter and a missing member are none. */
 function ownValue(holder: object, name: string | number): unknown {
@@ -56,6 +58,10 @@ function idsOfAnswer(
     const cookie: unknown = held?.value;
     if (cookie !== undefined && cookie !== null && typeof cookie !== 'string')
       return { refusal: BAD_COOKIE };
+    // a last page that says that more results remain is cut, and a caller that believed it would work on a short list
+    const remaining = ownValue(page, 'remainingPagedResults');
+    if (!cookie && typeof remaining === 'number' && remaining > 0)
+      return { refusal: CUT_PAGE };
     const ids: string[] = [];
     for (let i = 0; i < list.length; i++) {
       const object = ownValue(list, i);
@@ -82,20 +88,23 @@ function idsOfAnswer(
  *
  * The read fails, and the caller has no id at all, when a page request fails (the error of the request is thrown as it
  * is), when an answer is not a page, holds an object that has no id of its own or a cookie that is not text, when an answer
- * carries a cookie that an earlier request carried, and when the list has more than `maxPages` pages. An id that an earlier
- * page listed is kept once. The ids are not checked beyond being text that is not empty: what an id may hold is decided by
- * the request that uses it.
+ * carries a cookie that an earlier request carried, when the last page says that more results remain, and when the list has
+ * more than `maxPages` pages. An id that an earlier page listed is kept once. The ids are not checked beyond being text that
+ * is not empty: what an id may hold is decided by the request that uses it.
  * @param {object} params structured and named parameters
  * @param {(pageCookie?: string) => Promise<unknown>} params.readPage reads one page; it gets the cookie of the page before, or none for the first
  * @param {number} params.maxPages the most pages that are followed
+ * @param {number} params.pageSize the number of ids that one request asks for, for the sentence that says what the bound is in ids; it is not sent
  * @returns {Promise<string[]>} the ids, in the order of the pages, each once
  */
 export async function readEveryId({
   readPage: requestPage,
   maxPages = MAX_PAGES_OF_AN_ID_READ,
+  pageSize,
 }: {
   readPage: (pageCookie?: string) => Promise<unknown>;
   maxPages?: number;
+  pageSize?: number;
 }): Promise<string[]> {
   const ids = new Set<string>();
   const cookies = new Set<string>();
@@ -104,7 +113,9 @@ export async function readEveryId({
   do {
     if (pages >= maxPages)
       throw new FrodoError(
-        `The list has more than ${maxPages} pages, so every id cannot be read`
+        `The list has more than ${maxPages} pages${
+          pageSize ? ` of ${pageSize} ids (${maxPages * pageSize} ids)` : ''
+        }, so every id cannot be read`
       );
     const answer = idsOfAnswer(await requestPage(sent));
     pages++;
@@ -121,4 +132,51 @@ export async function readEveryId({
     sent = answer.cookie;
   } while (sent);
   return [...ids];
+}
+
+/** The most failures that `deleteEveryId` keeps. Each one holds the error of a request, which is about 15 KB. */
+export const MAX_LISTED_FAILURES = 100;
+
+/**
+ * Delete the objects of a list of ids, one after the other, and tell what happened. A delete that fails does not stop the
+ * others: every id is tried. The errors of the first `maxListed` failures are kept, in the order of the list; a failure after
+ * them is counted and its error is let go at once, so that a tenant that refuses every delete of a long list cannot use up
+ * the memory of the process with one error of a request for each object. When more objects failed than are listed, one last
+ * error says how many are not listed and the totals of failed and deleted objects, so that the caller still reports what was
+ * deleted.
+ * @param {object} params structured and named parameters
+ * @param {string[]} params.ids the ids of the objects to delete
+ * @param {(id: string) => Promise<unknown>} params.deleteOne deletes one object; it rejects when the delete fails
+ * @param {number} params.maxListed the most failures that are listed
+ * @returns {Promise<{ deleted: number; failed: number; causes: Error[] }>} the number of objects that were deleted and that failed, and the errors of the failures that are listed (and the last error that counts the rest)
+ */
+export async function deleteEveryId({
+  ids,
+  deleteOne,
+  maxListed = MAX_LISTED_FAILURES,
+}: {
+  ids: string[];
+  deleteOne: (id: string) => Promise<unknown>;
+  maxListed?: number;
+}): Promise<{ deleted: number; failed: number; causes: Error[] }> {
+  let deleted = 0;
+  let failed = 0;
+  const causes: Error[] = [];
+  for (const id of ids) {
+    try {
+      await deleteOne(id);
+      deleted++;
+    } catch (error) {
+      failed++;
+      if (causes.length < maxListed) causes.push(error as Error);
+    }
+  }
+  if (failed > causes.length) {
+    causes.push(
+      new FrodoError(
+        `Only the first ${maxListed} failures are listed. Failed objects not listed: ${failed - causes.length}. In all: ${failed} failed, ${deleted} deleted.`
+      )
+    );
+  }
+  return { deleted, failed, causes };
 }
