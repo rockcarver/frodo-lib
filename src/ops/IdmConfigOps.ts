@@ -88,7 +88,9 @@ import {
   type RealmSingletonSpec,
 } from './internal/RealmSingletonEngine';
 import {
+  entryPlacesOf,
   isEncryptedValue,
+  isListIndexName,
   isObject,
   isSecretMemberName,
   SECRET_REFERENCE,
@@ -2600,13 +2602,15 @@ function describePlace(place: Place): string {
  * Walk the whole entity, the lists and the objects in it, and find what may not be written to a file because a secret may be
  * in it in the clear: a member that holds a secret by its name (see `isSecretMemberName`) whose value is not one that may
  * be written (see `isKeyThatMayBeWritten`), and, for the connector servers, a list of the four that is not a list and an
- * entry of one that is not an object. The walk goes by the own members of an object, in the order that they have, and is
- * done with a list of what is left to look at and not with calls, so that no depth makes it fail; it looks at an object once,
- * so that an entity that holds itself ends it. It does not go into a member that holds a secret, whether the member is
- * accepted or refused, or into a value that is an encrypted value in the closed shape (see `isEncryptedValue`) wherever it
- * stands, or into a list that is not a list and an entry that is not an object: what is in them is not looked at, and the
- * entity is refused or the value is a shape that is not looked into. A member called `$crypto` that is not in that shape is
- * walked like any other, so that a secret in it is found.
+ * entry of one that is not an object. The walk goes by the own members of an object, in the order that they have, and by the
+ * places of a list as `entryPlacesOf` gives them (the places that a file holds, so that an entry that is not enumerable, one
+ * that is a getter and one that the list inherits are looked at, and a hole is not) and then the other enumerable members of
+ * the list. It is done with a list of what is left to look at and not with calls, so that no depth makes it fail; it looks at
+ * an object once, so that an entity that holds itself ends it. It does not go into a member that holds a secret, whether the
+ * member is accepted or refused, or into a value that is an encrypted value in the closed shape (see `isEncryptedValue`)
+ * wherever it stands, or into a list that is not a list and an entry that is not an object: what is in them is not looked at,
+ * and the entity is refused or the value is a shape that is not looked into. A member called `$crypto` that is not in that
+ * shape is walked like any other, so that a secret in it is found.
  * @param {unknown} entity the entity, as the tenant has it
  * @param {boolean} connector true for the connector servers, whose four lists are looked at
  * @param {boolean} allowStock true if the stock reference of ForgeOps is a reference for this entity
@@ -2662,23 +2666,30 @@ function findClearSecrets(
       continue;
     }
     seen.add(value);
-    const members = Object.keys(value);
     const holder = value as Record<string, unknown>;
     const inList = Array.isArray(value);
+    // the entries of a list are the places that the file holds (see `entryPlacesOf`), and then its other enumerable members
+    const members: (string | number)[] = inList
+      ? [
+          ...entryPlacesOf(value),
+          ...Object.keys(value).filter((member) => !isListIndexName(member)),
+        ]
+      : Object.keys(value);
     const serverEntry =
       role === 'entry' && place?.above?.member === CONNECTOR_SERVERS_LIST
         ? { entry: holder, index: place.member as number }
         : undefined;
     for (let position = members.length - 1; position >= 0; position -= 1) {
       const member = members[position];
-      const isIndex = inList && /^(0|[1-9]\d*)$/.test(member);
+      const isIndex = typeof member === 'number';
       stack.push({
         value: holder[member],
-        place: { above: place, member: isIndex ? Number(member) : member },
+        place: { above: place, member },
         role:
           role === 'root' &&
           connector &&
           !inList &&
+          typeof member === 'string' &&
           CONNECTOR_LISTS.includes(member)
             ? 'list'
             : role === 'list' && isIndex

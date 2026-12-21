@@ -14,8 +14,10 @@
  *   the expectation is one table for all twelve names, so that the seven new names behave exactly as the five old ones;
  * - the input that a tenant never sends but a caller can give (an inherited member, a member that is not enumerable, an own
  *   member called `__proto__`, a symbol, a getter that throws, a revoked proxy, a list with another iterator, a list with holes
- *   or of the longest length, a member that is not a text, a name that is written twice in other letters), for the new names
- *   and the old ones alike, in the walks that they are read by;
+ *   or of the longest length, an entry of a list that is not enumerable, is a getter, is inherited or is served by a proxy that
+ *   leaves it out of its keys, a list at the bound of one million places and one over it, a member that is not a text, a name
+ *   that is written twice in other letters), for the new names and the old ones alike, in the walks that they are read by;
+ * - the places of the entries of a list, which both walks take from one function (`entryPlacesOf`);
  * - the probe that found the gap: fourteen members that look like secrets, seven of them recognised before and seven not;
  * - the effect on the one name that a public value may also carry, `token`.
  *
@@ -32,7 +34,10 @@ import {
 import { type PullResult } from '../OpsTypes';
 import {
   createReferenceNamer,
+  entryPlacesOf,
+  isListIndexName,
   isSecretMemberName,
+  LIST_BY_PLACE_BOUND,
   replaceSecrets,
   SECRET_MEMBER_NAMES,
 } from './SecretReferences';
@@ -462,6 +467,86 @@ function sparse(entries: Record<number, unknown>, length?: number): unknown[] {
 const placesOf = (replaced: { path: Path }[]): string[] =>
   replaced.map(({ path }) => path.join('.')).sort();
 
+/**
+ * A list of three entries in which the second is the one given, held in a way that a file holds it (`JSON.stringify` reads it
+ * with the ordinary read of a property) and that the names of the own properties of the list do not show, or show differently.
+ * The other two entries are plain objects with a number and no text, so that nothing in them is a secret even below a member that
+ * holds one.
+ */
+const HOSTILE_LISTS: [string, (entry: unknown) => unknown[]][] = [
+  [
+    'an entry that is not enumerable',
+    (entry) => {
+      const list = [{ other: 1 }, undefined, { other: 2 }];
+      Object.defineProperty(list, 1, {
+        value: entry,
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+      return list;
+    },
+  ],
+  [
+    'an entry that is a getter',
+    (entry) => {
+      const list = [{ other: 1 }, undefined, { other: 2 }];
+      Object.defineProperty(list, 1, {
+        get: () => entry,
+        enumerable: true,
+        configurable: true,
+      });
+      return list;
+    },
+  ],
+  [
+    'an entry that the list inherits through its prototype, where it has a hole',
+    (entry) => {
+      const prototype = Object.create(Array.prototype);
+      prototype[1] = entry;
+      const list = [{ other: 1 }, , { other: 2 }]; // eslint-disable-line no-sparse-arrays
+      return Object.setPrototypeOf(list, prototype);
+    },
+  ],
+  [
+    'an entry that a proxy serves and leaves out of the names of its keys',
+    (entry) =>
+      new Proxy([{ other: 1 }, entry, { other: 2 }], {
+        ownKeys: (target) =>
+          Reflect.ownKeys(target).filter((key) => key !== '1'),
+      }),
+  ],
+  [
+    'an iterator of its own that yields nothing',
+    (entry) =>
+      Object.defineProperty(
+        [{ other: 1 }, entry, { other: 2 }],
+        Symbol.iterator,
+        { value: function* () {}, enumerable: false }
+      ),
+  ],
+];
+
+/**
+ * A list that is the given length and has the entries at the given places, and inherits one more entry at the given place
+ * through its prototype.
+ * @param {Record<number, unknown>} entries the entries of its own, by place
+ * @param {number} length the length of the list
+ * @param {number} place the place of the entry that it inherits
+ * @param {unknown} entry the entry that it inherits
+ * @returns {unknown[]} the list
+ */
+function sparseWithInherited(
+  entries: Record<number, unknown>,
+  length: number,
+  place: number,
+  entry: unknown
+): unknown[] {
+  const prototype = Object.create(Array.prototype);
+  prototype[place] = entry;
+  return Object.setPrototypeOf(sparse(entries, length), prototype);
+}
+
 describe('input that a tenant never sends and a caller can give, in the walk that makes references', () => {
   it.each(NAMES)(
     'does not read the member %s that an object only inherits, at the top or below',
@@ -752,6 +837,289 @@ describe('input that a tenant never sends and a caller can give, in the walk tha
   });
 });
 
+describe('the places of the entries of a list', () => {
+  it('has a bound of one million, below which a list is read place by place', () => {
+    expect(LIST_BY_PLACE_BOUND).toBe(1000000);
+  });
+
+  it.each([
+    ['0', true],
+    ['1', true],
+    ['12', true],
+    ['2147483648', true],
+    ['4294967294', true],
+    ['', false],
+    ['01', false],
+    ['00', false],
+    ['-1', false],
+    ['+1', false],
+    ['1.5', false],
+    ['1e3', false],
+    ['0x1', false],
+    [' 1', false],
+    ['1 ', false],
+    ['4294967295', false],
+    ['4294967296', false],
+    ['99999999999', false],
+    ['Infinity', false],
+    ['NaN', false],
+    ['\u0663', false],
+    ['\uff11', false],
+  ])('takes %j for the name of an index: %s', (name, expected) => {
+    expect(isListIndexName(name)).toBe(expected);
+  });
+
+  it.each([
+    ['an empty list', [], []],
+    ['a list with no holes', ['a', 'b', 'c'], [0, 1, 2]],
+    ['a list of undefined, which are entries', [undefined, undefined], [0, 1]],
+    ['a hole at the start', sparse({ 1: 'a', 2: 'b' }), [1, 2]],
+    ['a hole in the middle', sparse({ 0: 'a', 2: 'b' }), [0, 2]],
+    ['a hole at the end', sparse({ 0: 'a', 1: 'b' }, 3), [0, 1]],
+    ['nothing but holes', sparse({}, 5), []],
+    [
+      'the places in the order of their numbers',
+      sparse({ 10: 1, 9: 1, 2: 1 }),
+      [2, 9, 10],
+    ],
+  ] as [string, unknown[], number[]][])(
+    'gives the places of %s',
+    (_what, list, expected) => {
+      expect(entryPlacesOf(list)).toEqual(expected);
+    }
+  );
+
+  it('gives an entry that is an own property, is not enumerable, is a getter, is inherited or is served by a proxy, and not a hole', () => {
+    const wrong: string[] = [];
+    for (const [what, make] of HOSTILE_LISTS) {
+      if (!isDeepStrictEqual(entryPlacesOf(make({})), [0, 1, 2])) {
+        wrong.push(what);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('gives the places up to the bound by asking the list place by place, to the last place that fits below it', () => {
+    const list = sparse({ 0: 'a', 999999: 'b' }, LIST_BY_PLACE_BOUND);
+
+    expect(entryPlacesOf(list)).toEqual([0, 999999]);
+    expect(
+      entryPlacesOf(
+        sparseWithInherited({ 3: 'a' }, LIST_BY_PLACE_BOUND, 999999, 'b')
+      )
+    ).toEqual([3, 999999]);
+  });
+
+  it('gives the places of a list that is longer than the bound by the names of its own properties, in the order of their numbers', () => {
+    const list = sparse(
+      { 1000000: 'a', 3: 'b', 20: 'c', 100: 'd' },
+      LIST_BY_PLACE_BOUND + 1
+    ) as unknown[] & Record<string, unknown>;
+    list.extra = 'e';
+    list['01'] = 'e';
+    list['1.5'] = 'e';
+    list['1e3'] = 'e';
+    list['4294967295'] = 'e';
+    Object.defineProperty(list, 7, { value: 'f', enumerable: false });
+
+    expect(entryPlacesOf(list)).toEqual([3, 7, 20, 100, 1000000]);
+    // an entry that such a list only inherits is no place of it: no time or memory goes to a length that nothing holds
+    expect(
+      entryPlacesOf(
+        sparseWithInherited({ 3: 'a' }, LIST_BY_PLACE_BOUND + 1, 1000000, 'b')
+      )
+    ).toEqual([3]);
+  });
+
+  it('gives the places of a list of the longest length that holds one entry at once, with nothing allocated for its length', () => {
+    const list = sparse({ 3: 'a', 4294967294: 'b' }, LONGEST_LIST);
+
+    expect(entryPlacesOf(list)).toEqual([3, 4294967294]);
+  });
+
+  it('gives the places of a proxy that says a length and names its keys in another order: in the order of their numbers, below the bound and above it', () => {
+    const wrong: string[] = [];
+    for (const length of [undefined, 2000000]) {
+      const list = new Proxy(['a', 'b', 'c'], {
+        get: (target, key, receiver) =>
+          key === 'length' && length !== undefined
+            ? length
+            : Reflect.get(target, key, receiver),
+        ownKeys: (target) => Reflect.ownKeys(target).reverse(),
+      });
+      if (!isDeepStrictEqual(entryPlacesOf(list), [0, 1, 2])) {
+        wrong.push(String(length));
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each([
+    [NaN, []],
+    [-1, []],
+    [0, []],
+    ['', []],
+    ['x', []],
+    [null, []],
+    [undefined, []],
+    ['2', [0, 1]],
+    [2.5, [0, 1]],
+    [3.9, [0, 1, 2]],
+    [Infinity, [0, 1, 2]],
+  ] as [unknown, number[]][])(
+    'takes a length of %p, which a proxy can say, as `JSON.stringify` does: the places %j of three entries',
+    (length, expected) => {
+      const list = new Proxy(['a', 'b', 'c'], {
+        get: (target, key, receiver) =>
+          key === 'length' ? length : Reflect.get(target, key, receiver),
+      });
+
+      expect(entryPlacesOf(list)).toEqual(expected);
+    }
+  );
+});
+
+describe.each(HOSTILE_LISTS)(
+  'a list that has %s, in the walk that makes references',
+  (_what, make) => {
+    it.each(NAMES)(
+      'is walked as the file holds it, below the member %s and beside it',
+      (name) => {
+        const below = make({ inner: CLEAR });
+        const beside = make({ [name]: CLEAR });
+        const { data, replaced } = walk({ [name]: below, beside });
+
+        expect(JSON.stringify(data)).not.toContain(CLEAR);
+        expect(placesOf(replaced)).toEqual(
+          [`${name}.1.inner`, `beside.1.${name}`].sort()
+        );
+      }
+    );
+
+    it.each(NAMES)(
+      'gives no reference for an entry with no secret in it, and goes on with the member %s after the list',
+      (name) => {
+        const { replaced } = walk({
+          list: make({ other: 'a-public-text' }),
+          zlast: { [name]: CLEAR },
+        });
+
+        expect(replaced.map(({ path }) => path)).toEqual([['zlast', name]]);
+      }
+    );
+  }
+);
+
+describe('a list in the walk that makes references, by its length', () => {
+  it.each([
+    ['exactly at the bound', LIST_BY_PLACE_BOUND, 999999],
+    ['one over the bound', LIST_BY_PLACE_BOUND + 1, 1000000],
+  ])(
+    'walks an entry at the last place of a list that is %s, for every name, and the entries before it in the order of their places',
+    (_where, length, last) => {
+      const wrong: string[] = [];
+      for (const name of NAMES) {
+        const list = sparse(
+          {
+            0: { [name]: CLEAR },
+            12: { [name]: CLEAR },
+            [last]: { [name]: CLEAR },
+          },
+          length
+        );
+        const { replaced } = walk({ list });
+        if (
+          !isDeepStrictEqual(
+            replaced.map(({ path }) => path),
+            [
+              ['list', 0, name],
+              ['list', 12, name],
+              ['list', last, name],
+            ]
+          ) ||
+          JSON.stringify({ at: list[last] as object }).includes(CLEAR)
+        ) {
+          wrong.push(name);
+        }
+      }
+      expect(wrong).toEqual([]);
+    }
+  );
+
+  it('walks an entry that a list of exactly the bound inherits, and not one that a list of one more inherits: the bound is where the rule changes', () => {
+    const wrong: string[] = [];
+    for (const name of NAMES) {
+      const at = sparseWithInherited(
+        { 3: { [name]: CLEAR } },
+        LIST_BY_PLACE_BOUND,
+        999999,
+        { [name]: CLEAR }
+      );
+      const over = sparseWithInherited(
+        { 3: { [name]: CLEAR } },
+        LIST_BY_PLACE_BOUND + 1,
+        1000000,
+        { [name]: CLEAR }
+      );
+      const walkedAt = walk({ at }).replaced.map(({ path }) => path.join('.'));
+      const walkedOver = walk({ over }).replaced.map(({ path }) =>
+        path.join('.')
+      );
+      if (
+        !isDeepStrictEqual(walkedAt, [`at.3.${name}`, `at.999999.${name}`]) ||
+        !isDeepStrictEqual(walkedOver, [`over.3.${name}`])
+      ) {
+        wrong.push(name);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(NAMES)(
+    'walks a proxy list that says a length over the bound and names its keys in reverse, in the order of the places: below the member %s',
+    (name) => {
+      const entries = [0, 1, 2].map(() => ({ inner: CLEAR }));
+      const list = new Proxy(entries, {
+        get: (target, key, receiver) =>
+          key === 'length' ? 2000000 : Reflect.get(target, key, receiver),
+        ownKeys: (target) => Reflect.ownKeys(target).reverse(),
+      });
+      const { replaced } = walk({ [name]: list });
+
+      expect(replaced.map(({ path }) => path)).toEqual([
+        [name, 0, 'inner'],
+        [name, 1, 'inner'],
+        [name, 2, 'inner'],
+      ]);
+    }
+  );
+
+  it.each(NAMES)(
+    'does not walk the properties of a list over the bound that are not the name of an index, as the file holds none of them: below the member %s',
+    (name) => {
+      const list = sparse(
+        { 3: { inner: CLEAR } },
+        LIST_BY_PLACE_BOUND + 1
+      ) as unknown[] & Record<string, unknown>;
+      for (const other of [
+        'extra',
+        '01',
+        '-1',
+        '1.5',
+        '1e3',
+        ' 1',
+        '4294967295',
+      ]) {
+        list[other] = { inner: CLEAR };
+      }
+      const { replaced } = walk({ [name]: list });
+
+      expect(replaced.map(({ path }) => path)).toEqual([[name, 3, 'inner']]);
+      expect((list.extra as Record<string, unknown>).inner).toBe(CLEAR);
+    }
+  );
+});
+
 /** The connector servers with the given members, for an entity that is made up and so not typed. */
 const connectorServers = (members: Record<string, unknown>): PullResult =>
   splitConnectorServersConfig({
@@ -884,6 +1252,80 @@ describe.each(WALKS)(
       }
     );
 
+    describe.each(HOSTILE_LISTS)('a list that has %s', (_what, make) => {
+      it.each(NAMES)(
+        'is read as the file holds it: a clear value of the member %s in it is refused',
+        (name) => {
+          const result = split({ holder: make({ [name]: CLEAR }) });
+
+          expect(isRefused(result)).toBe(true);
+          expect(result.findings[0].message).toContain(`holder[1].${name}`);
+          expect(JSON.stringify(result)).not.toContain(CLEAR);
+        }
+      );
+
+      it('is written when no entry of it holds a member that is called like a secret', () => {
+        const result = split({ holder: make({ other: CLEAR }) });
+
+        expect(isWritten(result)).toBe(true);
+      });
+    });
+
+    it.each(NAMES)(
+      'refuses a clear value of the member %s in an entry that a list inherits, or has, at the last place that is read place by place, and at the last place of a list over the bound',
+      (name) => {
+        const entry = (): Record<string, unknown> => ({ [name]: CLEAR });
+        const lists = [
+          [
+            sparse({ 0: { other: 'a' }, 999999: entry() }, LIST_BY_PLACE_BOUND),
+            'holder[999999]',
+          ],
+          [
+            sparseWithInherited({}, LIST_BY_PLACE_BOUND, 999999, entry()),
+            'holder[999999]',
+          ],
+          [
+            sparse({ 0: { other: 'a' }, 1000000: entry() }, 1000001),
+            'holder[1000000]',
+          ],
+        ] as [unknown[], string][];
+        for (const [list, place] of lists) {
+          const result = split({ holder: list });
+
+          expect(isRefused(result)).toBe(true);
+          expect(result.findings[0].message).toContain(`${place}.${name}`);
+          expect(JSON.stringify(result)).not.toContain(CLEAR);
+        }
+      }
+    );
+
+    it.each(NAMES)(
+      'refuses a clear value of the member %s that a proxy list gives with a length over the bound and its keys in reverse',
+      (name) => {
+        const list = new Proxy([{ other: 'a' }, { [name]: CLEAR }], {
+          get: (target, key, receiver) =>
+            key === 'length' ? 2000000 : Reflect.get(target, key, receiver),
+          ownKeys: (target) => Reflect.ownKeys(target).reverse(),
+        });
+        const result = split({ holder: list });
+
+        expect(isRefused(result)).toBe(true);
+        expect(result.findings[0].message).toContain(`holder[1].${name}`);
+      }
+    );
+
+    it.each(NAMES)(
+      'goes on looking at the other members of a list, as before, so that a clear value of the member %s in one of them is refused',
+      (name) => {
+        const list = [{ other: 'a' }] as unknown[] & Record<string, unknown>;
+        list.extra = { [name]: CLEAR };
+        const result = split({ holder: list });
+
+        expect(isRefused(result)).toBe(true);
+        expect(result.findings[0].message).toContain(`holder.extra.${name}`);
+      }
+    );
+
     it.each(NAMES)(
       'refuses the member %s once for each place when the name is written twice in other letters, and counts them',
       (name) => {
@@ -909,6 +1351,57 @@ describe.each(WALKS)(
         const result = split({ holder: { [name]: 'a-public-value' } });
 
         expect(isWritten(result)).toBe(true);
+      }
+    );
+  }
+);
+
+describe('the list of the connector servers', () => {
+  it('has an entry that is not an object refused once for each entry, in the order of the entries', () => {
+    const result = connectorServers({
+      remoteConnectorServers: ['one', { name: 'two' }, 'three', 'four'],
+    });
+
+    expect(isRefused(result)).toBe(true);
+    expect(result.findings[0].message).toContain(
+      'The member "remoteConnectorServers[0]" is not an object'
+    );
+    expect(result.findings[0].message).toContain(
+      '2 more places are refused as well.'
+    );
+  });
+
+  it('has a list that is not a list refused, and an entry of a list that has holes taken for no entry', () => {
+    expect(
+      isRefused(connectorServers({ remoteConnectorClients: 'not-a-list' }))
+    ).toBe(true);
+    expect(
+      isWritten(
+        connectorServers({
+          remoteConnectorClients: sparse({ 2: { name: 'one' } }, 5),
+        })
+      )
+    ).toBe(true);
+  });
+});
+
+describe.each(HOSTILE_LISTS)(
+  'a list of the connector servers that has %s',
+  (_what, make) => {
+    it.each(NAMES)(
+      'is refused, by the entry that holds a clear key, when the entry holds a clear value of the member %s',
+      (name) => {
+        const clear = connectorServers({
+          remoteConnectorServers: make({ name: 'rcs-one', [name]: CLEAR }),
+        });
+        const written = connectorServers({
+          remoteConnectorServers: make({ name: 'rcs-one', other: CLEAR }),
+        });
+
+        expect(isRefused(clear)).toBe(true);
+        expect(clear.findings[0].message).toContain('remoteConnectorServers');
+        expect(JSON.stringify(clear)).not.toContain(CLEAR);
+        expect(isWritten(written)).toBe(true);
       }
     );
   }

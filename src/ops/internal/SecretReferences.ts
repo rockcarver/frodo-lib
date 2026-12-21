@@ -225,11 +225,57 @@ const LIST_INDEX = /^(0|[1-9]\d*)$/;
 const LIST_LENGTH_LIMIT = 4294967295;
 
 /**
+ * The longest list that is read place by place (see {@link entryPlacesOf}): one million. A list that is longer is read by the
+ * places that it has as properties of its own, so that what the walk costs does not depend on a length that nothing holds.
+ */
+export const LIST_BY_PLACE_BOUND = 1000000;
+
+/**
+ * Whether the name of a property of a list is the name of an index, a place where the list can hold an entry: digits with no
+ * leading zero, below 4294967295. `01`, `-1`, `1.5`, `1e3` and `4294967295` are properties of the list and no entries.
+ * @param {string} name the name of the property
+ * @returns {boolean} true if the name is the name of an index
+ */
+export function isListIndexName(name: string): boolean {
+  return LIST_INDEX.test(name) && Number(name) < LIST_LENGTH_LIMIT;
+}
+
+/**
+ * The places of the entries of a list that a walk looks at, in ascending order, for both walks (the one that replaces a secret
+ * and the one that refuses it). The rule is the one of the file: what a file holds of a list is what `JSON.stringify` reads from
+ * it, every place from `0` to the length less one through the ordinary read of a property. So
+ * - the entries are never read through the iterator of the list, which a list can replace with one that yields nothing, and a
+ *   walk does not depend on the order or the number of what the list says its keys are;
+ * - a list of at most {@link LIST_BY_PLACE_BOUND} places is asked place by place whether it has an entry (`place in list`), so
+ *   that an entry that is an own property, one that is not enumerable, one that is a getter, one that the list inherits from its
+ *   prototype and one that a proxy serves are all places, and a hole is none (no step is made for it);
+ * - a list that is longer (it can be `4294967295` long and hold one entry) is not asked place by place, because no memory or
+ *   time is meant to go to a length: its places are the names of its own properties that are the name of an index (see
+ *   {@link isListIndexName}), as numbers, in ascending numeric order and not in the order of the names. An entry that such a
+ *   list only inherits, or that a proxy serves and does not name, is not a place.
+ * @param {unknown[]} list the list
+ * @returns {number[]} the places that the list has an entry at, in ascending order
+ */
+export function entryPlacesOf(list: unknown[]): number[] {
+  const length = Math.trunc(Number(list.length));
+  const places: number[] = [];
+  if (length > LIST_BY_PLACE_BOUND) {
+    for (const name of Object.getOwnPropertyNames(list)) {
+      if (isListIndexName(name)) places.push(Number(name));
+    }
+    return places.sort((place, other) => place - other);
+  }
+  for (let place = 0; place < length; place += 1) {
+    if (place in list) places.push(place);
+  }
+  return places;
+}
+
+/**
  * The members of an object or the entries of a list, as steps for the walk, in the order that the walk takes them: the members of
- * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place. The
- * entries of a list are the ones that the list has as properties of its own, so that a list with holes costs what it holds and
- * not what its length says (a list can be `4294967295` long and hold one entry), and a hole is no step. They are not read through
- * the iterator of the list, which a list can replace with one that yields nothing.
+ * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place, the
+ * places that {@link entryPlacesOf} gives. A list with holes costs what it holds and not what its length says, and a hole is no
+ * step.
  * @param {Record<string, unknown> | unknown[]} holder the object or list
  * @param {(string | number)[]} path where the holder is
  * @param {boolean} secret whether the holder stands below a member that is called like a secret
@@ -241,18 +287,12 @@ function stepsOf(
   secret: boolean
 ): Step[] {
   if (Array.isArray(holder)) {
-    return Object.getOwnPropertyNames(holder)
-      .filter(
-        (name) => LIST_INDEX.test(name) && Number(name) < LIST_LENGTH_LIMIT
-      )
-      .map(Number)
-      .sort((place, other) => place - other)
-      .map((place) => ({
-        holder,
-        key: String(place),
-        path: [...path, place],
-        secret,
-      }));
+    return entryPlacesOf(holder).map((place) => ({
+      holder,
+      key: String(place),
+      path: [...path, place],
+      secret,
+    }));
   }
   return Object.keys(holder)
     .sort(compareOrdinal)
