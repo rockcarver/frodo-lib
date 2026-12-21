@@ -34,8 +34,10 @@ export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
 /**
  * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
- * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. A name that only holds one of
- * these (`headerPassword`, `privateKey`) is not in the list: a member is looked at by its whole name.
+ * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. The names are `key`, `secret`,
+ * `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
+ * `privateKey` and `token`. A name that only holds one of these (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the
+ * list: a member is looked at by its whole name, and never by a part of it.
  */
 export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'key',
@@ -43,6 +45,13 @@ export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'password',
   'sharedkey',
   'clientsecret',
+  'apikey',
+  'accesstoken',
+  'bindpassword',
+  'keystorepassword',
+  'ldappassword',
+  'privatekey',
+  'token',
 ]);
 
 /** The characters of the type of an encrypted value. */
@@ -95,7 +104,8 @@ export function isEncryptedValue(value: unknown): boolean {
 }
 
 /**
- * Whether the name of a member is one that holds a secret: one of the five names, in any case and with or without `_` and `-`.
+ * Whether the name of a member is one that holds a secret: one of the names of {@link SECRET_MEMBER_NAMES}, in any case and with or
+ * without `_` and `-`, the whole name and not a part of it.
  * @param {string} name the name of the member
  * @returns {boolean} true for a name that holds a secret
  */
@@ -256,7 +266,7 @@ function stepsOf(
  * @param {string} typeWord the words of the type in the name of a reference, as they stand between dots (`connector`, `remote.proxy`)
  * @param {string} objectName the name of the object, as the tenant has it
  * @param {ReferenceNamer} namer the namer of the pull
- * @param {string} namedMembersBelow Optional. The member of the object below which the names of the five members count (a connector keeps its own properties below `configurationProperties`, and its schema has members called like a secret that hold objects); the place of a secret below it is told from there, and a secret elsewhere is told by its whole place. Default: every member counts, and the place is the whole place
+ * @param {string} namedMembersBelow Optional. The member of the object below which the names of the members that hold a secret count (a connector keeps its own properties below `configurationProperties`, and its schema has members called like a secret that hold objects); the place of a secret below it is told from there, and a secret elsewhere is told by its whole place. Default: every member counts, and the place is the whole place
  * @returns {ReplacedSecret[]} what was replaced, in the order of the walk
  */
 export function replaceSecrets({

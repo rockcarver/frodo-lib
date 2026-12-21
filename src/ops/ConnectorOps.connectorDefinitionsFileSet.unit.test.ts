@@ -9,7 +9,7 @@
  *   left out, the keys in order, every `${` escaped), and owns the folder `sync/connectors`. The golden folder is what a pull must
  *   write for two sample connectors, byte for byte; its files were derived by a script that does not use the code under test.
  * - A secret is never written in the clear and never makes the pull refuse the connector: a text that is not empty and not a
- *   reference at one of five member names below `configurationProperties`, a reference with a default, and an encrypted value
+ *   reference at one of the member names that hold a secret below `configurationProperties`, a reference with a default, and an encrypted value
  *   of the closed shape at any depth are replaced by a reference to an ESV, `&{esv.connector.<name>.<place>}`, and each
  *   reference is one `notice` finding of the connector that never holds the value. A reference without a default, `null`, an
  *   empty text and a member that is absent stay as they are and make no finding.
@@ -180,7 +180,20 @@ describe('splitConnectorDefinitionsConfig', () => {
     expect(text).toContain('"headerPassword": "password"');
   });
 
-  it.each(['key', 'secret', 'password', 'sharedKey', 'clientSecret'])(
+  it.each([
+    'key',
+    'secret',
+    'password',
+    'sharedKey',
+    'clientSecret',
+    'apiKey',
+    'accessToken',
+    'bindPassword',
+    'keyStorePassword',
+    'ldapPassword',
+    'privateKey',
+    'token',
+  ])(
     'replaces the member %s below the properties, whether it holds a text, a reference with a default or an encrypted value',
     (name) => {
       const word = name.toLowerCase();
@@ -204,24 +217,27 @@ describe('splitConnectorDefinitionsConfig', () => {
     }
   );
 
-  it('takes the five names in any case and with or without an underscore or a hyphen, and no other name', () => {
+  it('takes the twelve names in any case and with or without an underscore or a hyphen, and no other name', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector('zion', {
         Client_Secret: CLEAR,
         'shared-key': CLEAR,
         PASSWORD: CLEAR,
-        apiKey: CLEAR,
+        API_KEY: CLEAR,
+        'access-token': CLEAR,
+        Token: CLEAR,
         proxyPassword: CLEAR,
-        token: CLEAR,
+        tokenEndpoint: CLEAR,
+        privateKeyId: CLEAR,
       }),
     ]);
 
-    expect(findings).toHaveLength(3);
-    // a name that only holds one of the five is not one of them: nothing is guessed from the end of a name
+    expect(findings).toHaveLength(6);
+    // a name that only holds one of the twelve is not one of them: nothing is guessed from a part of a name
     expect(dataOf(fileSet).configurationProperties).toMatchObject({
-      apiKey: CLEAR,
       proxyPassword: CLEAR,
-      token: CLEAR,
+      tokenEndpoint: CLEAR,
+      privateKeyId: CLEAR,
     });
   });
 
@@ -292,7 +308,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     const { fileSet, findings } = splitConnectorDefinitionsConfig([
       connector(
         'zion',
-        { nested: { deeper: [{ token: encrypted() }] }, loose: open },
+        { nested: { deeper: [{ credential: encrypted() }] }, loose: open },
         { topLevel: encrypted('Zm9v') }
       ),
     ]);
@@ -300,14 +316,14 @@ describe('splitConnectorDefinitionsConfig', () => {
     expect(findings.map(({ message }) => message)).toEqual([
       noticeOf('configurationProperties.loose', '&{esv.connector.zion.loose}'),
       noticeOf(
-        'configurationProperties.nested.deeper[0].token',
-        '&{esv.connector.zion.nested.deeper.0.token}'
+        'configurationProperties.nested.deeper[0].credential',
+        '&{esv.connector.zion.nested.deeper.0.credential}'
       ),
       noticeOf('topLevel', '&{esv.connector.zion.toplevel}'),
     ]);
     const data = dataOf(fileSet);
-    expect(data.configurationProperties.nested.deeper[0].token).toBe(
-      '&{esv.connector.zion.nested.deeper.0.token}'
+    expect(data.configurationProperties.nested.deeper[0].credential).toBe(
+      '&{esv.connector.zion.nested.deeper.0.credential}'
     );
     expect(data.topLevel).toBe('&{esv.connector.zion.toplevel}');
     // not the closed shape (a member too many): it is the envelope of IDM all the same, and nothing of it stays
@@ -316,7 +332,7 @@ describe('splitConnectorDefinitionsConfig', () => {
     );
   });
 
-  it('counts the five names only below the properties of the connector: the schema of a property that is called password, and a member of the connector itself, are not secrets', () => {
+  it('counts the names only below the properties of the connector: the schema of a property that is called password, and a member of the connector itself, are not secrets', () => {
     const schema = {
       __ACCOUNT__: {
         properties: { password: { nativeName: 'password', type: 'string' } },
