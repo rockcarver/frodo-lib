@@ -25,7 +25,7 @@ import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { isRequestSegment } from '../utils/RequestPathUtils';
+import { isRequestSegment, listedIdOf } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
@@ -58,10 +58,10 @@ const defaultFields = [
  * The internal roles, apart from the internal system roles. The internal system roles are the seven roles that the platform
  * defines itself: `openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`. A role is one of them by its id, never by what it grants; the case of the letters, the compatibility forms of the letters (full width letters, the long s, the Kelvin sign, the dotless i), combining marks, format characters and dashes do not matter, so an id that folds onto one of the seven is one of them. No function of
  * this module reads, lists, exports, writes, imports or deletes one: a function that is given the id of one refuses it, and every
- * list, export and delete of all roles leaves them out. An id that is not one name (it holds a slash, `?`, `#` or `%`, starts or ends
+ * list, export and delete of all roles leaves them out. An id that is not one name (it holds a slash, `;`, `?`, `#` or `%`, starts or ends
  * with a blank, and so on) is refused by every function that takes an id, so that a spelling that a request layer or a server is known to read as the role does not reach one:
  * `openidm-admin `, `openidm%2Dadmin` and `x/../openidm-admin` are refused, and so is `openidm-admin;x`, which names the role before
- * the `;` (the part before a `;` has to be one name too). The comparison folds the id (see `canonicalInternalRoleId`: case,
+ * the `;` (a `;` anywhere in an id is refused). The comparison folds the id (see `canonicalInternalRoleId`: case,
  * compatibility forms, combining marks, format and control characters, dashes, Hangul fillers) because the platform's own matching
  * of ids is not verified; it does not cover a server that normalises the path before it parses it. A custom role whose id folds
  * onto one of the seven is refused by these functions and left out of their lists, and no function reads or deletes it.
@@ -78,7 +78,7 @@ export type InternalRole = {
    * Create internal role. A role whose `_id` is the id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {InternalRoleSkeleton} roleData internal role data
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the data holds an `_id` that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
+   * @throws {FrodoError} If the data holds an `_id` that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   createInternalRole(
     roleData: InternalRoleSkeleton
@@ -87,7 +87,7 @@ export type InternalRole = {
    * Read internal role. The id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
+   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   readInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
@@ -107,7 +107,7 @@ export type InternalRole = {
    * @param {string} roleId internal role uuid
    * @param {InternalRoleSkeleton} roleData internal role data
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the id, or the `_id` of the data, is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then: no function updates one.
+   * @throws {FrodoError} If the id, or the `_id` of the data, is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then: no function updates one.
    */
   updateInternalRole(
     roleId: string,
@@ -117,7 +117,7 @@ export type InternalRole = {
    * Delete internal role. The id of an internal system role is refused: only `frodo.roleSystem.deleteInternalSystemRole` deletes one.
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleSkeleton>} a promise that resolves to an internal role object
-   * @throws {FrodoError} If the role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): `frodo.roleSystem.deleteInternalSystemRole` deletes those, and only it. Nothing is requested then.
+   * @throws {FrodoError} If the role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): `frodo.roleSystem.deleteInternalSystemRole` deletes those, and only it. Nothing is requested then.
    */
   deleteInternalRole(roleId: string): Promise<InternalRoleSkeleton>;
   /**
@@ -146,7 +146,7 @@ export type InternalRole = {
    * Export internal role. The response can be saved to file as is. The id of an internal system role is refused (see `frodo.roleSystem`).
    * @param {string} roleId internal role uuid
    * @returns {Promise<InternalRoleExportInterface} Promise resolving to an InternalRoleExportInterface object.
-   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
+   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`). Nothing is requested then.
    */
   exportInternalRole(roleId: string): Promise<InternalRoleExportInterface>;
   /**
@@ -168,7 +168,7 @@ export type InternalRole = {
    * @param {string} roleId internal role uuid
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton>} Promise resolving to an internal role object.
-   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
+   * @throws {FrodoError} If the id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
    */
   importInternalRole(
     roleId: string,
@@ -179,7 +179,7 @@ export type InternalRole = {
    * @param {string} roleName internal role name
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton>} Promise resolving to an internal role object.
-   * @throws {FrodoError} If the entry of the import data that has the name has an id that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
+   * @throws {FrodoError} If the entry of the import data that has the name has an id that is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`): it is not written, and nothing is requested for it.
    */
   importInternalRoleByName(
     roleName: string,
@@ -189,7 +189,7 @@ export type InternalRole = {
    * Import first internal role. The import data is usually read from an internal role export file. Only the first role of the import data is imported. A first role that has the id of an internal system role is refused: it is not written (see `frodo.roleSystem`).
    * @param {InternalRoleExportInterface} importData internal role import data.
    * @returns {Promise<InternalRoleSkeleton[]>} a promise resolving to an array that holds the imported internal role
-   * @throws {FrodoError} If the import data holds no internal role, or the first role cannot be imported, which is the case when its id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`) (nothing is requested for it).
+   * @throws {FrodoError} If the import data holds no internal role, or the first role cannot be imported, which is the case when its id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank), or is the id of an internal system role (see `frodo.roleSystem`) (nothing is requested for it).
    */
   importFirstInternalRole(
     importData: InternalRoleExportInterface
@@ -204,13 +204,13 @@ export type InternalRole = {
     resultCallback?: ResultCallback<InternalRoleSkeleton>
   ): Promise<InternalRoleSkeleton[]>;
   /**
-   * Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.
+   * Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). A role whose id holds a `;` is no finding here and is written as a file, but `pushInternalRolesConfig` refuses that file, so such a role does not round-trip. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what the tenant answered with that is not in it
    * @throws {FrodoError} if the internal roles cannot be read
    */
   pullInternalRolesConfig(): Promise<PullResult>;
   /**
-   * Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.
+   * Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name, with no `;` anywhere in it, and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`, `a;b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.
    * @param {FileSetReader} reader the reader of the file set
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for every file, in the order of the ids, each with the id of the role (the path of the file when it could not be used) and the error, if there was one
    * @throws {FrodoError} if the reader cannot list the folder `internal-roles`
@@ -576,7 +576,7 @@ export async function deleteInternalRoleByName({
     });
     if (roles.length == 1) {
       return await deleteInternalRole({
-        roleId: roles[0]._id,
+        roleId: listedIdOf(roles[0]) as string,
         state,
       });
     }
@@ -607,14 +607,16 @@ export async function deleteInternalRoles({
     });
     const deleted: InternalRoleSkeleton[] = [];
     for (const role of roles) {
+      // the id as an own data property, read once (see `listedIdOf`): what is checked is what is sent
+      const roleId = listedIdOf(role) as string;
       debugMessage({
-        message: `InternalRoleOps.deleteInternalRoles: '${role['_id']}'`,
+        message: `InternalRoleOps.deleteInternalRoles: '${typeof roleId === 'string' ? roleId : 'an id that is not text'}'`,
         state,
       });
       try {
         deleted.push(
           await deleteInternalRole({
-            roleId: role['_id'],
+            roleId,
             state,
           })
         );
@@ -1180,7 +1182,8 @@ export async function mergeInternalRolesConfig({
  * Pull the internal roles: read every role with `readInternalRoles`, one request for each page of the list (the roles of a tenant
  * fit in one), as the tenant has them (no value of the state is put back as a placeholder, which an export would do), and split
  * them. A read that fails gives no file set, as a failed read does: an empty file set would own the folder `internal-roles`, and
- * a consumer that cleans an owned folder would remove every role that it holds.
+ * a consumer that cleans an owned folder would remove every role that it holds. A role whose id holds a `;` is written as a file and
+ * is no finding, but the push refuses that file, so such a role does not round-trip.
  * @param {State} state the state
  * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
  * @throws {FrodoError} if the internal roles cannot be read
@@ -1197,7 +1200,8 @@ export async function pullInternalRolesConfig({
  * Push the internal roles: merge the files of the folder `internal-roles` and write each role with `importInternalRoles`, one
  * request for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is
  * empty. A file that cannot be used, and a role that the tenant refuses, are the error of their outcome, and the other roles are
- * pushed. The push takes no result callback: the outcomes say how it ended.
+ * pushed. A file whose id is not one name, with no `;` anywhere in it, is refused and nothing is sent for it. The push takes no result
+ * callback: the outcomes say how it ended.
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the role, or the path of the file when it could not be used, and the error

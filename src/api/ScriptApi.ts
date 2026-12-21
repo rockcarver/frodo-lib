@@ -3,6 +3,7 @@ import Constants from '../shared/Constants';
 import { State } from '../shared/State';
 import { getCurrentRealmPath } from '../utils/ForgeRockUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
+import { assertPlainId } from '../utils/RequestPathUtils';
 import { type IdObjectSkeletonInterface, type PagedResult } from './ApiTypes';
 import { generateAmApi } from './BaseApi';
 
@@ -206,9 +207,11 @@ export async function putScript({
 }
 
 /**
- * Delete script by id
+ * Delete script by id. The id is the one that a caller typed or that the tenant listed (a delete by name and a delete of every
+ * script take it from a list), so it is checked here, before any request: a script id is a plain id.
  * @param {String} scriptId script uuid
  * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
+ * @throws {Error} if the script id is not a plain id (one name that holds no `;`, see `assertPlainId`): the message never holds it and nothing is requested
  */
 export async function deleteScript({
   scriptId,
@@ -217,6 +220,7 @@ export async function deleteScript({
   scriptId: string;
   state: State;
 }): Promise<ScriptSkeleton> {
+  assertPlainId(scriptId, 'script id');
   const urlString = util.format(
     scriptURLTemplate,
     state.getHost(),
@@ -234,9 +238,11 @@ export async function deleteScript({
 }
 
 /**
- * Delete script by name
- * @param {String} scriptId script name
+ * Delete script by name. The script is deleted by the id that the tenant lists for it, and `deleteScript` checks that id before it
+ * sends the request.
+ * @param {String} scriptName script name
  * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
+ * @throws {Error} if no script has the name, or if the id that the tenant lists is not a plain id (nothing is deleted then)
  */
 export async function deleteScriptByName({
   scriptName,

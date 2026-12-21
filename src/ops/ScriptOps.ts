@@ -32,6 +32,7 @@ import {
   applyNameCollisionPolicy,
   getCurrentRealmName,
 } from '../utils/ForgeRockUtils';
+import { listedIdOf } from '../utils/RequestPathUtils';
 import { isScriptValid } from '../utils/ScriptValidationUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { assertEsvPlaceholdersBeforeWrite } from './internal/EsvPlaceholderPrecondition';
@@ -141,14 +142,14 @@ export type Script = {
    * Delete script
    * @param {string} scriptId script id
    * @returns {Promise<ScriptSkeleton>} promise that resolves to a script object
-   * @throws {FrodoError} If the script id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the script id is not a plain id: it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank. It is refused before any request, and nothing is sent. If the script cannot be deleted.
    */
   deleteScript(scriptId: string): Promise<ScriptSkeleton>;
   /**
    * Delete script by name. Only a script whose name is the given name is deleted.
    * @param {String} scriptName script name
    * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
-   * @throws {FrodoError} If no script has the name, or more than one has: nothing is deleted then. A script that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} If no script has the name, or more than one has: nothing is deleted then. If the id that the tenant lists for the script is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): the script is not deleted, no request for it is sent, and the error names the script by its name, never by the id.
    */
   deleteScriptByName(scriptName: string): Promise<ScriptSkeleton>;
   /**
@@ -156,7 +157,7 @@ export type Script = {
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @param {ScriptFilter} filter Optional script filter
    * @returns {Promise<ScriptSkeleton[]>} a promise that resolves to an array of script objects
-   * @throws {FrodoError} A script that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} A script that the tenant lists with an id that is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank) is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it, and the others are still tried.
    */
   deleteScripts(
     resultCallback?: ResultCallback<ScriptSkeleton>,
@@ -841,9 +842,11 @@ export async function updateScriptSource({
 }
 
 /**
- * Delete script
+ * Delete script. The id is checked before any request (a script id is a plain id: see `deleteScript` of the api layer), whether a
+ * caller typed it or a list that the tenant gave held it.
  * @param {string} scriptId script uuid
  * @returns {Promise<ScriptSkeleton>} a promise resolving to a script object
+ * @throws {FrodoError} If the script id is not a plain id: nothing is sent. If the script cannot be deleted.
  */
 export async function deleteScript({
   scriptId,
@@ -866,7 +869,7 @@ export async function deleteScript({
  * Delete script by name. Only a script whose name is the given name is deleted.
  * @param {String} scriptName script name
  * @returns {Promise<ScriptSkeleton>} a promise that resolves to a script object
- * @throws {FrodoError} If no script has the name, if more than one has, or if the script cannot be deleted.
+ * @throws {FrodoError} If no script has the name, if more than one has, if the id that the tenant lists for the script is not a plain id (nothing is sent for it), or if the script cannot be deleted.
  */
 export async function deleteScriptByName({
   scriptName,
@@ -876,7 +879,8 @@ export async function deleteScriptByName({
   state: State;
 }): Promise<ScriptSkeleton> {
   try {
-    // the script is looked up by its name and deleted by the id that the tenant lists for it: the id is checked before it is sent
+    // the script is looked up by its name and deleted by the id that the tenant lists for it: `_deleteScript` (the api layer) checks
+    // that id, which is text that the tenant gave, before it sends the request, and the error names the script by its name
     const scripts = await _findScriptsByName({ scriptName, state });
     if (scripts.length === 0) {
       throw new Error(`Script with name ${scriptName} does not exist.`);
@@ -888,7 +892,10 @@ export async function deleteScriptByName({
       );
     }
     const [script] = scripts;
-    return await _deleteScript({ scriptId: script._id, state });
+    return await _deleteScript({
+      scriptId: listedIdOf(script) as string,
+      state,
+    });
   } catch (error) {
     throw new FrodoError(
       `Error deleting ${getCurrentRealmName(state) + ' realm'} script ${scriptName}`,
@@ -922,7 +929,7 @@ export async function deleteScripts({
       `Error deleting ${getCurrentRealmName(state) + ' realm'} script ${script.name}`,
       deleteScript,
       {
-        scriptId: script._id,
+        scriptId: listedIdOf(script) as string,
         state,
       }
     );

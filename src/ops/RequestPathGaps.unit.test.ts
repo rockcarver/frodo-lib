@@ -105,24 +105,14 @@ type Case = {
   except?: string[];
 };
 
+// `script.deleteScript` and `service.deleteFullService` are not in this list any more: they refuse an id that is not a plain id (one
+// name that holds no `;`) before any request, as the other functions of their groups do. Their rows are in
+// `DeleteFunctions.oddIds.unit.test.ts`.
 const CASES: Case[] = [
-  {
-    name: 'script.deleteScript',
-    call: (f, id) => f.script.deleteScript(id),
-    requests: (id) => [`DELETE ${AM}/scripts/${id}`],
-  },
   {
     name: 'oauth2oidc.client.deleteOAuth2Client',
     call: (f, id) => f.oauth2oidc.client.deleteOAuth2Client(id),
     requests: (id) => [`DELETE ${AM}/realm-config/agents/OAuth2Client/${id}`],
-  },
-  {
-    name: 'service.deleteFullService',
-    call: (f, id) => f.service.deleteFullService(id),
-    requests: (id) => [
-      `POST ${AM}/realm-config/services/${id}?_action=nextdescendents`,
-      `DELETE ${AM}/realm-config/services/${id}`,
-    ],
   },
   {
     name: 'cloud.secret.deleteSecret',
@@ -173,7 +163,7 @@ describe.each(CASES)('$name', ({ call, requests, except = [] }) => {
 });
 
 describe('a service of a realm', () => {
-  test('whose id is the id of a federation service of the global configuration is sent: nothing refuses a slash in the id of a service of a realm', async () => {
+  test('whose id is the id of a federation service of the global configuration is sent: `federation/<name>` is the one id of a service that may hold a slash, in a realm as well', async () => {
     await frodo.service.deleteFullService('federation/common');
 
     expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
@@ -218,16 +208,6 @@ describe('an id that is not text is written into the path as text, and the reque
   // cannot know that the slot was meant to hold text. The named consequence of removing the check of each function
   test.each([
     [
-      'deleteScript(null)',
-      (f: Frodo) => f.script.deleteScript(null as never),
-      [`DELETE ${AM}/scripts/null`],
-    ],
-    [
-      'deleteScript({})',
-      (f: Frodo) => f.script.deleteScript({} as never),
-      [`DELETE ${AM}/scripts/{}`],
-    ],
-    [
       'deleteManagedObject(type, undefined)',
       (f: Frodo) =>
         f.idm.managed.deleteManagedObject('alpha_user', undefined as never),
@@ -267,12 +247,6 @@ describe('a `?` in an id addresses the object before it', () => {
   // the first `?` starts the query, so `x?y` is the object `x`: the request that deletes `x?y` deletes `x`. The ids that the
   // functions are given by a person or a tenant are checked by the caller that knows that they are ids, not by the guard
   test.each([
-    [
-      'deleteScript',
-      (f: Frodo) => f.script.deleteScript(`${MARK}?_action=x`),
-      `DELETE ${AM}/scripts/${MARK}?_action=x`,
-      `${AM}/scripts/${MARK}`,
-    ],
     [
       'deleteConfigEntity',
       (f: Frodo) => f.idm.config.deleteConfigEntity(`${MARK}?b=c`),
