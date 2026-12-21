@@ -2860,10 +2860,10 @@ releases missed):
   `frodo.idm.config.pullConnectorServersConfig` and
   `frodo.idm.config.pullIdmAuthenticationConfig` decided by the name of a member
   whether it holds a secret, and knew five names: `key`, `secret`, `password`,
-  `sharedKey` and `clientSecret`. They now
-  know twelve: `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`,
-  `ldapPassword`, `privateKey` and `token` are added, in any case and with or
-  without `_` and `-` (`api_key` and `ACCESS-TOKEN` count). A name is taken
+  `sharedKey` and `clientSecret`. They now know twelve: `apiKey`,
+  `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
+  `privateKey` and `token` are added, in any case and with or without `_` and
+  `-` (`api_key` and `ACCESS-TOKEN` count). A name is taken
   whole and never by a part of it, so `tokenEndpoint`, `tokenType`,
   `privateKeyId` and `headerPassword` are still not looked at. What a pull does
   at a member with one of the seven names is what it did for the five: for a
