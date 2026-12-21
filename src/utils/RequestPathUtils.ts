@@ -88,8 +88,9 @@ const NOT_PLAIN_ID_RULE =
 
 /**
  * Refuse an id that a function is about to put into the path of a request and that is not a plain id (see `isPlainId`), before
- * any request is made. The message holds what the id was meant to be and never the value, so that nothing that the tenant listed
- * (a control character, a bidirectional mark) reaches a terminal or a log through it, and it holds no request.
+ * any request is made. The message of this refusal holds what the id was meant to be and never the value, so that nothing that the
+ * tenant listed (a control character, a bidirectional mark) reaches a terminal or a log through it, and it holds no request. The
+ * messages of the functions that wrap this refusal may still name the object that they were deleting.
  * @param {unknown} value the id, as it was listed or given
  * @param {string} what what the value is, in the words of the message (`script id`): a fixed text, never the value
  * @throws {Error} if the value is not a plain id; nothing is requested then
