@@ -507,6 +507,42 @@ describe('input that a tenant never sends and a caller can give, in the walk tha
   );
 
   it.each(NAMES)(
+    'replaces every text of a list that has holes at the member %s, and goes on with the members after it',
+    (name) => {
+      const list = sparse({ 2: CLEAR, 4: { inner: CLEAR } });
+      const { data, replaced } = walk({
+        [name]: list,
+        zlast: { [name]: CLEAR },
+      });
+
+      const base = referenceAt([name]).slice(0, -1);
+      expect(JSON.stringify(data)).not.toContain(CLEAR);
+      expect(replaced.map(({ path }) => path)).toEqual([
+        [name, 2],
+        [name, 4, 'inner'],
+        ['zlast', name],
+      ]);
+      expect(list[2]).toBe(`${base}.2}`);
+      expect(Object.keys(list)).toEqual(['2', '4']);
+    }
+  );
+
+  it.each(NAMES)(
+    'finds the member %s that stands after a list that has holes, and in an entry of it',
+    (name) => {
+      // a text in a list that is no member of a secret is no secret
+      const list = sparse({ 1: { [name]: CLEAR }, 3: ['a-public-text'] });
+      const { data, replaced } = walk({ '0holes': list, [name]: CLEAR });
+
+      expect(JSON.stringify(data)).not.toContain(CLEAR);
+      expect(replaced.map(({ path }) => path)).toEqual([
+        ['0holes', 1, name],
+        [name],
+      ]);
+    }
+  );
+
+  it.each(NAMES)(
     'takes the members of an object below the member %s that are numbers or look like them as members like the others, and replaces their texts',
     (name) => {
       const { data, replaced } = walk({

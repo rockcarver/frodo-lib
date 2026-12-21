@@ -232,7 +232,9 @@ function stepsOf(
   secret: boolean
 ): Step[] {
   if (Array.isArray(holder)) {
-    return holder.map((_, place) => ({
+    // `Array.from` takes a hole of a list for an entry that holds `undefined`, where `map` keeps the hole and the walk, which
+    // stops at a step that is not there, would stop at it and leave what comes after it as it is
+    return Array.from(holder, (_, place) => ({
       holder,
       key: String(place),
       path: [...path, place],
