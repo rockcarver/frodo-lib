@@ -23,6 +23,7 @@ import {
   assertPlainId,
   isPlainId,
   isRequestSegment,
+  listedIdOf,
 } from './RequestPathUtils';
 
 describe('isRequestSegment', () => {
@@ -445,6 +446,76 @@ describe('isPlainId and assertPlainId: the id that a list of the tenant gave', (
         isRequestSegment(candidate) && !candidate.includes(';')
       );
     }
+  });
+});
+
+describe('listedIdOf: the id of an entry of a list that the tenant gave', () => {
+  it('answers the own data property _id, whatever it holds, and does not look at it', () => {
+    for (const value of ['a', '', 'a?b', 7, null, undefined, ['a'], { a: 1 }]) {
+      expect(listedIdOf({ _id: value })).toBe(value);
+    }
+  });
+
+  it('answers undefined for an entry that is not an object, and for an object without an own _id', () => {
+    for (const entry of [
+      undefined,
+      null,
+      'a',
+      7,
+      true,
+      [],
+      {},
+      { id: 'a' },
+      // a sparse list has holes, and a hole has no id
+      [, 'a'],
+    ]) {
+      expect(listedIdOf(entry)).toBeUndefined();
+    }
+  });
+
+  it('answers undefined for an _id that the object inherits: only an own property counts', () => {
+    expect(listedIdOf(Object.create({ _id: 'a' }))).toBeUndefined();
+    class Entry {
+      get _id() {
+        return 'a';
+      }
+    }
+    expect(listedIdOf(new Entry())).toBeUndefined();
+  });
+
+  it('answers undefined for a getter and never runs it: a getter may answer another value the next time', () => {
+    const getter = jest.fn(() => 'a');
+    const entry = Object.defineProperty({}, '_id', {
+      enumerable: true,
+      get: getter,
+    });
+
+    expect(listedIdOf(entry)).toBeUndefined();
+    expect(getter).not.toHaveBeenCalled();
+  });
+
+  it('answers undefined, and does not throw, for an entry that cannot be read', () => {
+    const revoked = Proxy.revocable({ _id: 'a' }, {});
+    revoked.revoke();
+    const trap = new Proxy(
+      { _id: 'a' },
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('a trap that throws');
+        },
+      }
+    );
+
+    expect(listedIdOf(revoked.proxy)).toBeUndefined();
+    expect(listedIdOf(trap)).toBeUndefined();
+  });
+
+  it('reads the value once and holds no reference to the entry afterwards', () => {
+    const entry = { _id: 'a' };
+    const id = listedIdOf(entry);
+    entry._id = 'b';
+
+    expect(id).toBe('a');
   });
 });
 

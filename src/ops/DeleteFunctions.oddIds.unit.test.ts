@@ -636,6 +636,27 @@ const HOSTILE_ENTITIES: [string, Item][] = [
     },
   ],
   [
+    'an entry that is a revoked proxy',
+    () => {
+      const revoked = Proxy.revocable({}, {});
+      revoked.revoke();
+      return revoked.proxy;
+    },
+  ],
+  [
+    'an entry whose own property read throws (a proxy trap)',
+    (e) =>
+      new Proxy(
+        { ...e },
+        {
+          getOwnPropertyDescriptor() {
+            throw new Error(`${MARK} boom`);
+          },
+        }
+      ),
+  ],
+  ['an entry that is not an object', () => `${MARK} not an object`],
+  [
     'an id that is a getter that throws',
     (e) =>
       Object.defineProperty({ ...e }, '_id', {
@@ -646,6 +667,18 @@ const HOSTILE_ENTITIES: [string, Item][] = [
       }),
   ],
 ];
+
+/**
+ * The entries that fail the read of the list itself, before the function reaches its first delete: the outcome is the same for
+ * the code before this change, and no request is made for the entry. Written as the name of the function, a bar and the entry.
+ */
+const READ_OF_THE_LIST_FAILS = new Set([
+  'role.deleteInternalRoles | an id that is a getter that throws',
+  'script.deleteScripts | an entry that is a revoked proxy',
+  'role.deleteInternalRoles | an entry that is a revoked proxy',
+  'service.deleteFullServices | an entry that is a revoked proxy',
+  'service.getFullServices | an entry that is a revoked proxy',
+]);
 
 /** the scenarios of a list whose entries the function reads one by one, where a hostile entry reaches the delete */
 const LIST_SCENARIOS_FOR_HOSTILE_ENTITIES = [
@@ -670,12 +703,10 @@ describe.each(
       );
 
       expect(run.calls.some(({ url }) => url.includes(MARK))).toBe(false);
-      if (
-        scenario.method === 'role.deleteInternalRoles' &&
-        what === 'an id that is a getter that throws'
-      ) {
-        // the read of the list of roles leaves the system roles out of each page, and reads the id of every entry to do so: an entry
-        // that cannot be read fails the read of the list, before any delete, so nothing at all is deleted
+      if (READ_OF_THE_LIST_FAILS.has(`${scenario.method} | ${what}`)) {
+        // the read of the list itself touches the entry before any delete (the roles leave the system roles out of each page, and the
+        // others read a property of every entry), so the call fails as a whole, as it did before this change: nothing at all is
+        // deleted, and the failure is not one that this change makes
         expect(run.rejected).toBe(true);
         expect(run.deletes).toEqual([]);
         return;
@@ -692,6 +723,34 @@ describe.each(
       expect(handled).toHaveLength(2);
     }
   );
+});
+
+describe.each(
+  SCENARIOS.filter((s) =>
+    LIST_SCENARIOS_FOR_HOSTILE_ENTITIES.includes(s.method)
+  )
+)('$method: a list with a hole in it', (scenario) => {
+  test('the hole is skipped, the other two entries are handled, and no request is made for the hole', async () => {
+    calls.length = 0;
+    const sparse: unknown[] = [];
+    sparse[0] = scenario.entity?.(GOOD_FIRST);
+    sparse[2] = scenario.entity?.(GOOD_LAST);
+    script = scenario.tenant(sparse);
+    const errors: Failure[] = [];
+
+    await scenario.run(cloud, [], (e) => {
+      if (e) errors.push(e);
+    });
+
+    expect(errors).toEqual([]);
+    const handled = writes(scenario, {
+      calls: [...calls],
+      deletes: calls.filter((c) => c.method === 'DELETE').map((c) => c.url),
+    } as Run);
+    expect(handled.sort()).toEqual(
+      [GOOD_FIRST, GOOD_LAST].map((id) => scenario.deleteUrl(id)).sort()
+    );
+  });
 });
 
 describe.each(SCENARIOS.filter((s) => s.items === 1))(
