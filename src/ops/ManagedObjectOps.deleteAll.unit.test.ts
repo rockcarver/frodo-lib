@@ -25,14 +25,14 @@ type Row = { _id: string; userName: string };
 const calls: Call[] = [];
 
 /** The text that a failed request carries in its headers: no error and no message may show it. */
-const BEARER = 'zz-bearer-token-4711';
+const SAMPLE_TOKEN = 'zz-sample-credential-4711';
 
-/** A failed request the way axios makes it: the request that failed is on the error, with the bearer token in its headers. */
+/** A failed request the way axios makes it: the request that failed is on the error, with a sample token in its headers. */
 function failure(status: number, call: Call): AxiosError {
   const config = {
     url: call.url,
     method: call.method.toLowerCase(),
-    headers: new AxiosHeaders({ Authorization: `Bearer ${BEARER}` }),
+    headers: new AxiosHeaders({ Authorization: `Bearer ${SAMPLE_TOKEN}` }),
   };
   return new AxiosError(
     `Request failed with status code ${status}`,
@@ -225,7 +225,7 @@ function expectNoRequestIn(error: FrodoError) {
     JSON.stringify(error),
     inspect(error, { depth: 10 }),
   ]) {
-    expect(shown).not.toContain(BEARER);
+    expect(shown).not.toContain(SAMPLE_TOKEN);
   }
 }
 
