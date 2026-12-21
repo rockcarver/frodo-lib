@@ -414,7 +414,7 @@ describe('repairKeepsAMember(): a repair that leaves a member other than the res
   ])(
     '28: %s is no object to repair: nothing can be relied on',
     (_name, value) => {
-      expect(repairKeepsAMember(value, ['clientId', '_id'])).toBe(false);
+      expect(repairKeepsAMember(value, ['clientId', '_id', '0'])).toBe(false);
     }
   );
 
