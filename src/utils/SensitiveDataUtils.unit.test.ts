@@ -486,6 +486,32 @@ describe('removeUserInfo', () => {
     'https://openam-matrix.example.com/am#a@b',
     'https://openam-matrix.example.com?mail=a@b',
     'https://openam-matrix.example.com#a@b',
+    // an at sign after the end of the authority, in the forms that a parser reads with other slash counts
+    'https://openam-matrix.example.com/am?x=a@b',
+    'https://openam-matrix.example.com/a@b',
+    'http:///openam-matrix.example.com/am',
+    'https:/openam-matrix.example.com/am',
+    'https:openam-matrix.example.com/am',
+    'https:////openam-matrix.example.com/a@b',
+    // a backslash without user info: it ends the host of http, https, ws, wss and ftp
+    'https://openam-matrix.example.com\\am',
+    'https:\\\\openam-matrix.example.com\\am',
+    'https:/\\openam-matrix.example.com/am',
+    'https://openam-matrix.example.com\\a@b',
+    'https:\\\\openam-matrix.example.com\\a@b',
+    'https://user\\a@b',
+    'https://openam-matrix.example.com/am\\a@b',
+    // another scheme: two slashes make an authority, one or three do not
+    'svn+ssh://openam-matrix.example.com/a@b',
+    'svn+ssh:/a@b',
+    'svn+ssh:///a@b',
+    'a:///a@a',
+    // blanks in front of a URL that a parser skips, and tabs and line breaks that it drops
+    '  https://openam-matrix.example.com/am',
+    '\n\thttps://openam-matrix.example.com/am',
+    'ht\ttps://openam-matrix.example.com/am',
+    'https:/\n/openam-matrix.example.com/am',
+    'https://open\nam-matrix.example.com/am',
     '',
     '   ',
     'not a url',
@@ -630,6 +656,134 @@ describe('removeUserInfo', () => {
       'wss://user:Pw1@openam-matrix.example.com/am',
       'wss://openam-matrix.example.com/am',
     ],
+    // the slashes after the scheme: a parser reads a special scheme with any number of them
+    [
+      'one slash after the scheme',
+      'https:/user:Pw1@openam-matrix.example.com/am',
+      'https:/openam-matrix.example.com/am',
+    ],
+    [
+      'no slash after the scheme',
+      'https:user:Pw1@openam-matrix.example.com/am',
+      'https:openam-matrix.example.com/am',
+    ],
+    [
+      'three slashes after the scheme',
+      'http:///user:Pw1@openam-matrix.example.com/am',
+      'http:///openam-matrix.example.com/am',
+    ],
+    [
+      'four slashes after the scheme',
+      'https:////user:Pw1@openam-matrix.example.com/am',
+      'https:////openam-matrix.example.com/am',
+    ],
+    [
+      'backslashes after the scheme',
+      'https:\\\\user:Pw1@openam-matrix.example.com/am',
+      'https:\\\\openam-matrix.example.com/am',
+    ],
+    [
+      'a slash and a backslash after the scheme',
+      'https:/\\user:Pw1@openam-matrix.example.com/am',
+      'https:/\\openam-matrix.example.com/am',
+    ],
+    [
+      'a backslash that ends the authority',
+      'https://user:Pw1@openam-matrix.example.com\\am',
+      'https://openam-matrix.example.com\\am',
+    ],
+    [
+      'an upper case scheme and three slashes',
+      'HTTPS:///User:Pw1@Openam-Matrix.Example.com/am',
+      'HTTPS:///Openam-Matrix.Example.com/am',
+    ],
+    [
+      'three slashes and a web socket',
+      'ws:///user:Pw1@openam-matrix.example.com',
+      'ws:///openam-matrix.example.com',
+    ],
+    [
+      'an other scheme: a backslash is a character of the user name',
+      'svn+ssh://us\\er:Pw1@openam-matrix.example.com/am',
+      'svn+ssh://openam-matrix.example.com/am',
+    ],
+    // blanks in front of the URL: the parser skips them, they are kept
+    [
+      'blanks in front of the URL',
+      '  https://user:Pw1@openam-matrix.example.com/am',
+      '  https://openam-matrix.example.com/am',
+    ],
+    [
+      'a line break and a control character in front of the URL',
+      '\n\u0001https://user:Pw1@openam-matrix.example.com/am',
+      '\n\u0001https://openam-matrix.example.com/am',
+    ],
+    [
+      'blanks in front of an other scheme',
+      ' svn+ssh://user:Pw1@openam-matrix.example.com/am',
+      ' svn+ssh://openam-matrix.example.com/am',
+    ],
+    [
+      'blanks in front of two slashes',
+      ' //user:Pw1@openam-matrix.example.com/am',
+      ' //openam-matrix.example.com/am',
+    ],
+    [
+      'blanks in front of a host without a scheme',
+      ' user:Pw1@openam-matrix.example.com/am',
+      ' openam-matrix.example.com/am',
+    ],
+    // tabs and line breaks: the parser drops them wherever they stand
+    [
+      'a tab in the scheme',
+      'ht\ttps://user:Pw1@openam-matrix.example.com/am',
+      'ht\ttps://openam-matrix.example.com/am',
+    ],
+    [
+      'a line break in the slashes',
+      'https:/\n/user:Pw1@openam-matrix.example.com/am',
+      'https:/\n/openam-matrix.example.com/am',
+    ],
+    [
+      'a carriage return in the slashes',
+      'https:/\r/user:Pw1@openam-matrix.example.com/am',
+      'https:/\r/openam-matrix.example.com/am',
+    ],
+    [
+      'a line break and a carriage return after the scheme',
+      'https:\r\n///user:Pw1@openam-matrix.example.com/am',
+      'https:\r\n///openam-matrix.example.com/am',
+    ],
+    [
+      'tabs and line breaks in the user info',
+      'https://us\ter:P\nw1@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'tabs in an other scheme',
+      'svn+\tssh:/\t/user:Pw1@openam-matrix.example.com/am',
+      'svn+\tssh:/\t/openam-matrix.example.com/am',
+    ],
+    [
+      'a tab in front of the user info',
+      'https://\tuser:Pw1@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'a tab in the user info of a host without a scheme',
+      'us\ter:Pw1@openam-matrix.example.com/am',
+      'openam-matrix.example.com/am',
+    ],
+    [
+      'a tab in front of a host without a scheme',
+      '\tuser:Pw1@openam-matrix.example.com/am',
+      'openam-matrix.example.com/am',
+    ],
+    [
+      'a tab in the host',
+      'https://user:Pw1@openam\t-matrix.example.com/am',
+      'https://openam\t-matrix.example.com/am',
+    ],
   ])(
     '2: %s: the user info is removed whole, the rest stays',
     (_what, host, expected) => {
@@ -695,6 +849,18 @@ describe('removeUserInfo', () => {
       'a million of letter and colon': 'a:'.repeat(500_000),
       'a million of dot and letter and an at sign at the very end': `${'a.'.repeat(500_000)}@`,
       'a user info of a million characters': `https://${'u'.repeat(1_000_000)}@openam-matrix.example.com/am`,
+      'a hundred thousand slashes after the scheme': `https:${'/'.repeat(100_000)}user:Pw1@openam-matrix.example.com/am`,
+      'a hundred thousand slashes and backslashes after the scheme': `https:${'/\\'.repeat(100_000)}user:Pw1@openam-matrix.example.com/am`,
+      'a million slashes after the scheme and no at sign': `https:${'/'.repeat(1_000_000)}`,
+      'a million backslashes after the scheme and an at sign at the end': `ftp:${'\\'.repeat(1_000_000)}@`,
+      'a million blanks in front of a URL': `${' '.repeat(1_000_000)}https://user:Pw1@openam-matrix.example.com/am`,
+      'a million blanks and an at sign': `${' '.repeat(1_000_000)}@`,
+      'a million blanks in front of a path that holds an at sign': `${' '.repeat(1_000_000)}/a@b`,
+      'a million blanks, a scheme and a path that holds an at sign': `${' '.repeat(1_000_000)}x:/a@b`,
+      'a million tabs and an at sign': `${'\t'.repeat(1_000_000)}@`,
+      'a tab after every letter of the scheme and a user info': `${'h\t'.repeat(500_000)}://user:Pw1@openam-matrix.example.com/am`,
+      'a million line breaks in front of a URL': `${'\r\n'.repeat(500_000)}https://user:Pw1@openam-matrix.example.com/am`,
+      'a hundred thousand pairs of slashes behind another scheme': `svn+ssh:${'//'.repeat(100_000)}@`,
     };
     for (const [what, text] of Object.entries(shapes)) {
       const milliseconds = leastCpuMilliseconds(
@@ -706,18 +872,117 @@ describe('removeUserInfo', () => {
         milliseconds: true,
       });
     }
-    expect(removeUserInfo(shapes['a hundred thousand at signs'])).toBe(
-      'https://openam-matrix.example.com/am'
-    );
-    expect(removeUserInfo(shapes['a million at signs'])).toBe('');
-    expect(
-      removeUserInfo(
-        shapes['an at sign after every character of the user info']
+    // what comes out, compared as a flag: a text of a million characters that differs is not printed as a diff
+    const unchanged = (what: string) => shapes[what];
+    const results: Record<string, string> = {
+      'a hundred thousand at signs': 'https://openam-matrix.example.com/am',
+      'a million at signs': '',
+      'an at sign after every character of the user info':
+        'https://openam-matrix.example.com/am',
+      'a million letters': unchanged('a million letters'),
+      'a hundred thousand slashes after the scheme': `https:${'/'.repeat(100_000)}openam-matrix.example.com/am`,
+      'a hundred thousand slashes and backslashes after the scheme': `https:${'/\\'.repeat(100_000)}openam-matrix.example.com/am`,
+      'a million slashes after the scheme and no at sign': unchanged(
+        'a million slashes after the scheme and no at sign'
+      ),
+      'a million blanks in front of a path that holds an at sign': unchanged(
+        'a million blanks in front of a path that holds an at sign'
+      ),
+      'a million blanks, a scheme and a path that holds an at sign': unchanged(
+        'a million blanks, a scheme and a path that holds an at sign'
+      ),
+      'a million blanks in front of a URL': `${' '.repeat(1_000_000)}https://openam-matrix.example.com/am`,
+      'a tab after every letter of the scheme and a user info': `${'h\t'.repeat(500_000)}://openam-matrix.example.com/am`,
+      'a million line breaks in front of a URL': `${'\r\n'.repeat(500_000)}https://openam-matrix.example.com/am`,
+    };
+    for (const [what, expected] of Object.entries(results)) {
+      expect({ what, same: removeUserInfo(shapes[what]) === expected }).toEqual(
+        { what, same: true }
+      );
+    }
+  });
+
+  // a URL parser is the judge of what is user info: every text of a small alphabet, behind a few schemes
+  // and none, is read by the parser of the runtime and by the helper, and the two must agree
+  test('7: every text of a small alphabet that a URL parser reads with user info comes out without it, and every other one stays', () => {
+    const PREFIXES = [
+      'https:',
+      'HTTP:',
+      'wss:',
+      'ftp:',
+      ' \u0001https:',
+      '\twss:',
+      'svn+ssh:',
+      'a:',
+      '',
+    ];
+    const SPECIAL = /^(?:https?|wss?|ftp):$/;
+    let parsedCount = 0;
+    let withUserInfo = 0;
+    const leaked: string[] = [];
+    const changedHost: string[] = [];
+    const changedNormal: string[] = [];
+    const read = (text: string): URL | undefined => {
+      try {
+        return new URL(text);
+      } catch {
+        return undefined;
+      }
+    };
+    const visit = (text: string) => {
+      const parsed = read(text);
+      if (!parsed) return;
+      parsedCount++;
+      const out = removeUserInfo(text);
+      if (parsed.username !== '' || parsed.password !== '') {
+        withUserInfo++;
+        const again = read(out);
+        if (!again || again.username !== '' || again.password !== '')
+          leaked.push(text);
+        else if (
+          again.protocol !== parsed.protocol ||
+          again.host !== parsed.host ||
+          again.pathname !== parsed.pathname ||
+          again.search !== parsed.search ||
+          again.hash !== parsed.hash
+        )
+          changedHost.push(text);
+        return;
+      }
+      // no user info: a special scheme and a scheme with two slashes come out as the parser reads them
+      // (only an empty user info, an at sign with nothing in front of it, is taken away)
+      const twoSlashes = /^[\0-\x20]*[a-z][a-z0-9+.-]*:\/\//i.test(
+        text.replace(/[\t\n\r]/g, '')
+      );
+      if (
+        out !== text &&
+        (SPECIAL.test(parsed.protocol) || twoSlashes) &&
+        read(out)?.href !== parsed.href
       )
-    ).toBe('https://openam-matrix.example.com/am');
-    expect(removeUserInfo(shapes['a million letters'])).toBe(
-      shapes['a million letters']
-    );
+        changedNormal.push(text);
+    };
+    const extend = (
+      prefix: string,
+      alphabet: string[],
+      rest: string,
+      depth: number
+    ) => {
+      visit(prefix + rest);
+      if (depth === 0) return;
+      for (const c of alphabet) extend(prefix, alphabet, rest + c, depth - 1);
+    };
+    for (const prefix of PREFIXES) {
+      // every text of up to five characters of the eight that matter ...
+      extend(prefix, ['/', '\\', '@', 'u', ':', '\t', '?', ' '], '', 5);
+      // ... and every text of up to seven characters of the four that make the slashes and the user info
+      extend(prefix, ['/', '\\', '@', 'u'], '', 7);
+    }
+    expect(leaked.slice(0, 5)).toEqual([]);
+    expect(changedHost.slice(0, 5)).toEqual([]);
+    expect(changedNormal.slice(0, 5)).toEqual([]);
+    // the walk is no empty one
+    expect(parsedCount).toBeGreaterThan(200_000);
+    expect(withUserInfo).toBeGreaterThan(10_000);
   });
 });
 

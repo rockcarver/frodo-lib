@@ -81,6 +81,18 @@ describe('the host in the result of a login', () => {
     const again = await frodo.login.getTokens();
     expect(again.host).toBe(am.host);
   });
+
+  test('4: a host with three slashes in front of its user info works for the login and comes out without it', async () => {
+    // a URL parser reads the three slashes as two: the login goes through, and the secret must not be named
+    const frodo = instance(
+      am.host.replace('http://', `http:///${USER}:${PASSWORD}@`)
+    );
+    const first = await frodo.login.getTokens();
+    expect(am.logins()).toBe(1);
+    expect(first.host).toBe(am.host.replace('http://', 'http:///'));
+    expectNoSecret(JSON.stringify(first));
+    expectNoSecret(inspect(first, { depth: null }));
+  });
 });
 
 describe('the host in the result of info', () => {

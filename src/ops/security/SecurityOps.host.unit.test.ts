@@ -93,6 +93,21 @@ describe('the host in the environment of a scan report and of its baseline', () 
       `https://${USER}:${PASSWORD}@[::1]:8443/am`,
       'https://[::1]:8443/am',
     ],
+    [
+      'three slashes, which a URL parser reads as two',
+      `http:///${USER}:${PASSWORD}@openam-matrix.example.com/am`,
+      'http:///openam-matrix.example.com/am',
+    ],
+    [
+      'one slash',
+      `https:/${USER}:${PASSWORD}@openam-matrix.example.com/am`,
+      'https:/openam-matrix.example.com/am',
+    ],
+    [
+      'a blank in front',
+      ` https://${USER}:${PASSWORD}@openam-matrix.example.com/am`,
+      ' https://openam-matrix.example.com/am',
+    ],
   ])(
     'holds nothing of the user info: %s',
     async (_what, host, expectedHost) => {
