@@ -9,7 +9,10 @@ import { SocialIdpSkeleton } from '../../api/SocialIdentityProvidersApi';
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { getMetadata } from '../../utils/ExportImportUtils';
-import { readValidAttributesToRepair } from '../../utils/InvalidAttributeUtils';
+import {
+  readValidAttributesToRepair,
+  repairKeepsAMember,
+} from '../../utils/InvalidAttributeUtils';
 import { FrodoError } from '../FrodoError';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
@@ -44,7 +47,7 @@ export type AdminFederation = {
     providerId?: string
   ): Promise<SocialIdpSkeleton>;
   /**
-   * Update or create admin federation provider. When the server refuses the provider with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.
+   * Update or create admin federation provider. When the server refuses the provider with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the provider except its `_id`, `_type` and `_rev`: the provider would be sent with nothing of what the caller gave.
    * @param {string} providerType social identity provider type
    * @param {string} providerId social identity provider id/name
    * @param {SocialIdpSkeleton} providerData social identity provider data
@@ -307,7 +310,8 @@ export async function createAdminFederationProvider({
  * and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and
  * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
  * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
- * that is thrown.
+ * that is thrown. The same holds for a list that names none of the attributes of the provider except its `_id`,
+ * `_type` and `_rev`: the provider would be sent with nothing of what the caller gave.
  * @param {string} providerType social identity provider type
  * @param {string} providerId social identity provider id/name
  * @param {SocialIdpSkeleton} providerData social identity provider data
@@ -346,7 +350,9 @@ export async function updateAdminFederationProvider({
     if (
       importError.response?.status === 400 &&
       importError.response?.data?.message === 'Invalid attribute specified.' &&
-      validAttributes
+      validAttributes &&
+      // a list that names none of the attributes of the provider would send it with nothing but its id and type
+      repairKeepsAMember(providerData, validAttributes)
     ) {
       validAttributes.push('_id', '_type');
       for (const attribute of Object.keys(providerData)) {
