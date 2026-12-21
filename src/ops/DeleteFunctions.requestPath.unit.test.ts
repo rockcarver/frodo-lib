@@ -996,7 +996,7 @@ describe('ids that are one name are sent, as they were', () => {
     ]);
   });
 
-  test.each(['SocialIdentityProviders', 'My Service', 'a:b', 'a;b'])(
+  test.each(['SocialIdentityProviders', 'My Service', 'a:b'])(
     'deleteFullService(%j) reads the descendents, then deletes the service',
     async (id) => {
       await frodo.service.deleteFullService(id);
@@ -1446,12 +1446,24 @@ describe('the values that the rule accepts are sent', () => {
     }
   );
 
-  test.each(REQUEST_SEGMENT_ACCEPTED)(
+  // a service id is a plain id: a value that holds a `;` is one segment of a request path, and is refused for a service (below)
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => !id.includes(';')))(
     'deleteFullService(%j) reads the descendents and deletes the service',
     async (id) => {
       await frodo.service.deleteFullService(id);
 
       expect(calls.map(({ method }) => method)).toEqual(['POST', 'DELETE']);
+    }
+  );
+
+  test.each(REQUEST_SEGMENT_ACCEPTED.filter(([id]) => id.includes(';')))(
+    'deleteFullService(%j) is refused, because a service id holds no `;`: nothing is requested',
+    async (id) => {
+      await expect(frodo.service.deleteFullService(id)).rejects.toBeInstanceOf(
+        FrodoError
+      );
+
+      expect(calls).toEqual([]);
     }
   );
 });
@@ -2182,17 +2194,19 @@ describe('the optional arguments that a facade call can leave out', () => {
     ]);
   });
 
+  // the id is checked as it was given or listed, before the version suffix `-1` is added to a service name: the suffix would make
+  // a name of an id that is refused for its end (`x ` is `x -1`, `..` is `..-1`), and a listed id is sent as the tenant listed it
   test.each(['x ', '..', '.', `${MARK} `])(
-    'deleteCustomNode(%j) checks and sends the id with -1 that it adds: an id that is only refused for its end is a name then',
+    'deleteCustomNode(%j) refuses the id as it was given, and does not check the id with the -1 that it would add',
     async (id) => {
       expect(isRequestSegment(id)).toBe(false);
       expect(isRequestSegment(`${id}-1`)).toBe(true);
 
-      await frodo.authn.node.deleteCustomNode(id);
+      await expect(
+        frodo.authn.node.deleteCustomNode(id)
+      ).rejects.toBeInstanceOf(FrodoError);
 
-      expect(deletedUrls()).toEqual([
-        `${HOST}/json/node-designer/node-type/${id}-1`,
-      ]);
+      expect(calls).toEqual([]);
     }
   );
 

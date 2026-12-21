@@ -39,6 +39,7 @@ import { type FileSetReader } from '../utils/FileSetUtils';
 import { applyNameCollisionPolicy } from '../utils/ForgeRockUtils';
 import { sleep } from '../utils/FrodoUtils';
 import { cloneDeep } from '../utils/JsonUtils';
+import { assertPlainId, listedIdOf } from '../utils/RequestPathUtils';
 import { eq, gt, lt } from '../utils/SemverUtils';
 import { createStateScopedCache } from '../utils/StateScopedCache';
 import { FrodoError, isNotFoundError } from './FrodoError';
@@ -280,7 +281,7 @@ export type Node = {
    * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
    * @param {string} nodeName Display name of custom node.
    * @returns {Promise<CustomNodeSkeleton>} promise that resolves to a custom node object
-   * @throws {FrodoError} If the custom node id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the custom node id, as it was given, or the id that the tenant lists for the display name, is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is deleted and no request for it is sent. The id is checked before the version suffix `-1` is added to a service name, so the suffix cannot hide a blank at its end.
    */
   deleteCustomNode(
     nodeId?: string,
@@ -290,7 +291,7 @@ export type Node = {
    * Delete custom nodes
    * @param {ResultCallback} resultCallback Optional callback to process individual results
    * @returns {Promise<CustomNodeSkeleton[]>} promise that resolves to an array of custom node objects
-   * @throws {FrodoError} A custom node that the tenant lists with an id that leaves the route of the request is not deleted and counts as one that failed, as a delete that fails does: the request for it is refused.
+   * @throws {FrodoError} A custom node that the tenant lists with an id that is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank) is not deleted and counts as one that failed, as a delete that fails does: no request is sent for it.
    */
   deleteCustomNodes(
     resultCallback?: ResultCallback<CustomNodeSkeleton>
@@ -1475,10 +1476,13 @@ export async function importCustomNodes({
 }
 
 /**
- * Delete custom node. Either ID or name must be provided.
+ * Delete custom node. Either ID or name must be provided. The id, as it was given or as the tenant lists it for the display name,
+ * is checked before any request: a custom node id is a plain id. The check is made on the id as it was given, before
+ * `getCustomNodeId` adds the version suffix to a service name, because the suffix would hide a blank at the end of the id.
  * @param {string} nodeId ID or service name of custom node. Takes priority over node display name if both are provided.
  * @param {string} nodeName Display name of custom node.
  * @returns {Promise<CustomNodeSkeleton>} promise that resolves to a custom node object
+ * @throws {FrodoError} If neither is provided, if the id (or the id that the tenant lists for the display name) is not a plain id (nothing is sent then), or if the node cannot be deleted.
  */
 export async function deleteCustomNode({
   nodeId,
@@ -1489,20 +1493,24 @@ export async function deleteCustomNode({
   nodeName?: string;
   state: State;
 }): Promise<CustomNodeSkeleton> {
-  nodeId = getCustomNodeId(nodeId);
-  if (!nodeId && !nodeName) {
+  const given = nodeId;
+  if (!given && !nodeName) {
     throw new FrodoError(`No custom node ID or display name provided.`);
   }
   try {
+    // the id as it was given, listed or typed: what is checked is what is sent, apart from the suffix that is checked on its own
+    if (given) assertPlainId(given, 'custom node id');
+    nodeId = getCustomNodeId(given);
     let id = nodeId;
     if (!id) {
       const node = await readCustomNode({ nodeId, nodeName, state });
-      id = node._id;
+      id = listedIdOf(node) as string;
+      assertPlainId(id, 'custom node id');
     }
     return await _deleteCustomNode({ nodeId: id, state });
   } catch (error) {
     throw new FrodoError(
-      `Error deleting custom node ${nodeName || nodeId}`,
+      `Error deleting custom node ${nodeName || (typeof nodeId === 'string' ? nodeId : 'with an id that is not text')}`,
       error
     );
   }
@@ -1528,7 +1536,7 @@ export async function deleteCustomNodes({
       `Error deleting custom node ${node.displayName}`,
       deleteCustomNode,
       {
-        nodeId: node._id,
+        nodeId: listedIdOf(node) as string,
         nodeName: node.displayName,
         state,
       }
