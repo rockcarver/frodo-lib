@@ -519,6 +519,41 @@ describe('repairKeepsAMemberOfASection(): the same question for an object of sec
     expect(runs).toBe(0);
   });
 
+  test('36b: a getter makes the object one that cannot be relied on, also when a section would keep an attribute', () => {
+    let runs = 0;
+    // a getter that comes first among the members and one that comes last: the order does not matter
+    const withGetter = (first: boolean): any => {
+      const object: any = {};
+      const define = () =>
+        Object.defineProperty(object, 'overrideOAuth2ClientConfig', {
+          enumerable: true,
+          get() {
+            runs++;
+            return { clientName: ['o'] };
+          },
+        });
+      if (first) define();
+      object._id = 'c';
+      object.coreOAuth2ClientConfig = { clientName: ['c'] };
+      if (!first) define();
+      return object;
+    };
+
+    // the same object without the getter keeps the attribute
+    expect(
+      repairKeepsAMemberOfASection(
+        { _id: 'c', coreOAuth2ClientConfig: { clientName: ['c'] } },
+        ['clientName']
+      )
+    ).toBe(true);
+    for (const first of [true, false]) {
+      expect(
+        repairKeepsAMemberOfASection(withGetter(first), ['clientName'])
+      ).toBe(false);
+    }
+    expect(runs).toBe(0);
+  });
+
   test('37: a section that cannot be read (a revoked proxy) makes the object one that cannot be relied on', () => {
     expect(
       repairKeepsAMemberOfASection(

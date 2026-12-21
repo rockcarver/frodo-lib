@@ -687,7 +687,8 @@ describe.each(SERVERS)(
 );
 
 // The tree is not in this table: after a failure the import reads the id of the tree again for its message, which a
-// revoked proxy cannot serve, whatever the repair did.
+// revoked proxy cannot serve, whatever the repair did. A proxy whose reading traps fail but whose `get` still works is
+// tested for the tree below.
 describe.each(SERVERS.filter((site) => site.group !== 'tree'))(
   'importJourney(): $name is refused, and the object cannot be read any more',
   (site) => {
@@ -718,3 +719,45 @@ describe.each(SERVERS.filter((site) => site.group !== 'tree'))(
     });
   }
 );
+
+describe('importJourney(): the tree is refused, and the traps that list its members fail after the first request', () => {
+  test('15: the tree is not repaired and the error of the request is the cause, not the error of the trap', async () => {
+    const tree = SERVERS.find((site) => site.group === 'tree')!;
+    const importData = journeyExport();
+    let trapped = false;
+    importData.tree = new Proxy(importData.tree, {
+      ownKeys(target) {
+        if (trapped) throw new Error('the trap that lists the members');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        if (trapped) throw new Error('the trap that describes a member');
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const original = failedRequestWithBody(
+      400,
+      invalidAttributeBody(['entryNodeId'])
+    );
+    const sent = tree.install({
+      refuse: () => original,
+      onSend: () => {
+        trapped = true;
+      },
+      serialise: false,
+    });
+
+    const failure = await importAndCatch(importData);
+
+    expect(failure).toBeInstanceOf(FrodoError);
+    const errors = chainOf(failure);
+    expect(errors).toContain(original);
+    expect(errors.map((error) => error.message)).toContain(
+      'Error importing alpha realm journey flow Sample'
+    );
+    expect(errors.map((error) => error.message)).not.toContain(
+      'the trap that lists the members'
+    );
+    expect(sent).toHaveLength(1);
+  });
+});
