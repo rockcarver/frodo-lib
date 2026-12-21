@@ -6473,7 +6473,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "deleteFullServices",
     signature: "deleteFullServices(globalConfig?: boolean): Promise<AmServiceSkeleton[]>",
-    description: "Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.",
+    description: "Deletes all services, one after the other in the order of the list. A listed service whose id is not a plain id (see `deleteFullService`) is not deleted, no request is sent for it, and it counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the global service is the target of the operation, false otherwise. Default: false.", required: false },
     ],
