@@ -13,6 +13,9 @@ import { FrodoError } from './FrodoError';
  * threw, with that one cause. A failed request for a page cannot be recorded, so these tests replace ManagedObjectApi.
  * Mocked unit test: there are no recordings and no network.
  *
+ * A delete-all reads every id before it deletes any object (the delete-all tests of the paged ids are in
+ * `*.deleteAll.unit.test.ts`), so a page that cannot be read deletes nothing, and the delete rows say so below.
+ *
  * Every answer is scripted. The mock ends any loop that asks more than MAX_REQUESTS times with an empty page, so a
  * loop that does not stop makes a request count fail instead of hanging the run.
  */
@@ -210,20 +213,23 @@ describe.each(rows)('$name', (row) => {
     expectResult(row, result, ['u1', 'u2']);
   });
 
-  test('a page that cannot be read ends the loop: the error of the call with that one cause, after two requests, and nothing after the failed page is done', async () => {
+  test('a page that cannot be read ends the loop: the error of the call with that one cause, after two requests, and nothing after the failed page is done (a delete-all has deleted nothing)', async () => {
     const cause = failedRequest(500);
     row.request.mockImplementation(scripted([page(['u1', 'u2'], 'c1'), cause]));
 
     const error = await failureOf(row.call);
 
-    expect(error.message).toBe(row.message(2));
+    expect(error.message).toBe(row.message(0));
     expect(error.originalErrors).toHaveLength(1);
     expect(error.originalErrors[0]).toBe(cause);
     expect(row.request).toHaveBeenCalledTimes(2);
     expect(cookiesOf(row.request)).toEqual([null, 'c1']);
     if (row.work) {
-      // the work on the page that was read stays done, and nothing else is started
-      expect(idsOf(row.work)).toEqual(['u1', 'u2']);
+      // an update has done the work on the page that was read, and nothing else is started; a delete-all reads every id
+      // before it deletes any, so a page that cannot be read deletes nothing
+      expect(idsOf(row.work)).toEqual(
+        row.operation === 'delete' ? [] : ['u1', 'u2']
+      );
     }
   });
 
@@ -243,7 +249,7 @@ describe.each(rows)('$name', (row) => {
 describe.each(rows.filter((row) => row.operation === 'delete'))(
   '$name: a failed delete of an object',
   (row) => {
-    test('is one more cause of the call and does not stop the next page from being read', async () => {
+    test('is one more cause of the call, and does not stop the other objects from being deleted', async () => {
       const cause = failedRequest(500);
       row.request.mockImplementation(
         scripted([page(['u1', 'u2'], 'c1'), page(['u3'])])
