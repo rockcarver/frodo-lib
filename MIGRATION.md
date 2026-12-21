@@ -1001,7 +1001,7 @@ releases missed):
   the first failed item; `deleteTelemetry` stops at the first failed exporter,
   and `deleteManagedObjects` and `deleteManagedSystemObjects` stopped at the
   first failed object of a page (they now try every object: see the entry on the
-  delete-all of managed objects below): all of those always did that for a
+  delete-all of managed objects below): all of those did that for a
   request that failed. `deleteCertificates` with `force` does not deactivate a
   certificate that the tenant lists with an id that is not one name (a slash, a
   `?`, a `%`, a dot segment, a blank, a control character): the write that
