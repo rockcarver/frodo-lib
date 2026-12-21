@@ -590,6 +590,46 @@ describe('removeUserInfo', () => {
       'ftp://openam-matrix.example.com/am',
     ],
     ['a user info and nothing else', 'https://user:Pw1@', 'https://'],
+    [
+      'an empty user info (an at sign and nothing in front of it)',
+      'https://@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'an empty user info with a colon',
+      'https://:@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'a scheme with a digit',
+      'h2c://user:Pw1@openam-matrix.example.com/am',
+      'h2c://openam-matrix.example.com/am',
+    ],
+    [
+      'a scheme with a plus sign',
+      'svn+ssh://user:Pw1@openam-matrix.example.com/am',
+      'svn+ssh://openam-matrix.example.com/am',
+    ],
+    [
+      'a scheme with a dot',
+      'a.b://user:Pw1@openam-matrix.example.com/am',
+      'a.b://openam-matrix.example.com/am',
+    ],
+    [
+      'a scheme with a hyphen',
+      'a-b://user:Pw1@openam-matrix.example.com/am',
+      'a-b://openam-matrix.example.com/am',
+    ],
+    [
+      'a scheme in upper case with a plus sign',
+      'SVN+SSH://User:Pw1@Openam-Matrix.Example.com/am',
+      'SVN+SSH://Openam-Matrix.Example.com/am',
+    ],
+    [
+      'a scheme of a web socket',
+      'wss://user:Pw1@openam-matrix.example.com/am',
+      'wss://openam-matrix.example.com/am',
+    ],
   ])(
     '2: %s: the user info is removed whole, the rest stays',
     (_what, host, expected) => {
