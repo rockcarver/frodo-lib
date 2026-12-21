@@ -468,6 +468,8 @@ describe('InternalRoleApi: every function refuses an internal system role id or 
           expect.stringContaining(NOT_ONE_NAME_MESSAGE),
         ]);
         expect(error).not.toBeInstanceOf(FrodoError);
+        // the text names the semicolon among the characters that an id must not hold
+        expect(error?.message).toContain('`;`');
         // the message holds the words of the rule (`.` and `..` are in them): any other id is not in it
         if (id.length > 2) expect(error.message).not.toContain(id);
       }
