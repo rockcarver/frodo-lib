@@ -31,6 +31,7 @@ import {
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
+import { listedIdOf } from '../utils/RequestPathUtils';
 import { FrodoError, getFailedResponse } from './FrodoError';
 import { importConfigEntities, readConfigEntity } from './IdmConfigOps';
 import {
@@ -108,7 +109,7 @@ export type Service = {
    * @param {string} serviceId The service to delete
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AmServiceSkeleton>} The deleted service
-   * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+   * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent.
    */
   deleteFullService(
     serviceId: string,
@@ -120,7 +121,7 @@ export type Service = {
    * @param {string} nextDescendentName The id (the name) of the next descendent to delete
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
-   * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+   * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
    */
   deleteServiceNextDescendent(
     serviceId: string,
@@ -133,7 +134,7 @@ export type Service = {
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
    * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
-   * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, nothing is deleted, and the callback is told of each refused request. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+   * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, nothing is deleted, the function throws also when a callback is given, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
    */
   deleteServiceNextDescendents(
     serviceId: string,
@@ -141,7 +142,7 @@ export type Service = {
     resultCallback?: ResultCallback<AmServiceSkeleton>
   ): Promise<AmServiceSkeleton[]>;
   /**
-   * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
+   * Deletes all services, one after the other in the order of the list. A listed service whose id is not a plain id (see `deleteFullService`) is not deleted, no request is sent for it, and it counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.
    * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
    * @returns Promise resolving to an array of deleted services
    * @throws {FrodoError} With the code `OPERATION_NOT_AVAILABLE` if the realm does not offer services (it is not an empty realm: nothing is deleted). After all services are attempted, names each failed service. Successful deletes are reported, and services unavailable in PingOne Advanced Identity Cloud are skipped.
@@ -275,7 +276,7 @@ export default (state: State): Service => {
      * @param {string} nextDescendentName The id (the name) of the next descendent to delete
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
-     * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+     * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
      */
     async deleteServiceNextDescendent(
       serviceId: string,
@@ -296,7 +297,7 @@ export default (state: State): Service => {
      * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
      * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
      * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
-     * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, nothing is deleted, and the callback is told of each refused request. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+     * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, nothing is deleted, the function throws also when a callback is given, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
      */
     async deleteServiceNextDescendents(
       serviceId: string,
@@ -616,9 +617,11 @@ export async function getFullServices({
 
     fullServiceData = await Promise.all(
       serviceList.map(async (listItem) => {
+        // the id as an own data property, read once (see `listedIdOf`): what is checked is what is sent
+        const listedId = listedIdOf(listItem) as string;
         try {
           const fullService = await readFullService({
-            serviceId: listItem._id,
+            serviceId: listedId,
             globalConfig,
             state,
           });
@@ -629,7 +632,7 @@ export async function getFullServices({
         } catch (error) {
           if (!isUnavailableServiceError(error)) {
             const failure = new FrodoError(
-              `Unable to retrieve data for service '${listItem._id}'`,
+              `Unable to retrieve data for service '${typeof listedId === 'string' ? listedId : '(not text)'}'`,
               error
             );
             if (resultCallback) resultCallback(failure);
@@ -890,7 +893,7 @@ export async function putFullServices({
  * @param {string} nextDescendentName The id (the name) of the next descendent to delete
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AmServiceSkeleton>} Promise resolving to the deleted descendent
- * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+ * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent. If the service has no next descendent of that name: nothing is deleted then. A listed descendent whose id (or type) is `.` or `..` is refused by the guard, and nothing is sent for it; one whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
  */
 export async function deleteServiceNextDescendent({
   serviceId,
@@ -945,7 +948,7 @@ export async function deleteServiceNextDescendent({
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @param {ResultCallback<AmServiceSkeleton>} resultCallback Optional callback to process individual results
  * @returns {Promise<AmServiceSkeleton[]>} Promise resolving to the deleted descendents
- * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, nothing is deleted, and the callback is told of each refused request. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
+ * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, nothing is deleted, the function throws also when a callback is given, and the callback is not called. If the descendents cannot be read. Without a callback, also after all descendents were attempted, naming each one that could not be deleted. A listed descendent whose id (or type) is `.` or `..` is refused by the guard: it is not deleted and counts as one that could not be. One whose id (or type) is empty or blank is not refused (the delete goes to the path of the collection: `.../t/` or `.../t/%20`).
  */
 export async function deleteServiceNextDescendents({
   serviceId,
@@ -1023,7 +1026,7 @@ export async function deleteServiceNextDescendents({
  * @param {string} serviceId The service to delete
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @returns {Promise<AmServiceSkeleton>} The deleted service
- * @throws {FrodoError} If the service id leaves the route of the request. The request path guard of the library refuses it, and nothing is sent.
+ * @throws {FrodoError} If the service id is not a plain id (it is empty, `.` or `..`, or holds a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or a slash that is not the one of `federation/<name>`, or starts or ends with a blank): it is refused before any request, and nothing is sent.
  */
 export async function deleteFullService({
   serviceId,
@@ -1053,7 +1056,7 @@ export async function deleteFullService({
 }
 
 /**
- * Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted (its request is refused): it counts as one service that could not be deleted, and the others are still tried. A realm that the deployment does not offer services in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
+ * Deletes all services, one after the other in the order of the list. A listed service whose id is not a plain id (see `deleteFullService`) is not deleted and no request is sent for it: it counts as one service that could not be deleted, and the others are still tried. A realm that the deployment does not offer services in is not an empty realm: nothing is deleted and the error carries the code `OPERATION_NOT_AVAILABLE`.
  * @param {boolean} globalConfig true if the global service is the target of the operation, false otherwise. Default: false.
  * @return {Promise<AmServiceSkeleton[]>} a promise resolving to an array of deleted service objects
  */
@@ -1077,25 +1080,25 @@ export async function deleteFullServices({
     // one after the other, in the order of the list: the requests, the messages and the errors come in that order, and no delete
     // runs while another one is still on its way (a service may depend on the configuration of another)
     for (const serviceListItem of serviceList) {
+      // the id as an own data property, read once (see `listedIdOf`): what is checked is what is sent
+      const serviceId = listedIdOf(serviceListItem) as string;
+      const label = typeof serviceId === 'string' ? serviceId : '(not text)';
       try {
-        // refuses an id that leaves the route of the request before it sends a request: a refused service is one failed service
+        // refuses an id that is not a plain id before it sends a request: a refused service is one failed service
         const service = await deleteFullService({
-          serviceId: serviceListItem._id,
+          serviceId,
           globalConfig,
           state,
         });
         printMessage({
-          message: `Deleted service '${serviceListItem._id}'.`,
+          message: `Deleted service '${label}'.`,
           state,
         });
         deleted.push(service);
       } catch (error) {
         if (!isUnavailableServiceError(error)) {
           errors.push(
-            new FrodoError(
-              `Error deleting service '${serviceListItem._id}'`,
-              error
-            )
+            new FrodoError(`Error deleting service '${label}'`, error)
           );
         }
       }

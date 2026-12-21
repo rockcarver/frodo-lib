@@ -10,6 +10,7 @@
  *
  * Hermetic: no file is read or written, no network.
  */
+import { jest } from '@jest/globals';
 import { importSpecifiersOf } from '../test/exportFileFormat/importsOf';
 import {
   REQUEST_SEGMENT_ACCEPTED,
@@ -17,7 +18,13 @@ import {
   REQUEST_SEGMENT_REFUSED,
 } from '../test/requestPathRows';
 import { isOneSafeSegment } from './FileSetPathUtils';
-import { assertOneName, isRequestSegment } from './RequestPathUtils';
+import {
+  assertOneName,
+  assertPlainId,
+  isPlainId,
+  isRequestSegment,
+  listedIdOf,
+} from './RequestPathUtils';
 
 describe('isRequestSegment', () => {
   it.each(REQUEST_SEGMENT_ACCEPTED)(
@@ -304,6 +311,211 @@ describe('assertOneName', () => {
     expect(() => assertOneName('..', 'managed system object id')).toThrow(
       'The managed system object id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`).'
     );
+  });
+});
+
+describe('isPlainId and assertPlainId: the id that a list of the tenant gave', () => {
+  // the rows that every other test of an id takes: the ones without a `;` are plain, and every other row is not
+  const PLAIN = REQUEST_SEGMENT_ACCEPTED.filter(([id]) => !id.includes(';'));
+  const WITH_PARAMETER = REQUEST_SEGMENT_ACCEPTED.filter(([id]) =>
+    id.includes(';')
+  );
+
+  it.each(PLAIN)('%j is a plain id', (candidate) => {
+    expect(isPlainId(candidate)).toBe(true);
+    expect(() => assertPlainId(candidate, 'x')).not.toThrow();
+  });
+
+  it.each(WITH_PARAMETER)(
+    '%j is one segment of a request path and still not a plain id: it holds a `;`',
+    (candidate) => {
+      expect(isRequestSegment(candidate)).toBe(true);
+      expect(isPlainId(candidate)).toBe(false);
+      expect(() => assertPlainId(candidate, 'x')).toThrow(
+        'The x is not a plain id'
+      );
+    }
+  );
+
+  it.each(REQUEST_SEGMENT_REFUSED)('%j is not a plain id (%s)', (candidate) => {
+    expect(isPlainId(candidate)).toBe(false);
+    expect(() => assertPlainId(candidate, 'x')).toThrow(
+      'The x is not a plain id'
+    );
+  });
+
+  // what the decision names, and what the issues show: each row is what a list of a tenant could hold
+  it.each([
+    [
+      'a?b',
+      false,
+      'a question mark: the query starts there, so it addresses a',
+    ],
+    ['a;b', false, 'a path parameter after a name'],
+    ['a;', false, 'a path parameter that is empty'],
+    [';x', false, 'a path parameter and no name'],
+    [' x', false, 'a blank at the start'],
+    ['x ', false, 'a blank at the end'],
+    ['\u00a0x', false, 'a no-break space at the start'],
+    ['a/b', false, 'a slash: a path below the object'],
+    ['..', false, 'the parent folder'],
+    ['.', false, 'the current folder'],
+    ['a#b', false, 'a fragment'],
+    ['', false, 'empty'],
+    [
+      '%3f',
+      false,
+      'an escape of a question mark: it is not decoded and accepted, a percent sign is refused',
+    ],
+    ['a%3fb', false, 'an escape of a question mark inside a name'],
+    ['%3b', false, 'an escape of a semicolon'],
+    ['a\u0000b', false, 'a null character'],
+    ['plain', true, 'an ordinary id'],
+    ['4e62ab6c-f1a7-4d04-8d4d-1e25f1dba3a9', true, 'a uuid'],
+    [
+      'a'.repeat(5000),
+      true,
+      'a very long id: the length is not a rule of this check',
+    ],
+    ['é€😀', true, 'letters that are not ASCII'],
+    ['My Role', true, 'a blank inside the name'],
+    ['a:b', true, 'a colon'],
+  ] as [string, boolean, string][])(
+    '%j is a plain id: %s (%s)',
+    (candidate, expected) => {
+      expect(isPlainId(candidate)).toBe(expected);
+    }
+  );
+
+  it('refuses every value that is not text, and never turns it into text', () => {
+    const toString = jest.fn(() => 'a');
+    const valueOf = jest.fn(() => 'a');
+    const asText = { toString, valueOf, [Symbol.toPrimitive]: toString };
+    const revocable = Proxy.revocable({}, {});
+    revocable.revoke();
+    const values: unknown[] = [
+      undefined,
+      null,
+      42,
+      0,
+      true,
+      false,
+      ['a'],
+      [],
+      {},
+      asText,
+      // eslint-disable-next-line no-new-wrappers
+      new String('a'),
+      Symbol('a'),
+      10n,
+      () => 'a',
+      revocable.proxy,
+    ];
+    for (const value of values) {
+      expect(isPlainId(value)).toBe(false);
+      expect(() => assertPlainId(value, 'x')).toThrow(
+        'The x is not a plain id'
+      );
+    }
+    expect(toString).not.toHaveBeenCalled();
+    expect(valueOf).not.toHaveBeenCalled();
+  });
+
+  it('says what a plain id is, in words, with the name that it is given, and never holds the value', () => {
+    expect(() => assertPlainId('..', 'script id')).toThrow(
+      'The script id is not a plain id (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank).'
+    );
+    for (const secret of ['zz-marker;x', 'zz-marker?x', ' zz-marker']) {
+      let message = '';
+      try {
+        assertPlainId(secret, 'script id');
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).not.toBe('');
+      expect(message).not.toContain('zz-marker');
+    }
+  });
+
+  it('is stricter than assertOneName by a `;` and by nothing else', () => {
+    for (const [candidate] of [
+      ...REQUEST_SEGMENT_ACCEPTED,
+      ...REQUEST_SEGMENT_REFUSED,
+    ]) {
+      expect(isPlainId(candidate)).toBe(
+        isRequestSegment(candidate) && !candidate.includes(';')
+      );
+    }
+  });
+});
+
+describe('listedIdOf: the id of an entry of a list that the tenant gave', () => {
+  it('answers the own data property _id, whatever it holds, and does not look at it', () => {
+    for (const value of ['a', '', 'a?b', 7, null, undefined, ['a'], { a: 1 }]) {
+      expect(listedIdOf({ _id: value })).toBe(value);
+    }
+  });
+
+  it('answers undefined for an entry that is not an object, and for an object without an own _id', () => {
+    for (const entry of [
+      undefined,
+      null,
+      'a',
+      7,
+      true,
+      [],
+      {},
+      { id: 'a' },
+      // a sparse list has holes, and a hole has no id
+      [, 'a'],
+    ]) {
+      expect(listedIdOf(entry)).toBeUndefined();
+    }
+  });
+
+  it('answers undefined for an _id that the object inherits: only an own property counts', () => {
+    expect(listedIdOf(Object.create({ _id: 'a' }))).toBeUndefined();
+    class Entry {
+      get _id() {
+        return 'a';
+      }
+    }
+    expect(listedIdOf(new Entry())).toBeUndefined();
+  });
+
+  it('answers undefined for a getter and never runs it: a getter may answer another value the next time', () => {
+    const getter = jest.fn(() => 'a');
+    const entry = Object.defineProperty({}, '_id', {
+      enumerable: true,
+      get: getter,
+    });
+
+    expect(listedIdOf(entry)).toBeUndefined();
+    expect(getter).not.toHaveBeenCalled();
+  });
+
+  it('answers undefined, and does not throw, for an entry that cannot be read', () => {
+    const revoked = Proxy.revocable({ _id: 'a' }, {});
+    revoked.revoke();
+    const trap = new Proxy(
+      { _id: 'a' },
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('a trap that throws');
+        },
+      }
+    );
+
+    expect(listedIdOf(revoked.proxy)).toBeUndefined();
+    expect(listedIdOf(trap)).toBeUndefined();
+  });
+
+  it('reads the value once and holds no reference to the entry afterwards', () => {
+    const entry = { _id: 'a' };
+    const id = listedIdOf(entry);
+    entry._id = 'b';
+
+    expect(id).toBe('a');
   });
 });
 

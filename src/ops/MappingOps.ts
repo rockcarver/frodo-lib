@@ -11,7 +11,7 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder, shownInMessage } from '../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
-import { isRequestSegment } from '../utils/RequestPathUtils';
+import { assertPlainId, isRequestSegment } from '../utils/RequestPathUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   deleteConfigEntity,
@@ -124,7 +124,7 @@ export type Mapping = {
    * Delete mapping. A legacy mapping is taken out of the `sync` configuration: the configuration is read, the one entry is left out and the rest is written back with an update (PUT) request, as it was read. Stored entries and other properties are kept as read: nothing is derived or added (no `_id`, no `syncAfter`). A null entry and an entry without a name are kept as stored, in their places, when another mapping is deleted (an entry without a name has the id `sync/undefined`, as `readSyncMappings` lists it). References to the deleted mapping (for example in the `syncAfter` of another mapping) are not removed. The configuration is read and written in two requests without a revision check, so a change made in between is lost. The returned mapping has the `_id` and the `syncAfter` that `readSyncMappings` gives it.
    * @param {string} mappingId id of the mapping (new: 'mapping/\<name>', legacy: 'sync/\<name>')
    * @returns {Promise<MappingSkeleton>} a promise that resolves an mapping object
-   * @throws {FrodoError} If the id of a new-style mapping is not the prefix `mapping/` followed by one name (the name is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is read or deleted then. If the mapping is not found (or found more than once) in the `sync` configuration, if the configuration cannot be read or written, or if the entry is still in the configuration after the update.
+   * @throws {FrodoError} If the id of a new-style mapping is not the prefix `mapping/` followed by a plain id (the name is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is read or deleted then, and no request is sent for it. If the mapping is not found (or found more than once) in the `sync` configuration, if the configuration cannot be read or written, or if the entry is still in the configuration after the update.
    */
   deleteMapping(mappingId: string): Promise<MappingSkeleton>;
   /**
@@ -1001,7 +1001,7 @@ export async function deleteMappings({
  * Delete mapping. A legacy mapping is taken out of the `sync` configuration: the configuration is read, the one entry is left out and the rest is written back with an update (PUT) request, as it was read. Stored entries and other properties are kept as read: nothing is derived or added (no `_id`, no `syncAfter`). A null entry and an entry without a name are kept as stored, in their places, when another mapping is deleted (an entry without a name has the id `sync/undefined`, as `readSyncMappings` lists it). References to the deleted mapping (for example in the `syncAfter` of another mapping) are not removed. The configuration is read and written in two requests without a revision check, so a change made in between is lost. The returned mapping has the `_id` and the `syncAfter` that `readSyncMappings` gives it.
  * @param {string} mappingId id of the mapping (new: 'mapping/\<name>', legacy: 'sync/\<name>')
  * @returns {Promise<MappingSkeleton>} a promise that resolves an mapping object
- * @throws {FrodoError} If the id of a new-style mapping is not the prefix `mapping/` followed by one name (the name is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is read or deleted then. If the mapping is not found (or found more than once) in the `sync` configuration, if the configuration cannot be read or written, or if the entry is still in the configuration after the update.
+ * @throws {FrodoError} If the id of a new-style mapping is not the prefix `mapping/` followed by a plain id (the name is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank): nothing is read or deleted then, and no request is sent for it. If the mapping is not found (or found more than once) in the `sync` configuration, if the configuration cannot be read or written, or if the entry is still in the configuration after the update.
  */
 export async function deleteMapping({
   mappingId,
@@ -1098,6 +1098,9 @@ export async function deleteMapping({
       // otherwise return deleted mapping
       return mappingsToDelete[0];
     } else {
+      // the id of a new-style mapping is the prefix and one plain name, whether a caller typed it or the list of the mappings held
+      // it: it is the id of the configuration entity that the request names, so it is checked before any request
+      assertPlainId(mappingId.slice('mapping/'.length), 'name of the mapping');
       const mapping = await deleteConfigEntity({
         entityId: mappingId,
         state,
