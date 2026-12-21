@@ -1,5 +1,9 @@
 import { jest } from '@jest/globals';
 import type { OAuth2TrustedJwtIssuerSkeleton } from '../api/OAuth2TrustedJwtIssuerApi';
+import {
+  failedRequestWithBody,
+  INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST,
+} from '../test/utils/ErrorWrapping';
 import { getHelpMetadataByMethod } from '../utils/HelpUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import type { OAuth2TrustedJwtIssuerExportInterface } from './OAuth2TrustedJwtIssuerOps';
@@ -398,6 +402,73 @@ describe('the retry after "Invalid attribute specified."', () => {
     expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
     expect(failure.message).toContain('did not say which ones it accepts');
     expect(failure.message).not.toMatch(/TypeError|undefined/);
+  });
+
+  test('an empty list of valid attributes is no list to repair with: ONE request, the error says that the server did not say what it accepts, the caller keeps its object', async () => {
+    const failure = invalidAttributeError([]);
+    putOAuth2TrustedJwtIssuer.mockRejectedValue(failure);
+    const issuerData = wrappedIssuer({
+      zzUnknownAttribute: { value: 'x', inherited: false },
+    });
+    const before = copy(issuerData);
+
+    const thrown = await rejection(() =>
+      updateOAuth2TrustedJwtIssuer({
+        issuerId: 'matrix-issuer',
+        issuerData,
+        state: mockState(),
+      })
+    );
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
+    expect(thrown.message).toContain(
+      'Error updating alpha realm trusted issuer matrix-issuer'
+    );
+    expect(thrown.message).toContain('did not say which ones it accepts');
+    expect(thrown.originalErrors).toEqual([failure]);
+    expect(issuerData).toEqual(before);
+    expect(printed.filter((p) => /Removing/.test(p.message))).toHaveLength(0);
+  });
+
+  test.each(INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST)(
+    'an unusable list (%s): no retry, ONE request, the error of the request is the cause',
+    async (_name, body) => {
+      const failure = failedRequestWithBody(400, body);
+      putOAuth2TrustedJwtIssuer.mockRejectedValue(failure);
+
+      const thrown = await rejection(() =>
+        updateOAuth2TrustedJwtIssuer({
+          issuerId: 'matrix-issuer',
+          issuerData: wrappedIssuer({
+            zzUnknownAttribute: { value: 'x', inherited: false },
+          }),
+          state: mockState(),
+        })
+      );
+
+      expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
+      expect(thrown.originalErrors).toEqual([failure]);
+      expect(thrown.message).toContain('did not say which ones it accepts');
+      expect(printed.filter((p) => /Removing/.test(p.message))).toHaveLength(0);
+    }
+  );
+
+  test('a very long list is used as before: only the unknown attribute is left out', async () => {
+    const names = Array.from({ length: 20000 }, (_, i) => `attribute${i}`);
+    putOAuth2TrustedJwtIssuer.mockRejectedValueOnce(
+      invalidAttributeError([...names, ...VALID_ATTRIBUTES])
+    );
+
+    await updateOAuth2TrustedJwtIssuer({
+      issuerId: 'matrix-issuer',
+      issuerData: wrappedIssuer({ zzUnknownAttribute: { value: 'x' } }),
+      state: mockState(),
+    });
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(2);
+    expect(putOAuth2TrustedJwtIssuer.mock.calls[1][0].issuerData).toEqual(
+      wrappedIssuer()
+    );
   });
 
   test('a failing second request is an error that names the issuer', async () => {

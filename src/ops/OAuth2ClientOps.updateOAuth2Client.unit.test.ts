@@ -9,8 +9,10 @@
  * the second write. An answer that carries the message but no list made the read throw a `TypeError`, and the caller got
  * a `FrodoError` whose only cause was that `TypeError`: the answer of the server was lost (frodo-lib#1266).
  *
- * Now the repair starts only when the answer carries the list. Any other answer ends as every other failure of the
- * write: a `FrodoError` that keeps the error of the request as its cause.
+ * Now the repair starts only when the answer carries a list it can rely on: a non-empty list of names. Any other answer
+ * ends as every other failure of the write: a `FrodoError` that keeps the error of the request as its cause. That
+ * includes an empty list: it names no attribute, so the repair would leave out every attribute of every section and
+ * write the client with nothing of what the caller sent (frodo-lib#1275).
  *
  * The api layer is replaced by a function that rejects with what the real one rejects with: the raw axios error.
  *
@@ -21,6 +23,7 @@ import StateImpl from '../shared/State';
 import {
   expectWrappedFailure,
   failedRequestWithBody,
+  INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST,
   INVALID_ATTRIBUTE_ANSWERS_WITHOUT_THE_LIST,
 } from '../test/utils/ErrorWrapping';
 
@@ -69,6 +72,27 @@ describe('updateOAuth2Client(): "Invalid attribute specified." without the list'
       expect(putOAuth2Client).toHaveBeenCalledTimes(1);
     }
   );
+
+  test.each(INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST)(
+    '1b: %s: no repair, one request, the original error is the cause and the client keeps every attribute',
+    async (_name, body) => {
+      const original = failedRequestWithBody(400, body);
+      putOAuth2Client.mockRejectedValue(original);
+      const clientData = client();
+
+      await expectWrappedFailure(
+        updateOAuth2Client({
+          clientId: 'sample-client',
+          clientData,
+          state,
+        }),
+        MESSAGE,
+        original
+      );
+      expect(putOAuth2Client).toHaveBeenCalledTimes(1);
+      expect(clientData).toEqual(client());
+    }
+  );
 });
 
 describe('updateOAuth2Client(): other answers', () => {
@@ -102,15 +126,41 @@ describe('updateOAuth2Client(): other answers', () => {
     );
   });
 
-  test("2b: an empty list (today's behaviour): every attribute of every section is left out and the client is written again", async () => {
-    // nothing here says that this is right: the test pins what the code does today
+  test('2b: an empty list: nothing is left out, the client is written once and the error of the request is the cause', async () => {
+    // a server that refuses the first write with an empty list and would take any second write
+    const sent: any[] = [];
+    const original = failedRequestWithBody(400, {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: [] },
+    });
+    putOAuth2Client.mockImplementation(async ({ clientData }: any) => {
+      sent.push(JSON.parse(JSON.stringify(clientData)));
+      if ('unknownAttribute' in clientData.coreOAuth2ClientConfig)
+        throw original;
+      return clientData;
+    });
+    const clientData = client();
+
+    await expectWrappedFailure(
+      updateOAuth2Client({ clientId: 'sample-client', clientData, state }),
+      MESSAGE,
+      original
+    );
+
+    expect(putOAuth2Client).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([client()]);
+    // the object of the caller is as it was passed in
+    expect(clientData).toEqual(client());
+  });
+
+  test('2c: a non-empty list: the second request carries exactly the attributes of the list', async () => {
     const sent: any[] = [];
     putOAuth2Client.mockImplementation(async ({ clientData }: any) => {
       sent.push(JSON.parse(JSON.stringify(clientData)));
       if ('unknownAttribute' in clientData.coreOAuth2ClientConfig)
         throw failedRequestWithBody(400, {
           message: 'Invalid attribute specified.',
-          detail: { validAttributes: [] },
+          detail: { validAttributes: ['clientName', 'descriptions'] },
         });
       return clientData;
     });
@@ -121,11 +171,41 @@ describe('updateOAuth2Client(): other answers', () => {
       state,
     });
 
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).toEqual({
-      coreOAuth2ClientConfig: {},
-      advancedOAuth2ClientConfig: {},
+    expect(sent).toEqual([
+      client(),
+      {
+        coreOAuth2ClientConfig: { clientName: 'Sample' },
+        advancedOAuth2ClientConfig: { descriptions: [] },
+      },
+    ]);
+  });
+
+  test('2d: a very long list is used as before', async () => {
+    const names = Array.from({ length: 20000 }, (_, i) => `attribute${i}`);
+    const sent: any[] = [];
+    putOAuth2Client.mockImplementation(async ({ clientData }: any) => {
+      sent.push(JSON.parse(JSON.stringify(clientData)));
+      if ('unknownAttribute' in clientData.coreOAuth2ClientConfig)
+        throw failedRequestWithBody(400, {
+          message: 'Invalid attribute specified.',
+          detail: { validAttributes: [...names, 'clientName', 'descriptions'] },
+        });
+      return clientData;
     });
+
+    await updateOAuth2Client({
+      clientId: 'sample-client',
+      clientData: client(),
+      state,
+    });
+
+    expect(sent).toEqual([
+      client(),
+      {
+        coreOAuth2ClientConfig: { clientName: 'Sample' },
+        advancedOAuth2ClientConfig: { descriptions: [] },
+      },
+    ]);
   });
 
   test('3: another 400 is wrapped as it is and the client is not written again', async () => {
