@@ -20,7 +20,10 @@ import {
   getMetadata,
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
-import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
+import {
+  readValidAttributesToRepair,
+  repairKeepsAMember,
+} from '../utils/InvalidAttributeUtils';
 import { FrodoError } from './FrodoError';
 import {
   itemsOfPage,
@@ -56,7 +59,7 @@ export type Idp = {
     providerData: SocialIdpSkeleton
   ): Promise<SocialIdpSkeleton>;
   /**
-   * Update or create social identity provider. When the server refuses the provider with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.
+   * Update or create social identity provider. When the server refuses the provider with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown. The same holds for a list that names none of the attributes of the provider except its `_id`, `_type` and `_rev`: the provider would be sent with nothing of what the caller gave.
    * @param {string} providerType identity provider type
    * @param {string} providerId identity provider id/name
    * @param {SocialIdpSkeleton} providerData identity provider data
@@ -387,7 +390,8 @@ export async function createSocialIdentityProvider({
  * and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and
  * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
  * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
- * that is thrown.
+ * that is thrown. The same holds for a list that names none of the attributes of the provider except its `_id`,
+ * `_type` and `_rev`: the provider would be sent with nothing of what the caller gave.
  * @param {string} providerType identity provider type
  * @param {string} providerId identity provider id/name
  * @param {SocialIdpSkeleton} providerData identity provider data
@@ -443,7 +447,9 @@ export async function updateSocialIdentityProvider({
     } else if (
       error.response?.status === 400 &&
       error.response?.data?.message === 'Invalid attribute specified.' &&
-      validAttributes
+      validAttributes &&
+      // a list that names none of the attributes of the provider would send it with nothing but its id and type
+      repairKeepsAMember(providerData, validAttributes)
     ) {
       for (const attribute of Object.keys(providerData)) {
         if (!validAttributes.includes(attribute)) {

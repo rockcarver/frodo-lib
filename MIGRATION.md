@@ -2822,8 +2822,35 @@ releases missed):
   a `FrodoError` whose cause is the error of the first request, as it does for
   any other refusal, and the object that was passed in keeps its attributes. A
   list that holds names is used as before, also when none of the names is an
-  attribute of the object. A script that relied on the second write after an
-  empty list has to send an object that the server accepts. See
+  attribute of the object, unless it leaves nothing of the object but its
+  `_id`, `_type` and `_rev` (the next entry). A script that relied on the second
+  write after an empty list has to send an object that the server accepts. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
+
+- **A write that the server refuses with a list of valid attributes that names
+  none of the attributes of the object is not repaired either.** The functions
+  of the previous entry leave out every attribute that is not in the list and
+  write the object again. When the list named attributes but none that the
+  object has, that wrote the object with nothing of what the caller sent (an
+  empty object for a social identity provider, only `_id` and `_type` for an
+  administrator federation provider or an issuer, only `_id` for a node, an
+  inner node or a tree, and sections without attributes for an OAuth2 client),
+  and the stored object was replaced with it. The call now fails instead, when
+  the write would leave no member other than `_id`, `_type` and `_rev`: it
+  throws a `FrodoError` whose cause is the error of the first request, nothing
+  is written a second time, and the object that was passed in keeps its
+  attributes (for an issuer the message says that the server accepts none of
+  its attributes). A member that JSON leaves out, such as one whose value is
+  `undefined`, does not count as a member. For an OAuth2 client, the attributes
+  of its sections count, and so does a member that is not a section. A list that
+  names at least one other attribute of the object is used as before: the
+  second request is the same, also when only one attribute is left and for a
+  list of any length, except for an OAuth2 client that has a getter among its
+  own members, which is refused because the repair does not run code of the
+  object. Only an attribute that the object owns counts, so a list that names
+  `toString` or `constructor` does not keep an object that does not have it. A
+  script that relied on the second write has to send an object that the server
+  accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
 - **A delete-all of managed objects reads every id before it deletes any, and a

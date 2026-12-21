@@ -3,6 +3,7 @@ import type { OAuth2TrustedJwtIssuerSkeleton } from '../api/OAuth2TrustedJwtIssu
 import {
   failedRequestWithBody,
   INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST,
+  VALID_ATTRIBUTE_LISTS_THAT_KEEP_NOTHING_OF_AN_OBJECT,
 } from '../test/utils/ErrorWrapping';
 import { getHelpMetadataByMethod } from '../utils/HelpUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
@@ -485,6 +486,186 @@ describe('the retry after "Invalid attribute specified."', () => {
       'Error updating alpha realm trusted issuer matrix-issuer'
     );
     expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the retry after "Invalid attribute specified." with a list that names none of the attributes of the body', () => {
+  // The retry keeps `_id` and `_type` by itself. A list that names no other attribute of the body would send a copy
+  // that holds nothing of what the caller gave (frodo-lib#1275).
+  const unknownBody = () =>
+    wrappedIssuer({ zzUnknownAttribute: { value: 'x', inherited: false } });
+
+  test.each(VALID_ATTRIBUTE_LISTS_THAT_KEEP_NOTHING_OF_AN_OBJECT)(
+    '%s: no retry, ONE request, the error says that the server accepts none of the attributes, the caller keeps its object',
+    async (_name, list) => {
+      const failure = invalidAttributeError(list);
+      putOAuth2TrustedJwtIssuer.mockRejectedValue(failure);
+      const issuerData = unknownBody();
+      const before = copy(issuerData);
+      const leftOutCallback = jest.fn();
+
+      const thrown = await rejection(() =>
+        updateOAuth2TrustedJwtIssuer({
+          issuerId: 'matrix-issuer',
+          issuerData,
+          leftOutCallback,
+          state: mockState(),
+        })
+      );
+
+      expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
+      expect(thrown.message).toContain(
+        'Error updating alpha realm trusted issuer matrix-issuer'
+      );
+      expect(thrown.message).toContain(
+        'accepts none of the attributes of the issuer'
+      );
+      expect(thrown.originalErrors).toEqual([failure]);
+      expect(issuerData).toEqual(before);
+      expect(leftOutCallback).not.toHaveBeenCalled();
+      expect(printed.filter((p) => /Removing/.test(p.message))).toHaveLength(0);
+    }
+  );
+
+  test('a list that names one attribute of the body: the retry carries that attribute and the system attributes, as before', async () => {
+    putOAuth2TrustedJwtIssuer.mockRejectedValueOnce(
+      invalidAttributeError(['other', '__proto__', 'toString', 'issuer'])
+    );
+    const issuerData = unknownBody();
+    const leftOutCallback = jest.fn();
+
+    await updateOAuth2TrustedJwtIssuer({
+      issuerId: 'matrix-issuer',
+      issuerData,
+      leftOutCallback,
+      state: mockState(),
+    });
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(2);
+    const { _id, _type, issuer } = wrappedIssuer();
+    expect(putOAuth2TrustedJwtIssuer.mock.calls[1][0].issuerData).toEqual({
+      _id,
+      _type,
+      issuer,
+    });
+    expect(leftOutCallback).toHaveBeenCalledWith('matrix-issuer', [
+      'allowedSubjects',
+      'jwksUri',
+      'jwkSet',
+      'zzUnknownAttribute',
+    ]);
+  });
+
+  test('one attribute of the body that matches among 20000 names that do not: the retry is the same as before', async () => {
+    const names = Array.from({ length: 20000 }, (_, i) => `attribute${i}`);
+    putOAuth2TrustedJwtIssuer.mockRejectedValueOnce(
+      invalidAttributeError([...names, 'jwkSet'])
+    );
+
+    await updateOAuth2TrustedJwtIssuer({
+      issuerId: 'matrix-issuer',
+      issuerData: unknownBody(),
+      state: mockState(),
+    });
+
+    const { _id, _type, jwkSet } = wrappedIssuer();
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(2);
+    expect(putOAuth2TrustedJwtIssuer.mock.calls[1][0].issuerData).toEqual({
+      _id,
+      _type,
+      jwkSet,
+    });
+  });
+
+  test('a list that names every attribute of the body leaves nothing unknown: no retry, as before', async () => {
+    putOAuth2TrustedJwtIssuer.mockRejectedValue(
+      invalidAttributeError([
+        'issuer',
+        'allowedSubjects',
+        'jwksUri',
+        'jwkSet',
+        'zzUnknownAttribute',
+      ])
+    );
+
+    const thrown = await rejection(() =>
+      updateOAuth2TrustedJwtIssuer({
+        issuerId: 'matrix-issuer',
+        issuerData: unknownBody(),
+        state: mockState(),
+      })
+    );
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
+    expect(thrown.message).toContain(
+      'none of the attributes of the issuer is unknown'
+    );
+  });
+
+  test('an attribute that the body owns and that is named like a member of every object is an attribute like any other', async () => {
+    putOAuth2TrustedJwtIssuer.mockRejectedValueOnce(
+      invalidAttributeError(['constructor'])
+    );
+    const issuerData = unknownBody() as any;
+    issuerData.constructor = { value: 'c', inherited: false };
+
+    await updateOAuth2TrustedJwtIssuer({
+      issuerId: 'matrix-issuer',
+      issuerData,
+      state: mockState(),
+    });
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(2);
+    const second = putOAuth2TrustedJwtIssuer.mock.calls[1][0].issuerData;
+    expect(Object.keys(second)).toEqual(['_id', '_type', 'constructor']);
+  });
+
+  test('a getter of the body is never run when the retry is refused', async () => {
+    let runs = 0;
+    const issuerData = unknownBody() as any;
+    Object.defineProperty(issuerData, 'zzUnknownAttribute', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        runs++;
+        throw new Error('getter of an attribute');
+      },
+    });
+    const failure = invalidAttributeError(['_id', '_type']);
+    putOAuth2TrustedJwtIssuer.mockRejectedValue(failure);
+
+    const thrown = await rejection(() =>
+      updateOAuth2TrustedJwtIssuer({
+        issuerId: 'matrix-issuer',
+        issuerData,
+        state: mockState(),
+      })
+    );
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
+    expect(thrown.originalErrors).toEqual([failure]);
+    expect(runs).toBe(0);
+  });
+
+  test('a body that cannot be read any more (a revoked proxy) is not repaired and the answer of the server is the cause', async () => {
+    const failure = invalidAttributeError(['issuer']);
+    const { proxy, revoke } = Proxy.revocable(unknownBody() as any, {});
+    putOAuth2TrustedJwtIssuer.mockImplementation(async () => {
+      revoke();
+      throw failure;
+    });
+
+    const thrown = await rejection(() =>
+      updateOAuth2TrustedJwtIssuer({
+        issuerId: 'matrix-issuer',
+        issuerData: proxy,
+        state: mockState(),
+      })
+    );
+
+    expect(putOAuth2TrustedJwtIssuer).toHaveBeenCalledTimes(1);
+    expect(thrown).toBeInstanceOf(FrodoError);
+    expect(thrown.originalErrors).toEqual([failure]);
   });
 });
 
