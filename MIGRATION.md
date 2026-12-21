@@ -2733,6 +2733,44 @@ releases missed):
   (`skillCount`); your own readers of a trace event of the find tool; the three
   deep-import type names; and any reader of the `toolName` of a descriptor.
 
+- **An id that holds a `?`, a `;` or a blank at an end is refused before a
+  request is made, in the deletes of scripts, custom nodes and new-style
+  mappings, in the internal role functions and in the service functions.** The
+  request path guard leaves these characters alone, and the id of a script, a
+  custom node, a mapping, an internal role or a service often comes from a list
+  that the tenant gave, so no caller sees it. A plain id is one segment of a
+  request path (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`
+  or control character, no lone surrogate, no blank at either end) that holds
+  no `;`. What is refused now, with an `Error` that says what an id has to be
+  and never holds it, wrapped in the `FrodoError` of the function:
+  `deleteScript`, `deleteScripts` and `deleteScriptByName` (the id of the
+  script); `deleteCustomNode` (the id as it was given or as the tenant lists it
+  for the display name, checked before the version suffix `-1` is added to a
+  service name, so `x ` is refused and no longer sent as `x -1`) and
+  `deleteCustomNodes`; `deleteMapping` and `deleteMappings` (the name after
+  `mapping/` of a new-style mapping, which the documentation of `deleteMapping`
+  already promised); `getInternalRole`, `updateInternalRole`,
+  `deleteInternalRole`, `deleteInternalRoleByName` and `deleteInternalRoles`
+  (an id that holds a `;`: the other characters were refused already); and
+  `exportService`, `exportServices`, `getFullServices`, `deleteFullService`,
+  `deleteFullServices`, `deleteServiceNextDescendent` and
+  `deleteServiceNextDescendents` (the id of the service; the one id of a
+  service that holds a slash, `federation/<name>`, is checked as the name after
+  the prefix, and any other slash is refused). In a function that works through
+  a list, an entry whose id is refused is one failed item: nothing is requested
+  for it, the others are tried or not exactly as they are when a request fails,
+  and the result has the same shape. A plain id sends the request that it
+  always sent. Not changed: the ids that a push of a file set reads from a file
+  (they keep a `;` after a name), the functions that write a service, and the
+  other deletes by name; the type and the id of a next descendent are still
+  encoded into one segment each. What to change: a caller that gave one of these
+  functions an id with a `?`, a `;` or a blank at the start now gets an error
+  and no request; give the id as the tenant spells it, without them. The
+  decision is the proposed record
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/0032-an-id-from-a-tenant-listing-is-refused-when-it-holds-a-question-mark-a-semicolon-or-a-blank-at-an-end.md
+  (an id from a tenant listing is refused when it holds a question mark, a
+  semicolon or a blank at an end).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
