@@ -794,6 +794,42 @@ describe.each(SCENARIOS.filter((s) => s.items === 1))(
   }
 );
 
+describe('an id that is not text is refused, and is never written into the path as text', () => {
+  const NOT_TEXT: [string, unknown][] = [
+    ['null', null],
+    ['undefined', undefined],
+    ['an empty object', {}],
+    ['a number', 42],
+    ['a list', ['a']],
+    [
+      'an object with a toString that answers a good id',
+      { toString: () => 'a' },
+    ],
+  ];
+
+  describe.each([
+    ['script.deleteScript', (f: Frodo, id: never) => f.script.deleteScript(id)],
+    [
+      'service.deleteFullService',
+      (f: Frodo, id: never) => f.service.deleteFullService(id),
+    ],
+    [
+      'role.deleteInternalRole',
+      (f: Frodo, id: never) => f.role.deleteInternalRole(id),
+    ],
+  ])('%s', (_name, call) => {
+    test.each(NOT_TEXT)('%s sends nothing', async (_what, value) => {
+      calls.length = 0;
+      script = undefined;
+
+      await expect(call(cloud, value as never)).rejects.toBeInstanceOf(
+        FrodoError
+      );
+      expect(calls).toEqual([]);
+    });
+  });
+});
+
 describe('the functions that take the id from a caller and not from a list', () => {
   test.each([
     ['script.deleteScript', (f: Frodo) => f.script.deleteScript('')],
