@@ -82,8 +82,8 @@ function isLeftOutOfJson(value: unknown): boolean {
 
 /**
  * The members of an object that would be sent: its OWN enumerable members, as the repair walks them, without the ones
- * that JSON leaves out. Nothing the object inherits is read, no getter is run and no value is looked into (a getter
- * is a member whose value is not known, so it stays one).
+ * that JSON leaves out. Nothing the object inherits is read and no getter is run: the value of a data property is only
+ * looked at to see whether JSON leaves it out, and a getter is a member whose value is not known, so it stays one.
  * @param {unknown} holder the object a repair would cut
  * @returns {Member[] | undefined} the members, or undefined when the object is not an object or cannot be read (a revoked proxy, a trap that throws)
  */
