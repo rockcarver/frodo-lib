@@ -10,11 +10,11 @@
  *   The golden folder is what a pull must write for three sample proxies, byte for byte; its files were derived by a script that
  *   does not use the code under test.
  * - A secret is never written in the clear and never makes the pull refuse the proxy: a text that is not empty and not a
- *   reference at one of the member names that hold a secret at any depth, a reference with a default, and an encrypted value of the closed shape at
- *   any depth are replaced by a reference to an ESV, `&{esv.remote.proxy.<name>.<place>}`, and each reference is one `notice`
- *   finding of the proxy that never holds the value. A reference without a default, `null`, an empty text and a member that is
- *   absent stay and make no finding. A proxy whose receiving tenant is addressed with a written-out host is kept as it is and
- *   gets one `notice`.
+ *   reference at one of the member names that hold a secret at any depth, a reference with a default, and an encrypted
+ *   value of the closed shape at any depth are replaced by a reference to an ESV, `&{esv.remote.proxy.<name>.<place>}`, and
+ *   each reference is one `notice` finding of the proxy that never holds the value. A reference without a default, `null`, an
+ *   empty text and a member that is absent stay and make no finding. A proxy whose receiving tenant is addressed with a
+ *   written-out host is kept as it is and gets one `notice`.
  * - A name that a remote proxy cannot have is a `refused` finding, the proxy is not written, and the pull owns no folder.
  * - The pull sends the one request of `readRemoteProxies`.
  * - The push reads the files in the order of their paths and writes each proxy with `updateRemoteProxy`: one

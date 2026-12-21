@@ -12,9 +12,10 @@
  * - the list itself, and that a name is taken whole and never by a part of it;
  * - a table for the walk that makes references: every name, in every spelling, in every place, with every shape of value, and
  *   the expectation is one table for all twelve names, so that the seven new names behave exactly as the five old ones;
- * - the input that a tenant never sends but a caller can give (an inherited member, a getter that throws, a revoked proxy, a
- *   list with holes, a member that is not a text, a name that is written twice in other letters), for the new names and the old
- *   ones alike, in both walks;
+ * - the input that a tenant never sends but a caller can give (an inherited member, a member that is not enumerable, an own
+ *   member called `__proto__`, a symbol, a getter that throws, a revoked proxy, a list with another iterator, a list with holes
+ *   or of the longest length, a member that is not a text, a name that is written twice in other letters), for the new names
+ *   and the old ones alike, in the walks that they are read by;
  * - the probe that found the gap: fourteen members that look like secrets, seven of them recognised before and seven not;
  * - the effect on the one name that a public value may also carry, `token`.
  *
@@ -439,14 +440,27 @@ describe('the walk that makes references', () => {
   });
 });
 
-/** A list with holes: the entries at the given places, and nothing else. */
-function sparse(entries: Record<number, unknown>): unknown[] {
+/** The largest length that a list can have. */
+const LONGEST_LIST = 4294967295;
+
+/**
+ * A list with holes: the entries at the given places, and nothing else.
+ * @param {Record<number, unknown>} entries the entries, by place
+ * @param {number} length Optional. The length of the list. Default: one more than the last place
+ * @returns {unknown[]} the list
+ */
+function sparse(entries: Record<number, unknown>, length?: number): unknown[] {
   const list: unknown[] = [];
   for (const [place, entry] of Object.entries(entries)) {
     list[Number(place)] = entry;
   }
+  if (length !== undefined) list.length = length;
   return list;
 }
+
+/** The places of what a walk replaced, as texts in order, so that a test does not depend on the order of the names. */
+const placesOf = (replaced: { path: Path }[]): string[] =>
+  replaced.map(({ path }) => path.join('.')).sort();
 
 describe('input that a tenant never sends and a caller can give, in the walk that makes references', () => {
   it.each(NAMES)(
@@ -543,6 +557,178 @@ describe('input that a tenant never sends and a caller can give, in the walk tha
   );
 
   it.each(NAMES)(
+    'does not read the entries of a list through its iterator, which a list can replace with one that yields nothing: below the member %s and beside it',
+    (name) => {
+      const quiet = (list: unknown[]): unknown[] =>
+        Object.defineProperty(list, Symbol.iterator, {
+          value: function* () {},
+          enumerable: false,
+        });
+      const below = quiet([CLEAR, { inner: CLEAR }]);
+      const beside = quiet([{ [name]: CLEAR }]);
+      const { data, replaced } = walk({ [name]: below, beside });
+
+      expect(JSON.stringify(data)).not.toContain(CLEAR);
+      expect(placesOf(replaced)).toEqual(
+        [`${name}.0`, `${name}.1.inner`, `beside.0.${name}`].sort()
+      );
+    }
+  );
+
+  it.each(NAMES)(
+    'walks a list that is 4294967295 long and holds a few entries with no step for the holes: below the member %s and beside it',
+    (name) => {
+      const below = sparse(
+        { 3: CLEAR, 4294967294: { inner: CLEAR } },
+        LONGEST_LIST
+      );
+      const beside = sparse({ 7: { [name]: CLEAR } }, LONGEST_LIST);
+      const { replaced } = walk({ [name]: below, beside });
+
+      expect(placesOf(replaced)).toEqual(
+        [`${name}.3`, `${name}.4294967294.inner`, `beside.7.${name}`].sort()
+      );
+      expect(below[3]).toBe(referenceAt([name, 3]));
+      expect((below[4294967294] as Record<string, unknown>).inner).toBe(
+        referenceAt([name, 4294967294, 'inner'])
+      );
+      expect((beside[7] as Record<string, unknown>)[name]).toBe(
+        referenceAt(['beside', 7, name])
+      );
+      expect(Object.keys(below)).toEqual(['3', '4294967294']);
+      expect(below.length).toBe(LONGEST_LIST);
+    }
+  );
+
+  it.each([
+    ['at the start', { 1: CLEAR, 2: CLEAR }, 3],
+    ['in the middle', { 0: CLEAR, 2: CLEAR }, 3],
+    ['at the end', { 0: CLEAR, 1: CLEAR }, 3],
+    ['everywhere between the entries', { 2: CLEAR, 5: CLEAR, 9: CLEAR }, 12],
+    ['and no entry', {}, 5],
+  ] as [string, Record<number, unknown>, number][])(
+    'replaces every text of a list that has a hole %s below a member that holds a secret, and goes on with the members after it',
+    (_where, entries, length) => {
+      const wrong: string[] = [];
+      for (const name of NAMES) {
+        const list = sparse({ ...entries }, length);
+        const { replaced } = walk({ [name]: list, zlast: { [name]: CLEAR } });
+        const expected = [
+          ...Object.keys(entries).map((place) => [name, Number(place)]),
+          ['zlast', name],
+        ];
+        if (
+          !isDeepStrictEqual(
+            replaced.map(({ path }) => path),
+            expected
+          ) ||
+          !isDeepStrictEqual(Object.keys(list), Object.keys(entries)) ||
+          list.length !== length
+        ) {
+          wrong.push(name);
+        }
+      }
+      expect(wrong).toEqual([]);
+    }
+  );
+
+  it.each(NAMES)(
+    'walks a list that has no holes in the order of its places and treats every shape of value as it does at any other place: below the member %s and beside it',
+    (name) => {
+      const items = Array.from({ length: 1000 }, (_, place) => ({
+        [name]: VALUES[place % VALUES.length].value(),
+      }));
+      const { data, replaced } = walk({
+        items,
+        [name]: Array.from({ length: 1000 }, () => CLEAR),
+      });
+
+      const expectedItems = Array.from({ length: 1000 }, (_, place) => ({
+        [name]: VALUES[place % VALUES.length].expected(['items', place, name]),
+      }));
+      const expectedPaths = [
+        ...expectedItems.flatMap((_, place) =>
+          VALUES[place % VALUES.length].replaced(['items', place, name])
+        ),
+        ...Array.from({ length: 1000 }, (_, place): Path => [name, place]),
+      ];
+      // the members of the object are walked in the order of their names, `items` and then the name or the name and then `items`
+      const itemsFirst = 'items' < name;
+      const expectedAll = itemsFirst
+        ? expectedPaths
+        : [...expectedPaths.slice(-1000), ...expectedPaths.slice(0, -1000)];
+      expect(isDeepStrictEqual(data.items, expectedItems)).toBe(true);
+      expect(replaced.map(({ path }) => path)).toEqual(expectedAll);
+    }
+  );
+
+  it.each(NAMES)(
+    'walks the entries of a list and nothing else that it has, and an entry that is not enumerable as well, because a file holds it: below the member %s',
+    (name) => {
+      const list = [CLEAR, CLEAR] as unknown[] & Record<string, unknown>;
+      // what is not the place of an entry is not an entry, and a file holds none of it
+      list.extra = CLEAR;
+      list['01'] = CLEAR;
+      list['-1'] = CLEAR;
+      list['4294967295'] = CLEAR;
+      Object.defineProperty(list, 2, {
+        value: CLEAR,
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+      const { replaced } = walk({ [name]: list });
+
+      expect(replaced.map(({ path }) => path)).toEqual([
+        [name, 0],
+        [name, 1],
+        [name, 2],
+      ]);
+      expect(list[2]).toBe(referenceAt([name, 2]));
+      expect(JSON.stringify(list)).not.toContain(CLEAR);
+      expect([list.extra, list['01'], list['-1'], list['4294967295']]).toEqual([
+        CLEAR,
+        CLEAR,
+        CLEAR,
+        CLEAR,
+      ]);
+    }
+  );
+
+  it.each(NAMES)(
+    'reads an own member that is called __proto__ like any other member, and replaces the secret in it: below %s',
+    (name) => {
+      const data = JSON.parse(
+        `{"holder":{"__proto__":{"${name}":"${CLEAR}"}}}`
+      ) as Record<string, unknown>;
+      const { replaced } = walk(data);
+
+      expect(replaced.map(({ path }) => path)).toEqual([
+        ['holder', '__proto__', name],
+      ]);
+      expect(JSON.stringify(data)).not.toContain(CLEAR);
+    }
+  );
+
+  it.each(NAMES)(
+    'counts the member %s only below the member of the properties that stands at the top, and not below another member that has the same name',
+    (name) => {
+      const data = {
+        configurationProperties: { [name]: CLEAR },
+        other: { configurationProperties: { [name]: CLEAR } },
+      };
+      const { replaced } = walk(data, {
+        namedMembersBelow: 'configurationProperties',
+      });
+
+      expect(replaced.map(({ path }) => path)).toEqual([
+        ['configurationProperties', name],
+      ]);
+      expect(data.other.configurationProperties[name]).toBe(CLEAR);
+    }
+  );
+
+  it.each(NAMES)(
     'takes the members of an object below the member %s that are numbers or look like them as members like the others, and replaces their texts',
     (name) => {
       const { data, replaced } = walk({
@@ -613,6 +799,50 @@ describe.each(WALKS)(
         const result = split({ other: { [Symbol(name)]: CLEAR } });
 
         expect(isWritten(result)).toBe(true);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
+      }
+    );
+
+    it.each(NAMES)(
+      'does not read the member %s that is not enumerable: the file does not hold it',
+      (name) => {
+        const holder: Record<string, unknown> = {};
+        Object.defineProperty(holder, name, {
+          value: CLEAR,
+          enumerable: false,
+        });
+        const result = split({ holder });
+
+        expect(isWritten(result)).toBe(true);
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
+      }
+    );
+
+    it.each(NAMES)(
+      'reads an own member that is called __proto__ like any other member, and refuses a clear value of the member %s in it',
+      (name) => {
+        const result = split(
+          JSON.parse(`{"holder":{"__proto__":{"${name}":"${CLEAR}"}}}`)
+        );
+
+        expect(isRefused(result)).toBe(true);
+        expect(result.findings[0].message).toContain(
+          `holder.__proto__.${name}`
+        );
+        expect(JSON.stringify(result)).not.toContain(CLEAR);
+      }
+    );
+
+    it.each(NAMES)(
+      'refuses a clear value of the member %s in a list that is 4294967295 long and holds one entry, without a step for the holes',
+      (name) => {
+        // only the refusal is looked at: a file for such a list is a text that no engine can make, which is not a matter of the walk
+        const result = split({
+          holder: sparse({ 7: { [name]: CLEAR } }, LONGEST_LIST),
+        });
+
+        expect(isRefused(result)).toBe(true);
+        expect(result.findings[0].message).toContain(`holder[7].${name}`);
         expect(JSON.stringify(result)).not.toContain(CLEAR);
       }
     );

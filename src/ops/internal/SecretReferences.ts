@@ -218,9 +218,18 @@ type Step = {
   secret: boolean;
 };
 
+/** What the name of an index of a list looks like: digits, with no leading zero. */
+const LIST_INDEX = /^(0|[1-9]\d*)$/;
+
+/** The length that no list can pass: the largest index of a list is one less. */
+const LIST_LENGTH_LIMIT = 4294967295;
+
 /**
  * The members of an object or the entries of a list, as steps for the walk, in the order that the walk takes them: the members of
- * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place.
+ * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place. The
+ * entries of a list are the ones that the list has as properties of its own, so that a list with holes costs what it holds and
+ * not what its length says (a list can be `4294967295` long and hold one entry), and a hole is no step. They are not read through
+ * the iterator of the list, which a list can replace with one that yields nothing.
  * @param {Record<string, unknown> | unknown[]} holder the object or list
  * @param {(string | number)[]} path where the holder is
  * @param {boolean} secret whether the holder stands below a member that is called like a secret
@@ -232,14 +241,18 @@ function stepsOf(
   secret: boolean
 ): Step[] {
   if (Array.isArray(holder)) {
-    // `Array.from` takes a hole of a list for an entry that holds `undefined`, where `map` keeps the hole and the walk, which
-    // stops at a step that is not there, would stop at it and leave what comes after it as it is
-    return Array.from(holder, (_, place) => ({
-      holder,
-      key: String(place),
-      path: [...path, place],
-      secret,
-    }));
+    return Object.getOwnPropertyNames(holder)
+      .filter(
+        (name) => LIST_INDEX.test(name) && Number(name) < LIST_LENGTH_LIMIT
+      )
+      .map(Number)
+      .sort((place, other) => place - other)
+      .map((place) => ({
+        holder,
+        key: String(place),
+        path: [...path, place],
+        secret,
+      }));
   }
   return Object.keys(holder)
     .sort(compareOrdinal)

@@ -9,8 +9,9 @@
  * type, and these tests give it the same rows for both:
  *
  * - A member whose name is `key`, `secret`, `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`,
- *   `keyStorePassword`, `ldapPassword`, `privateKey` or `token` (in any case, with or without `_` and `-`), at any depth, has to be absent, a reference to a secret (`&{name}`) or an encrypted value in the closed shape that
- *   IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ..., ... } } }`). The walk never goes into an accepted
+ *   `keyStorePassword`, `ldapPassword`, `privateKey` or `token` (in any case, with or without `_` and `-`), at any depth,
+ *   has to be absent, a reference to a secret (`&{name}`) or an encrypted value in the closed shape that IDM writes
+ *   (`{ "$crypto": { "type": ..., "value": { "data": ..., ... } } }`). The walk never goes into an accepted
  *   value, and it does not go into an encrypted value of that closed shape wherever it stands; a member called `$crypto`
  *   that is not of that shape is walked like any other, so that a secret in it is refused.
  * - The connector servers also have four lists (`remoteConnectorServers`, `remoteConnectorClients` and the two groups) that
@@ -235,7 +236,10 @@ const PLACES: {
   },
 ];
 
-/** The twelve names that mark a secret, with the spellings that mean them: the five that were always looked at, then the seven added to them. */
+/**
+ * The twelve names that mark a secret, with the spellings that mean them: the five that were always looked at, then the seven
+ * added to them.
+ */
 const NAMES: [string, string[]][] = [
   ['key', ['key', 'Key', 'KEY', 'k_e_y', '-key-']],
   ['secret', ['secret', 'Secret', 'SECRET', 'se_cret', 'secret-']],
