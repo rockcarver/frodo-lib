@@ -2757,32 +2757,44 @@ releases missed):
   service name, so `x ` is refused and no longer sent as `x -1`) and
   `deleteCustomNodes`; `deleteMapping` and `deleteMappings` (the name after
   `mapping/` of a new-style mapping, which the documentation of `deleteMapping`
-  already promised); `getInternalRole`, `updateInternalRole`,
-  `deleteInternalRole`, `deleteInternalRoleByName` and `deleteInternalRoles`
-  (an id that holds a `;`: the other characters were refused already); and
+  already promised); `readInternalRole`, `createInternalRole` (also the `_id` of
+  the data), `updateInternalRole`, `deleteInternalRole`,
+  `deleteInternalRoleByName`, `deleteInternalRoles`, `exportInternalRole`,
+  `importInternalRole` and `importInternalRoles` (an id that holds a `;`: the
+  other characters were refused already; an entry of the import data that is
+  refused fails like an entry that the tenant refuses with an HTTP error); and
   `exportService`, `exportServices`, `getFullServices`, `deleteFullService`,
   `deleteFullServices`, `deleteServiceNextDescendent` and
   `deleteServiceNextDescendents` (the id of the service; the one id of a
   service that holds a slash, `federation/<name>`, is checked as the name after
-  the prefix, and any other slash is refused). In a function that works through
-  a list, an entry whose id is refused is one failed item: nothing is requested
-  for it, the others are tried or not exactly as they are when a request fails,
-  and the result has the same shape. A plain id sends the request that it
-  always sent. The check sits where the path is built, so it also refuses an id
-  that a caller types: `deleteScript(id)`, `deleteCustomNode(id)` and
+  the prefix, and any other slash is refused). The pull of services
+  (`pullServicesConfig`) reads every listed service through the same check, so
+  for a listed service id that is not a plain id (`a;b`, `a?x`, ` a`) it now
+  gives an `unreadable` finding and no file, where it wrote `a;b.json` for
+  `a;b` and, for `a?x`, a file `a.json` that held the service `a` (the wrong
+  object under a wrong name). In a function that works through a list, an entry
+  whose id is refused is one failed item: nothing is requested for it, the
+  others are tried or not exactly as they are when a request fails, and the
+  result has the same shape. A plain id sends the request that it always sent.
+  The check sits where the path is built, so it also refuses an id that a
+  caller types: `deleteScript(id)`, `deleteCustomNode(id)` and
   `deleteMapping('mapping/<name>')` refuse the same ids as their by-name and
-  list functions. A push of internal roles from a file set goes through the role
-  functions, so a role file whose `_id` holds a `;` is now refused (an error for
-  that file, no request, the other files are pushed); the pull of roles still
-  writes a file for such a role. Known gap, not changed: the functions that write
-  a service (`putService`, `putServiceNextDescendent`) do not check the id, so
-  `importService` with `clean` on is refused for the id `a;b` (the delete that
-  comes first refuses it, nothing is sent) while `importService` with `clean` off
-  sends the write for `a;b` as the file holds it. The other deletes by name
+  list functions. The reads and the updates of scripts, custom nodes and
+  mappings by a typed id are not changed. A push of internal roles from a file
+  set goes through the role functions, so a role file whose `_id` holds a `;` is
+  now refused (an error for that file, no request, the other files are pushed);
+  the pull of roles still writes a file for such a role, so the two do not
+  round-trip. Known gap, not changed: the functions that write a service
+  (`putService`, `putServiceNextDescendent`) do not check the id, so
+  `importService` with `clean` on is refused for an id that is not a plain id
+  (the delete that comes first refuses it, nothing is sent) while
+  `importService` with `clean` off sends the write for it as the file holds it
+  (`a;b`, `a?x`, ` a` and `a/b` are all sent). The other deletes by name
   (realm, resource type, application, IGA) are not changed either; the type and
-  the id of a next descendent are still encoded into one segment each. What to change: a caller that gave one of these
-  functions an id with a `?`, a `;` or a blank at the start now gets an error
-  and no request; give the id as the tenant spells it, without them. The
+  the id of a next descendent are still encoded into one segment each. What to
+  change: a caller that gave one of these functions an id with a `?`, a `;` or a
+  blank at the start now gets an error and no request; give the id as the
+  tenant spells it, without them. The
   decision is the proposed record
   https://github.com/rockcarver/frodo-lib/blob/main/decisions/0032-an-id-from-a-tenant-listing-is-refused-when-it-holds-a-question-mark-a-semicolon-or-a-blank-at-an-end.md
   (an id from a tenant listing is refused when it holds a question mark, a
