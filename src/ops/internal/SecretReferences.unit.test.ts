@@ -59,9 +59,20 @@ function walk(
   return { data, replaced };
 }
 
-describe('which values are secrets', () => {
-  const NAMES = ['key', 'secret', 'password', 'sharedKey', 'clientSecret'];
+/** The names of the members that hold a secret: the five that were always looked at, and the seven that were added to them. */
+const OLD_NAMES = ['key', 'secret', 'password', 'sharedKey', 'clientSecret'];
+const NEW_NAMES = [
+  'apiKey',
+  'accessToken',
+  'bindPassword',
+  'keyStorePassword',
+  'ldapPassword',
+  'privateKey',
+  'token',
+];
+const NAMES = [...OLD_NAMES, ...NEW_NAMES];
 
+describe('which values are secrets', () => {
   it.each(NAMES)(
     'replaces a text in the clear at the member %s, and says what it was replaced by',
     (name) => {
@@ -114,15 +125,15 @@ describe('which values are secrets', () => {
   it('leaves a member that is absent absent, and a text at a member that is not called like a secret as it is', () => {
     const { data, replaced } = walk({
       headerPassword: 'password',
-      privateKey: CLEAR,
-      token: CLEAR,
+      privateKeyId: CLEAR,
+      tokenEndpoint: CLEAR,
       apiKeyName: CLEAR,
     });
 
     expect(data).toEqual({
       headerPassword: 'password',
-      privateKey: CLEAR,
-      token: CLEAR,
+      privateKeyId: CLEAR,
+      tokenEndpoint: CLEAR,
       apiKeyName: CLEAR,
     });
     expect(replaced).toEqual([]);
@@ -147,7 +158,7 @@ describe('which values are secrets', () => {
 
   it('replaces an object that has $crypto as a member at a member that is not called like a secret, in the closed shape or not, and leaves what has no such member', () => {
     const { data, replaced } = walk({
-      token: crypto(),
+      credential: crypto(),
       // not the closed shape: a member too many, no data, a data that is not a text, a type with a space
       loose: { $crypto: { type: 'x', value: { data: CLEAR }, extra: 1 } },
       noData: { $crypto: { type: 'x', value: { iv: CLEAR } } },
@@ -167,6 +178,7 @@ describe('which values are secrets', () => {
 
     expect(replaced.map(({ path }) => path.join('.'))).toEqual([
       'badType',
+      'credential',
       'empty',
       'emptyData',
       'loose',
@@ -174,15 +186,14 @@ describe('which values are secrets', () => {
       'noData',
       'numberData',
       'text',
-      'token',
       'twoMembers',
     ]);
     expect(replaced.map(({ path }) => path.join('.'))).not.toContain('nearly');
     expect(data.nearly).toEqual({ crypto: CLEAR, $cryptos: CLEAR });
-    expect(data.token).toBe('&{esv.connector.zion.token}');
-    expect(JSON.stringify([data.token, data.loose, data.noData])).not.toContain(
-      CLEAR
-    );
+    expect(data.credential).toBe('&{esv.connector.zion.credential}');
+    expect(
+      JSON.stringify([data.credential, data.loose, data.noData])
+    ).not.toContain(CLEAR);
     for (const name of [
       'loose',
       'noData',
@@ -275,8 +286,6 @@ describe('which values are secrets', () => {
 });
 
 describe('a member that is called like a secret and holds more than a text', () => {
-  const NAMES = ['key', 'secret', 'password', 'sharedKey', 'clientSecret'];
-
   it.each(NAMES)(
     'replaces every text of a list at the member %s, and names the place of each by its number',
     (name) => {
@@ -427,14 +436,14 @@ describe('a member that is called like a secret and holds more than a text', () 
     'replaces an object with $crypto in it that stands below no member that is called like a secret, whatever it holds: %s',
     (_title, envelope) => {
       const { data, replaced } = walk({
-        token: envelope,
+        credential: envelope,
         list: [envelope],
         deeper: { inner: { x: envelope } },
       });
 
       expect(JSON.stringify(data)).not.toContain(CLEAR);
       expect(data).toEqual({
-        token: '&{esv.connector.zion.token}',
+        credential: '&{esv.connector.zion.credential}',
         list: ['&{esv.connector.zion.list.0}'],
         deeper: { inner: { x: '&{esv.connector.zion.deeper.inner.x}' } },
       });
@@ -582,7 +591,7 @@ describe('the members below the one that holds the properties of an object', () 
     key: 'not-a-property-of-the-connector',
   });
 
-  it('counts the names of the five members only below it, tells the place from there, and still finds an encrypted value anywhere', () => {
+  it('counts the names of the members that hold a secret only below it, tells the place from there, and still finds an encrypted value anywhere', () => {
     const { data, replaced } = walk(
       { ...connector(), elsewhere: { deeper: crypto() } },
       { namedMembersBelow: 'configurationProperties' }
