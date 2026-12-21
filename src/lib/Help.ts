@@ -2757,7 +2757,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Idp",
     methodName: "updateSocialIdentityProvider",
     signature: "updateSocialIdentityProvider( providerType: string, providerId: string, providerData: SocialIdpSkeleton ): Promise<SocialIdpSkeleton>",
-    description: "Update or create social identity provider",
+    description: "Update or create social identity provider. When the server refuses the provider with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.",
     params: [
       { name: "providerType", type: "string", description: "identity provider type", required: true },
       { name: "providerId", type: "string", description: "identity provider id/name", required: true },
@@ -3230,7 +3230,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Journey",
     methodName: "importJourney",
     signature: "importJourney( treeObject: SingleTreeExportInterface, options: TreeImportOptions ): Promise<TreeSkeleton>",
-    description: "Import journey",
+    description: "Import journey. When the server refuses a node, an inner node or the tree with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is not sent a second time, and the error of the first request is the cause of the error of the import.",
     params: [
       { name: "treeObject", type: "SingleTreeExportInterface", description: "tree object containing tree and all its dependencies", required: true },
       { name: "options", type: "TreeImportOptions", description: "import options", required: true },
@@ -4656,7 +4656,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "OAuth2Client",
     methodName: "updateOAuth2Client",
     signature: "updateOAuth2Client( clientId: string, clientData: OAuth2ClientSkeleton ): Promise<OAuth2ClientSkeleton>",
-    description: "Update or create OAuth2 client",
+    description: "Update or create OAuth2 client. When the server refuses the client with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.",
     params: [
       { name: "clientId", type: "string", description: "client id", required: true },
       { name: "clientData", type: "any", description: "oauth2client object", required: true },
@@ -4889,7 +4889,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "OAuth2TrustedJwtIssuer",
     methodName: "updateOAuth2TrustedJwtIssuer",
     signature: "updateOAuth2TrustedJwtIssuer( issuerId: string, issuerData: OAuth2TrustedJwtIssuerSkeleton, leftOutCallback?: OAuth2TrustedJwtIssuerLeftOutAttributesCallback ): Promise<OAuth2TrustedJwtIssuerSkeleton>",
-    description: "Update or create OAuth2 trusted jwt issuer. When the server refuses the body with \"Invalid attribute specified.\" and the body has top-level attributes that the server does not list as valid, only those attributes are left out of a copy of the body, which is sent once more, and a warning names them; the object that was passed in is not changed. When no top-level attribute is unknown, nothing is sent a second time and the error says what the server accepts. A caller that must not store less than it was given passes a `leftOutCallback`: it is told which attributes were left out.",
+    description: "Update or create OAuth2 trusted jwt issuer. When the server refuses the body with \"Invalid attribute specified.\" and the body has top-level attributes that the server does not list as valid, only those attributes are left out of a copy of the body, which is sent once more, and a warning names them; the object that was passed in is not changed. When no top-level attribute is unknown, nothing is sent a second time and the error says what the server accepts. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is sent a second time and the error says that the server did not say which attributes it accepts. A caller that must not store less than it was given passes a `leftOutCallback`: it is told which attributes were left out.",
     params: [
       { name: "issuerId", type: "string", description: "trusted jwt issuer id", required: true },
       { name: "issuerData", type: "any", description: "trusted jwt issuer object", required: true },
@@ -7317,7 +7317,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "AdminFederation",
     methodName: "updateAdminFederationProvider",
     signature: "updateAdminFederationProvider( providerType: string, providerId: string, providerData: SocialIdpSkeleton ): Promise<SocialIdpSkeleton>",
-    description: "Update or create admin federation provider",
+    description: "Update or create admin federation provider. When the server refuses the provider with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.",
     params: [
       { name: "providerType", type: "string", description: "social identity provider type", required: true },
       { name: "providerId", type: "string", description: "social identity provider id/name", required: true },

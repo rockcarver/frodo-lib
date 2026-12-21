@@ -83,6 +83,7 @@ import {
   getCurrentRealmName,
 } from '../utils/ForgeRockUtils';
 import { sleep } from '../utils/FrodoUtils';
+import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
 import {
   JOURNEY_CONTAINER_NODE_TYPES,
   validateJourneyDependencies,
@@ -389,7 +390,7 @@ export type Journey = {
     journeyData: TreeSkeleton
   ): Promise<TreeSkeleton>;
   /**
-   * Import journey
+   * Import journey. When the server refuses a node, an inner node or the tree with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is not sent a second time, and the error of the first request is the cause of the error of the import.
    * @param {SingleTreeExportInterface} treeObject tree object containing tree and all its dependencies
    * @param {TreeImportOptions} options import options
    * @returns {Promise<TreeSkeleton>} a promise that resolves to a journey object
@@ -3414,7 +3415,11 @@ export async function updateJourney({
 }
 
 /**
- * Import a tree with all dependencies from a `SingleTreeExportInterface` object (typically read from a file)
+ * Import a tree with all dependencies from a `SingleTreeExportInterface` object (typically read from a file). When the
+ * server refuses a node, an inner node or the tree with "Invalid attribute specified." and names the attributes it
+ * accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that
+ * names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is
+ * not sent a second time, and the error of the first request is the cause of the error of the import.
  * @param {SingleTreeExportInterface} importData tree object containing tree and all its dependencies
  * @param {TreeImportOptions} options import options
  * @returns {Promise<TreeSkeleton>} a promise that resolves to true if no errors occurred during import
@@ -3894,6 +3899,9 @@ export async function importJourney({
           });
         } catch (nodeImportError) {
           const nodeImportResponse = getFailedResponse(nodeImportError);
+          // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+          const validAttributes =
+            readValidAttributesToRepair(nodeImportResponse);
           if (
             nodeImportResponse?.status === 400 &&
             nodeImportResponse?.data?.message ===
@@ -3911,9 +3919,8 @@ export async function importJourney({
             nodeImportResponse?.status === 400 &&
             nodeImportResponse?.data?.message ===
               'Invalid attribute specified.' &&
-            Array.isArray(nodeImportResponse?.data?.detail?.validAttributes)
+            validAttributes
           ) {
-            const { validAttributes } = nodeImportResponse.data.detail;
             validAttributes.push('_id');
             for (const attribute of Object.keys(innerNodeData)) {
               if (!validAttributes.includes(attribute)) {
@@ -4057,6 +4064,9 @@ export async function importJourney({
           });
         } catch (nodeImportError) {
           const nodeImportResponse = getFailedResponse(nodeImportError);
+          // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+          const validAttributes =
+            readValidAttributesToRepair(nodeImportResponse);
           if (
             nodeImportResponse?.status === 400 &&
             nodeImportResponse?.data?.message ===
@@ -4074,9 +4084,8 @@ export async function importJourney({
             nodeImportResponse?.status === 400 &&
             nodeImportResponse?.data?.message ===
               'Invalid attribute specified.' &&
-            Array.isArray(nodeImportResponse?.data?.detail?.validAttributes)
+            validAttributes
           ) {
-            const { validAttributes } = nodeImportResponse.data.detail;
             validAttributes.push('_id');
             for (const attribute of Object.keys(nodeData)) {
               if (!validAttributes.includes(attribute)) {
@@ -4196,13 +4205,14 @@ export async function importJourney({
           state,
         });
     } catch (importError) {
+      // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+      const validAttributes = readValidAttributesToRepair(importError.response);
       if (
         importError.response?.status === 400 &&
         importError.response?.data?.message ===
           'Invalid attribute specified.' &&
-        Array.isArray(importError.response?.data?.detail?.validAttributes)
+        validAttributes
       ) {
-        const { validAttributes } = importError.response.data.detail;
         validAttributes.push('_id');
         for (const attribute of Object.keys(importData.tree)) {
           if (!validAttributes.includes(attribute)) {

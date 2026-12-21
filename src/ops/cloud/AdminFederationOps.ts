@@ -9,6 +9,7 @@ import { SocialIdpSkeleton } from '../../api/SocialIdentityProvidersApi';
 import { State } from '../../shared/State';
 import { debugMessage } from '../../utils/Console';
 import { getMetadata } from '../../utils/ExportImportUtils';
+import { readValidAttributesToRepair } from '../../utils/InvalidAttributeUtils';
 import { FrodoError } from '../FrodoError';
 import { ExportMetaData, ResultCallback } from '../OpsTypes';
 
@@ -43,7 +44,7 @@ export type AdminFederation = {
     providerId?: string
   ): Promise<SocialIdpSkeleton>;
   /**
-   * Update or create admin federation provider
+   * Update or create admin federation provider. When the server refuses the provider with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.
    * @param {string} providerType social identity provider type
    * @param {string} providerId social identity provider id/name
    * @param {SocialIdpSkeleton} providerData social identity provider data
@@ -301,6 +302,17 @@ export async function createAdminFederationProvider({
   );
 }
 
+/**
+ * Update or create admin federation provider. When the server refuses the provider with "Invalid attribute specified."
+ * and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and
+ * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
+ * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
+ * that is thrown.
+ * @param {string} providerType social identity provider type
+ * @param {string} providerId social identity provider id/name
+ * @param {SocialIdpSkeleton} providerData social identity provider data
+ * @returns {Promise<SocialIdpSkeleton>} a promise that resolves a social admin federation object
+ */
 export async function updateAdminFederationProvider({
   providerType,
   providerId,
@@ -329,12 +341,13 @@ export async function updateAdminFederationProvider({
     });
     return response;
   } catch (importError) {
+    // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+    const validAttributes = readValidAttributesToRepair(importError.response);
     if (
       importError.response?.status === 400 &&
       importError.response?.data?.message === 'Invalid attribute specified.' &&
-      Array.isArray(importError.response?.data?.detail?.validAttributes)
+      validAttributes
     ) {
-      const { validAttributes } = importError.response.data.detail;
       validAttributes.push('_id', '_type');
       for (const attribute of Object.keys(providerData)) {
         if (!validAttributes.includes(attribute)) {

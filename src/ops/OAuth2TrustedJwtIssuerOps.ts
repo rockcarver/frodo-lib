@@ -12,6 +12,7 @@ import { getMetadata } from '../utils/ExportImportUtils';
 import { encodedName } from '../utils/FileSetPathUtils';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
 import { cloneDeep } from '../utils/JsonUtils';
 import { isOperationNotAvailable } from '../utils/OperationNotAvailableUtils';
 import { type AgentExportInterface } from './AgentOps';
@@ -109,6 +110,7 @@ export type OAuth2TrustedJwtIssuer = {
    * the body has top-level attributes that the server does not list as valid, only those attributes are left out of a
    * copy of the body, which is sent once more, and a warning names them; the object that was passed in is not changed.
    * When no top-level attribute is unknown, nothing is sent a second time and the error says what the server accepts.
+   * A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is sent a second time and the error says that the server did not say which attributes it accepts.
    * A caller that must not store less than it was given passes a `leftOutCallback`: it is told which attributes were left out.
    * @param {string} issuerId trusted jwt issuer id
    * @param {any} issuerData trusted jwt issuer object
@@ -535,6 +537,7 @@ export async function createOAuth2TrustedJwtIssuer({
  * the body has top-level attributes that the server does not list as valid, only those attributes are left out of a
  * copy of the body, which is sent once more, and a warning names them; the object that was passed in is not changed.
  * When no top-level attribute is unknown, nothing is sent a second time and the error says what the server accepts.
+ * A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is sent a second time and the error says that the server did not say which attributes it accepts.
  * A caller that must not store less than it was given passes a `leftOutCallback`: it is told which attributes were left out.
  * @param {object} params structured and named parameters
  * @param {string} params.issuerId trusted jwt issuer id
@@ -574,13 +577,16 @@ export async function updateOAuth2TrustedJwtIssuer({
       error.response?.status === 400 &&
       error.response?.data?.message === 'Invalid attribute specified.'
     ) {
-      const validAttributes = error.response.data.detail?.validAttributes;
+      // Only a non-empty list of names is used: an empty list would name
+      // every attribute of the body as unknown, and the retry would send the
+      // issuer with nothing of what the caller gave.
+      const validAttributes = readValidAttributesToRepair(error.response);
       // The server lists the attributes it accepts (the top-level ones of the
       // issuer; a wrapped value `{ value, inherited }` is one attribute), so
       // the invalid ones are the top-level attributes of the body that are
       // not in that list. The system attributes (`_id`, `_type`) are never
       // judged: the server ignores `_type` and `_id` is the object's own.
-      const invalidAttributes = Array.isArray(validAttributes)
+      const invalidAttributes = validAttributes
         ? Object.keys(issuerData).filter(
             (attribute) =>
               attribute !== '_id' &&
@@ -594,7 +600,7 @@ export async function updateOAuth2TrustedJwtIssuer({
         // be refused the same way, so there is no retry.
         throw new FrodoError(
           `Error updating ${getCurrentRealmName(state) + ' realm'} trusted issuer ${issuerId}: the server refused an attribute${
-            Array.isArray(validAttributes)
+            validAttributes
               ? ` and none of the attributes of the issuer is unknown to it (it accepts: ${validAttributes.join(', ')})`
               : ' and did not say which ones it accepts'
           }`,

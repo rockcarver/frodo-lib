@@ -2780,6 +2780,32 @@ releases missed):
   (an id from a tenant listing is refused when it holds a question mark, a
   semicolon or a blank at an end).
 
+- **A write that the server refuses with an empty list of valid attributes is
+  not repaired.** When the server answers a write with 400 "Invalid attribute
+  specified." and names the attributes it accepts,
+  `frodo.oauth2oidc.external.updateSocialIdentityProvider`,
+  `frodo.cloud.adminFed.updateAdminFederationProvider`,
+  `frodo.oauth2oidc.client.updateOAuth2Client`,
+  `frodo.oauth2oidc.issuer.updateOAuth2TrustedJwtIssuer` and
+  `frodo.authn.journey.importJourney` (for a node, an inner node and the tree)
+  leave out every attribute that is not in the list and write the object again.
+  When the list was empty, that left out every attribute and wrote the object
+  with nothing of what the caller sent: `{}` for a provider, `_id` and `_type`
+  for an administrator federation provider or an issuer, `_id` for a node, an
+  inner node or a tree, and sections without attributes for an OAuth2 client.
+  The create and import functions of the same modules go through these
+  functions and had the same result. A write is now repaired only when the list
+  is a non-empty array of names. With an empty list, a value that is not an
+  array, a list with a member that is not text, a list with a hole, or a list
+  that the answer does not hold as plain data (inherited, or behind a getter),
+  nothing is left out and nothing is written a second time: the call fails with
+  a `FrodoError` whose cause is the error of the first request, as it does for
+  any other refusal, and the object that was passed in keeps its attributes. A
+  list that holds names is used as before, also when none of the names is an
+  attribute of the object. A script that relied on the second write after an
+  empty list has to send an object that the server accepts. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

@@ -20,6 +20,7 @@ import {
   getMetadata,
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
 import { FrodoError } from './FrodoError';
 import {
   itemsOfPage,
@@ -55,7 +56,7 @@ export type Idp = {
     providerData: SocialIdpSkeleton
   ): Promise<SocialIdpSkeleton>;
   /**
-   * Update or create social identity provider
+   * Update or create social identity provider. When the server refuses the provider with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.
    * @param {string} providerType identity provider type
    * @param {string} providerId identity provider id/name
    * @param {SocialIdpSkeleton} providerData identity provider data
@@ -381,6 +382,17 @@ export async function createSocialIdentityProvider({
   return result;
 }
 
+/**
+ * Update or create social identity provider. When the server refuses the provider with "Invalid attribute specified."
+ * and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and
+ * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
+ * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
+ * that is thrown.
+ * @param {string} providerType identity provider type
+ * @param {string} providerId identity provider id/name
+ * @param {SocialIdpSkeleton} providerData identity provider data
+ * @returns {Promise<SocialIdpSkeleton>} a promise that resolves a social identity provider object
+ */
 export async function updateSocialIdentityProvider({
   providerType,
   providerId,
@@ -409,6 +421,8 @@ export async function updateSocialIdentityProvider({
     });
     return response;
   } catch (error) {
+    // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+    const validAttributes = readValidAttributesToRepair(error.response);
     if (
       error.response?.status === 500 &&
       error.response?.data?.message ===
@@ -429,9 +443,8 @@ export async function updateSocialIdentityProvider({
     } else if (
       error.response?.status === 400 &&
       error.response?.data?.message === 'Invalid attribute specified.' &&
-      Array.isArray(error.response?.data?.detail?.validAttributes)
+      validAttributes
     ) {
-      const { validAttributes } = error.response.data.detail;
       for (const attribute of Object.keys(providerData)) {
         if (!validAttributes.includes(attribute)) {
           if (state.getVerbose())

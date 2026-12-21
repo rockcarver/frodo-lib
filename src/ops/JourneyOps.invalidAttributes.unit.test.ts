@@ -9,8 +9,10 @@
  * answer that carries the message but no list (no `detail`, a `detail` without the list, a list that is not an array)
  * made the handler throw a `TypeError`, and the answer of the server was lost (frodo-lib#1266).
  *
- * Now the repair starts only when the answer carries the list. Any other answer is reported like every other refusal:
- * the error of the request is the cause of the error of the import.
+ * Now the repair starts only when the answer carries a list it can rely on: a non-empty list of names. Any other answer
+ * is reported like every other refusal: the error of the request is the cause of the error of the import. That includes
+ * an empty list: it names no attribute, so the repair would leave out every attribute and send the object with its
+ * `_id` only (frodo-lib#1275).
  *
  * The node and tree operations are replaced. The node operation throws what the real one throws, a `FrodoError` that
  * wraps the error axios raised; the tree operation throws the raw error of the api layer.
@@ -21,6 +23,7 @@ import { jest } from '@jest/globals';
 import { AxiosError } from 'axios';
 import {
   failedRequestWithBody,
+  INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST,
   INVALID_ATTRIBUTE_ANSWERS_WITHOUT_THE_LIST,
 } from '../test/utils/ErrorWrapping';
 import { FrodoError } from './FrodoError';
@@ -198,6 +201,23 @@ describe.each(SITES)(
         expect(sent()).toBe(1);
       }
     );
+
+    test.each(INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST)(
+      '1b: %s: no repair, the object is sent once and the error of the request is the cause',
+      async (_name, body) => {
+        const original = failedRequestWithBody(400, body);
+        refuse(original);
+
+        const failure = await rejection();
+
+        expect(failure).toBeInstanceOf(FrodoError);
+        const errors = chainOf(failure);
+        expect(errors).toContain(original);
+        expect(errors.some((error) => error instanceof TypeError)).toBe(false);
+        expect(errors.map((error) => error.message)).toContain(message);
+        expect(sent()).toBe(1);
+      }
+    );
   }
 );
 
@@ -265,13 +285,80 @@ describe('importJourney(): an answer that carries the list is repaired as before
     expect(sent[1]).toHaveProperty('_id', 'Sample');
   });
 
-  // An empty list is an answer that carries the list, so the repair starts as it always did. Nothing here says that this
-  // is right: the tests only pin what the code does today, so that a change of it is a decision and not an accident.
   test.each([
     ['an inner node', 'inner'],
     ['a node', 'node'],
   ])(
-    "4: %s, an empty list (today's behaviour): every attribute but _id is left out and the object is sent again",
+    '4: %s, an empty list: nothing is left out, the object is sent once and the error of the request is the cause',
+    async (_site, refusedId) => {
+      // a server that refuses the first write with an empty list and would take any second write
+      const sent: any[] = [];
+      const original = failedRequestWithBody(400, {
+        message: INVALID,
+        detail: { validAttributes: [] },
+      });
+      updateNode.mockImplementation(async ({ nodeId, nodeData }: any) => {
+        if (nodeId !== refusedId) return nodeData;
+        sent.push(JSON.parse(JSON.stringify(nodeData)));
+        if ('unknownAttribute' in nodeData) throw refusedNode(original);
+        return nodeData;
+      });
+      const importData = journeyExport();
+
+      const failure = await importJourney({
+        importData,
+        options: { reUuid: false, deps: false },
+        state,
+      }).then(
+        () => undefined,
+        (error) => error
+      );
+
+      expect(failure).toBeInstanceOf(FrodoError);
+      expect(chainOf(failure)).toContain(original);
+      expect(sent).toHaveLength(1);
+      // the object of the caller keeps every attribute it had
+      const group = refusedId === 'inner' ? 'innerNodes' : 'nodes';
+      expect(importData[group][refusedId]).toEqual(
+        journeyExport()[group][refusedId]
+      );
+    }
+  );
+
+  test('5: the tree, an empty list: nothing is left out, the tree is sent once and the error of the request is the cause', async () => {
+    const sent: any[] = [];
+    const original = failedRequestWithBody(400, {
+      message: INVALID,
+      detail: { validAttributes: [] },
+    });
+    putTree.mockImplementation(async ({ treeData }: any) => {
+      sent.push(JSON.parse(JSON.stringify(treeData)));
+      if ('unknownAttribute' in treeData) throw original;
+      return treeData;
+    });
+    const importData = journeyExport();
+
+    const failure = await importJourney({
+      importData,
+      options: { reUuid: false, deps: false },
+      state,
+    }).then(
+      () => undefined,
+      (error) => error
+    );
+
+    expect(failure).toBeInstanceOf(FrodoError);
+    expect(chainOf(failure)).toContain(original);
+    expect(sent).toHaveLength(1);
+    expect(importData.tree).toHaveProperty('unknownAttribute', true);
+    expect(importData.tree).toHaveProperty('entryNodeId', 'node');
+  });
+
+  test.each([
+    ['an inner node', 'inner'],
+    ['a node', 'node'],
+  ])(
+    '6: %s, a non-empty list: the second request carries exactly the attributes of the list and the _id',
     async (_site, refusedId) => {
       const sent: any[] = [];
       updateNode.mockImplementation(async ({ nodeId, nodeData }: any) => {
@@ -281,7 +368,7 @@ describe('importJourney(): an answer that carries the list is repaired as before
           throw refusedNode(
             failedRequestWithBody(400, {
               message: INVALID,
-              detail: { validAttributes: [] },
+              detail: { validAttributes: ['_type', 'script'] },
             })
           );
         return nodeData;
@@ -293,19 +380,21 @@ describe('importJourney(): an answer that carries the list is repaired as before
         state,
       });
 
+      const group = refusedId === 'inner' ? 'innerNodes' : 'nodes';
+      const { _id, _type, script } = journeyExport()[group][refusedId];
       expect(sent).toHaveLength(2);
-      expect(Object.keys(sent[1])).toEqual(['_id']);
+      expect(sent[1]).toEqual({ _id, _type, script });
     }
   );
 
-  test("5: the tree, an empty list (today's behaviour): every attribute but _id is left out and the tree is sent again", async () => {
+  test('7: the tree, a non-empty list: the second request carries exactly the attributes of the list and the _id', async () => {
     const sent: any[] = [];
     putTree.mockImplementation(async ({ treeData }: any) => {
       sent.push(JSON.parse(JSON.stringify(treeData)));
       if ('unknownAttribute' in treeData)
         throw failedRequestWithBody(400, {
           message: INVALID,
-          detail: { validAttributes: [] },
+          detail: { validAttributes: ['entryNodeId', 'nodes'] },
         });
       return treeData;
     });
@@ -317,6 +406,48 @@ describe('importJourney(): an answer that carries the list is repaired as before
     });
 
     expect(sent).toHaveLength(2);
-    expect(Object.keys(sent[1])).toEqual(['_id']);
+    // the import places the nodes of the flow (x and y) before it sends the tree, so the nodes are not compared whole
+    expect(Object.keys(sent[1])).toEqual(['_id', 'entryNodeId', 'nodes']);
+    expect(sent[1]).toHaveProperty('_id', 'Sample');
+    expect(sent[1]).toHaveProperty('entryNodeId', 'node');
+    expect(Object.keys(sent[1].nodes)).toEqual(['node']);
+  });
+
+  test('8: a very long list is used as before, for a node and for the tree', async () => {
+    const names = Array.from({ length: 20000 }, (_, i) => `attribute${i}`);
+    const sentNodes: any[] = [];
+    const sentTrees: any[] = [];
+    updateNode.mockImplementation(async ({ nodeId, nodeData }: any) => {
+      if (nodeId !== 'node') return nodeData;
+      sentNodes.push(JSON.parse(JSON.stringify(nodeData)));
+      if ('unknownAttribute' in nodeData)
+        throw refusedNode(
+          failedRequestWithBody(400, {
+            message: INVALID,
+            detail: { validAttributes: [...names, '_type', 'script'] },
+          })
+        );
+      return nodeData;
+    });
+    putTree.mockImplementation(async ({ treeData }: any) => {
+      sentTrees.push(JSON.parse(JSON.stringify(treeData)));
+      if ('unknownAttribute' in treeData)
+        throw failedRequestWithBody(400, {
+          message: INVALID,
+          detail: { validAttributes: [...names, 'entryNodeId', 'nodes'] },
+        });
+      return treeData;
+    });
+
+    await importJourney({
+      importData: journeyExport(),
+      options: { reUuid: false, deps: false },
+      state,
+    });
+
+    expect(sentNodes).toHaveLength(2);
+    expect(Object.keys(sentNodes[1])).toEqual(['_id', '_type', 'script']);
+    expect(sentTrees).toHaveLength(2);
+    expect(Object.keys(sentTrees[1])).toEqual(['_id', 'entryNodeId', 'nodes']);
   });
 });

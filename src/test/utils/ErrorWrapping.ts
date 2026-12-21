@@ -74,6 +74,109 @@ export const INVALID_ATTRIBUTE_ANSWERS_WITHOUT_THE_LIST: [string, unknown][] = [
   ],
 ];
 
+/** A list with a hole at its end: `['_type', <empty>]`. */
+function listWithAHole(): string[] {
+  const list = ['_type'];
+  list.length = 2;
+  return list;
+}
+
+/** A detail whose list is behind a getter. Nothing may run the getter: the list of an answer is data. */
+function detailWithGetter(get: () => unknown): object {
+  const detail = {};
+  Object.defineProperty(detail, 'validAttributes', { enumerable: true, get });
+  return detail;
+}
+
+/** A proxy that was revoked: every read of it throws a `TypeError`. */
+function revokedProxy(): object {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  return proxy;
+}
+
+/**
+ * The answers that say "Invalid attribute specified." and carry a list that a repair must NOT use, although the list is
+ * there: a repair removes every attribute that is not in the list and sends the object again, so a list that names no
+ * attribute (empty), a list with a member that is not a name, a list with a hole, and a list that the answer does not
+ * own as data (inherited, behind a getter, behind a revoked proxy) would write the object with nothing of what the
+ * caller sent (frodo-lib#1275). Each row is a name for the test title and the body of the answer.
+ */
+export const INVALID_ATTRIBUTE_ANSWERS_WITH_AN_UNUSABLE_LIST: [
+  string,
+  unknown,
+][] = [
+  [
+    'an empty list',
+    {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: [] },
+    },
+  ],
+  [
+    'a list with a number',
+    {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: ['_type', 5] },
+    },
+  ],
+  [
+    'a list with null',
+    {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: ['_type', null] },
+    },
+  ],
+  [
+    'a list with an object',
+    {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: ['_type', { name: 'script' }] },
+    },
+  ],
+  [
+    'a list with a hole',
+    {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: listWithAHole() },
+    },
+  ],
+  [
+    'a list of holes only',
+    {
+      message: 'Invalid attribute specified.',
+      detail: { validAttributes: new Array(3) },
+    },
+  ],
+  [
+    'a list that the detail inherits from its prototype',
+    {
+      message: 'Invalid attribute specified.',
+      detail: Object.create({ validAttributes: ['_type', 'script'] }),
+    },
+  ],
+  [
+    'a list behind a getter',
+    {
+      message: 'Invalid attribute specified.',
+      detail: detailWithGetter(() => ['_type', 'script']),
+    },
+  ],
+  [
+    'a list behind a getter that throws',
+    {
+      message: 'Invalid attribute specified.',
+      detail: detailWithGetter(() => {
+        throw new Error('getter of the detail');
+      }),
+    },
+  ],
+  [
+    'a detail that is a revoked proxy',
+    { message: 'Invalid attribute specified.', detail: revokedProxy() },
+  ],
+];
+
 /**
  * Assert that a promise rejects with the `FrodoError` of the `catch` of an ops function: the message names the
  * operation, the cause is attached in `originalErrors`, and the HTTP details of the cause are readable on it.
