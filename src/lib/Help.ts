@@ -2757,7 +2757,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Idp",
     methodName: "updateSocialIdentityProvider",
     signature: "updateSocialIdentityProvider( providerType: string, providerId: string, providerData: SocialIdpSkeleton ): Promise<SocialIdpSkeleton>",
-    description: "Update or create social identity provider",
+    description: "Update or create social identity provider. When the server refuses the provider with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.",
     params: [
       { name: "providerType", type: "string", description: "identity provider type", required: true },
       { name: "providerId", type: "string", description: "identity provider id/name", required: true },
@@ -3018,7 +3018,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "pullInternalRolesConfig",
     signature: "pullInternalRolesConfig(): Promise<PullResult>",
-    description: "Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). Nothing is written: the caller writes the file set where it wants it.",
+    description: "Pull the internal roles that grant privileges as a file set. The file set holds one file for each such role, `internal-roles/<name>.json`, and owns the folder `internal-roles`, also when the tenant has no such role. The name of a file is the name of the role, not its id (the id is a uuid or a word such as `openidm-admin`): a name that is one name of a file is kept as it is, any other is written with `%XX` for the characters of a path, and a name that does not fit in a file name is shortened and ends with a checksum. The pull reads every internal role with `readInternalRoles`, as the tenant has them, and splits them; it does not go through the export. A role that holds an id and has no privileges is not written, and no finding says so: it grants nothing. An internal system role (`openidm-admin`, `openidm-authorized`, `openidm-cert`, `openidm-prometheus`, `openidm-reg`, `openidm-tasks-manager` and `platform-provisioning`) is not read by `readInternalRoles`, so it is never pulled, also when a tenant has given it privileges, and no finding says so. Each file is the JSON of the role with the modified properties left out and `_rev` kept, the keys in order and every `${` escaped, so that a push reads it as text. The roles are taken in the order of their ids, so the same roles give the same files whatever order the tenant answers in. What is not written is a finding and not an error, so one bad entry does not stop the others: an entry that is not an object that holds an id that is a text, a role whose id is not one name (it holds a slash, a backslash, `?`, `#`, `%`, a control character or a blank at an end, is `.` or `..`) or holds `${`, a role that has no name that can be a file name, and a role whose file name another role has (the role whose id sorts first keeps the name). A role whose id holds a `;` is no finding here and is written as a file, but `pushInternalRolesConfig` refuses that file, so such a role does not round-trip. Nothing is written: the caller writes the file set where it wants it.",
     params: [],
     returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what the tenant answered with that is not in it",
   },
@@ -3026,7 +3026,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "InternalRole",
     methodName: "pushInternalRolesConfig",
     signature: "pushInternalRolesConfig(reader: FileSetReader): Promise<PushOutcome[]>",
-    description: "Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.",
+    description: "Push the internal roles from a file set: list the folder `internal-roles` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each role with `importInternalRoles`, one request (a PUT of `internal/role/<id>`) for each, in the order of the ids, without `_rev` and `_provider` and without a list of temporal constraints that is empty. The id of a role is the `_id` that its file holds and never the name of the file. It has to be one name, with no `;` anywhere in it, and must not hold `${`: a file that holds the id of an internal system role (see `frodo.roleSystem`) (no function writes those), another id (`../managed/x`, `a/b`, `a;b`) or none, or the id of an earlier file, is refused and nothing is sent for it, so that a file set cannot point the push at another object. The refusal never repeats the id. The push grants the privileges that the files hold to the roles: whoever holds a role may do more or less afterwards. Whatever fails for a role (a file that cannot be read or is not JSON, a placeholder that has no value, a refused id, a refusal of the tenant) is the error of its outcome, and the push does not throw for it: the other roles are pushed. A folder that is not there, or has no file, gives no outcome. A `${NAME}` that a file holds escaped is sent as the text `${NAME}`.",
     params: [
       { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
     ],
@@ -3230,7 +3230,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Journey",
     methodName: "importJourney",
     signature: "importJourney( treeObject: SingleTreeExportInterface, options: TreeImportOptions ): Promise<TreeSkeleton>",
-    description: "Import journey",
+    description: "Import journey. When the server refuses a node, an inner node or the tree with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the object (the `_id` stays), and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, the object is not sent a second time, and the error of the first request is the cause of the error of the import.",
     params: [
       { name: "treeObject", type: "SingleTreeExportInterface", description: "tree object containing tree and all its dependencies", required: true },
       { name: "options", type: "TreeImportOptions", description: "import options", required: true },
@@ -3477,7 +3477,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ManagedObject",
     methodName: "deleteManagedObjects",
     signature: "deleteManagedObjects(type: string, filter: string): Promise<number>",
-    description: "Delete managed objects by filter",
+    description: "Delete managed objects by filter. The ids of every matching object are read first (the ids only, one page after the other until the list ends, at most 1,000 pages of 1,000 ids: one million ids), and only then are the objects deleted, one request each, so that a delete never changes the list between two pages, whatever the paged results cookie of the tenant is. The filter is evaluated on that read. An object that cannot be deleted does not stop the others: every object is tried.",
     params: [
       { name: "type", type: "string", description: "managed object type, e.g. alpha_user or user", required: true },
       { name: "filter", type: "string", description: "filter", required: true },
@@ -3884,7 +3884,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "ManagedSystemObject",
     methodName: "deleteManagedSystemObjects",
     signature: "deleteManagedSystemObjects(type: string, filter: string): Promise<number>",
-    description: "Delete managed system objects by filter",
+    description: "Delete managed system objects by filter. The ids of every matching object are read first (the ids only, one page after the other until the list ends, at most 1,000 pages of 1,000 ids: one million ids), and only then are the objects deleted, one request each, so that a delete never changes the list between two pages, whatever the paged results cookie of the tenant is. The filter is evaluated on that read. An object that cannot be deleted does not stop the others: every object is tried.",
     params: [
       { name: "type", type: "string", description: "managed system object type, e.g. alpha_user or user", required: true },
       { name: "filter", type: "string", description: "filter", required: true },
@@ -4656,7 +4656,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "OAuth2Client",
     methodName: "updateOAuth2Client",
     signature: "updateOAuth2Client( clientId: string, clientData: OAuth2ClientSkeleton ): Promise<OAuth2ClientSkeleton>",
-    description: "Update or create OAuth2 client",
+    description: "Update or create OAuth2 client. When the server refuses the client with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.",
     params: [
       { name: "clientId", type: "string", description: "client id", required: true },
       { name: "clientData", type: "any", description: "oauth2client object", required: true },
@@ -4889,7 +4889,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "OAuth2TrustedJwtIssuer",
     methodName: "updateOAuth2TrustedJwtIssuer",
     signature: "updateOAuth2TrustedJwtIssuer( issuerId: string, issuerData: OAuth2TrustedJwtIssuerSkeleton, leftOutCallback?: OAuth2TrustedJwtIssuerLeftOutAttributesCallback ): Promise<OAuth2TrustedJwtIssuerSkeleton>",
-    description: "Update or create OAuth2 trusted jwt issuer. When the server refuses the body with \"Invalid attribute specified.\" and the body has top-level attributes that the server does not list as valid, only those attributes are left out of a copy of the body, which is sent once more, and a warning names them; the object that was passed in is not changed. When no top-level attribute is unknown, nothing is sent a second time and the error says what the server accepts. A caller that must not store less than it was given passes a `leftOutCallback`: it is told which attributes were left out.",
+    description: "Update or create OAuth2 trusted jwt issuer. When the server refuses the body with \"Invalid attribute specified.\" and the body has top-level attributes that the server does not list as valid, only those attributes are left out of a copy of the body, which is sent once more, and a warning names them; the object that was passed in is not changed. When no top-level attribute is unknown, nothing is sent a second time and the error says what the server accepts. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is sent a second time and the error says that the server did not say which attributes it accepts. A caller that must not store less than it was given passes a `leftOutCallback`: it is told which attributes were left out.",
     params: [
       { name: "issuerId", type: "string", description: "trusted jwt issuer id", required: true },
       { name: "issuerData", type: "any", description: "trusted jwt issuer object", required: true },
@@ -6473,7 +6473,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "Service",
     methodName: "deleteFullServices",
     signature: "deleteFullServices(globalConfig?: boolean): Promise<AmServiceSkeleton[]>",
-    description: "Deletes all services, one after the other in the order of the list. A listed service whose id leaves the route of the request is not deleted and counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.",
+    description: "Deletes all services, one after the other in the order of the list. A listed service whose id is not a plain id (see `deleteFullService`) is not deleted, no request is sent for it, and it counts as one that failed. A realm that the deployment does not offer services in (the root realm of a PingOne Advanced Identity Cloud tenant) is not an empty realm: nothing is deleted and the error carries the code OPERATION_NOT_AVAILABLE.",
     params: [
       { name: "globalConfig", type: "boolean", description: "true if the global service is the target of the operation, false otherwise. Default: false.", required: false },
     ],
@@ -7317,7 +7317,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     typeName: "AdminFederation",
     methodName: "updateAdminFederationProvider",
     signature: "updateAdminFederationProvider( providerType: string, providerId: string, providerData: SocialIdpSkeleton ): Promise<SocialIdpSkeleton>",
-    description: "Update or create admin federation provider",
+    description: "Update or create admin federation provider. When the server refuses the provider with \"Invalid attribute specified.\" and names the attributes it accepts, the other attributes are left out of the provider object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.",
     params: [
       { name: "providerType", type: "string", description: "social identity provider type", required: true },
       { name: "providerId", type: "string", description: "social identity provider id/name", required: true },

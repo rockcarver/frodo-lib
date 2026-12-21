@@ -1714,7 +1714,7 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
     expect(calls.some((call) => call.url.includes('svcacct'))).toBe(false);
   });
 
-  test('an id that the tenant returns is refused as well: deleteManagedObjects sends nothing for it', async () => {
+  test('an id that the tenant returns is refused as well: deleteManagedObjects sends nothing for it, and goes on with the others', async () => {
     answer = pageWithAnIdThatLeavesTheRoute;
     const error = await rejection(() =>
       managedOps.deleteManagedObjects({
@@ -1725,7 +1725,10 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes an 
     );
     expect(error).toBeInstanceOf(FrodoError);
     expect(isRefusal(error)).toBe(true);
-    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+    // the refused id is one object that failed, as a delete that fails is: the other object of the list is deleted all the same
+    const sent = calls.filter((call) => call.method !== 'GET');
+    expect(sent.map((call) => call.method)).toEqual(['DELETE']);
+    expect(sent[0].url).toContain('/alpha_user/ok-1');
     expect(calls.some((call) => call.url.includes('svcacct'))).toBe(false);
   });
 });

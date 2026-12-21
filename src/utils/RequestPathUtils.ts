@@ -43,6 +43,67 @@ export function isRequestSegment(value: string): boolean {
   );
 }
 
+/**
+ * Whether a value is a plain id: the id of an object that the library puts into the path of a request, where the id is taken from
+ * a list that the tenant gave or typed by a caller, and nothing about the object says that a `;` is part of it. It is one segment
+ * of a request path (`isRequestSegment`) that holds no `;` anywhere: a server may cut the path parameters off a segment at a `;`
+ * and then read the part before it as the id (`a;b` as `a`), and a `;` is no character of an id that a tenant lists. A `?` (the
+ * query starts there, so `a?b` addresses `a`), a blank at the start or at the end, a slash, a backslash, `#`, `%` and a control
+ * character are refused as `isRequestSegment` refuses them, and so is a value that is not text: it is never turned into text.
+ *
+ * It is the rule of the functions that delete by an id that a list gave, of the internal role functions and of the service
+ * functions. It is not the rule of an id that a push reads from a file (`isRequestSegment` and `assertOneName`, which take a `;` after
+ * a name, as the tests of those pushes say), and the length of an id is not part of it: the request layer and the server limit it.
+ * @param {unknown} value the id, as it was listed or given
+ * @returns {boolean} true if the value is text that is one segment of a request path and holds no `;`
+ */
+export function isPlainId(value: unknown): value is string {
+  return (
+    typeof value === 'string' && isRequestSegment(value) && !value.includes(';')
+  );
+}
+
+/**
+ * Read the id (`_id`) that an object of a list of the tenant holds, to hand it to a function that checks it (`assertPlainId`): the
+ * value of the own data property `_id`, read once, and `undefined` for everything else, which that check refuses. The list is
+ * parsed JSON, so every entry has its `_id` as an own data property; an entry that has it as an inherited property, as a getter
+ * (a getter may answer another value the next time) or not at all, an entry that is not an object, and an entry that cannot be
+ * read (a revoked proxy, a getter that throws) have no id that a delete may use. Nothing here throws.
+ * @param {unknown} entity one entry of a list that the tenant gave
+ * @returns {unknown} the `_id` of the entry, or undefined if it holds none that is an own data property
+ */
+export function listedIdOf(entity: unknown): unknown {
+  try {
+    if (entity === null || typeof entity !== 'object') return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(entity, '_id');
+    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a plain id is, in the words of a message. The message says which value is wrong and never holds it. */
+const NOT_PLAIN_ID_RULE =
+  '(it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank)';
+
+/**
+ * Refuse an id that a function is about to put into the path of a request and that is not a plain id (see `isPlainId`), before
+ * any request is made. The message of this refusal holds what the id was meant to be and never the value, so that nothing that the
+ * tenant listed (a control character, a bidirectional mark) reaches a terminal or a log through it, and it holds no request. The
+ * messages of the functions that wrap this refusal may still name the object that they were deleting.
+ * @param {unknown} value the id, as it was listed or given
+ * @param {string} what what the value is, in the words of the message (`script id`): a fixed text, never the value
+ * @throws {Error} if the value is not a plain id; nothing is requested then
+ */
+export function assertPlainId(
+  value: unknown,
+  what: string
+): asserts value is string {
+  if (!isPlainId(value)) {
+    throw new Error(`The ${what} is not a plain id ${NOT_PLAIN_ID_RULE}.`);
+  }
+}
+
 /** What one name is, in the words of a message. The message says which value is wrong and never holds it. */
 const NOT_ONE_NAME_RULE =
   '(it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or has no name before a `;` (`;x`, `.;x`, `..;x`), or starts or ends with a blank, also before a `;`)';

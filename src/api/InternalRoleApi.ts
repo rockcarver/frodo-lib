@@ -33,22 +33,25 @@ function isIdField(field: unknown): boolean {
 
 /**
  * Refuse an id that a function of this module is about to put into the path of a request, or into the body of a write: the id of
- * a role is one name, and it is never the id of an internal system role. The one-name check is the precondition of the
- * comparison with the list, not a guard of the path: the request path guard of `BaseApi` refuses a path that leaves its route,
- * for every request, but it reads a URL and not a slot or a body, so it cannot tell `openidm-admin/` from `openidm-admin`, and
- * it does not see the `_id` of a body. The checks run in this order, and the first ones are what makes the last one enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a blank
- * at an end, decode `%2D` and resolve `..`, so a spelling of `openidm-admin` that is not exactly the id (`openidm-admin `,
+ * a role is one name that holds no `;`, and it is never the id of an internal system role. The one-name check is the
+ * precondition of the comparison with the list, and the refusal of a `;` keeps a role that a listing names with a path parameter
+ * from being read, written or deleted as the role before it: the request path guard of `BaseApi` refuses a path that leaves its
+ * route, for every request, but it reads a URL and not a slot or a body, so it cannot tell `openidm-admin/` from `openidm-admin`,
+ * it does not see the `_id` of a body, and it leaves a `;` after a name alone. The checks run in this order, and the first ones
+ * are what makes the comparison enough. A server may read more than one name in an id that holds a slash, `?`, `#` or `%`, trim a
+ * blank at an end, decode `%2D` and resolve `..`, so a spelling of `openidm-admin` that is not exactly the id (`openidm-admin `,
  * `openidm%2Dadmin`, `x/../openidm-admin`) would reach the role through a function that only compared the id with the list. An id
  * that is not one name is refused, whatever it spells. A `;` ends the name for a server that cuts the path parameters off, so the
  * part before the first `;` has to be one name too (`openidm-admin ;x` is refused: a blank at the end of the name) and is the id
  * that is compared with the list (`openidm-admin;x` is refused as the system role). The comparison folds the id in the way of
  * `listedInternalSystemRoleId`: case, the compatibility forms of the letters, combining marks, format characters and the dashes.
+ * An id that passed all of that and still holds a `;` is refused last, as not one name: the more specific refusals come first.
  * @param {unknown} id the id of a role: the id of a request path, or the `_id` of a body
- * @throws {Error} if the id is not one name (the message never holds it), or names an internal system role (nothing is requested then)
+ * @throws {Error} if the id is not one name, or holds a `;` (the message never holds it), or names an internal system role (nothing is requested then)
  */
 function assertRegularRoleId(id: unknown): void {
   const NOT_ONE_NAME =
-    'The internal role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `?`, `#`, `%`, a control character or a lone surrogate, or starts with `;`, or starts or ends with a blank, also before a `;`).';
+    'The internal role id is not one name (it is empty, `.` or `..`, or holds a slash, a backslash, `;`, `?`, `#`, `%`, a control character or a lone surrogate, or starts or ends with a blank).';
   if (typeof id !== 'string' || !isRequestSegment(id)) {
     throw new Error(NOT_ONE_NAME);
   }
@@ -59,6 +62,9 @@ function assertRegularRoleId(id: unknown): void {
   const listed = listedInternalSystemRoleId(beforeParameter);
   if (listed !== undefined) {
     throw new Error(internalSystemRoleRefusal(listed));
+  }
+  if (id.includes(';')) {
+    throw new Error(NOT_ONE_NAME);
   }
 }
 
