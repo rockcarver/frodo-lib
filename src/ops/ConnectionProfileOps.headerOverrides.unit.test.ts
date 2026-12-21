@@ -33,7 +33,7 @@ const otherHost = 'https://openam-zion.example.com/am';
 // made-up values, never real ones
 const authenticationHeaderOverrides = {
   'X-Gateway-Key': 'test-only-gateway-secret',
-  Host: 'test-only-internal.example.com:8081',
+  'X-Test-Host': 'test-only-internal.example.com:8081',
 };
 const configurationHeaderOverrides = {
   'X-Configuration-Type': 'test-only-mutable-secret',
@@ -118,6 +118,12 @@ describe('Connection profile header overrides', () => {
   });
 
   describe('storage', () => {
+    test('header names and values cannot occur in base64 ciphertext', () => {
+      for (const secret of [...allValues, ...allNames]) {
+        expect(secret).toMatch(/[^A-Za-z0-9+/=]/);
+      }
+    });
+
     test('1: both maps are stored encrypted: no value and no name is in the file', async () => {
       expect(
         await saveConnectionProfile({ host, state: stateWithOverrides() })
