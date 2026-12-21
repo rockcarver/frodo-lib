@@ -2760,10 +2760,19 @@ releases missed):
   a list, an entry whose id is refused is one failed item: nothing is requested
   for it, the others are tried or not exactly as they are when a request fails,
   and the result has the same shape. A plain id sends the request that it
-  always sent. Not changed: the ids that a push of a file set reads from a file
-  (they keep a `;` after a name), the functions that write a service, and the
-  other deletes by name; the type and the id of a next descendent are still
-  encoded into one segment each. What to change: a caller that gave one of these
+  always sent. The check sits where the path is built, so it also refuses an id
+  that a caller types: `deleteScript(id)`, `deleteCustomNode(id)` and
+  `deleteMapping('mapping/<name>')` refuse the same ids as their by-name and
+  list functions. A push of internal roles from a file set goes through the role
+  functions, so a role file whose `_id` holds a `;` is now refused (an error for
+  that file, no request, the other files are pushed); the pull of roles still
+  writes a file for such a role. Known gap, not changed: the functions that write
+  a service (`putService`, `putServiceNextDescendent`) do not check the id, so
+  `importService` with `clean` on is refused for the id `a;b` (the delete that
+  comes first refuses it, nothing is sent) while `importService` with `clean` off
+  sends the write for `a;b` as the file holds it. The other deletes by name
+  (realm, resource type, application, IGA) are not changed either; the type and
+  the id of a next descendent are still encoded into one segment each. What to change: a caller that gave one of these
   functions an id with a `?`, a `;` or a blank at the start now gets an error
   and no request; give the id as the tenant spells it, without them. The
   decision is the proposed record
