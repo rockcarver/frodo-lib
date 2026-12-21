@@ -25,7 +25,7 @@ import { getMetadata } from '../utils/ExportImportUtils';
 import { nameInFolder } from '../utils/FileSetPathUtils';
 import { compareOrdinal, type FileSetReader } from '../utils/FileSetUtils';
 import { escapeFilterValue } from '../utils/QueryFilterUtils';
-import { isRequestSegment } from '../utils/RequestPathUtils';
+import { isRequestSegment, listedIdOf } from '../utils/RequestPathUtils';
 import { FrodoError } from './FrodoError';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
@@ -576,7 +576,7 @@ export async function deleteInternalRoleByName({
     });
     if (roles.length == 1) {
       return await deleteInternalRole({
-        roleId: roles[0]._id,
+        roleId: listedIdOf(roles[0]) as string,
         state,
       });
     }
@@ -607,14 +607,16 @@ export async function deleteInternalRoles({
     });
     const deleted: InternalRoleSkeleton[] = [];
     for (const role of roles) {
+      // the id as an own data property, read once (see `listedIdOf`): what is checked is what is sent
+      const roleId = listedIdOf(role) as string;
       debugMessage({
-        message: `InternalRoleOps.deleteInternalRoles: '${role['_id']}'`,
+        message: `InternalRoleOps.deleteInternalRoles: '${typeof roleId === 'string' ? roleId : 'an id that is not text'}'`,
         state,
       });
       try {
         deleted.push(
           await deleteInternalRole({
-            roleId: role['_id'],
+            roleId,
             state,
           })
         );
