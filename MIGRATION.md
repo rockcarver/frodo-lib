@@ -2858,9 +2858,9 @@ releases missed):
   `frodo.idm.connector.pullConnectorDefinitionsConfig`,
   `frodo.idm.remoteProxy.pullRemoteProxiesConfig`,
   `frodo.idm.config.pullConnectorServersConfig` and
-  `frodo.idm.config.pullIdmAuthenticationConfig` (and their `split` functions)
-  decided by the name of a member whether it holds a secret, and knew five
-  names: `key`, `secret`, `password`, `sharedKey` and `clientSecret`. They now
+  `frodo.idm.config.pullIdmAuthenticationConfig` decided by the name of a member
+  whether it holds a secret, and knew five names: `key`, `secret`, `password`,
+  `sharedKey` and `clientSecret`. They now
   know twelve: `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`,
   `ldapPassword`, `privateKey` and `token` are added, in any case and with or
   without `_` and `-` (`api_key` and `ACCESS-TOKEN` count). A name is taken
