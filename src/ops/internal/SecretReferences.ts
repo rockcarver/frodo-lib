@@ -34,8 +34,10 @@ export const SECRET_REFERENCE = /^&\{[A-Za-z0-9._-]+\}$/;
 
 /**
  * The names of the members that hold a secret, in the form that a name is compared in: lower case, with no `_` and no `-`. So
- * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. A name that only holds one of
- * these (`headerPassword`, `privateKey`) is not in the list: a member is looked at by its whole name.
+ * `key`, `Key` and `k_e_y` are one name, and so are `sharedKey`, `shared_key` and `shared-key`. The names are `key`, `secret`,
+ * `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
+ * `privateKey` and `token`. A name that only holds one of these (`headerPassword`, `tokenEndpoint`, `privateKeyId`) is not in the
+ * list: a member is looked at by its whole name, and never by a part of it.
  */
 export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'key',
@@ -43,6 +45,13 @@ export const SECRET_MEMBER_NAMES: ReadonlySet<string> = new Set([
   'password',
   'sharedkey',
   'clientsecret',
+  'apikey',
+  'accesstoken',
+  'bindpassword',
+  'keystorepassword',
+  'ldappassword',
+  'privatekey',
+  'token',
 ]);
 
 /** The characters of the type of an encrypted value. */
@@ -95,7 +104,8 @@ export function isEncryptedValue(value: unknown): boolean {
 }
 
 /**
- * Whether the name of a member is one that holds a secret: one of the five names, in any case and with or without `_` and `-`.
+ * Whether the name of a member is one that holds a secret: one of the names of {@link SECRET_MEMBER_NAMES}, in any case and with or
+ * without `_` and `-`, the whole name and not a part of it.
  * @param {string} name the name of the member
  * @returns {boolean} true for a name that holds a secret
  */
@@ -208,9 +218,67 @@ type Step = {
   secret: boolean;
 };
 
+/** What the name of an index of a list looks like: digits, with no leading zero. */
+const LIST_INDEX = /^(0|[1-9]\d*)$/;
+
+/** The length that no list can pass: the largest index of a list is one less. */
+const LIST_LENGTH_LIMIT = 4294967295;
+
+/**
+ * The longest list that is read place by place (see {@link entryPlacesOf}): one million. A list that is longer is read by the
+ * places that it has as properties of its own, so that what the walk costs does not depend on a length that nothing holds.
+ */
+export const LIST_BY_PLACE_BOUND = 1000000;
+
+/**
+ * Whether the name of a property of a list is the name of an index, a place where the list can hold an entry: digits with no
+ * leading zero, below 4294967295. `01`, `-1`, `1.5`, `1e3` and `4294967295` are properties of the list and no entries.
+ * @param {string} name the name of the property
+ * @returns {boolean} true if the name is the name of an index
+ */
+export function isListIndexName(name: string): boolean {
+  return LIST_INDEX.test(name) && Number(name) < LIST_LENGTH_LIMIT;
+}
+
+/**
+ * The places of the entries of a list that a walk looks at, in ascending order, for both walks (the one that replaces a secret
+ * and the one that refuses it). The rule is the one of the file: what a file holds of a list is what `JSON.stringify` reads from
+ * it, every place from `0` to the length less one through the ordinary read of a property. So
+ * - the entries are never read through the iterator of the list, which a list can replace with one that yields nothing, and a
+ *   walk does not depend on the order or the number of what the list says its keys are;
+ * - a list of at most {@link LIST_BY_PLACE_BOUND} places is asked place by place, and a place is an entry when the list says it
+ *   has one (`place in list`) or when reading the place gives a value (`list[place] !== undefined`, the read that
+ *   `JSON.stringify` does, and a proxy can say that it has no entry and serve one all the same). So an entry that is an own
+ *   property, one that is not enumerable, one that is a getter, one that the list inherits from its prototype and one that a
+ *   proxy serves, whatever its `has` trap says, are all places, and a hole is none (no step is made for it). A trap of a proxy
+ *   that throws, on either question, throws out of the walk, as a getter that throws does, and no file is written;
+ * - a list that is longer (it can be `4294967295` long and hold one entry) is not asked place by place, because no memory or
+ *   time is meant to go to a length: its places are the names of its own properties that are the name of an index (see
+ *   {@link isListIndexName}), as numbers, in ascending numeric order and not in the order of the names. An entry that such a
+ *   list only inherits, or that a proxy serves and does not name, is not a place.
+ * @param {unknown[]} list the list
+ * @returns {number[]} the places that the list has an entry at, in ascending order
+ */
+export function entryPlacesOf(list: unknown[]): number[] {
+  const length = Math.trunc(Number(list.length));
+  const places: number[] = [];
+  if (length > LIST_BY_PLACE_BOUND) {
+    for (const name of Object.getOwnPropertyNames(list)) {
+      if (isListIndexName(name)) places.push(Number(name));
+    }
+    return places.sort((place, other) => place - other);
+  }
+  for (let place = 0; place < length; place += 1) {
+    if (place in list || list[place] !== undefined) places.push(place);
+  }
+  return places;
+}
+
 /**
  * The members of an object or the entries of a list, as steps for the walk, in the order that the walk takes them: the members of
- * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place.
+ * an object in ordinal order of their names (whatever order the tenant gave them in) and the entries of a list by place, the
+ * places that {@link entryPlacesOf} gives. A list with holes costs what it holds and not what its length says, and a hole is no
+ * step.
  * @param {Record<string, unknown> | unknown[]} holder the object or list
  * @param {(string | number)[]} path where the holder is
  * @param {boolean} secret whether the holder stands below a member that is called like a secret
@@ -222,7 +290,7 @@ function stepsOf(
   secret: boolean
 ): Step[] {
   if (Array.isArray(holder)) {
-    return holder.map((_, place) => ({
+    return entryPlacesOf(holder).map((place) => ({
       holder,
       key: String(place),
       path: [...path, place],
@@ -256,7 +324,7 @@ function stepsOf(
  * @param {string} typeWord the words of the type in the name of a reference, as they stand between dots (`connector`, `remote.proxy`)
  * @param {string} objectName the name of the object, as the tenant has it
  * @param {ReferenceNamer} namer the namer of the pull
- * @param {string} namedMembersBelow Optional. The member of the object below which the names of the five members count (a connector keeps its own properties below `configurationProperties`, and its schema has members called like a secret that hold objects); the place of a secret below it is told from there, and a secret elsewhere is told by its whole place. Default: every member counts, and the place is the whole place
+ * @param {string} namedMembersBelow Optional. The member of the object below which the names of the members that hold a secret count (a connector keeps its own properties below `configurationProperties`, and its schema has members called like a secret that hold objects); the place of a secret below it is told from there, and a secret elsewhere is told by its whole place. Default: every member counts, and the place is the whole place
  * @returns {ReplacedSecret[]} what was replaced, in the order of the walk
  */
 export function replaceSecrets({

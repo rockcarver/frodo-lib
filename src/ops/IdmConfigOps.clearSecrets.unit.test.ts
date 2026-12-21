@@ -8,9 +8,10 @@
  * authentication configuration, `authentication`. The rule is one walk over the whole entity, in the pure split of each
  * type, and these tests give it the same rows for both:
  *
- * - A member whose name is `key`, `secret`, `password`, `sharedKey` or `clientSecret` (in any case, with or without `_` and
- *   `-`), at any depth, has to be absent, a reference to a secret (`&{name}`) or an encrypted value in the closed shape that
- *   IDM writes (`{ "$crypto": { "type": ..., "value": { "data": ..., ... } } }`). The walk never goes into an accepted
+ * - A member whose name is `key`, `secret`, `password`, `sharedKey`, `clientSecret`, `apiKey`, `accessToken`, `bindPassword`,
+ *   `keyStorePassword`, `ldapPassword`, `privateKey` or `token` (in any case, with or without `_` and `-`), at any depth,
+ *   has to be absent, a reference to a secret (`&{name}`) or an encrypted value in the closed shape that IDM writes
+ *   (`{ "$crypto": { "type": ..., "value": { "data": ..., ... } } }`). The walk never goes into an accepted
  *   value, and it does not go into an encrypted value of that closed shape wherever it stands; a member called `$crypto`
  *   that is not of that shape is walked like any other, so that a secret in it is refused.
  * - The connector servers also have four lists (`remoteConnectorServers`, `remoteConnectorClients` and the two groups) that
@@ -235,7 +236,10 @@ const PLACES: {
   },
 ];
 
-/** The five names that mark a secret, with the spellings that mean them. */
+/**
+ * The twelve names that mark a secret, with the spellings that mean them: the five that were always looked at, then the seven
+ * added to them.
+ */
 const NAMES: [string, string[]][] = [
   ['key', ['key', 'Key', 'KEY', 'k_e_y', '-key-']],
   ['secret', ['secret', 'Secret', 'SECRET', 'se_cret', 'secret-']],
@@ -254,6 +258,52 @@ const NAMES: [string, string[]][] = [
       'CLIENT_SECRET',
     ],
   ],
+  ['apiKey', ['apiKey', 'apikey', 'API_KEY', 'api-key', 'APIKEY']],
+  [
+    'accessToken',
+    [
+      'accessToken',
+      'access_token',
+      'ACCESS-TOKEN',
+      'accesstoken',
+      'ACCESSTOKEN',
+    ],
+  ],
+  [
+    'bindPassword',
+    [
+      'bindPassword',
+      'bind_password',
+      'BIND-PASSWORD',
+      'bindpassword',
+      'BINDPASSWORD',
+    ],
+  ],
+  [
+    'keyStorePassword',
+    [
+      'keyStorePassword',
+      'key_store_password',
+      'KEY-STORE-PASSWORD',
+      'keystorepassword',
+      'KEYSTOREPASSWORD',
+    ],
+  ],
+  [
+    'ldapPassword',
+    [
+      'ldapPassword',
+      'ldap_password',
+      'LDAP-PASSWORD',
+      'ldappassword',
+      'LDAPPASSWORD',
+    ],
+  ],
+  [
+    'privateKey',
+    ['privateKey', 'private_key', 'PRIVATE-KEY', 'privatekey', 'PRIVATEKEY'],
+  ],
+  ['token', ['token', 'Token', 'TOKEN', 'to_ken', 'token-']],
 ];
 
 /** What a member of that name may not hold: a value that is in the clear, or cannot be told from one. */
@@ -341,7 +391,7 @@ describe('the lists of the connector servers', () => {
   });
 });
 
-// ── T-B: the five names, at any depth ─────────────────────────────────────────────────────────────────────────────────
+// ── T-B: the twelve names, at any depth ────────────────────────────────────────────────────────────────────────────────
 
 describe('a member that holds a secret by its name', () => {
   describe.each(

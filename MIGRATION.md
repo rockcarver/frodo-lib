@@ -2881,6 +2881,47 @@ releases missed):
   an earlier delete did, counts as one that failed. The return value and the
   message of the error are otherwise the ones they were.
 
+- **The file-set pulls look at seven more member names for a secret.** The pulls
+  `frodo.idm.connector.pullConnectorDefinitionsConfig`,
+  `frodo.idm.remoteProxy.pullRemoteProxiesConfig`,
+  `frodo.idm.config.pullConnectorServersConfig` and
+  `frodo.idm.config.pullIdmAuthenticationConfig` decided by the name of a member
+  whether it holds a secret, and knew five names: `key`, `secret`, `password`,
+  `sharedKey` and `clientSecret`. They now know twelve: `apiKey`,
+  `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
+  `privateKey` and `token` are added, in any case and with or without `_` and
+  `-` (`api_key` and `ACCESS-TOKEN` count). A name is taken
+  whole and never by a part of it, so `tokenEndpoint`, `tokenType`,
+  `privateKeyId` and `headerPassword` are still not looked at. What a pull does
+  at a member with one of the seven names is what it did for the five: for a
+  connector definition, below `configurationProperties` and at any depth, a
+  text that is not empty and not a reference (and a reference with a default,
+  `&{name|value}`) is replaced by a reference to an ESV,
+  `&{esv.connector.<name of the connector>.<place of the value>}`, with a
+  `notice` finding that names the place and never the value; a member of the
+  connector itself outside `configurationProperties`, such as a property in the
+  schema of an object type, is not looked at. A remote proxy is walked the same
+  way at any depth and gets `&{esv.remote.proxy.<name of the proxy>.<place of
+  the value>}`. For the connector servers and the IDM authentication
+  configuration, a member with one of the names, at any depth, has to be absent,
+  a reference `&{name}` or an encrypted value in the shape that IDM writes
+  (`{ "$crypto": ... }`); anything else, an object that holds no secret as well,
+  makes the pull write no file and own no folder and give one `refused` finding
+  that names the first place and counts the others. An encrypted value stays as
+  it is where the pull keeps it and is replaced where the pull replaces every
+  encrypted value, as before. A caller whose pull wrote such a member as the
+  tenant had it now gets a reference in its place (and has to put the value into
+  the ESV of that name before the push), or, for the connector servers and the
+  IDM authentication configuration, a refused pull: move the value into an ESV
+  and write `&{esv.<name>}` in its place, or let the tenant encrypt it, and pull
+  again. A member that has one of these names and is no secret (a public
+  identifier that is called `token`, say) is treated like a secret, because the
+  rule goes by the name; it has to be renamed in the configuration of the
+  tenant. The names of the five are not changed, the push is not changed, and
+  no other name is looked at: the declaration of a connector of which of its
+  properties are secret is not used, which would be a later change. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1303).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
