@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { types } from 'node:util';
 import type { State } from '../../shared/State';
+import { removeUserInfo } from '../../utils/SensitiveDataUtils';
 import { FrodoError } from '../FrodoError';
 import { applySecurityMitigations, type SecurityWriteInternals } from './Apply';
 import {
@@ -165,7 +166,7 @@ export type SecurityMitigations = {
  */
 export type Security = {
   /**
-   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans.
+   * Scan one realm with the bundled checks and optional customer layers. The scan only reads: it never changes a tenant, a file or a profile. Each source is read once, a source that cannot be read is reported, never skipped, and a source that the deployment does not offer in the root realm of a Cloud tenant is reported as not applicable and does not make the scan incomplete. A baseline that is given is checked before any source is read. The `components` option selects the components that the scan covers (`am` and `idm`; all of them when it is left out): a check of another component is not run and its source is not read, and a baseline record of another component is neither compared, resolved nor pruned. Without `am` there is no realm: none may be given, the findings belong to no realm, and `environment.realms` of the report is empty. The Identity Management source reads one configuration entity of the platform, on a Cloud or ForgeOps deployment only (on a Classic deployment it is reported as not applicable); a credential that may not read it makes the source unreadable, and the scan incomplete. Each finding lists its mitigation as a list of plans, one for each level that applies to it, in the order of the levels; every check of the library has one level today, so every finding of one lists one plan, at level 1, while a check of a customer layer may have up to five. No id, fingerprint or baseline record is made from the plans. The host of the connection is written into the environment of the report and of the baseline that the scan makes without its user info (`https://user:password@host/am` is written as `https://host/am`), because both are made to be passed on; a host without user info is written as it is.
    * @experimental
    * @param {ScanSecurityOptions} options Realm, components, filters, policy, layers, baseline, strictness, runtime versions and failure threshold
    * @returns {Promise<SecurityScanReport>} a promise resolving to findings, explicit coverage, the comparison with the baseline, the next baseline and the exit code (0 clean, 1 a new or reopened finding at or above failOn, 2 incomplete coverage)
@@ -318,7 +319,11 @@ export interface SecurityWriteResult {
   differences?: string[];
 }
 
-/** Scan one realm with declarative checks and explicit source coverage. */
+/**
+ * Scan one realm with declarative checks and explicit source coverage. The host of the connection goes into the environment of the
+ * report and of the baseline that the scan makes, without its user info: a host typed as `https://user:password@host/am` shows as
+ * `https://host/am`, and a host without user info is written as it is.
+ */
 export async function scanSecurity({
   realm,
   components,
@@ -414,7 +419,7 @@ export async function scanSecurity({
       metadata: {
         environment: {
           alias: state.getAlias(),
-          host: state.getHost(),
+          host: removeUserInfo(state.getHost()),
           deployment,
           realms: scanRealm === undefined ? [] : [scanRealm],
           components: selected,
@@ -469,7 +474,7 @@ export async function scanSecurity({
       schema: 1,
       tool: runtimeVersions,
       environment: {
-        host: state.getHost(),
+        host: removeUserInfo(state.getHost()),
         deployment,
         realms: scanRealm === undefined ? [] : [scanRealm],
         components: selected,
