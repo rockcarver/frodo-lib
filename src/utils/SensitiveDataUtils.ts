@@ -312,6 +312,38 @@ export function redactUrl(url: string): string {
   );
 }
 
+/**
+ * The start of a host or a URL up to the last at sign of its authority: an
+ * optional scheme with its two slashes (or only the two slashes), then the user
+ * info. The authority ends at the first `/`, `?` or `#`, so an at sign in the
+ * path, the query or the fragment is no user info. The first group keeps what
+ * stands in front of the user info.
+ */
+const USER_INFO_OF_URL = /^((?:[a-z][a-z0-9+.-]*:\/\/|\/\/)?)[^/?#]*@/i;
+
+/**
+ * Removes the user info of a host or a URL whole, user name and password:
+ * `https://user:password@host:8443/am` becomes `https://host:8443/am`. For a
+ * text that goes into a file or a result that is meant to be passed on (a report,
+ * the metadata of an export), where a user name can be as sensitive as the
+ * password, which is why this removes what {@link redactUrl} only replaces in
+ * part. The user info ends at the last at sign of the authority, as a URL parser
+ * reads it, so a password that holds an at sign (`user:p@ss@host`) is removed
+ * whole, and it is removed also when the scheme is in upper case, when there is
+ * none (`//user:password@host`, `user:password@host`) and when the password is
+ * percent-encoded. A host without user info is returned as the same text, byte
+ * for byte: the scheme, the case, the port, the path, a trailing slash and an
+ * IPv6 address are kept, and so is an at sign in the path, the query or the
+ * fragment. A value that is not text (the state holds text only) is returned as
+ * it is. One anchored scan: the time grows with the length of the text and not
+ * with its shape.
+ * @param {string} url the host or URL, for example the host of a connection
+ * @returns {string} the same text without its user info
+ */
+export function removeUserInfo(url: string): string {
+  return typeof url === 'string' ? url.replace(USER_INFO_OF_URL, '$1') : url;
+}
+
 /** The characters that end a URL in a text: white space, a quote, an angle bracket or a closing bracket. */
 const URL_BODY_END = /[\s'"<>)\]]/;
 

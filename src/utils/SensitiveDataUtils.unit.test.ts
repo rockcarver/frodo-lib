@@ -7,6 +7,7 @@
  * make a printed copy of a header or a body safe. Used by the curl lines of
  * `curlirize` (api/BaseApi.ts) and by the recording filter (utils/PollyUtils.ts).
  */
+import { leastCpuMilliseconds } from '../test/utils/CpuTime';
 import { filterRecording } from './PollyUtils';
 import {
   isSensitiveFieldName,
@@ -16,6 +17,7 @@ import {
   REDACTED,
   redactHeaderValue,
   redactUrl,
+  removeUserInfo,
   scrubUrls,
   SENSITIVE_FIELD_NAMES,
   SENSITIVE_HEADER_NAMES,
@@ -460,6 +462,222 @@ describe('redactUrl', () => {
     expect(redactBody({ token: 'made-up' }).found).toBe(true);
     // `code` is too common a name in JSON (a status code, a country code) and is replaced in forms only
     expect(redactBody({ code: 401 }).found).toBe(false);
+  });
+});
+
+describe('removeUserInfo', () => {
+  // every shape of a host or a URL that carries no user info: the text comes out byte for byte
+  const NORMAL = [
+    'https://openam-matrix.example.com/am',
+    'https://openam-matrix.example.com:8443/am',
+    'https://openam-matrix.example.com',
+    'https://openam-matrix.example.com/',
+    'https://openam-matrix.example.com/am/',
+    'HTTPS://Openam-Matrix.Example.com/AM',
+    'http://localhost:8080/openam',
+    'https://[::1]:8443/am',
+    'https://[2001:db8::1]/am',
+    'http://10.0.0.5:8080/am',
+    'openam-matrix.example.com/am',
+    'openam-matrix.example.com:8443',
+    '//openam-matrix.example.com/am',
+    'https://openam-matrix.example.com/am/a@b',
+    'https://openam-matrix.example.com/am?mail=a@b',
+    'https://openam-matrix.example.com/am#a@b',
+    'https://openam-matrix.example.com?mail=a@b',
+    'https://openam-matrix.example.com#a@b',
+    '',
+    '   ',
+    'not a url',
+  ];
+
+  test.each(NORMAL)(
+    '1: %j has no user info and comes out byte for byte',
+    (host) => {
+      expect(removeUserInfo(host)).toBe(host);
+    }
+  );
+
+  test.each([
+    [
+      'a user and a password',
+      'https://user:Pw1@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'an upper case scheme',
+      'HTTPS://User:Pw1@Openam-Matrix.Example.com/am',
+      'HTTPS://Openam-Matrix.Example.com/am',
+    ],
+    [
+      'an at sign in the password',
+      'https://user:p@ss@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'two at signs in a row',
+      'https://user:Pw1@@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'a colon and an at sign in the user name',
+      'https://a:b@c:d@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'only a user',
+      'https://user@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'an empty user',
+      'https://:Pw1@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'an empty password',
+      'https://user:@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'an encoded password',
+      'https://user:p%40ss%3A1@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'no scheme but two slashes',
+      '//user:Pw1@openam-matrix.example.com/am',
+      '//openam-matrix.example.com/am',
+    ],
+    [
+      'no scheme and no slashes',
+      'user:Pw1@openam-matrix.example.com/am',
+      'openam-matrix.example.com/am',
+    ],
+    [
+      'a port',
+      'https://user:Pw1@openam-matrix.example.com:8443/am',
+      'https://openam-matrix.example.com:8443/am',
+    ],
+    [
+      'an IPv6 address',
+      'https://user:Pw1@[::1]:8443/am',
+      'https://[::1]:8443/am',
+    ],
+    [
+      'a trailing slash',
+      'https://user:Pw1@openam-matrix.example.com/am/',
+      'https://openam-matrix.example.com/am/',
+    ],
+    [
+      'no path',
+      'https://user:Pw1@openam-matrix.example.com',
+      'https://openam-matrix.example.com',
+    ],
+    [
+      'a query and a fragment that hold an at sign',
+      'https://user:Pw1@openam-matrix.example.com/am?mail=a@b#c@d',
+      'https://openam-matrix.example.com/am?mail=a@b#c@d',
+    ],
+    [
+      'blanks in the user info',
+      'https://us er:P w1@openam-matrix.example.com/am',
+      'https://openam-matrix.example.com/am',
+    ],
+    [
+      'another scheme',
+      'ftp://user:Pw1@openam-matrix.example.com/am',
+      'ftp://openam-matrix.example.com/am',
+    ],
+    ['a user info and nothing else', 'https://user:Pw1@', 'https://'],
+  ])(
+    '2: %s: the user info is removed whole, the rest stays',
+    (_what, host, expected) => {
+      const result = removeUserInfo(host);
+      expect(result).toBe(expected);
+      for (const secret of [
+        'user',
+        'User',
+        'Pw1',
+        'P w1',
+        'p@ss',
+        'p%40ss',
+        'ss@',
+      ]) {
+        if (host.includes(secret)) expect(result).not.toContain(secret);
+      }
+    }
+  );
+
+  test('3: the result never holds the user name or the password, also when it is encoded', () => {
+    const result = removeUserInfo(
+      'https://user:p%40Pw1@openam-matrix.example.com/am'
+    );
+    expect(result).not.toMatch(/user|Pw1|%40/);
+    expect(encodeURIComponent(result)).not.toMatch(/user|Pw1|%2540/);
+  });
+
+  test('4: removing again changes nothing', () => {
+    for (const host of NORMAL)
+      expect(removeUserInfo(removeUserInfo(host))).toBe(host);
+    const once = removeUserInfo(
+      'https://user:p@ss@openam-matrix.example.com/am'
+    );
+    expect(removeUserInfo(once)).toBe(once);
+  });
+
+  test('5: a value that is not text is returned as it is and nothing is thrown', () => {
+    const object = { toString: () => 'https://user:Pw1@host/am' };
+    const list = ['https://user:Pw1@host/am'];
+    for (const value of [
+      undefined,
+      null,
+      42,
+      true,
+      object,
+      list,
+      Symbol.for('a'),
+    ]) {
+      expect(removeUserInfo(value as unknown as string)).toBe(value);
+    }
+  });
+
+  test('6: a text that holds many at signs, colons, slashes or letters is read once, not once for each character', () => {
+    const shapes: Record<string, string> = {
+      'a hundred thousand at signs': `https://${'@'.repeat(100_000)}openam-matrix.example.com/am`,
+      'a million at signs': '@'.repeat(1_000_000),
+      'an at sign after every character of the user info': `https://user:${'p@'.repeat(50_000)}ss@openam-matrix.example.com/am`,
+      'a million letters': 'a'.repeat(1_000_000),
+      'a million letters after the scheme': `https://${'a'.repeat(1_000_000)}`,
+      'letters that look like a scheme that never ends': `${'a'.repeat(1_000_000)}:`,
+      'a million slashes': '/'.repeat(1_000_000),
+      'a million colons': ':'.repeat(1_000_000),
+      'a million of letter and colon': 'a:'.repeat(500_000),
+      'a million of dot and letter and an at sign at the very end': `${'a.'.repeat(500_000)}@`,
+      'a user info of a million characters': `https://${'u'.repeat(1_000_000)}@openam-matrix.example.com/am`,
+    };
+    for (const [what, text] of Object.entries(shapes)) {
+      const milliseconds = leastCpuMilliseconds(
+        () => removeUserInfo(text),
+        500
+      );
+      expect({ what, milliseconds: milliseconds < 500 }).toEqual({
+        what,
+        milliseconds: true,
+      });
+    }
+    expect(removeUserInfo(shapes['a hundred thousand at signs'])).toBe(
+      'https://openam-matrix.example.com/am'
+    );
+    expect(removeUserInfo(shapes['a million at signs'])).toBe('');
+    expect(
+      removeUserInfo(
+        shapes['an at sign after every character of the user info']
+      )
+    ).toBe('https://openam-matrix.example.com/am');
+    expect(removeUserInfo(shapes['a million letters'])).toBe(
+      shapes['a million letters']
+    );
   });
 });
 
