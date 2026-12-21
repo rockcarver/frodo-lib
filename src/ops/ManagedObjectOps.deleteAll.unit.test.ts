@@ -65,13 +65,13 @@ function failure(status: number, call: Call): AxiosError {
   return error;
 }
 
+/** The bound of the read is 1000 pages: a read that asks for more has no bound. */
+const MOST_QUERIES = 1005;
+
 /**
  * A fake IDM. `cookie` says what its paged results cookie is: `position` is the offset in the list of the objects that
  * match NOW (so the list moves when an object is deleted), `key` is the last id that the page held.
  */
-/** The bound of the read is 1000 pages: a read that asks for more has no bound. */
-const MOST_QUERIES = 1005;
-
 class FakeIdm {
   objects: Row[] = [];
   cookie: 'position' | 'key' = 'position';
