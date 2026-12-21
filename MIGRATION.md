@@ -957,7 +957,12 @@ releases missed):
   it and a delete does not delete it, and the objects of the pages that were
   read before stay patched or deleted (the message of a delete says how many).
   A failed item of a page (one patch or one delete) is reported as before and
-  does not stop the next page from being read.
+  does not stop the next page from being read. For the two delete-all functions
+  (`deleteManagedObjects` and `deleteManagedSystemObjects`) this is superseded:
+  they now read every id before they delete any, a failed read deletes nothing,
+  and every object is tried (see the entry **A delete-all of managed objects
+  reads every id before it deletes any, and a failed read deletes nothing.**
+  below).
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
   not on the `frodo` facade) now returns the organizations that it reads. It
   read every page and returned an empty array.
