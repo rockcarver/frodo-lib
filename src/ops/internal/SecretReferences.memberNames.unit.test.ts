@@ -468,6 +468,44 @@ const placesOf = (replaced: { path: Path }[]): string[] =>
   replaced.map(({ path }) => path.join('.')).sort();
 
 /**
+ * A proxy over a list of three holes that serves three entries, the second the one given, through its `get` trap alone, so that
+ * the target has no entry and the proxy has no `has` trap.
+ * @param {unknown} entry the second entry
+ * @param {boolean} named Optional. Whether the proxy also names the three places as properties of its own that are enumerable
+ * (`ownKeys` and `getOwnPropertyDescriptor`). Default: false
+ * @returns {unknown[]} the list
+ */
+function servedList(entry: unknown, named = false): unknown[] {
+  const served: Record<string, unknown> = {
+    0: { other: 1 },
+    1: entry,
+    2: { other: 2 },
+  };
+  const isServed = (key: string | symbol): key is string =>
+    typeof key === 'string' && Object.hasOwn(served, key);
+  const target: unknown[] = [];
+  target.length = 3;
+  return new Proxy(target, {
+    get: (self, key, receiver) =>
+      isServed(key) ? served[key] : Reflect.get(self, key, receiver),
+    ...(named
+      ? {
+          ownKeys: (self) => [...Reflect.ownKeys(self), '0', '1', '2'],
+          getOwnPropertyDescriptor: (self, key) =>
+            isServed(key)
+              ? {
+                  value: served[key],
+                  enumerable: true,
+                  configurable: true,
+                  writable: true,
+                }
+              : Reflect.getOwnPropertyDescriptor(self, key),
+        }
+      : {}),
+  });
+}
+
+/**
  * A list of three entries in which the second is the one given, held in a way that a file holds it (`JSON.stringify` reads it
  * with the ordinary read of a property) and that the names of the own properties of the list do not show, or show differently.
  * The other two entries are plain objects with a number and no text, so that nothing in them is a secret even below a member that
@@ -515,6 +553,26 @@ const HOSTILE_LISTS: [string, (entry: unknown) => unknown[]][] = [
         ownKeys: (target) =>
           Reflect.ownKeys(target).filter((key) => key !== '1'),
       }),
+  ],
+  [
+    'an entry that a proxy serves while its has trap says that it has no entry at any place',
+    (entry) =>
+      new Proxy([{ other: 1 }, entry, { other: 2 }], { has: () => false }),
+  ],
+  [
+    'an entry that a proxy serves while its has trap says that it has no entry at that place',
+    (entry) =>
+      new Proxy([{ other: 1 }, entry, { other: 2 }], {
+        has: (target, key) => key !== '1' && Reflect.has(target, key),
+      }),
+  ],
+  [
+    'an entry that a proxy serves from an empty target, with no has trap',
+    (entry) => servedList(entry, false),
+  ],
+  [
+    'an entry that a proxy serves from an empty target and also names as a property of its own that is enumerable',
+    (entry) => servedList(entry, true),
   ],
   [
     'an iterator of its own that yields nothing',
@@ -955,6 +1013,71 @@ describe('the places of the entries of a list', () => {
   });
 
   it.each([
+    ['has no has trap', undefined, [1, 4]],
+    ['has a has trap that says no', () => false, [1, 4]],
+    // the list itself says that it has an entry at every place: a place that reads `undefined` holds no secret
+    ['has a has trap that says yes', () => true, [0, 1, 2, 3, 4, 5]],
+  ] as [string, (() => boolean) | undefined, number[]][])(
+    'gives the places of a list with two entries and four holes that %s, a proxy over it',
+    (_what, has, expected) => {
+      const list = new Proxy(sparse({ 1: 'a', 4: 'b' }, 6), has ? { has } : {});
+
+      expect(entryPlacesOf(list)).toEqual(expected);
+    }
+  );
+
+  it('gives the place of an entry that a proxy serves while its has trap says no, and not the place of a hole', () => {
+    expect(entryPlacesOf(servedList('x'))).toEqual([0, 1, 2]);
+    expect(
+      entryPlacesOf(new Proxy(['a', undefined, 'c'], { has: () => false }))
+    ).toEqual([0, 2]);
+  });
+
+  it('lets the error of a trap come out, for the question whether the list has an entry and for the read: no place is given and no file is written', () => {
+    const hasThrows = new Proxy(['a', 'b'], {
+      has: () => {
+        throw new Error('has failed');
+      },
+    });
+    const getThrows = new Proxy(['a', 'b'], {
+      has: () => false,
+      get: (target, key, receiver) => {
+        if (key === '0') throw new Error('get failed');
+        return Reflect.get(target, key, receiver);
+      },
+    });
+
+    expect(() => entryPlacesOf(hasThrows)).toThrow('has failed');
+    expect(() => entryPlacesOf(getThrows)).toThrow('get failed');
+  });
+
+  it('takes a length of 1n, which a proxy can say, as the length 1, where `JSON.stringify` of the same list throws', () => {
+    const list = new Proxy(['a', 'b', 'c'], {
+      get: (target, key, receiver) =>
+        key === 'length' ? 1n : Reflect.get(target, key, receiver),
+    });
+
+    expect(entryPlacesOf(list)).toEqual([0]);
+    expect(() => JSON.stringify(list)).toThrow(TypeError);
+  });
+
+  it('gives the place of an own entry that is a getter, enumerable or not, in a list that is longer than the bound', () => {
+    const list = sparse({ 3: 'a' }, LIST_BY_PLACE_BOUND + 1);
+    Object.defineProperty(list, 5, {
+      get: () => 'b',
+      enumerable: true,
+      configurable: true,
+    });
+    Object.defineProperty(list, 7, {
+      get: () => 'c',
+      enumerable: false,
+      configurable: true,
+    });
+
+    expect(entryPlacesOf(list)).toEqual([3, 5, 7]);
+  });
+
+  it.each([
     [NaN, []],
     [-1, []],
     [0, []],
@@ -1090,6 +1213,29 @@ describe('a list in the walk that makes references, by its length', () => {
         [name, 0, 'inner'],
         [name, 1, 'inner'],
         [name, 2, 'inner'],
+      ]);
+    }
+  );
+
+  it.each(NAMES)(
+    'walks an own entry that is a getter, enumerable or not, in a list over the bound: below the member %s',
+    (name) => {
+      const list = sparse({}, LIST_BY_PLACE_BOUND + 1);
+      Object.defineProperty(list, 5, {
+        get: () => ({ inner: CLEAR }),
+        enumerable: true,
+        configurable: true,
+      });
+      Object.defineProperty(list, 7, {
+        get: () => ({ inner: CLEAR }),
+        enumerable: false,
+        configurable: true,
+      });
+      const { replaced } = walk({ [name]: list });
+
+      expect(replaced.map(({ path }) => path)).toEqual([
+        [name, 5, 'inner'],
+        [name, 7, 'inner'],
       ]);
     }
   );
@@ -1356,6 +1502,57 @@ describe.each(WALKS)(
   }
 );
 
+/** Proxy lists with a trap that throws, on the question whether the list has an entry and on the read. */
+const THROWING_LISTS: [string, () => unknown[], string][] = [
+  [
+    'has trap',
+    () =>
+      new Proxy([{ other: 1 }], {
+        has: () => {
+          throw new Error('has failed');
+        },
+      }),
+    'has failed',
+  ],
+  [
+    'get trap, for a place that the has trap says is empty',
+    () =>
+      new Proxy([{ other: 1 }], {
+        has: () => false,
+        get: (target, key, receiver) => {
+          if (key === '0') throw new Error('get failed');
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+    'get failed',
+  ],
+];
+
+describe.each(THROWING_LISTS)(
+  'a proxy list whose %s throws',
+  (_what, make, message) => {
+    it('makes the walk that makes references fail with the error of the trap, as a getter that throws does, and the secret after it is not replaced because no result is given', () => {
+      const data: Record<string, unknown> = {
+        list: make(),
+        zlast: { password: CLEAR },
+      };
+
+      expect(() => walk(data)).toThrow(message);
+      expect((data.zlast as Record<string, unknown>).password).toBe(CLEAR);
+    });
+
+    it.each(WALKS)(
+      'makes the walk that refuses a clear secret of %s fail with the error of the trap, so that no file is written and no refusal is turned into a write',
+      (_entity, split) => {
+        expect(() => split({ holder: make() })).toThrow(message);
+        expect(() =>
+          split({ holder: make(), other: { password: CLEAR } })
+        ).toThrow(message);
+      }
+    );
+  }
+);
+
 describe('the list of the connector servers', () => {
   it('has an entry that is not an object refused once for each entry, in the order of the entries', () => {
     const result = connectorServers({
@@ -1369,6 +1566,35 @@ describe('the list of the connector servers', () => {
     expect(result.findings[0].message).toContain(
       '2 more places are refused as well.'
     );
+  });
+
+  it('has an entry that is a list refused as an entry that is not an object, once, without looking into it, so that the count of the other places does not depend on what it holds', () => {
+    const result = connectorServers({
+      remoteConnectorServers: [
+        [{ password: CLEAR }],
+        'text-one',
+        { name: 'three' },
+        'text-two',
+      ],
+    });
+    const same = connectorServers({
+      remoteConnectorServers: [
+        ['nothing'],
+        'text-one',
+        { name: 'three' },
+        'text-two',
+      ],
+    });
+
+    expect(isRefused(result)).toBe(true);
+    expect(result.findings[0].message).toContain(
+      'The member "remoteConnectorServers[0]" is not an object'
+    );
+    expect(result.findings[0].message).toContain(
+      '2 more places are refused as well.'
+    );
+    expect(result.findings[0].message).toBe(same.findings[0].message);
+    expect(JSON.stringify(result)).not.toContain(CLEAR);
   });
 
   it('has a list that is not a list refused, and an entry of a list that has holes taken for no entry', () => {

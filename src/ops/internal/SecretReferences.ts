@@ -246,9 +246,12 @@ export function isListIndexName(name: string): boolean {
  * it, every place from `0` to the length less one through the ordinary read of a property. So
  * - the entries are never read through the iterator of the list, which a list can replace with one that yields nothing, and a
  *   walk does not depend on the order or the number of what the list says its keys are;
- * - a list of at most {@link LIST_BY_PLACE_BOUND} places is asked place by place whether it has an entry (`place in list`), so
- *   that an entry that is an own property, one that is not enumerable, one that is a getter, one that the list inherits from its
- *   prototype and one that a proxy serves are all places, and a hole is none (no step is made for it);
+ * - a list of at most {@link LIST_BY_PLACE_BOUND} places is asked place by place, and a place is an entry when the list says it
+ *   has one (`place in list`) or when reading the place gives a value (`list[place] !== undefined`, the read that
+ *   `JSON.stringify` does, and a proxy can say that it has no entry and serve one all the same). So an entry that is an own
+ *   property, one that is not enumerable, one that is a getter, one that the list inherits from its prototype and one that a
+ *   proxy serves, whatever its `has` trap says, are all places, and a hole is none (no step is made for it). A trap of a proxy
+ *   that throws, on either question, throws out of the walk, as a getter that throws does, and no file is written;
  * - a list that is longer (it can be `4294967295` long and hold one entry) is not asked place by place, because no memory or
  *   time is meant to go to a length: its places are the names of its own properties that are the name of an index (see
  *   {@link isListIndexName}), as numbers, in ascending numeric order and not in the order of the names. An entry that such a
@@ -266,7 +269,7 @@ export function entryPlacesOf(list: unknown[]): number[] {
     return places.sort((place, other) => place - other);
   }
   for (let place = 0; place < length; place += 1) {
-    if (place in list) places.push(place);
+    if (place in list || list[place] !== undefined) places.push(place);
   }
   return places;
 }
