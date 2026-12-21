@@ -1289,7 +1289,7 @@ export const helpMetadata: MethodHelpDoc[] = [
       { name: "promptHandler", type: "BrowserLoginPromptHandler", description: "required only when a loaded connection profile prefers browser login; every other case ignores it", required: false },
       { name: "credentialOverride", type: "'user' | 'svcacct' | 'amster' | 'browser'", description: "Not offered over MCP: the call uses the credential of the configuration.", required: false },
     ],
-    returns: "{Promise<Tokens>} object containing the tokens",
+    returns: "{Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info",
   },
   {
     typeName: "Authenticate",
@@ -1299,7 +1299,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "options", type: "BrowserLoginOptions", description: "browser-login options", required: true },
     ],
-    returns: "{Promise<Tokens>} object containing the tokens",
+    returns: "{Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info",
   },
   {
     typeName: "Authenticate",
@@ -1325,7 +1325,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     params: [
       { name: "token", type: "AccessTokenMetaType", description: "the already-obtained access token", required: true },
     ],
-    returns: "{Promise<Tokens>} object containing the tokens",
+    returns: "{Promise<Tokens>} object containing the tokens; its `host` is the host of the connection without its user info",
   },
   {
     typeName: "Authenticate",
@@ -2845,7 +2845,7 @@ export const helpMetadata: MethodHelpDoc[] = [
     signature: "getInfo(): Promise<PlatformInfo>",
     description: "Get info about the platform instance",
     params: [],
-    returns: "{Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens",
+    returns: "{Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens; its `host` is the host of the connection without its user info (`https://user:password@host/am` is written as `https://host/am`)",
   },
   {
     typeName: "InternalRole",

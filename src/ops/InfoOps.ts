@@ -2,13 +2,14 @@ import { EnvInfoInterface, getEnvInfo } from '../api/cloud/EnvInfoApi';
 import { getServerVersionInfo } from '../api/ServerInfoApi';
 import Constants from '../shared/Constants';
 import { State } from '../shared/State';
+import { removeUserInfo } from '../utils/SensitiveDataUtils';
 import { getServiceAccount } from './cloud/ServiceAccountOps';
 import { FrodoError } from './FrodoError';
 
 export type Info = {
   /**
    * Get info about the platform instance
-   * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens
+   * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens; its `host` is the host of the connection without its user info (`https://user:password@host/am` is written as `https://host/am`)
    */
   getInfo(): Promise<PlatformInfo>;
 };
@@ -17,7 +18,7 @@ export default (state: State): Info => {
   return {
     /**
      * Get info about the platform instance
-     * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens
+     * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens; its `host` is the host of the connection without its user info (`https://user:password@host/am` is written as `https://host/am`)
      */
     getInfo(): Promise<PlatformInfo> {
       return getInfo(state);
@@ -26,6 +27,7 @@ export default (state: State): Info => {
 };
 
 export interface PlatformInfoInterface {
+  /** The host of the connection without its user info. */
   host: string;
   authenticatedSubject: string;
   amVersion: string;
@@ -71,12 +73,12 @@ async function getAuthenticatedSubject(state: State): Promise<string> {
 /**
  * Get info about the platform instance
  * @param {State} state library state
- * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens
+ * @returns {Promise<PlatformInfo>} a promise that resolves to a json blob with information about the instance and tokens; its `host` is the host of the connection without its user info (`https://user:password@host/am` is written as `https://host/am`)
  */
 export async function getInfo(state: State): Promise<PlatformInfo> {
   try {
     const info: PlatformInfo = {
-      host: state.getHost(),
+      host: removeUserInfo(state.getHost()),
       amVersion: await getAmVersion(state),
       authenticatedSubject: await getAuthenticatedSubject(state),
       deploymentType: state.getDeploymentType(),
