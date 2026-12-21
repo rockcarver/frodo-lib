@@ -22,6 +22,7 @@ import {
   getMetadata,
 } from '../utils/ExportImportUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
+import { readValidAttributesToRepair } from '../utils/InvalidAttributeUtils';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import {
   itemsOfPage,
@@ -61,7 +62,7 @@ export type OAuth2Client = {
     clientData: OAuth2ClientSkeleton
   ): Promise<OAuth2ClientSkeleton>;
   /**
-   * Update or create OAuth2 client
+   * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used: nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error that is thrown.
    * @param {string} clientId client id
    * @param {any} clientData oauth2client object
    * @returns {Promise<any>} a promise that resolves to an oauth2client object
@@ -357,7 +358,11 @@ export async function createOAuth2Client({
 }
 
 /**
- * Update or create OAuth2 client
+ * Update or create OAuth2 client. When the server refuses the client with "Invalid attribute specified." and names the
+ * attributes it accepts, the other attributes are left out of the sections of the client object that was passed in, and
+ * it is sent once more. A list that names no attribute (an empty list), or that is not a list of names, is not used:
+ * nothing is left out, nothing is sent a second time, and the error of the first request is the cause of the error
+ * that is thrown.
  * @param {string} clientId client id
  * @param {any} clientData oauth2client object
  * @returns {Promise<OAuth2ClientSkeleton>} a promise that resolves to an oauth2client object
@@ -381,13 +386,14 @@ export async function updateOAuth2Client({
     debugMessage({ message: `OAuth2ClientOps.putOAuth2Client: end`, state });
     return response;
   } catch (error) {
+    // the attributes that the server named as valid, only if a repair may rely on them (a non-empty list of names)
+    const validAttributes = readValidAttributesToRepair(error.response);
     if (
       error.response?.status === 400 &&
       error.response?.data?.message === 'Invalid attribute specified.' &&
-      Array.isArray(error.response?.data?.detail?.validAttributes)
+      validAttributes
     ) {
       try {
-        const { validAttributes } = error.response.data.detail;
         sanitizeOAuth2ClientInvalidAttributes({
           clientData,
           validAttributes,
