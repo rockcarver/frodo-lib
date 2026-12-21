@@ -999,16 +999,17 @@ releases missed):
   templates, events, glossary schemas, request forms, request types, scopes and
   workflows) do the same with a result callback, but without one they stop at
   the first failed item; `deleteTelemetry` stops at the first failed exporter,
-  and `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
-  failed object of a page: all of them always did that for a request that
-  failed. `deleteCertificates` with `force` does not deactivate a certificate
-  that the tenant lists with an id that is not one name (a slash, a `?`, a `%`,
-  a dot segment, a blank, a control character): the write that deactivates it is
-  not sent, and the delete that follows is the guard's, which refuses a dot
-  segment, a backslash, an escaped slash, a control character and a `#`, and
-  sends an id with a `?` as it is listed (the delete goes to the certificate
-  before the `?`). `deleteAIAgents` looks the agent up by a filter and deletes it by
-  its id: the delete is refused. The descendents that
+  and `deleteManagedObjects` and `deleteManagedSystemObjects` stopped at the
+  first failed object of a page (they now try every object: see the entry on the
+  delete-all of managed objects below): all of those always did that for a
+  request that failed. `deleteCertificates` with `force` does not deactivate a
+  certificate that the tenant lists with an id that is not one name (a slash, a
+  `?`, a `%`, a dot segment, a blank, a control character): the write that
+  deactivates it is not sent, and the delete that follows is the guard's, which
+  refuses a dot segment, a backslash, an escaped slash, a control character and
+  a `#`, and sends an id with a `?` as it is listed (the delete goes to the
+  certificate before the `?`). `deleteAIAgents` looks the agent up by a filter
+  and deletes it by its id: the delete is refused. The descendents that
   `deleteServiceNextDescendents` and `deleteFullService` list are encoded into
   one segment each (`a/b` included), and a descendent whose id or type is `.` or
   `..` is refused; a blank or empty id or type is not refused any more (the
@@ -1262,11 +1263,13 @@ releases missed):
   are names such as `alpha_user`, is not affected. In
   `updateManagedObjectsProperties` an object whose id is refused is reported in
   the error that the function throws after it has patched the others; in
-  `deleteManagedObjects` the rest of that page is not deleted, as for any other
-  failure of a delete in the loop. A Cloud state whose realm is the root realm
-  `/` builds the types `/_user` and `/_organization`, which no tenant has: a
-  function that reads them now fails on the client, before any request, and
-  failed on the answer of the tenant before.
+  `deleteManagedObjects` the rest of that page was not deleted, as for any other
+  failure of a delete in the loop (this changed again: the function now tries
+  every object, see the entry on the delete-all of managed objects below). A
+  Cloud state whose realm is the root realm `/` builds the types `/_user` and
+  `/_organization`, which no tenant has: a function that reads them now fails on
+  the client, before any request, and failed on the answer of the tenant
+  before.
 - **A read no longer hides the answer "This operation is not available in
   PingOne Advanced Identity Cloud." in an empty result.** PingOne Advanced
   Identity Cloud answers some requests with HTTP 403 and that text, for example
@@ -2745,15 +2748,20 @@ releases missed):
   of every matching object first (the ids only, one page after the other until
   the list ends, with the filter evaluated on that read) and then delete from
   that list, so the result does not depend on the cookie. What changes for a
-  caller: (1) if a page of the ids cannot be read (the request fails, the answer
-  is not a page of objects with an id each, a paged results cookie does not move
-  on, or the list has more than 1000 pages), nothing is deleted and the call
-  throws a `FrodoError` that says `Successfully deleted 0 objects`; before, the
-  objects of the pages that were read were already deleted, and a page that could
-  not be read ended the loop; (2) an object that cannot be deleted no longer stops
-  the rest of its page: every other object is deleted, and the error holds one
-  cause for each failed object and the number of objects that were deleted; (3)
-  an object that is listed twice is deleted once. The return value and the
+  caller: (1) if the ids cannot all be read (the request fails, the answer is
+  not a page of objects with an id each, the last page says that more results
+  remain, a paged results cookie does not move on, or the list has more than
+  1,000 pages of 1,000 ids, which is one million ids; a tenant that caps the page
+  size below 1,000 reaches that bound with fewer objects), nothing is deleted
+  and the call throws a `FrodoError` that says `Successfully deleted 0 objects`;
+  before, the objects of the pages that were read were already deleted, a page
+  that could not be read ended the loop, and there was no bound; (2) an object
+  that cannot be deleted no longer stops the rest of its page: every object is
+  tried, the error lists the first 100 failures and one last error that counts
+  the failures that are not listed, and its message says how many objects were
+  deleted; (3) an object that is listed twice is deleted once; (4) an object
+  that is already gone when its turn comes, because someone else deleted it or
+  an earlier delete did, counts as one that failed. The return value and the
   message of the error are otherwise the ones they were.
 
 **Deprecation**:

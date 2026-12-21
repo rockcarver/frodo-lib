@@ -1598,7 +1598,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     },
     supportsRealm: true,
     notes:
-      'Delete multiple managed objects with namedArgs { type, filter }. The ids of every matching object are read first, and only then are the objects deleted; if a page of the ids cannot be read, nothing is deleted and the call fails. An object that cannot be deleted does not stop the others, and the failure lists each one.',
+      'Delete multiple managed objects with namedArgs { type, filter }. The ids of every matching object are read first (at most 1,000 pages of 1,000 ids), and only then are the objects deleted; if the ids cannot all be read, nothing is deleted and the call fails. An object that cannot be deleted does not stop the others, and the first 100 failures are listed.',
   },
 
   'idm.managedSystem.readManagedSystemObject': {
@@ -1818,7 +1818,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     supportsRealm: false,
     riskClass: 'critical',
     notes:
-      'Delete multiple managed system objects (teammember or svcacct) with namedArgs { type, filter }. The ids of every matching object are read first, and only then are the objects deleted; if a page of the ids cannot be read, nothing is deleted and the call fails. An object that cannot be deleted does not stop the others, and the failure lists each one. Deleting a teammember revokes tenant-admin access — treat as critical regardless of type.',
+      'Delete multiple managed system objects (teammember or svcacct) with namedArgs { type, filter }. The ids of every matching object are read first (at most 1,000 pages of 1,000 ids), and only then are the objects deleted; if the ids cannot all be read, nothing is deleted and the call fails. An object that cannot be deleted does not stop the others, and the first 100 failures are listed. Deleting a teammember revokes tenant-admin access — treat as critical regardless of type.',
   },
   'idm.managedSystem.queryRelatedManagedSystemObjects': {
     operationType: 'search',
