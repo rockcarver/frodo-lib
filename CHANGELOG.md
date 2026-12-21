@@ -10,6 +10,12 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-82] - 2026-12-21
+
+### Fixed
+- Resolved an issue where a request through a proxy would not correctly receive its socket upon completing the TLS handshake. This fix ensures proper socket assignment for CONNECT proxies and HTTPS sockets provided by SOCKS proxies and PAC files (#1379).
+- Addressed minor findings from the reviews of `find` and `scoped-read`, enhancing the reliability of these operations (#1377).
+
 ## [v5.0.0-81] - 2026-12-19
 
 ### Added
@@ -3391,6 +3397,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-82]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-81...v5.0.0-82
 [v5.0.0-81]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-80...v5.0.0-81
 [v5.0.0-80]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-79...v5.0.0-80
 [v5.0.0-79]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-78...v5.0.0-79
