@@ -120,7 +120,8 @@ function keepsAnyOf(members: Member[], accepted: ReadonlySet<string>): boolean {
  * Whether a repair that leaves out every member of the object that is not in the list would leave a member other than
  * the reserved ones. A repair that would not (the list names none of the members, or only the id, the type and the
  * revision) must not be sent: it would replace the stored object with one that holds nothing of what the caller sent.
- * It is decided from the names alone, before anything is removed, and the object is not changed.
+ * It is decided from the names and from whether JSON keeps the value, before anything is removed, and the object is not
+ * changed.
  *
  * An object that is not an object, or that cannot be read, is one that cannot be relied on: the answer is false.
  * @param {unknown} holder the object the repair would cut
@@ -142,8 +143,10 @@ export function repairKeepsAMember(
  * its own attributes is listed and is not reserved. The reserved members of the object are not looked into.
  *
  * An object, or a section, that is not an object or cannot be read is one that cannot be relied on: the answer is
- * false, whatever the other sections hold. So is an object with a getter (not reserved): the repair reads each member
- * to see whether it is a section, so it would run the getter, and nothing is run for a repair that cannot be relied on.
+ * false, whatever the other sections hold. So is an object that has a getter among its own members (not reserved), also
+ * when a section would keep attributes: the repair reads each member to see whether it is a section, so it would run
+ * the getter, and the repair does not run code of the object. Real data never has a getter, and a plain data object
+ * that has no getter is repaired as before.
  * @param {unknown} holder the object the repair would cut
  * @param {readonly string[]} validAttributes the names the server accepts (the list of `readValidAttributesToRepair`)
  * @returns {boolean} true when the repair keeps at least one member that is not reserved

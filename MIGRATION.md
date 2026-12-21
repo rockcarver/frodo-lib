@@ -2845,10 +2845,12 @@ releases missed):
   of its sections count, and so does a member that is not a section. A list that
   names at least one other attribute of the object is used as before: the
   second request is the same, also when only one attribute is left and for a
-  list of any length. Only an attribute that the object owns counts, so a list
-  that names `toString` or `constructor` does not keep an object that does not
-  have it. A script that relied on the second write has to send an object that
-  the server accepts. See
+  list of any length, except for an OAuth2 client that has a getter among its
+  own members, which is refused because the repair does not run code of the
+  object. Only an attribute that the object owns counts, so a list that names
+  `toString` or `constructor` does not keep an object that does not have it. A
+  script that relied on the second write has to send an object that the server
+  accepts. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
 
 - **A delete-all of managed objects reads every id before it deletes any, and a
