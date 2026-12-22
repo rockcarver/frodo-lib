@@ -234,6 +234,22 @@ describe('the MCP metadata of the offered security capabilities', () => {
     expect(CAPABILITY_META['security.find'].notes).toContain(RECORD_URL);
   });
 
+  it('says in the note of find that the realm is required and the only one that is searched, and what not-found means when a read failed', () => {
+    const notes = CAPABILITY_META['security.find'].notes ?? '';
+    for (const sentence of [
+      'The realm is required in options, and only that realm is searched',
+      'the realm of the call itself does not name it',
+      'reading every realm is not offered',
+      'the result can be not-found with coverage.complete false',
+      'that means the realm was not fully searched, not that there is no such finding',
+    ]) {
+      expect({ sentence, said: notes.includes(sentence) }).toEqual({
+        sentence,
+        said: true,
+      });
+    }
+  });
+
   it('says in the notes of load and status that their result comes from the catalogue that the library ships and holds no tenant data, host or alias', () => {
     for (const id of ['security.checks.load', 'security.checks.status']) {
       const notes = CAPABILITY_META[id].notes ?? '';
@@ -248,6 +264,24 @@ describe('the MCP metadata of the offered security capabilities', () => {
         notes: expect.stringContaining('no tenant data, host or alias'),
       });
     }
+  });
+
+  it('says in the notes of status and load that they need no filesystem or tenant access, and of load that its result is large and of status that it is small', () => {
+    for (const id of ['security.checks.status', 'security.checks.load']) {
+      expect({
+        id,
+        notes: CAPABILITY_META[id].notes,
+      }).toEqual({
+        id,
+        notes: expect.stringContaining('without filesystem or tenant access'),
+      });
+    }
+    expect(CAPABILITY_META['security.checks.load'].notes).toContain(
+      'it is large (tens of kilobytes)'
+    );
+    expect(CAPABILITY_META['security.checks.status'].notes).toContain(
+      'The result is small'
+    );
   });
 
   it('says in the note of validate what it does and that its work is for an author of custom layers, and in that of describe that it only echoes', () => {
@@ -293,6 +327,54 @@ describe('the MCP metadata of the offered security capabilities', () => {
       );
     }
   );
+
+  it('requires the realm in the options of find, and nothing in the options of the others', () => {
+    const options = (id: string) =>
+      CAPABILITY_META[id].parameterOverrides?.options;
+    // the parameter is required, and so is its one key
+    expect(options('security.find')?.required).toBe(true);
+    expect(optionsSchema('security.find').required).toEqual(['realm']);
+    expect(options('security.find')?.description).toContain('realm (required;');
+    // scan keeps its realm optional (the component idm has none), status and load take nothing
+    for (const id of [SCAN, 'security.checks.status', 'security.checks.load']) {
+      expect({ id, required: options(id)?.required }).toEqual({
+        id,
+        required: undefined,
+      });
+      expect({ id, required: optionsSchema(id).required }).toEqual({
+        id,
+        required: undefined,
+      });
+    }
+  });
+
+  it('says that find, status and load take no realm of the call itself, because the option is the only way to name one', () => {
+    for (const id of [
+      'security.find',
+      'security.checks.status',
+      'security.checks.load',
+    ]) {
+      expect({ id, supportsRealm: CAPABILITY_META[id].supportsRealm }).toEqual({
+        id,
+        supportsRealm: false,
+      });
+    }
+  });
+
+  it('types every item of the lists of scan as text, and the components as one of am and idm', () => {
+    const properties = optionsSchema(SCAN).properties ?? {};
+    for (const key of ['checks', 'families', 'findingIds']) {
+      expect({ key, schema: properties[key] }).toEqual({
+        key,
+        schema: { type: 'array', items: { type: 'string' } },
+      });
+    }
+    expect(properties.components).toEqual({
+      type: 'array',
+      items: { type: 'string', enum: ['am', 'idm'] },
+    });
+    expect(properties.realm).toEqual({ type: 'string' });
+  });
 
   it('leaves the options of status and load visible with an empty schema, and hides no parameter', () => {
     for (const id of ['security.checks.status', 'security.checks.load']) {
