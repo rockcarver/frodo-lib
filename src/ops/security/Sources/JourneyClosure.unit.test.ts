@@ -6,6 +6,7 @@
  * The closure of the journeys that a scoped read is for, and the two cases in which the read is widened. Pure functions over
  * journeys and node configurations made up here.
  */
+import { leastCpuMilliseconds } from '../../../test/utils/CpuTime';
 import {
   config,
   FAILURE,
@@ -265,10 +266,12 @@ describe('the closure of a scope', () => {
       calls[`c${rung}`] = [`a${rung + 1}`];
     }
     calls.a24 = [];
-    const started = Date.now();
-    const scope = scopeOf(calls, ['a0']);
+    let scope!: ReturnType<typeof scopeOf>;
+    const milliseconds = leastCpuMilliseconds(() => {
+      scope = scopeOf(calls, ['a0']);
+    }, 2_000);
     expect(scope.closure).toHaveLength(73);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(milliseconds).toBeLessThan(2_000);
   });
 
   it('takes the last entry of a name that is listed twice, as the analysis does', () => {
