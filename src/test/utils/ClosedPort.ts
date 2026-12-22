@@ -5,27 +5,33 @@ import net, { AddressInfo } from 'net';
  * a server, for the tests that start servers on the loopback interface and also
  * need an address that refuses a connection (a proxy or a target that is down).
  *
- * The system gives `listen(0)` a free port, and a port that was just closed is
- * free again. Two things went wrong with a plain `listen(0)` followed by a
- * `close()`:
- *
- * - the second call got the port of the first, so two addresses that the test
- *   took for different ones were the same;
- * - a server that a test started later got the closed port, and answered where
- *   the test expected a refusal.
- *
- * So a port is handed out as a closed port once per test file (a test runner
- * loads this module again for each test file), the helper checks that a
- * connection to it is refused before it returns it, and `listen` asks again when
- * the system gives it a port that was handed out. A port that the system gives
- * again stays open until the next one is chosen, so that the system cannot give
- * it a third time.
+ * A closed port is not a port that the system chose. The system gives `listen(0)`
+ * a free port, and a port that was just closed is free again for every process on
+ * the machine: a test file that runs in another worker of the same test run can
+ * start a server on it while this file still counts on a refusal, and a request
+ * that was meant for a proxy that is down then reaches the proxy of another test.
+ * So `closedPort` takes a port from a range below the one in which the system
+ * chooses ports for `listen(0)` (`CLOSED_PORT_FROM` to `CLOSED_PORT_TO`: the
+ * system starts at 32768 on Linux and at 49152 on macOS and Windows). Nothing
+ * binds a port of that range: the helper does not even start a server on it, it
+ * only checks that a connection is refused. A port is handed out once per test
+ * file (a test runner loads this module again for each test file), and
+ * `listen` asks again when the system gives it a port that was handed out, which
+ * only a system with a wider range does. A port that the system gives again
+ * stays open until the next one is chosen, so that the system cannot give it a
+ * third time.
  */
 
 /** The ports that `closedPort` handed out through this module instance (in a test runner: in this test file). */
 const handedOut = new Set<number>();
 
-/** How often the system is asked for a port before the helper gives up. */
+/** The first port of the range that closed ports are taken from. */
+export const CLOSED_PORT_FROM = 20000;
+
+/** The port after the last one of that range: it is under 32768, where the lowest range that the system chooses from starts. */
+export const CLOSED_PORT_TO = 32000;
+
+/** How often the system is asked for a port, or a port of the range is drawn, before the helper gives up. */
 const ATTEMPTS = 25;
 
 /** How long a connection to a closed port may take to be refused, in milliseconds. */
@@ -83,24 +89,28 @@ async function freePort(held: net.Server[]): Promise<net.Server> {
   throw new Error('the system keeps giving ports that were handed out');
 }
 
+/** A port of the range of closed ports, drawn at random. */
+const drawPort = (): number =>
+  CLOSED_PORT_FROM +
+  Math.floor(Math.random() * (CLOSED_PORT_TO - CLOSED_PORT_FROM));
+
 /**
- * A port on which nothing listens: it is not one that was handed out before in
- * this test file, and a connection to it was refused when it was handed out.
+ * A port on which nothing listens: it is a port of the range of closed ports that
+ * was not handed out before in this test file, and a connection to it was refused
+ * when it was handed out. No server is started on it, here or by the system.
+ * @param {() => number} [draw] where the ports to try come from, one for each call;
+ * only the tests of this helper give it, to make the draws certain
  * @returns {Promise<number>} the port
  */
-export async function closedPort(): Promise<number> {
+export async function closedPort(
+  draw: () => number = drawPort
+): Promise<number> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    const held: net.Server[] = [];
-    try {
-      const server = await freePort(held);
-      const port = (server.address() as AddressInfo).port;
-      handedOut.add(port);
-      await close(server);
-      // another process may have taken the port since: it has to refuse
-      if (await refuses(port)) return port;
-    } finally {
-      await Promise.all(held.map(close));
-    }
+    const port = draw();
+    if (handedOut.has(port)) continue;
+    handedOut.add(port);
+    // a service of the machine may listen on the port: it has to refuse
+    if (await refuses(port)) return port;
   }
   throw new Error('no port that refuses a connection was found');
 }

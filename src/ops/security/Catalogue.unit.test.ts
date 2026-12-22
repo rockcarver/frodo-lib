@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import StateImpl from '../../shared/State';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import {
   BUNDLED_CHECKS,
   NEWEST_VERSION,
@@ -613,12 +614,6 @@ describe('paths and templates of a mitigation script', () => {
 });
 
 describe('the length of the texts of a check', () => {
-  const cpu = <T>(run: () => T): { value: T; ms: number } => {
-    const started = process.cpuUsage();
-    const value = run();
-    const used = process.cpuUsage(started);
-    return { value, ms: (used.user + used.system) / 1000 };
-  };
   const withValues = (values: unknown[]) =>
     clientCheck({
       mitigation: [
@@ -636,9 +631,10 @@ describe('the length of the texts of a check', () => {
     });
 
   it('refuses a long unclosed template at load without scanning it', () => {
-    const { value: result, ms } = cpu(() =>
-      author(layer([withValues(['${a.'.repeat(20000)])]))
-    );
+    let result!: ReturnType<typeof author>;
+    const ms = leastCpuMilliseconds(() => {
+      result = author(layer([withValues(['${a.'.repeat(20000)])]));
+    }, 1000);
     expect(result.problems.join('\n')).toMatch(
       /xx\.probe: script remove-values\.values: a text may have at most 1000 characters/
     );

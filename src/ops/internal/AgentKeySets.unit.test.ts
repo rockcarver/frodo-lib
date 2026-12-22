@@ -12,6 +12,7 @@
 import { jest } from '@jest/globals';
 import StateImpl, { type State } from '../../shared/State';
 import { importSpecifiersOf } from '../../test/exportFileFormat/importsOf';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import { FILL_SECRET } from '../../test/utils/FileSetTestKit';
 import { replaceEnvSpecificValues } from '../../utils/ExportImportUtils';
 import {
@@ -669,9 +670,11 @@ describe('keySetStructure and the safety net of keySetState', () => {
   describe('a run of backslashes, quotes and the like costs the length of the run, not its square', () => {
     // a value that the structure takes for public, with the shape in a member that is not read: the safety net reads all of it
     const timed = (shape: string, state: KeySetState = 'public') => {
-      const started = Date.now();
-      const result = keySetState({ keys: [], note: shape });
-      return { result, ms: Date.now() - started, expected: state };
+      let result!: KeySetState;
+      const ms = leastCpuMilliseconds(() => {
+        result = keySetState({ keys: [], note: shape });
+      }, 2000);
+      return { result, ms, expected: state };
     };
     const SHAPES: [string, (n: number) => string][] = [
       ['backslashes', (n) => '\\'.repeat(n)],
@@ -729,9 +732,12 @@ describe('keySetStructure and the safety net of keySetState', () => {
       for (const [count, form] of sizes) {
         const object = { keys: [], note: '\\'.repeat(count) };
         const value = form === 'text' ? JSON.stringify(object) : object;
-        const started = Date.now();
-        expect(keySetState(value)).toBe('public');
-        expect(Date.now() - started).toBeLessThan(2000);
+        let state!: KeySetState;
+        const ms = leastCpuMilliseconds(() => {
+          state = keySetState(value);
+        }, 2000);
+        expect(state).toBe('public');
+        expect(ms).toBeLessThan(2000);
       }
     });
   });
@@ -843,18 +849,20 @@ describe('keySetStructure and the safety net of keySetState', () => {
     });
 
     it('reads 5000 levels of lists, of objects and of text in less than a second and says unreadable, never an error', () => {
-      const started = Date.now();
-      for (const value of [
-        nested(5000),
-        nestedKeys(5000),
-        nestedObject(5000),
-        JSON.parse(nestedKeys(1000)) as unknown,
-        '{"jwks":'.repeat(5000) + '{}' + '}'.repeat(5000),
-      ]) {
-        expect(keySetState(value)).toBe('unreadable');
-        expect(keySetStructure(value)).toBe('unreadable');
-      }
-      expect(Date.now() - started).toBeLessThan(1000);
+      const answers: [string, string][] = [];
+      const ms = leastCpuMilliseconds(() => {
+        answers.length = 0;
+        for (const value of [
+          nested(5000),
+          nestedKeys(5000),
+          nestedObject(5000),
+          JSON.parse(nestedKeys(1000)) as unknown,
+          '{"jwks":'.repeat(5000) + '{}' + '}'.repeat(5000),
+        ])
+          answers.push([keySetState(value), keySetStructure(value)]);
+      }, 1000);
+      expect(answers).toEqual(Array(5).fill(['unreadable', 'unreadable']));
+      expect(ms).toBeLessThan(1000);
     });
 
     it('counts the parts that it looks at: 99,999 in a list and the list are the limit, one more is unreadable', () => {
@@ -894,17 +902,19 @@ describe('keySetStructure and the safety net of keySetState', () => {
     });
 
     it('is quick for a value that is wide: 20,000 keys in a set', () => {
-      const started = Date.now();
-      const state = keySetState({
-        keys: Array.from({ length: 20_000 }, (_, i) => ({
-          kty: 'RSA',
-          kid: `k${i}`,
-          n: 'x',
-          e: 'AQAB',
-        })),
-      });
+      let state!: KeySetState;
+      const ms = leastCpuMilliseconds(() => {
+        state = keySetState({
+          keys: Array.from({ length: 20_000 }, (_, i) => ({
+            kty: 'RSA',
+            kid: `k${i}`,
+            n: 'x',
+            e: 'AQAB',
+          })),
+        });
+      }, 1000);
       expect(state).toBe('unreadable'); // 20,000 keys of five parts are more parts than the limit
-      expect(Date.now() - started).toBeLessThan(1000);
+      expect(ms).toBeLessThan(1000);
       void flat;
     });
   });
