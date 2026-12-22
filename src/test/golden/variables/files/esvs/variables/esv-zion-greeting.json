@@ -1,0 +1,6 @@
+{
+  "_id": "esv-zion-greeting",
+  "description": "Grüße aus Zion",
+  "expressionType": "string",
+  "valueBase64": "${ESV_ZION_GREETING}"
+}

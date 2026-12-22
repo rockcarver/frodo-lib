@@ -99,7 +99,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the eight pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the nine pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -125,6 +125,10 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // the journeys of a realm are written with one call of the import, which orders them by what they need, so the push asks for the
   // ESVs of each journey (its tree, its nodes and its inner nodes) before it makes that call
   'ops/JourneyOps.ts#function pushJourneys': ['importJourneys'],
+  // a variable is read and written by `updateVariable`, which sends nothing for a variable that does not differ from the tenant's; the
+  // push is its own, so that it checks a file by the members that the file holds itself (the engine of the lists takes an `_id` that
+  // only `Object.prototype` holds) before it writes
+  'ops/cloud/VariablesOps.ts#function pushVariablesConfig': ['updateVariable'],
   // the CORS configuration is two parts that go to two places, so the push asks for the ESVs of each part before it sends it: the
   // IDM configuration with one write, the service with its own write and one for each of its configurations
   'ops/ServiceOps.ts#function pushCorsConfig': [
@@ -189,6 +193,7 @@ const PUSHES: Record<string, string[]> = {
   'ops/cloud/EnvCookieDomainsOps.ts#pushCookieDomainsConfig': [
     'mergeAndWriteSingleton',
   ],
+  'ops/cloud/VariablesOps.ts#pushVariablesConfig': ['runPerObject'],
   'ops/ConnectorOps.ts#pushConnectorDefinitionsConfig': ['mergeAndWriteList'],
   'ops/EmailTemplateOps.ts#pushEmailTemplatesConfig': [
     'mergeAndWriteObjectFolders',
@@ -745,13 +750,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the thirteen that the list names: the five engines and the eight pushes without one', () => {
+  test('2: the sites that write through runPerObject are the fourteen that the list names: the five engines and the nine pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 34 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 35 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(34);
+    expect(Object.keys(report.pushes)).toHaveLength(35);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {
