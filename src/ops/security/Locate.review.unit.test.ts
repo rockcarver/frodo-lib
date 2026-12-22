@@ -513,6 +513,79 @@ describe('a read that does not answer is given up on after the time that the sea
       ]);
     });
 
+    it.each([
+      [2 ** 31 - 1, 0],
+      [2 ** 31, 1],
+      [Number.MAX_SAFE_INTEGER, 1],
+    ])(
+      'a timer that was cut at the longest wait of a timer says that the time is over only if it ran out all of it: timeoutMs %d, %d read(s) of the next source',
+      async (timeoutMs, reads) => {
+        const family = journeyCheck.family;
+        const later = { ...clientCheck, family } as SecurityCheck;
+        const hung = jest.fn<SecuritySubjectLister>(() => HUNG);
+        const next = lister(['client']);
+        const search = locate(
+          idOf(journeyCheck, 'login'),
+          { checks: [journeyCheck, later], timeoutMs },
+          { listers: { journeys: hung, 'oauth2-clients': next } }
+        );
+        // the longest wait of a timer is 2 to the 31 minus 1 milliseconds (24.8 days): a longer time is waited for in a
+        // timer that is cut there, and the search is not over when that timer fires
+        await jest.advanceTimersByTimeAsync(2 ** 31 - 1);
+        const result = await search;
+        expect(hung).toHaveBeenCalledTimes(1);
+        expect(next).toHaveBeenCalledTimes(reads);
+        expect(result.read.map((read) => [read.source, read.status])).toEqual([
+          ['journeys', 'failed'],
+          ['oauth2-clients', reads === 0 ? 'failed' : 'listed'],
+        ]);
+      }
+    );
+
+    it.each([
+      [29, 1],
+      [30, 0],
+      [31, 0],
+    ])(
+      'when the clock stands %d ms after the start of a search of 30 ms, %d read(s) are started',
+      async (after, reads) => {
+        // the first reading of the clock is the start of the search, every later one is the time after it
+        jest
+          .spyOn(Date, 'now')
+          .mockReturnValueOnce(FIXED_NOW)
+          .mockReturnValue(FIXED_NOW + after);
+        const hung = jest.fn<SecuritySubjectLister>(() => HUNG);
+        const search = locate(
+          idOf(journeyCheck, 'login'),
+          { timeoutMs: 30 },
+          { listers: { journeys: hung } }
+        );
+        // a read that was started is given up on by its timer, for the one millisecond that was left
+        await jest.advanceTimersByTimeAsync(1);
+        const result = await search;
+        expect(hung).toHaveBeenCalledTimes(reads);
+        expect(result.read[0]).toMatchObject({
+          status: 'failed',
+          error:
+            'The read did not answer in the time that the search was given',
+        });
+      }
+    );
+
+    it('reads the clock once for the check before a read, so that a clock that ticks between two readings cannot split one check', async () => {
+      const clock = jest.spyOn(Date, 'now');
+      const before = clock.mock.calls.length;
+      const first = lister(['login']);
+      const result = await locate(
+        idOf(journeyCheck, 'login'),
+        { timeoutMs: 30 },
+        { listers: { journeys: first } }
+      );
+      expect(result.complete).toBe(true);
+      // one reading for the start of the search, one for the check before its only read
+      expect(clock.mock.calls.length - before).toBe(2);
+    });
+
     it('does not fire a timer for a search that is within its time: nothing is over, and every read is made', async () => {
       const family = journeyCheck.family;
       const later = { ...clientCheck, family } as SecurityCheck;

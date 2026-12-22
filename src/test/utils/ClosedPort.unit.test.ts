@@ -190,7 +190,9 @@ describe('listen', () => {
   });
 
   test('2: never starts a server on a port that was handed out as a closed one', async () => {
-    const closed = await closedPort();
+    // handed out by a scripted draw outside the range, so that no server of this test ever listens on a port
+    // that another test file may be handed as a closed one
+    const closed = await closedPort(scripted(SCRIPTED + 3));
     const given = scriptListen(closed);
     const server = net.createServer();
 

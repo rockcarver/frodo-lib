@@ -19,6 +19,7 @@
 import dgram from 'dgram';
 import { AddressInfo } from 'net';
 import { jest } from '@jest/globals';
+import { closedPort } from '../test/utils/ClosedPort';
 import {
   attachNameResolutionDiagnosis,
   createNameResolutionProbes,
@@ -388,11 +389,9 @@ describe('the real probes', () => {
   }, 10000);
 
   test('6: No DNS server at the address is an unreachable DNS server', async () => {
-    // a port that nothing listens on: bind a UDP socket, note its port, close it
-    const socket = dgram.createSocket('udp4');
-    await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve));
-    const { port } = socket.address() as AddressInfo;
-    await new Promise<void>((resolve) => socket.close(() => resolve()));
+    // a port that nothing listens on, from the helper that every test takes its closed ports from (nothing
+    // binds a port of its range, a UDP socket included, so no other test can be given it)
+    const port = await closedPort();
     const real = createNameResolutionProbes({
       dnsServers: [`127.0.0.1:${port}`],
     });

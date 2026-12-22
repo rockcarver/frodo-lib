@@ -475,9 +475,13 @@ interface SearchDeadline {
   fired: boolean;
 }
 
-/** Whether the time that the search was given is over: the timer has fired, or the clock has reached it. */
-const isOver = (deadline: SearchDeadline): boolean =>
-  deadline.fired || Date.now() >= deadline.at;
+/**
+ * Whether the time that the search was given is over: the timer has fired, or the clock has reached it.
+ * A check that goes on to use the time (`within`) reads the clock once and hands the time in, so that a
+ * clock that ticks between two reads cannot make the check and what follows it disagree.
+ */
+const isOver = (deadline: SearchDeadline, now: number = Date.now()): boolean =>
+  deadline.fired || now >= deadline.at;
 
 /**
  * Run one read within the time that is left. A read that has not answered
@@ -491,8 +495,9 @@ async function within<T>(
   deadline: SearchDeadline | undefined
 ): Promise<T> {
   if (deadline === undefined) return await read();
-  if (isOver(deadline)) throw new Error(DEADLINE_REACHED);
-  const left = deadline.at - Date.now();
+  const now = Date.now();
+  if (isOver(deadline, now)) throw new Error(DEADLINE_REACHED);
+  const left = deadline.at - now;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // the race holds a handler of the read until it ends, so that a read that is given up on and fails later is nobody's error
   const pending = Promise.resolve().then(read);
@@ -502,7 +507,9 @@ async function within<T>(
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => {
-            deadline.fired = true;
+            // a timer that was cut at the longest wait has not run out the time that was given: only one that was
+            // armed for all of what was left says that the time is over
+            if (left <= TIMER_MAX) deadline.fired = true;
             reject(new Error(DEADLINE_REACHED));
           },
           Math.min(left, TIMER_MAX)
