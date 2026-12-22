@@ -652,14 +652,12 @@ export async function mergeSingleton({
 
 /**
  * Push the one object of a type: merge its file, then write what the merge gave. The object is the one object of the run
- * of {@link runPerObject}, so whatever fails for it is the error of its outcome and nothing is thrown, and the result
- * callback is told once. The id of the outcome is the id of the type; when the merge fails, so that the file could not be
- * used, it is the path of the file.
+ * of {@link runPerObject}, so whatever fails for it is the error of its outcome and nothing is thrown. The id of the outcome
+ * is the id of the type; when the merge fails, so that the file could not be used, it is the path of the file.
  * @param {string} id the id of the one object of the type
  * @param {string} path the path of its file, for the outcome of a file that could not be used
  * @param {() => Promise<M>} merge merges the file into what the write needs; it throws for a file that cannot be used (see {@link mergeSingleton})
- * @param {(merged: M) => Promise<R>} write writes what the merge gave to the tenant, and gives what the tenant answered
- * @param {ResultCallback<R>} resultCallback Optional. Told once how the push of the object ended
+ * @param {(merged: M) => Promise<R>} write writes what the merge gave to the tenant; what it gives back is not kept
  * @param {State} state the state, which the check of the ESVs that the merged object names is made with: the object is refused, with no request to write it, when it names an ESV that the tenant does not hold (see {@link assertEsvPlaceholdersInDataBeforeWrite})
  * @returns {Promise<PushOutcome[]>} one outcome
  */
@@ -668,14 +666,12 @@ export async function mergeAndWriteSingleton<M, R>({
   path,
   merge,
   write,
-  resultCallback,
   state,
 }: {
   id: string;
   path: string;
   merge: () => Promise<M>;
   write: (merged: M) => Promise<R>;
-  resultCallback?: ResultCallback<R>;
   state: State;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
@@ -705,7 +701,6 @@ export async function mergeAndWriteSingleton<M, R>({
       }
       return write(object.merged as M);
     },
-    resultCallback,
   });
 }
 
@@ -1885,7 +1880,7 @@ export async function mergeList(
  * Push the objects of a type with a list of objects: read the files of the folder with {@link mergeList}, then write each object,
  * one after the other, in the order of their ids (a file that cannot be used has its path for an id and sorts with the others,
  * and nothing is written for it). Whatever fails for an object is the error of its outcome and is not thrown, and the other
- * objects are written; see {@link runPerObject} for what the outcomes and the callbacks are, which is what this function hands on.
+ * objects are written; see {@link runPerObject} for what the outcomes are, which is what this function hands on.
  * Before an object is written it is checked for the ESVs that it names (see {@link assertEsvPlaceholdersInDataBeforeWrite}): an
  * object that names an ESV that the tenant does not hold, or that cannot be checked, is the error of its outcome, and no write
  * is sent for it. An object that names none sends no request for the check.
@@ -1894,13 +1889,11 @@ export async function mergeList(
  * @param {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type; an unbounded type is refused before anything is listed, read or written
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which holds the values of the placeholders
- * @param {(object: Record<string, unknown>, id: string, leftOutCallback?: LeftOutAttributesCallback) => Promise<R>} write writes one object to the tenant, and gives what the tenant answered; its result goes to the callback
- * @param {ResultCallback<R>} resultCallback Optional. Told how the push of every object ended; the callback of the push of the type that was shipped before the engine took lists
- * @param {LeftOutAttributesCallback} leftOutCallback Optional. Passed on to every write
+ * @param {(object: Record<string, unknown>, id: string) => Promise<R>} write writes one object to the tenant; what it gives back is not kept
  * @param {FillValuesOf} fillValuesOf Optional. A step before the placeholders of a file are filled (see {@link mergeList})
  * @param {ListCompanions} companions Optional. The files that hold the texts that are taken out of the objects (see {@link mergeList}); the members that it says the write checks itself (`esvCheckedByWrite`) are left out of the check of the ESVs that the engine makes before the write, and none is checked when it says `esvCheckedByWriteOnly`
  * @returns {Promise<PushOutcome[]>} one outcome for every file, in the order of the ids; the id is the `_id` of the file, or its path when the file could not be used, which a file that the reader cannot read is too
- * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder; a `resultCallback` that throws ends the push with its own error
+ * @throws {FrodoError} if the type is unbounded, or the reader cannot list the folder
  */
 export async function mergeAndWriteList<R>({
   folder,
@@ -1909,21 +1902,13 @@ export async function mergeAndWriteList<R>({
   reader,
   state,
   write,
-  resultCallback,
-  leftOutCallback,
   fillValuesOf,
   companions,
 }: ListSpec & {
   reader: FileSetReader;
   state: State;
   fillValuesOf?: FillValuesOf;
-  write: (
-    object: Record<string, unknown>,
-    id: string,
-    leftOutCallback?: LeftOutAttributesCallback
-  ) => Promise<R>;
-  resultCallback?: ResultCallback<R>;
-  leftOutCallback?: LeftOutAttributesCallback;
+  write: (object: Record<string, unknown>, id: string) => Promise<R>;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
   resetEsvNamesWrittenInFiles(state);
@@ -1940,7 +1925,7 @@ export async function mergeAndWriteList<R>({
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
   return runPerObject({
     objects: reads,
-    work: async ({ object, leftOutCallback: leftOut }) => {
+    work: async ({ object }) => {
       if (object.error) throw object.error;
       try {
         await assertEsvPlaceholdersInDataBeforeWrite({
@@ -1955,14 +1940,8 @@ export async function mergeAndWriteList<R>({
         // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
         throw withoutRequest(error);
       }
-      return write(
-        object.object as Record<string, unknown>,
-        object.id,
-        leftOut
-      );
+      return write(object.object as Record<string, unknown>, object.id);
     },
-    resultCallback,
-    leftOutCallback,
   });
 }
 

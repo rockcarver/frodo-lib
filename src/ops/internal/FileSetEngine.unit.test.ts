@@ -933,9 +933,8 @@ describe('a text that is not JSON once its placeholders are filled', () => {
             }
           });
 
-          it('is the failed outcome of `mergeAndWriteSingleton`, with the path of the file, nothing written, and no part of the value in the outcome or what the callback is told', async () => {
+          it('is the failed outcome of `mergeAndWriteSingleton`, with the path of the file, nothing written, and no part of the value in the outcome', async () => {
             const write = jest.fn(async () => ({}));
-            const resultCallback = jest.fn();
             const state = stateHolding(mode);
 
             const outcomes = await mergeAndWriteSingleton({
@@ -949,7 +948,6 @@ describe('a text that is not JSON once its placeholders are filled', () => {
                   state,
                 }),
               write,
-              resultCallback,
               state,
             });
 
@@ -960,9 +958,6 @@ describe('a text that is not JSON once its placeholders are filled', () => {
               FILL_SECRET_START
             );
             expect(parserErrors(outcomes[0].error)).toEqual([]);
-            expect(
-              inspect(resultCallback.mock.calls, { depth: null })
-            ).not.toContain(FILL_SECRET_START);
           });
         }
       );
@@ -1939,10 +1934,9 @@ describe('mergeSingleton', () => {
       }
     });
 
-    it('does not print it from a push either: not in the outcome, not in what the callback is told, not in the output', async () => {
+    it('does not print it from a push either: not in the outcome, not in the output', async () => {
       const given = stateOf('cloud');
       given.setEnv('CANARY_NAME', CANARY);
-      const resultCallback = jest.fn();
       const written: string[] = [];
       const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
         (name) =>
@@ -1975,7 +1969,6 @@ describe('mergeSingleton', () => {
               state: given,
             }),
           write: async () => ({}),
-          resultCallback,
           state: given,
         });
       } finally {
@@ -1986,9 +1979,6 @@ describe('mergeSingleton', () => {
       expect(outcomes[0].error).toBeInstanceOf(FrodoError);
       expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
       expect(inspect(outcomes, { depth: null })).not.toContain(CANARY);
-      expect(inspect(resultCallback.mock.calls, { depth: null })).not.toContain(
-        CANARY
-      );
       expect(written.join('\n')).not.toContain(CANARY);
     });
   });
@@ -2186,7 +2176,6 @@ describe('mergeAndWriteSingleton', () => {
       write?: (merged: unknown) => Promise<unknown>;
     } = {}
   ) => {
-    const resultCallback = jest.fn();
     const write = jest.fn(own.write ?? (async () => ({ answered: true })));
     const merge = jest.fn(own.merge ?? (async () => ({ merged: true })));
     const outcomes = await mergeAndWriteSingleton({
@@ -2194,25 +2183,22 @@ describe('mergeAndWriteSingleton', () => {
       path: 'dir/x.json',
       merge,
       write,
-      resultCallback,
       state: stateOf('cloud'),
     });
-    return { outcomes, resultCallback, write, merge };
+    return { outcomes, write, merge };
   };
 
-  it('merges once, writes what the merge gave, and gives one outcome with the id of the type; the callback is told once, with the answer', async () => {
-    const { outcomes, resultCallback, write, merge } = await run();
+  it('merges once, writes what the merge gave, and gives one outcome with the id of the type and nothing of the answer of the write', async () => {
+    const { outcomes, write, merge } = await run();
 
     expect(outcomes).toEqual([{ id: 'the-id' }]);
     expect(merge).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledWith({ merged: true });
-    expect(resultCallback).toHaveBeenCalledTimes(1);
-    expect(resultCallback).toHaveBeenCalledWith(undefined, { answered: true });
   });
 
-  it('is an outcome with the error and the path of the file when the merge fails; nothing is written and the callback is told once', async () => {
-    const { outcomes, resultCallback, write } = await run({
+  it('is an outcome with the error and the path of the file when the merge fails; nothing is written', async () => {
+    const { outcomes, write } = await run({
       merge: async () => {
         throw new FrodoError('The file dir/x.json does not exist.');
       },
@@ -2222,15 +2208,14 @@ describe('mergeAndWriteSingleton', () => {
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0].id).toBe('dir/x.json');
     expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(outcomes[0].error?.message).toBe('Error processing dir/x.json');
     expect(outcomes[0].error?.originalErrors[0].message).toBe(
       'The file dir/x.json does not exist.'
     );
-    expect(resultCallback).toHaveBeenCalledTimes(1);
-    expect(resultCallback.mock.calls[0][0]).toBe(outcomes[0].error);
   });
 
   it('is an outcome with the error and the id of the type when the write fails', async () => {
-    const { outcomes, resultCallback } = await run({
+    const { outcomes } = await run({
       write: async () => {
         throw new FrodoError('The tenant refuses.');
       },
@@ -2239,10 +2224,10 @@ describe('mergeAndWriteSingleton', () => {
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0].id).toBe('the-id');
     expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(outcomes[0].error?.message).toBe('Error processing the-id');
     expect(outcomes[0].error?.originalErrors[0].message).toBe(
       'The tenant refuses.'
     );
-    expect(resultCallback).toHaveBeenCalledTimes(1);
   });
 
   it('takes a merge that throws something that is not an error for an error', async () => {
@@ -2258,7 +2243,7 @@ describe('mergeAndWriteSingleton', () => {
     );
   });
 
-  it('works without a result callback', async () => {
+  it('takes the id, the path, the merge, the write and the state, and gives the outcomes alone', async () => {
     await expect(
       mergeAndWriteSingleton({
         id: 'the-id',
@@ -2268,6 +2253,80 @@ describe('mergeAndWriteSingleton', () => {
         state: stateOf('cloud'),
       })
     ).resolves.toEqual([{ id: 'the-id' }]);
+  });
+
+  describe('a caller that still hands in a result callback (JavaScript, or a cast)', () => {
+    const ENDINGS: {
+      name: string;
+      merge: () => Promise<unknown>;
+      write: () => Promise<unknown>;
+    }[] = [
+      {
+        name: 'a write that succeeds',
+        merge: async () => ({ merged: true }),
+        write: async () => ({ answered: true }),
+      },
+      {
+        name: 'a write that fails',
+        merge: async () => ({ merged: true }),
+        write: async () => {
+          throw new FrodoError('The tenant refuses.');
+        },
+      },
+      {
+        name: 'a merge that fails',
+        merge: async () => {
+          throw new FrodoError('The file dir/x.json does not exist.');
+        },
+        write: async () => ({ answered: true }),
+      },
+    ];
+
+    it.each(ENDINGS)(
+      'is not told how the push ended, for $name, and the outcomes are those of a push without it',
+      async ({ merge, write }) => {
+        const resultCallback = jest.fn();
+        const without = await mergeAndWriteSingleton({
+          id: 'the-id',
+          path: 'dir/x.json',
+          merge,
+          write,
+          state: stateOf('cloud'),
+        });
+
+        const handed = await mergeAndWriteSingleton({
+          id: 'the-id',
+          path: 'dir/x.json',
+          merge,
+          write,
+          resultCallback,
+          state: stateOf('cloud'),
+        } as never);
+
+        expect(resultCallback).not.toHaveBeenCalled();
+        expect(handed).toHaveLength(1);
+        expect(handed).toEqual(without);
+        expect(handed[0].error?.message).toBe(without[0].error?.message);
+      }
+    );
+
+    it('does not end a push with the error of a callback that throws: it is never called', async () => {
+      const resultCallback = jest.fn(() => {
+        throw new Error('the callback broke');
+      });
+
+      const outcomes = await mergeAndWriteSingleton({
+        id: 'the-id',
+        path: 'dir/x.json',
+        merge: async () => ({ merged: true }),
+        write: async () => ({ answered: true }),
+        resultCallback,
+        state: stateOf('cloud'),
+      } as never);
+
+      expect(outcomes).toEqual([{ id: 'the-id' }]);
+      expect(resultCallback).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -45,6 +45,7 @@ import {
 } from '../test/utils/FileSetTestKit';
 import { readJsonFile, saveJsonToFile } from '../utils/ExportImportUtils';
 import { createMemoryFileSetReader } from '../utils/FileSetUtils';
+import { getHelpMetadata } from '../utils/HelpUtils';
 import { FrodoError } from './FrodoError';
 import {
   exportConfigEntity,
@@ -499,26 +500,113 @@ describe('the methods of the facade', () => {
     ]);
   });
 
-  it('pushes with the state of the instance, and hands the result callback on', async () => {
+  it('pushes with the state of the instance: one PUT, and one outcome that holds the id of the entity', async () => {
     const requests = answer({ data: { _id: 'selfservice.kba' } });
-    const resultCallback = jest.fn();
 
     const outcomes = await instance().idm.config.pushKbaConfig(
-      readerOf({ [PATH]: goldenText() }),
-      resultCallback
+      readerOf({ [PATH]: goldenText() })
     );
 
     expect(outcomes).toEqual([{ id: 'selfservice.kba' }]);
-    expect(resultCallback).toHaveBeenCalledTimes(1);
     expect(seen(requests).map(({ method }) => method)).toEqual(['PUT']);
   });
 
-  it('pushes without a result callback', async () => {
-    answer({ data: { _id: 'selfservice.kba' } });
+  describe('a caller that still hands in a second argument (JavaScript, or a cast)', () => {
+    /** The three ways a push of the entity can end: written, refused by the tenant, and a file that is not there. */
+    const ENDINGS: {
+      name: string;
+      files: Record<string, string>;
+      tenant: Parameters<typeof answer>[0];
+      id: string;
+      error?: string;
+    }[] = [
+      {
+        name: 'a write that succeeds',
+        files: { [PATH]: goldenText() },
+        tenant: { data: { _id: 'selfservice.kba' } },
+        id: 'selfservice.kba',
+      },
+      {
+        name: 'a write that the tenant refuses with HTTP 500',
+        files: { [PATH]: goldenText() },
+        tenant: { status: 500, data: { code: 500, message: 'no' } },
+        id: 'selfservice.kba',
+        error: 'Error processing selfservice.kba',
+      },
+      {
+        name: 'a file that is not in the file set',
+        files: {},
+        tenant: { data: { _id: 'selfservice.kba' } },
+        id: PATH,
+        error: `Error processing ${PATH}`,
+      },
+    ];
 
-    await expect(
-      instance().idm.config.pushKbaConfig(readerOf({ [PATH]: goldenText() }))
-    ).resolves.toEqual([{ id: 'selfservice.kba' }]);
+    /** The message of an error and of every error below it; none for an outcome without an error. */
+    const messagesOf = (error?: unknown): string[] =>
+      error === undefined
+        ? []
+        : chainOf(error).map((nested) => (nested as Error).message);
+
+    it.each(ENDINGS)(
+      'is not told how the push ended, for $name, and the outcomes are those of a push without it',
+      async ({ files, tenant, id, error }) => {
+        const resultCallback = jest.fn();
+
+        answer(tenant);
+        const without = await instance().idm.config.pushKbaConfig(
+          readerOf(files)
+        );
+        const requests = answer(tenant);
+        // @ts-expect-error the facade method takes the reader and nothing else
+        const handed = await instance().idm.config.pushKbaConfig(
+          readerOf(files),
+          resultCallback
+        );
+
+        expect(resultCallback).not.toHaveBeenCalled();
+        expect(handed).toHaveLength(1);
+        expect(handed[0].id).toBe(id);
+        expect(handed[0].error?.message).toBe(error);
+        expect(handed).toEqual(without);
+        expect(messagesOf(handed[0].error)).toEqual(
+          messagesOf(without[0].error)
+        );
+        expect(seen(requests).map(({ method }) => method)).toEqual(
+          files[PATH] === undefined ? [] : ['PUT']
+        );
+      }
+    );
+
+    it.each(ENDINGS)(
+      'is not told either when the function of the module is called with it in the options, for $name',
+      async ({ files, tenant, id, error }) => {
+        const resultCallback = jest.fn();
+        answer(tenant);
+
+        const outcomes = await pushKbaConfig({
+          reader: readerOf(files),
+          resultCallback,
+          state: newState(),
+        } as never);
+
+        expect(resultCallback).not.toHaveBeenCalled();
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(id);
+        expect(outcomes[0].error?.message).toBe(error);
+      }
+    );
+  });
+
+  it('takes the reader and nothing else: the generated help says so', () => {
+    const doc = getHelpMetadata().find(
+      (entry) => entry.methodName === 'pushKbaConfig'
+    );
+
+    expect(doc?.params.map((param) => param.name)).toEqual(['reader']);
+    expect(doc?.signature).toBe(
+      'pushKbaConfig(reader: FileSetReader): Promise<PushOutcome[]>'
+    );
   });
 
   it('has the two methods (the list of every pull and push of the facade is the walk of the registry, which names them all)', () => {

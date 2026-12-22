@@ -162,12 +162,11 @@ export type FileSetPull = (options: { state: State }) => Promise<PullResult>;
 /**
  * The push of a configuration type from a file set: it reads the files of the type through the reader, writes them to the
  * tenant with the state it is given, and gives one outcome for every object. A failure for an object is an outcome with the
- * error and is not thrown; the result callback, if there is one, is told once for every object. A type that is visited by
- * realm, takes overrides or takes a selection (see {@link ObjectSelector}) accepts more optional properties.
+ * error and is not thrown. A type that is visited by realm, takes overrides or takes a selection (see {@link ObjectSelector})
+ * accepts more optional properties.
  */
 export type FileSetPush = (options: {
   reader: FileSetReader;
-  resultCallback?: ResultCallback<unknown>;
   state: State;
 }) => Promise<PushOutcome[]>;
 
