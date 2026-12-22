@@ -1559,6 +1559,74 @@ describe('pushVariablesConfig', () => {
     ).toEqual([`GET ${ONE('esv-b')}`, `PUT ${ONE('esv-b')}`]);
   });
 
+  it('takes the variables that the push writes for present ESVs: one variable may name another that the tenant does not hold yet, and a name that is neither is still refused', async () => {
+    const tenant = routedTenant(
+      {
+        ...esvListRoutes(['esv-held']),
+        'GET /environment/variables/*': { status: 404, data: {} },
+        'PUT /environment/variables/*': ({ body }) => ({ data: body }),
+      },
+      { scope: SCOPE }
+    );
+    for (const name of ['ESV_A', 'ESV_B', 'ESV_C']) {
+      tenant.state.setEnv(name, 'a value');
+    }
+
+    // `esv-a` is written before `esv-b`, which its description names; `esv-c` names an ESV that no file and no tenant holds
+    const outcomes = await pushVariablesConfig({
+      reader: readerOf({
+        [`${FOLDER}/a.json`]: file('esv-a', {
+          description: 'uses &{esv.b} and &{esv.held}',
+        }),
+        [`${FOLDER}/b.json`]: file('esv-b', { description: 'uses &{esv.a}' }),
+        [`${FOLDER}/c.json`]: file('esv-c', {
+          description: 'uses &{esv.nowhere}',
+        }),
+      }),
+      state: tenant.state,
+    });
+
+    expect(outcomes.map(({ id, error }) => [id, error !== undefined])).toEqual([
+      ['esv-a', false],
+      ['esv-b', false],
+      ['esv-c', true],
+    ]);
+    expect(tenant.seen().filter((line) => line.startsWith('PUT'))).toEqual([
+      `PUT ${ONE('esv-a')}`,
+      `PUT ${ONE('esv-b')}`,
+    ]);
+  });
+
+  it('takes them for present for that push only: a later push that names one of them, which the tenant does not hold, is refused', async () => {
+    const tenant = routedTenant(
+      {
+        ...esvListRoutes([]),
+        'GET /environment/variables/*': { status: 404, data: {} },
+        'PUT /environment/variables/*': ({ body }) => ({ data: body }),
+      },
+      { scope: SCOPE }
+    );
+    tenant.state.setEnv('ESV_A', 'a value');
+    tenant.state.setEnv('ESV_B', 'b value');
+
+    const first = await pushVariablesConfig({
+      reader: readerOf({ [`${FOLDER}/b.json`]: file('esv-b') }),
+      state: tenant.state,
+    });
+    const second = await pushVariablesConfig({
+      reader: readerOf({
+        [`${FOLDER}/a.json`]: file('esv-a', { description: 'uses &{esv.b}' }),
+      }),
+      state: tenant.state,
+    });
+
+    expect(first).toEqual([{ id: 'esv-b' }]);
+    expect(second.map(({ id, error }) => [id, error !== undefined])).toEqual([
+      ['esv-a', true],
+    ]);
+    expect(tenant.seen()).not.toContain(`PUT ${ONE('esv-a')}`);
+  });
+
   it('sends nothing with a token that has not the scope that writes the ESVs, and the outcomes say so', async () => {
     const tenant = tenantWith({}, 'fr:idc:esv:read');
     tenant.state.setEnv('ESV_A', 'a value');

@@ -21,6 +21,7 @@ import { compareOrdinal, type FileSetReader } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
 import {
   assertEsvPlaceholdersInDataBeforeWrite,
+  declareEsvIds,
   forgetEsvIndex,
   resetEsvNamesWrittenInFiles,
 } from '../internal/EsvPlaceholderPrecondition';
@@ -171,7 +172,7 @@ export type Variable = {
    */
   pullVariablesConfig(select?: ObjectSelector): Promise<PullResult>;
   /**
-   * Push the ESV variables from a file set: read the `.json` files of the folder `esvs/variables` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each variable with the same update that the import of a variable uses, one after the other in the order of the ids. A variable is read first and written only when it differs from the tenant's (a second push of the same files sends no update), unless the state forces the update, which sends the update without the read; a variable that the tenant does not hold is created. The value of a variable is the `valueBase64` of its file after the fill, as text: it is encoded to base64 on the way out, so a file that holds a placeholder for a value that the state does not have is the error of that file's outcome and nothing is sent for it. A file without `valueBase64`, or with an empty one, updates the description only (nothing is sent when it has none either). Nothing is applied, no restart is asked for, and no variable is deleted. The id of a variable is the `_id` that its file holds, never the name of the file: it has to be one name that a request path can hold and hold no `${`, and the later of two files that hold one id fails. A file that cannot be used (it is not JSON once its placeholders are filled, it holds no `_id` of its own that is a text, an `_id` that is no id, a `description`, an `expressionType` or a `valueBase64` that is not a text, a placeholder without a value, or the id of another file) is the error of its own outcome and sends no request, and the other variables are written. Before a variable is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a variable that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the value, are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended, and the outcome of a variable that needed no update is the same as that of one that was written.
+   * Push the ESV variables from a file set: read the `.json` files of the folder `esvs/variables` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each variable with the same update that the import of a variable uses, one after the other in the order of the ids. A variable is read first and written only when it differs from the tenant's (a second push of the same files sends no update), unless the state forces the update, which sends the update without the read; a variable that the tenant does not hold is created. The value of a variable is the `valueBase64` of its file after the fill, as text: it is encoded to base64 on the way out, so a file that holds a placeholder for a value that the state does not have is the error of that file's outcome and nothing is sent for it. A file without `valueBase64`, or with an empty one, updates the description only (nothing is sent when it has none either). Nothing is applied, no restart is asked for, and no variable is deleted. The id of a variable is the `_id` that its file holds, never the name of the file: it has to be one name that a request path can hold and hold no `${`, and the later of two files that hold one id fails. A file that cannot be used (it is not JSON once its placeholders are filled, it holds no `_id` of its own that is a text, an `_id` that is no id, a `description`, an `expressionType` or a `valueBase64` that is not a text, a placeholder without a value, or the id of another file) is the error of its own outcome and sends no request, and the other variables are written. Before a variable is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a variable that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. The variables that the push writes count as present for that check, as a full import counts the ESVs of its data, so a variable may name another of the same files that the tenant does not hold yet; with a selection only the selected variable is written, so only it counts. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the value, are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended, and the outcome of a variable that needed no update is the same as that of one that was written.
    * @param {FileSetReader} reader the reader of the file set
    * @param {ObjectSelector} select Optional. Push only the variable that this names: the variable whose `_id` is the id (`{ id }`); every variable when it is left out. The variables take an id only, so a selection by name or by prefix is refused. The files are listed and read as they are for every variable (the placeholders are filled and the id is checked), and the variable that a file holds is matched. The file of a variable that was not selected is not used: it has no outcome, nothing is sent for it, and its ESVs are not checked. A file that cannot be used has its error as its outcome, as it has when every variable is pushed, unless a variable that was selected was found in another file: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. A folder in which no file holds the selected variable, and no file failed, has one outcome with an error whose id is the selected id. A selection that is refused throws before a file is listed or read, with a message that holds nothing of what the caller gave.
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, in the order of the ids: the id of the variable (the path of the file when the file could not be used) and the error, if there was one
@@ -1180,7 +1181,8 @@ export async function pullVariablesConfig(options: {
  * the variable and sends the update only when it differs (and always when the state forces the update), one variable after the
  * other in the order of their ids. The value is the `valueBase64` of the file after the fill, as text, and is encoded on the way
  * out. A file that cannot be used, a variable that names an ESV that the tenant does not hold, and a variable that the tenant
- * refuses are the error of their outcome, and the other variables are written. Given a selection, only the file of the selected
+ * refuses are the error of their outcome, and the other variables are written. The variables that the push writes count as
+ * present for the ESV check (see `declareEsvIds`), so that one of them may name another. Given a selection, only the file of the selected
  * variable is used: a file of another variable has no outcome and nothing is read, checked or written for it. The push takes no
  * result callback: the outcomes say how it ended.
  * @param {object} options the options
@@ -1226,11 +1228,19 @@ export async function pushVariablesConfig(options: {
   const reads = lists[0].reads;
   // a file that is left alone (a selection found the variable in another file) has its outcome here, among the others in the order
   // of the ids, and nothing is done for it
+  const objects = reads
+    .map((read, place) => ({ read, place }))
+    .filter(({ read }) => skippedOf(read) === undefined)
+    .map(({ read, place }) => ({ id: read.id, place }));
+  // the variables that this push writes count as present for the ESV guard, as a full import counts the ESVs of its data, so that
+  // a first push of a set in which one variable names another is not refused (the id of a file that cannot be used is its path,
+  // which names no ESV)
+  const release = declareEsvIds(
+    state,
+    objects.map(({ id }) => id)
+  );
   const ran = await runPerObject({
-    objects: reads
-      .map((read, place) => ({ read, place }))
-      .filter(({ read }) => skippedOf(read) === undefined)
-      .map(({ read, place }) => ({ id: read.id, place })),
+    objects,
     work: async ({ object }) => {
       const read = reads[object.place];
       const error = ownMemberOf(read, 'error');
@@ -1257,7 +1267,7 @@ export async function pushVariablesConfig(options: {
         throw withoutRequest(failure);
       }
     },
-  });
+  }).finally(release);
   let next = 0;
   return reads.map((read) => {
     const skipped = skippedOf(read);

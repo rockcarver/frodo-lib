@@ -821,6 +821,33 @@ describe('pushVariablesConfig with select', () => {
       expect(tenant.seen()).toEqual([]);
     });
 
+    it('takes for present only the variable that it writes: a description that names a new variable that was not selected is refused', async () => {
+      const tenant = routedTenant(
+        {
+          ...esvListRoutes([]),
+          'GET /environment/variables/*': { status: 404, data: {} },
+          'PUT /environment/variables/*': ({ body }) => ({ data: body }),
+        },
+        { scope: SCOPE }
+      );
+      tenant.state.setEnv('ESV_A', 'a value');
+      tenant.state.setEnv('ESV_B', 'b value');
+
+      const outcomes = await pushVariablesConfig({
+        reader: readerOf({
+          [`${FOLDER}/a.json`]: fileOf('esv-a', {
+            description: 'uses &{esv.b}',
+          }),
+          [`${FOLDER}/b.json`]: fileOf('esv-b'),
+        }),
+        select: { id: 'esv-a' },
+        state: tenant.state,
+      });
+
+      expect(summaryOf(outcomes)).toEqual([['esv-a', 'error', undefined]]);
+      expect(writesOf(tenant)).toEqual([]);
+    });
+
     it('refuses the later of two files that hold the selected id, names the earlier path and not the id, and writes the earlier', async () => {
       const tenant = writing({}, ['esv-twin']);
 
