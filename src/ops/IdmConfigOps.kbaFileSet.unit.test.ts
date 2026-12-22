@@ -558,9 +558,9 @@ describe('the methods of the facade', () => {
           readerOf(files)
         );
         const requests = answer(tenant);
-        // @ts-expect-error the facade method takes the reader and nothing else
         const handed = await instance().idm.config.pushKbaConfig(
           readerOf(files),
+          // @ts-expect-error the facade method takes the reader and nothing else
           resultCallback
         );
 
