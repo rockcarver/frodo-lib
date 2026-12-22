@@ -449,12 +449,16 @@ jobs:
     # verified directly on every OS frodo ships a binary for, independent
     # of the Linux-only `test` job above (which needs a Linux-only service
     # container and isn't testing this).
+    #
+    # This job holds Linux and Windows. macOS has two jobs of its own below,
+    # because the gate needs the result of each macOS runner and the result of
+    # a matrix is one value for all its legs.
     needs: [build, changes]
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       # The repo's Polly-recorded mock fixtures include very deeply nested
@@ -507,6 +511,101 @@ jobs:
             src/ops/ConnectionProfileOps.concurrency.test.ts \
             src/utils/FileLockUtils.test.ts
 
+  # The same tests on macOS, as two jobs that differ only in the runner label.
+  # GitHub has at times had too few macOS arm64 runners since November 2026: a
+  # job that gets none is cancelled after 15 minutes in the queue, and no
+  # `timeout-minutes` changes that (see
+  # https://github.com/actions/runner-images/issues/15291). The Intel runners
+  # are a separate pool. `Cross-Platform gate` passes when at least one of the
+  # two jobs passes, so one stalled pool blocks neither a merge nor a release.
+  # Neither job has `continue-on-error`: a job that fails or is cancelled stays
+  # red in the run, and only the gate accepts it, and only while the other
+  # passed. Keep the steps of both jobs identical to the matrix job above;
+  # src/pipelineWorkflow.test.ts compares them.
+  test-cross-platform-macos-arm:
+    name: 'Cross-Platform Tests (Credential File Permissions) (macos-latest)'
+    needs: [build, changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
+          repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+
+      - name: Credential file permission tests
+        shell: bash
+        run: |
+          NODE_OPTIONS=--experimental-vm-modules npx jest --silent \
+            src/utils/ExportImportUtils.secureFile.test.ts \
+            src/utils/ExportImportUtils.test.ts \
+            src/utils/ExportImportUtils.writers.test.ts \
+            src/utils/DataProtection.test.ts \
+            src/ops/ConnectionProfileOps.test.ts \
+            src/ops/ConnectionProfileOps.browserLogin.unit.test.ts \
+            src/ops/ConnectionProfileOps.additionalServiceAccounts.unit.test.ts \
+            src/ops/TokenCacheOps.browserToken.unit.test.ts \
+            src/ops/TokenCacheOps.sessionManagement.unit.test.ts \
+            src/ops/TokenCacheOps.entries.unit.test.ts \
+            src/ops/TokenCacheOps.concurrency.test.ts \
+            src/ops/ConnectionProfileOps.safeWrites.unit.test.ts \
+            src/ops/ConnectionProfileOps.concurrency.test.ts \
+            src/utils/FileLockUtils.test.ts
+
+  test-cross-platform-macos-intel:
+    name: 'Cross-Platform Tests (Credential File Permissions) (macos-15-intel)'
+    needs: [build, changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # Use PR head repo/ref for forked PRs; default to current repo/ref for push/workflow_dispatch.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref }}
+          repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+
+      - name: Credential file permission tests
+        shell: bash
+        run: |
+          NODE_OPTIONS=--experimental-vm-modules npx jest --silent \
+            src/utils/ExportImportUtils.secureFile.test.ts \
+            src/utils/ExportImportUtils.test.ts \
+            src/utils/ExportImportUtils.writers.test.ts \
+            src/utils/DataProtection.test.ts \
+            src/ops/ConnectionProfileOps.test.ts \
+            src/ops/ConnectionProfileOps.browserLogin.unit.test.ts \
+            src/ops/ConnectionProfileOps.additionalServiceAccounts.unit.test.ts \
+            src/ops/TokenCacheOps.browserToken.unit.test.ts \
+            src/ops/TokenCacheOps.sessionManagement.unit.test.ts \
+            src/ops/TokenCacheOps.entries.unit.test.ts \
+            src/ops/TokenCacheOps.concurrency.test.ts \
+            src/ops/ConnectionProfileOps.safeWrites.unit.test.ts \
+            src/ops/ConnectionProfileOps.concurrency.test.ts \
+            src/utils/FileLockUtils.test.ts
+
   # Single, non-matrix job so branch protection has ONE stable check name to
   # require. GitHub matches required status-check contexts by exact name, and
   # matrix legs register as '<job name> (os)' -- so requiring the matrix job's
@@ -514,42 +613,70 @@ jobs:
   # plain merge (admin bypass was the only way through). Mirrors the CLI's
   # `test-gate` job. Point the main-branch-protection ruleset at
   # 'Cross-Platform gate', not at the matrix job name.
+  #
+  # With code changes the gate passes when Linux and Windows passed and at
+  # least one of the two macOS jobs passed: a macOS job that failed or was
+  # cancelled is accepted only while the other one succeeded, and a macOS job
+  # that was skipped is never accepted. Without code changes every job must
+  # have been skipped. PIPELINE.md has the table.
   test-cross-platform-gate:
     name: 'Cross-Platform gate'
-    needs: [build, changes, test-cross-platform]
+    needs: [build, changes, test-cross-platform, test-cross-platform-macos-arm, test-cross-platform-macos-intel]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Fail if any cross-platform matrix leg did not succeed
+      - name: Fail unless Linux, Windows and at least one macOS job succeeded
         run: |
           build='${{ needs.build.result }}'
           changes='${{ needs.changes.result }}'
           code='${{ needs.changes.outputs.code }}'
-          result='${{ needs.test-cross-platform.result }}'
-          echo "build=${build} changes=${changes} code=${code} test-cross-platform=${result}"
+          linux_windows='${{ needs.test-cross-platform.result }}'
+          macos_arm='${{ needs.test-cross-platform-macos-arm.result }}'
+          macos_intel='${{ needs.test-cross-platform-macos-intel.result }}'
+          echo "build=${build} changes=${changes} code=${code} linux-windows=${linux_windows} macos-arm64=${macos_arm} macos-intel=${macos_intel}"
           if [ "${changes}" != "success" ]; then
             echo "::error::Change detection did not succeed"
             exit 1
           fi
-          if [ "${code}" = "true" ]; then
-            expected=success
-          else
+          if [ "${code}" != "true" ]; then
             # Non-code PR: the tests are skipped on purpose, but Build must
             # still have passed (a skipped Build would also skip the tests).
-            expected=skipped
             if [ "${build}" != "success" ]; then
               echo "::error::Build did not succeed"
               exit 1
             fi
+            for result in "${linux_windows}" "${macos_arm}" "${macos_intel}"; do
+              if [ "${result}" != "skipped" ]; then
+                echo "::error::Expected every cross-platform job to be skipped, got linux-windows='${linux_windows}' macos-arm64='${macos_arm}' macos-intel='${macos_intel}'"
+                exit 1
+              fi
+            done
+            exit 0
           fi
-          if [ "${result}" != "${expected}" ]; then
-            echo "::error::Expected test-cross-platform result '${expected}', got '${result}'"
+          if [ "${linux_windows}" != "success" ]; then
+            echo "::error::Expected the Linux and Windows legs to succeed, got '${linux_windows}'"
+            exit 1
+          fi
+          # A macOS job that did not succeed may have failed or been cancelled
+          # (a runner that never came); any other result is not accepted.
+          if [ "${macos_arm}" = "success" ] && [ "${macos_intel}" = "success" ]; then
+            echo "Linux, Windows and both macOS jobs (arm64, Intel) passed"
+          elif [ "${macos_arm}" = "success" ] && { [ "${macos_intel}" = "failure" ] || [ "${macos_intel}" = "cancelled" ]; }; then
+            echo "::warning::The macOS Intel job ended '${macos_intel}'. Linux, Windows and the macOS arm64 job passed, which the gate accepts."
+          elif [ "${macos_intel}" = "success" ] && { [ "${macos_arm}" = "failure" ] || [ "${macos_arm}" = "cancelled" ]; }; then
+            echo "::warning::The macOS arm64 job ended '${macos_arm}'. Linux, Windows and the macOS Intel job passed, which the gate accepts."
+          else
+            echo "::error::Expected at least one macOS job to succeed and the other to succeed, fail or be cancelled; got macos-arm64='${macos_arm}' macos-intel='${macos_intel}'"
             exit 1
           fi
 
   npm-release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-type != 'ci-only'
-    needs: [build, test, test-cross-platform, test-cross-platform-gate]
+    # `!cancelled()` and the results of the jobs this one needs replace the
+    # implicit `success()`: GitHub skips a job when any job of its dependency
+    # chain failed, and the gate lets a macOS job fail while the other macOS
+    # job passed, so without this the release would never start then.
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-type != 'ci-only' && needs.build.result == 'success' && needs.test.result == 'success' && needs.test-cross-platform-gate.result == 'success' }}
+    needs: [build, test, test-cross-platform-gate]
     runs-on: ubuntu-latest
     steps:
       # The Release job commits the version and the changelog on top of the
@@ -642,7 +769,10 @@ jobs:
           fi
 
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-type != 'ci-only'
+    # Same as `npm-release`: the results of the jobs this one needs, not the
+    # implicit `success()`, which would also look at a macOS job that failed
+    # further up the chain and skip the release after the package is on npm.
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-type != 'ci-only' && needs.build.result == 'success' && needs.npm-release.result == 'success' }}
     needs: [build, npm-release]
     name: 'Release'
     runs-on: ubuntu-latest
@@ -751,7 +881,8 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN }}
 
   doc:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-type != 'ci-only' && !inputs.dry-run
+    # Same as `npm-release` and `release`.
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release-type != 'ci-only' && !inputs.dry-run && needs.build.result == 'success' && needs.release.result == 'success' }}
     needs: [build, release]
     # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
     permissions:
