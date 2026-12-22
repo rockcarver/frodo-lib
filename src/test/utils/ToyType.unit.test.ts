@@ -324,7 +324,6 @@ describe('reading the file set and pushing it', () => {
 
   it('pushes the rest when a toy fails, and says which one failed', async () => {
     const reader = readerOf(await fileSetOfTheTenant());
-    const results: [string | undefined, string | undefined][] = [];
 
     const outcomes = await pushToys({
       reader,
@@ -334,9 +333,6 @@ describe('reading the file set and pushing it', () => {
           throw new Error('the server refused it');
         }
         return toy;
-      },
-      resultCallback: (error, result) => {
-        results.push([error?.message, result?._id]);
       },
     });
 
@@ -350,35 +346,23 @@ describe('reading the file set and pushing it', () => {
     expect(outcomes[1].error?.originalErrors[0].message).toBe(
       'the server refused it'
     );
-    expect(results).toEqual([
-      [undefined, 'Login'],
-      ['Error processing Zion', undefined],
-      [undefined, 'a/b'],
-      [undefined, 'Login'],
-    ]);
   });
 
-  it('hands the left-out callback to the function that sends a toy', async () => {
+  it('hands the function that sends a toy the realm and the toy and nothing else', async () => {
     const reader = readerOf(await fileSetOfTheTenant());
-    const leftOutCallback = jest.fn();
-    const handed: unknown[] = [];
+    const handed: unknown[][] = [];
 
     await pushToys({
       reader,
       state: stateOf('cloud'),
-      leftOutCallback,
-      importToy: async (_realm, toy, callback) => {
-        handed.push(callback);
-        return toy;
+      importToy: async (...given: unknown[]) => {
+        handed.push(given);
+        return given[1] as never;
       },
     });
 
-    expect(handed).toEqual([
-      leftOutCallback,
-      leftOutCallback,
-      leftOutCallback,
-      leftOutCallback,
-    ]);
+    expect(handed).toHaveLength(4);
+    expect(handed.map((given) => given.length)).toEqual([2, 2, 2, 2]);
   });
 
   it('fills the placeholder of a file from the state when it pushes, and a literal `${` that a pull escaped stays as it was', async () => {
@@ -497,7 +481,6 @@ describe('a push never reads a file name', () => {
   /** What a push does and says: the toys it sends, in order, and how it ends, for every object. */
   const pushed = async (fileSet: VirtualFileSet) => {
     const sent: string[] = [];
-    const told: [string | undefined, string | undefined][] = [];
     const state = stateOf('cloud');
     const outcomes = await pushToys({
       reader: readerOf(fileSet),
@@ -507,13 +490,9 @@ describe('a push never reads a file name', () => {
         if (toy._id === LONG_TWO) throw new Error('the server refused it');
         return toy;
       },
-      resultCallback: (error, result) => {
-        told.push([error?.message, result?._id]);
-      },
     });
     return {
       sent,
-      told,
       outcomes: outcomes.map((outcome) => [
         outcome.id,
         outcome.error?.message,
@@ -522,7 +501,7 @@ describe('a push never reads a file name', () => {
     };
   };
 
-  it('gives the same toys, the same order, the same outcomes, errors and callback calls when every file has another name', async () => {
+  it('gives the same toys, the same order, the same outcomes and errors when every file has another name', async () => {
     const { fileSet } = await pull('cloud', { toys: hardToys() });
     const renamed = renamedEvery(fileSet);
 
@@ -569,7 +548,7 @@ describe('a push never reads a file name', () => {
       ...alphaIds.sort((a, b) => (a < b ? -1 : 1)),
       'Login',
     ]);
-    expect(first.told).toHaveLength(9);
+    expect(first.outcomes).toHaveLength(9);
   });
 
   it('sends the toys in the order of their ids, and not in the order of the files', async () => {
@@ -633,7 +612,6 @@ describe('a push never reads a file name', () => {
       ],
     };
     const sent: string[] = [];
-    const told: (string | undefined)[] = [];
 
     const outcomes = await pushToys({
       reader: readerOf(buildFileSet(withoutId)),
@@ -641,9 +619,6 @@ describe('a push never reads a file name', () => {
       importToy: async (_realm, toy) => {
         sent.push(toy._id);
         return toy;
-      },
-      resultCallback: (error) => {
-        told.push(error?.message);
       },
     });
 
@@ -665,11 +640,9 @@ describe('a push never reads a file name', () => {
     expect(failed[2].error?.originalErrors[0].message).toBe(
       'The file realms/alpha/toys/nullid.json holds no _id.'
     );
-    // the others were pushed, all eleven of them, and the callback was told of every file
+    // the others were pushed, all nine of them, and there is an outcome for every file
     expect(sent).toHaveLength(9);
     expect(outcomes).toHaveLength(12);
-    expect(told.filter((message) => message !== undefined)).toHaveLength(3);
-    expect(told).toHaveLength(12);
     await expect(
       mergeToys({
         reader: readerOf(buildFileSet(withoutId)),

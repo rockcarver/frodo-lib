@@ -10,12 +10,7 @@ import {
   type ListSpec,
   type RealmOverrides,
 } from '../../ops/internal/FileSetEngine';
-import {
-  type LeftOutAttributesCallback,
-  type PullFinding,
-  type PushOutcome,
-  type ResultCallback,
-} from '../../ops/OpsTypes';
+import { type PullFinding, type PushOutcome } from '../../ops/OpsTypes';
 import { type State } from '../../shared/State';
 import { encodedName, realmFolderOf } from '../../utils/FileSetPathUtils';
 import {
@@ -231,10 +226,8 @@ export async function mergeToys({
  * refuses fail only themselves, and the others go on. The id of a toy is the `_id` of its file, never its name: the toys
  * are sent in the order of their ids, whatever the files are called, and a file that cannot be read has its path for an id.
  * @param {FileSetReader} reader the reader of the file set
- * @param {(realm: string, toy: ToyObject, leftOutCallback?: LeftOutAttributesCallback) => Promise<ToyObject>} importToy sends one toy to the tenant, in the realm that the state is set to
+ * @param {(realm: string, toy: ToyObject) => Promise<ToyObject>} importToy sends one toy to the tenant, in the realm that the state is set to
  * @param {string} realm the realm to push, if one was asked for
- * @param {ResultCallback<ToyObject>} resultCallback Optional. Called once for every toy
- * @param {LeftOutAttributesCallback} leftOutCallback Optional. Passed on to `importToy`
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome for every file, realm by realm, in the order of the ids; the id is the `_id` of the file, or its path when it could not be read
  */
@@ -242,19 +235,11 @@ export async function pushToys({
   reader,
   importToy,
   realm,
-  resultCallback,
-  leftOutCallback,
   state,
 }: {
   reader: FileSetReader;
-  importToy: (
-    realm: string,
-    toy: ToyObject,
-    leftOutCallback?: LeftOutAttributesCallback
-  ) => Promise<ToyObject>;
+  importToy: (realm: string, toy: ToyObject) => Promise<ToyObject>;
   realm?: string;
-  resultCallback?: ResultCallback<ToyObject>;
-  leftOutCallback?: LeftOutAttributesCallback;
   state: State;
 }): Promise<PushOutcome[]> {
   const outcomes: PushOutcome[] = [];
@@ -268,10 +253,7 @@ export async function pushToys({
             ...toySpec(visit),
             reader,
             state,
-            write: (toy, _id, leftOut) =>
-              importToy(visit, toy as ToyObject, leftOut),
-            resultCallback,
-            leftOutCallback,
+            write: (toy) => importToy(visit, toy as ToyObject),
           }),
       }))
     );
