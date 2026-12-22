@@ -683,18 +683,97 @@ describe('writing an answer that holds a JSON text of megabytes inside a string'
    * least of ten runs under load: 0.2 to 0.8 ms), so this is a hundred times that. A read of the whole text takes
    * more: a loop over its characters costs more than a nanosecond and a half for each, which is over the bound.
    * The counts above do not see such a read, this row does.
+   *
+   * The time is measured in a process of its own (as the redaction is, above), after one call that is not
+   * measured. Why: the first call flattens the text that `repeat` made, a copy of 64 MiB that costs 7 to 45 ms on
+   * a quiet machine and belongs to the text, not to the reading of it; and a run of the pipeline once measured
+   * 105 ms as the least of its samples, which the head cannot take, so the rest most likely came from the process
+   * of the test (it holds the garbage of every row before it, and a collector that runs in other threads is
+   * counted in the CPU time of the process; it was not reproduced). A process that holds nothing else has no such
+   * noise. The measure is the same as everywhere else (`leastCpuMilliseconds`: the least
+   * of up to five runs, and a run that does not return is interrupted), and so is the bound.
    */
   const HEAD_ONLY_MS = 100;
+  const LONG_TEXT = 64 * MEBIBYTE;
+
+  /** What the process of its own measured for each text: how long the text was, and the least CPU time of `describeBody` on it. */
+  let measuredTexts:
+    Promise<{ name: string; length: number; ms: number }[]> | undefined;
+
+  const measureLongTexts = () => {
+    measuredTexts ??= (async () => {
+      const script = `
+        const { leastCpuMilliseconds } = require('./src/test/utils/CpuTime');
+        const { describeBody } = require('./src/utils/ErrorSerializationUtils');
+        const { texts, bound, size } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+        const rows = texts.map(([name, piece]) => {
+          const text = piece.repeat(Math.ceil(size / piece.length));
+          // the first call flattens the text: not measured
+          describeBody(text);
+          return { name, length: text.length, ms: leastCpuMilliseconds(() => describeBody(text), bound) };
+        });
+        process.stdout.write(JSON.stringify(rows));
+      `;
+      const child = spawn(
+        process.execPath,
+        [
+          '-r',
+          resolve('.', 'test', 'support', 'register-ts.cjs'),
+          '-e',
+          script,
+        ],
+        {
+          cwd: resolve('.'),
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: isolatedChildEnv(),
+          // the process takes a few seconds: one that runs longer is killed, and the test fails
+          timeout: 120_000,
+        }
+      );
+      // the texts are megabytes long: they go in through the standard input, not on the command line
+      child.stdin.end(
+        JSON.stringify({
+          texts: PLAIN_TEXTS,
+          bound: HEAD_ONLY_MS,
+          size: LONG_TEXT,
+        })
+      );
+      try {
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk) => (stdout += chunk));
+        child.stderr.on('data', (chunk) => (stderr += chunk));
+        const [code, signal] = await new Promise<
+          [number | null, NodeJS.Signals | null]
+        >((done, fail) => {
+          child.on('error', fail);
+          child.on('close', (exitCode, killedBy) => done([exitCode, killedBy]));
+        });
+        if (code !== 0) {
+          throw new Error(
+            `the process of its own ended with ${code ?? signal}: ${stderr.slice(0, 2000)}`
+          );
+        }
+        return JSON.parse(stdout) as {
+          name: string;
+          length: number;
+          ms: number;
+        }[];
+      } finally {
+        child.kill();
+      }
+    })();
+    return measuredTexts;
+  };
 
   test.each(PLAIN_TEXTS)(
     '3b, 64 MiB: %s, 64 MiB long, is written in the time of its head: no read of the whole text meets this bound',
-    (_name, piece) => {
-      const text = piece.repeat(Math.ceil((64 * MEBIBYTE) / piece.length));
-      expect(text.length).toBeGreaterThanOrEqual(64 * MEBIBYTE);
-      expect(
-        leastCpuMilliseconds(() => describeBody(text), HEAD_ONLY_MS)
-      ).toBeLessThan(HEAD_ONLY_MS);
-    }
+    async (name) => {
+      const row = (await measureLongTexts()).find((each) => each.name === name);
+      expect(row?.length).toBeGreaterThanOrEqual(LONG_TEXT);
+      expect(row?.ms).toBeLessThan(HEAD_ONLY_MS);
+    },
+    120_000
   );
 
   test('4: a text within the bound is read as structure, a longer one is not written', () => {
