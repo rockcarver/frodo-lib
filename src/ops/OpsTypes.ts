@@ -31,8 +31,7 @@ export type LeftOutAttributesCallback = (
 /**
  * What became of one object of a push: its id, and the error when the push of it failed. A push gives one outcome for every
  * object it was asked to push, in the order it was given them, so that one failure never hides the others. The error is the
- * failure of the whole object. A failure of a part of the object that the push reported to the result callback and then went
- * on from is told to that callback and is not in the outcome.
+ * failure of the whole object. A push takes no result callback to tell of the failure of a part of it.
  * - `id`: the id of the object, as the file of the object holds it; when the file could not be used, the path of the file. A type
  *   that is visited by realm gives `<realm folder>/<id>`, and `<realm folder>` for an outcome about the realm itself.
  * - `error`: why the object was not pushed, with the cause nested. It is not there when the push of the object succeeded.

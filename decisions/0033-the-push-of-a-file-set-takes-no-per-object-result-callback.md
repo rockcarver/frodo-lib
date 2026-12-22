@@ -14,7 +14,7 @@ issues:
 
 ## Context and problem statement
 
-https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md (naming and results) says that a new function takes no per-object result callback. Its known deviations excuse one thing: the shipped `pushKbaConfig` and the engine function `mergeAndWriteList` keep passing their callbacks, so that no shipped signature changes, until the heritage import functions are moved. The KBA push passes no callback to heritage code at all. The engine told the callback itself, in two functions, `mergeAndWriteSingleton` and `mergeAndWriteList`, so the deviation did not wait for any move. The outcomes of a push already say what a caller needs for its exit code.
+https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-for-facade-methods-and-pull-and-push-as-file-set-verbs.md (naming and results) says that a new function takes no per-object result callback. Its known deviations include one for the push: the shipped `pushKbaConfig` and the engine function `mergeAndWriteList` keep passing their callbacks, so that no shipped signature changes, until the heritage import functions are moved. The KBA push passes no callback to heritage code at all. The engine told the callback itself, in two functions, `mergeAndWriteSingleton` and `mergeAndWriteList`, so the deviation did not wait for any move. The outcomes of a push already say what a caller needs for its exit code.
 
 ## Decision
 
@@ -25,12 +25,11 @@ https://github.com/rockcarver/frodo-lib/blob/main/decisions/0021-crudq-naming-fo
 
 ## Consequences
 
-- `pushKbaConfig` takes the reader only. A call with a second argument no longer compiles in TypeScript. In JavaScript the argument is ignored and the callback is never called, with no error and no warning. The function exists only in the 5.0.0 prereleases, and `MIGRATION.md` has the entry.
+- `pushKbaConfig` takes the reader only. A call with a second argument no longer compiles in TypeScript. In JavaScript the argument is ignored and the callback is never called, with no error and no warning. `MIGRATION.md` has the entry.
 - What the callback was told for a success, the answer of the tenant to the write, is not returned. A caller that needs it reads the entity again.
-- Two accepted core records still say that the per-object results include "the result callback as for the other imports" (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0028-the-library-turns-configuration-into-file-sets-through-the-types-own-read-and-write.md, the library turns configuration into file sets through the type's own read and write) and "through callbacks, as for the other imports" (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0024-the-library-turns-configuration-into-file-sets-and-back-and-never-touches-the-file-system.md, the library turns configuration into file sets and back). So does the glossary of https://github.com/rockcarver/frodo-lib/issues/1114. For a push they are read through this record. Whether they change is for the maintainers, in both repositories.
-- Reversible while the record is proposed: a revert of the change brings the optional parameters back in the next prerelease.
+- The accepted core record https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0028-the-library-turns-configuration-into-file-sets-through-the-types-own-read-and-write.md (the library turns configuration into file sets through the type's own read and write) says that the per-object results include "the result callback as for the other imports". So does the glossary of https://github.com/rockcarver/frodo-lib/issues/1114. For a push they are read through this record. Whether they change is for the maintainers, in both repositories. The earlier core record that the accepted one superseded, https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0024-the-library-turns-configuration-into-file-sets-and-back-and-never-touches-the-file-system.md (the library turns configuration into file sets and back), says "through callbacks, as for the other imports" and cannot change.
 
 ## Alternatives considered
 
 - Keep the callback on `pushKbaConfig` until the heritage functions are moved: it keeps a deviation that serves no heritage code, and a registry push that advertises a callback no other push takes.
-- Deprecate the parameter for one prerelease first: the function exists only in prereleases and the forward would stay alive for nothing.
+- Deprecate the parameter for one release first: the forward would stay alive for nothing, and `MIGRATION.md` names the removal either way.
