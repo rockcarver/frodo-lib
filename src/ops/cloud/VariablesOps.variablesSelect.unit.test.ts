@@ -783,6 +783,26 @@ describe('pushVariablesConfig with select', () => {
       expect(writesOf(tenant)).toEqual([`PUT ${ONE('esv-ok')}`]);
     });
 
+    it('puts the outcome of a file that is left alone in the order of the ids, also when the selected variable sorts after the path of the file', async () => {
+      // `esw-ok` sorts after `esvs/variables/...`, so the file that is left alone is the first of the reads
+      const tenant = writing({}, ['esw-ok']);
+
+      const outcomes = await pushVariablesConfig({
+        reader: readerOf({
+          [`${FOLDER}/0-not-json.json`]: '{ nope',
+          [`${FOLDER}/a-ok.json`]: fileOf('esw-ok'),
+        }),
+        select: { id: 'esw-ok' },
+        state: tenant.state,
+      });
+
+      expect(summaryOf(outcomes)).toEqual([
+        [`${FOLDER}/0-not-json.json`, undefined, 'skipped'],
+        ['esw-ok', undefined, undefined],
+      ]);
+      expect(writesOf(tenant)).toEqual([`PUT ${ONE('esw-ok')}`]);
+    });
+
     it('keeps its error when no file holds the selected variable: the variable may be in that file', async () => {
       const tenant = writing({}, ['esv-ok']);
 

@@ -476,6 +476,10 @@ describe('splitVariablesConfig', () => {
         expect(pathsOf(result.fileSet)).toEqual([`${FOLDER}/esv-ok.json`]);
         expect(result.fileSet.ownedFolders).toEqual([]);
         expect(kindsOf(result.findings)).toEqual([['refused', id]]);
+        // the sentence is the engine's, which says what an id is: the id is refused for that, and not for its placeholder
+        expect(result.findings[0].message).toMatch(
+          /^its id (is not an id of this type|holds a placeholder opener): /
+        );
         // no message holds the id (the text that says what an id is names `.` and `..` itself)
         for (const finding of result.findings) {
           if (id.length > 2) expect(finding.message).not.toContain(id);
@@ -652,6 +656,25 @@ describe('splitVariablesConfig', () => {
       expect(result.fileSet.files).toEqual([]);
       expect(kindsOf(result.findings)).toEqual([['refused', 'esv-a']]);
     });
+  });
+
+  it('puts the finding about the places of a list that hold no entry first, also when it is made after the others', () => {
+    const sparse: unknown[] = [
+      variable('esv-z', { description: 1 }),
+      variable('esv-a'),
+    ];
+    sparse[3] = variable('esv-b', { expressionType: 1 });
+
+    const { findings } = splitVariablesConfig({ variables: sparse });
+
+    expect(findings).toEqual([
+      {
+        kind: 'unreadable',
+        message: '1 place of the list holds no entry that can be read',
+      },
+      { kind: 'refused', id: 'esv-b', message: expect.any(String) },
+      { kind: 'refused', id: 'esv-z', message: expect.any(String) },
+    ]);
   });
 
   it('puts the findings that name no id first and the others in the order of their ids', () => {
@@ -1393,6 +1416,21 @@ describe('pushVariablesConfig', () => {
       `GET ${ONE('esv-ok')}`,
       `PUT ${ONE('esv-ok')}`,
     ]);
+    // each file fails with what is wrong with that file, which is the error that the merge made: the push does not go on with it
+    const whyOf = (path: string) =>
+      everythingOf(outcomes.find(({ id }) => id === path)?.error);
+    expect(whyOf(`${FOLDER}/d-slash.json`)).toContain(
+      `The file ${FOLDER}/d-slash.json does not hold an id of this type`
+    );
+    expect(whyOf(`${FOLDER}/e-dots.json`)).toContain(
+      `The file ${FOLDER}/e-dots.json does not hold an id of this type`
+    );
+    expect(whyOf(`${FOLDER}/g-type.json`)).toContain(
+      `The file ${FOLDER}/g-type.json holds a expression type that is not a text`
+    );
+    expect(whyOf(`${FOLDER}/b-not-json.json`)).toContain(
+      `${FOLDER}/b-not-json.json`
+    );
   });
 
   it('sends nothing for an id that is not one name: no read, no write, not even a request that leaves the folder of the variables', async () => {

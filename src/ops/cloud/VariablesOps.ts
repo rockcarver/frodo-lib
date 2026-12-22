@@ -954,13 +954,17 @@ export function splitVariablesConfig(options: {
   });
   const all: PullFinding[] = [];
   if (selector === undefined) {
+    all.push(...findings, ...mine);
+    // the places that hold no entry are not about a variable: the sort below puts this finding in front, whatever it follows
     if (list.missing > 0) {
       all.push({
         kind: 'unreadable',
-        message: `${list.missing} places of the list hold no entry that can be read`,
+        message:
+          list.missing === 1
+            ? '1 place of the list holds no entry that can be read'
+            : `${list.missing} places of the list hold no entry that can be read`,
       });
     }
-    all.push(...findings, ...mine);
   } else {
     // a selection keeps the findings about the selected variable, as the engine does for its own
     const wanted = ownMemberOf(selector, 'id') as string;
