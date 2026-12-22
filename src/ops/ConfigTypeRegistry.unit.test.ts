@@ -22,6 +22,7 @@ import {
 } from '../test/exportFileFormat/importsOf';
 import { parsedSource, typeAlias } from '../test/utils/SourceText';
 import { type VirtualFile, type VirtualFileSet } from '../utils/FileSetUtils';
+import { getHelpMetadata } from '../utils/HelpUtils';
 import {
   agentsConfigType,
   aiAgentsConfigType,
@@ -327,6 +328,36 @@ describe('the registry of configuration types', () => {
       .replace(/\s+/g, ' ');
     expect(types).toContain('}) => Promise<PullResult>');
     expect(types).toContain('}) => Promise<PushOutcome[]>');
+  });
+
+  it('types the push of a descriptor with the reader and the state and nothing else: no member of the options of `FileSetPush` is a callback', () => {
+    const push = typeAlias('ops/OpsTypes.ts', 'FileSetPush');
+    const options = ts.isFunctionTypeNode(push.type)
+      ? push.type.parameters[0]?.type
+      : undefined;
+    const members =
+      options && ts.isTypeLiteralNode(options)
+        ? options.members.map((member) => member.name?.getText())
+        : [];
+
+    expect(members).toEqual(['reader', 'state']);
+    expect(push.getText()).not.toMatch(/callback/i);
+  });
+
+  it('gives no push of a file set a parameter that is a callback: no `push` method of the generated help has one', () => {
+    const pushes = getHelpMetadata().filter(({ methodName }) =>
+      /^push[A-Z]/.test(methodName)
+    );
+
+    // a floor, so that a change of the pattern or of the help cannot make this test look at nothing
+    expect(pushes.length).toBeGreaterThanOrEqual(34);
+    expect(
+      pushes.flatMap(({ methodName, params }) =>
+        params
+          .filter(({ name }) => /callback/i.test(name))
+          .map(({ name }) => `${methodName}(${name})`)
+      )
+    ).toEqual([]);
   });
 
   it('types what a pull gives as a file set and a list of findings, and both are required', () => {

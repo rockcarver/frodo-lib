@@ -284,15 +284,11 @@ export type IdmConfig = {
    */
   pullKbaConfig(): Promise<PullResult>;
   /**
-   * Push the KBA configuration from a file set: read the file `kba/selfservice.kba.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with one request. The file has to hold the id `selfservice.kba`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it; only a result callback that throws ends the push with its own error. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
+   * Push the KBA configuration from a file set: read the file `kba/selfservice.kba.json` through the reader, fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and import the entity with one request. The file has to hold the id `selfservice.kba`: a file that holds another id, or none, is refused and nothing is sent, so that a file set cannot point the push at another entity. The name of the file is never read, and no other file of the reader is read or listed. Whatever fails for the entity (a file that is not there or holds another id, text that is not JSON, a placeholder that has no value, a refusal of the tenant) is the error of the outcome that is returned, and the push does not throw for it. The outcome says how the push ended, and what the tenant answered with is not returned. A `${NAME}` that the file holds escaped stays text, unless the state holds a value for `NAME`: the import fills it in again.
    * @param {FileSetReader} reader the reader of the file set
-   * @param {ResultCallback<IdObjectSkeletonInterface>} resultCallback Optional callback that is told once how the push of the entity ended: the error, or the entity that the tenant answered with
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome, which holds the id of the entity (the path of the file when the file could not be used) and the error, if there was one
    */
-  pushKbaConfig(
-    reader: FileSetReader,
-    resultCallback?: ResultCallback<IdObjectSkeletonInterface>
-  ): Promise<PushOutcome[]>;
+  pushKbaConfig(reader: FileSetReader): Promise<PushOutcome[]>;
   /**
    * Pull the audit configuration (the config entity `audit`) as a file set. The file set holds one file, `audit/audit.json`, and owns the folder `audit`. The pull reads the entity with `readConfigEntity`, one request, as the tenant has it, and splits it; it does not go through the export, which would put `${NAME}` back for a value that the state holds. The file is the JSON of the entity with `_rev` and the modified properties left out, the keys in order and every `${` escaped, so that a push reads it as text (the one exception is a name for which the state holds a value: the import of a push fills such a `${NAME}` in again). The references that the server of the tenant reads, `&{name|default}` and `{ "$bool": "&{...}" }`, are text and are written as they are. The answer of the tenant is not checked: a successful answer that is not an object is split as it is. Nothing is written: the caller writes the file set where it wants it.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull, which are none for this type: it has one object
@@ -567,11 +563,8 @@ export default (state: State): IdmConfig => {
     async pullKbaConfig(): Promise<PullResult> {
       return pullKbaConfig({ state });
     },
-    async pushKbaConfig(
-      reader: FileSetReader,
-      resultCallback: ResultCallback<IdObjectSkeletonInterface> = void 0
-    ): Promise<PushOutcome[]> {
-      return pushKbaConfig({ reader, resultCallback, state });
+    async pushKbaConfig(reader: FileSetReader): Promise<PushOutcome[]> {
+      return pushKbaConfig({ reader, state });
     },
     async pullAuditConfig(): Promise<PullResult> {
       return pullAuditConfig({ state });
@@ -1698,7 +1691,6 @@ async function importOneConfigEntity({
  * @param {string} entityId the id of the config entity
  * @param {string} path the path of the file in the file set
  * @param {() => Promise<ConfigEntityExportInterface>} merge merges the file of the entity
- * @param {ResultCallback<IdObjectSkeletonInterface>} resultCallback Optional. Told once how the push of the entity ended
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome
  */
@@ -1706,13 +1698,11 @@ async function pushConfigEntity({
   entityId,
   path,
   merge,
-  resultCallback,
   state,
 }: {
   entityId: string;
   path: string;
   merge: () => Promise<ConfigEntityExportInterface>;
-  resultCallback?: ResultCallback<IdObjectSkeletonInterface>;
   state: State;
 }): Promise<PushOutcome[]> {
   return mergeAndWriteSingleton({
@@ -1728,7 +1718,6 @@ async function pushConfigEntity({
         throw withoutRequest(error);
       }
     },
-    resultCallback,
     state,
   });
 }
@@ -1825,24 +1814,20 @@ export async function pullKbaConfig({
 /**
  * Push the KBA configuration: merge the file `kba/selfservice.kba.json` and import the entity with one request.
  * @param {FileSetReader} reader the reader of the file set
- * @param {ResultCallback<IdObjectSkeletonInterface>} resultCallback Optional. Told once how the push of the entity ended
  * @param {State} state the state
  * @returns {Promise<PushOutcome[]>} one outcome: the id of the entity, or the path of the file when it could not be used, and the error
  */
 export async function pushKbaConfig({
   reader,
-  resultCallback,
   state,
 }: {
   reader: FileSetReader;
-  resultCallback?: ResultCallback<IdObjectSkeletonInterface>;
   state: State;
 }): Promise<PushOutcome[]> {
   return pushConfigEntity({
     entityId: KBA_ENTITY_ID,
     path: KBA_PATH,
     merge: () => mergeKbaConfig({ reader, state }),
-    resultCallback,
     state,
   });
 }

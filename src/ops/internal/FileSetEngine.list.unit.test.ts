@@ -1293,16 +1293,12 @@ describe('mergeList', () => {
     it('is a failed outcome of the push for each such name, with nothing written for it, and the good files are written', async () => {
       const { reader, asked } = hostileReader();
       const write = jest.fn(async () => ({}));
-      const told: unknown[] = [];
 
       const outcomes = await mergeAndWriteList({
         ...LOCALES,
         reader,
         state,
         write,
-        resultCallback: (error) => {
-          told.push(error);
-        },
       });
 
       expect(write).toHaveBeenCalledTimes(GOOD.length);
@@ -1311,7 +1307,6 @@ describe('mergeList', () => {
       expect(outcomes.filter((o) => o.error !== undefined)).toHaveLength(
         BAD.length
       );
-      expect(told.filter((e) => e !== undefined)).toHaveLength(BAD.length);
       for (const name of BAD) {
         const outcome = outcomes.find((o) => o.id === `locales/${name}`);
         expect(outcome?.error).toBeInstanceOf(FrodoError);
@@ -1319,8 +1314,6 @@ describe('mergeList', () => {
         expect(outcome?.id).toBe(`locales/${name}`);
         expect(outcome?.error?.message).toMatch(/^Error processing locales\//);
         expect(outcome?.error?.message).not.toMatch(/\p{Cc}/u);
-        // the callback was told of the same failure
-        expect(told).toContain(outcome?.error);
         // every message of the chain, the cause of a refused path among them, is well-formed text without a control character
         for (const message of messagesOf(outcome?.error)) {
           expect(message.isWellFormed()).toBe(true);
@@ -1818,14 +1811,10 @@ describe('mergeList', () => {
 describe('mergeAndWriteList', () => {
   const state = stateOf();
   const written = () => {
-    const calls: [Record<string, unknown>, string, unknown][] = [];
+    const calls: [Record<string, unknown>, string][] = [];
     const write = jest.fn(
-      async (
-        object: Record<string, unknown>,
-        id: string,
-        leftOutCallback?: unknown
-      ) => {
-        calls.push([object, id, leftOutCallback]);
+      async (object: Record<string, unknown>, id: string) => {
+        calls.push([object, id]);
         return { answered: id };
       }
     );
@@ -1965,54 +1954,8 @@ describe('mergeAndWriteList', () => {
     expect(outcomes.map((o) => o.id)).toEqual(['AAA', 'free/b.json', 'zzz']);
   });
 
-  it('tells the result callback once for every file, the refused ones too, with the answer of the write', async () => {
+  it('gives the write the object and its id and nothing else', async () => {
     const { write } = written();
-    const told: [string | undefined, unknown][] = [];
-
-    await mergeAndWriteList({
-      ...LOCALES,
-      reader: readerOf({
-        'locales/a.json': '{"_id":"uilocale/a"}',
-        'locales/b.json': '{"_id":"access"}',
-      }),
-      state,
-      write,
-      resultCallback: (error, result) => {
-        told.push([error?.message, result]);
-      },
-    });
-
-    // in the order of the ids: the path of the refused file sorts before `uilocale/a`
-    expect(told).toEqual([
-      ['Error processing locales/b.json', undefined],
-      [undefined, { answered: 'uilocale/a' }],
-    ]);
-  });
-
-  it('hands the left-out callback on to every write, as it was given', async () => {
-    const { write, calls } = written();
-    const leftOutCallback = jest.fn();
-
-    await mergeAndWriteList({
-      ...LOCALES,
-      reader: readerOf({
-        'locales/a.json': '{"_id":"uilocale/a"}',
-        'locales/b.json': '{"_id":"uilocale/b"}',
-      }),
-      state,
-      write,
-      leftOutCallback,
-    });
-
-    expect(calls.map(([, , callback]) => callback)).toEqual([
-      leftOutCallback,
-      leftOutCallback,
-    ]);
-    expect(leftOutCallback).not.toHaveBeenCalled();
-  });
-
-  it('gives the write no left-out callback when it was given none, and works without a result callback', async () => {
-    const { write, calls } = written();
 
     const outcomes = await mergeAndWriteList({
       ...LOCALES,
@@ -2022,7 +1965,85 @@ describe('mergeAndWriteList', () => {
     });
 
     expect(outcomes).toEqual([{ id: 'uilocale/a' }]);
-    expect(calls[0][2]).toBeUndefined();
+    expect(write.mock.calls).toHaveLength(1);
+    expect(write.mock.calls[0]).toHaveLength(2);
+    expect(write.mock.calls[0][1]).toBe('uilocale/a');
+  });
+
+  describe('a caller that still hands in a result callback or a left-out callback (JavaScript, or a cast)', () => {
+    const FILES = {
+      'locales/a.json': '{"_id":"uilocale/a"}',
+      'locales/b.json': '{"_id":"access"}',
+      'locales/c.json': '{ not json',
+      'locales/d.json': '{"_id":"uilocale/d"}',
+    };
+
+    it('is not told how any file ended, the refused ones and the failed write included, and the outcomes are those of a push without them', async () => {
+      const failing = (calls: unknown[][]) =>
+        jest.fn(async (...given: unknown[]) => {
+          calls.push(given);
+          if (given[1] === 'uilocale/d')
+            throw new Error('the server refused it');
+          return { answered: given[1] };
+        });
+      const withoutCalls: unknown[][] = [];
+      const without = await mergeAndWriteList({
+        ...LOCALES,
+        reader: readerOf(FILES),
+        state,
+        write: failing(withoutCalls),
+      });
+      const resultCallback = jest.fn();
+      const leftOutCallback = jest.fn();
+      const handedCalls: unknown[][] = [];
+      const write = failing(handedCalls);
+
+      const handed = await mergeAndWriteList({
+        ...LOCALES,
+        reader: readerOf(FILES),
+        state,
+        write,
+        resultCallback,
+        leftOutCallback,
+      } as never);
+
+      expect(resultCallback).not.toHaveBeenCalled();
+      expect(leftOutCallback).not.toHaveBeenCalled();
+      // one refused id, one file that is not JSON, one write that fails, one that succeeds
+      expect(handed.map((o) => [o.id, o.error?.message])).toEqual([
+        ['locales/b.json', 'Error processing locales/b.json'],
+        ['locales/c.json', 'Error processing locales/c.json'],
+        ['uilocale/a', undefined],
+        ['uilocale/d', 'Error processing uilocale/d'],
+      ]);
+      expect(handed).toEqual(without);
+      // the write is asked for the same objects, with the object and the id alone: the callbacks are not handed on
+      expect(handedCalls).toEqual(withoutCalls);
+      expect(handedCalls.map((given) => given.length)).toEqual([2, 2]);
+      expect(handedCalls.flat()).not.toContain(leftOutCallback);
+    });
+
+    it('does not end the run with the error of a callback that throws: the objects after it are written', async () => {
+      const { write, calls } = written();
+      const resultCallback = jest.fn(() => {
+        throw new Error('the callback broke');
+      });
+
+      const outcomes = await mergeAndWriteList({
+        ...LOCALES,
+        reader: readerOf({
+          'locales/a.json': '{"_id":"uilocale/a"}',
+          'locales/b.json': '{"_id":"uilocale/b"}',
+        }),
+        state,
+        write,
+        resultCallback,
+      } as never);
+
+      expect(outcomes).toEqual([{ id: 'uilocale/a' }, { id: 'uilocale/b' }]);
+      expect(calls.map(([, id]) => id)).toEqual(['uilocale/a', 'uilocale/b']);
+      expect(resultCallback).not.toHaveBeenCalled();
+    });
   });
 
   it('is an outcome with the error for an object that the write fails on, and the others are written', async () => {
@@ -2054,26 +2075,6 @@ describe('mergeAndWriteList', () => {
     );
   });
 
-  it('ends the run when the result callback throws, as the run of the objects does: the objects after it are not written', async () => {
-    const { write, calls } = written();
-
-    await expect(
-      mergeAndWriteList({
-        ...LOCALES,
-        reader: readerOf({
-          'locales/a.json': '{"_id":"uilocale/a"}',
-          'locales/b.json': '{"_id":"uilocale/b"}',
-        }),
-        state,
-        write,
-        resultCallback: () => {
-          throw new Error('the callback broke');
-        },
-      })
-    ).rejects.toThrow('the callback broke');
-    expect(calls.map(([, id]) => id)).toEqual(['uilocale/a']);
-  });
-
   it('gives nothing, and writes nothing, for a folder that is not there', async () => {
     const { write } = written();
 
@@ -2083,12 +2084,11 @@ describe('mergeAndWriteList', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('shows no value of the state anywhere when the id of a file is a placeholder: not in the outcome, the callback, the output', async () => {
+  it('shows no value of the state anywhere when the id of a file is a placeholder: not in the outcome, the output', async () => {
     const CANARY = 'canary-value-that-must-never-be-shown-4711';
     const given = stateOf();
     given.setEnv('CANARY_NAME', CANARY);
     const { write } = written();
-    const resultCallback = jest.fn();
     const printed: string[] = [];
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
       (name) =>
@@ -2118,7 +2118,6 @@ describe('mergeAndWriteList', () => {
         }),
         state: given,
         write,
-        resultCallback,
       });
     } finally {
       [...spies, out, err].forEach((spy) => spy.mockRestore());
@@ -2130,9 +2129,6 @@ describe('mergeAndWriteList', () => {
     expect(inspect(outcomes, { depth: null })).not.toContain(CANARY);
     expect(everythingOf(outcomes[0].error)).not.toContain(CANARY);
     expect(everythingOf(outcomes[1].error)).not.toContain(CANARY);
-    expect(inspect(resultCallback.mock.calls, { depth: null })).not.toContain(
-      CANARY
-    );
     expect(printed.join('\n')).not.toContain(CANARY);
   });
 });
