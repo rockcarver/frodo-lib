@@ -2942,6 +2942,42 @@ releases missed):
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1204) and
   [the push of a file set takes no per-object result callback](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0033-the-push-of-a-file-set-takes-no-per-object-result-callback.md).
 
+
+- New in 5.x: `frodo.cloud.variable.pullVariablesConfig` and
+  `pushVariablesConfig` (the ESV variables, Cloud only). They carry the logic that
+  the config-manager commands of frodo-cli had for the variables, with the files
+  that the commands wrote, `esvs/variables/<id>.json`. Nothing is removed, and the
+  functions differ in these ways, so a command line that moves to them changes
+  with them:
+  - A file never holds the value of a variable. Its member `valueBase64` is the
+    placeholder `${ESV_<ID>}`, the id in capital letters with each `-` written as
+    `_`, and a push fills it from the value that the state holds for that name.
+    The pull sends one request, the list of the variables, and never reads a
+    variable one by one, so it never has a value to write.
+  - A variable without a description gets a file (the command threw for it), and
+    every `${` of a description is escaped, so that a push reads it as text.
+  - A variable that cannot be written is a finding, and the other variables are
+    written: an id that is not one name, a placeholder that is not made of capital
+    letters, digits and underscores, a placeholder that another variable has too
+    (the id that sorts first keeps it), a description or an expression type that
+    is not a text, and an entry that is no object. A list that the tenant cuts (it
+    says that more results remain, or gives a cookie) is one finding, and the file
+    set then owns no folder.
+  - A push reads a variable and writes it only when it differs from the tenant's,
+    so a second push of the same files sends no update (the state option that
+    forces updates sends the update without the read). A variable that the tenant
+    does not hold is created. The id is the `_id` that the file holds and never
+    the name of the file. The outcome is a `PushOutcome` for each variable, which
+    says that it was pushed, skipped or failed; the three words that the command
+    printed (unchanged, updated, pending restart) are not part of it, and nothing
+    is applied or restarted.
+  - A push refuses a variable whose description or other text names an ESV that
+    the tenant does not hold (`&{esv.<name>}` with no default), as every other
+    push of a file set does, unless the state option that allows unresolved ESV
+    placeholders is on.
+  - Both functions take an optional `select`, `{ id }`, to narrow the file set or
+    the push to one variable; a name or prefixes are refused.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
