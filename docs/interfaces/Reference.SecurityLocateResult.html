@@ -1,5 +1,5 @@
-<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>SecurityLocateResult | Frodo Library - v5.0.0-82</title><meta name="description" content="Documentation for Frodo Library"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
-<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">Frodo Library - v5.0.0-82</a>
+<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>SecurityLocateResult | Frodo Library - v5.0.0-83</title><meta name="description" content="Documentation for Frodo Library"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">Frodo Library - v5.0.0-83</a>
 <div id="tsd-toolbar-links"><a href="https://github.com/rockcarver/frodo-lib">Project Home</a></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
 <ul role="listbox" id="tsd-search-results"></ul>
 <div id="tsd-search-status" aria-live="polite" aria-atomic="true">
@@ -16,7 +16,7 @@
 </div></section>
 <div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">SecurityLocateResult</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#candidates">candidates</a><span class="tsd-signature-symbol">:</span> <a href="Reference.SecurityFindingCandidate.html" class="tsd-signature-type tsd-kind-interface">SecurityFindingCandidate</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#complete">complete</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#partners">partners</a><span class="tsd-signature-symbol">:</span> <a href="Reference.SecurityFindingCandidate.html" class="tsd-signature-type tsd-kind-interface">SecurityFindingCandidate</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#read">read</a><span class="tsd-signature-symbol">:</span> <a href="SecurityLocateRead.html" class="tsd-signature-type tsd-kind-interface">SecurityLocateRead</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#refusal">refusal</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">reason</span><span class="tsd-signature-symbol">:</span> <a href="../types/SecurityLocateRefusal.html" class="tsd-signature-type tsd-kind-type-alias">SecurityLocateRefusal</a><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">text</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#searched">searched</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">checks</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">pairs</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">realms</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#status">status</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">&quot;refused&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;found&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;not-found&quot;</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#typed">typed</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#unsearched">unsearched</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L311">ops/security/Locate.ts:311</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L311">ops/security/Locate.ts:311</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -43,7 +43,7 @@
 <div class="tsd-comment tsd-typography"><p>Every candidate, in the order of the realms, the checks and the lists. More than one means that the typed digits do not tell the findings apart.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L322">ops/security/Locate.ts:322</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L322">ops/security/Locate.ts:322</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="complete"><span>complete</span><a href="#complete" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">complete</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span></div>
@@ -52,7 +52,7 @@ is false, a <code>not-found</code> is &quot;not found in what could be read&quot
 <code>found</code> may have missed another candidate.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L349">ops/security/Locate.ts:349</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L349">ops/security/Locate.ts:349</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="partners"><span>partners</span><a href="#partners" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">partners</span><span class="tsd-signature-symbol">:</span> <a href="Reference.SecurityFindingCandidate.html" class="tsd-signature-type tsd-kind-interface">SecurityFindingCandidate</a><span class="tsd-signature-symbol">[]</span></div>
@@ -64,19 +64,19 @@ id that a scan gives it, so a caller that evaluates the candidates
 evaluates them with it.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L331">ops/security/Locate.ts:331</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L331">ops/security/Locate.ts:331</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="read"><span>read</span><a href="#read" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">read</span><span class="tsd-signature-symbol">:</span> <a href="SecurityLocateRead.html" class="tsd-signature-type tsd-kind-interface">SecurityLocateRead</a><span class="tsd-signature-symbol">[]</span></div>
 <div class="tsd-comment tsd-typography"><p>What was read: the realms, if they were listed, and each list.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L333">ops/security/Locate.ts:333</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L333">ops/security/Locate.ts:333</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="refusal"><code class="tsd-tag">Optional</code><span>refusal</span><a href="#refusal" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">refusal</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">reason</span><span class="tsd-signature-symbol">:</span> <a href="../types/SecurityLocateRefusal.html" class="tsd-signature-type tsd-kind-type-alias">SecurityLocateRefusal</a><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">text</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L318">ops/security/Locate.ts:318</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L318">ops/security/Locate.ts:318</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="searched"><span>searched</span><a href="#searched" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">searched</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">checks</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">pairs</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">realms</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span> <span class="tsd-signature-symbol">}</span></div>
@@ -96,7 +96,7 @@ evaluates them with it.</p>
 <div class="tsd-comment tsd-typography"><p>The realms that were searched, in their canonical form.</p>
 </div></li></ul></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L334">ops/security/Locate.ts:334</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L334">ops/security/Locate.ts:334</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="status"><span>status</span><a href="#status" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">status</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">&quot;refused&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;found&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;not-found&quot;</span></div>
@@ -105,21 +105,21 @@ evaluates them with it.</p>
 no pair has this digest.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L317">ops/security/Locate.ts:317</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L317">ops/security/Locate.ts:317</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="typed"><span>typed</span><a href="#typed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">typed</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span></div>
 <div class="tsd-comment tsd-typography"><p>What was typed, bounded and printable: data, never to be taken as text of the library.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L320">ops/security/Locate.ts:320</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L320">ops/security/Locate.ts:320</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="unsearched"><span>unsearched</span><a href="#unsearched" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">unsearched</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></div>
 <div class="tsd-comment tsd-typography"><p>The ids of the checks of the family that were not searched: their list could not be read, or no lister was given.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/0d8cd1ac6f3f28bd20ec53fe869f69981e12243b/src/ops/security/Locate.ts#L343">ops/security/Locate.ts:343</a></li></ul></aside></section></section></details></div>
+<li>Defined in <a href="https://github.com/rockcarver/frodo-lib/blob/a356128b8e17b95301c56a13fce068604e86614f/src/ops/security/Locate.ts#L343">ops/security/Locate.ts:343</a></li></ul></aside></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
@@ -138,7 +138,7 @@ no pair has this digest.</p>
 <div><a href="#candidates"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>candidates</span></a><a href="#complete"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>complete</span></a><a href="#partners"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>partners</span></a><a href="#read"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>read</span></a><a href="#refusal"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>refusal</span></a><a href="#searched"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>searched</span></a><a href="#status"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>status</span></a><a href="#typed"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>typed</span></a><a href="#unsearched"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>unsearched</span></a></div></details></div></details></div>
 <div class="site-menu">
 <nav id="tsd-sidebar-links" class="tsd-navigation"><a href="https://github.com/rockcarver/frodo-lib" class="tsd-nav-link">Project Home</a></nav>
-<nav class="tsd-navigation"><a href="../modules.html">Frodo Library - v5.0.0-82</a>
+<nav class="tsd-navigation"><a href="../modules.html">Frodo Library - v5.0.0-83</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
 <li>Loading...</li></ul></nav></div></div></div><footer></footer>
 <div class="overlay"></div></body></html>

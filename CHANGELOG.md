@@ -10,6 +10,20 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-83] - 2026-12-22
+
+### Added
+- Implemented validation to refuse IDs containing a question mark, semicolon, or leading blank in by-name deletes, internal role functions, and service functions, ensuring ID integrity (#1391).
+
+### Removed
+- Removed user information from host URLs in security reports, export files, and login results to prevent sensitive data exposure (#1396).
+- Removed per-object result callbacks from file-set push operations to streamline processing and avoid unnecessary callbacks (#1401).
+
+### Fixed
+- Expanded the list of recognized member names for secrets in file-set pulls to include `apiKey`, `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`, `privateKey`, and `token`, enhancing secret management (#1393).
+- Prevented repair attempts on writes to objects that only contain their ID and type when AM responds with "Invalid attribute specified" errors (#1394).
+- Ensured that all IDs are read before any deletions occur in `delete-all` operations for managed objects, preventing unintended skips due to pagination (#1389).
+
 ## [v5.0.0-82] - 2026-12-21
 
 ### Fixed
@@ -3397,6 +3411,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-83]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-82...v5.0.0-83
 [v5.0.0-82]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-81...v5.0.0-82
 [v5.0.0-81]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-80...v5.0.0-81
 [v5.0.0-80]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-79...v5.0.0-80
