@@ -957,7 +957,12 @@ releases missed):
   it and a delete does not delete it, and the objects of the pages that were
   read before stay patched or deleted (the message of a delete says how many).
   A failed item of a page (one patch or one delete) is reported as before and
-  does not stop the next page from being read.
+  does not stop the next page from being read. For the two delete-all functions
+  (`deleteManagedObjects` and `deleteManagedSystemObjects`) this is superseded:
+  they now read every id before they delete any, a failed read deletes nothing,
+  and every object is tried (see the entry **A delete-all of managed objects
+  reads every id before it deletes any, and a failed read deletes nothing.**
+  below).
 - The module function `listOrganizationsTopDown` (`src/ops/OrganizationOps.ts`,
   not on the `frodo` facade) now returns the organizations that it reads. It
   read every page and returned an empty array.
@@ -999,16 +1004,17 @@ releases missed):
   templates, events, glossary schemas, request forms, request types, scopes and
   workflows) do the same with a result callback, but without one they stop at
   the first failed item; `deleteTelemetry` stops at the first failed exporter,
-  and `deleteManagedObjects` and `deleteManagedSystemObjects` stop at the first
-  failed object of a page: all of them always did that for a request that
-  failed. `deleteCertificates` with `force` does not deactivate a certificate
-  that the tenant lists with an id that is not one name (a slash, a `?`, a `%`,
-  a dot segment, a blank, a control character): the write that deactivates it is
-  not sent, and the delete that follows is the guard's, which refuses a dot
-  segment, a backslash, an escaped slash, a control character and a `#`, and
-  sends an id with a `?` as it is listed (the delete goes to the certificate
-  before the `?`). `deleteAIAgents` looks the agent up by a filter and deletes it by
-  its id: the delete is refused. The descendents that
+  and `deleteManagedObjects` and `deleteManagedSystemObjects` stopped at the
+  first failed object of a page (they now try every object: see the entry on the
+  delete-all of managed objects below): all of those did that for a
+  request that failed. `deleteCertificates` with `force` does not deactivate a
+  certificate that the tenant lists with an id that is not one name (a slash, a
+  `?`, a `%`, a dot segment, a blank, a control character): the write that
+  deactivates it is not sent, and the delete that follows is the guard's, which
+  refuses a dot segment, a backslash, an escaped slash, a control character and
+  a `#`, and sends an id with a `?` as it is listed (the delete goes to the
+  certificate before the `?`). `deleteAIAgents` looks the agent up by a filter
+  and deletes it by its id: the delete is refused. The descendents that
   `deleteServiceNextDescendents` and `deleteFullService` list are encoded into
   one segment each (`a/b` included), and a descendent whose id or type is `.` or
   `..` is refused; a blank or empty id or type is not refused any more (the
@@ -1262,11 +1268,13 @@ releases missed):
   are names such as `alpha_user`, is not affected. In
   `updateManagedObjectsProperties` an object whose id is refused is reported in
   the error that the function throws after it has patched the others; in
-  `deleteManagedObjects` the rest of that page is not deleted, as for any other
-  failure of a delete in the loop. A Cloud state whose realm is the root realm
-  `/` builds the types `/_user` and `/_organization`, which no tenant has: a
-  function that reads them now fails on the client, before any request, and
-  failed on the answer of the tenant before.
+  `deleteManagedObjects` the rest of that page was not deleted, as for any other
+  failure of a delete in the loop (this changed again: the function now tries
+  every object, see the entry on the delete-all of managed objects below). A
+  Cloud state whose realm is the root realm `/` builds the types `/_user` and
+  `/_organization`, which no tenant has: a function that reads them now fails on
+  the client, before any request, and failed on the answer of the tenant
+  before.
 - **A read no longer hides the answer "This operation is not available in
   PingOne Advanced Identity Cloud." in an empty result.** PingOne Advanced
   Identity Cloud answers some requests with HTTP 403 and that text, for example
@@ -2732,6 +2740,207 @@ releases missed):
   result (`skills`, `skills[].skillId`) and of the data of `frodo_discover`
   (`skillCount`); your own readers of a trace event of the find tool; the three
   deep-import type names; and any reader of the `toolName` of a descriptor.
+
+- **An id that holds a `?`, a `;` or a blank at an end is refused before a
+  request is made, in the deletes of scripts, custom nodes and new-style
+  mappings, in the internal role functions and in the service functions.** The
+  request path guard leaves these characters alone, and the id of a script, a
+  custom node, a mapping, an internal role or a service often comes from a list
+  that the tenant gave, so no caller sees it. A plain id is one segment of a
+  request path (not empty, not `.` or `..`, no slash, backslash, `?`, `#`, `%`
+  or control character, no lone surrogate, no blank at either end) that holds
+  no `;`. What is refused now, with an `Error` that says what an id has to be
+  and never holds it, wrapped in the `FrodoError` of the function:
+  `deleteScript`, `deleteScripts` and `deleteScriptByName` (the id of the
+  script); `deleteCustomNode` (the id as it was given or as the tenant lists it
+  for the display name, checked before the version suffix `-1` is added to a
+  service name, so `x ` is refused and no longer sent as `x -1`) and
+  `deleteCustomNodes`; `deleteMapping` and `deleteMappings` (the name after
+  `mapping/` of a new-style mapping, which the documentation of `deleteMapping`
+  already promised); `readInternalRole`, `createInternalRole` (also the `_id` of
+  the data), `updateInternalRole`, `deleteInternalRole`,
+  `deleteInternalRoleByName`, `deleteInternalRoles`, `exportInternalRole`,
+  `importInternalRole` and `importInternalRoles` (an id that holds a `;`: the
+  other characters were refused already; an entry of the import data that is
+  refused fails like an entry that the tenant refuses with an HTTP error); and
+  `exportService`, `exportServices`, `getFullServices`, `deleteFullService`,
+  `deleteFullServices`, `deleteServiceNextDescendent` and
+  `deleteServiceNextDescendents` (the id of the service; the one id of a
+  service that holds a slash, `federation/<name>`, is checked as the name after
+  the prefix, and any other slash is refused). The pull of services
+  (`pullServicesConfig`) reads every listed service through the same check, so
+  for a listed service id that is not a plain id (`a;b`, `a?x`, ` a`) it now
+  gives an `unreadable` finding and no file, where it wrote `a;b.json` for
+  `a;b` and, for `a?x`, a file `a.json` that held the service `a` (the wrong
+  object under a wrong name). In a function that works through a list, an entry
+  whose id is refused is one failed item: nothing is requested for it, the
+  others are tried or not exactly as they are when a request fails, and the
+  result has the same shape. A plain id sends the request that it always sent.
+  The check sits where the path is built, so it also refuses an id that a
+  caller types: `deleteScript(id)`, `deleteCustomNode(id)` and
+  `deleteMapping('mapping/<name>')` refuse the same ids as their by-name and
+  list functions. The reads and the updates of scripts, custom nodes and
+  mappings by a typed id are not changed. A push of internal roles from a file
+  set goes through the role functions, so a role file whose `_id` holds a `;` is
+  now refused (an error for that file, no request, the other files are pushed);
+  the pull of roles still writes a file for such a role, so the two do not
+  round-trip. Known gap, not changed: the functions that write a service
+  (`putService`, `putServiceNextDescendent`) do not check the id, so
+  `importService` with `clean` on is refused for an id that is not a plain id
+  (the delete that comes first refuses it, nothing is sent) while
+  `importService` with `clean` off sends the write for it as the file holds it
+  (`a;b`, `a?x`, ` a` and `a/b` are all sent). The other deletes by name
+  (realm, resource type, application, IGA) are not changed either; the type and
+  the id of a next descendent are still encoded into one segment each. What to
+  change: a caller that gave one of these functions an id with a `?`, a `;` or a
+  blank at the start now gets an error and no request; give the id as the
+  tenant spells it, without them. The
+  decision is the proposed record
+  https://github.com/rockcarver/frodo-lib/blob/main/decisions/0032-an-id-from-a-tenant-listing-is-refused-when-it-holds-a-question-mark-a-semicolon-or-a-blank-at-an-end.md
+  (an id from a tenant listing is refused when it holds a question mark, a
+  semicolon or a blank at an end).
+
+- **A write that the server refuses with an empty list of valid attributes is
+  not repaired.** When the server answers a write with 400 "Invalid attribute
+  specified." and names the attributes it accepts,
+  `frodo.oauth2oidc.external.updateSocialIdentityProvider`,
+  `frodo.cloud.adminFed.updateAdminFederationProvider`,
+  `frodo.oauth2oidc.client.updateOAuth2Client`,
+  `frodo.oauth2oidc.issuer.updateOAuth2TrustedJwtIssuer` and
+  `frodo.authn.journey.importJourney` (for a node, an inner node and the tree)
+  leave out every attribute that is not in the list and write the object again.
+  When the list was empty, that left out every attribute and wrote the object
+  with nothing of what the caller sent: `{}` for a provider, `_id` and `_type`
+  for an administrator federation provider or an issuer, `_id` for a node, an
+  inner node or a tree, and sections without attributes for an OAuth2 client.
+  The create and import functions of the same modules go through these
+  functions and had the same result. A write is now repaired only when the list
+  is a non-empty array of names. With an empty list, a value that is not an
+  array, a list with a member that is not text, a list with a hole, or a list
+  that the answer does not hold as plain data (inherited, or behind a getter),
+  nothing is left out and nothing is written a second time: the call fails with
+  a `FrodoError` whose cause is the error of the first request, as it does for
+  any other refusal, and the object that was passed in keeps its attributes. A
+  list that holds names is used as before, also when none of the names is an
+  attribute of the object, unless it leaves nothing of the object but its
+  `_id`, `_type` and `_rev` (the next entry). A script that relied on the second
+  write after an empty list has to send an object that the server accepts. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
+
+- **A write that the server refuses with a list of valid attributes that names
+  none of the attributes of the object is not repaired either.** The functions
+  of the previous entry leave out every attribute that is not in the list and
+  write the object again. When the list named attributes but none that the
+  object has, that wrote the object with nothing of what the caller sent (an
+  empty object for a social identity provider, only `_id` and `_type` for an
+  administrator federation provider or an issuer, only `_id` for a node, an
+  inner node or a tree, and sections without attributes for an OAuth2 client),
+  and the stored object was replaced with it. The call now fails instead, when
+  the write would leave no member other than `_id`, `_type` and `_rev`: it
+  throws a `FrodoError` whose cause is the error of the first request, nothing
+  is written a second time, and the object that was passed in keeps its
+  attributes (for an issuer the message says that the server accepts none of
+  its attributes). A member that JSON leaves out, such as one whose value is
+  `undefined`, does not count as a member. For an OAuth2 client, the attributes
+  of its sections count, and so does a member that is not a section. A list that
+  names at least one other attribute of the object is used as before: the
+  second request is the same, also when only one attribute is left and for a
+  list of any length, except for an OAuth2 client that has a getter among its
+  own members, which is refused because the repair does not run code of the
+  object. Only an attribute that the object owns counts, so a list that names
+  `toString` or `constructor` does not keep an object that does not have it. A
+  script that relied on the second write has to send an object that the server
+  accepts. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1275).
+
+- **A delete-all of managed objects reads every id before it deletes any, and a
+  failed read deletes nothing.** `frodo.idm.managed.deleteManagedObjects` and
+  `frodo.idm.managedSystem.deleteManagedSystemObjects` (and the MCP capabilities
+  `idm.managed.deleteManagedObjects` and
+  `idm.managedSystem.deleteManagedSystemObjects`) used to delete the objects of
+  a page before they asked for the next page. When the paged results cookie of
+  the tenant is a position in the list and not a key, the deletes moved the list
+  forward and the next page skipped as many objects as were deleted, so a call
+  could return a count and leave matching objects behind. They now read the ids
+  of every matching object first (the ids only, one page after the other until
+  the list ends, with the filter evaluated on that read) and then delete from
+  that list, so the result does not depend on the cookie. What changes for a
+  caller: (1) if the ids cannot all be read (the request fails, the answer is
+  not a page of objects with an id each, the last page says that more results
+  remain, a paged results cookie does not move on, or the list has more than
+  1,000 pages of 1,000 ids, which is one million ids; a tenant that caps the page
+  size below 1,000 reaches that bound with fewer objects), nothing is deleted
+  and the call throws a `FrodoError` that says `Successfully deleted 0 objects`;
+  before, the objects of the pages that were read were already deleted, a page
+  that could not be read ended the loop, and there was no bound; (2) an object
+  that cannot be deleted no longer stops the rest of its page: every object is
+  tried, the error lists the first 100 failures and one last error that counts
+  the failures that are not listed, and its message says how many objects were
+  deleted; (3) an object that is listed twice is deleted once; (4) an object
+  that is already gone when its turn comes, because someone else deleted it or
+  an earlier delete did, counts as one that failed. The return value and the
+  message of the error are otherwise the ones they were.
+
+- **The file-set pulls look at seven more member names for a secret.** The pulls
+  `frodo.idm.connector.pullConnectorDefinitionsConfig`,
+  `frodo.idm.remoteProxy.pullRemoteProxiesConfig`,
+  `frodo.idm.config.pullConnectorServersConfig` and
+  `frodo.idm.config.pullIdmAuthenticationConfig` decided by the name of a member
+  whether it holds a secret, and knew five names: `key`, `secret`, `password`,
+  `sharedKey` and `clientSecret`. They now know twelve: `apiKey`,
+  `accessToken`, `bindPassword`, `keyStorePassword`, `ldapPassword`,
+  `privateKey` and `token` are added, in any case and with or without `_` and
+  `-` (`api_key` and `ACCESS-TOKEN` count). A name is taken
+  whole and never by a part of it, so `tokenEndpoint`, `tokenType`,
+  `privateKeyId` and `headerPassword` are still not looked at. What a pull does
+  at a member with one of the seven names is what it did for the five: for a
+  connector definition, below `configurationProperties` and at any depth, a
+  text that is not empty and not a reference (and a reference with a default,
+  `&{name|value}`) is replaced by a reference to an ESV,
+  `&{esv.connector.<name of the connector>.<place of the value>}`, with a
+  `notice` finding that names the place and never the value; a member of the
+  connector itself outside `configurationProperties`, such as a property in the
+  schema of an object type, is not looked at. A remote proxy is walked the same
+  way at any depth and gets `&{esv.remote.proxy.<name of the proxy>.<place of
+  the value>}`. For the connector servers and the IDM authentication
+  configuration, a member with one of the names, at any depth, has to be absent,
+  a reference `&{name}` or an encrypted value in the shape that IDM writes
+  (`{ "$crypto": ... }`); anything else, an object that holds no secret as well,
+  makes the pull write no file and own no folder and give one `refused` finding
+  that names the first place and counts the others. An encrypted value stays as
+  it is where the pull keeps it and is replaced where the pull replaces every
+  encrypted value, as before. A caller whose pull wrote such a member as the
+  tenant had it now gets a reference in its place (and has to put the value into
+  the ESV of that name before the push), or, for the connector servers and the
+  IDM authentication configuration, a refused pull: move the value into an ESV
+  and write `&{esv.<name>}` in its place, or let the tenant encrypt it, and pull
+  again. A member that has one of these names and is no secret (a public
+  identifier that is called `token`, say) is treated like a secret, because the
+  rule goes by the name; it has to be renamed in the configuration of the
+  tenant. The names of the five are not changed, the push is not changed, and
+  no other name is looked at: the declaration of a connector of which of its
+  properties are secret is not used, which would be a later change. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1303).
+
+- **`frodo.idm.config.pushKbaConfig` takes the reader only.** It used to take an
+  optional `resultCallback` as its second argument and told it once how the push
+  ended: the error, or the answer of the tenant to the write. The argument is
+  gone. TypeScript refuses a call that passes it, with the error
+  `Expected 1 arguments, but got 2`. JavaScript ignores it: the call works, the
+  callback is never called, and there is no error and no warning, so a caller
+  that counted on it sees its own counters stay at 0, and a callback that threw
+  to end the push no longer ends it. What the callback was told for a failure is
+  the `error` of the one `PushOutcome` that the function returns, under the id
+  `selfservice.kba`, or under the path of the file when the file could not be
+  used; nothing is thrown for it, as before. What it was told for a success, the
+  answer of the tenant to the write, is not returned: read the entity with
+  `frodo.idm.config.readConfigEntity('selfservice.kba')`. The optional
+  `resultCallback` is also gone from the registry type of a push
+  (`FileSetPush`), which no other push used. The function exists only in the
+  5.0.0 prereleases, from 5.0.0-57, and the outcomes of a call without a
+  callback are unchanged. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1204) and
+  [the push of a file set takes no per-object result callback](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0033-the-push-of-a-file-set-takes-no-per-object-result-callback.md).
 
 **Deprecation**:
 
