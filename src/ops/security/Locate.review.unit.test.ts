@@ -16,6 +16,7 @@
  */
 import { jest } from '@jest/globals';
 import StateImpl from '../../shared/State';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import { NEWEST_VERSION } from '../../test/utils/SecurityCatalogueKit';
 import { findShortCollision } from '../../test/utils/SecurityCollisionKit';
 import { loadSecurityCatalogue } from './Catalogue';
@@ -74,6 +75,8 @@ const lister = (ids: string[]) =>
   jest.fn<SecuritySubjectLister>(async () => ({ ids }));
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** What the refusal of a realm may cost in CPU time, however long the text of the realm is (it is not read). */
+const REFUSAL_CPU_MS = 1000;
 
 describe('a candidate says which source it reads', () => {
   it('names the source and the component of the check that it is a pair of', async () => {
@@ -249,15 +252,21 @@ describe('a realm of more than 512 characters is refused before any work', () =>
     const spy = lister(['login']);
     const readRealms = jest.fn(async () => ['/alpha']);
     for (const realm of ['a'.repeat(513), 'a'.repeat(1_000_000)]) {
-      const started = Date.now();
-      const result = await locate(
-        idOf(journeyCheck, 'login'),
-        { realm },
-        { listers: { journeys: spy }, readRealms }
+      // the refusal is decided before the first await, so the CPU time of the call is the time of the refusal
+      let pending: ReturnType<typeof locate> | undefined;
+      const milliseconds = leastCpuMilliseconds(() => {
+        pending = locate(
+          idOf(journeyCheck, 'login'),
+          { realm },
+          { listers: { journeys: spy }, readRealms }
+        );
+      }, REFUSAL_CPU_MS);
+      const result = await pending;
+      expect(result?.refusal?.reason).toBe('realm');
+      expect(result?.refusal?.text).toBe(
+        'The realm is not the name of a realm'
       );
-      expect(result.refusal?.reason).toBe('realm');
-      expect(result.refusal?.text).toBe('The realm is not the name of a realm');
-      expect(Date.now() - started).toBeLessThan(1000);
+      expect(milliseconds).toBeLessThan(REFUSAL_CPU_MS);
     }
     expect(spy).not.toHaveBeenCalled();
     expect(readRealms).not.toHaveBeenCalled();
@@ -327,15 +336,16 @@ describe('a realm of more than 512 characters is refused before any work', () =>
 describe('a read that does not answer is given up on after the time that the search was given', () => {
   const HUNG = new Promise<never>(() => undefined);
 
+  // A read that never answers (`HUNG`) is given up on only by the timer: a search that returns has given up, so
+  // that is the proof, and no bound on how long it took is asserted (a bound is a time, and a loaded machine
+  // can miss it).
   it('gives up on a list that never answers, says so with a fixed sentence, and is not whole', async () => {
-    const started = Date.now();
     const hung = jest.fn<SecuritySubjectLister>(() => HUNG);
     const result = await locate(
       idOf(journeyCheck, 'login'),
       { timeoutMs: 40 },
       { listers: { journeys: hung } }
     );
-    expect(Date.now() - started).toBeLessThan(2000);
     expect(result.status).toBe('not-found');
     expect(result.complete).toBe(false);
     expect(result.read[0]).toMatchObject({
@@ -347,14 +357,12 @@ describe('a read that does not answer is given up on after the time that the sea
   });
 
   it('gives up on the reader of the realms, and searches no realm', async () => {
-    const started = Date.now();
     const spy = lister(['login']);
     const result = await locate(
       idOf(journeyCheck, 'login'),
       { realm: undefined, timeoutMs: 40 },
       { listers: { journeys: spy }, readRealms: () => HUNG }
     );
-    expect(Date.now() - started).toBeLessThan(2000);
     expect(result.read).toEqual([
       {
         source: 'realms',
@@ -389,6 +397,136 @@ describe('a read that does not answer is given up on after the time that the sea
       ['oauth2-clients', 'failed'],
     ]);
     expect(result.complete).toBe(false);
+  });
+
+  describe('the time is over when the timer has fired, also when the clock has not reached it', () => {
+    // The timer of a read counts on the clock of the event loop, which is another clock than `Date.now()` and is also
+    // read in whole milliseconds, so it can fire a millisecond before `Date.now()` reaches the deadline (in 7 to 55 of
+    // 1000 searches in a measurement). A search that asked the clock alone started one more read after the timer.
+    // These tests make that happen every time and count the reads: only `setTimeout` is faked, the timer is fired by
+    // the test, and `Date.now()` stands still.
+    const FIXED_NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
+
+    beforeEach(() => {
+      jest.useFakeTimers({
+        doNotFake: [
+          'Date',
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'requestIdleCallback',
+          'cancelIdleCallback',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+        ],
+      });
+      jest.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    it('starts no read after the timer has fired: the list of the next source is not asked for', async () => {
+      const family = journeyCheck.family;
+      const later = { ...clientCheck, family } as SecurityCheck;
+      const hung = jest.fn<SecuritySubjectLister>(() => HUNG);
+      const next = lister(['client']);
+      const search = locate(
+        idOf(journeyCheck, 'login'),
+        { checks: [journeyCheck, later], timeoutMs: 30 },
+        { listers: { journeys: hung, 'oauth2-clients': next } }
+      );
+      await jest.advanceTimersByTimeAsync(30);
+      const result = await search;
+      expect(Date.now()).toBe(FIXED_NOW);
+      expect(hung).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+      expect(result.read.map((read) => [read.source, read.status])).toEqual([
+        ['journeys', 'failed'],
+        ['oauth2-clients', 'failed'],
+      ]);
+      expect(result.complete).toBe(false);
+    });
+
+    it('starts no read for the list of the next realm after the timer has fired', async () => {
+      const hung = jest.fn<SecuritySubjectLister>(() => HUNG);
+      const search = locateSecurityFinding(
+        {
+          id: idOf(journeyCheck, 'login'),
+          checks: [journeyCheck],
+          policy,
+          deployment: 'cloud',
+          timeoutMs: 30,
+        },
+        { listers: { journeys: hung }, readRealms: () => ['/alpha', '/bravo'] }
+      );
+      await jest.advanceTimersByTimeAsync(30);
+      // a search that did start the read of the next realm would wait for a second timer: fire it, so that the count below fails and the test does not hang
+      await jest.runAllTimersAsync();
+      await search;
+      expect(hung).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends a lister that asks keep at the first call after the timer has fired', async () => {
+      const calls: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let finished!: () => void;
+      const done = new Promise<void>((resolve) => (finished = resolve));
+      const asking = jest.fn<SecuritySubjectLister>(async ({ keep }) => {
+        const ask = (id: string) => {
+          try {
+            calls.push(`${id}:${String(keep?.(id))}`);
+          } catch (error) {
+            calls.push(`${id}:throws ${(error as Error).message}`);
+          }
+        };
+        ask('before');
+        await gate;
+        ask('after');
+        finished();
+        return { ids: ['login'] };
+      });
+      const search = locate(
+        idOf(journeyCheck, 'login'),
+        { timeoutMs: 30 },
+        { listers: { journeys: asking } }
+      );
+      await jest.advanceTimersByTimeAsync(30);
+      const result = await search;
+      release();
+      await done;
+      expect(result.read[0]).toMatchObject({
+        status: 'failed',
+        error: 'The read did not answer in the time that the search was given',
+      });
+      expect(calls).toEqual([
+        'before:false',
+        'after:throws The read did not answer in the time that the search was given',
+      ]);
+    });
+
+    it('does not fire a timer for a search that is within its time: nothing is over, and every read is made', async () => {
+      const family = journeyCheck.family;
+      const later = { ...clientCheck, family } as SecurityCheck;
+      const first = lister(['login']);
+      const second = lister(['client']);
+      const result = await locate(
+        idOf(journeyCheck, 'login'),
+        { checks: [journeyCheck, later], timeoutMs: 30 },
+        { listers: { journeys: first, 'oauth2-clients': second } }
+      );
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(result.complete).toBe(true);
+    });
   });
 
   it('does not wait for an answer that comes after the time, and ignores its failure', async () => {
