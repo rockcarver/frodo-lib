@@ -375,23 +375,28 @@ validation, and the required checks stay `Build`, `Test gate`,
 `Cross-Platform gate` is the required check for the three cross-platform jobs.
 It runs after them (`if: ${{ !cancelled() }}`, like `Test gate`) and decides
 from the result of each of the three jobs, with no `continue-on-error` anywhere:
-a macOS job that fails or is cancelled stays red in the run, and only the gate
-accepts it, and only while the other macOS job succeeded. When the classifier
-reported a code change:
+a macOS job that fails, is cancelled or gets no runner stays red in the run,
+and only the gate accepts it, and only while the other macOS job succeeded. A
+job that gets no runner within the 15 minutes of the queue shows as cancelled
+in the checks of the pull request, but its result in `needs` is `abandoned`
+(seen in the first run of the pull request that added this gate:
+[run 51170122123](https://github.com/rockcarver/frodo-lib/actions/runs/51170122123)),
+so the gate accepts `failure`, `cancelled` and `abandoned` for the job that did
+not pass, and nothing else. When the classifier reported a code change:
 
 | Linux + Windows | macOS arm64 | macOS Intel | Gate |
 | --------------- | ----------- | ----------- | ---- |
 | success | success | success | passes |
-| success | success | failure or cancelled | passes, with a warning that names the Intel job |
-| success | failure or cancelled | success | passes, with a warning that names the arm64 job |
-| success | failure or cancelled | failure or cancelled | fails |
+| success | success | failure, cancelled or abandoned | passes, with a warning that names the Intel job |
+| success | failure, cancelled or abandoned | success | passes, with a warning that names the arm64 job |
+| success | failure, cancelled or abandoned | failure, cancelled or abandoned | fails |
 | success | skipped | anything | fails |
 | success | anything | skipped | fails |
-| failure, cancelled or skipped | anything | anything | fails |
+| anything but success | anything | anything | fails |
 
-A skipped macOS job fails the gate because both macOS jobs start on the same
-condition and have the same needs: a skip of one of them alone means the
-workflow changed, not that a runner was missing. When the classifier reported
+A skipped macOS job, or a result the gate does not know, fails the gate because
+both macOS jobs start on the same condition and have the same needs: a skip of
+one of them alone means the workflow changed, not that a runner was missing. When the classifier reported
 no code change, `Build` must have succeeded and all three jobs must have been
 skipped, as before. The first line of the log of the gate prints the result of
 every job.

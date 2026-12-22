@@ -825,7 +825,19 @@ describe('"Cross-Platform gate"', () => {
     'test-cross-platform-gate',
     'Fail unless Linux, Windows and at least one macOS job succeeded'
   );
-  const RESULTS = ['success', 'failure', 'cancelled', 'skipped'];
+  // 'abandoned' is what `needs` reports for a job that got no runner within
+  // the 15 minutes of the queue (the check run itself says cancelled): it was
+  // seen in the run of the pull request that added this gate. 'unexpected'
+  // stands for any result the gate does not know.
+  const RESULTS = [
+    'success',
+    'failure',
+    'cancelled',
+    'abandoned',
+    'skipped',
+    'unexpected',
+  ];
+  const NOT_PASSED = ['failure', 'cancelled', 'abandoned'];
   type Case = {
     build: string;
     changes: string;
@@ -858,14 +870,44 @@ describe('"Cross-Platform gate"', () => {
   const passes = (c: Case) => gate(c).status === 0;
 
   // Code changed: Linux and Windows must pass, and so must at least one macOS
-  // job. The other one may have failed or been cancelled (a runner that never
-  // came), but not have been skipped.
+  // job. The other one may have failed, been cancelled or got no runner, but
+  // not have been skipped.
   const table: [string, Partial<Case>, boolean][] = [
     ['all four pass', {}, true],
     ['arm64 passes, Intel fails', { intel: 'failure' }, true],
     ['arm64 fails, Intel passes', { arm: 'failure' }, true],
     ['arm64 is cancelled, Intel passes', { arm: 'cancelled' }, true],
     ['arm64 passes, Intel is cancelled', { intel: 'cancelled' }, true],
+    [
+      'arm64 got no runner (abandoned), Intel passes',
+      { arm: 'abandoned' },
+      true,
+    ],
+    [
+      'arm64 passes, Intel got no runner (abandoned)',
+      { intel: 'abandoned' },
+      true,
+    ],
+    [
+      'both macOS jobs got no runner',
+      { arm: 'abandoned', intel: 'abandoned' },
+      false,
+    ],
+    [
+      'one macOS job got no runner, the other failed',
+      { arm: 'abandoned', intel: 'failure' },
+      false,
+    ],
+    [
+      'arm64 passes, Intel has a result the gate does not know',
+      { intel: 'unexpected' },
+      false,
+    ],
+    [
+      'arm64 has a result the gate does not know, Intel passes',
+      { arm: 'unexpected' },
+      false,
+    ],
     ['both macOS jobs fail', { arm: 'failure', intel: 'failure' }, false],
     [
       'both macOS jobs are cancelled',
@@ -958,7 +1000,7 @@ describe('"Cross-Platform gate"', () => {
   });
 
   bashTest(
-    'with code changed, passes exactly when Linux and Windows passed and at least one macOS job passed and the other did not end skipped',
+    'with code changed, passes exactly when Linux and Windows passed, one macOS job passed and the other passed, failed, was cancelled or got no runner',
     () => {
       const wrong: string[] = [];
       for (const linuxWindows of RESULTS) {
@@ -966,8 +1008,10 @@ describe('"Cross-Platform gate"', () => {
           for (const intel of RESULTS) {
             const expected =
               linuxWindows === 'success' &&
-              ((arm === 'success' && intel !== 'skipped') ||
-                (intel === 'success' && arm !== 'skipped'));
+              ((arm === 'success' &&
+                (intel === 'success' || NOT_PASSED.includes(intel))) ||
+                (intel === 'success' &&
+                  (arm === 'success' || NOT_PASSED.includes(arm))));
             const c = { ...OK, linuxWindows, arm, intel };
             if (passes(c) !== expected) {
               wrong.push(
@@ -985,29 +1029,26 @@ describe('"Cross-Platform gate"', () => {
     'with no code changed, passes only when Build passed and every job was skipped',
     () => {
       const wrong: string[] = [];
-      for (const build of RESULTS) {
-        for (const linuxWindows of RESULTS) {
-          for (const arm of RESULTS) {
-            for (const intel of RESULTS) {
-              const expected =
-                build === 'success' &&
-                [linuxWindows, arm, intel].every((r) => r === 'skipped');
-              const c = {
-                ...OK,
-                code: 'false',
-                build,
-                linuxWindows,
-                arm,
-                intel,
-              };
-              if (passes(c) !== expected) {
-                wrong.push(
-                  `${build}/${linuxWindows}/${arm}/${intel} expected ${expected}`
-                );
-              }
-            }
+      const check = (build: string, jobs: string[]) => {
+        const [linuxWindows, arm, intel] = jobs;
+        const expected =
+          build === 'success' && jobs.every((r) => r === 'skipped');
+        const c = { ...OK, code: 'false', build, linuxWindows, arm, intel };
+        if (passes(c) !== expected) {
+          wrong.push(`${build}/${jobs.join('/')} expected ${expected}`);
+        }
+      };
+      // every result of the three jobs, with Build green
+      for (const linuxWindows of RESULTS) {
+        for (const arm of RESULTS) {
+          for (const intel of RESULTS) {
+            check('success', [linuxWindows, arm, intel]);
           }
         }
+      }
+      // every result of Build, with every job skipped
+      for (const build of RESULTS) {
+        check(build, ['skipped', 'skipped', 'skipped']);
       }
       expect(wrong).toEqual([]);
     }
@@ -1039,6 +1080,10 @@ describe('"Cross-Platform gate"', () => {
       expect(armCancelled.status).toBe(0);
       expect(armCancelled.stdout).toMatch(/arm64 job ended 'cancelled'/);
       expect(armCancelled.stdout).toContain('Intel job passed');
+
+      const armNoRunner = gate({ ...OK, arm: 'abandoned' });
+      expect(armNoRunner.status).toBe(0);
+      expect(armNoRunner.stdout).toMatch(/arm64 job ended 'abandoned'/);
     }
   );
 
