@@ -343,6 +343,26 @@ const PUSHES: PushCase[] = [
     digest: 'b6bd21d92c2f3cd49629329b35a6e3ba703d4fbd5780c930eca4902441576d91',
   },
   {
+    title:
+      'files whose names sort in another order than the ids that they hold: the variables are written in the order of the ids',
+    files: () => ({
+      'esvs/variables/a-last.json': FILE('esv-b'),
+      'esvs/variables/b-first.json': FILE('esv-a'),
+    }),
+    tenant: () => tenantHolding(),
+    seen: [
+      `GET ${ONE('esv-a')}`,
+      `PUT ${ONE('esv-a')}`,
+      `GET ${ONE('esv-b')}`,
+      `PUT ${ONE('esv-b')}`,
+    ],
+    outcomes: [
+      ['esv-a', false],
+      ['esv-b', false],
+    ],
+    digest: 'c241e2e168f5af789646de2029894983d66428ada09976cee00d5fa9d6c9e660',
+  },
+  {
     title: 'no file of the folder: no request, no outcome',
     files: () => ({}),
     tenant: () => tenantHolding(),
