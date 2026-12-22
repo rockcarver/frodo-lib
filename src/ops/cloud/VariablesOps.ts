@@ -25,11 +25,17 @@ import {
   resetEsvNamesWrittenInFiles,
 } from '../internal/EsvPlaceholderPrecondition';
 import {
+  isSelectedEntry,
   mergeList,
   ownMemberOf,
   ownPlainMember,
   refusalOfListId,
   runPerObject,
+  selectionOf,
+  selectionOfPull,
+  selectorOrThrow,
+  settleSelectionOfRealm,
+  skippedOf,
   splitList,
   withoutRequest,
   type ListRead,
@@ -38,6 +44,7 @@ import {
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
+  ObjectSelector,
   PullFinding,
   PullResult,
   PushOutcome,
@@ -157,18 +164,23 @@ export type Variable = {
     variables: Record<string, VariableSkeleton>
   ): Promise<string>;
   /**
-   * Pull the ESV variables as a file set: one JSON file for each variable, `esvs/variables/<id>.json`, with the members `_id`, `description` (when the variable has one), `expressionType` (when the tenant gives one) and `valueBase64`. The file never holds the value of the variable: `valueBase64` is the placeholder `${ESV_<ID>}`, the id in capital letters with each `-` written as `_`, so that a push fills it from the value that the caller supplies for that name. A `${` in a description is escaped, so that a push reads it as text, the keys are in order, and the text ends with a newline. The pull sends one request, the list of the variables, as the tenant gives it, and never reads a variable one by one. A variable that cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that holds an id that is a text (`unreadable`), an id that is not one name that a request path can hold (`refused`), a description or an expression type that is not a text (`refused`), an id whose placeholder is not made of capital letters, digits and underscores (`refused`), and a variable whose placeholder is the placeholder of another one, or whose id the answer holds twice (`collision`: the id that sorts first keeps it). A list that the tenant cuts, one that says that more results remain or carries a paged results cookie, is one `unreadable` finding, because the file set would hold some of the variables only. The file set owns the folder `esvs/variables`, unless a finding says that a variable of the tenant is not in it (a caller that cleans an owned folder would remove its file). The pull cannot be narrowed to one variable: narrow the file set that it gives. An answer that holds no list of variables is an error and never an empty file set. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the ESV variables as a file set: one JSON file for each variable, `esvs/variables/<id>.json`, with the members `_id`, `description` (when the variable has one), `expressionType` (when the tenant gives one) and `valueBase64`. The file never holds the value of the variable: `valueBase64` is the placeholder `${ESV_<ID>}`, the id in capital letters with each `-` written as `_`, so that a push fills it from the value that the caller supplies for that name. A `${` in a description is escaped, so that a push reads it as text, the keys are in order, and the text ends with a newline. The pull sends one request, the list of the variables, as the tenant gives it, and never reads a variable one by one. A variable that cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that holds an id that is a text (`unreadable`), an id that is not one name that a request path can hold (`refused`), a description or an expression type that is not a text (`refused`), an id whose placeholder is not made of capital letters, digits and underscores (`refused`), and a variable whose placeholder is the placeholder of another one, or whose id the answer holds twice (`collision`: the id that sorts first keeps it). A list that the tenant cuts, one that says that more results remain or carries a paged results cookie, is one `unreadable` finding, because the file set would hold some of the variables only. The file set owns the folder `esvs/variables`, unless a finding says that a variable of the tenant is not in it (a caller that cleans an owned folder would remove its file). An answer that holds no list of variables is an error and never an empty file set. Nothing is written: the caller writes the file set where it wants it.
+   * @param {ObjectSelector} select Optional. Pull only the variable that this names: the variable whose `_id` is the id (`{ id }`); every variable when it is left out. The variables take an id only, so a selection by name or by prefix is refused. The pull sends the same one request and splits the whole list, so that the files and the findings are those that the pull of every variable gives for that variable, and keeps only the file and the findings of the selected one. A list that holds no variable with that id is one `unreadable` finding whose id is the selected id. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and no request is sent. Only the members that the selection holds itself count, and the selection is read once and copied.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    * @throws {FrodoError} if the variables cannot be read (the error never holds the request that failed) or the answer of the tenant holds no list
    */
-  pullVariablesConfig(): Promise<PullResult>;
+  pullVariablesConfig(select?: ObjectSelector): Promise<PullResult>;
   /**
-   * Push the ESV variables from a file set: read the `.json` files of the folder `esvs/variables` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each variable with the same update that the import of a variable uses, one after the other in the order of the ids. A variable is read first and written only when it differs from the tenant's (a second push of the same files sends no update), unless the state forces the update, which sends the update without the read; a variable that the tenant does not hold is created. The value of a variable is the `valueBase64` of its file after the fill, as text: it is encoded to base64 on the way out, so a file that holds a placeholder for a value that the state does not have is the error of that file's outcome and nothing is sent for it. A file without `valueBase64`, or with an empty one, updates the description only (nothing is sent when it has none either). Nothing is applied, no restart is asked for, and no variable is deleted. The id of a variable is the `_id` that its file holds, never the name of the file: it has to be one name that a request path can hold and hold no `${`, and the later of two files that hold one id fails. A file that cannot be used (it is not JSON once its placeholders are filled, it holds no `_id` of its own that is a text, an `_id` that is no id, a `description`, an `expressionType` or a `valueBase64` that is not a text, a placeholder without a value, or the id of another file) is the error of its own outcome and sends no request, and the other variables are written. Before a variable is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a variable that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the value, are not in it. A folder that does not exist is nothing to push: the result is empty. The push cannot be narrowed to one variable: give it the files of that variable only. The push takes no result callback: the outcomes say how it ended, and the outcome of a variable that needed no update is the same as that of one that was written.
+   * Push the ESV variables from a file set: read the `.json` files of the folder `esvs/variables` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each variable with the same update that the import of a variable uses, one after the other in the order of the ids. A variable is read first and written only when it differs from the tenant's (a second push of the same files sends no update), unless the state forces the update, which sends the update without the read; a variable that the tenant does not hold is created. The value of a variable is the `valueBase64` of its file after the fill, as text: it is encoded to base64 on the way out, so a file that holds a placeholder for a value that the state does not have is the error of that file's outcome and nothing is sent for it. A file without `valueBase64`, or with an empty one, updates the description only (nothing is sent when it has none either). Nothing is applied, no restart is asked for, and no variable is deleted. The id of a variable is the `_id` that its file holds, never the name of the file: it has to be one name that a request path can hold and hold no `${`, and the later of two files that hold one id fails. A file that cannot be used (it is not JSON once its placeholders are filled, it holds no `_id` of its own that is a text, an `_id` that is no id, a `description`, an `expressionType` or a `valueBase64` that is not a text, a placeholder without a value, or the id of another file) is the error of its own outcome and sends no request, and the other variables are written. Before a variable is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a variable that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the value, are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended, and the outcome of a variable that needed no update is the same as that of one that was written.
    * @param {FileSetReader} reader the reader of the file set
+   * @param {ObjectSelector} select Optional. Push only the variable that this names: the variable whose `_id` is the id (`{ id }`); every variable when it is left out. The variables take an id only, so a selection by name or by prefix is refused. The files are listed and read as they are for every variable (the placeholders are filled and the id is checked), and the variable that a file holds is matched. The file of a variable that was not selected is not used: it has no outcome, nothing is sent for it, and its ESVs are not checked. A file that cannot be used has its error as its outcome, as it has when every variable is pushed, unless a variable that was selected was found in another file: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. A folder in which no file holds the selected variable, and no file failed, has one outcome with an error whose id is the selected id. A selection that is refused throws before a file is listed or read, with a message that holds nothing of what the caller gave.
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file, in the order of the ids: the id of the variable (the path of the file when the file could not be used) and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `esvs/variables`
+   * @throws {FrodoError} if the reader cannot list the folder `esvs/variables`, or the selection is refused
    */
-  pushVariablesConfig(reader: FileSetReader): Promise<PushOutcome[]>;
+  pushVariablesConfig(
+    reader: FileSetReader,
+    select?: ObjectSelector
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Variable => {
@@ -258,11 +270,14 @@ export default (state: State): Variable => {
     ): Promise<string> {
       return resolveVariable({ input, variables, state });
     },
-    async pullVariablesConfig(): Promise<PullResult> {
-      return pullVariablesConfig({ state });
+    async pullVariablesConfig(select?: ObjectSelector): Promise<PullResult> {
+      return pullVariablesConfig({ select, state });
     },
-    async pushVariablesConfig(reader: FileSetReader): Promise<PushOutcome[]> {
-      return pushVariablesConfig({ reader, state });
+    async pushVariablesConfig(
+      reader: FileSetReader,
+      select?: ObjectSelector
+    ): Promise<PushOutcome[]> {
+      return pushVariablesConfig({ reader, select, state });
     },
   };
 };
@@ -740,6 +755,9 @@ const VARIABLES_SPEC: ListSpec = {
   type: variablesConfigType,
 };
 
+/** The variables take an id as a selection and nothing else. */
+const ID_ONLY = ['id'] as const;
+
 /** What the name of a placeholder may be made of: the name is put into `${}` in a file, and filled from the state by that name. */
 const PLACEHOLDER_NAME = /^[A-Z0-9_]+$/;
 
@@ -848,15 +866,20 @@ const hasTextId = (copy: Record<string, unknown> | null): boolean =>
  * `${ESV_<ID>}` and never the value. Pure: it reads no tenant and no file, prints nothing, and what it is given is not changed;
  * only the members `_id`, `description` and `expressionType` of an entry are read, as plain values of the entry itself. What could
  * not be written is a finding and not thrown, so that one bad entry does not stop the others (see `pullVariablesConfig`). The set
- * owns the folder `esvs/variables` unless a variable of the answer could not be written.
+ * owns the folder `esvs/variables` unless a variable of the answer could not be written, and never when a selection was given.
  * @param {object} options the options
  * @param {unknown} options.variables what the tenant answered, the entries of the list, one for each variable
+ * @param {ObjectSelector} options.select Optional. The variable to put into the file set (see the facade method `pullVariablesConfig`); every variable when it is left out. It counts only when the options hold it themselves
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if `variables` is no list
  */
 export function splitVariablesConfig(options: {
   variables: unknown;
+  select?: ObjectSelector;
 }): PullResult {
+  // a selection that is refused is the whole answer: one finding, and no file
+  const { selector, refused } = selectionOfPull(options, ID_ONLY);
+  if (refused !== undefined) return refused;
   const list = entriesOfList(options.variables);
   if (list === undefined) {
     throw new FrodoError(
@@ -927,15 +950,36 @@ export function splitVariablesConfig(options: {
     keepModifiedProperties: false,
     // the placeholder is written as it is, after the escaping that every other `${` of the file gets
     overridesFor: (id) => ({ valueBase64: `\${${placeholderNameOf(id)}}` }),
+    select: selector,
   });
   const all: PullFinding[] = [];
-  if (list.missing > 0) {
-    all.push({
-      kind: 'unreadable',
-      message: `${list.missing} places of the list hold no entry that can be read`,
-    });
+  if (selector === undefined) {
+    if (list.missing > 0) {
+      all.push({
+        kind: 'unreadable',
+        message: `${list.missing} places of the list hold no entry that can be read`,
+      });
+    }
+    all.push(...findings, ...mine);
+  } else {
+    // a selection keeps the findings about the selected variable, as the engine does for its own
+    const wanted = ownMemberOf(selector, 'id') as string;
+    all.push(
+      ...findings,
+      ...mine.filter(
+        (finding) => finding.id === wanted || finding.firstId === wanted
+      )
+    );
+    if (
+      !copies.some((copy) => copy !== null && isSelectedEntry(selector, copy))
+    ) {
+      all.push({
+        kind: 'unreadable',
+        id: wanted,
+        message: 'the list holds no variable with this id',
+      });
+    }
   }
-  all.push(...findings, ...mine);
   // the findings that name no id come first, then the others by id
   const placeOf = (finding: PullFinding) => (finding.id === undefined ? 0 : 1);
   all.sort(
@@ -945,9 +989,9 @@ export function splitVariablesConfig(options: {
         ? compareOrdinal(a.id, b.id)
         : 0)
   );
-  const complete = !all.some(({ kind }) =>
-    MISSING_VARIABLE_FINDINGS.includes(kind)
-  );
+  const complete =
+    selector === undefined &&
+    !all.some(({ kind }) => MISSING_VARIABLE_FINDINGS.includes(kind));
   return {
     fileSet: complete ? fileSet : { ...fileSet, ownedFolders: [] },
     findings: all,
@@ -989,16 +1033,26 @@ function problemOfFile(
  * `_id` of its own, or `description`, `expressionType` or `valueBase64` is there and is not a text.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The variable to use (see the facade method `pushVariablesConfig`); every file when it is left out. It counts only when the options hold it themselves
  * @param {State} options.state the state, which holds the values of the placeholders
- * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths
- * @throws {FrodoError} if the reader cannot list the folder
+ * @returns {Promise<ListRead[]>} one result for each file, in the order of the paths; a file of a variable that was not selected has none
+ * @throws {FrodoError} if the reader cannot list the folder, or the selection is refused
  */
 export async function mergeVariablesConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<ListRead[]> {
   const { reader, state } = options;
-  const reads = await mergeList({ ...VARIABLES_SPEC, reader, state });
+  const select = selectionOf(options);
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, ID_ONLY);
+  const reads = await mergeList({
+    ...VARIABLES_SPEC,
+    reader,
+    state,
+    select: selector,
+  });
   return reads.map((read) => {
     const object = ownMemberOf(read, 'object') as
       Record<string, unknown> | undefined;
@@ -1012,6 +1066,8 @@ export async function mergeVariablesConfig(options: {
           id: read.path,
           path: read.path,
           error: new FrodoError(problem),
+          // a file that held the selected variable and cannot be used is the file of that variable
+          ...(selector === undefined ? {} : { selected: true }),
         };
   });
 }
@@ -1070,14 +1126,19 @@ const CUT_LIST_FINDING: PullFinding = {
  * value: the files hold the placeholders of the values. An answer that holds no list is an error and gives no file set: an empty
  * file set would own the folder `esvs/variables`, and a consumer that cleans an owned folder would remove every file of it.
  * @param {object} options the options
+ * @param {ObjectSelector} options.select Optional. The variable to put into the file set (see the facade method `pullVariablesConfig`); every variable when it is left out. It counts only when the options hold it themselves
  * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
  * @throws {FrodoError} if the variables cannot be read, or the answer of the tenant holds no list; the error never holds the request that failed
  */
 export async function pullVariablesConfig(options: {
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
   const { state } = options;
+  // the selection is checked first: one that is refused is the whole answer, and nothing is sent
+  const { selector, refused } = selectionOfPull(options, ID_ONLY);
+  if (refused !== undefined) return refused;
   let page: unknown;
   try {
     page = await _getVariables({ state });
@@ -1099,7 +1160,10 @@ export async function pullVariablesConfig(options: {
       'Error reading variables: the answer of the tenant holds no list'
     );
   }
-  const pulled = splitVariablesConfig({ variables: held.value });
+  const pulled = splitVariablesConfig({
+    variables: held.value,
+    select: selector,
+  });
   if (!isCutAnswer(page)) return pulled;
   return {
     fileSet: { ...pulled.fileSet, ownedFolders: [] },
@@ -1112,27 +1176,59 @@ export async function pullVariablesConfig(options: {
  * the variable and sends the update only when it differs (and always when the state forces the update), one variable after the
  * other in the order of their ids. The value is the `valueBase64` of the file after the fill, as text, and is encoded on the way
  * out. A file that cannot be used, a variable that names an ESV that the tenant does not hold, and a variable that the tenant
- * refuses are the error of their outcome, and the other variables are written. The push takes no result callback: the outcomes
- * say how it ended.
+ * refuses are the error of their outcome, and the other variables are written. Given a selection, only the file of the selected
+ * variable is used: a file of another variable has no outcome and nothing is read, checked or written for it. The push takes no
+ * result callback: the outcomes say how it ended.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
+ * @param {ObjectSelector} options.select Optional. The variable to push (see the facade method `pushVariablesConfig`); every variable when it is left out. It counts only when the options hold it themselves
  * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file, in the order of the ids: the id of the variable, or the path of the file when it could not be used, and the error
- * @throws {FrodoError} if the reader cannot list the folder
+ * @throws {FrodoError} if the reader cannot list the folder, or the selection is refused
  */
 export async function pushVariablesConfig(options: {
   reader: FileSetReader;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
   resetEsvNamesWrittenInFiles(options.state);
   const { reader, state } = options;
-  const reads = (await mergeVariablesConfig({ reader, state })).sort((a, b) =>
-    compareOrdinal(a.id, b.id)
-  );
-  return runPerObject({
-    objects: reads.map((read) => ({ id: read.id, read })),
-    work: async ({ object: { read } }) => {
+  // a selection that is refused throws before a file is listed or read; it counts only as a member of the options
+  const select = selectionOf(options);
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, ID_ONLY);
+  const lists = [
+    {
+      reads: (
+        await mergeVariablesConfig({ reader, select: selector, state })
+      ).sort((a, b) => compareOrdinal(a.id, b.id)),
+    },
+  ];
+  if (
+    selector !== undefined &&
+    settleSelectionOfRealm(lists, selector) !== undefined
+  ) {
+    // no file holds the selected variable, and none failed: the folder has no outcome of its own to say so
+    return [
+      {
+        id: ownMemberOf(selector, 'id') as string,
+        error: new FrodoError(
+          `No file of the folder ${VARIABLES_FOLDER} holds the variable that was selected.`
+        ),
+      },
+    ];
+  }
+  const reads = lists[0].reads;
+  // a file that is left alone (a selection found the variable in another file) has its outcome here, among the others in the order
+  // of the ids, and nothing is done for it
+  const ran = await runPerObject({
+    objects: reads
+      .map((read, place) => ({ read, place }))
+      .filter(({ read }) => skippedOf(read) === undefined)
+      .map(({ read, place }) => ({ id: read.id, place })),
+    work: async ({ object }) => {
+      const read = reads[object.place];
       const error = ownMemberOf(read, 'error');
       if (error !== undefined) throw error;
       const variable = ownMemberOf(read, 'object') as Record<string, unknown>;
@@ -1157,5 +1253,10 @@ export async function pushVariablesConfig(options: {
         throw withoutRequest(failure);
       }
     },
+  });
+  let next = 0;
+  return reads.map((read) => {
+    const skipped = skippedOf(read);
+    return skipped === undefined ? ran[next++] : { id: read.path, skipped };
   });
 }

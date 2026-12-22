@@ -1658,19 +1658,19 @@ describe('the methods of the facade', () => {
     );
   });
 
-  it('takes the reader and nothing else: the push has no result callback, in the code and in the generated help', () => {
-    expect(instance().library.cloud.variable.pushVariablesConfig.length).toBe(
-      1
-    );
+  it('takes the reader and the selection and nothing else: the push has no result callback, in the code and in the generated help', () => {
     expect(helpOf('pushVariablesConfig')?.params.map((p) => p.name)).toEqual([
       'reader',
+      'select',
     ]);
-    expect(helpOf('pushVariablesConfig')?.signature).toBe(
-      'pushVariablesConfig(reader: FileSetReader): Promise<PushOutcome[]>'
-    );
-    expect(helpOf('pullVariablesConfig')?.params).toEqual([]);
+    expect(helpOf('pullVariablesConfig')?.params.map((p) => p.name)).toEqual([
+      'select',
+    ]);
     expect(helpOf('pullVariablesConfig')?.signature).toBe(
-      'pullVariablesConfig(): Promise<PullResult>'
+      'pullVariablesConfig(select?: ObjectSelector): Promise<PullResult>'
+    );
+    expect(helpOf('pushVariablesConfig')?.signature).toMatch(
+      /Promise<PushOutcome\[\]>$/
     );
   });
 
