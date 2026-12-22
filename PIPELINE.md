@@ -17,9 +17,14 @@ flowchart TD
     PR --> B["Build<br/>(version bump, build.zip)<br/>required check"]
     CH --> G["Validate guidance<br/>(records, skills, AGENTS.md,<br/>Dependabot policy)"]
     B --> T["Test (22 / 24 / 26)<br/>+ squid proxy leg<br/>(skipped when no code changed)"]
-    B --> CP["Cross-Platform Tests<br/>(credential file permissions)"]
+    B --> CP["Cross-Platform Tests<br/>Linux + Windows"]
+    B --> CPA["Cross-Platform Tests<br/>macOS arm64 (macos-latest)"]
+    B --> CPI["Cross-Platform Tests<br/>macOS Intel (macos-15-intel)"]
     T --> TG["Test gate<br/>required check"]
     G --> TG
+    CP --> CPG["Cross-Platform gate<br/>required check<br/>(a macOS job without a runner is forgiven)"]
+    CPA --> CPG
+    CPI --> CPG
 
     subgraph RELPATH ["Release path (manual workflow_dispatch only)"]
         B2["Build"] --> NR["npm-release<br/>(trusted publish, dual publish)"]
@@ -121,10 +126,10 @@ merges to `main`:
 
 - `Build`
 - `Test gate`
-- `Cross-Platform gate` (the aggregator job of the cross-platform matrix; the
-  matrix jobs named `Cross-Platform Tests (Credential File Permissions)` are
-  not required themselves, because the name of a matrix leg carries its
-  operating system)
+- `Cross-Platform gate` (the aggregator job of the cross-platform jobs; the
+  jobs named `Cross-Platform Tests (Credential File Permissions)` are not
+  required themselves, because their name carries the operating system or the
+  runner label)
 - `Records integrity` (its own workflow, `records-integrity.yml`)
 
 Release bot commits to `main` (changelog/version/docs updates) are covered
@@ -313,7 +318,34 @@ Build does the following:
   - A failure of either run shows the jest exceptions log.
 - **Cross-Platform Tests (Credential File Permissions)**: verifies the
   library creates credential files with restrictive permissions on Windows,
-  macOS and Linux.
+  macOS and Linux. It also runs the tests of the file locks and of the atomic
+  rename of the credential files, which start real child processes. It is
+  three jobs that run the same steps (`src/pipelineWorkflow.test.ts` compares
+  them):
+  - `Cross-Platform Tests (Credential File Permissions)`, a matrix of
+    `ubuntu-latest` and `windows-latest`;
+  - `Cross-Platform Tests (Credential File Permissions) (macos-latest)`, on
+    macOS 26 with an arm64 processor;
+  - `Cross-Platform Tests (Credential File Permissions) (macos-15-intel)`, on
+    macOS 15 with an Intel processor.
+
+  macOS is two jobs of its own, not two legs of the matrix, because the result
+  of a matrix is one value for all its legs and the gate has to know which
+  macOS job passed. The reason for two is a shortage of macOS arm64 runners at
+  GitHub: a job that gets no runner is cancelled after 15 minutes in the queue,
+  `timeout-minutes` does not change that, and on 2026-12-22 seven of nine macOS
+  jobs of this repository ended that way (GitHub staff confirmed the shortage
+  in
+  [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291)
+  and said that Intel jobs stall only occasionally, because the Intel runners
+  are another pool). What the Intel job proves is what the
+  tests check: file modes, locks and renames of the macOS file system and of
+  Node's `fs` layer, which do not depend on the processor. It does not prove
+  that the library runs on an arm64 processor, and it runs another macOS
+  version than the arm64 job. The arm64 job stays, so a run where both get a
+  runner checks both. The Intel label `macos-15-intel` goes out with the
+  macOS 15 image on 2027-11-29 (deprecation announced for 2027-08-02); change
+  the label then, or earlier if GitHub offers a longer-lived Intel label.
 
 ### Test gate
 
@@ -338,9 +370,55 @@ must have been skipped. A skipped long matrix therefore never skips the
 validation, and the required checks stay `Build`, `Test gate`,
 `Cross-Platform gate` and `Records integrity`, so no ruleset change was needed.
 
+### Cross-Platform gate
+
+`Cross-Platform gate` is the required check for the three cross-platform jobs.
+It runs after them (`if: ${{ !cancelled() }}`, like `Test gate`) and decides
+from the result of each of the three jobs, with no `continue-on-error`
+anywhere. The rule in plain words: **a real test failure on one architecture
+keeps the gate red. Only a macOS runner that never started is forgiven**, and
+only while the other macOS job succeeded; the job stays red in the run and the
+gate prints a warning that names it.
+
+A job that gets no runner within the 15 minutes of the queue shows as cancelled
+in the checks of the pull request, but its result in `needs` is `abandoned`
+(seen in the first run of the pull request that added this gate:
+[run 51170122123](https://github.com/rockcarver/frodo-lib/actions/runs/51170122123)),
+so `cancelled` and `abandoned` count as "got no runner". A macOS job that a
+person cancelled by hand while it ran has the same result and is forgiven the
+same way. When the classifier reported a code change:
+
+| Linux + Windows | macOS arm64 | macOS Intel | Gate |
+| --------------- | ----------- | ----------- | ---- |
+| success | success | success | passes |
+| success | success | cancelled or abandoned | passes, with a warning that names the Intel job |
+| success | cancelled or abandoned | success | passes, with a warning that names the arm64 job |
+| success | cancelled or abandoned | cancelled or abandoned | fails |
+| success | failure | anything | fails, also when Intel succeeded |
+| success | anything | failure | fails, also when arm64 succeeded |
+| success | skipped | anything | fails |
+| success | anything | skipped | fails |
+| anything but success | anything | anything | fails |
+
+A skipped macOS job, or a result the gate does not know, fails the gate too:
+both macOS jobs start on the same condition and have the same needs, so a skip
+of one of them alone means the workflow changed, not that a runner was
+missing. When the classifier reported no code change, `Build` must have
+succeeded and all three jobs must have been skipped, as before. The first line
+of the log of the gate prints the result of every job.
+
 ### npm-release
 
 `npm-release` runs for manual release executions on `main` and uses trusted publishing via `gearsnlevers/npm-trusted-publish-action@v1`.
+It needs `Build`, the `Test` matrix and `Cross-Platform gate`, and its `if`
+asks for the result of each of them next to `!cancelled()` instead of the
+implicit `success()`. GitHub skips a job when a job anywhere in its chain of
+`needs` did not succeed, even if the jobs in between use `if: ${{ !cancelled() }}`
+([`jobs.<job_id>.needs`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds)):
+with the implicit condition, one macOS job that got no runner and that the gate
+forgives would skip the release, and skipping `Release` after the package is on npm leaves a
+half-done release. `Release` and `Doc` are written the same way, and
+`src/pipelineWorkflow.test.ts` evaluates the three conditions.
 
 For stable release types (`patch`, `minor`, `major`), it performs dual publish:
 
