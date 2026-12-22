@@ -457,19 +457,47 @@ const DEADLINE_REACHED =
 const TIMER_MAX = 2 ** 31 - 1;
 
 /**
+ * The time that the whole search was given, as a point in time on the clock
+ * (`Date.now()`) and whether a timer has fired for it.
+ *
+ * Two things say that the time is over, and a search takes either: the clock
+ * has reached `at`, or a timer that was armed for the time that was left has
+ * fired. They are not the same moment. A timer counts on the clock of the
+ * event loop, which is another clock than `Date.now()` and is also read in whole
+ * milliseconds, so the timer can fire a millisecond before `Date.now()` has
+ * reached `at`. A search that looked at the clock alone would then start one
+ * more read after the read that the timer gave up on.
+ */
+interface SearchDeadline {
+  /** The clock time at which the time that the search was given is over. */
+  readonly at: number;
+  /** Set when a timer of this search fires. It stays set. */
+  fired: boolean;
+}
+
+/**
+ * Whether the time that the search was given is over: the timer has fired, or the clock has reached it.
+ * A check that goes on to use the time (`within`) reads the clock once and hands the time in, so that a
+ * clock that ticks between two reads cannot make the check and what follows it disagree.
+ */
+const isOver = (deadline: SearchDeadline, now: number = Date.now()): boolean =>
+  deadline.fired || now >= deadline.at;
+
+/**
  * Run one read within the time that is left. A read that has not answered
  * when the deadline comes is a failure with a fixed sentence, and the answer
  * that may still come is not looked at (the request is not called back). No
- * read is started once the deadline is over. Without a deadline the read is
- * awaited as it is.
+ * read is started once the deadline is over (`isOver`). Without a deadline the
+ * read is awaited as it is.
  */
 async function within<T>(
   read: () => T | Promise<T>,
-  deadline: number | undefined
+  deadline: SearchDeadline | undefined
 ): Promise<T> {
   if (deadline === undefined) return await read();
-  const left = deadline - Date.now();
-  if (left <= 0) throw new Error(DEADLINE_REACHED);
+  const now = Date.now();
+  if (isOver(deadline, now)) throw new Error(DEADLINE_REACHED);
+  const left = deadline.at - now;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // the race holds a handler of the read until it ends, so that a read that is given up on and fails later is nobody's error
   const pending = Promise.resolve().then(read);
@@ -478,7 +506,12 @@ async function within<T>(
       pending,
       new Promise<never>((_, reject) => {
         timer = setTimeout(
-          () => reject(new Error(DEADLINE_REACHED)),
+          () => {
+            // a timer that was cut at the longest wait has not run out the time that was given: only one that was
+            // armed for all of what was left says that the time is over
+            if (left <= TIMER_MAX) deadline.fired = true;
+            reject(new Error(DEADLINE_REACHED));
+          },
           Math.min(left, TIMER_MAX)
         );
       }),
@@ -638,11 +671,11 @@ export async function locateSecurityFinding(
   const subjectBound = limitOf(given.limits, 'subjects');
   const realmBound = limitOf(given.limits, 'realms');
   const pairBound = limitOf(given.limits, 'pairs');
-  const deadline =
+  const deadline: SearchDeadline | undefined =
     typeof given.timeoutMs === 'number' &&
     Number.isSafeInteger(given.timeoutMs) &&
     given.timeoutMs > 0
-      ? Date.now() + given.timeoutMs
+      ? { at: Date.now() + given.timeoutMs, fired: false }
       : undefined;
   if (needsRealm && given.realm === undefined) {
     let listed: ReturnType<typeof usableRealms>;
@@ -706,7 +739,7 @@ export async function locateSecurityFinding(
     (siblings: SecurityCheck[], realm: string | undefined) =>
     (id: string): boolean => {
       // A read that was given up on at the deadline goes on in the background, and what it asks the tenant for is nobody's answer. A lister that asks for a subject (the library's own does, for every client) is ended here, so that the pages stop at the one that is in flight.
-      if (deadline !== undefined && Date.now() >= deadline)
+      if (deadline !== undefined && isOver(deadline))
         throw new Error(DEADLINE_REACHED);
       return siblings.some((check) => {
         try {

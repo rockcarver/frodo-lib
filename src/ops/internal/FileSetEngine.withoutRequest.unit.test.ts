@@ -15,6 +15,7 @@
  */
 import { inspect } from 'node:util';
 import { jest } from '@jest/globals';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import {
   chainOf,
   newState,
@@ -982,11 +983,12 @@ describe('withoutRequest: it does not throw and does not hang, whatever it is gi
           `level ${depth}`
         );
       }
-      const started = Date.now();
+      let copy!: AggregateError;
+      const ms = leastCpuMilliseconds(() => {
+        copy = withoutRequest(level) as AggregateError;
+      }, 2000);
 
-      const copy = withoutRequest(level) as AggregateError;
-
-      expect(Date.now() - started).toBeLessThan(2000);
+      expect(ms).toBeLessThan(2000);
       let walked: Error = copy;
       for (let depth = 5; depth >= 0; depth -= 1) {
         const { errors } = walked as AggregateError;
@@ -1036,11 +1038,12 @@ describe('withoutRequest: the work is bounded for a list of errors', () => {
     ['the originalErrors of a FrodoError', frodoOf],
   ] as const)('%s', (_label, make) => {
     it('are copied in well under a second when the list claims a length of 2 to the 32 minus 1 (a sparse array), up to the first 1000, and one error says how many are left out', () => {
-      const started = Date.now();
+      let copy!: ReturnType<typeof withoutRequest>;
+      const ms = leastCpuMilliseconds(() => {
+        copy = withoutRequest(make(new Array(4294967295)));
+      }, 1000);
 
-      const copy = withoutRequest(make(new Array(4294967295)));
-
-      expect(Date.now() - started).toBeLessThan(1000);
+      expect(ms).toBeLessThan(1000);
       const errors = listOf(copy);
       expect(errors).toHaveLength(1001);
       expect(errors[0].message).toBe('undefined');

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isolatedChildEnv } from '../../../test/support/runWorkers';
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 
 type Files = Record<string, string>;
 type Problem = { path: string; line?: number; rule: string; message: string };
@@ -2167,12 +2168,12 @@ describe('the content digest', () => {
 
 describe('hostile input', () => {
   // The guard is for a scan that runs away (a second per kilobyte, an endless loop). The two slowest cases take about half a
-  // second on a laptop and about three seconds on a CI runner, so the limit is not close to either.
+  // second on a laptop and about three seconds on a CI runner, so the limit is not close to either. The time is CPU time, the
+  // least of up to five runs (`CpuTime.ts`): a pause of a busy runner does not count, and a run that does not end is
+  // interrupted and fails the test with an error.
   const FAST_MS = 8000;
   const timed = (run: () => void) => {
-    const start = Date.now();
-    run();
-    expect(Date.now() - start).toBeLessThan(FAST_MS);
+    expect(leastCpuMilliseconds(run, FAST_MS)).toBeLessThan(FAST_MS);
   };
 
   test.each([
@@ -2546,15 +2547,17 @@ describe('hostile input', () => {
     return text;
   };
 
+  // The child times a scan in CPU time (`process.cpuUsage`, the measure of `CpuTime.ts`, which a plain module of ECMAScript
+  // cannot import): a pause of the machine does not count, and the ratio of the two lengths compares work with work.
   const CHILD = `
     import fs from 'node:fs';
-    import { performance } from 'node:perf_hooks';
     const { url, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
     const { checkSkillFolder } = await import(url);
     const time = (files) => {
-      const start = performance.now();
+      const before = process.cpuUsage();
       const { problems } = checkSkillFolder(files, {});
-      return { ms: performance.now() - start, rules: [...new Set(problems.map((p) => p.rule))] };
+      const used = process.cpuUsage(before);
+      return { ms: (used.user + used.system) / 1000, rules: [...new Set(problems.map((p) => p.rule))] };
     };
     for (const { label, place, big, small } of cases) {
       const first = time(big);

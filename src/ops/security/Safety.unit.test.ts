@@ -1,3 +1,4 @@
+import { leastCpuMilliseconds } from '../../test/utils/CpuTime';
 import { BUILTIN_SECURITY_CATALOGUE } from './Catalogue';
 import {
   compileSecurityRegex,
@@ -17,23 +18,18 @@ import {
 const CPU_BUDGET_MS = 200;
 
 /**
- * CPU time of the first run of a pattern on a value, best of three fresh
- * expressions. The first run is the slow one (V8 interprets an expression the
- * first time it runs on a text shorter than 1000 characters), so a fresh
- * expression is used each time; the best of three keeps a busy machine that
- * shares its cores from failing the test.
+ * CPU time of the first run of a pattern on a value, the least of up to five fresh
+ * expressions (see `CpuTime.ts`: the runs stop at the first one under the budget, so a
+ * quiet machine costs one run). The first run is the slow one (V8 interprets an
+ * expression the first time it runs on a text shorter than 1000 characters), so a fresh
+ * expression is used each time; the least of several keeps a busy machine that shares
+ * its cores from failing the test.
  */
-const firstRunCpu = (pattern: string, value: string): number => {
-  let best = Infinity;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const expression = new RegExp(pattern);
-    const started = process.cpuUsage();
-    securityRegexTest(expression, value);
-    const used = process.cpuUsage(started);
-    best = Math.min(best, (used.user + used.system) / 1000);
-  }
-  return best;
-};
+const firstRunCpu = (pattern: string, value: string): number =>
+  leastCpuMilliseconds(
+    () => securityRegexTest(new RegExp(pattern), value),
+    CPU_BUDGET_MS
+  );
 
 /** Values that make a backtracking engine work hard, at lengths around every limit. */
 const adversarialValues = (size: number): string[] => [
@@ -747,12 +743,13 @@ describe('security evidence values', () => {
       '// '.repeat(1400),
       `${'a:'.repeat(2000)}//`,
     ];
-    const started = process.cpuUsage();
-    for (const text of texts) safeSecurityEvidenceValue(text);
-    safeSecurityEvidenceValue(new Array(1000).fill(texts[0]));
-    safeSecurityPlanValue({ list: new Array(1000).fill(texts[1]) });
-    const used = process.cpuUsage(started);
-    expect((used.user + used.system) / 1000).toBeLessThan(CPU_BUDGET_MS);
+    // the least of up to five runs: one run that a busy machine made slow does not fail the test
+    const milliseconds = leastCpuMilliseconds(() => {
+      for (const text of texts) safeSecurityEvidenceValue(text);
+      safeSecurityEvidenceValue(new Array(1000).fill(texts[0]));
+      safeSecurityPlanValue({ list: new Array(1000).fill(texts[1]) });
+    }, CPU_BUDGET_MS);
+    expect(milliseconds).toBeLessThan(CPU_BUDGET_MS);
   });
 });
 
