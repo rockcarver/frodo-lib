@@ -2922,6 +2922,26 @@ releases missed):
   properties are secret is not used, which would be a later change. See
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1303).
 
+- **`frodo.idm.config.pushKbaConfig` takes the reader only.** It used to take an
+  optional `resultCallback` as its second argument and told it once how the push
+  ended: the error, or the answer of the tenant to the write. The argument is
+  gone. TypeScript refuses a call that passes it, with the error
+  `Expected 1 arguments, but got 2`. JavaScript ignores it: the call works, the
+  callback is never called, and there is no error and no warning, so a caller
+  that counted on it sees its own counters stay at 0, and a callback that threw
+  to end the push no longer ends it. What the callback was told for a failure is
+  the `error` of the one `PushOutcome` that the function returns, under the id
+  `selfservice.kba`, or under the path of the file when the file could not be
+  used; nothing is thrown for it, as before. What it was told for a success, the
+  answer of the tenant to the write, is not returned: read the entity with
+  `frodo.idm.config.readConfigEntity('selfservice.kba')`. The optional
+  `resultCallback` is also gone from the registry type of a push
+  (`FileSetPush`), which no other push used. The function exists only in the
+  5.0.0 prereleases, from 5.0.0-57, and the outcomes of a call without a
+  callback are unchanged. See
+  [the issue](https://github.com/rockcarver/frodo-lib/issues/1204) and
+  [the push of a file set takes no per-object result callback](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0033-the-push-of-a-file-set-takes-no-per-object-result-callback.md).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
