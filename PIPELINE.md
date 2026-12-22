@@ -22,7 +22,7 @@ flowchart TD
     B --> CPI["Cross-Platform Tests<br/>macOS Intel (macos-15-intel)"]
     T --> TG["Test gate<br/>required check"]
     G --> TG
-    CP --> CPG["Cross-Platform gate<br/>required check<br/>(one macOS job is enough)"]
+    CP --> CPG["Cross-Platform gate<br/>required check<br/>(a macOS job without a runner is forgiven)"]
     CPA --> CPG
     CPI --> CPG
 
@@ -374,32 +374,38 @@ validation, and the required checks stay `Build`, `Test gate`,
 
 `Cross-Platform gate` is the required check for the three cross-platform jobs.
 It runs after them (`if: ${{ !cancelled() }}`, like `Test gate`) and decides
-from the result of each of the three jobs, with no `continue-on-error` anywhere:
-a macOS job that fails, is cancelled or gets no runner stays red in the run,
-and only the gate accepts it, and only while the other macOS job succeeded. A
-job that gets no runner within the 15 minutes of the queue shows as cancelled
+from the result of each of the three jobs, with no `continue-on-error`
+anywhere. The rule in plain words: **a real test failure on one architecture
+keeps the gate red. Only a macOS runner that never started is forgiven**, and
+only while the other macOS job succeeded; the job stays red in the run and the
+gate prints a warning that names it.
+
+A job that gets no runner within the 15 minutes of the queue shows as cancelled
 in the checks of the pull request, but its result in `needs` is `abandoned`
 (seen in the first run of the pull request that added this gate:
 [run 51170122123](https://github.com/rockcarver/frodo-lib/actions/runs/51170122123)),
-so the gate accepts `failure`, `cancelled` and `abandoned` for the job that did
-not pass, and nothing else. When the classifier reported a code change:
+so `cancelled` and `abandoned` count as "got no runner". A macOS job that a
+person cancelled by hand while it ran has the same result and is forgiven the
+same way. When the classifier reported a code change:
 
 | Linux + Windows | macOS arm64 | macOS Intel | Gate |
 | --------------- | ----------- | ----------- | ---- |
 | success | success | success | passes |
-| success | success | failure, cancelled or abandoned | passes, with a warning that names the Intel job |
-| success | failure, cancelled or abandoned | success | passes, with a warning that names the arm64 job |
-| success | failure, cancelled or abandoned | failure, cancelled or abandoned | fails |
+| success | success | cancelled or abandoned | passes, with a warning that names the Intel job |
+| success | cancelled or abandoned | success | passes, with a warning that names the arm64 job |
+| success | cancelled or abandoned | cancelled or abandoned | fails |
+| success | failure | anything | fails, also when Intel succeeded |
+| success | anything | failure | fails, also when arm64 succeeded |
 | success | skipped | anything | fails |
 | success | anything | skipped | fails |
 | anything but success | anything | anything | fails |
 
-A skipped macOS job, or a result the gate does not know, fails the gate because
-both macOS jobs start on the same condition and have the same needs: a skip of
-one of them alone means the workflow changed, not that a runner was missing. When the classifier reported
-no code change, `Build` must have succeeded and all three jobs must have been
-skipped, as before. The first line of the log of the gate prints the result of
-every job.
+A skipped macOS job, or a result the gate does not know, fails the gate too:
+both macOS jobs start on the same condition and have the same needs, so a skip
+of one of them alone means the workflow changed, not that a runner was
+missing. When the classifier reported no code change, `Build` must have
+succeeded and all three jobs must have been skipped, as before. The first line
+of the log of the gate prints the result of every job.
 
 ### npm-release
 
@@ -407,10 +413,10 @@ every job.
 It needs `Build`, the `Test` matrix and `Cross-Platform gate`, and its `if`
 asks for the result of each of them next to `!cancelled()` instead of the
 implicit `success()`. GitHub skips a job when a job anywhere in its chain of
-`needs` failed, even if the jobs in between use `if: ${{ !cancelled() }}`
+`needs` did not succeed, even if the jobs in between use `if: ${{ !cancelled() }}`
 ([`jobs.<job_id>.needs`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds)):
-with the implicit condition, one failed macOS job that the gate accepts would
-skip the release, and skipping `Release` after the package is on npm leaves a
+with the implicit condition, one macOS job that got no runner and that the gate
+forgives would skip the release, and skipping `Release` after the package is on npm leaves a
 half-done release. `Release` and `Doc` are written the same way, and
 `src/pipelineWorkflow.test.ts` evaluates the three conditions.
 

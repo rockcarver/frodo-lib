@@ -837,7 +837,9 @@ describe('"Cross-Platform gate"', () => {
     'skipped',
     'unexpected',
   ];
-  const NOT_PASSED = ['failure', 'cancelled', 'abandoned'];
+  // The two results of a job that never started. Only these are forgiven, and
+  // only while the other macOS job passed: a 'failure' keeps the gate red.
+  const NO_RUNNER = ['cancelled', 'abandoned'];
   type Case = {
     build: string;
     changes: string;
@@ -870,12 +872,13 @@ describe('"Cross-Platform gate"', () => {
   const passes = (c: Case) => gate(c).status === 0;
 
   // Code changed: Linux and Windows must pass, and so must at least one macOS
-  // job. The other one may have failed, been cancelled or got no runner, but
-  // not have been skipped.
+  // job. The other one may have got no runner (cancelled or abandoned), but
+  // not have failed (a test that fails on one architecture stays red) or been
+  // skipped.
   const table: [string, Partial<Case>, boolean][] = [
     ['all four pass', {}, true],
-    ['arm64 passes, Intel fails', { intel: 'failure' }, true],
-    ['arm64 fails, Intel passes', { arm: 'failure' }, true],
+    ['arm64 passes, Intel fails', { intel: 'failure' }, false],
+    ['arm64 fails, Intel passes', { arm: 'failure' }, false],
     ['arm64 is cancelled, Intel passes', { arm: 'cancelled' }, true],
     ['arm64 passes, Intel is cancelled', { intel: 'cancelled' }, true],
     [
@@ -1000,7 +1003,7 @@ describe('"Cross-Platform gate"', () => {
   });
 
   bashTest(
-    'with code changed, passes exactly when Linux and Windows passed, one macOS job passed and the other passed, failed, was cancelled or got no runner',
+    'with code changed, passes exactly when Linux and Windows passed, one macOS job passed and the other passed or got no runner',
     () => {
       const wrong: string[] = [];
       for (const linuxWindows of RESULTS) {
@@ -1009,9 +1012,9 @@ describe('"Cross-Platform gate"', () => {
             const expected =
               linuxWindows === 'success' &&
               ((arm === 'success' &&
-                (intel === 'success' || NOT_PASSED.includes(intel))) ||
+                (intel === 'success' || NO_RUNNER.includes(intel))) ||
                 (intel === 'success' &&
-                  (arm === 'success' || NOT_PASSED.includes(arm))));
+                  (arm === 'success' || NO_RUNNER.includes(arm))));
             const c = { ...OK, linuxWindows, arm, intel };
             if (passes(c) !== expected) {
               wrong.push(
@@ -1068,22 +1071,22 @@ describe('"Cross-Platform gate"', () => {
   });
 
   bashTest(
-    'says which macOS job did not succeed and why it still passes',
+    'says which macOS job got no runner and why the gate still passes',
     () => {
-      const intelRed = gate({ ...OK, intel: 'failure' });
-      expect(intelRed.status).toBe(0);
-      expect(intelRed.stdout).toContain('::warning::');
-      expect(intelRed.stdout).toMatch(/Intel job ended 'failure'/);
-      expect(intelRed.stdout).toContain('arm64 job passed');
+      const intelNoRunner = gate({ ...OK, intel: 'abandoned' });
+      expect(intelNoRunner.status).toBe(0);
+      expect(intelNoRunner.stdout).toContain('::warning::');
+      expect(intelNoRunner.stdout).toMatch(
+        /Intel job got no runner \(result 'abandoned'\)/
+      );
+      expect(intelNoRunner.stdout).toContain('arm64 job passed');
 
       const armCancelled = gate({ ...OK, arm: 'cancelled' });
       expect(armCancelled.status).toBe(0);
-      expect(armCancelled.stdout).toMatch(/arm64 job ended 'cancelled'/);
+      expect(armCancelled.stdout).toMatch(
+        /arm64 job got no runner \(result 'cancelled'\)/
+      );
       expect(armCancelled.stdout).toContain('Intel job passed');
-
-      const armNoRunner = gate({ ...OK, arm: 'abandoned' });
-      expect(armNoRunner.status).toBe(0);
-      expect(armNoRunner.stdout).toMatch(/arm64 job ended 'abandoned'/);
     }
   );
 
@@ -1093,6 +1096,28 @@ describe('"Cross-Platform gate"', () => {
     expect(green.stdout).not.toContain('::warning::');
     expect(green.stdout).toContain('both macOS jobs (arm64, Intel) passed');
   });
+
+  bashTest(
+    'a failed macOS job keeps the gate red, also while the other one passed',
+    () => {
+      for (const [arm, intel] of [
+        ['success', 'failure'],
+        ['failure', 'success'],
+      ]) {
+        const red = gate({ ...OK, arm, intel });
+        expect({ arm, intel, status: red.status }).toEqual({
+          arm,
+          intel,
+          status: 1,
+        });
+        expect(red.stdout).toContain('::error::');
+        expect(red.stdout).toContain('a failure or a skip keeps the gate red');
+        expect(red.stdout).not.toContain('::warning::');
+        expect(red.stdout).toContain(`macos-arm64='${arm}'`);
+        expect(red.stdout).toContain(`macos-intel='${intel}'`);
+      }
+    }
+  );
 
   bashTest('names both macOS results in the error when neither passed', () => {
     const red = gate({ ...OK, arm: 'cancelled', intel: 'failure' });

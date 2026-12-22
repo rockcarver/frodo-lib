@@ -516,11 +516,12 @@ jobs:
   # job that gets none is cancelled after 15 minutes in the queue, and no
   # `timeout-minutes` changes that (see
   # https://github.com/actions/runner-images/issues/15291). The Intel runners
-  # are a separate pool. `Cross-Platform gate` passes when at least one of the
-  # two jobs passes, so one stalled pool blocks neither a merge nor a release.
-  # Neither job has `continue-on-error`: a job that fails or is cancelled stays
-  # red in the run, and only the gate accepts it, and only while the other
-  # passed. Keep the steps of both jobs identical to the matrix job above;
+  # are a separate pool. `Cross-Platform gate` passes when both jobs pass, or
+  # one passes and the other got no runner, so one stalled pool blocks neither
+  # a merge nor a release. A job that fails its tests keeps the gate red. Neither
+  # job has `continue-on-error`: a job that got no runner stays red in the run,
+  # and only the gate forgives it, and only while the other passed. Keep the
+  # steps of both jobs identical to the matrix job above;
   # src/pipelineWorkflow.test.ts compares them.
   test-cross-platform-macos-arm:
     name: 'Cross-Platform Tests (Credential File Permissions) (macos-latest)'
@@ -615,10 +616,11 @@ jobs:
   # 'Cross-Platform gate', not at the matrix job name.
   #
   # With code changes the gate passes when Linux and Windows passed and at
-  # least one of the two macOS jobs passed: a macOS job that failed, was
-  # cancelled or got no runner ('abandoned') is accepted only while the other
-  # one succeeded, and a macOS job that was skipped is never accepted. Without code changes every job must
-  # have been skipped. PIPELINE.md has the table.
+  # least one of the two macOS jobs passed: a macOS job that got no runner
+  # ('cancelled' or 'abandoned') is accepted only while the other one
+  # succeeded. A macOS job that failed or was skipped is never accepted, also
+  # while the other one passed. Without code changes every job must have been
+  # skipped. PIPELINE.md has the table.
   test-cross-platform-gate:
     name: 'Cross-Platform gate'
     needs: [build, changes, test-cross-platform, test-cross-platform-macos-arm, test-cross-platform-macos-intel]
@@ -657,22 +659,24 @@ jobs:
             echo "::error::Expected the Linux and Windows legs to succeed, got '${linux_windows}'"
             exit 1
           fi
-          # A macOS job that did not succeed ended 'failure', 'cancelled', or
-          # 'abandoned': that is what `needs` reports for a job that got no
-          # runner within the 15 minutes of the queue (seen on 2026-12-22,
-          # where the check run itself says "cancelled"). Any other result,
-          # a skip included, is not accepted.
-          not_passed() {
-            [ "$1" = "failure" ] || [ "$1" = "cancelled" ] || [ "$1" = "abandoned" ]
+          # Only a macOS job that never started is forgiven: 'cancelled' or
+          # 'abandoned'. `needs` reports a job that got no runner within the
+          # 15 minutes of the queue as 'abandoned' (seen on 2026-12-22, where
+          # the check run itself says "cancelled"). A 'failure', a skip and
+          # any other result of either macOS job fail the gate, also while the
+          # other macOS job passed: a test that fails on one architecture must
+          # stay red.
+          no_runner() {
+            [ "$1" = "cancelled" ] || [ "$1" = "abandoned" ]
           }
           if [ "${macos_arm}" = "success" ] && [ "${macos_intel}" = "success" ]; then
             echo "Linux, Windows and both macOS jobs (arm64, Intel) passed"
-          elif [ "${macos_arm}" = "success" ] && not_passed "${macos_intel}"; then
-            echo "::warning::The macOS Intel job ended '${macos_intel}'. Linux, Windows and the macOS arm64 job passed, which the gate accepts."
-          elif [ "${macos_intel}" = "success" ] && not_passed "${macos_arm}"; then
-            echo "::warning::The macOS arm64 job ended '${macos_arm}'. Linux, Windows and the macOS Intel job passed, which the gate accepts."
+          elif [ "${macos_arm}" = "success" ] && no_runner "${macos_intel}"; then
+            echo "::warning::The macOS Intel job got no runner (result '${macos_intel}'). Linux, Windows and the macOS arm64 job passed, which the gate accepts."
+          elif [ "${macos_intel}" = "success" ] && no_runner "${macos_arm}"; then
+            echo "::warning::The macOS arm64 job got no runner (result '${macos_arm}'). Linux, Windows and the macOS Intel job passed, which the gate accepts."
           else
-            echo "::error::Expected at least one macOS job to succeed and the other to succeed, fail or get no runner; got macos-arm64='${macos_arm}' macos-intel='${macos_intel}'"
+            echo "::error::Expected both macOS jobs to succeed, or one to succeed and the other to get no runner (cancelled or abandoned); a failure or a skip keeps the gate red. Got macos-arm64='${macos_arm}' macos-intel='${macos_intel}'"
             exit 1
           fi
 
