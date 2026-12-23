@@ -2581,6 +2581,29 @@ releases missed):
   changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
+- **A push of a file set takes a value inside a string literally.** A placeholder
+  `${NAME}` that stands inside a JSON string of a file is now filled with the value
+  as the content of that string (`readFileSetJson`, the one fill of the pushes of
+  file sets). Quotes, backslashes, newlines, control characters and JSON text
+  arrive as they are, and a value can no longer add a member or change the shape
+  of a file. Up to 5.0.0-83 the value was put into the text as it is, so such a
+  value failed the file with `not valid JSON`, was pushed changed with no error (a
+  typed `\n` became a line break), or added a member. What can differ for a
+  configuration repository:
+  - A value that was escaped by hand (`\"`, `\\`, `\n`) so that it would arrive
+    right is now read literally and arrives with its backslashes: give the value
+    as it is. A key set (`jwkSet`) that was escaped by hand is still read as
+    before.
+  - A placeholder that stands for a whole value, written without quotes
+    (`"count": ${COUNT}`), is filled as before: the value is put in as it is.
+  - The import of an IDM config object fills a `${NAME}` that is left a second
+    time (one that the file holds escaped, one in a script file, or one that a
+    value holds) for a name that the state holds, as before. For the pushes of
+    file sets the value goes in as the content of its string.
+  - Not changed: `frodo.utils.readJsonFile` and
+    `frodo.idm.config.importConfigEntities`, which the command line uses today, and
+    `importSubConfigEntity`, still put the value into the text as it is.
+  See [the issue](https://github.com/rockcarver/frodo-lib/issues/1408).
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret
@@ -2983,11 +3006,9 @@ releases missed):
     never from its name.
   - A push refuses a file whose `_id` is not one name that a request path can
     hold (the command sent whatever `_id` the file held).
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value with quotes,
-    backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add a member
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a variable is taken literally, quotes, newlines and JSON text
+    included (see the entry about values inside a string above), where the command
+    filled it into the JSON text of the file without escaping.
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
