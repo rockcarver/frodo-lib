@@ -2942,7 +2942,6 @@ releases missed):
   [the issue](https://github.com/rockcarver/frodo-lib/issues/1204) and
   [the push of a file set takes no per-object result callback](https://github.com/rockcarver/frodo-lib/blob/main/decisions/0033-the-push-of-a-file-set-takes-no-per-object-result-callback.md).
 
-
 - New in 5.x: `frodo.cloud.variable.pullVariablesConfig` and
   `pushVariablesConfig` (the ESV variables, Cloud only). They carry the logic that
   the config-manager commands of frodo-cli had for the variables, with the files
@@ -2974,7 +2973,19 @@ releases missed):
   - A push refuses a variable whose description or other text names an ESV that
     the tenant does not hold (`&{esv.<name>}` with no default), as every other
     push of a file set does, unless the state option that allows unresolved ESV
-    placeholders is on.
+    placeholders is on. The variables that the same push writes count as held, so
+    one of them may name another.
+  - A push writes the variables in the order of their ids (the command went in
+    the order of the file names).
+  - A pull gives an id that does not fit in a file name a shortened file name that
+    ends with a checksum of the whole id; a push reads the id from the file,
+    never from its name.
+  - A push refuses a file whose `_id` is not one name that a request path can
+    hold (the command sent whatever `_id` the file held).
+  - A known limit, as with the command: the value of a placeholder is filled into
+    the JSON text of a file without escaping, so a value that holds quotes,
+    backslashes, newlines or JSON cannot be pushed back yet
+    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
