@@ -1,4 +1,5 @@
 import type { State } from '../../../shared/State';
+import { debugMessage } from '../../../utils/Console';
 import { FrodoError } from '../../FrodoError';
 import { readJourneys as readTrees } from '../../JourneyOps';
 import {
@@ -404,9 +405,14 @@ function evaluatedBy(
  * its revision and type), `script:<id>` for each script that a node names,
  * `nodeType:<type>` for the script of a Node Designer node type, and
  * `callers:<name>` for the names of the journeys that evaluate the journey
- * itself. What was not read has no key. The lists of the scripts and the node
- * types are read here; the digests of a record are worked out when its `read`
- * is first asked for.
+ * itself. What was not read has no key, and no secret of a configuration is
+ * part of a digest. The lists of the scripts and the node types are read here;
+ * the digests of a record are worked out when its `read` is first asked for.
+ *
+ * A list that cannot be read, a refusal included, is not a failure of the
+ * source: a record that needs it gets no `read` at all, so that no later
+ * comparison can take what it was made of for unchanged, and a debug line names
+ * the read.
  */
 async function addReadDigests(
   records: SessionGateRecord[],
@@ -463,19 +469,40 @@ async function addReadDigests(
       namesScript ||= scriptNamedBy(answered.get(id)) !== undefined;
       designed ||= nodeType.startsWith(DESIGNER_NODE_TYPE);
     }
-  let scripts = new Map<string, string>();
-  let nodeTypes = new Map<string, string>();
-  try {
-    if (namesScript)
-      scripts = scriptDigests(await readers.readScripts({ state }));
-    if (designed)
-      nodeTypes = scriptDigests(await readers.readCustomNodes({ state }));
-  } catch (error) {
-    throw (
-      securityNotApplicable(error, state) ??
-      securityReadFailure('Error reading security journeys', error)
+  /** The digests of a list, or nothing when it cannot be read: never a failure of the source. */
+  const listed = async (
+    name: string,
+    read: () => Promise<unknown>
+  ): Promise<Map<string, string> | undefined> => {
+    try {
+      return scriptDigests(await read());
+    } catch {
+      try {
+        debugMessage({
+          message: `readJourneysSecuritySource: the read of ${name} failed, so the records that need them say nothing of what was read`,
+          state,
+        });
+      } catch {
+        // a debug line never fails a read
+      }
+      return undefined;
+    }
+  };
+  const scripts = namesScript
+    ? await listed('the scripts', () => readers.readScripts({ state }))
+    : new Map<string, string>();
+  const nodeTypes = designed
+    ? await listed('the Node Designer node types', () =>
+        readers.readCustomNodes({ state })
+      )
+    : new Map<string, string>();
+  /** Whether what was read of a journey cannot be said, for a list that it needs and that could not be read. */
+  const lacks = (name: string): boolean =>
+    nodesOf(name).some(
+      ({ id, nodeType }) =>
+        (!scripts && scriptNamedBy(answered.get(id)) !== undefined) ||
+        (!nodeTypes && nodeType.startsWith(DESIGNER_NODE_TYPE))
     );
-  }
 
   const digests = new Map<string, [string, string | undefined][]>();
   /** The digests of one journey alone. */
@@ -492,16 +519,19 @@ async function addReadDigests(
       const configuration = answered.get(id);
       found.push([
         `node:${id}`,
-        securityReadHash(configuration, { without: ['_rev', '_type'] }),
+        securityReadHash(configuration, {
+          without: ['_rev', '_type'],
+          configuration: true,
+        }),
       ]);
       const script = scriptNamedBy(configuration);
       if (script !== undefined)
-        found.push([`script:${script}`, scripts.get(script)]);
+        found.push([`script:${script}`, scripts?.get(script)]);
       // the id of a node type of Node Designer is its name without the prefix, and `-1`
       if (nodeType.startsWith(DESIGNER_NODE_TYPE))
         found.push([
           `nodeType:${nodeType}`,
-          nodeTypes.get(`${nodeType.slice(DESIGNER_NODE_TYPE.length)}-1`),
+          nodeTypes?.get(`${nodeType.slice(DESIGNER_NODE_TYPE.length)}-1`),
         ]);
     }
     digests.set(name, found);
@@ -516,7 +546,7 @@ async function addReadDigests(
     ].sort();
   for (const record of records) {
     const closure = evaluatedBy(record._id, calleesByName);
-    if (!closure) continue;
+    if (!closure || ((!scripts || !nodeTypes) && closure.some(lacks))) continue;
     securityReadLater(record, () =>
       securityReadMap([
         ...closure.flatMap(digestsOf),
@@ -542,10 +572,11 @@ async function addReadDigests(
  * journey names is read within what is left of the limit, for its digest only:
  * the analysis does not see it. Then the list of the scripts is read, when a
  * node of a record names a script, and the list of the Node Designer node
- * types, when a node of a record is of one; a list that cannot be read makes
- * the source unreadable. Each record says which wires lie on a way to Success
- * that no gate stops (`wires`, `labels`) and a digest of each thing that was
- * read of its journey and of those that it evaluates (`read`).
+ * types, when a node of a record is of one; a list that cannot be read does not
+ * fail the source, and the records that need it have no `read`. Each record says
+ * which wires lie on a way to Success that no gate stops (`wires`, `labels`)
+ * and a digest of each thing that was read of its journey and of those that it
+ * evaluates (`read`), with no secret in any of them.
  * The result is derived: configuration of nodes (scripts, secrets) does not
  * leave this function, only digests of it.
  *
@@ -649,15 +680,14 @@ export async function readJourneysSecuritySourceWithCoverage(
         )
       );
       settled.forEach((result, index) => {
-        const kept =
-          result.status === 'fulfilled' ? toNode(result.value) : undefined;
-        if (kept && kept._id === batch[index].id) {
-          if (forAnalysis) known.set(kept._id, kept);
-          answered.set(
-            kept._id,
-            (result as PromiseFulfilledResult<unknown>).value
-          );
-        } else failed.add(batch[index].id);
+        const answer = result.status === 'fulfilled' ? result.value : undefined;
+        const { id } = batch[index];
+        // a node that is read for its digest only is never projected for the analysis: what it holds cannot fail the read
+        const kept = forAnalysis ? toNode(answer) : undefined;
+        if ((forAnalysis ? kept?._id : securityOwnText(answer, '_id')) === id) {
+          if (kept) known.set(id, kept);
+          answered.set(id, answer);
+        } else failed.add(id);
       });
     }
   };

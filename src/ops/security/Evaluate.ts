@@ -1012,6 +1012,7 @@ function securityDataRead(
       securityReadHash(held.length === 1 ? held[0] : held, {
         without: ['_rev', '_type'],
         unordered: true,
+        configuration: true,
       }),
     ])
   );

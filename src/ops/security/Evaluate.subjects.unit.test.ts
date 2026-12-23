@@ -167,6 +167,18 @@ describe('what was read about the subject of a finding', () => {
     expect(more.validator).not.toBe(read.validator);
   });
 
+  it('holds no secret of the data: two sources that differ only in one give one digest', async () => {
+    const data = (secret: string) => ({
+      validator: [
+        { type: 'length-based', enabled: true, sharedSecret: secret },
+      ],
+    });
+    const one = await readOf('password.no-dictionary', data('planted-one'));
+    expect(await readOf('password.no-dictionary', data('planted-two'))).toEqual(
+      one
+    );
+  });
+
   it('is that of the list and of the element that a check selects from it', async () => {
     const select: SecurityCheck = {
       ...bundled('oauth2.client.password-grant'),

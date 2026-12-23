@@ -7,7 +7,7 @@
  * with nothing else, that the reads made for digests only come last and change no verdict, and that nothing of a
  * configuration leaves the source. A unit test: the readers are injected, no tenant, no recording.
  */
-import type { State } from '../../../shared/State';
+import StateImpl, { type State } from '../../../shared/State';
 import {
   config,
   FAILURE,
@@ -23,6 +23,7 @@ import {
 import { FrodoError } from '../../FrodoError';
 import { runSecurityChecks } from '../Evaluate';
 import { SECURITY_READ_COMBINED_KEY, securityReadHash } from '../ReadHash';
+import { scanSecurity } from '../SecurityOps';
 import {
   readJourneysSecuritySource,
   readJourneysSecuritySourceWithCoverage,
@@ -122,6 +123,27 @@ async function read(world: JourneysWorld, options: Members = {}) {
       result.records.map((record) => [record._id, record])
     ),
   };
+}
+
+/** A scan of the journey checks whose journeys are read from a world. */
+function scanOf(
+  world: JourneysWorld,
+  replaced: Partial<Record<keyof SecurityJourneyReaders, unknown>> = {}
+) {
+  const { readers } = countingReaders(world);
+  return scanSecurity({
+    state: StateImpl({
+      deploymentType: 'cloud',
+      host: 'https://openam-matrix.example.com/am',
+    }),
+    realm: 'alpha',
+    checks: JOURNEY_CHECKS.map((check) => check.id),
+    readSource: () =>
+      readJourneysSecuritySource({ state }, {
+        ...readers,
+        ...replaced,
+      } as SecurityJourneyReaders),
+  });
 }
 
 const readOf = async (made: Sample, name: string = 'main') =>
@@ -390,25 +412,211 @@ describe('the lists of scripts and node types', () => {
     expect(child.log).not.toContain('nodeTypes');
   });
 
-  it.each(['readScripts', 'readCustomNodes'])(
-    'make the source unreadable when %s fails or answers no list',
-    async (reader) => {
-      for (const answer of [
-        async () => {
-          throw new FrodoError('refused');
-        },
-        async () => ({}),
-      ]) {
-        const { readers } = countingReaders(worldOf(sample()));
-        await expect(
-          readJourneysSecuritySource({ state }, {
-            ...readers,
-            [reader]: answer,
-          } as SecurityJourneyReaders)
-        ).rejects.toThrow('Error reading security journeys');
+  /** A record without what it says was read. */
+  const withoutRead = (records: object[]) =>
+    records.map((record) => {
+      const { read, ...rest } = record as { read?: unknown };
+      return rest;
+    });
+
+  /** The ways a list of a tenant cannot be read. */
+  const UNREADABLE: [string, () => Promise<unknown>][] = [
+    [
+      'fails',
+      async () => {
+        throw new FrodoError('refused');
+      },
+    ],
+    ['answers no list', async () => ({})],
+  ];
+
+  /** The records of a world whose `reader` does not answer a list, and the debug lines of the read. */
+  async function readWithout(
+    reader: string,
+    answer: () => Promise<unknown>,
+    world: JourneysWorld = worldOf(sample())
+  ) {
+    const lines: unknown[] = [];
+    const { readers } = countingReaders(world);
+    const records = await readJourneysSecuritySource(
+      {
+        state: {
+          getDebugHandler: () => (line: unknown) => lines.push(line),
+        } as unknown as State,
+      },
+      { ...readers, [reader]: answer } as SecurityJourneyReaders
+    );
+    return {
+      records,
+      lines,
+      byName: Object.fromEntries(records.map((record) => [record._id, record])),
+    };
+  }
+
+  describe.each([
+    ['readScripts', 'the read of the scripts'],
+    ['readCustomNodes', 'the read of the Node Designer node types'],
+  ])('when %s cannot give a list', (reader, named) => {
+    it.each(UNREADABLE)(
+      'because it %s, the records that need it have no `read`, nothing else changes and a debug line says so',
+      async (_why, answer) => {
+        const whole = await read(worldOf(sample()));
+        const { records, byName, lines } = await readWithout(reader, answer);
+        expect(byName.main).not.toHaveProperty('read');
+        expect(byName.child.read).toEqual(whole.byName.child.read);
+        expect(byName.other.read).toEqual(whole.byName.other.read);
+        expect(withoutRead(records)).toEqual(withoutRead(whole.records));
+        expect(lines).toHaveLength(1);
+        expect(String(lines[0])).toContain(named);
       }
+    );
+
+    it('a journey that evaluates one that needs it has no `read` either', async () => {
+      const made = sample();
+      made.trees.push({
+        ...journey('caller', 'c', {
+          c: ref('InnerTreeEvaluatorNode', { true: SUCCESS }),
+        }),
+      });
+      made.nodes.c = { ...config('c', ['true']), tree: 'main' } as never;
+      const { byName } = await readWithout(
+        reader,
+        UNREADABLE[0][1],
+        worldOf(made)
+      );
+      expect(byName.caller).not.toHaveProperty('read');
+      expect(byName.child).toHaveProperty('read');
+    });
+  });
+
+  it('add no exit 2 to a scan: the findings and the coverage are those of a scan that could read them', async () => {
+    const open = () => {
+      const made = sample();
+      made.trees[1] = {
+        ...journey('child', 'check', {
+          check: ref('ValidatedUsernameNode', { outcome: SUCCESS }),
+        }),
+      };
+      return worldOf(made);
+    };
+    const whole = await scanOf(open());
+    const failed = await scanOf(open(), {
+      readScripts: UNREADABLE[0][1],
+      readCustomNodes: UNREADABLE[0][1],
+    });
+    expect(whole.findings.length).toBeGreaterThan(0);
+    expect(failed.exitCode).toBe(whole.exitCode);
+    expect(failed.exitCode).not.toBe(2);
+    expect(failed.coverage.sourcesUnreadable).toEqual([]);
+    expect(failed.findings).toEqual(whole.findings);
+  });
+
+  it('are not the only reads that cannot fail the source: a node read for its digest that answers something odd changes nothing', async () => {
+    const made = sample();
+    made.nodes.user = {
+      _id: 'user',
+      nodes: [{ _id: 'x', nodeType: { toString: null, valueOf: null } }],
+    } as never;
+    const odd = await read(worldOf(made));
+    const whole = await read(worldOf(sample()));
+    expect(withoutRead(odd.records)).toEqual(withoutRead(whole.records));
+  });
+});
+
+describe('a secret in a configuration', () => {
+  const encrypted = (data: string) => ({
+    $crypto: { type: 'x-simple-encryption', value: { data } },
+  });
+  const inUrl = (secret: string) =>
+    `https://alice:${secret}@openam-matrix.example.com/am`;
+  const SECRETS: [string, unknown, unknown][] = [
+    ['password', 'planted-one', 'planted-two'],
+    ['hmacSigningKey', 'planted-one', 'planted-two'],
+    ['clientSecret', 'planted-one', 'planted-two'],
+    ['apiKey', 'planted-one', 'planted-two'],
+    ['secretKey', 'planted-one', 'planted-two'],
+    ['sharedKey', 'planted-one', 'planted-two'],
+    ['key', 'planted-one', 'planted-two'],
+    ['bindPassword', ['planted-one'], ['planted-two']],
+    ['otp', 112233, 445566],
+    ['transportValue-encrypted', 'planted-one', 'planted-two'],
+    [
+      'headers',
+      { Authorization: 'Bearer planted-one' },
+      { Authorization: 'Bearer planted-two' },
+    ],
+    ['value', encrypted('planted-one'), encrypted('planted-two')],
+    ['url', inUrl('planted-one'), inUrl('planted-two')],
+  ];
+
+  const readWith = async (name: string, value: unknown) => {
+    const made = sample();
+    made.nodes.kid[name] = value;
+    return readOf(made);
+  };
+
+  it.each(SECRETS)(
+    'is not part of its digest, and that there is one is: %s',
+    async (name, one, two) => {
+      const first = await readWith(name, one);
+      expect(await readWith(name, two)).toEqual(first);
+      expect((await readWith(name, null))['node:kid']).not.toBe(
+        first['node:kid']
+      );
     }
   );
+
+  it.each([
+    ['excludeCredentials', true, false],
+    ['minimumPasswordLength', 8, 12],
+    ['passwordAttribute', 'password', 'userPassword'],
+    ['sessionDataKey', 'universalId', 'amlbCookie'],
+    [
+      'url',
+      'https://openam-matrix.example.com/am',
+      'https://openam-zion.example.com/am',
+    ],
+  ])(
+    'is not taken for what only sounds like one: %s',
+    async (name, one, two) => {
+      expect((await readWith(name, one))['node:kid']).not.toBe(
+        (await readWith(name, two))['node:kid']
+      );
+    }
+  );
+
+  it('is not looked for in the wiring of a journey: a node whose id is such a word counts like any other', async () => {
+    const wired = async (to: string) => {
+      const made = sample();
+      (made.trees[2] as { nodes: Record<string, unknown> }).nodes[
+        'login.password'
+      ] = ref('MessageNode', { true: to });
+      return (await readOf(made, 'other'))['journey:other'];
+    };
+    expect(await wired(SUCCESS)).not.toBe(await wired(FAILURE));
+  });
+
+  it('reaches neither a report, a baseline, a record nor what is said about a subject', async () => {
+    const made = sample();
+    made.trees[1] = {
+      ...journey('child', 'check', {
+        check: ref('ValidatedUsernameNode', { outcome: SUCCESS }),
+      }),
+    };
+    for (const [name, one] of SECRETS) made.nodes.kid[name] = one;
+    made.nodes.script.apiKey = 'planted-two';
+    const report = await scanOf(worldOf(made));
+    const { records } = await read(worldOf(made));
+    const { subjects } = await runSecurityChecks({
+      checks: JOURNEY_CHECKS,
+      readSource: () => records,
+      subjects: true,
+    });
+    expect(Object.keys(report.nextBaseline.findings).length).toBeGreaterThan(0);
+    const text = JSON.stringify([report, records, [...subjects.values()]]);
+    for (const secret of ['planted-one', 'planted-two', '112233'])
+      expect(text).not.toContain(secret);
+  });
 });
 
 describe('the reads made for digests only', () => {

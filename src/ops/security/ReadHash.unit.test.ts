@@ -63,6 +63,20 @@ describe('the digest of something read', () => {
     );
   });
 
+  it('takes no secret into the digest of configuration, and takes it into any other', () => {
+    const one = { password: 'planted-one', inner: [{ apiSecret: 'a' }] };
+    const two = { password: 'planted-two', inner: [{ apiSecret: 'b' }] };
+    expect(securityReadHash(one, { configuration: true })).toBe(
+      securityReadHash(two, { configuration: true })
+    );
+    expect(securityReadHash(one)).not.toBe(securityReadHash(two));
+    // an empty text, null and a switch hold nothing secret
+    const held = [{ secret: '' }, { secret: null }, { secret: false }, {}].map(
+      (value) => securityReadHash(value, { configuration: true })
+    );
+    expect(new Set(held).size).toBe(held.length);
+  });
+
   it('takes a member that is named `__proto__` for a member like any other', () => {
     const one = JSON.parse('{"__proto__":{"a":1}}');
     const two = JSON.parse('{"__proto__":{"a":2}}');
@@ -145,6 +159,20 @@ describe('a map of digests', () => {
     expect(
       securityReadMap(entries(SECURITY_READ_MAX_KEYS + 1).reverse())
     ).toEqual(combined);
+  });
+
+  it('takes a key for a name, also one that ends like a secret', () => {
+    const map = (digest: string) =>
+      securityReadMap(
+        Array.from(
+          { length: SECURITY_READ_MAX_KEYS + 1 },
+          (_, index): [string, string] => [
+            index === 0 ? 'node:login-password' : `node:${index}`,
+            index === 0 ? digest : 'x',
+          ]
+        )
+      );
+    expect(map('a')).not.toEqual(map('b'));
   });
 });
 

@@ -1686,6 +1686,7 @@ describe('what a plan can reach', () => {
         'getOAuth2Clients',
         'getRealms',
         'getService',
+        'isSecretMemberName',
         'readAuthenticationSettings',
         'readConfigEntity',
         'readCustomNodes',
