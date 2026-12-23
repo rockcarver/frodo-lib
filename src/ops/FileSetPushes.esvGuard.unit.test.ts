@@ -447,6 +447,19 @@ const ROWS: Row[] = [
     }),
   },
   {
+    // a provider has its entity id in `config` and no `_id` of its own: the push has its own loop, so it is a push without an engine
+    key: 'saml-providers',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/realm-config/saml/hosted/${name}.json`]: json({
+        config: { entityId: `urn:${name}`, ...members },
+        metadata: '<EntityDescriptor/>',
+      }),
+    }),
+  },
+  {
     key: 'saml-circles-of-trust',
     engine: 'list in every realm',
     names: ['a', 'b'],

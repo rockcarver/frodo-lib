@@ -161,6 +161,11 @@ import {
   remoteProxiesConfigType,
 } from './RemoteProxyOps';
 import {
+  pullSaml2ProvidersConfig,
+  pushSaml2ProvidersConfig,
+  saml2ProvidersConfigType,
+} from './Saml2Ops';
+import {
   pullScriptsConfig,
   pushScriptsConfig,
   scriptsConfigType,
@@ -1084,6 +1089,33 @@ describe('the registry of configuration types', () => {
     );
   });
 
+  it('lists the SAML2 providers, once, with the fields that their owner gave them: a type of every realm, dynamic, on every deployment, after the connector mappings in a pull', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === saml2ProvidersConfigType)
+    ).toHaveLength(1);
+    expect(saml2ProvidersConfigType).toEqual({
+      key: 'saml-providers',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 380,
+      importOrder: 1380,
+      pull: pullSaml2ProvidersConfig,
+      push: pushSaml2ProvidersConfig,
+    });
+  });
+
+  it('pushes the SAML2 providers before the circles of trust, which take only members that are providers of the realm', () => {
+    const keys = [...ConfigTypeRegistry]
+      .sort((a, b) => a.importOrder - b.importOrder)
+      .map(({ key }) => key);
+
+    expect(keys.indexOf('saml-providers')).toBeGreaterThan(-1);
+    expect(keys.indexOf('saml-providers')).toBeLessThan(
+      keys.indexOf('saml-circles-of-trust')
+    );
+  });
+
   it('lists the circles of trust, once, with the fields that their owner gave them: a type of every realm, dynamic, on every deployment, after the connector mappings in a pull', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === circlesOfTrustConfigType)
@@ -1120,7 +1152,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the circles of trust, the AI agents and the telemetry exporters', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the AI agents and the telemetry exporters', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1162,6 +1194,7 @@ describe('the registry of configuration types', () => {
       ['connector-definitions', 350, 40],
       ['agents', 360, 1360],
       ['connector-mappings', 370, 50],
+      ['saml-providers', 380, 1380],
       ['saml-circles-of-trust', 385, 1385],
       ['aiagents', 395, 1395],
       ['telemetry', 400, 1400],
@@ -1365,6 +1398,7 @@ describe('the module stays pure', () => {
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
       './RemoteProxyOps',
+      './Saml2Ops',
       './ScriptOps',
       './SecretStoreOps',
       './ServiceOps',
@@ -1391,6 +1425,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
     expect(imports).toContain('./RemoteProxyOps');
+    expect(imports).toContain('./Saml2Ops');
     expect(imports).toContain('./ScriptOps');
     expect(imports).toContain('./SecretStoreOps');
     expect(imports).toContain('./ServiceOps');

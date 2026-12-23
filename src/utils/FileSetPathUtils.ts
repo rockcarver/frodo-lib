@@ -254,6 +254,37 @@ export function fileNameOf(
 }
 
 /**
+ * The file name (without the extension) of an object of a type whose files are called as {@link safeFileNameUnderscore} makes
+ * them, `_` for every character that a file name cannot hold. An id keeps exactly that name when it is a valid file name with
+ * the suffix: the sanitizer cut nothing of it, and the name and the suffix are 255 bytes or less. Any other id gets a shortened
+ * name, the start of the whole name, `~` and the checksum of the complete id: two long ids that start alike have their own names
+ * (https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0027-a-name-that-does-not-fit-in-a-file-name-is-shortened-and-ends-with-a-checksum.md,
+ * a name that does not fit is shortened and ends with a checksum). The id has to be text (no lone surrogate, no control character).
+ * @param {string} id the complete id
+ * @param {string} suffix Optional. The longest suffix that the type puts after the name; the default is `.json`
+ * @returns {string} the file name without the extension, which is empty for the empty id
+ * @throws {Error} if the suffix is so long that a shortened name does not fit with it
+ */
+export function underscoredName(
+  id: string,
+  suffix: string = DEFAULT_SUFFIX
+): string {
+  const room = roomForCut(suffix);
+  // how many bytes the replacements take off the id, so that the length of the name is known before the sanitizer cuts it
+  let shorter = 0;
+  const name = sanitize(id, {
+    replacement: (piece) => {
+      shorter += Buffer.byteLength(piece) - 1;
+      return '_';
+    },
+  });
+  return Buffer.byteLength(id) - shorter + Buffer.byteLength(suffix) <=
+    MAX_PATH_SEGMENT_BYTES
+    ? name
+    : shortenedName(id, name, room);
+}
+
+/**
  * The segments of a path, as a path is read without a file system: the path is normalized (`.` and `a/..` go, `//`
  * becomes `/`) and split. A relative path keeps the `..` that lead it, because there is no working directory to resolve
  * them against.
