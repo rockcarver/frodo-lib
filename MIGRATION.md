@@ -3006,6 +3006,9 @@ releases missed):
     or a password, gets no file and one finding (the command wrote it as it was).
     The header values are placeholders, as before. A push sends what the file
     holds, secrets included.
+  - A pull writes every other `${` of an exporter, in a text or in a member name,
+    as `\${`, so that a push reads it as text (the command wrote it as it was, and
+    its push read it as a placeholder).
   - An exporter that cannot be written is a finding, and the others are written:
     an id that is not one name that a request path can hold, a member named
     `__proto__` (the command dropped such a header without a word), headers that
@@ -3015,6 +3018,14 @@ releases missed):
     exporter has already. A category that the tenant adds is a notice (the command
     failed for it). The file set owns the folder `telemetry/<category>` of each
     category that the answer holds and whose every exporter was written.
+  - An id with a `;` is not one name here: a pull gives no file for it and a push
+    refuses it (the command wrote `a;b.json` and sent its write to `.../a;b`).
+  - A second exporter with the id of another, or with a file name that is the
+    other's on a file system that ignores case, is a `collision` of the pull. Of
+    two with one id the first in the answer is written (the command wrote the later
+    one over it and said nothing); of two ids that differ only in case the one
+    that sorts first is written (the command wrote the one that the answer listed
+    first and failed the other).
   - The category of a file is its folder, exactly `otlp` or `splunk`: a folder
     with another name that holds a `.json` file is the error of one outcome, and
     nothing is sent for it (the command sent its files to that path).
@@ -3023,6 +3034,11 @@ releases missed):
     a slash or a question mark), and an `id` that a placeholder changed or wrote.
     The id is the one that the file holds and never the name of the file, and the
     later of two files of a category with one id fails.
+  - A push needs a file to be JSON as it is written: a placeholder outside a
+    text, such as `"port": ${PORT}`, is refused (the command filled the file first
+    and read it after).
+  - A push refuses a file that holds a member named `__proto__` (the command sent
+    the file without that member and said nothing).
   - A push refuses an exporter whose text names an ESV that the tenant does not
     hold (`&{esv.<name>}` with no default), as every other push of a file set
     does, unless the state option that allows unresolved ESV placeholders is on.
@@ -3039,7 +3055,9 @@ releases missed):
   - A known limit, as with the command: the value of a placeholder is filled into
     the JSON text of a file without escaping, so a header value with quotes,
     backslashes or newlines can fail, or be pushed changed without an error, and a
-    crafted value can add a member
+    crafted value can add a member or replace one that stands before the header in
+    the file, such as `endpoint` (not the id, which has to stay the one that the
+    file is written with)
     ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
 
 **Deprecation**:
