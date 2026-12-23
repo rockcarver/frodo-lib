@@ -2,8 +2,13 @@ import { types } from 'node:util';
 import { deriveState, type State } from '../../shared/State';
 import { FrodoError } from '../FrodoError';
 import { readJourneys } from '../JourneyOps';
-import { readNodes as readAllNodes, readNode as readOneNode } from '../NodeOps';
+import {
+  readNodes as readAllNodes,
+  readCustomNodes,
+  readNode as readOneNode,
+} from '../NodeOps';
 import { getRealms } from '../RealmOps';
+import { readScripts } from '../ScriptOps';
 import {
   assertSecurityRisk,
   compareSecurityBaseline,
@@ -310,6 +315,8 @@ export async function findSecurityFinding(
     readJourneys,
     readNodes: readAllNodes,
     readNode: readOneNode,
+    readScripts,
+    readCustomNodes,
     readOAuth2ClientPages,
     ...internals.readers,
   };
@@ -431,6 +438,8 @@ export async function findSecurityFinding(
                   : readers.readJourneys,
                 readNodes: readers.readNodes,
                 readNode: readers.readNode,
+                readScripts: readers.readScripts,
+                readCustomNodes: readers.readCustomNodes,
               }
             );
           coverage.journeys.push({ realm: run, ...read });

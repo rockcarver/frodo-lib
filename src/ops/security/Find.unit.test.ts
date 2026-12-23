@@ -1782,6 +1782,44 @@ describe('the journeys of a realm', () => {
     });
   });
 
+  it('reads the scripts that the nodes of its journeys name with the readers that it was given, as the read of a scan does', async () => {
+    const trees = [
+      journey('login', 'login.s', {
+        'login.s': ref('ScriptedDecisionNode', {
+          true: 'login.g',
+          false: FAILURE,
+        }),
+        'login.g': ref(GATE, BAD),
+      }),
+    ];
+    const scripted = () => ({
+      trees,
+      bulk: [],
+      singles: new Map<string, unknown>([
+        [
+          'login.s',
+          { ...config('login.s', ['true', 'false']), script: 'script-1' },
+        ],
+        ['login.g', config('login.g', OUTCOMES)],
+      ]),
+      scripts: [{ _id: 'script-1', script: 'dHJ1ZQ==' }],
+    });
+    const everything = await scanOfWorld(countingReaders(scripted()));
+    const target = everything.findings.find(
+      (finding) => finding.subject.id === 'login'
+    );
+    const counting = countingReaders(scripted());
+    const result = await findSecurityFinding(
+      { id: target?.id as string, realm: 'alpha', versions, state },
+      { readers: counting.readers }
+    );
+    expect(result.coverage.sourcesUnreadable).toEqual([]);
+    expect(result.findings).toEqual(
+      everything.findings.filter((finding) => finding.id === target?.id)
+    );
+    expect(counting.log.filter((line) => line === 'scripts')).toHaveLength(1);
+  });
+
   it('reads no node for an id that names no journey, and no source', async () => {
     const counting = countingReaders(world());
     const result = await findSecurityFinding(
