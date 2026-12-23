@@ -43,6 +43,7 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  notOneJsonValue,
   reachableTextOf,
   readerOf,
   restoreAdapter,
@@ -1218,7 +1219,7 @@ describe('pushTelemetryConfig', () => {
     expect(tenant.seen()).toEqual([]);
   });
 
-  it('refuses a file that is not JSON until its placeholders are filled, also when the fill would make it JSON', async () => {
+  it('takes a placeholder without quotes for a whole value, and sends the value', async () => {
     const tenant = pushTenant();
     tenant.state.setEnv('PORT', '4317');
 
@@ -1229,12 +1230,14 @@ describe('pushTelemetryConfig', () => {
       state: tenant.state,
     });
 
-    expect(
-      chainOf(outcomes[0].error).map((e) => (e as Error).message)
-    ).toContain(
-      'The file telemetry/otlp/a.json is not JSON until its placeholders are filled, so its id cannot be checked.'
-    );
-    expect(tenant.seen()).toEqual([]);
+    expect(outcomes).toEqual([{ id: 'otlp/zion-a' }]);
+    expect(sent(tenant)).toEqual([
+      {
+        method: 'PUT',
+        path: '/environment/telemetry/otlp/zion-a',
+        body: { id: 'zion-a', type: 'HTTP', port: 4317 },
+      },
+    ]);
   });
 
   it('writes a value that looks like a second id as the value of its header, so that it cannot send the write to another exporter', async () => {
@@ -1277,7 +1280,7 @@ describe('pushTelemetryConfig', () => {
     expect(
       chainOf(outcomes[0].error).map((e) => (e as Error).message)
     ).toContain(
-      'The file telemetry/otlp/a.json holds an id that its placeholders changed, which an id never does.'
+      'The file telemetry/otlp/a.json holds a placeholder in the name of a member.'
     );
     expect(tenant.seen()).toEqual([]);
   });
@@ -1437,7 +1440,7 @@ describe.each(['state', 'environment'] as const)(
         expect(failed?.error).toBeInstanceOf(FrodoError);
         expect(
           chainOf(failed?.error).map((e) => (e as Error).message)
-        ).toContain(`Error parsing JSON from ${path('x')}`);
+        ).toContain(notOneJsonValue(path('x')));
         expect(everythingOf(failed?.error)).not.toContain(FILL_SECRET_START);
         expect(parserErrors(failed?.error)).toEqual([]);
         expect(inspect(outcomes, { depth: null })).not.toContain(
@@ -1464,7 +1467,7 @@ describe.each(['state', 'environment'] as const)(
         chainOf(read.error)
           .map((e) => (e as Error).message)
           .join('\n')
-      ).toContain('is not JSON until its placeholders are filled');
+      ).toContain('its placeholders changed');
       expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
     });
   }

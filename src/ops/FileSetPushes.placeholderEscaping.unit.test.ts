@@ -191,14 +191,16 @@ describe('mergeList: what a value can do to the id of a file', () => {
     ]);
   });
 
-  it('still refuses a file whose id a placeholder of a member name changes', async () => {
+  it('refuses a file whose id a placeholder of a member name would change', async () => {
     const reads = await merge('{"_id": "a", "${KEY}": "other"}', {
       KEY: '_id',
     });
 
     expect(reads).toHaveLength(1);
     expect(reads[0].id).toBe('things/a.json');
-    expect(String(reads[0].error)).toContain('its placeholders changed');
+    expect(String(reads[0].error)).toContain(
+      'holds a placeholder in the name of a member'
+    );
   });
 
   it.each([

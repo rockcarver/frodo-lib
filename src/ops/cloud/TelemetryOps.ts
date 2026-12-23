@@ -42,6 +42,7 @@ import {
   isSelected,
   ownMemberOf,
   ownPlainMember,
+  parseAsWritten,
   readFileSetJson,
   runPerObject,
   selectionOf,
@@ -1019,9 +1020,9 @@ function listedPath(folder: string, name: string): string {
 /**
  * The exporter that a file holds, or the error that says why it holds none that can be written. No message holds a value of
  * the file: it can be what a placeholder was filled with. A value inside a string is the content of that string and cannot
- * close it, but a placeholder can still make the name of a member, and so give the file a second `id`: the file therefore has
- * to be JSON as it is written, with an `id` that holds no placeholder and that is the same after the fill, which is the rule
- * that the list functions of the engine have for an `_id`.
+ * close it, and a placeholder without quotes is one JSON value (the rules of `readFileSetJson`). The `id` that the file writes
+ * holds no placeholder and is the same after the fill, which is the rule that the list functions of the engine have for an
+ * `_id`: a placeholder never writes or changes an id.
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {string} options.path the path of the file
@@ -1052,14 +1053,8 @@ async function exporterOfFile({
   if (content === undefined) {
     throw new FrodoError(`The file ${path} does not exist.`);
   }
-  let written: unknown;
-  let isWrittenJson = true;
-  try {
-    const raw: unknown = JSON.parse(text);
-    written = isReadableObject(raw) ? ownMemberOf(raw, 'id') : undefined;
-  } catch {
-    isWrittenJson = false;
-  }
+  const raw = parseAsWritten(text);
+  const written = isReadableObject(raw) ? ownMemberOf(raw, 'id') : undefined;
   if (typeof written === 'string' && written.includes('${')) {
     throw new FrodoError(
       `The file ${path} holds an id with a placeholder opener, which an id never holds.`
@@ -1067,11 +1062,6 @@ async function exporterOfFile({
   }
   if (!isReadableObject(content)) {
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
-  }
-  if (!isWrittenJson) {
-    throw new FrodoError(
-      `The file ${path} is not JSON until its placeholders are filled, so its id cannot be checked.`
-    );
   }
   let data: Record<string, unknown>;
   try {

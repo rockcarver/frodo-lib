@@ -829,7 +829,7 @@ describe('mergePolicySetsConfig', () => {
 
     expect(problems(files.policySets).map(([, message]) => message)).toEqual([
       expect.stringMatching(/^Error parsing JSON from /),
-      `The file ${SET_FILE('alpha', 'zion')} is not JSON until its placeholders are filled, so its name cannot be checked.`,
+      `The file ${SET_FILE('alpha', 'zion')} holds a name that its placeholders write or change, which a name never does.`,
     ]);
   });
 
@@ -840,7 +840,7 @@ describe('mergePolicySetsConfig', () => {
       '{"name":"zion","${N}":"matrix"}',
       'name',
     ],
-  ])('refuses %s', async (_what, content, value) => {
+  ])('refuses %s', async (what, content, value) => {
     const tenant = routedTenant({});
     tenant.state.setEnv('N', value);
     const path = SET_FILE('alpha', 'zion');
@@ -851,7 +851,9 @@ describe('mergePolicySetsConfig', () => {
 
     expect(files.policySets[0].object).toBeUndefined();
     expect(files.policySets[0].error?.message).toBe(
-      `The file ${path} holds a name that its placeholders write or change, which a name never does.`
+      what.endsWith('member')
+        ? `The file ${path} holds a placeholder in the name of a member.`
+        : `The file ${path} holds a name that its placeholders write or change, which a name never does.`
     );
   });
 

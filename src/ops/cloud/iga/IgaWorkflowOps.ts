@@ -67,6 +67,7 @@ import {
   ownMemberOf,
   ownNameOf,
   ownPlainMember,
+  parseAsWritten,
   readFileSetJson,
   refusalOfListId,
   runPerObject,
@@ -1880,15 +1881,8 @@ function idOfWorkflowFile(
   text: string,
   path: string
 ): string {
-  let written: unknown;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    written = isJsonObject(parsed) ? ownMemberOf(parsed, 'id') : undefined;
-  } catch {
-    throw new FrodoError(
-      `The file ${path} is not JSON until its placeholders are filled, so its id cannot be checked.`
-    );
-  }
+  const parsed = parseAsWritten(text);
+  const written = isJsonObject(parsed) ? ownMemberOf(parsed, 'id') : undefined;
   const id = ownMemberOf(data, 'id');
   if (typeof id !== 'string' || id === '') {
     throw new FrodoError(`The file ${path} holds no id that is a text.`);

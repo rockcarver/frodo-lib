@@ -45,6 +45,7 @@ import {
   holdFillValues,
   HOST,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -864,7 +865,7 @@ describe('mergeTermsAndConditionsConfig', () => {
       }).catch((e) => e);
 
       expect(messagesOf(error)).toContain(
-        'are not the same after the placeholders are filled'
+        'holds a placeholder in the name of a member'
       );
     });
 
@@ -1009,14 +1010,14 @@ describe('mergeTermsAndConditionsConfig', () => {
           expect(asked).toEqual([JSON_PATH]);
         });
 
-        it('says that the names of the texts are not the same, when a placeholder makes one a number', async () => {
+        it('refuses a placeholder in the name of a text, when it would make one a number', async () => {
           const { outcomes } = await push(
             wrap(`{"x":{"file":"ok.html"},"\${PORT}":{"file":"ok.html"}}`),
             { PORT: '8080' }
           );
 
           expect(messagesOf(outcomes[0].error)).toContain(
-            'are not the same after the placeholders are filled'
+            'holds a placeholder in the name of a member'
           );
         });
 
@@ -1027,7 +1028,7 @@ describe('mergeTermsAndConditionsConfig', () => {
           );
 
           expect(messagesOf(outcomes[0].error)).toContain(
-            'are not the same after the placeholders are filled'
+            'holds a placeholder in the name of a member'
           );
           expect(asked).toEqual([JSON_PATH]);
         });
@@ -1064,19 +1065,30 @@ describe('mergeTermsAndConditionsConfig', () => {
       }
     );
 
-    it('refuses a reference of a file that is JSON only after its placeholders are filled, since the reference cannot be checked', async () => {
+    it('takes a placeholder without quotes beside a reference, and refuses a reference that one makes', async () => {
       const state = newState();
       state.setEnv('COUNT', '1');
-      const file =
-        '{"_id":"selfservice.terms","count":${COUNT},"versions":[{"version":"1.0","termsTranslations":{"en":{"file":"1.0/en.html"}}}]}';
+      state.setEnv('REFERENCE', '{"file":"1.0/en.html"}');
+      const fileWith = (translation: string) =>
+        `{"_id":"selfservice.terms","count":\${COUNT},"versions":[{"version":"1.0","termsTranslations":{"en":${translation}}}]}`;
+      const merge = (translation: string) =>
+        mergeTermsAndConditionsConfig({
+          reader: readerOf({
+            [JSON_PATH]: fileWith(translation),
+            [`${FOLDER}/1.0/en.html`]: 'x',
+          }),
+          state,
+        });
 
-      const error = await mergeTermsAndConditionsConfig({
-        reader: readerOf({ [JSON_PATH]: file, [`${FOLDER}/1.0/en.html`]: 'x' }),
-        state,
-      }).catch((e) => e);
+      const merged = await merge('{"file":"1.0/en.html"}');
+      const error = await merge('${REFERENCE}').catch((e) => e);
 
+      expect(merged.idm[ID]).toMatchObject({
+        count: 1,
+        versions: [{ version: '1.0', termsTranslations: { en: 'x' } }],
+      });
       expect(messagesOf(error)).toContain(
-        'is not JSON until its placeholders are filled'
+        'a reference is never made by a placeholder'
       );
     });
 
@@ -1129,7 +1141,7 @@ describe('mergeTermsAndConditionsConfig', () => {
           );
 
           expect(error).toBeInstanceOf(FrodoError);
-          expect(error.message).toBe(`Error parsing JSON from ${JSON_PATH}`);
+          expect(error.message).toBe(notOneJsonValue(JSON_PATH));
           expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
           expect(chainOf(error).some((e) => e instanceof SyntaxError)).toBe(
             false

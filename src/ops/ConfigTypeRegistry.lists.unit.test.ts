@@ -60,6 +60,7 @@ import {
   HOST,
   IDM_SCOPE,
   newState,
+  notOneJsonValue,
   readerOf,
   restoreAdapter,
   ROUND_TRIP_TEXTS,
@@ -965,27 +966,28 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
 
       expect(reads).toHaveLength(1);
       expect(reads[0].id).toBe(path('x'));
-      expect(messagesOf(reads[0].error)).toContain('its placeholders changed');
+      expect(messagesOf(reads[0].error)).toContain(
+        'holds a placeholder in the name of a member'
+      );
       expect(everythingOf(reads[0].error)).not.toContain(row.idOf('other'));
     });
 
-    it('refuses a file that is JSON only after its placeholders are filled, so that its `_id` cannot be checked', async () => {
+    it('takes a placeholder without quotes for a value, and refuses one that makes the `_id`', async () => {
       const state = newState();
-      state.setEnv('INJECTED', '1');
+      state.setEnv('COUNT', '1');
+      state.setEnv('WHOLE_ID', JSON.stringify(row.idOf('ko')));
 
       const reads = await merge(
         {
-          [path('x')]:
-            `{"_id":${JSON.stringify(row.idOf('a'))},"x":\${INJECTED}}`,
+          [path('x')]: `{"_id":${JSON.stringify(row.idOf('a'))},"x":\${COUNT}}`,
+          [path('y')]: '{"_id":${WHOLE_ID}}',
         },
         state
       );
 
-      expect(reads).toHaveLength(1);
-      expect(reads[0].id).toBe(path('x'));
-      expect(messagesOf(reads[0].error)).toContain(
-        'is not JSON until its placeholders are filled'
-      );
+      expect(reads.map((read) => read.id)).toEqual([row.idOf('a'), path('y')]);
+      expect(reads[0]).toMatchObject({ object: { x: 1 } });
+      expect(messagesOf(reads[1].error)).toContain('its placeholders changed');
     });
 
     it('does not stop at a file that the reader cannot read: it is the result of its own, with the cause, and the others are read', async () => {
@@ -1088,9 +1090,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
             row.idOf('fr'),
           ]);
           expect(reads[0].error).toBeInstanceOf(FrodoError);
-          expect(reads[0].error?.message).toBe(
-            `Error parsing JSON from ${path('x')}`
-          );
+          expect(reads[0].error?.message).toBe(notOneJsonValue(path('x')));
           expect(everythingOf(reads[0].error)).not.toContain(FILL_SECRET_START);
           expect(parserErrors(reads[0].error)).toEqual([]);
           expect(reads[1].error).toBeUndefined();
@@ -1123,7 +1123,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           ).toEqual([`PUT ${row.putUrlOf(row.idOf('fr'))}`]);
           expect(failed.error).toBeInstanceOf(FrodoError);
           expect(messagesOf(failed.error)).toContain(
-            `Error parsing JSON from ${path('x')}`
+            notOneJsonValue(path('x'))
           );
           expect(everythingOf(failed.error)).not.toContain(FILL_SECRET_START);
           expect(parserErrors(failed.error)).toEqual([]);
@@ -1147,9 +1147,7 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
           state,
         });
 
-        expect(messagesOf(read.error)).toContain(
-          'is not JSON until its placeholders are filled'
-        );
+        expect(messagesOf(read.error)).toContain('its placeholders changed');
         expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
       });
     }

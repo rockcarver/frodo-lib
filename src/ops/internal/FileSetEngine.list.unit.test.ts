@@ -31,6 +31,7 @@ import {
   FILL_SECRET,
   FILL_SECRET_START,
   holdFillValues,
+  notOneJsonValue,
   reachableTextOf,
   readerOf,
   restoreAdapter,
@@ -835,7 +836,7 @@ describe('the options of a list for files that a person writes placeholders into
     return state;
   };
 
-  it('are off for a type that names none: an id with a placeholder and a file that is not JSON before the fill are refused, and only `.json` is read', async () => {
+  it('are off for a type that names none: an id with a placeholder is refused, a value without quotes is taken all the same, and only `.json` is read', async () => {
     const reads = await mergeList({
       ...LOCALES,
       reader: readerOf(FILES),
@@ -847,9 +848,10 @@ describe('the options of a list for files that a person writes placeholders into
       'locales/b.json',
     ]);
     expect(reads[0].error?.message).toContain('placeholder opener');
-    expect(reads[1].error?.message).toContain(
-      'is not JSON until its placeholders are filled'
-    );
+    expect(reads[1]).toMatchObject({
+      id: 'uilocale/b',
+      object: { value: 'text' },
+    });
   });
 
   it('fill before the read and take the ending in any letter case, for the merge and for the merge that writes', async () => {
@@ -1788,13 +1790,13 @@ describe('mergeList', () => {
 
       expect(one.id).toBe('locales/a.json');
       expect(one.error?.message).toBe(
-        'The file locales/a.json holds an _id that its placeholders changed, which an id never does.'
+        'The file locales/a.json holds a placeholder in the name of a member.'
       );
       expect(everythingOf(one.error)).not.toContain(CANARY);
       expect(everythingOf(one.error)).not.toContain('zz-4711');
     });
 
-    it('refuses a file that is JSON only when its placeholders are filled, because its id cannot be checked', async () => {
+    it('refuses an id that a placeholder without quotes makes', async () => {
       const given = stateOf();
       given.setEnv('CANARY_NAME', `"uilocale/${CANARY}"`);
 
@@ -1806,7 +1808,7 @@ describe('mergeList', () => {
 
       expect(one.id).toBe('locales/a.json');
       expect(one.error?.message).toBe(
-        'The file locales/a.json is not JSON until its placeholders are filled, so its _id cannot be checked.'
+        'The file locales/a.json holds an _id that its placeholders changed, which an id never does.'
       );
       expect(everythingOf(one.error)).not.toContain(CANARY);
     });
@@ -1847,9 +1849,7 @@ describe('mergeList', () => {
               { id: 'uilocale/b', path: 'locales/b.json', ok: true },
             ]);
             const error = reads[0].error;
-            expect(error?.message).toBe(
-              'Error parsing JSON from locales/a.json'
-            );
+            expect(error?.message).toBe(notOneJsonValue('locales/a.json'));
             expect(everythingOf(error)).not.toContain(FILL_SECRET_START);
             expect(
               chainOf(error).filter((e) => e instanceof SyntaxError)
@@ -1875,7 +1875,7 @@ describe('mergeList', () => {
           });
 
           expect(one.error?.message).toBe(
-            'The file locales/a.json is not JSON until its placeholders are filled, so its _id cannot be checked.'
+            'The file locales/a.json holds an _id that its placeholders changed, which an id never does.'
           );
           expect(everythingOf(one.error)).not.toContain(FILL_SECRET_START);
         });

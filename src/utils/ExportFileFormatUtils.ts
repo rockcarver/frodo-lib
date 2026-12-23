@@ -224,6 +224,35 @@ function isInStringAfter(piece: string, inString: boolean): boolean {
 }
 
 /**
+ * The text of a JSON file as it is written, for a look at what the file says before its placeholders are filled: every
+ * placeholder that stands for a whole value (outside a string) is read as `null`, and everything else stays as it is, byte for
+ * byte, a placeholder inside a string and an escaped `\\${` included. Nothing is looked up. What is inside a string is told as
+ * {@link resolvePlaceholders} tells it. The result is JSON when the file is JSON once each of those placeholders is one value
+ * that stands where a value stands.
+ * @param {string} content the text
+ * @returns {string} the text, with `null` for every placeholder that stands for a whole value
+ */
+export function wholeValuePlaceholdersAsNull(content: string): string {
+  let written = '';
+  let from = 0;
+  let inString = false;
+  for (const found of content.matchAll(PLACEHOLDER_IN_TEXT)) {
+    const placeholder = found[0];
+    const before = content.slice(from, found.index);
+    inString = isInStringAfter(before, inString);
+    if (placeholder.startsWith('\\\\')) {
+      // an escaped placeholder is text of the file like any other
+      inString = isInStringAfter(placeholder, inString);
+      written += before + placeholder;
+    } else {
+      written += before + (inString ? placeholder : 'null');
+    }
+    from = found.index + placeholder.length;
+  }
+  return written + content.slice(from);
+}
+
+/**
  * Fill the placeholders of a text. A placeholder is `${NAME}`: it is replaced by the value that the lookup gives for NAME. For
  * `${BASE64:NAME}` the lookup is asked for NAME and the value it gives is decoded from Base64 (UTF-8) before it is used. A
  * placeholder that is escaped with two backslashes in front (`\\${NAME}`) is not filled and is written without them (`${NAME}`). The

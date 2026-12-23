@@ -55,6 +55,7 @@ import {
   ownMemberOf,
   ownNameOf,
   ownPlainMember,
+  parseAsWritten,
   readFileSetJson,
   realmFolderIfName,
   realmsOfTree,
@@ -1890,21 +1891,10 @@ async function objectOfFile({
   if (content === undefined) {
     throw new FrodoError(`The file ${path} does not exist.`);
   }
-  let written: string | undefined;
-  let isWrittenJson = true;
-  try {
-    written = ownTextOf(JSON.parse(text), member);
-  } catch {
-    isWrittenJson = false;
-  }
   if (!isEntryObject(content)) {
     throw new FrodoError(`The file ${path} does not hold a JSON object.`);
   }
-  if (!isWrittenJson) {
-    throw new FrodoError(
-      `The file ${path} is not JSON until its placeholders are filled, so its ${member} cannot be checked.`
-    );
-  }
+  const written = ownTextOf(parseAsWritten(text), member);
   const id = ownTextOf(content, member);
   if (id === undefined) {
     throw new FrodoError(`The file ${path} holds no ${member} that is a text.`);

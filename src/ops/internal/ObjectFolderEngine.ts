@@ -1,8 +1,5 @@
 import { type State } from '../../shared/State';
-import {
-  parseExportJson,
-  withTrailingNewline,
-} from '../../utils/ExportFileFormatUtils';
+import { withTrailingNewline } from '../../utils/ExportFileFormatUtils';
 import {
   assertFileSetPath,
   isOneSafeSegment,
@@ -38,6 +35,7 @@ import {
   isSelected,
   ownMemberOf,
   ownNameOf,
+  parseAsWritten,
   readFileSetJson,
   refusalOfListId,
   runPerObject,
@@ -542,13 +540,8 @@ function shownIdOf(
 ): string | undefined {
   // nothing can have been filled in a text that holds no `${`
   if (!given.includes('${')) return undefined;
-  let text: unknown;
-  try {
-    text = (parseExportJson(given) as Record<string, unknown>)[idProperty];
-  } catch {
-    // the file is JSON only once its placeholders are filled, so the text of the id cannot be told: the path names the folder
-    return path;
-  }
+  // an id that a placeholder without quotes made is `null` as it is written, so the path names the folder
+  const text = (parseAsWritten(given) as Record<string, unknown>)[idProperty];
   if (text === id) return undefined;
   return typeof text === 'string' ? text : path;
 }
@@ -566,7 +559,7 @@ function shownIdOf(
  * @param {string} given the text of the JSON as the reader gave it, before the placeholders were filled
  * @param {FileSetReader} reader the reader of the file set
  * @param {State} state the state, which the check of the ESVs is told the names of the placeholders that the files wrote with
- * @throws {FrodoError} if the JSON is not JSON until its placeholders are filled, a reference was not written by the file or leaves the folder, or a file cannot be read, does not exist or is not text; no message holds a reference
+ * @throws {FrodoError} if the JSON is not JSON as it is written, a reference was not written by the file or leaves the folder, or a file cannot be read, does not exist or is not text; no message holds a reference
  */
 export async function readReferencedTexts({
   references,
@@ -596,8 +589,10 @@ export async function readReferencedTexts({
     } else {
       if (written === undefined) {
         try {
-          written = parseExportJson(given) as Record<string, unknown>;
+          // a placeholder without quotes is `null` here, so a reference that it made is not one that the file wrote
+          written = parseAsWritten(given) as Record<string, unknown>;
         } catch (error) {
+          // only for a caller that did not read the JSON as `readFileSetJson` or `mergeList` do, which refuse such a file
           throw new FrodoError(
             `The file ${path} is not JSON until its placeholders are filled, so the references to its files cannot be checked.`,
             error
