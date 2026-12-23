@@ -17,6 +17,7 @@ import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { circlesOfTrustConfigType } from './CirclesOfTrustOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
+import { telemetryConfigType } from './cloud/TelemetryOps';
 import { variablesConfigType } from './cloud/VariablesOps';
 import { connectorDefinitionsConfigType } from './ConnectorOps';
 import { emailTemplatesConfigType } from './EmailTemplateOps';
@@ -91,4 +92,5 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   connectorMappingsConfigType,
   circlesOfTrustConfigType,
   aiAgentsConfigType,
+  telemetryConfigType,
 ];

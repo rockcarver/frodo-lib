@@ -3062,6 +3062,75 @@ releases missed):
     breaking change for a value that was escaped by hand, see the entry about
     values inside a string above).
 
+- New in 5.x: `frodo.cloud.telemetry.pullTelemetryConfig` and
+  `pushTelemetryConfig` (the telemetry log exporters, Cloud only). They carry the
+  logic that the config-manager commands of frodo-cli had for them, with the files
+  that the commands wrote, `telemetry/<category>/<id>.json`, and the same
+  placeholders for the header values, `${TELEMETRY_HEADER_<CATEGORY>_<ID>_<HEADER>}`.
+  Nothing is removed. Both take the category first, `otlp` or `splunk` (all
+  categories when it is left out; another value is refused, where the command
+  found nothing), and an optional `select`, `{ id }`. The functions differ from
+  the commands in these ways:
+  - A secret is never written: an exporter whose `token`, `basicAuth.password` or
+    another member whose name holds a secret is in the clear (not empty, and not a
+    reference `&{name}` or an encrypted value), or whose endpoint holds a user name
+    or a password, gets no file and one finding (the command wrote it as it was).
+    The header values are placeholders, as before. A push sends what the file
+    holds, secrets included.
+  - A pull writes every other `${` of an exporter, in a text or in a member name,
+    as `\${`, so that a push reads it as text (the command wrote it as it was, and
+    its push read it as a placeholder).
+  - An exporter that cannot be written is a finding, and the others are written:
+    an id that is not one name that a request path can hold, a member named
+    `__proto__` (the command dropped such a header without a word), headers that
+    are not an object, a header name that a placeholder cannot hold (a `}`, a
+    `${`, a quote, a backslash, a control character or a line separator), two
+    headers with one placeholder name, or a header whose placeholder another
+    exporter has already. A category that the tenant adds is a notice (the command
+    failed for it). The file set owns the folder `telemetry/<category>` of each
+    category that the answer holds and whose every exporter was written.
+  - An id with a `;` is not one name here: a pull gives no file for it and a push
+    refuses it (the command wrote `a;b.json` and sent its write to `.../a;b`).
+  - A second exporter with the id of another, or with a file name that is the
+    other's on a file system that ignores case, is a `collision` of the pull. Of
+    two with one id the first in the answer is written (the command wrote the later
+    one over it and said nothing); of two ids that differ only in case the one
+    that sorts first is written (the command wrote the one that the answer listed
+    first and failed the other).
+  - The category of a file is its folder, exactly `otlp` or `splunk`: a folder
+    with another name that holds a `.json` file is the error of one outcome, and
+    nothing is sent for it (the command sent its files to that path).
+  - A push refuses a file that holds no `id` of its own (the command wrote it to
+    an exporter named `undefined`), an `id` that is not one name (the command sent
+    a slash or a question mark), and an `id` that a placeholder changed or wrote.
+    The id is the one that the file holds and never the name of the file, and the
+    later of two files of a category with one id fails.
+  - A push needs a file to be JSON as it is written: a placeholder outside a
+    text, such as `"port": ${PORT}`, is refused (the command filled the file first
+    and read it after).
+  - A push refuses a file that holds a member named `__proto__` (the command sent
+    the file without that member and said nothing).
+  - A push refuses an exporter whose text names an ESV that the tenant does not
+    hold (`&{esv.<name>}` with no default), as every other push of a file set
+    does, unless the state option that allows unresolved ESV placeholders is on.
+  - A push writes the exporters of `otlp` before those of `splunk`, each in the
+    order of the ids (the command went in the order of the file names). The
+    outcome of a file is a `PushOutcome` with the id `<category>/<id>`, or the
+    path of a file that could not be used. A tenant that allows one exporter
+    refuses the next, which is the error of its outcome; the others are written.
+  - `select` matches the `id` that a file holds. The command picked the file by
+    its name, `<id>.json`, so a file whose name is not its id is selected by the
+    id in it, not by the name.
+  - A pull gives an id that does not fit in a file name a shortened file name that
+    ends with a checksum of the whole id.
+  - A known limit, as with the command: the value of a placeholder is filled into
+    the JSON text of a file without escaping, so a header value with quotes,
+    backslashes or newlines can fail, or be pushed changed without an error, and a
+    crafted value can add a member or replace one that stands before the header in
+    the file, such as `endpoint` (not the id, which has to stay the one that the
+    file is written with)
+    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
