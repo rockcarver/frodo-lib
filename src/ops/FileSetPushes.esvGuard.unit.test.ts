@@ -335,6 +335,12 @@ const ROWS: Row[] = [
     make: inFolder('internal-roles', (name) => name),
   },
   {
+    key: 'service-objects',
+    engine: 'list',
+    names: ['a', 'b'],
+    make: inFolder('service-objects/alpha_user', (name) => name),
+  },
+  {
     key: 'locales',
     engine: 'list',
     names: ['a', 'b'],

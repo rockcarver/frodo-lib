@@ -1,0 +1,17 @@
+{
+  "alpha_user": [
+    {
+      "searchField": "userName",
+      "searchValue": "svc.zion",
+      "fields": ["userName", "givenName", "sn", "mail", "authzRoles"],
+      "overrides": { "password": "${ZION_SERVICE_PASSWORD}" }
+    }
+  ],
+  "alpha_role": [
+    {
+      "searchField": "name",
+      "searchValue": "Operators",
+      "fields": ["name", "description"]
+    }
+  ]
+}

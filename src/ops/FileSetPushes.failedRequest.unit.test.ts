@@ -83,6 +83,7 @@ import {
 } from './IdmConfigOps';
 import { pushInternalRolesConfig } from './InternalRoleOps';
 import { pushJourneys } from './JourneyOps';
+import { pushServiceObjectsConfig } from './ManagedObjectOps';
 import { pushManagedObjectsConfig } from './ManagedObjectSchemaOps';
 import { pushConnectorMappingsConfig } from './MappingOps';
 import { pushCustomNodesConfig } from './NodeOps';
@@ -425,6 +426,14 @@ const ROWS: Row[] = [
     id: 'zion',
     files: { 'internal-roles/zion.json': textOf({ _id: 'zion' }) },
     push: pushInternalRolesConfig,
+  },
+  {
+    type: 'service objects',
+    id: 'alpha_user/zion',
+    files: {
+      'service-objects/alpha_user/zion.json': textOf({ _id: 'zion' }),
+    },
+    push: pushServiceObjectsConfig,
   },
   {
     type: 'cookie domains',
@@ -1204,6 +1213,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'IDM authentication configuration': 'idm-authentication',
   locales: 'locales',
   'internal roles': 'internal-roles',
+  'service objects': 'service-objects',
   'connector definitions': 'connector-definitions',
   'remote proxies': 'remote-proxies',
   'connector mappings': 'connector-mappings',
@@ -1263,6 +1273,7 @@ const TYPES_THAT_LIST = new Set([
   'schedules',
   'locales',
   'internal roles',
+  'service objects',
   'connector definitions',
   'remote proxies',
   'connector mappings',
