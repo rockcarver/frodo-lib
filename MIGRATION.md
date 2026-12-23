@@ -3001,7 +3001,8 @@ releases missed):
   - A `${` in a text of a circle is written escaped and comes back as typed on a
     push. The command wrote it raw, and a push tried to fill it.
   - A circle whose id is no file name (one that holds `C:`) gets an encoded file
-    name (`ABC%3Ax.json`); a pull without a config file skipped it with a warning.
+    name (`ABC%3Ax.json`); the command skipped it with a warning when it pulled
+    every circle.
   - An id that holds `?`, `#` or `%`, or starts with a blank or `;`, is a finding
     and no request is sent for it; the command put it into the path of a request.
   - Of two files with one `_id`, or with ids that differ only in case, the first
@@ -3020,7 +3021,11 @@ releases missed):
   - A known limit, as with the command: the value of a placeholder is filled into
     the JSON text of a file without escaping, so a value with quotes,
     backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add a member, such as a second `trustedProviders`
+    and a crafted value can add or replace a property of the circle in its file.
+    So it can put any SAML2 provider of the realm into a circle, also into one
+    that exists, and so widen trust (a provider that the realm lacks is still
+    left out). In a circle that is created it can change other properties too,
+    such as its status. The `_id` of a circle cannot be changed
     ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
 
 **Deprecation**:
