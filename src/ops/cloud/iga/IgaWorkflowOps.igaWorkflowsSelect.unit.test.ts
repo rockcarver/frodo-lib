@@ -139,6 +139,16 @@ describe('the pull of one workflow', () => {
     expect(result.findings).toEqual([]);
   });
 
+  it('says nothing about the holes of a sparse list when a workflow is selected', () => {
+    const list: unknown[] = [workflow('a'), workflow('b')];
+    list.length = 5;
+
+    const result = select(list, { id: 'a' });
+
+    expect(paths(result)).toEqual([fileOf('a')]);
+    expect(result.findings).toEqual([]);
+  });
+
   it('keeps an entry without a usable id when the selection names it by its name', () => {
     const result = select([{ name: 'zion' }, workflow('b', { name: 'x' })], {
       name: 'zion',
@@ -363,6 +373,25 @@ describe('the push of one workflow', () => {
 });
 
 describe('a selection that is refused', () => {
+  it('is refused before the tenant is asked whether it has IGA: a pull gives the refused finding and a push throws', async () => {
+    const tenant = tenantWith();
+    tenant.state.setIsIGA(false);
+    const selection = { prefixes: ['a'] } as ObjectSelector;
+
+    const pulled = await pullIgaWorkflowsConfig({
+      select: selection,
+      state: tenant.state,
+    });
+    const pushed = pushIgaWorkflowsConfig({
+      reader: countingReader(goldenFiles()).reader,
+      select: selection,
+      state: tenant.state,
+    });
+
+    expect(pulled.findings.map(({ kind }) => kind)).toEqual(['refused']);
+    await expect(pushed).rejects.toThrow('this type does not take');
+  });
+
   const PREFIXES = [['prefixes', () => ({ prefixes: ['a'] })]] as const;
 
   it.each([...HOSTILE_SELECTIONS, ...PREFIXES])(

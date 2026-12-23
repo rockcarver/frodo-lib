@@ -3315,14 +3315,17 @@ releases missed):
     it with a message).
   - A push reads the folders and the steps in the order of their names, as the
     command did. A workflow that is read only is a `skipped` outcome (the command
-    printed that it skipped it). Publishing removes the draft that the tenant holds
-    of the workflow, as before.
+    printed that it skipped it). As with the command, a draft that the tenant holds
+    besides a published workflow is not read, kept or written again.
   - A push refuses a folder whose script reference names a file that is not there
     (the command sent the reference object to the tenant), a reference that a
-    placeholder makes, a JSON file that is not an object or that is not JSON until
-    its placeholders are filled, an id that is not one name or is written or
-    changed by a placeholder, and the later of two folders with one id, also in
-    another case (the command wrote both).
+    placeholder makes, a JSON file that is not an object, a workflow file (and the
+    file of a step that refers to a script) that is not JSON until its
+    placeholders are filled, an id that is not one name or is written or changed by
+    a placeholder, and the later of two folders with one id, also in another case
+    (the command wrote both). A pull writes two workflows whose ids differ only in
+    case, each into its folder, with no finding, and a push of that file set
+    writes the first folder and refuses the second.
   - A push refuses a workflow whose text names an ESV that the tenant does not
     hold (`&{esv.<name>}` with no default), scripts included, as every other push
     of a file set does, unless the state option that allows unresolved ESV
@@ -3342,7 +3345,6 @@ releases missed):
     a value can no longer add or replace a member of a workflow, such as a step
     (a breaking change for a value that was escaped by hand, see the entry about
     values inside a string above).
-
 
 **Deprecation**:
 

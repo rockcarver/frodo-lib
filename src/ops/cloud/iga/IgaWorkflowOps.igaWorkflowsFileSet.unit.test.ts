@@ -447,6 +447,58 @@ describe('splitIgaWorkflowsConfig', () => {
     ).toBe('done();');
   });
 
+  it.each(['', null, 0, false])(
+    'leaves a script that is %j in the JSON of its step, with no file for it and no finding',
+    (script) => {
+      const step = scriptStep('s', { scriptTask: { script } });
+
+      const result = splitOf([workflow('a', { steps: [step] })]);
+
+      const folder = 'iga/workflows/a/steps/Check - s';
+      expect(result.paths).toEqual([fileOf('a'), `${folder}/Check - s.json`]);
+      expect(
+        JSON.parse(result.contentOf(`${folder}/Check - s.json`)!).scriptTask
+          .script
+      ).toBe(script);
+      expect(result.findings).toEqual([]);
+    }
+  );
+
+  it('gives the findings of the ids in the order of the ids, whichever check made them', () => {
+    const result = splitOf([
+      workflow('b'),
+      workflow('b'),
+      workflow('a', { steps: [5] }),
+    ]);
+
+    expect(result.found).toEqual([
+      ['refused', 'a'],
+      ['collision', 'b'],
+    ]);
+  });
+
+  it('takes a version whose status is neither draft nor published for one that is not published', () => {
+    const result = splitOf([
+      workflow('a', { status: 'draft', description: 'the draft' }),
+      workflow('a', { status: 'archived', description: 'the other' }),
+    ]);
+
+    expect(JSON.parse(result.contentOf(fileOf('a'))!).description).toBe(
+      'the draft'
+    );
+    expect(result.found).toEqual([['collision', 'a']]);
+  });
+
+  it('writes two workflows whose ids differ only in case, each into its folder', () => {
+    const result = splitOf([
+      workflow('x', { name: 'one' }),
+      workflow('X', { name: 'two' }),
+    ]);
+
+    expect(result.paths).toEqual([fileOf('x', 'one'), fileOf('X', 'two')]);
+    expect(result.findings).toEqual([]);
+  });
+
   it('writes a workflow without steps, and a step that has no script as its JSON only', () => {
     const none = workflow('a');
     delete none.steps;
@@ -469,6 +521,7 @@ describe('splitIgaWorkflowsConfig', () => {
 
   describe('reads only what the entries hold themselves', () => {
     const POLLUTED = [
+      'workflows',
       'id',
       'name',
       'mutable',
@@ -481,6 +534,14 @@ describe('splitIgaWorkflowsConfig', () => {
     ];
     afterEach(() => {
       for (const name of POLLUTED) delete (Object.prototype as never)[name];
+    });
+
+    it('takes no list of workflows from Object.prototype', () => {
+      (Object.prototype as Obj).workflows = [workflow('polluted')];
+
+      expect(() => splitIgaWorkflowsConfig({} as never)).toThrow(
+        'holds no list of workflows'
+      );
     });
 
     it('takes no id, name, read only flag, status, steps or option from Object.prototype', () => {
@@ -607,6 +668,23 @@ describe('mergeIgaWorkflowsConfig', () => {
 
     expect(reads.map(({ id }) => id)).toEqual(['a', 'b']);
     expect(reads[0].object?.steps).toEqual([{ name: 's' }, { name: 't' }]);
+  });
+
+  it('sends a script that is an object without a file as the file of its step holds it', async () => {
+    const step = {
+      name: 's',
+      type: 'scriptTask',
+      scriptTask: { script: { source: 'done();' } },
+    };
+    const tenant = tenantWith();
+
+    const outcomes = await push(
+      tenant,
+      workflowFiles('a', held('a'), { s: { json: step } })
+    );
+
+    expect(outcomes).toEqual([{ id: 'a' }]);
+    expect((writes(tenant)[0].body as Obj).steps).toEqual([step]);
   });
 
   it('reads no file for a step that is not a script task, whatever its script holds', async () => {
@@ -1034,6 +1112,21 @@ describe('pullIgaWorkflowsConfig', () => {
     expect(result.fileSet.files.map(({ path }) => path)).toContain(
       fileOf('basicZionGrant', 'basic-zion-grant')
     );
+  });
+
+  it('takes the option for read only workflows from no prototype', async () => {
+    const tenant = tenantWith();
+    (Object.prototype as Obj).includeReadOnly = true;
+    let paths: string[];
+    try {
+      const result = await pullIgaWorkflowsConfig({ state: tenant.state });
+      paths = result.fileSet.files.map(({ path }) => path);
+    } finally {
+      delete (Object.prototype as Obj).includeReadOnly;
+    }
+
+    expect(paths).toContain(fileOf('zionGrant', 'zion-grant'));
+    expect(paths).not.toContain(fileOf('basicZionGrant', 'basic-zion-grant'));
   });
 
   it('gives a notice, an empty file set that owns nothing and no request on a tenant without IGA', async () => {
