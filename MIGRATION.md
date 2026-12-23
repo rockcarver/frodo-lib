@@ -3143,31 +3143,44 @@ releases missed):
     application of secure attribute exchange
     (`applicationSecurityConfiguration`) or a password of basic authentication,
     is written as a reference to an ESV,
-    `&{esv.saml.provider.<entity id>.<place of the value>}` (a long name is cut
-    and ends with a checksum), with a `notice` finding that names the place and
-    never the value. The command wrote the value as the tenant answered it. Put
-    the value into the ESV of that name before a push; a push sends what the file
-    holds. A member called `key` is no secret: it names an entry of a map. Whether
-    the tenant reads a reference in each of these places was not tried on a
-    tenant.
+    `&{esv.saml.provider.<realm>.<entity id>.<place of the value>}` (a long name
+    is cut and ends with a checksum), so that each realm has its own ESVs and the
+    names do not depend on which realms a pull covers, with a `notice` finding
+    that names the place and never the value. The command wrote the value as the
+    tenant answered it. Put the value into the ESV of that name before a push; a
+    push sends what the file holds. A member called `key` is no secret: it names
+    an entry of a map. Whether the tenant reads a reference in each of these
+    places was not tried on a tenant.
   - A push checks each provider for the ESVs that it names, and writes none that
     names one that the tenant does not hold.
-  - The id of a provider is `config.entityId`. The request is made for its
-    base64url, a file whose `config._id` is another one is refused, and a file
-    without one is written for its entity id; the command sent the update to the
-    `_id` of the file.
-  - An entity id that holds `${`, that a placeholder makes, or that holds a
-    control character or a character that is not text is refused. The command
-    filled a placeholder in it, also one that it had put there from its
-    replacements.
+  - The id of a provider is `config.entityId` once its placeholders are filled, so
+    an entity id can be a value of the environment, as with the command. The
+    request is made for its base64url and a file without `config._id` is written
+    for its entity id. A file whose `config._id` is another one is refused, unless
+    a placeholder made the entity id: that `_id` is the one of the environment
+    that the file was pulled from, and is not sent. The command sent the update of
+    a provider to the `_id` of its file.
+  - An entity id that holds `${`, a control character or a lone surrogate is not
+    written: a pull leaves such a provider out with a `refused` finding and sends
+    no request for it (the command wrote its file), and a push refuses a file
+    whose entity id is like that once it is filled. A file that is not JSON until
+    its placeholders are filled (a placeholder for a whole value, without quotes)
+    is refused too, as by the other file sets; the command filled and pushed it.
   - A remote provider without metadata is refused; the command updated it with
     its configuration alone. A `metadata` that is not a text is refused.
-  - Of two files of one realm with one entity id (also one hosted and one remote,
-    or ids that differ only in case), the first is written and the later fails;
-    the command wrote both and kept the one that it wrote last.
-  - Two providers whose files would have one name (ids that differ only in case,
-    or that agree on their first 255 bytes) are one file and a `collision`
-    finding for the later; the command wrote one over the other.
+  - Of two files of one realm with one entity id once it is filled (also one
+    hosted and one remote, or ids that differ only in case), the first is written
+    and the later fails; the command wrote both and kept the one that it wrote
+    last.
+  - Two providers whose files would have one name (entity ids that the file name
+    makes alike, such as `urn:a:b` and `urn_a_b`, or that differ only in case)
+    give one file and a `collision` finding for the later, where the command
+    failed the later one.
+  - A file name that does not fit is shortened and ends with a checksum of the
+    complete entity id
+    ([a name that does not fit is shortened](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0027-a-name-that-does-not-fit-in-a-file-name-is-shortened-and-ends-with-a-checksum.md));
+    the command cut it first and took the checksum of the cut, so two long ids
+    that start alike had one name. Such a file gets a new name at the next pull.
   - A push writes the providers of a realm hosted before remote, each in the
     order of their entity ids; the command wrote each folder in the order of its
     file names. The realms are visited in the order of their names (the root
@@ -3177,7 +3190,11 @@ releases missed):
     list; the command asked for each provider again by its entity id. A pull
     takes an optional `select`, the entity ids for each realm: it asks for each
     named provider, lists none, and the file set owns no folder. A push takes
-    `select` too and writes only the files of those providers.
+    `select` too and writes only the files of those providers. A realm of a
+    selection is compared by its folder (`/alpha` is `alpha`), and a provider
+    that is named in a realm that is not read (the root realm of a Cloud
+    deployment, or a realm that the realm argument leaves out while the selection
+    names none for that one) is reported.
   - The read of the entity ids of the providers of a realm, which the push and
     the import of circles of trust use, now fails for a list with an entry that
     holds no entity id of its own.
