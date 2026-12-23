@@ -906,6 +906,12 @@ describe('ManagedObjectOps and ManagedObjectSchemaOps: a function that takes a t
     'resolveUserName', // they never throw: see the test below
     'resolveFullName',
     'resolveIdentity', // it builds the type from a realm: see the test below
+    // the file set of the service objects takes no type: the types are the keys of a selection and the folder names of a file set,
+    // which the pull and the push check before a request (ManagedObjectOps.serviceObjectsFileSet.unit.test.ts)
+    'mergeServiceObjectsConfig',
+    'pullServiceObjectsConfig',
+    'pushServiceObjectsConfig',
+    'splitServiceObjectsConfig',
   ];
 
   test('the table has a row for every function of ManagedObjectOps that takes a type, and no other row', () => {

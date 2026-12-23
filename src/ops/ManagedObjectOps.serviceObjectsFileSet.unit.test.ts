@@ -150,13 +150,13 @@ describe('the split of the service objects', () => {
 
   it('gives the golden file set byte for byte, with no owned folder: `_rev` kept, the modified properties left out, `${` escaped, the overrides live', () => {
     const select = selection();
-    const result = splitServiceObjectsConfig(
-      Object.entries(select).flatMap(([type, searches]) =>
+    const result = splitServiceObjectsConfig({
+      reads: Object.entries(select).flatMap(([type, searches]) =>
         searches.map((search) =>
           read(type, search.searchValue, goldenAnswer(type), search.overrides)
         )
-      )
-    );
+      ),
+    });
 
     expect(goldenDifferences(result.fileSet, GOLDEN)).toEqual([]);
     expect(result.findings).toEqual([]);
@@ -164,14 +164,16 @@ describe('the split of the service objects', () => {
   });
 
   it('writes the overrides after the escaping: a `${NAME}` in an override stays a placeholder, one of the tenant does not', () => {
-    const result = splitServiceObjectsConfig([
-      read(
-        'alpha_user',
-        'a',
-        page(objectOf('a', { description: '${OF_THE_TENANT}' })),
-        { password: '${OF_THE_CALLER}' }
-      ),
-    ]);
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read(
+          'alpha_user',
+          'a',
+          page(objectOf('a', { description: '${OF_THE_TENANT}' })),
+          { password: '${OF_THE_CALLER}' }
+        ),
+      ],
+    });
 
     const [{ content }] = result.fileSet.files;
     expect(content).toContain('"password": "${OF_THE_CALLER}"');
@@ -179,19 +181,21 @@ describe('the split of the service objects', () => {
   });
 
   it('keeps `_rev` at every depth and leaves out the modified properties', () => {
-    const [{ content }] = splitServiceObjectsConfig([
-      read(
-        'alpha_user',
-        'a',
-        page(
-          objectOf('a', {
-            lastModifiedDate: 'x',
-            createdBy: 'y',
-            nested: { _rev: 'nested-rev', lastChanged: 'z', kept: true },
-          })
-        )
-      ),
-    ]).fileSet.files;
+    const [{ content }] = splitServiceObjectsConfig({
+      reads: [
+        read(
+          'alpha_user',
+          'a',
+          page(
+            objectOf('a', {
+              lastModifiedDate: 'x',
+              createdBy: 'y',
+              nested: { _rev: 'nested-rev', lastChanged: 'z', kept: true },
+            })
+          )
+        ),
+      ],
+    }).fileSet.files;
 
     expect(JSON.parse(content)).toEqual({
       _id: 'a',
@@ -231,9 +235,9 @@ describe('the split of the service objects', () => {
   ])(
     'writes no file and gives one finding for %s',
     (_what, answer, message) => {
-      const result = splitServiceObjectsConfig([
-        read('alpha_user', 'svc', answer),
-      ]);
+      const result = splitServiceObjectsConfig({
+        reads: [read('alpha_user', 'svc', answer)],
+      });
 
       expect(result.fileSet.files).toEqual([]);
       expect(findingsOf(result)).toEqual([
@@ -243,11 +247,13 @@ describe('the split of the service objects', () => {
   );
 
   it('keeps the first of two searches of a type that have one file, also when the values differ only in case', () => {
-    const result = splitServiceObjectsConfig([
-      read('alpha_user', 'svc', page(objectOf('a'))),
-      read('alpha_user', 'svc', page(objectOf('b'))),
-      read('alpha_user', 'SVC', page(objectOf('c'))),
-    ]);
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read('alpha_user', 'svc', page(objectOf('a'))),
+        read('alpha_user', 'svc', page(objectOf('b'))),
+        read('alpha_user', 'SVC', page(objectOf('c'))),
+      ],
+    });
 
     expect(pathsOf(result)).toEqual([`${FOLDER}/alpha_user/svc.json`]);
     expect(JSON.parse(result.fileSet.files[0].content)._id).toBe('a');
@@ -268,10 +274,12 @@ describe('the split of the service objects', () => {
   });
 
   it('takes two types whose folders differ only in case for one folder: the first keeps it', () => {
-    const result = splitServiceObjectsConfig([
-      read('alpha_user', 'a', page(objectOf('a'))),
-      read('ALPHA_USER', 'b', page(objectOf('b'))),
-    ]);
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read('alpha_user', 'a', page(objectOf('a'))),
+        read('ALPHA_USER', 'b', page(objectOf('b'))),
+      ],
+    });
 
     expect(pathsOf(result)).toEqual([`${FOLDER}/alpha_user/a.json`]);
     expect(result.findings).toEqual([
@@ -285,10 +293,12 @@ describe('the split of the service objects', () => {
   });
 
   it('does not let a search that found nothing take a file name', () => {
-    const result = splitServiceObjectsConfig([
-      read('alpha_user', 'svc', page()),
-      read('alpha_user', 'svc', page(objectOf('b'))),
-    ]);
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read('alpha_user', 'svc', page()),
+        read('alpha_user', 'svc', page(objectOf('b'))),
+      ],
+    });
 
     expect(pathsOf(result)).toEqual([`${FOLDER}/alpha_user/svc.json`]);
     expect(findingsOf(result)).toEqual([
@@ -298,11 +308,13 @@ describe('the split of the service objects', () => {
 
   it('names a file from the value as one name of a file, and shortens a long one with a checksum of the whole value', () => {
     const long = 'a'.repeat(300);
-    const result = splitServiceObjectsConfig([
-      read('alpha_user', 'a/b', page(objectOf('1'))),
-      read('alpha_user', `${long}1`, page(objectOf('2'))),
-      read('alpha_user', `${long}2`, page(objectOf('3'))),
-    ]);
+    const result = splitServiceObjectsConfig({
+      reads: [
+        read('alpha_user', 'a/b', page(objectOf('1'))),
+        read('alpha_user', `${long}1`, page(objectOf('2'))),
+        read('alpha_user', `${long}2`, page(objectOf('3'))),
+      ],
+    });
 
     expect(result.findings).toEqual([]);
     expect(pathsOf(result)).toEqual(
@@ -316,15 +328,17 @@ describe('the split of the service objects', () => {
   });
 
   it('gives a finding of a search that was not made as it is, with no id when the search has no type', () => {
-    const result = splitServiceObjectsConfig([
-      { failure: { kind: 'refused', message: 'the selection' } },
-      { type: 'alpha_user', failure: { kind: 'refused', message: 'a type' } },
-      {
-        type: 'alpha_user',
-        searchValue: 'x',
-        failure: { kind: 'unreadable', message: 'a value' },
-      },
-    ]);
+    const result = splitServiceObjectsConfig({
+      reads: [
+        { failure: { kind: 'refused', message: 'the selection' } },
+        { type: 'alpha_user', failure: { kind: 'refused', message: 'a type' } },
+        {
+          type: 'alpha_user',
+          searchValue: 'x',
+          failure: { kind: 'unreadable', message: 'a value' },
+        },
+      ],
+    });
 
     expect(result.findings).toEqual([
       { kind: 'refused', message: 'the selection' },
@@ -342,7 +356,7 @@ describe('the split of the service objects', () => {
     ];
     const before = JSON.stringify(reads);
 
-    splitServiceObjectsConfig(reads);
+    splitServiceObjectsConfig({ reads });
 
     expect(JSON.stringify(reads)).toBe(before);
   });
@@ -502,6 +516,46 @@ describe('the pull of the service objects', () => {
       ['refused', 'alpha_user', 'search 3 of its type is not an object'],
       ['refused', 'alpha_user', 'search 4 of its type is not an object'],
       ['refused', 'alpha_user', 'search 5 of its type is not an object'],
+    ]);
+  });
+
+  it.each([
+    [30, []],
+    [40, ['refused']],
+  ])(
+    'takes overrides that are %d objects deep, or refuses them: %j',
+    async (depth, kinds) => {
+      const tenant = tenantWithPages({ alpha_user: page(objectOf('a')) });
+      let overrides: Record<string, unknown> = { leaf: 1 };
+      for (let level = 0; level < depth; level++) {
+        overrides = { nested: overrides };
+      }
+
+      const result = await pullOf(
+        { alpha_user: [byName('a', { overrides })] },
+        tenant
+      );
+
+      expect(result.findings.map(({ kind }) => kind)).toEqual(kinds);
+      expect(result.fileSet.files).toHaveLength(kinds.length === 0 ? 1 : 0);
+    }
+  );
+
+  it('refuses overrides with a number that is not finite, which a file cannot hold', async () => {
+    const tenant = tenantWithPages({ alpha_user: page(objectOf('a')) });
+
+    const result = await pullOf(
+      { alpha_user: [byName('a', { overrides: { x: Number.NaN } })] },
+      tenant
+    );
+
+    expect(tenant.seen()).toEqual([]);
+    expect(findingsOf(result)).toEqual([
+      [
+        'refused',
+        'alpha_user/a',
+        'its overrides are not an object of plain data',
+      ],
     ]);
   });
 
@@ -1068,6 +1122,22 @@ describe('the push of the service objects', () => {
       expect(everythingOf(outcomes[0].error)).toContain(
         'managed system object type'
       );
+    }
+  );
+
+  it.each(['svcacct;x', 'a%b', 'a?b', ';x'])(
+    'sends no write for a file of the folder %j, which is not one name of a type',
+    async (type) => {
+      const tenant = writingTenant();
+
+      const outcomes = await pushServiceObjectsConfig({
+        reader: readerOf({ [`${FOLDER}/${type}/a.json`]: file('a') }),
+        state: tenant.state,
+      });
+
+      expect(tenant.seen()).toEqual([]);
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].error).toBeInstanceOf(FrodoError);
     }
   );
 

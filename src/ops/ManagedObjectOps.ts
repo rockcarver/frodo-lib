@@ -1579,12 +1579,14 @@ function objectOfAnswer(
  * tenant and no file, prints nothing, and what it is given is not changed. The files and the findings are what the pull
  * `pullServiceObjectsConfig` says; two searches whose files are one file, or whose types have folders that a file system takes
  * for one, are a `collision` for the later one, which writes no file.
- * @param {ServiceObjectRead[]} reads one entry for each search, in the order of the selection
+ * @param {ServiceObjectRead[]} options.reads one entry for each search, in the order of the selection
  * @returns {PullResult} the file set, which owns no folder, and the findings in the order of the searches
  */
-export function splitServiceObjectsConfig(
-  reads: ServiceObjectRead[]
-): PullResult {
+export function splitServiceObjectsConfig({
+  reads,
+}: {
+  reads: ServiceObjectRead[];
+}): PullResult {
   const files: VirtualFile[] = [];
   const findings: PullFinding[] = [];
   // what a file system takes for one name, with the folder or the search that has it
@@ -1799,16 +1801,18 @@ function bodyOfServiceObject(
  * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings
  */
-export async function pullServiceObjectsConfig(options: {
+export async function pullServiceObjectsConfig({
+  state,
+  ...options
+}: {
   select?: ServiceObjectsSelection;
   state: State;
 }): Promise<PullResult> {
-  const { state } = options;
   const reads: ServiceObjectRead[] = [];
   for (const search of checkServiceObjectsSelection(selectionOf(options))) {
     reads.push(search.failure ? search : await answerOfSearch(search, state));
   }
-  return splitServiceObjectsConfig(reads);
+  return splitServiceObjectsConfig({ reads });
 }
 
 /**
