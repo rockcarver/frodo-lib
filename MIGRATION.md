@@ -3101,6 +3101,71 @@ releases missed):
     file is written with)
     ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
 
+- New in 5.x: `frodo.authz.policySet.pullPolicySetsConfig` and
+  `pushPolicySetsConfig` (the authorization policies: the policy sets of every
+  realm, their policies and the resource types that the policies use, every
+  deployment). They carry the logic that the config-manager commands of frodo-cli
+  had for authorization policies, with the files that the commands wrote below
+  `realms/<realm folder>/authorization`: `policy-sets/<set>/<set>.json`,
+  `policy-sets/<set>/policies/<policy>.json` and
+  `resource-types/<name>.json`. Nothing is removed, and the functions differ in
+  these ways, so a command line that moves to them changes with them:
+  - A `${` in a text is written escaped and comes back as typed on a push. The
+    command wrote it as it was, and its push tried to fill it.
+  - A resource type that more than one policy uses is read and written once (the
+    command read it for each policy).
+  - What cannot be read or written is a finding, and the rest is pulled. A policy
+    whose resource type cannot be read is not written (the command failed the
+    whole set, after writing some of its files). A list of policies that the
+    tenant cuts (more results remain, or a cookie) is a finding, and none of them
+    is written (the command wrote the first page).
+  - A set, a policy or a resource type whose name or `uuid` is not one name that a
+    request path can hold (a `?`, `#`, `%`, a leading `;`, a blank at either end)
+    or holds `${` is a finding of a pull, and no request is sent for it (the
+    command put such a name into the path of a request). A name that holds `C:`
+    gets an encoded file name (the command skipped it with a warning when it
+    pulled every set).
+  - Of two objects whose files are one file on a file system that ignores case,
+    the one whose id sorts first is written and the other is a `collision`.
+  - A pull owns the folders `policy-sets` and `resource-types` of each realm that
+    it read without a finding (the command never removed a file).
+  - A push reads all the files before it writes the first object. It writes each
+    realm's resource types, then its sets, then its policies, and a failure in one
+    of these steps stops the later steps of that realm, as before. A file that
+    cannot be used is the error of its own outcome and counts as such a failure:
+    the command wrote nothing for a realm that had such a file, the push still
+    writes the objects of the steps before it.
+  - A push refuses a file whose name or `uuid` is not one name, or is written or
+    changed by a placeholder, a file that is not JSON until its placeholders are
+    filled, a set file that does not lie in the folder of its name, a policy that
+    does not lie in the folder of the set that its `applicationName` names (the
+    command took all of these), and the later of two files with one name or
+    `uuid`, also in another case (the command wrote the one that it read last).
+    An entry of `policy-sets` that is no folder is ignored (the command failed the
+    realm).
+  - A push refuses an object whose text names an ESV that the tenant does not hold
+    (`&{esv.<name>}` with no default), as every other push of a file set does,
+    unless the state option that allows unresolved ESV placeholders is on.
+  - A push gives one `PushOutcome` for each file, which says that the object was
+    pushed, skipped or failed. An object that does not differ from the tenant's is
+    not written and counts as pushed (the command printed how many of each sort it
+    had written). A file set without a `realms` folder gives no outcome (the
+    command failed), and a push can be narrowed to one realm (the command pushed
+    every realm).
+  - Both functions take an optional `select`, the names of the policy sets for
+    each realm, which is what the file that the command took for a pull held. A
+    pull that was given one reads each named set by its name and owns no folder.
+    A push reads the folders of the named sets, and of the resource types writes
+    those that the named sets and their policies use. There is no selection of a
+    single policy: a caller narrows the result itself.
+  - A known limit, as with the command: the value of a placeholder is filled into
+    the JSON text of a file without escaping, so a value with quotes,
+    backslashes, newlines or JSON can fail, or be pushed changed without an error,
+    and a crafted value can add a member, or replace one that stands before it in
+    the file, such as the `actionValues` or the `condition` of a policy (the name,
+    the `uuid` and the folder of a set cannot be changed)
+    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
