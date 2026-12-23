@@ -3129,6 +3129,67 @@ releases missed):
     exporter, such as `endpoint` (a breaking change for a value that was escaped by
     hand, see the entry about values inside a string above).
 
+- New in 5.x: `frodo.cloud.iga.workflow.pullIgaWorkflowsConfig` and
+  `pushIgaWorkflowsConfig` (the IGA workflows, Cloud with IGA only). They carry
+  the logic that the config-manager commands of frodo-cli had for IGA workflows,
+  with the files that the commands wrote below `iga/workflows`:
+  `<workflow>/<workflow>.json`, `<workflow>/steps/<display name> - <step>/` with
+  the JSON of the step and the script of a script task, and the same file names.
+  Both send the requests that the commands sent: the pull one list request, the
+  push one publish (or, with `draft`, one update) for each workflow. Nothing is
+  removed, and the functions differ in these ways, so a command line that moves to
+  them changes with them:
+  - A `${` in a text of a JSON file is written escaped and comes back as typed on a
+    push. The command wrote it as it was, and its push tried to fill it. A script
+    file is written and read as it is, as before.
+  - A workflow with a draft and a published version is written from the published
+    one, and the draft that is left out is a `notice` finding (the command wrote
+    both into one folder, and the one that came later in the list won). A version
+    that the answer holds twice is a `collision`, and the first one is written.
+  - What cannot be written is a finding, and the rest is pulled: an id that is not
+    one name that a request path can hold, a name that is not a text or is `.` or
+    `..`, a step without a name, two steps of one workflow or two workflows whose
+    folders are one on a file system that ignores case (the id that sorts first
+    keeps the folder), a script that is not a text. The command failed such a
+    workflow, or wrote it anyway (with `undefined` or `[object Object]` in a folder
+    name, or with JSON in the script file). A workflow without a `steps` member is
+    written (the command failed it).
+  - The file set owns the folder `iga/workflows` when nothing but notices was
+    found, also when the read only workflows are left out. The command never
+    removed a file.
+  - `includeReadOnly` is what the command called "include immutable". The pull of a
+    tenant without IGA is one `notice` with an empty file set (the command refused
+    it with a message).
+  - A push reads the folders and the steps in the order of their names, as the
+    command did. A workflow that is read only is a `skipped` outcome (the command
+    printed that it skipped it). Publishing removes the draft that the tenant holds
+    of the workflow, as before.
+  - A push refuses a folder whose script reference names a file that is not there
+    (the command sent the reference object to the tenant), a reference that a
+    placeholder makes, a JSON file that is not an object or that is not JSON until
+    its placeholders are filled, an id that is not one name or is written or
+    changed by a placeholder, and the later of two folders with one id, also in
+    another case (the command wrote both).
+  - A push refuses a workflow whose text names an ESV that the tenant does not
+    hold (`&{esv.<name>}` with no default), scripts included, as every other push
+    of a file set does, unless the state option that allows unresolved ESV
+    placeholders is on.
+  - A push gives one `PushOutcome` for each folder, with the workflow id, or the
+    path of a folder that could not be used. It gives no outcome for a file set
+    without an `iga/workflows` folder (the command failed), and one skipped outcome
+    on a tenant without IGA.
+  - Both functions take an optional `select`, the `id` or the `name` of one
+    workflow. A pull that was given one reads the list as before, keeps the files
+    of the selected workflow and owns no folder. It matches the version that it
+    would write, so a name that only a left out draft holds finds nothing (the
+    command matched any version). A push that was given one writes the folder of
+    the selected workflow only.
+  - The value of a placeholder inside a string of a file is taken literally, where
+    the command filled it into the JSON text of the file without escaping, so such
+    a value can no longer add or replace a member of a workflow, such as a step
+    (a breaking change for a value that was escaped by hand, see the entry about
+    values inside a string above).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
