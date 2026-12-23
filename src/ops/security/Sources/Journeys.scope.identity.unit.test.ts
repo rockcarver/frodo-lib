@@ -75,7 +75,7 @@ async function readLogged(
           ({
             wires: _wires,
             labels: _labels,
-            branches: _branches,
+            multipleWays: _multipleWays,
             read: _read,
             ...record
           }) => record

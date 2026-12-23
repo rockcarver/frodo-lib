@@ -615,7 +615,7 @@ function handleOf(finding: SecurityFinding): string | undefined {
 interface SubjectRead {
   wires?: string[];
   labels?: unknown;
-  branches: boolean;
+  multipleWays: boolean;
   read?: Record<string, string>;
 }
 
@@ -642,7 +642,7 @@ function subjectsByIdentity(
     const data: SubjectRead = {
       ...(isDigests(wires) && wires.length ? { wires: [...wires] } : {}),
       labels: securityOwnMember(entry, 'labels'),
-      branches: securityOwnMember(entry, 'branches') === true,
+      multipleWays: securityOwnMember(entry, 'multipleWays') === true,
       ...(isDigestMap(read)
         ? { read: Object.fromEntries(Object.entries(read)) }
         : {}),
@@ -928,7 +928,7 @@ export function compareSecurityBaseline(
 
   const given = subjectsByIdentity(subjects);
   const planned: PlannedRecord[] = [];
-  const branching: string[] = [];
+  const multipleWays: string[] = [];
   /** The journeys that a bundled journey check reports now and did not before, by what they are about. */
   const reporting = new Map<
     string,
@@ -1073,10 +1073,10 @@ export function compareSecurityBaseline(
         recorded === undefined &&
         status === 'acknowledged' &&
         data?.wires &&
-        data.branches &&
+        data.multipleWays &&
         JOURNEY_CHECKS.has(finding.check)
       )
-        branching.push(handle);
+        multipleWays.push(handle);
       planned.push({
         identity,
         handle,
@@ -1202,7 +1202,7 @@ export function compareSecurityBaseline(
   return {
     findings,
     gone: gone.map(([id, record]) => ({ id, ...structuredClone(record) })),
-    branching: branching.sort(byCodeUnit),
+    multipleWays: multipleWays.sort(byCodeUnit),
     summary,
     nextBaseline: next,
   };

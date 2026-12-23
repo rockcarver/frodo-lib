@@ -219,7 +219,7 @@ export interface SessionGateRecord {
   /** What each of the wires is called, as a step of the path is, by its digest; a wire of an inner journey starts with its name. */
   labels?: Record<string, string>;
   /** True when a node on one of these ways leads to more than one node: there is more than one way. */
-  branches?: boolean;
+  multipleWays?: boolean;
   /** A digest of each thing that was read of this journey and of those that it evaluates; the journeys source adds it. */
   read?: Record<string, string>;
 }
@@ -1698,16 +1698,16 @@ export function analyzeSessionGates(
   /** The members of a record that say its ways. */
   const saidOfWays = (
     wires: Map<string, Wire>
-  ): Pick<SessionGateRecord, 'wires' | 'labels' | 'branches'> => {
+  ): Pick<SessionGateRecord, 'wires' | 'labels' | 'multipleWays'> => {
     const sorted = [...wires].sort(([left], [right]) =>
       left < right ? -1 : 1
     );
     // the nodes that a wire leaves: one that two leave is a choice between ways
     const left = new Set<string>();
-    let branches = false;
+    let multipleWays = false;
     for (const [, { from }] of sorted)
       if (from !== '') {
-        branches ||= left.has(from);
+        multipleWays ||= left.has(from);
         left.add(from);
       }
     return {
@@ -1715,7 +1715,7 @@ export function analyzeSessionGates(
       labels: Object.fromEntries(
         sorted.map(([hash, { label }]) => [hash, label])
       ),
-      ...(branches ? { branches } : {}),
+      ...(multipleWays ? { multipleWays } : {}),
     };
   };
 

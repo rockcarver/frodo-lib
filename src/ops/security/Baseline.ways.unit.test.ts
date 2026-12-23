@@ -272,6 +272,17 @@ describe('what a check read since the finding was accepted', () => {
     );
   });
 
+  it('marks nothing any more on a record that is reopened', () => {
+    const marked = compare([finding()], base(), [data({ 'node:a': D(14) })]);
+    expect(recordOf(marked.nextBaseline).changed).toEqual(['node:a']);
+    const result = compare([finding()], marked.nextBaseline, [
+      ways(finding(), [1, 2, 3], { ...read, 'node:a': D(14) }),
+    ]);
+    expect(only(result).status).toBe('reopened');
+    expect(only(result)).not.toHaveProperty('changed');
+    expect(recordOf(result.nextBaseline)).not.toHaveProperty('changed');
+  });
+
   it('marks a key that is read no more, and says nothing of one that is read now and was not before', () => {
     const fewer = compare([finding()], base(), [
       ways(finding(), [1, 2], { 'journey:login': D(10), 'node:a': D(11) }),
@@ -339,17 +350,17 @@ describe('a record whose digest cannot be made now', () => {
 describe('a record that was written before records held ways', () => {
   const old = () => accepted(finding(), about(finding()));
 
-  it('is compared by its fingerprint, then takes in the ways and the digests of now, and is listed once if it branches', () => {
+  it('is compared by its fingerprint, then takes in the ways and the digests of now, and is listed once if it has more than one way', () => {
     const result = compare([finding()], old(), [
       ways(
         finding(),
         [1, 2, 3],
         { 'journey:login': D(10) },
-        { branches: true }
+        { multipleWays: true }
       ),
     ]);
     expect(only(result).status).toBe('acknowledged');
-    expect(result.branching).toEqual([finding().id]);
+    expect(result.multipleWays).toEqual([finding().id]);
     expect(recordOf(result.nextBaseline)).toMatchObject({
       status: 'acknowledged',
       ways: { wires: [D(1), D(2), D(3)] },
@@ -360,23 +371,25 @@ describe('a record that was written before records held ways', () => {
         finding(),
         [1, 2, 3],
         { 'journey:login': D(10) },
-        { branches: true }
+        { multipleWays: true }
       ),
     ]);
-    expect(next.branching).toEqual([]);
+    expect(next.multipleWays).toEqual([]);
   });
 
   it('is not listed for one way, when it was not accepted, or when it is reopened', () => {
-    expect(compare([finding()], old(), [ways(finding())]).branching).toEqual(
+    expect(compare([finding()], old(), [ways(finding())]).multipleWays).toEqual(
       []
     );
     const open = compare([finding()], undefined, [
       about(finding()),
     ]).nextBaseline;
-    const branching = ways(finding(), [1, 2, 3], {}, { branches: true });
-    expect(compare([finding()], open, [branching]).branching).toEqual([]);
+    const several = ways(finding(), [1, 2, 3], {}, { multipleWays: true });
+    expect(compare([finding()], open, [several]).multipleWays).toEqual([]);
     const changed = finding('login', NOT_GATED, { fingerprint: 'another' });
-    expect(compare([changed], old(), [{ ...branching }]).branching).toEqual([]);
+    expect(compare([changed], old(), [{ ...several }]).multipleWays).toEqual(
+      []
+    );
   });
 });
 

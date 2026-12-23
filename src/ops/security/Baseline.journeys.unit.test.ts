@@ -3,8 +3,8 @@
  *
  *        npm run test:only Baseline.journeys
  *
- * A baseline over made-up journeys, through the whole scan and the bundled journey checks: a finding is accepted, the realm
- * is changed, and the realm is scanned again. No tenant, no recording.
+ * A baseline through the whole scan and the bundled checks, over made-up journeys and one setting: a finding is accepted,
+ * the realm or the policy is changed, and the realm is scanned again. No tenant, no recording.
  */
 import StateImpl from '../../shared/State';
 import {
@@ -68,8 +68,8 @@ const message = () =>
   >;
 const messageConfig = (id: string) => config(id, ['true', 'false']);
 
-const inner = (name: string) => ({
-  ref: ref('InnerTreeEvaluatorNode', { true: SUCCESS, false: FAILURE }),
+const inner = (name: string, next: string = SUCCESS) => ({
+  ref: ref('InnerTreeEvaluatorNode', { true: next, false: FAILURE }),
   config: (id: string) => config(id, ['true', 'false'], { tree: name }),
 });
 
@@ -178,20 +178,41 @@ describe('a journey that was accepted, scanned again', () => {
     expect(report.exitCode).toBe(0);
   });
 
+  /** What `main` does when its inner journey `child` succeeds. */
+  const AFTER_CHILD = {
+    success: { next: SUCCESS, nodes: {}, configs: [], trees: [] },
+    step: {
+      next: 'n',
+      nodes: { n: message() },
+      configs: [messageConfig('n')],
+      trees: [],
+    },
+    'inner journey': {
+      next: 'n',
+      nodes: { n: inner('second').ref },
+      configs: [inner('second').config('n'), userConfig('su')],
+      trees: [tree('second', { su: user(SUCCESS) })],
+    },
+  };
+
   it.each([
-    ['', false],
-    [', also when it can only be called by another journey', true],
-  ])(
+    ['', 'success', false],
+    [', also when it can only be called by another journey', 'success', true],
+    [', when another step of the caller follows it', 'step', false],
+    [', when another inner journey follows it', 'inner journey', false],
+  ] as const)(
     'is reopened by a new way inside its inner journey%s',
-    async (_also, innerTreeOnly) => {
-      const call = inner('child');
+    async (_also, after, innerTreeOnly) => {
+      const then = AFTER_CHILD[after];
+      const call = inner('child', then.next);
       const nested = (child: Nodes, configs: Config[]) =>
         world(
           [
-            tree('main', { u: user('i'), i: call.ref }),
+            tree('main', { u: user('i'), i: call.ref, ...then.nodes }),
             tree('child', child, { innerTreeOnly }),
+            ...then.trees,
           ],
-          [userConfig('u'), call.config('i'), ...configs]
+          [userConfig('u'), call.config('i'), ...then.configs, ...configs]
         );
       const baseline = await accepted(
         nested({ cu: user(SUCCESS) }, [userConfig('cu')])
@@ -316,5 +337,49 @@ describe('a journey that was accepted, scanned again', () => {
       reported.status,
     ]);
     expect(reported.status).toBe('acknowledged');
+  });
+});
+
+describe('a setting that was accepted, scanned under another policy', () => {
+  /** One password policy, whose length validator asks for 8 characters. */
+  const scanUnder = (
+    minLength: number,
+    baseline?: SecurityBaseline,
+    pruneBaseline: boolean = false
+  ): Promise<SecurityScanReport> =>
+    scanSecurity({
+      state,
+      realm: 'alpha',
+      versions: { lib: '5.0.0-72' },
+      checks: ['password.min-length'],
+      policy: { password: { minLength } },
+      now: NOW,
+      baseline,
+      pruneBaseline,
+      readSource: () => ({
+        validator: [
+          { type: 'length-based', enabled: true, minPasswordLength: 8 },
+        ],
+      }),
+    });
+
+  it('is withdrawn while the policy asks for no more, is kept by pruning, and is acknowledged again after', async () => {
+    const first = await scanUnder(12);
+    const baseline = acceptSecurityBaseline(first.nextBaseline, {
+      id: first.findings[0].id,
+      reason: 'reviewed',
+      owner: 'owner',
+      now: NOW,
+    });
+    const lowered = await scanUnder(6, baseline, true);
+    expect(lowered.gone.map((record) => record.gone.outcome)).toEqual([
+      'withdrawn',
+    ]);
+    expect(lowered.summary.byStatus.withdrawn).toBe(1);
+    expect(Object.keys(lowered.nextBaseline.findings)).toHaveLength(1);
+    const raised = await scanUnder(12, lowered.nextBaseline);
+    expect(raised.findings.map((finding) => finding.status)).toEqual([
+      'acknowledged',
+    ]);
   });
 });

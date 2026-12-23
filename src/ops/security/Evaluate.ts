@@ -1024,7 +1024,7 @@ function securityDataRead(
 /** What a check read about a subject, without the members that name it. */
 type SecuritySubjectRead = Pick<
   SecuritySubjectData,
-  'wires' | 'labels' | 'branches' | 'read'
+  'wires' | 'labels' | 'multipleWays' | 'read'
 >;
 
 /** What the record of a journey says of what was read: digests only, so that a reader of a caller cannot put anything else into it. */
@@ -1040,7 +1040,8 @@ function securityJourneyRead(record: unknown): SecuritySubjectRead {
         boundedSecurityText(securityOwnText(labels, wire) ?? ''),
       ])
     );
-    if (securityOwnMember(record, 'branches') === true) data.branches = true;
+    if (securityOwnMember(record, 'multipleWays') === true)
+      data.multipleWays = true;
   }
   const read = securityReadOf(record);
   if (isObject(read)) {

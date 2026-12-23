@@ -605,7 +605,7 @@ export interface SecuritySubjectData {
   /** What each of the wires is called, by its digest. */
   labels?: Record<string, string>;
   /** True when there is more than one of these ways. */
-  branches?: boolean;
+  multipleWays?: boolean;
   /** A digest of each thing that was read, by what it is. */
   read?: Record<string, string>;
 }
@@ -704,7 +704,7 @@ export interface SecurityBaselineComparison {
   /** The records that no finding is about any more, each with what became of it in `gone`: resolved, withdrawn or superseded. */
   gone: (SecurityBaselineFinding & { id: string })[];
   /** The ids of the acknowledged journey findings whose record took in its ways in this comparison and has more than one: they were accepted as they are now. */
-  branching: string[];
+  multipleWays: string[];
   summary: Record<SecurityComparisonStatus, number>;
 }
 
@@ -780,7 +780,7 @@ export interface SecurityScanReport {
   /** The records of the baseline that no finding is about any more, as the comparison lists them; empty when the findings are filtered by id. */
   gone: SecurityBaselineComparison['gone'];
   /** As the comparison lists them: the acknowledged journey findings that have more than one way and whose record took in its ways now. */
-  branching: string[];
+  multipleWays: string[];
   failOn: SecurityRisk;
   exitCode: 0 | 1 | 2;
   deploymentValidated: boolean;

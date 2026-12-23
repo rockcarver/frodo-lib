@@ -338,6 +338,26 @@ describe('the ways and inner journeys', () => {
     );
   });
 
+  it('do not hold the ways of an inner journey that is left by its false outcome only', () => {
+    // the way of `j` goes on by the false outcome, so nothing that succeeds inside lies on it
+    const left = (inner: typeof gated) =>
+      snapshot(
+        [
+          journey('j', 'i', {
+            i: ref('InnerTreeEvaluatorNode', {
+              true: FAILURE,
+              false: SUCCESS,
+            }),
+          }),
+          inner,
+        ],
+        configs
+      );
+    expect(wiresOf(left(narrow))).toEqual(
+      sorted([entry('i'), wire('i', 'false', SUCCESS)])
+    );
+  });
+
   it('gain a wire when an inner journey that was gated no longer is', () => {
     const before = of(gated, SUCCESS);
     const after = of(open, SUCCESS);
@@ -432,10 +452,10 @@ describe('the ways and inner journeys', () => {
     expect(recordOf(chain(4), 'c1', limits).wires).toHaveLength(6);
   });
 
-  it('say that they branch when a node on a way leads to more than one, in the journey or in an inner one', () => {
-    expect(recordOf(data(open))).not.toHaveProperty('branches');
-    expect(recordOf(data(wider)).branches).toBe(true);
-    expect(recordOf(data(open, SUCCESS)).branches).toBe(true);
+  it('say that there is more than one when a node on a way leads to more than one, in the journey or in an inner one', () => {
+    expect(recordOf(data(open))).not.toHaveProperty('multipleWays');
+    expect(recordOf(data(wider)).multipleWays).toBe(true);
+    expect(recordOf(data(open, SUCCESS)).multipleWays).toBe(true);
   });
 });
 
@@ -579,8 +599,11 @@ describe('the labels and the limits', () => {
     const data = sample(SUCCESS);
     const [without] = analyzeSessionGates(data);
     expect(without).not.toHaveProperty('wires');
-    const { wires, labels, branches, ...rest } = recordOf(data, 'alpha/Sample');
-    expect(branches).toBe(true);
+    const { wires, labels, multipleWays, ...rest } = recordOf(
+      data,
+      'alpha/Sample'
+    );
+    expect(multipleWays).toBe(true);
     expect(wires.length).toBeGreaterThan(0);
     expect(Object.keys(labels)).toHaveLength(wires.length);
     expect(rest).toEqual(without);

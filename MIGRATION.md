@@ -2783,11 +2783,11 @@ releases missed):
   - the result of a comparison has no `resolved` list any more. It has `gone`,
     the records that no finding is about, each with `gone.outcome`: `resolved`,
     `withdrawn` (everything that the check read is as it was, so a newer
-    library or catalogue no longer reports it) or `superseded` (another journey
-    check reports the journey now);
+    library or catalogue, or a changed policy, no longer reports it) or
+    `superseded` (another journey check reports the journey now);
   - `SecurityComparisonStatus` has `withdrawn` and `superseded`, and
     `summary` and `summary.byStatus` count them;
-  - a scan report has `gone` and `branching`;
+  - a scan report has `gone` and `multipleWays`;
   - `prune` (`pruneBaseline`) removes the resolved and the superseded records
     and keeps the withdrawn ones.
 
@@ -2798,7 +2798,7 @@ releases missed):
   of an inner journey that leaves the ways as they are keeps the acceptance and
   is listed in `changed` until the finding is accepted again. The first run
   writes `ways` and `read` as they are then, so what is open at that moment is
-  accepted with each record: `branching` lists the acknowledged journey
+  accepted with each record: `multipleWays` lists the acknowledged journey
   findings that have more than one way, to read once. A record whose finding
   was gone before that run is `resolved`. A caller that runs
   `baseline.compare` itself, without the `subjects` of the run, gets no
