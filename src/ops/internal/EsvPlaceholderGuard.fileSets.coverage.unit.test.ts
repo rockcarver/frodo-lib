@@ -96,12 +96,14 @@ const HANDED_ON: ReadLists['handedOn'] = {
     'a reader that keeps the text of the JSON that mergeSingleton reads, which parses it with parseFileSetText',
   'ops/cloud/TelemetryOps.ts#method readFile':
     'a reader that keeps the text of the JSON that readFileSetJson reads, which parses it with parseFileSetText',
+  'ops/cloud/iga/IgaWorkflowOps.ts#method readFile':
+    'a reader that keeps the text of the JSON that readFileSetJson reads, which parses it with parseFileSetText',
 };
 const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the ten pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the eleven pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -134,6 +136,11 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // an exporter of telemetry has an `id` and not an `_id`, so the push is its own, and asks for the ESVs of each exporter before
   // it writes it
   'ops/cloud/TelemetryOps.ts#function pushTelemetryConfig': ['updateTelemetry'],
+  // a workflow is published or saved as a draft with `updateWorkflow`, so the push is its own, and asks for the ESVs of each
+  // workflow, with its scripts, before it writes it
+  'ops/cloud/iga/IgaWorkflowOps.ts#function pushIgaWorkflowsConfig': [
+    'updateWorkflow',
+  ],
   // the CORS configuration is two parts that go to two places, so the push asks for the ESVs of each part before it sends it: the
   // IDM configuration with one write, the service with its own write and one for each of its configurations
   'ops/ServiceOps.ts#function pushCorsConfig': [
@@ -203,6 +210,7 @@ const PUSHES: Record<string, string[]> = {
   ],
   'ops/cloud/VariablesOps.ts#pushVariablesConfig': ['runPerObject'],
   'ops/cloud/TelemetryOps.ts#pushTelemetryConfig': ['runPerObject'],
+  'ops/cloud/iga/IgaWorkflowOps.ts#pushIgaWorkflowsConfig': ['runPerObject'],
   'ops/ConnectorOps.ts#pushConnectorDefinitionsConfig': ['mergeAndWriteList'],
   'ops/EmailTemplateOps.ts#pushEmailTemplatesConfig': [
     'mergeAndWriteObjectFolders',
@@ -759,13 +767,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the fifteen that the list names: the five engines and the ten pushes without one', () => {
+  test('2: the sites that write through runPerObject are the sixteen that the list names: the five engines and the eleven pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 37 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 38 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(37);
+    expect(Object.keys(report.pushes)).toHaveLength(38);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {

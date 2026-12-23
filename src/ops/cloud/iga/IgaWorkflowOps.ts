@@ -25,6 +25,7 @@ import {
   stopProgressIndicator,
   updateProgressIndicator,
 } from '../../../utils/Console';
+import { withTrailingNewline } from '../../../utils/ExportFileFormatUtils';
 import {
   getErrorCallback,
   getIGANotificationEmailTemplateDependencies,
@@ -35,6 +36,19 @@ import {
   transformScriptArraysToStrings,
   transformScriptStringsToArrays,
 } from '../../../utils/ExportImportUtils';
+import {
+  assertFileSetPath,
+  encodedName,
+  isOneSafeSegment,
+  sameOnAnyFileSystem,
+  shownInMessage,
+} from '../../../utils/FileSetPathUtils';
+import {
+  buildFileSet,
+  compareOrdinal,
+  type FileSetReader,
+  type VirtualFile,
+} from '../../../utils/FileSetUtils';
 import { mergeDeep } from '../../../utils/JsonUtils';
 import { escapeFilterValue } from '../../../utils/QueryFilterUtils';
 import {
@@ -42,7 +56,36 @@ import {
   importEmailTemplates,
 } from '../../EmailTemplateOps';
 import { FrodoError } from '../../FrodoError';
-import { ExportMetaData, ResultCallback } from '../../OpsTypes';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  resetEsvNamesWrittenInFiles,
+} from '../../internal/EsvPlaceholderPrecondition';
+import {
+  assignFileNames,
+  fileOfObject,
+  ownMemberOf,
+  ownPlainMember,
+  readFileSetJson,
+  refusalOfListId,
+  runPerObject,
+  withoutRequest,
+  type ListRead,
+} from '../../internal/FileSetEngine';
+import {
+  asShown,
+  isJsonObject,
+  ObjectFolderRefusal,
+  readReferencedTexts,
+  type ObjectReference,
+} from '../../internal/ObjectFolderEngine';
+import {
+  ConfigTypeDescriptor,
+  ExportMetaData,
+  PullFinding,
+  PullResult,
+  PushOutcome,
+  ResultCallback,
+} from '../../OpsTypes';
 import { importVariables } from '../VariablesOps';
 import { importEvents } from './IgaEventOps';
 import {
@@ -187,6 +230,24 @@ export type Workflow = {
     options?: WorkflowDeleteOptions,
     resultCallback?: ResultCallback<WorkflowSkeleton>
   ): Promise<WorkflowSkeleton[]>;
+  /**
+   * Pull the IGA workflows as a file set (Cloud with IGA only): for each workflow a folder `iga/workflows/<workflow name>` with the file of the same name, which holds the workflow without its steps, and for each step a folder `steps/<display name> - <step name>` with the JSON of the step and, for a script task with a script, the script in a `.js` file of the same name, to which the JSON refers with `{ "file": "<name>.js" }`. The folders are named after the names, never after the id, with the characters that a file name cannot hold written as `%XX` and a name that is too long shortened with a checksum of the whole name. The JSON files keep `_rev`, leave out the modified properties, have their keys in order and every `${` escaped, so that a push reads it as text; a script is written as it is. The pull sends one request, the list of the workflows that `readWorkflows` reads, and no other one. A workflow can have a draft and a published version: the published one is written, and the draft that is left out is a `notice` finding. A workflow that cannot be written is a finding and not an error, so that one bad entry does not stop the others: an entry that is not an object that holds an id that is a text (`unreadable`); an id that is not one name that a request path can hold, a name that is not a text that a folder can have, a step that has no name or cannot have a folder of its own, a script that is not a text (`refused`); two workflows whose folders are one on a file system that ignores case, or a version that the answer holds twice (`collision`: the id that sorts first keeps the folder). The file set owns the folder `iga/workflows` when nothing but notices was found, also when the read only workflows are left out, so a caller that cleans an owned folder removes their folders too (a push never writes them). A tenant that has no IGA gives an empty file set, one `notice` finding and no request. Nothing is written: the caller writes the file set where it wants it.
+   * @param {boolean} includeReadOnly Optional. Also write the read only (not mutable) workflows. Default: false
+   * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
+   * @throws {FrodoError} if the workflows cannot be read (the error never holds the request that failed) or the answer of the tenant holds no list
+   */
+  pullIgaWorkflowsConfig(includeReadOnly?: boolean): Promise<PullResult>;
+  /**
+   * Push the IGA workflows from a file set (Cloud with IGA only): read the folders below `iga/workflows` through the reader, in the order of their names, fill the placeholders (`${NAME}`) of their JSON files with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), put the steps back into each workflow, in the order of the names of their folders, with the text of each script, as it is, in the place of its reference, and write each workflow with `updateWorkflow`: published (which also removes the draft that the tenant holds of that workflow), or, with `draft`, as a draft. A workflow is never read from the tenant first, and nothing but it is written. A workflow that is read only (`mutable` is not true) is not written, its steps are not read and its outcome is `skipped`. The id of a workflow is the `id` that its file holds, never the name of its folder: it has to be one name that a request path can hold, a placeholder may not write or change it, and the later of two folders that hold one id, also in another case, fails. A workflow that cannot be used (its JSON or the JSON of a step is missing, is not JSON once its placeholders are filled or is not an object, its id is not usable, a reference to a script leaves the folder of its step, is made by a placeholder or names a file that is not there) is the error of its own outcome and sends no request, and the other workflows are written. Before a workflow is written, every string and every member name of it, with its scripts, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): a workflow that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request. A folder that does not exist is nothing to push: the result is empty. A tenant that has no IGA gives one skipped outcome, reads no file and sends no request. The push takes no result callback: the outcomes say how it ended.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {boolean} draft Optional. Save each workflow as a draft instead of publishing it. Default: false
+   * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the workflow (the path of its file when the folder could not be used) and the error or the reason that it was skipped, if there was one
+   * @throws {FrodoError} if the reader cannot list the folder `iga/workflows`
+   */
+  pushIgaWorkflowsConfig(
+    reader: FileSetReader,
+    draft?: boolean
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Workflow => {
@@ -338,6 +399,15 @@ export default (state: State): Workflow => {
         resultCallback,
         state,
       });
+    },
+    pullIgaWorkflowsConfig(includeReadOnly?: boolean): Promise<PullResult> {
+      return pullIgaWorkflowsConfig({ includeReadOnly, state });
+    },
+    pushIgaWorkflowsConfig(
+      reader: FileSetReader,
+      draft?: boolean
+    ): Promise<PushOutcome[]> {
+      return pushIgaWorkflowsConfig({ reader, draft, state });
     },
   };
 };
@@ -1356,3 +1426,629 @@ function fillCoordinates(
     if (!node.y) node.y = serverNode.y;
   }
 }
+
+// ── The IGA workflows as a file set ─────────────────────────────────────────────────────────────────────────────────
+//
+// A workflow has a folder, `iga/workflows/<name>/`, which holds `<name>.json` (the workflow without its steps) and a folder for
+// each step, `steps/<display name> - <step name>/`, with the JSON of the step and, for a script task, the script in a `.js` file
+// that the JSON refers to with `{ "file": "<name>.js" }`. A folder is named after the name of the workflow or step, never after a
+// text that could leave its folder. A tenant can hold a draft and a published version of one workflow: the published one is
+// written to the files. A push publishes, or saves as a draft, each workflow that can be changed.
+
+/** The folder of the IGA workflows in a file set: a folder for each workflow is below it. */
+const IGA_WORKFLOWS_FOLDER = 'iga/workflows';
+
+/** The folder of the steps, in the folder of a workflow. */
+const STEPS_FOLDER = 'steps';
+
+/** What a pull and a push say on a tenant that has no IGA workflows. */
+const NO_IGA = 'the tenant does not offer IGA workflows';
+
+/** What a push says of a workflow that cannot be changed. */
+const READ_ONLY = 'the workflow is read only, so it is never written';
+
+/** One entry of the answer of a tenant: a version of a workflow, a draft or a published one. */
+type WorkflowVersion = {
+  id: string;
+  name: unknown;
+  published: boolean;
+  mutable: boolean;
+  entry: Record<string, unknown>;
+};
+
+/** A member that an object holds as a plain value of its own: a getter and a member of a prototype give nothing. */
+const plainValueOf = (holder: object, name: string): unknown =>
+  ownPlainMember(holder, name)?.value;
+
+/**
+ * The entries of a list, each the plain value of its own place, and how many places hold none (a hole, a getter). Only the places
+ * that exist are visited, so that a list that claims billions of places is not walked. A value that is no list, or that cannot be
+ * read, gives nothing.
+ */
+function entriesOfList(
+  list: unknown
+): { entries: unknown[]; missing: number } | undefined {
+  try {
+    if (!Array.isArray(list)) return undefined;
+    const length = Object.getOwnPropertyDescriptor(list, 'length')
+      ?.value as number;
+    const places = Object.keys(list).filter(
+      (key) => /^(?:0|[1-9]\d*)$/.test(key) && Number(key) < length
+    );
+    return {
+      entries: places.map((key) => plainValueOf(list, key)),
+      missing: length - places.length,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The version that an entry of the answer is, or nothing when the entry is not an object that holds an id that is a text. */
+function versionOf(entry: unknown): WorkflowVersion | undefined {
+  try {
+    if (!isJsonObject(entry)) return undefined;
+    const id = plainValueOf(entry, 'id');
+    if (typeof id !== 'string' || id === '') return undefined;
+    return {
+      id,
+      name: plainValueOf(entry, 'name'),
+      published: plainValueOf(entry, 'status') === 'published',
+      mutable: Boolean(plainValueOf(entry, 'mutable')),
+      entry,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The JSON file of a workflow or of a step: `_rev` is kept, the modified properties are not, and every `${` is escaped. */
+const jsonFileOf = (path: string, object: object): VirtualFile =>
+  fileOfObject({
+    path,
+    object,
+    keepRev: true,
+    keepModifiedProperties: false,
+  });
+
+/**
+ * The files of one workflow: its JSON without its steps, and for every step its JSON and, for a script task, its script. All of
+ * them are made and checked before any is returned, so that a file that cannot be made refuses the whole workflow.
+ * @throws {ObjectFolderRefusal} if the workflow cannot be turned into files
+ */
+function filesOfWorkflow(
+  workflow: Record<string, unknown>,
+  folderName: string
+): VirtualFile[] {
+  const folder = `${IGA_WORKFLOWS_FOLDER}/${folderName}`;
+  const rest = { ...workflow };
+  delete rest.steps;
+  const files = [jsonFileOf(`${folder}/${folderName}.json`, rest)];
+  const steps = ownPlainMember(workflow, 'steps');
+  if (steps !== undefined) {
+    const list = entriesOfList(steps?.value);
+    if (list === undefined || list.missing > 0) {
+      throw new ObjectFolderRefusal('its steps are not a list of steps');
+    }
+    const taken = new Set<string>();
+    for (const step of list.entries) {
+      files.push(...filesOfStep(step, `${folder}/${STEPS_FOLDER}`, taken));
+    }
+  }
+  try {
+    for (const { path } of files) assertFileSetPath(path);
+  } catch {
+    throw new ObjectFolderRefusal(
+      'one of its files would have a name that a file set cannot hold'
+    );
+  }
+  return files;
+}
+
+/** The files of one step, in a folder of its own that no other step of the workflow has. */
+function filesOfStep(
+  step: unknown,
+  stepsFolder: string,
+  taken: Set<string>
+): VirtualFile[] {
+  if (!isJsonObject(step)) {
+    throw new ObjectFolderRefusal('one of its steps is not an object');
+  }
+  const name = plainValueOf(step, 'name');
+  if (typeof name !== 'string' || name === '') {
+    throw new ObjectFolderRefusal(
+      'one of its steps has no name that is a text'
+    );
+  }
+  const display = plainValueOf(step, 'displayName');
+  if (typeof display === 'object' && display !== null) {
+    throw new ObjectFolderRefusal(
+      'one of its steps has a display name that is not a text'
+    );
+  }
+  let stepName: string;
+  try {
+    stepName = encodedName(`${display} - ${name}`);
+  } catch {
+    throw new ObjectFolderRefusal(
+      'one of its steps has a name that a folder cannot have'
+    );
+  }
+  const same = sameOnAnyFileSystem(stepName);
+  if (taken.has(same)) {
+    throw new ObjectFolderRefusal(
+      'two of its steps would have one folder name'
+    );
+  }
+  taken.add(same);
+  const folder = `${stepsFolder}/${stepName}`;
+  const data: Record<string, unknown> = { ...step };
+  const files: VirtualFile[] = [];
+  const task = plainValueOf(step, 'scriptTask');
+  if (plainValueOf(step, 'type') === 'scriptTask' && isJsonObject(task)) {
+    const script = plainValueOf(task, 'script');
+    if (script) {
+      if (typeof script !== 'string') {
+        throw new ObjectFolderRefusal(
+          'the script of one of its steps is not a text'
+        );
+      }
+      data.scriptTask = { ...task, script: { file: `${stepName}.js` } };
+      files.push({
+        path: `${folder}/${stepName}.js`,
+        content: withTrailingNewline(script),
+      });
+    }
+  }
+  files.push(jsonFileOf(`${folder}/${stepName}.json`, data));
+  return files;
+}
+
+/**
+ * Split the workflows that a tenant answered into a file set: a folder for each workflow with its JSON and, for each step, a
+ * folder with the JSON of the step and its script (see `pullIgaWorkflowsConfig`). Pure: it reads no tenant and no file, prints
+ * nothing, and what it is given is not changed. What could not be written is a finding and not thrown.
+ * @param {object} options the options
+ * @param {unknown} options.workflows what the tenant answered, one entry for each version of a workflow
+ * @param {boolean} options.includeReadOnly Optional. Whether the read only (not mutable) workflows are written as well. Default: false
+ * @returns {PullResult} the file set, and the findings
+ * @throws {FrodoError} if `workflows` is no list
+ */
+export function splitIgaWorkflowsConfig(options: {
+  workflows: unknown;
+  includeReadOnly?: boolean;
+}): PullResult {
+  const includeReadOnly = ownMemberOf(options, 'includeReadOnly');
+  const list = entriesOfList(options.workflows);
+  if (list === undefined) {
+    throw new FrodoError(
+      'The answer of the tenant holds no list of workflows.'
+    );
+  }
+  const unreadable: PullFinding[] = [];
+  const versions = new Map<string, WorkflowVersion[]>();
+  for (const entry of list.entries) {
+    const version = versionOf(entry);
+    if (version === undefined) {
+      unreadable.push({
+        kind: 'unreadable',
+        message: 'the entry is not an object that holds an id that is a text',
+      });
+    } else if (includeReadOnly || version.mutable) {
+      versions.set(version.id, [...(versions.get(version.id) ?? []), version]);
+    }
+  }
+  if (list.missing > 0) {
+    unreadable.push({
+      kind: 'unreadable',
+      message: `${list.missing} of the places of the list hold no entry`,
+    });
+  }
+
+  // the ids in ordinal order, so that the same workflows give the same files whatever order the tenant answered in
+  const others: PullFinding[] = [];
+  const chosen = new Map<string, WorkflowVersion>();
+  for (const id of [...versions.keys()].sort(compareOrdinal)) {
+    const all = versions.get(id) as WorkflowVersion[];
+    const refusal = refusalOfListId(id, '');
+    if (refusal !== undefined) {
+      others.push(refusal);
+      continue;
+    }
+    // the published version wins over a draft, whatever order the tenant answered in
+    const version = all.find(({ published }) => published) ?? all[0];
+    if (
+      all.some(
+        (other) => other !== version && other.published === version.published
+      )
+    ) {
+      others.push({
+        kind: 'collision',
+        id,
+        firstId: id,
+        message:
+          'the answer holds this version of the workflow twice, and the first one is written',
+      });
+    }
+    if (all.some((other) => other.published !== version.published)) {
+      others.push({
+        kind: 'notice',
+        id,
+        message:
+          'the workflow has a draft and a published version: the published one is written and the draft is left out',
+      });
+    }
+    if (typeof version.name !== 'string' || version.name === '') {
+      others.push({
+        kind: 'refused',
+        id,
+        message: 'its name is not a text that is not empty',
+      });
+      continue;
+    }
+    chosen.set(id, version);
+  }
+
+  const { names, collisions, refused } = assignFileNames(
+    [...chosen.keys()],
+    (id) => encodedName((chosen.get(id) as WorkflowVersion).name as string)
+  );
+  for (const { id, firstId } of collisions) {
+    others.push({
+      kind: 'collision',
+      id,
+      firstId,
+      message: 'another workflow has the same folder name',
+    });
+  }
+  for (const { id } of refused) {
+    others.push({
+      kind: 'refused',
+      id,
+      message: 'its name is not a name that a folder can have',
+    });
+  }
+
+  const files: VirtualFile[] = [];
+  for (const [id, folderName] of names) {
+    try {
+      files.push(
+        ...filesOfWorkflow(
+          (chosen.get(id) as WorkflowVersion).entry,
+          folderName
+        )
+      );
+    } catch (error) {
+      others.push({
+        kind: 'refused',
+        id,
+        message:
+          error instanceof ObjectFolderRefusal
+            ? error.message
+            : 'it cannot be written to a file',
+      });
+    }
+  }
+  // a stable sort that keeps the findings of one id in the order they were made
+  others.sort((a, b) => compareOrdinal(a.id as string, b.id as string));
+  const findings = [...unreadable, ...others];
+  return {
+    fileSet: buildFileSet({
+      files,
+      // a caller that cleans an owned folder would remove the folder of a workflow that could not be written
+      ownedFolders: findings.every(({ kind }) => kind === 'notice')
+        ? [IGA_WORKFLOWS_FOLDER]
+        : [],
+    }),
+    findings,
+  };
+}
+
+/** The names of the folders that a listing holds, in ordinal order. */
+const foldersOf = (
+  listed: Awaited<ReturnType<FileSetReader['listDirectory']>>
+): string[] =>
+  (listed ?? [])
+    .filter((entry) => entry.isDirectory)
+    .map((entry) => entry.name)
+    .sort(compareOrdinal);
+
+/**
+ * The path of the JSON of a folder that the reader listed. A name that is not one name of a file would lead the reader out of the
+ * folder, so the reader is never asked for it.
+ */
+function jsonPathOfListed(folder: string, name: string): string {
+  if (!isOneSafeSegment(name)) {
+    throw new FrodoError(
+      `The reader listed a folder of ${folder} whose name is not one name of a file: "${shownInMessage(name)}".`
+    );
+  }
+  const path = `${folder}/${name}/${name}.json`;
+  assertFileSetPath(path);
+  return path;
+}
+
+/** The object of a JSON file, with its placeholders filled, and the text as the reader gave it. */
+async function objectOfFile(
+  reader: FileSetReader,
+  path: string,
+  state: State
+): Promise<{ data: Record<string, unknown>; text: string }> {
+  let text: unknown;
+  const watching: FileSetReader = {
+    listDirectory: (folder) => reader.listDirectory(folder),
+    async readFile(file) {
+      text = await reader.readFile(file);
+      return text as string;
+    },
+  };
+  const data = await readFileSetJson({ reader: watching, path, state });
+  if (data === undefined) {
+    throw new FrodoError(`The file ${path} does not exist.`);
+  }
+  if (!isJsonObject(data)) {
+    throw new FrodoError(`The file ${path} does not hold a JSON object.`);
+  }
+  return { data, text: text as string };
+}
+
+/**
+ * The id that the JSON of a workflow holds. It goes into the path of a request, so it has to be one name, and it has to be in the
+ * text of the file as it is: a placeholder never writes or changes it. No message holds it.
+ */
+function idOfWorkflowFile(
+  data: Record<string, unknown>,
+  text: string,
+  path: string
+): string {
+  let written: unknown;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    written = isJsonObject(parsed) ? ownMemberOf(parsed, 'id') : undefined;
+  } catch {
+    throw new FrodoError(
+      `The file ${path} is not JSON until its placeholders are filled, so its id cannot be checked.`
+    );
+  }
+  const id = ownMemberOf(data, 'id');
+  if (typeof id !== 'string' || id === '') {
+    throw new FrodoError(`The file ${path} holds no id that is a text.`);
+  }
+  if (id !== written) {
+    throw new FrodoError(
+      `The file ${path} holds an id that its placeholders write or change, which an id never does.`
+    );
+  }
+  if (refusalOfListId(id, '') !== undefined) {
+    throw new FrodoError(`The file ${path} holds an id that is not one name.`);
+  }
+  return id;
+}
+
+/** The reference to its script that the JSON of a step holds, which a script task with a script has. */
+function referencesOfStep(
+  step: Record<string, unknown>,
+  path: string
+): ObjectReference[] {
+  const task = ownMemberOf(step, 'scriptTask');
+  if (ownMemberOf(step, 'type') !== 'scriptTask' || !isJsonObject(task)) {
+    return [];
+  }
+  const script = ownMemberOf(task, 'script');
+  if (!isJsonObject(script) || !Object.hasOwn(script, 'file')) return [];
+  const { file } = script;
+  if (typeof file !== 'string' || file === '') {
+    throw new FrodoError(
+      `The file ${path} cannot be used: its reference to the script is not a text that is not empty.`
+    );
+  }
+  return [
+    {
+      file,
+      at: ['scriptTask', 'script'],
+      label: `the script of ${asShown(path)}`,
+      put: (text) => {
+        task.script = text;
+      },
+    },
+  ];
+}
+
+/**
+ * Put the steps of a workflow back into it, in the order of the names of their folders, with the text of each script in the place
+ * of its reference. A workflow that has no folder of steps is left as its file holds it.
+ */
+async function readSteps({
+  reader,
+  folder,
+  workflow,
+  state,
+}: {
+  reader: FileSetReader;
+  folder: string;
+  workflow: Record<string, unknown>;
+  state: State;
+}): Promise<void> {
+  const stepsFolder = `${folder}/${STEPS_FOLDER}`;
+  const listed = await reader.listDirectory(stepsFolder);
+  if (listed === undefined) return;
+  const steps: Record<string, unknown>[] = [];
+  for (const name of foldersOf(listed)) {
+    const path = jsonPathOfListed(stepsFolder, name);
+    const { data, text } = await objectOfFile(reader, path, state);
+    await readReferencedTexts({
+      references: referencesOfStep(data, path),
+      folder: `${stepsFolder}/${name}`,
+      folderWords: 'the folder of the step',
+      path,
+      data,
+      given: text,
+      reader,
+      state,
+    });
+    steps.push(data);
+  }
+  workflow.steps = steps;
+}
+
+/**
+ * Read the folders of the workflows of a file set for a push: each JSON with its placeholders filled, with its steps and their
+ * scripts put back into it. Pure but for what the reader reads. See `pushIgaWorkflowsConfig` for what is refused.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {State} options.state the state, which holds the values of the placeholders
+ * @returns {Promise<ListRead[]>} one result for each folder, in the order of the folder names: the workflow, or why the folder cannot be used
+ * @throws {FrodoError} if the reader cannot list the folder of the workflows
+ */
+export async function mergeIgaWorkflowsConfig(options: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<ListRead[]> {
+  const { reader, state } = options;
+  let listed: Awaited<ReturnType<FileSetReader['listDirectory']>>;
+  try {
+    listed = await reader.listDirectory(IGA_WORKFLOWS_FOLDER);
+  } catch (error) {
+    throw new FrodoError(
+      `Error listing the folder ${IGA_WORKFLOWS_FOLDER}`,
+      withoutRequest(error)
+    );
+  }
+  const reads: ListRead[] = [];
+  const holders = new Map<string, string>();
+  for (const name of foldersOf(listed)) {
+    const folder = `${IGA_WORKFLOWS_FOLDER}/${name}`;
+    let path = `${folder}/${name}.json`;
+    try {
+      path = jsonPathOfListed(IGA_WORKFLOWS_FOLDER, name);
+      const { data, text } = await objectOfFile(reader, path, state);
+      const id = idOfWorkflowFile(data, text, path);
+      // the server takes ids that differ only in case for one workflow
+      const earlier = holders.get(id.toLowerCase());
+      if (earlier !== undefined) {
+        throw new FrodoError(
+          `The file ${path} holds the same id as the file ${earlier}, or one that differs from it only in case.`
+        );
+      }
+      holders.set(id.toLowerCase(), path);
+      // a read only workflow is never written, so its steps are not read
+      if (ownMemberOf(data, 'mutable')) {
+        await readSteps({ reader, folder, workflow: data, state });
+      }
+      reads.push({ id, path, object: data });
+    } catch (error) {
+      // the error of a reader on a remote store holds its request, with its headers (a bearer token) and its body
+      reads.push({ id: asShown(path), path, error: withoutRequest(error) });
+    }
+  }
+  return reads;
+}
+
+/**
+ * Pull the IGA workflows: read the list with one request, the one that `readWorkflows` sends, and split it (see the facade method
+ * `pullIgaWorkflowsConfig`). A tenant that has no IGA gives one notice and an empty file set, and no request.
+ * @param {object} options the options
+ * @param {boolean} options.includeReadOnly Optional. Whether the read only workflows are written as well. Default: false
+ * @param {State} options.state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ * @throws {FrodoError} if the workflows cannot be read, or the answer of the tenant holds no list; the error never holds the request that failed
+ */
+export async function pullIgaWorkflowsConfig(options: {
+  includeReadOnly?: boolean;
+  state: State;
+}): Promise<PullResult> {
+  const { state } = options;
+  if (!state.getIsIGA()) {
+    return {
+      fileSet: buildFileSet({ files: [], ownedFolders: [] }),
+      findings: [{ kind: 'notice', message: NO_IGA }],
+    };
+  }
+  let workflows: unknown;
+  try {
+    workflows = await queryWorkflows({ state });
+  } catch (error) {
+    // the request that failed holds its headers, which hold the bearer token
+    throw new FrodoError('Error reading workflows', withoutRequest(error));
+  }
+  return splitIgaWorkflowsConfig({
+    workflows,
+    includeReadOnly: ownMemberOf(options, 'includeReadOnly') as boolean,
+  });
+}
+
+/**
+ * Push the IGA workflows: read the folders (see `mergeIgaWorkflowsConfig`) and write each workflow that can be changed with
+ * `updateWorkflow`, one after the other (see the facade method `pushIgaWorkflowsConfig`). A tenant that has no IGA gives one
+ * skipped outcome, reads no file and sends no request.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {boolean} options.draft Optional. Whether each workflow is saved as a draft instead of published. Default: false
+ * @param {State} options.state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder, in the order of the folder names
+ * @throws {FrodoError} if the reader cannot list the folder of the workflows
+ */
+export async function pushIgaWorkflowsConfig(options: {
+  reader: FileSetReader;
+  draft?: boolean;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(options.state);
+  const { reader, state } = options;
+  if (!state.getIsIGA()) {
+    return [{ id: IGA_WORKFLOWS_FOLDER, skipped: NO_IGA }];
+  }
+  const status = ownMemberOf(options, 'draft') ? 'draft' : 'published';
+  const reads = await mergeIgaWorkflowsConfig({ reader, state });
+  const readOnly = new Set<number>();
+  const outcomes = await runPerObject({
+    objects: reads.map((read, place) => ({ id: read.id, place })),
+    work: async ({ object }) => {
+      const read = reads[object.place];
+      const error = ownMemberOf(read, 'error');
+      if (error !== undefined) throw error;
+      const workflow = ownMemberOf(read, 'object') as Record<string, unknown>;
+      if (!ownMemberOf(workflow, 'mutable')) {
+        readOnly.add(object.place);
+        return;
+      }
+      const data = { ...workflow, status };
+      try {
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data,
+          fromFiles: true,
+          state,
+        });
+        await updateWorkflow({
+          workflowId: read.id,
+          workflowData: data as unknown as WorkflowSkeleton,
+          state,
+        });
+      } catch (failure) {
+        // the request that failed holds its headers, which hold the bearer token
+        throw withoutRequest(failure);
+      }
+    },
+  });
+  return outcomes.map((outcome, place) =>
+    readOnly.has(place) ? { id: outcome.id, skipped: READ_ONLY } : outcome
+  );
+}
+
+/**
+ * The IGA workflows in the registry of the configuration types. A type of Cloud only, global and dynamic: its place in an export
+ * is after the telemetry exporters, and in an import after the static types (1000 plus its place, as every dynamic type has). The
+ * type is bounded: a tenant has a few dozen workflows.
+ */
+export const igaWorkflowsConfigType: ConfigTypeDescriptor = {
+  key: 'iga-workflows',
+  scope: 'global',
+  isStatic: false,
+  deployments: ['cloud'],
+  exportOrder: 410,
+  importOrder: 1410,
+  volume: 'bounded',
+  pull: pullIgaWorkflowsConfig,
+  push: pushIgaWorkflowsConfig,
+};

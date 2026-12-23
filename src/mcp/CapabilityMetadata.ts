@@ -913,6 +913,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'saml2.circlesOfTrust.pushCirclesOfTrustConfig': { excluded: true },
   'cloud.telemetry.pullTelemetryConfig': { excluded: true },
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
+  'cloud.iga.workflow.pullIgaWorkflowsConfig': { excluded: true },
+  'cloud.iga.workflow.pushIgaWorkflowsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

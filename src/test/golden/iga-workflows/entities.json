@@ -1,0 +1,192 @@
+[
+  {
+    "_rev": 4,
+    "id": "zionGrant",
+    "name": "zion-grant",
+    "displayName": "zion-grant",
+    "description": "a sample workflow",
+    "childType": false,
+    "type": "provisioning",
+    "mutable": true,
+    "status": "draft",
+    "lastModifiedBy": "a-sample-account",
+    "staticNodes": {
+      "startNode": {
+        "id": "startNode",
+        "connections": {
+          "start": "scriptTask-1"
+        },
+        "x": 70,
+        "y": 140
+      },
+      "endNode": {
+        "id": "endNode",
+        "connections": null,
+        "x": 600,
+        "y": 140
+      },
+      "uiConfig": {}
+    },
+    "steps": []
+  },
+  {
+    "_rev": 3,
+    "id": "zionGrant",
+    "name": "zion-grant",
+    "displayName": "zion-grant",
+    "description": "a sample workflow",
+    "childType": false,
+    "type": "provisioning",
+    "mutable": true,
+    "status": "published",
+    "lastModifiedBy": "a-sample-account",
+    "staticNodes": {
+      "startNode": {
+        "id": "startNode",
+        "connections": {
+          "start": "scriptTask-1"
+        },
+        "x": 70,
+        "y": 140
+      },
+      "endNode": {
+        "id": "endNode",
+        "connections": null,
+        "x": 600,
+        "y": 140
+      },
+      "uiConfig": {}
+    },
+    "steps": [
+      {
+        "displayName": "Check",
+        "name": "scriptTask-1",
+        "type": "scriptTask",
+        "scriptTask": {
+          "language": "javascript",
+          "script": "var subject = `matrix ${request.id}`;\nexecution.setVariable('subject', subject);",
+          "nextStep": [
+            {
+              "condition": "true",
+              "outcome": "done",
+              "step": "approvalTask-1"
+            }
+          ]
+        }
+      },
+      {
+        "displayName": "Approve",
+        "name": "approvalTask-1",
+        "type": "approvalTask",
+        "approvalMode": "any",
+        "approvalTask": {
+          "approvalMode": "any",
+          "actors": [
+            {
+              "id": {
+                "isExpression": true,
+                "value": "\"managed/user/${owner}\""
+              },
+              "type": "applicationOwner"
+            }
+          ],
+          "events": {},
+          "nextStep": [
+            {
+              "condition": null,
+              "outcome": "APPROVE",
+              "step": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_rev": 3,
+    "id": "basicZionGrant",
+    "name": "basic-zion-grant",
+    "displayName": "basic-zion-grant",
+    "description": "a sample workflow",
+    "childType": false,
+    "type": "provisioning",
+    "mutable": false,
+    "status": "published",
+    "lastModifiedBy": "a-sample-account",
+    "staticNodes": {
+      "startNode": {
+        "id": "startNode",
+        "connections": {
+          "start": "scriptTask-1"
+        },
+        "x": 70,
+        "y": 140
+      },
+      "endNode": {
+        "id": "endNode",
+        "connections": null,
+        "x": 600,
+        "y": 140
+      },
+      "uiConfig": {}
+    },
+    "steps": [
+      {
+        "displayName": "Approve",
+        "name": "approvalTask-1",
+        "type": "approvalTask",
+        "approvalMode": "any",
+        "approvalTask": {
+          "approvalMode": "any",
+          "actors": [
+            {
+              "id": {
+                "isExpression": true,
+                "value": "\"managed/user/${owner}\""
+              },
+              "type": "applicationOwner"
+            }
+          ],
+          "events": {},
+          "nextStep": [
+            {
+              "condition": null,
+              "outcome": "APPROVE",
+              "step": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_rev": 1,
+    "id": "zionRemove",
+    "name": "zion/remove",
+    "displayName": "zion/remove",
+    "description": "a sample workflow",
+    "childType": false,
+    "type": "provisioning",
+    "mutable": true,
+    "status": "draft",
+    "lastModifiedBy": "a-sample-account",
+    "staticNodes": {
+      "startNode": {
+        "id": "startNode",
+        "connections": {
+          "start": "scriptTask-1"
+        },
+        "x": 70,
+        "y": 140
+      },
+      "endNode": {
+        "id": "endNode",
+        "connections": null,
+        "x": 600,
+        "y": 140
+      },
+      "uiConfig": {}
+    },
+    "steps": []
+  }
+]
