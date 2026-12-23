@@ -140,6 +140,34 @@ export type ObjectSelector =
   | { prefixes: string[]; id?: never; name?: never };
 
 /**
+ * One search of a selection of service objects (see {@link ServiceObjectsSelection}): which object of one managed object type to
+ * pull. A service object is a managed object that a search finds (a user, a role, a group): it is data and not configuration. It is
+ * not the "service object" of the Access Management services (`ServiceApi`, `ServiceOps`), which is a configuration.
+ * - `searchField`: the property that is searched, for example `userName` or `/name` (a name of a property: letters, digits, `_`,
+ *   `.` and `-`, with `/` between the parts).
+ * - `searchValue`: the value that the property has; exactly one object of the type has to have it. It also names the file of the
+ *   object.
+ * - `fields`: the properties of the object that the pull asks for, each a name of a property, which can hold `*` (`authzRoles`,
+ *   `manager/*`, `*_ref`). Default: every property (`*`).
+ * - `overrides`: values that are merged into the object after the pull, as they are written, so that a `${NAME}` in them is a
+ *   placeholder that a push fills. A property whose name holds a secret (`password`, for example) is written only as one whole
+ *   placeholder, so an override is how such a property gets one. Default: none.
+ */
+export type ServiceObjectSearch = {
+  searchField: string;
+  searchValue: string;
+  fields?: string[];
+  overrides?: Record<string, unknown>;
+};
+
+/**
+ * Which service objects a pull takes: for each managed object type (`alpha_user` on Cloud, `user` on ForgeOps), the list of the
+ * searches for its objects (see {@link ServiceObjectSearch}). It is the content of the configuration file of the pull. It is read
+ * once and copied; what is not a plain value of the object itself (a getter, a hole in a list) is refused.
+ */
+export type ServiceObjectsSelection = Record<string, ServiceObjectSearch[]>;
+
+/**
  * What a pull gives: the file set, and what it found that is not in it. A pull of a type that has one object has nothing to
  * find, and its list is empty. Both are required, so that a caller cannot write the file set and drop the findings by
  * mistake: `write(await pull())` does not compile.
@@ -207,4 +235,9 @@ export interface ConfigTypeDescriptor {
   push?: FileSetPush;
   /** How much of the type there can be. Default: `bounded`. The engine of the types with a list of objects refuses an `unbounded` type. */
   volume?: Volume;
+  /**
+   * True when the pull of the type cannot run without a selection that the caller gives (what to pull), so that a pull that visits
+   * every type has nothing to pull for it without one. A push needs none. Default: false.
+   */
+  needsInput?: boolean;
 }

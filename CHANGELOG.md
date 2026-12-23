@@ -10,6 +10,12 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-86] - 2026-12-23
+
+### Added
+- Added support for pulling and pushing service objects as a library file set. This includes new methods `pullServiceObjectsConfig(select)` and `pushServiceObjectsConfig(reader)` in `frodo.idm.managed`, enhancing configuration management capabilities (#1424).
+- Introduced functionality to pull and push IGA workflows as a library file set, centralizing logic previously managed by frodo-cli commands (#1419).
+
 ## [v5.0.0-85] - 2026-12-23
 
 ### Added
@@ -3431,6 +3437,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-86]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-85...v5.0.0-86
 [v5.0.0-85]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-84...v5.0.0-85
 [v5.0.0-84]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-83...v5.0.0-84
 [v5.0.0-83]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-82...v5.0.0-83

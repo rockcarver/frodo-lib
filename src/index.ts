@@ -323,6 +323,8 @@ export type {
   PullResult,
   PushOutcome,
   ReferenceDependency,
+  ServiceObjectSearch,
+  ServiceObjectsSelection,
 } from './ops/OpsTypes';
 
 export type {
