@@ -34,7 +34,7 @@
     "id": "zionGrant",
     "name": "zion-grant",
     "displayName": "zion-grant",
-    "description": "a sample workflow",
+    "description": "a sample workflow for Zoë – with a text that is not ASCII",
     "childType": false,
     "type": "provisioning",
     "mutable": true,

@@ -111,14 +111,14 @@ const PULL_CASES: PullCase[] = [
     title: 'the workflows of the golden folder',
     workflows: entities,
     findings: [['notice', 'zionGrant']],
-    digest: '6182e501e16faa15253a817339734145e8b3d87bf00c9d3bde12a601f8d24707',
+    digest: 'c6cd015c31fda0bdca79ab074c9cd5c69569572acfb4642dee131ae2298839fc',
   },
   {
     title: 'the read only workflows as well',
     workflows: entities,
     includeReadOnly: true,
     findings: [['notice', 'zionGrant']],
-    digest: '3413ed42dbe72fa2167d17be7fd8bf438869e16f2b7989bc46c0961a620c63b8',
+    digest: '648c7cd4b4c20f293ebaf058f23ed19cf84fd48cb6ae322e3bf425f8727abaaf',
   },
   {
     title: 'what cannot be written',
@@ -176,7 +176,7 @@ const PUSH_CASES: PushCase[] = [
     title: 'the golden files, published',
     files: goldenFiles,
     requests: [PUBLISH, PUBLISH],
-    digest: 'd6d8bf1652fc04f6183235f1f2b639890cece6df8f9f34d44a2a86b12eb38241',
+    digest: '68f94a7d5afa709898ce2fd711d89aabb878d3441b166abc3dc4ed6eb6ea1197',
   },
   {
     title: 'the golden files, saved as drafts',
@@ -186,7 +186,7 @@ const PUSH_CASES: PushCase[] = [
       'PUT /iga/governance/workflow/zionRemove',
       'PUT /iga/governance/workflow/zionGrant',
     ],
-    digest: 'd71da4e85672e592421628a99e6b6dcb609f97ef6968d7128d10c8f865124a92',
+    digest: 'f1b6cf0fbee62aeba792726c880645cc4ba172ca362e1b3ec0109f7c95250b59',
   },
   {
     title: 'a file that cannot be used and a read only workflow',

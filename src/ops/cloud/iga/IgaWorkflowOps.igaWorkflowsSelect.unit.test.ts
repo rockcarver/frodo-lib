@@ -221,13 +221,15 @@ describe('the pull of one workflow', () => {
     ]);
   });
 
-  it('takes no name from Object.prototype', () => {
+  it('takes no name from Object.prototype, for a workflow and for an entry without an id', () => {
     Object.assign(Object.prototype, { name: 'zion' });
     try {
-      const result = select([{ id: 'a', mutable: true }], { name: 'zion' });
+      const result = select([{ id: 'a', mutable: true }, { mutable: true }], {
+        name: 'zion',
+      });
       expect(result.fileSet.files).toEqual([]);
-      expect(result.findings).toEqual([
-        expect.objectContaining({ kind: 'unreadable', name: 'zion' }),
+      expect(result.findings.map(({ message }) => message)).toEqual([
+        'the list holds no workflow with this name (a read only workflow is left out unless it is asked for)',
       ]);
     } finally {
       delete (Object.prototype as Obj).name;

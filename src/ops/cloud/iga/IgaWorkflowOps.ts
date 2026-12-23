@@ -2135,12 +2135,8 @@ export async function pushIgaWorkflowsConfig(options: {
   }
   const reads = lists[0].reads;
   const readOnly = new Set<number>();
-  // a folder that is left alone has its outcome below, and nothing is done for it
-  const objects = reads.flatMap((read, place) =>
-    skippedOf(read) === undefined ? [{ id: read.id, place }] : []
-  );
-  const ran = await runPerObject({
-    objects,
+  const outcomes = await runPerObject({
+    objects: reads.map((read, place) => ({ id: read.id, place })),
     work: async ({ object }) => {
       const read = reads[object.place];
       const error = ownMemberOf(read, 'error');
@@ -2168,13 +2164,11 @@ export async function pushIgaWorkflowsConfig(options: {
       }
     },
   });
-  const ofPlace = new Map(objects.map(({ place }, i) => [place, ran[i]]));
-  return reads.map((read, place) => {
+  // a folder that is left alone, whose error is not about the selected workflow, says why in place of the error
+  return outcomes.map((outcome, place) => {
     const skipped =
-      skippedOf(read) ?? (readOnly.has(place) ? READ_ONLY : undefined);
-    return skipped === undefined
-      ? (ofPlace.get(place) as PushOutcome)
-      : { id: read.id, skipped };
+      skippedOf(reads[place]) ?? (readOnly.has(place) ? READ_ONLY : undefined);
+    return skipped === undefined ? outcome : { id: outcome.id, skipped };
   });
 }
 

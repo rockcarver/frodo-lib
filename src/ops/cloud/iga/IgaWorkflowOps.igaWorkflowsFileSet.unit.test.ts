@@ -657,6 +657,46 @@ describe('mergeIgaWorkflowsConfig', () => {
     expect(reachableTextOf(error)).not.toContain('canary-token');
   });
 
+  it.each([
+    ['the folder of the steps cannot be listed', 'iga/workflows/a/steps'],
+    ['a script cannot be read', 'iga/workflows/a/steps/s/s.js'],
+  ])('keeps no request in the error when %s', async (_what, failing) => {
+    const inner = readerOf(
+      workflowFiles('a', held('a'), {
+        s: {
+          json: {
+            name: 's',
+            type: 'scriptTask',
+            scriptTask: { script: { file: 's.js' } },
+          },
+          js: 'done();',
+        },
+      })
+    );
+    const refuse = (): never => {
+      throw Object.assign(new Error('the store is down'), {
+        config: { headers: { Authorization: 'Bearer canary-token' } },
+      });
+    };
+    const reader: FileSetReader = {
+      listDirectory: async (path) =>
+        path === failing ? refuse() : inner.listDirectory(path),
+      readFile: async (path) =>
+        path === failing ? refuse() : inner.readFile(path),
+    };
+    const tenant = tenantWith();
+
+    const outcomes = await pushIgaWorkflowsConfig({
+      reader,
+      state: tenant.state,
+    });
+
+    expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(reachableTextOf(outcomes)).toContain('the store is down');
+    expect(reachableTextOf(outcomes)).not.toContain('canary-token');
+    expect(writes(tenant)).toEqual([]);
+  });
+
   it('never asks the reader for the files of a folder whose name is not one name of a file', async () => {
     const asked: string[] = [];
     const inner = readerOf(workflowFiles('a', held('a')));
@@ -924,7 +964,7 @@ describe('pushIgaWorkflowsConfig', () => {
 
       const outcomes = await push(tenant, {
         ...workflowFiles('a', held('ZionId')),
-        ...workflowFiles('b', held('zionid')),
+        ...workflowFiles('b', held('ZIONID')),
       });
 
       expect(outcomes[0]).toEqual({ id: 'ZionId' });
