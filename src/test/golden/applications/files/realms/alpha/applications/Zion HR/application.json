@@ -1,0 +1,15 @@
+{
+  "authoritative": false,
+  "connectorId": "zionhr",
+  "description": "",
+  "icon": "",
+  "mappingNames": [
+    "systemZionhrAccounts_managedUser",
+    "managedUser_systemZionhrAccounts"
+  ],
+  "name": "Zion HR",
+  "templateName": "scripted.rest",
+  "templateVersion": "1.0",
+  "uiConfig": {},
+  "url": ""
+}

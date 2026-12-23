@@ -1,0 +1,363 @@
+{
+  "applications": {
+    "alpha": [
+      {
+        "record": {
+          "_id": "11111111-1111-4111-8111-111111111111",
+          "_rev": "00000000-1",
+          "name": "Zion Portal",
+          "description": "Portal – ${oracle} stays text",
+          "icon": "",
+          "authoritative": false,
+          "templateName": "web",
+          "templateVersion": "1.0",
+          "uiConfig": {},
+          "url": "https://zion.example.com",
+          "ssoEntities": {
+            "oidcId": "zion-portal"
+          },
+          "members": [
+            {
+              "_ref": "managed/alpha_user/neo"
+            }
+          ],
+          "owners": [
+            {
+              "_ref": "managed/alpha_user/trinity"
+            }
+          ],
+          "roles": [],
+          "glossary": {
+            "note": "internal"
+          },
+          "_provider": "sample"
+        },
+        "client": {
+          "_id": "zion-portal",
+          "_rev": "1800000001",
+          "_type": {
+            "_id": "OAuth2Client",
+            "name": "OAuth2 Clients",
+            "collection": true
+          },
+          "coreOAuth2ClientConfig": {
+            "userpassword": null,
+            "clientType": {
+              "inherited": false,
+              "value": "Confidential"
+            },
+            "redirectionUris": {
+              "inherited": false,
+              "value": [
+                "https://zion-portal.example.com/callback"
+              ]
+            },
+            "accessTokenLifetime": {
+              "inherited": true,
+              "value": 3600
+            },
+            "clientName": {
+              "inherited": false,
+              "value": [
+                "Zion – naïve ${oracle}"
+              ]
+            }
+          },
+          "advancedOAuth2ClientConfig": {
+            "descriptions": {
+              "inherited": false,
+              "value": [
+                "A sample client"
+              ]
+            }
+          },
+          "signEncOAuth2ClientConfig": {
+            "jwkSet": {
+              "inherited": false,
+              "value": "{\"keys\": [{\"kty\": \"RSA\", \"e\": \"AQAB\", \"n\": \"sample-modulus\", \"d\": \"sample-private-part\"}]}"
+            }
+          },
+          "lastModifiedDate": "2026-01-01T00:00:00.000Z",
+          "overrideOAuth2ClientConfig": {
+            "validateScopeScript": "a1000000-0000-4000-8000-000000000001"
+          }
+        }
+      },
+      {
+        "record": {
+          "_id": "22222222-2222-4222-8222-222222222222",
+          "_rev": "00000000-1",
+          "name": "Matrix SSO",
+          "description": "",
+          "icon": "",
+          "authoritative": false,
+          "templateName": "saml",
+          "templateVersion": "1.0",
+          "uiConfig": {},
+          "url": "",
+          "ssoEntities": {
+            "idpPrivateId": "aHR0cHM6Ly9tYXRyaXguZXhhbXBsZS5jb20vc2FtbDI=",
+            "spPrivateId": "dXJuOm1hdHJpeDpzcA==",
+            "idpLocation": "hosted",
+            "spLocation": "remote"
+          }
+        },
+        "identityProvider": {
+          "location": "hosted",
+          "config": {
+            "_id": "aHR0cHM6Ly9tYXRyaXguZXhhbXBsZS5jb20vc2FtbDI",
+            "_rev": "1234567890",
+            "entityId": "https://matrix.example.com/saml2",
+            "lastModifiedBy": "neo",
+            "identityProvider": {
+              "advanced": {
+                "saeConfiguration": {
+                  "applicationSecurityConfiguration": [
+                    {
+                      "url": "https://matrix.example.com/app",
+                      "type": "symmetric",
+                      "secret": "sample-sae-value"
+                    }
+                  ]
+                }
+              },
+              "services": {
+                "metaAlias": "/alpha/matrix"
+              }
+            }
+          },
+          "metadata": [
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+            "<EntityDescriptor entityID=\"https://matrix.example.com/saml2\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">",
+            "    <IDPSSODescriptor/>",
+            "</EntityDescriptor>"
+          ]
+        },
+        "serviceProvider": {
+          "location": "remote",
+          "config": {
+            "_id": "dXJuOm1hdHJpeDpzcA",
+            "_rev": "987",
+            "entityId": "urn:matrix:sp",
+            "serviceProvider": {
+              "assertionContent": {
+                "basicAuthentication": {
+                  "enabled": true,
+                  "userName": "matrix",
+                  "password": "sample-basic-value"
+                }
+              },
+              "services": {
+                "relayState": "https://matrix.example.com/${tail}"
+              }
+            }
+          },
+          "metadata": [
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+            "<EntityDescriptor entityID=\"urn:matrix:sp\" xmlns=\"urn:oasis:names:tc:SAML:2.0:metadata\">",
+            "    <SPSSODescriptor/>",
+            "</EntityDescriptor>"
+          ]
+        }
+      },
+      {
+        "record": {
+          "_id": "33333333-3333-4333-8333-333333333333",
+          "_rev": "00000000-1",
+          "name": "Zion HR",
+          "description": "",
+          "icon": "",
+          "authoritative": false,
+          "templateName": "scripted.rest",
+          "templateVersion": "1.0",
+          "uiConfig": {},
+          "url": "",
+          "connectorId": "zionhr",
+          "mappingNames": [
+            "systemZionhrAccounts_managedUser",
+            "managedUser_systemZionhrAccounts"
+          ]
+        },
+        "connector": {
+          "_id": "provisioner.openicf/zionhr",
+          "_rev": "-1",
+          "enabled": true,
+          "connectorRef": {
+            "bundleName": "org.forgerock.openicf.connectors.scriptedrest-connector",
+            "connectorName": "org.forgerock.openicf.connectors.scriptedrest.ScriptedRESTConnector",
+            "systemType": "provisioner.openicf"
+          },
+          "configurationProperties": {
+            "serverUrl": "https://zion.example.com/hr",
+            "password": "sample-clear-secret-zion",
+            "clientSecret": {
+              "$crypto": {
+                "type": "x-simple-encryption",
+                "value": {
+                  "cipher": "AES/CBC/PKCS5Padding",
+                  "data": "c2FtcGxlLWNpcGhlcg==",
+                  "iv": "c2FtcGxlLWl2"
+                }
+              }
+            },
+            "note": "cost ${price}"
+          },
+          "lastModifiedBy": "neo"
+        },
+        "mappings": [
+          {
+            "_id": "sync/systemZionhrAccounts_managedUser",
+            "name": "systemZionhrAccounts_managedUser",
+            "source": "system/zionhr/account",
+            "target": "managed/alpha_user",
+            "syncAfter": [],
+            "description": "cost ${price} stays text",
+            "onCreate": {
+              "type": "text/javascript",
+              "source": [
+                "if (object.mail == null) {",
+                "  object.mail = source.uid + '@zion.example.com';",
+                "}"
+              ]
+            },
+            "properties": [
+              {
+                "source": "uid",
+                "target": "userName"
+              }
+            ]
+          },
+          {
+            "_id": "mapping/managedUser_systemZionhrAccounts",
+            "_rev": "1-sample-rev",
+            "name": "managedUser_systemZionhrAccounts",
+            "source": "managed/alpha_user",
+            "target": "system/zionhr/account",
+            "syncAfter": [
+              "systemZionhrAccounts_managedUser"
+            ],
+            "onUpdate": {
+              "type": "text/javascript",
+              "source": "source.uid;"
+            }
+          }
+        ]
+      }
+    ],
+    "bravo": [
+      {
+        "record": {
+          "_id": "44444444-4444-4444-8444-444444444444",
+          "_rev": "00000000-1",
+          "name": "Matrix Public/SPA",
+          "description": "",
+          "icon": "",
+          "authoritative": false,
+          "templateName": "spa",
+          "templateVersion": "1.0",
+          "uiConfig": {},
+          "url": "",
+          "ssoEntities": {
+            "oidcId": "matrix-spa"
+          }
+        },
+        "client": {
+          "_id": "matrix-spa",
+          "_rev": "1800000001",
+          "_type": {
+            "_id": "OAuth2Client",
+            "name": "OAuth2 Clients",
+            "collection": true
+          },
+          "coreOAuth2ClientConfig": {
+            "userpassword": null,
+            "clientType": {
+              "inherited": false,
+              "value": "Public"
+            },
+            "redirectionUris": {
+              "inherited": false,
+              "value": [
+                "https://matrix-spa.example.com/callback"
+              ]
+            },
+            "accessTokenLifetime": {
+              "inherited": true,
+              "value": 3600
+            },
+            "clientName": {
+              "inherited": false,
+              "value": [
+                "Zion – naïve ${oracle}"
+              ]
+            }
+          },
+          "advancedOAuth2ClientConfig": {
+            "descriptions": {
+              "inherited": false,
+              "value": [
+                "A sample client"
+              ]
+            }
+          },
+          "signEncOAuth2ClientConfig": {
+            "jwkSet": {
+              "inherited": false
+            }
+          },
+          "lastModifiedDate": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      {
+        "record": {
+          "_id": "55555555-5555-4555-8555-555555555555",
+          "_rev": "00000000-1",
+          "name": "Zion Bookmark",
+          "description": "",
+          "icon": "",
+          "authoritative": false,
+          "templateName": "bookmark",
+          "templateVersion": "1.0",
+          "uiConfig": {},
+          "url": "https://zion.example.com/help"
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "alpha": [
+      {
+        "_id": "a1000000-0000-4000-8000-000000000001",
+        "name": "Zion Scope Check",
+        "description": "Checks ${scope}",
+        "default": false,
+        "script": "dmFyIG9rID0gdHJ1ZTsgLy8gJntlc3Yuemlvbi5zY29wZX0K",
+        "language": "JAVASCRIPT",
+        "context": "OAUTH2_VALIDATE_SCOPE",
+        "createdBy": "id=neo,ou=user,dc=matrix",
+        "lastModifiedDate": 1700086400000,
+        "evaluatorVersion": "2.0",
+        "_rev": "9"
+      }
+    ]
+  },
+  "circlesOfTrust": {
+    "alpha": [
+      {
+        "_id": "zion-circle",
+        "_rev": "1119518363",
+        "_type": {
+          "_id": "circlesoftrust",
+          "name": "Circle of Trust",
+          "collection": true
+        },
+        "status": "active",
+        "trustedProviders": [
+          "https://matrix.example.com/saml2|saml2",
+          "urn:matrix:sp|saml2"
+        ],
+        "lastModifiedBy": "neo"
+      }
+    ]
+  }
+}

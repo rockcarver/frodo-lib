@@ -1,0 +1,16 @@
+{
+  "_id": "provisioner.openicf/zionhr",
+  "_rev": "-1",
+  "configurationProperties": {
+    "clientSecret": "&{esv.connector.zionhr.clientsecret}",
+    "note": "cost \\${price}",
+    "password": "&{esv.connector.zionhr.password}",
+    "serverUrl": "https://zion.example.com/hr"
+  },
+  "connectorRef": {
+    "bundleName": "org.forgerock.openicf.connectors.scriptedrest-connector",
+    "connectorName": "org.forgerock.openicf.connectors.scriptedrest.ScriptedRESTConnector",
+    "systemType": "provisioner.openicf"
+  },
+  "enabled": true
+}

@@ -1,0 +1,13 @@
+{
+  "authoritative": false,
+  "description": "",
+  "icon": "",
+  "name": "Matrix Public/SPA",
+  "ssoEntities": {
+    "oidcId": "matrix-spa"
+  },
+  "templateName": "spa",
+  "templateVersion": "1.0",
+  "uiConfig": {},
+  "url": ""
+}

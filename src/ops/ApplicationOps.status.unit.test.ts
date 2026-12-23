@@ -54,9 +54,26 @@ jest.unstable_mockModule('../utils/Console', () => ({
   verboseMessage: jest.fn(),
 }));
 jest.unstable_mockModule('../utils/ExportImportUtils', () => ({
+  // imported by the module under test and not used by these tests
+  createSecureFileExclusiveSync: jest.fn(),
+  ensureSecureDirectoryForFile: jest.fn(),
+  findFailedRequest: jest.fn(),
+  getApiSearchAll: jest.fn(),
+  getErrorCallback: jest.fn(),
+  getResult: jest.fn(),
+  isValidUrl: jest.fn(),
+  notJson: jest.fn(),
+  parseUrl: jest.fn(),
+  replaceEnvSpecificValues: jest.fn(),
+  secureExistingFileSync: jest.fn(),
+  sleepSync: jest.fn(),
+  writeSecureFileAtomicSync: jest.fn(),
   getMetadata: jest.fn(() => ({ exportedBy: 'jest' })),
 }));
 jest.unstable_mockModule('./CirclesOfTrustOps', () => ({
+  // imported by the module under test and not used by these tests
+  readCircleOfTrust: jest.fn(),
+  splitCirclesOfTrustConfig: jest.fn(),
   exportCirclesOfTrust: unused,
   importCirclesOfTrust: unused,
   readCirclesOfTrust: unused,
@@ -80,6 +97,9 @@ jest.unstable_mockModule('./cloud/iga/IgaRequestTypeOps', () => ({
   readRequestType: unused,
 }));
 jest.unstable_mockModule('./ConnectorOps', () => ({
+  // imported by the module under test and not used by these tests
+  CONNECTOR_TYPE: 'provisioner.openicf',
+  splitConnectorFileTexts: jest.fn(),
   deleteConnector: unused,
   disableConnector,
   enableConnector,
@@ -90,6 +110,8 @@ jest.unstable_mockModule('./ConnectorOps', () => ({
   readConnectorEnabledStates,
 }));
 jest.unstable_mockModule('./ManagedObjectOps', () => ({
+  // imported by the module under test and not used by these tests
+  resolveIdentity: jest.fn(),
   createManagedObject: unused,
   deleteManagedObject: unused,
   queryManagedObjects,
@@ -98,6 +120,8 @@ jest.unstable_mockModule('./ManagedObjectOps', () => ({
   updateManagedObject: unused,
 }));
 jest.unstable_mockModule('./MappingOps', () => ({
+  // imported by the module under test and not used by these tests
+  splitMappingsIntoFolder: jest.fn(),
   deleteMapping: unused,
   readMappings: unused,
 }));
@@ -109,6 +133,9 @@ jest.unstable_mockModule('./OAuth2ClientOps', () => ({
   readOAuth2Client: unused,
 }));
 jest.unstable_mockModule('./Saml2Ops', () => ({
+  // imported by the module under test and not used by these tests
+  readNamedProvider: jest.fn(),
+  splitSaml2ProvidersConfig: jest.fn(),
   deleteSaml2Provider: unused,
   exportSaml2Provider: unused,
   getSaml2ProviderScriptReferences: unused,
@@ -117,6 +144,8 @@ jest.unstable_mockModule('./Saml2Ops', () => ({
   readSaml2Provider: unused,
 }));
 jest.unstable_mockModule('./ScriptOps', () => ({
+  // imported by the module under test and not used by these tests
+  splitScriptsConfig: jest.fn(),
   getLibraryScriptNames: unused,
   readScript: unused,
 }));
