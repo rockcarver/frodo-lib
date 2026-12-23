@@ -257,7 +257,7 @@ describe('security facade operations', () => {
       loadChecks({ state, versions: { lib: SECURITY_CAPABILITIES.baseline } })
         .checks
     ).toHaveLength(BASELINE_CHECKS);
-    expect(statusChecks({ state }).version).toBe('2026-12-18');
+    expect(statusChecks({ state }).version).toBe('2026-12-22');
   });
 
   it('reads a baseline that an earlier catalogue version wrote, keeps its findings known and writes the new version back', async () => {
@@ -267,7 +267,7 @@ describe('security facade operations', () => {
     };
     older.tool.catalogue.version = '2026-12-08';
     expect(first.nextBaseline.tool).toMatchObject({
-      catalogue: { version: '2026-12-18' },
+      catalogue: { version: '2026-12-22' },
     });
     const again = await scanSecurity({
       ...findingOptions,
@@ -276,7 +276,7 @@ describe('security facade operations', () => {
     expect(again.findings.map((finding) => finding.status)).toEqual(['known']);
     expect(again.exitCode).toBe(0);
     expect(again.nextBaseline.tool).toMatchObject({
-      catalogue: { version: '2026-12-18' },
+      catalogue: { version: '2026-12-22' },
     });
   });
 
