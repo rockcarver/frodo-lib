@@ -1,0 +1,1024 @@
+/**
+ * Run tests
+ *
+ *        npm run test:only -- src/ops/cloud/SecretsOps.secretsPush
+ *
+ * The pull and the push of the ESV secrets as a file set: what they ask of the tenant, what they write, and what they give back.
+ *
+ * - A pull reads the list of the secrets once and the versions of each secret once, and never a value.
+ * - A push creates a secret that the tenant does not hold with the first version of its file and writes every other version as a
+ *   new version, in the order of the numbers. It never deletes a version or a secret. A file that cannot be used sends nothing.
+ * - No value, and nothing that a tenant answers to a request that carried one, reaches an outcome, an error, a finding, a file
+ *   or a message.
+ *
+ * The tenant is made up and keeps its secrets in memory; it answers a value that is the newest one already with the number of
+ * that version, as a tenant does. No tenant, no recording.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  routedTenant,
+  type RoutedTenant,
+} from '../../test/utils/AgentFamilyKit';
+import { goldenDifferences } from '../../test/utils/FileSetGolden';
+import {
+  everythingOf,
+  reachableTextOf,
+  readerOf,
+  restoreAdapter,
+} from '../../test/utils/FileSetTestKit';
+import { type StubAnswer } from '../../test/utils/StubAdapter';
+import { FrodoError } from '../FrodoError';
+import { pullSecretsConfig, pushSecretsConfig } from './SecretsOps';
+
+afterEach(restoreAdapter);
+
+const GOLDEN = fileURLToPath(
+  new URL('../../test/golden/secrets', import.meta.url)
+);
+const LIST = 'GET /environment/secrets';
+const SCOPE = 'fr:idc:esv:read fr:idc:esv:update';
+
+const b64 = (text: string): string => Buffer.from(text).toString('base64');
+
+type Version = { version: string; status: string; valueBase64?: string };
+
+type Held = {
+  description?: string;
+  encoding?: string;
+  useInPlaceholders?: boolean;
+  activeVersion?: string;
+  versions: Version[];
+};
+
+type Route = (request: {
+  method: string;
+  path: string;
+  body: unknown;
+}) => StubAnswer;
+
+/**
+ * A tenant that keeps its secrets: the list, one secret, its versions, the creation of a secret and of a version. A value that is
+ * the newest one already makes no new version.
+ * @param {Record<string, Held>} initial the secrets that the tenant has
+ * @param {Record<string, Route | StubAnswer>} override routes that answer instead, by `VERB path`
+ * @returns the tenant and the secrets that it keeps
+ */
+function secretsTenant(
+  initial: Record<string, Held> = {},
+  override: Record<string, Route | StubAnswer> = {},
+  listMore: Record<string, unknown> = {}
+): { tenant: RoutedTenant; held: Record<string, Held> } {
+  const held: Record<string, Held> = JSON.parse(JSON.stringify(initial));
+  const entry = (id: string) => ({
+    _id: id,
+    description: held[id].description,
+    encoding: held[id].encoding,
+    useInPlaceholders: held[id].useInPlaceholders,
+    activeVersion: held[id].activeVersion,
+    loaded: true,
+  });
+  const list = (result: unknown) => ({
+    result,
+    resultCount: (result as unknown[]).length,
+    pagedResultsCookie: null,
+    totalPagedResults: -1,
+    remainingPagedResults: -1,
+    ...listMore,
+  });
+  const notFound = { status: 404, data: { code: 404, message: 'not found' } };
+  const route: Route = ({ method, path, body }) => {
+    if (path === '/environment/variables') return { data: list([]) };
+    if (path === '/environment/secrets') {
+      return { data: list(Object.keys(held).map(entry)) };
+    }
+    const [, id, rest = ''] =
+      /^\/environment\/secrets\/([^/?]+)(.*)$/.exec(path) ?? [];
+    if (id === undefined) return notFound;
+    const secret = held[id];
+    if (method === 'PUT' && rest === '') {
+      if (secret) return { status: 400, data: { message: 'already exists' } };
+      const { valueBase64, description, encoding, useInPlaceholders } =
+        body as Record<string, string & boolean>;
+      held[id] = {
+        description,
+        encoding,
+        useInPlaceholders,
+        activeVersion: '1',
+        versions: [{ version: '1', status: 'ENABLED', valueBase64 }],
+      };
+      return { data: entry(id) };
+    }
+    if (!secret) return notFound;
+    if (method === 'GET' && rest === '') return { data: entry(id) };
+    if (method === 'GET' && rest === '/versions') {
+      return {
+        data: [...secret.versions]
+          .reverse()
+          .map(({ version, status }) => ({ version, status, loaded: false })),
+      };
+    }
+    if (method === 'POST' && rest === '/versions?_action=create') {
+      const { valueBase64 } = body as { valueBase64: string };
+      const newest = secret.versions[secret.versions.length - 1];
+      if (newest?.valueBase64 === valueBase64) {
+        return { data: { version: newest.version, status: 'ENABLED' } };
+      }
+      const version = String(Number(newest?.version ?? 0) + 1);
+      secret.versions.push({ version, status: 'ENABLED', valueBase64 });
+      secret.activeVersion = version;
+      return { data: { version, status: 'ENABLED' } };
+    }
+    return notFound;
+  };
+  const tenant = routedTenant(
+    {
+      'GET *': route,
+      'PUT *': route,
+      'POST *': route,
+      'DELETE *': route,
+      ...override,
+    },
+    { scope: SCOPE }
+  );
+  return { tenant, held };
+}
+
+/** The file of one secret, with a version for each value, or one `valueBase64` when a single text is given. */
+function fileOf(
+  id: unknown,
+  values: string[] | string,
+  more: Record<string, unknown> = {}
+): string {
+  return `${JSON.stringify({
+    _id: id,
+    description: 'a sample description',
+    encoding: 'generic',
+    useInPlaceholders: true,
+    ...(Array.isArray(values)
+      ? {
+          versions: values.map((value, index) => ({
+            status: 'ENABLED',
+            valueBase64: value,
+            version: String(index + 1),
+          })),
+        }
+      : { valueBase64: values }),
+    ...more,
+  })}\n`;
+}
+
+const filesOf = (
+  ...files: [name: string, content: string][]
+): Record<string, string> =>
+  Object.fromEntries(
+    files.map(([name, content]) => [`esvs/secrets/${name}.json`, content])
+  );
+
+const push = (tenant: RoutedTenant, files: Record<string, string>) =>
+  pushSecretsConfig({ reader: readerOf(files), state: tenant.state });
+
+/** What the outcomes of a push say, with the error as a flag. */
+const told = (outcomes: Awaited<ReturnType<typeof push>>) =>
+  outcomes.map(({ error, ...rest }) => ({ ...rest, failed: Boolean(error) }));
+
+/** The requests that change the tenant. */
+const writes = (tenant: RoutedTenant) =>
+  tenant.requests().filter(({ method }) => method !== 'GET');
+
+/** A secret that the tenant has, with one version for each value. */
+const heldSecret = (values: string[], more: Partial<Held> = {}): Held => ({
+  description: 'kept by the tenant',
+  encoding: 'generic',
+  useInPlaceholders: true,
+  activeVersion: String(values.length),
+  versions: values.map((value, index) => ({
+    version: String(index + 1),
+    status: 'ENABLED',
+    valueBase64: b64(value),
+  })),
+  ...more,
+});
+
+/** The secrets and versions of the golden entities, as the fake tenant answers them. */
+function goldenTenant(): RoutedTenant {
+  const entities = JSON.parse(
+    readFileSync(join(GOLDEN, 'entities.json'), 'utf8')
+  ) as {
+    secrets: { result: Record<string, unknown>[] };
+    versions: Record<string, unknown[]>;
+  };
+  return routedTenant(
+    {
+      [LIST]: { data: entities.secrets },
+      ...Object.fromEntries(
+        Object.entries(entities.versions).map(([id, versions]) => [
+          `GET /environment/secrets/${id}/versions`,
+          { data: versions },
+        ])
+      ),
+    },
+    { scope: SCOPE }
+  );
+}
+
+describe('pullSecretsConfig: what it asks of the tenant and what it gives', () => {
+  it('reads the list once and then the versions of each secret once, in the order of the ids, and gives the golden files', async () => {
+    const tenant = goldenTenant();
+
+    const { fileSet, findings } = await pullSecretsConfig({
+      state: tenant.state,
+    });
+
+    expect(tenant.seen()).toEqual([
+      LIST,
+      'GET /environment/secrets/esv-matrix-api-key/versions',
+      'GET /environment/secrets/esv-matrix-signing-pem/versions',
+      'GET /environment/secrets/esv-zion-hmac-key/versions',
+      'GET /environment/secrets/esv-zion-no-description/versions',
+    ]);
+    expect(findings).toEqual([]);
+    expect(goldenDifferences(fileSet, GOLDEN)).toEqual([]);
+  });
+
+  it('reads the list only when the active version alone is taken, and every file holds one placeholder', async () => {
+    const tenant = goldenTenant();
+
+    const { fileSet, findings } = await pullSecretsConfig({
+      activeOnly: true,
+      state: tenant.state,
+    });
+
+    expect(tenant.seen()).toEqual([LIST]);
+    expect(findings).toEqual([]);
+    expect(
+      fileSet.files.map(
+        ({ content }) => JSON.parse(String(content)).valueBase64
+      )
+    ).toEqual([
+      '${ESV_MATRIX_API_KEY}',
+      '${ESV_MATRIX_SIGNING_PEM}',
+      '${ESV_ZION_HMAC_KEY}',
+      '${ESV_ZION_NO_DESCRIPTION}',
+    ]);
+    expect(fileSet.files.map(({ content }) => content).join('')).not.toContain(
+      'versions'
+    );
+  });
+
+  it('gives a finding for a secret whose versions cannot be read, and the files of the others, and owns no folder', async () => {
+    const { tenant } = secretsTenant(
+      {
+        'esv-a': heldSecret(['one']),
+        'esv-b': heldSecret(['one']),
+      },
+      {
+        'GET /environment/secrets/esv-a/versions': {
+          status: 500,
+          data: { message: 'broken' },
+        },
+      }
+    );
+
+    const { fileSet, findings } = await pullSecretsConfig({
+      state: tenant.state,
+    });
+
+    expect(findings).toEqual([
+      {
+        kind: 'unreadable',
+        id: 'esv-a',
+        message: 'its versions could not be read',
+      },
+    ]);
+    expect(fileSet.files.map(({ path }) => path)).toEqual([
+      'esvs/secrets/esv-b.json',
+    ]);
+    expect(fileSet.ownedFolders).toEqual([]);
+  });
+
+  it('asks for the versions of an id once, and not at all for an id that cannot be put into the path of a request', async () => {
+    const entry = (id: string) => ({ _id: id, activeVersion: '1' });
+    const tenant = routedTenant(
+      {
+        [LIST]: {
+          data: {
+            result: [
+              entry('esv-ok'),
+              entry('esv-ok'),
+              entry('../x'),
+              entry('esv/y'),
+              entry('esv-${Z}'),
+              null,
+              { activeVersion: '1' },
+              { _id: 7 },
+            ],
+            pagedResultsCookie: null,
+          },
+        },
+        'GET /environment/secrets/esv-ok/versions': {
+          data: [{ version: '1', status: 'ENABLED' }],
+        },
+      },
+      { scope: SCOPE }
+    );
+
+    const { findings } = await pullSecretsConfig({ state: tenant.state });
+
+    expect(tenant.seen()).toEqual([
+      LIST,
+      'GET /environment/secrets/esv-ok/versions',
+    ]);
+    expect(findings.length).toBeGreaterThan(0);
+  });
+
+  it('says that the list is cut and owns no folder', async () => {
+    const { tenant } = secretsTenant(
+      { 'esv-a': heldSecret(['one']) },
+      {},
+      { remainingPagedResults: 3 }
+    );
+
+    const { fileSet, findings } = await pullSecretsConfig({
+      state: tenant.state,
+    });
+
+    expect(findings.map(({ kind }) => kind)).toEqual(['unreadable']);
+    expect(fileSet.files).toHaveLength(1);
+    expect(fileSet.ownedFolders).toEqual([]);
+  });
+
+  it.each([
+    ['holds no result', {}],
+    ['holds a result that is no list', { result: 'none' }],
+    ['is no object', 'a page'],
+  ])(
+    'is an error, with no other request, when the answer of the list %s',
+    async (_title, data) => {
+      const tenant = routedTenant({ [LIST]: { data } }, { scope: SCOPE });
+
+      await expect(pullSecretsConfig({ state: tenant.state })).rejects.toThrow(
+        'Error reading secrets: the answer of the tenant holds no list'
+      );
+      expect(tenant.seen()).toEqual([LIST]);
+    }
+  );
+
+  it('is an error that holds no request when the list cannot be read', async () => {
+    const tenant = routedTenant(
+      { [LIST]: { status: 500, data: { message: 'broken' } } },
+      { scope: SCOPE }
+    );
+
+    const error = await pullSecretsConfig({ state: tenant.state }).catch(
+      (thrown) => thrown
+    );
+
+    expect(error).toBeInstanceOf(FrodoError);
+    expect(error.message).toBe('Error reading secrets');
+    expect(reachableTextOf(error)).not.toContain('sample-bearer-token');
+  });
+
+  it('does not take activeOnly from Object.prototype', async () => {
+    const { tenant } = secretsTenant({ 'esv-a': heldSecret(['one']) });
+    (Object.prototype as { activeOnly?: boolean }).activeOnly = true;
+    try {
+      await pullSecretsConfig({ state: tenant.state });
+    } finally {
+      delete (Object.prototype as { activeOnly?: boolean }).activeOnly;
+    }
+
+    expect(tenant.seen()).toEqual([
+      LIST,
+      'GET /environment/secrets/esv-a/versions',
+    ]);
+  });
+
+  it('keeps no value that the answers hold in a file or a finding', async () => {
+    const sentinel = 'sentinel-pull-value-3b1f';
+    const tenant = routedTenant(
+      {
+        [LIST]: {
+          data: {
+            result: [
+              {
+                _id: 'esv-a',
+                activeVersion: '1',
+                activeValue: sentinel,
+                value: sentinel,
+                valueBase64: b64(sentinel),
+              },
+            ],
+            pagedResultsCookie: null,
+          },
+        },
+        'GET /environment/secrets/esv-a/versions': {
+          data: [
+            {
+              version: '1',
+              status: 'ENABLED',
+              value: sentinel,
+              valueBase64: b64(sentinel),
+            },
+          ],
+        },
+      },
+      { scope: SCOPE }
+    );
+
+    const result = await pullSecretsConfig({ state: tenant.state });
+
+    const text = reachableTextOf(result);
+    expect(text).not.toContain(sentinel);
+    expect(text).not.toContain(b64(sentinel));
+  });
+});
+
+describe('pushSecretsConfig: what it writes', () => {
+  it('creates a secret that the tenant does not hold with the first version and writes each further version in number order', async () => {
+    const { tenant, held } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['esv-a', fileOf('esv-a', ['one', 'two', 'three'])])
+    );
+
+    expect(tenant.requests()).toEqual([
+      { method: 'GET', path: '/environment/secrets', body: undefined },
+      {
+        method: 'PUT',
+        path: '/environment/secrets/esv-a',
+        body: {
+          valueBase64: b64('one'),
+          description: 'a sample description',
+          encoding: 'generic',
+          useInPlaceholders: true,
+        },
+      },
+      { method: 'GET', path: '/environment/secrets/esv-a', body: undefined },
+      {
+        method: 'POST',
+        path: '/environment/secrets/esv-a/versions?_action=create',
+        body: { valueBase64: b64('two') },
+      },
+      { method: 'GET', path: '/environment/secrets/esv-a', body: undefined },
+      {
+        method: 'POST',
+        path: '/environment/secrets/esv-a/versions?_action=create',
+        body: { valueBase64: b64('three') },
+      },
+    ]);
+    expect(told(outcomes)).toEqual([
+      {
+        id: 'esv-a',
+        created: true,
+        versions: [
+          { version: '2', unchanged: false },
+          { version: '3', unchanged: false },
+        ],
+        changed: true,
+        failed: false,
+      },
+    ]);
+    // the last version that was written is the active one, and it is the last of the file
+    expect(held['esv-a'].activeVersion).toBe('3');
+  });
+
+  it('writes each version of a secret that the tenant holds as a new version, and never its description, flags or status', async () => {
+    const { tenant } = secretsTenant({ 'esv-a': heldSecret(['old']) });
+
+    const outcomes = await push(
+      tenant,
+      filesOf([
+        'esv-a',
+        fileOf('esv-a', ['one', 'two'], {
+          description: 'another description',
+          useInPlaceholders: false,
+          encoding: 'pem',
+        }),
+      ])
+    );
+
+    expect(tenant.seen()).toEqual([
+      LIST,
+      'GET /environment/secrets/esv-a',
+      'POST /environment/secrets/esv-a/versions?_action=create',
+      'GET /environment/secrets/esv-a',
+      'POST /environment/secrets/esv-a/versions?_action=create',
+    ]);
+    // the encoding of the secret of the tenant is used, not that of the file; nothing but the value is sent
+    expect(writes(tenant).map(({ body }) => body)).toEqual([
+      { valueBase64: b64('one') },
+      { valueBase64: b64('two') },
+    ]);
+    expect(told(outcomes)).toEqual([
+      {
+        id: 'esv-a',
+        versions: [
+          { version: '2', unchanged: false },
+          { version: '3', unchanged: false },
+        ],
+        changed: true,
+        failed: false,
+      },
+    ]);
+  });
+
+  it('writes the versions in the order of their numbers, whatever order the file holds them in', async () => {
+    const { tenant } = secretsTenant({ 'esv-a': heldSecret(['old']) });
+    const version = (number: string, value: string) => ({
+      status: 'ENABLED',
+      valueBase64: value,
+      version: number,
+    });
+
+    await push(
+      tenant,
+      filesOf([
+        'esv-a',
+        fileOf('esv-a', [], {
+          versions: [
+            version('10', 'ten'),
+            version('9', 'nine'),
+            version('2', 'two'),
+            version('1', 'one'),
+          ],
+        }),
+      ])
+    );
+
+    expect(
+      writes(tenant).map(
+        ({ body }) => (body as { valueBase64: string }).valueBase64
+      )
+    ).toEqual([b64('one'), b64('two'), b64('nine'), b64('ten')]);
+  });
+
+  it.each([
+    ['a file with one version', ['one']],
+    ['a file with the active version only', 'one'],
+  ])(
+    'makes no new version the second time for %s',
+    async (_title, values: string[] | string) => {
+      const { tenant } = secretsTenant();
+      const files = filesOf(['esv-a', fileOf('esv-a', values)]);
+      const first = await push(tenant, files);
+
+      const second = await push(tenant, files);
+
+      expect(told(first)).toEqual([
+        { id: 'esv-a', created: true, changed: true, failed: false },
+      ]);
+      expect(told(second)).toEqual([
+        {
+          id: 'esv-a',
+          versions: [{ version: '1', unchanged: true }],
+          changed: false,
+          failed: false,
+        },
+      ]);
+    }
+  );
+
+  it('writes every version of a file with several versions again, and the tenant makes new versions for them', async () => {
+    const { tenant, held } = secretsTenant();
+    const files = filesOf(['esv-a', fileOf('esv-a', ['one', 'two'])]);
+    await push(tenant, files);
+
+    const second = await push(tenant, files);
+
+    expect(told(second)).toEqual([
+      {
+        id: 'esv-a',
+        versions: [
+          { version: '3', unchanged: false },
+          { version: '4', unchanged: false },
+        ],
+        changed: true,
+        failed: false,
+      },
+    ]);
+    expect(held['esv-a'].versions).toHaveLength(4);
+  });
+
+  it('writes the secrets in the order of their ids, whatever the files are called, and never deletes', async () => {
+    const { tenant } = secretsTenant({ 'esv-b': heldSecret(['old']) });
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-b', 'two')], ['z', fileOf('esv-a', 'one')])
+    );
+
+    expect(outcomes.map(({ id }) => id)).toEqual(['esv-a', 'esv-b']);
+    expect(tenant.seen()).toEqual([
+      LIST,
+      'PUT /environment/secrets/esv-a',
+      'GET /environment/secrets/esv-b',
+      'POST /environment/secrets/esv-b/versions?_action=create',
+    ]);
+    expect(tenant.requests().some(({ method }) => method === 'DELETE')).toBe(
+      false
+    );
+  });
+
+  it('goes on with the other secrets when one fails, and its outcome says what was done for it before', async () => {
+    const { tenant } = secretsTenant(
+      {},
+      {
+        'POST /environment/secrets/esv-a/versions?_action=create': {
+          status: 500,
+          data: { message: 'broken' },
+        },
+      }
+    );
+
+    const outcomes = await push(
+      tenant,
+      filesOf(
+        ['esv-a', fileOf('esv-a', ['one', 'two', 'three'])],
+        ['esv-b', fileOf('esv-b', ['one'])]
+      )
+    );
+
+    expect(told(outcomes)).toEqual([
+      { id: 'esv-a', created: true, failed: true },
+      { id: 'esv-b', created: true, changed: true, failed: false },
+    ]);
+    expect(outcomes[0].error?.message).toBe('Error processing esv-a');
+    // the third version is not sent after the second failed
+    expect(
+      writes(tenant).map(({ method, path }) => `${method} ${path}`)
+    ).toEqual([
+      'PUT /environment/secrets/esv-a',
+      'POST /environment/secrets/esv-a/versions?_action=create',
+      'PUT /environment/secrets/esv-b',
+    ]);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    [
+      'neither a valueBase64 nor versions',
+      filesOf(['a', fileOf('esv-a', '', { valueBase64: undefined })]),
+    ],
+    ['an empty valueBase64', filesOf(['a', fileOf('esv-a', '')])],
+    ['no version', filesOf(['a', fileOf('esv-a', [])])],
+    ['an empty value in a version', filesOf(['a', fileOf('esv-a', [''])])],
+    [
+      'a version number that is no number',
+      filesOf([
+        'a',
+        fileOf('esv-a', [], {
+          versions: [{ version: 'x', valueBase64: 'one' }],
+        }),
+      ]),
+    ],
+    [
+      'two versions with one number',
+      filesOf([
+        'a',
+        fileOf('esv-a', [], {
+          versions: [
+            { version: '1', valueBase64: 'one' },
+            { version: '1', valueBase64: 'two' },
+          ],
+        }),
+      ]),
+    ],
+    [
+      'a useInPlaceholders that is not true or false',
+      filesOf(['a', fileOf('esv-a', 'one', { useInPlaceholders: 'yes' })]),
+    ],
+    [
+      'a description that is not a text',
+      filesOf(['a', fileOf('esv-a', 'one', { description: 5 })]),
+    ],
+    [
+      'an encoding that is not a text',
+      filesOf(['a', fileOf('esv-a', 'one', { encoding: 5 })]),
+    ],
+    ['an _id that is not a text', filesOf(['a', fileOf(5, 'one')])],
+    ['an _id that is a path', filesOf(['a', fileOf('../x', 'one')])],
+    ['an _id with a placeholder', filesOf(['a', fileOf('esv-${X}', 'one')])],
+    ['no _id', filesOf(['a', fileOf(undefined, 'one')])],
+    [
+      'a placeholder that has no value',
+      filesOf(['a', fileOf('esv-a', '${ESV_NO_VALUE}')]),
+    ],
+    ['text that is not JSON', filesOf(['a', '{'])],
+  ])(
+    'sends nothing, not even a read, when the only file holds %s',
+    async (_title, files) => {
+      const { tenant } = secretsTenant();
+
+      const outcomes = await push(tenant, files);
+
+      expect(told(outcomes)).toEqual([
+        { id: 'esvs/secrets/a.json', failed: true },
+      ]);
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
+  it('writes nothing for a file that cannot be used and writes the other files, the later of two with one id included in the refusals', async () => {
+    const { tenant } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(
+        ['a', fileOf('esv-a', 'one')],
+        ['b', fileOf('esv-a', 'two')],
+        ['c', fileOf('esv-c', '')]
+      )
+    );
+
+    expect(told(outcomes)).toEqual([
+      { id: 'esv-a', created: true, changed: true, failed: false },
+      { id: 'esvs/secrets/b.json', failed: true },
+      { id: 'esvs/secrets/c.json', failed: true },
+    ]);
+    expect(
+      writes(tenant).map(({ method, path }) => `${method} ${path}`)
+    ).toEqual(['PUT /environment/secrets/esv-a']);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['no folder', {}],
+    [
+      'no file in the folder that ends with .json',
+      { 'esvs/secrets/a.JSON': '{}' },
+    ],
+  ])(
+    'gives no outcome and asks nothing of the tenant when there is %s',
+    async (_title, files) => {
+      const { tenant } = secretsTenant();
+
+      expect(await push(tenant, files)).toEqual([]);
+      expect(tenant.requests()).toEqual([]);
+    }
+  );
+
+  it.each([
+    [
+      'cannot be read',
+      { status: 500, data: { message: 'broken' } },
+      'Error reading secrets',
+    ],
+    [
+      'holds no list',
+      { data: { result: {} } },
+      'Error reading secrets: the answer of the tenant holds no list',
+    ],
+  ])(
+    'writes nothing and rejects when the list of the secrets %s',
+    async (_title, answer, message) => {
+      const { tenant } = secretsTenant({}, { [LIST]: answer as StubAnswer });
+
+      const error = await push(
+        tenant,
+        filesOf(['a', fileOf('esv-a', 'one')])
+      ).catch((thrown) => thrown);
+
+      expect(error).toBeInstanceOf(FrodoError);
+      expect(error.message).toBe(message);
+      expect(reachableTextOf(error)).not.toContain('sample-bearer-token');
+      expect(tenant.seen()).toEqual([LIST]);
+    }
+  );
+
+  it.each<[string, Record<string, unknown>]>([
+    ['says that more remain', { remainingPagedResults: 1 }],
+    ['carries a cookie', { pagedResultsCookie: 'next' }],
+  ])(
+    'does not write a secret that a list that %s does not hold, and writes one that it holds',
+    async (_title, more) => {
+      const { tenant } = secretsTenant(
+        { 'esv-b': heldSecret(['old']) },
+        {},
+        more
+      );
+
+      const outcomes = await push(
+        tenant,
+        filesOf(['a', fileOf('esv-a', 'one')], ['b', fileOf('esv-b', 'two')])
+      );
+
+      expect(told(outcomes).map(({ id, failed }) => [id, failed])).toEqual([
+        ['esv-a', true],
+        ['esv-b', false],
+      ]);
+      expect(outcomes[0].error?.originalErrors[0].message).toContain('is cut');
+      expect(
+        writes(tenant).map(({ method, path }) => `${method} ${path}`)
+      ).toEqual(['POST /environment/secrets/esv-b/versions?_action=create']);
+    }
+  );
+
+  it('does not write a secret that a list with an entry that cannot be read does not hold', async () => {
+    const sparse: unknown[] = [];
+    sparse.length = 2;
+    const { tenant } = secretsTenant(
+      {},
+      { [LIST]: { data: { result: sparse, pagedResultsCookie: null } } }
+    );
+
+    const outcomes = await push(tenant, filesOf(['a', fileOf('esv-a', 'one')]));
+
+    expect(told(outcomes)).toEqual([{ id: 'esv-a', failed: true }]);
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('sends no member that only Object.prototype holds', async () => {
+    const { tenant } = secretsTenant();
+    const prototype = Object.prototype as Record<string, unknown>;
+    prototype.description = 'polluted description';
+    prototype.encoding = 'pem';
+    prototype.useInPlaceholders = false;
+    try {
+      await push(tenant, {
+        'esvs/secrets/a.json': `${JSON.stringify({
+          _id: 'esv-a',
+          valueBase64: 'one',
+        })}\n`,
+      });
+    } finally {
+      delete prototype.description;
+      delete prototype.encoding;
+      delete prototype.useInPlaceholders;
+    }
+
+    expect(writes(tenant).map(({ body }) => body)).toEqual([
+      {
+        valueBase64: b64('one'),
+        encoding: 'generic',
+        useInPlaceholders: true,
+      },
+    ]);
+  });
+
+  it('fills the placeholders with the values of the state, and a value arrives byte for byte', async () => {
+    const value =
+      'a "quote", a \\ backslash,\na newline and {"json": "text"} ${X}';
+    const { tenant } = secretsTenant();
+    tenant.state.setEnv('ESV_A', value);
+
+    await push(tenant, filesOf(['a', fileOf('esv-a', '${ESV_A}')]));
+
+    const [{ body }] = writes(tenant);
+    expect(
+      Buffer.from(
+        (body as { valueBase64: string }).valueBase64,
+        'base64'
+      ).toString('utf8')
+    ).toBe(value);
+    expect(Object.keys(body as object)).toEqual([
+      'valueBase64',
+      'description',
+      'encoding',
+      'useInPlaceholders',
+    ]);
+  });
+});
+
+describe('pushSecretsConfig: the ESVs that a secret names', () => {
+  const MISSING = '&{esv.example.name}';
+  const esvReads = (tenant: RoutedTenant) =>
+    tenant.seen().filter((line) => line === 'GET /environment/variables');
+
+  it('does not create a secret whose description names an ESV that the tenant does not hold', async () => {
+    const { tenant } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a', 'one', { description: MISSING })])
+    );
+
+    expect(outcomes[0].error?.originalErrors[0]).toMatchObject({
+      code: 'ESV_PLACEHOLDER_UNRESOLVED',
+    });
+    expect(writes(tenant)).toEqual([]);
+  });
+
+  it('writes a secret that the tenant holds whose description names one, because the description is not sent', async () => {
+    const { tenant } = secretsTenant({ 'esv-a': heldSecret(['old']) });
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a', 'one', { description: MISSING })])
+    );
+
+    expect(told(outcomes)[0].failed).toBe(false);
+    expect(esvReads(tenant)).toEqual([]);
+  });
+
+  it('never reads a value for the ESVs that it names', async () => {
+    const { tenant } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(
+        ['a', fileOf('esv-a', MISSING, { description: 'plain' })],
+        ['b', fileOf('esv-b', [MISSING], { description: 'plain' })]
+      )
+    );
+
+    expect(told(outcomes).map(({ failed }) => failed)).toEqual([false, false]);
+    expect(esvReads(tenant)).toEqual([]);
+    expect(writes(tenant)).toHaveLength(2);
+  });
+
+  it('counts the secrets of the files as held, so that one may name another', async () => {
+    const { tenant } = secretsTenant();
+
+    const outcomes = await push(
+      tenant,
+      filesOf(
+        ['a', fileOf('esv-a', 'one', { description: '&{esv.z}' })],
+        ['z', fileOf('esv-z', 'one')]
+      )
+    );
+
+    expect(told(outcomes).map(({ failed }) => failed)).toEqual([false, false]);
+    expect(writes(tenant)).toHaveLength(2);
+  });
+
+  it('names nothing of a description that a placeholder of the file builds', async () => {
+    const value = 'sentinel-name-part-77aa';
+    const { tenant } = secretsTenant();
+    tenant.state.setEnv('PART', value);
+
+    const outcomes = await push(
+      tenant,
+      filesOf(['a', fileOf('esv-a', 'one', { description: '&{esv.${PART}}' })])
+    );
+
+    expect(outcomes[0].error).toBeInstanceOf(FrodoError);
+    expect(reachableTextOf(outcomes)).not.toContain(value);
+  });
+});
+
+describe('what a tenant answers to a request that carries a value never reaches a caller', () => {
+  const PLAIN = 'sentinel-value-9f3a';
+  const ENCODED = b64(PLAIN);
+
+  /** An answer that holds the value, plain and encoded, in every place where a server says why it refused. */
+  const echo = ({ body }: { body: unknown }): StubAnswer => {
+    const { valueBase64 } = body as { valueBase64: string };
+    const said = `refused ${valueBase64} ${Buffer.from(valueBase64, 'base64')}`;
+    return {
+      status: 400,
+      headers: { 'x-echo': valueBase64, 'x-forgerock-transactionid': 't-1' },
+      data: {
+        code: 400,
+        message: said,
+        reason: said,
+        detail: { valueBase64, said },
+        error: said,
+        error_description: said,
+        echo: body,
+      },
+    };
+  };
+
+  it.each<[string, Record<string, Held>, string]>([
+    ['the creation of a secret', {}, 'PUT /environment/secrets/esv-a'],
+    [
+      'the creation of a version',
+      { 'esv-a': heldSecret(['old']) },
+      'POST /environment/secrets/esv-a/versions?_action=create',
+    ],
+  ])(
+    'when %s is refused: not in the outcome, its errors, or a message, and the status stays',
+    async (_title, initial, route) => {
+      const { tenant } = secretsTenant(initial, { [route]: echo });
+      const heard: string[] = [];
+      tenant.state.setPrintHandler((message) => heard.push(String(message)));
+      tenant.state.setDebugHandler((message) => heard.push(String(message)));
+      tenant.state.setVerboseHandler((message) => heard.push(String(message)));
+      tenant.state.setEnv('ESV_A', PLAIN);
+
+      const outcomes = await push(
+        tenant,
+        filesOf(['a', fileOf('esv-a', '${ESV_A}')])
+      );
+
+      // the control: the answer does hold the value
+      expect(echo({ body: { valueBase64: ENCODED } }).data).toEqual(
+        expect.objectContaining({ message: expect.stringContaining(PLAIN) })
+      );
+      const [{ error }] = outcomes;
+      expect(error).toBeInstanceOf(FrodoError);
+      const text = [
+        reachableTextOf(outcomes),
+        everythingOf(error),
+        String(error),
+        heard.join('\n'),
+      ].join('\n');
+      expect(text).not.toContain(PLAIN);
+      expect(text).not.toContain(ENCODED);
+      expect(text).not.toContain('sample-bearer-token');
+      expect(text).toContain('400');
+      expect(text).toContain('t-1');
+    }
+  );
+});

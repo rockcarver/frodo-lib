@@ -18,6 +18,7 @@ import { circlesOfTrustConfigType } from './CirclesOfTrustOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
 import { igaWorkflowsConfigType } from './cloud/iga/IgaWorkflowOps';
+import { secretsConfigType } from './cloud/SecretsOps';
 import { telemetryConfigType } from './cloud/TelemetryOps';
 import { variablesConfigType } from './cloud/VariablesOps';
 import { connectorDefinitionsConfigType } from './ConnectorOps';
@@ -83,6 +84,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   connectorServersConfigType,
   schedulesConfigType,
   scriptsConfigType,
+  secretsConfigType,
   secretMappingsConfigType,
   serviceObjectsConfigType,
   servicesConfigType,

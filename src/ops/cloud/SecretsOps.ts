@@ -38,7 +38,12 @@ import { compareOrdinal, type FileSetReader } from '../../utils/FileSetUtils';
 import { FrodoError } from '../FrodoError';
 import { decrypt, decryptMap, isEncrypted } from '../IdmCryptoOps';
 import { evaluateScript } from '../IdmScriptOps';
-import { forgetEsvIndex } from '../internal/EsvPlaceholderPrecondition';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  declareEsvIds,
+  forgetEsvIndex,
+  resetEsvNamesWrittenInFiles,
+} from '../internal/EsvPlaceholderPrecondition';
 import {
   copyOfOwnMembers,
   entriesOfList,
@@ -48,19 +53,23 @@ import {
   ownMemberOf,
   ownPlainMember,
   refusalOfListId,
+  runPerObject,
   selectionOf,
   selectionOfPull,
   selectorOrThrow,
   splitList,
+  withoutRequest,
   type ListRead,
   type ListSpec,
 } from '../internal/FileSetEngine';
 import {
   ExportMetaData,
   ResultCallback,
+  type ConfigTypeDescriptor,
   type ObjectSelector,
   type PullFinding,
   type PullResult,
+  type PushOutcome,
 } from '../OpsTypes';
 
 export type Secret = {
@@ -278,6 +287,20 @@ export type Secret = {
     keepDeactivated?: boolean,
     resultCallback?: ResultCallback<VersionOfSecretSkeleton>
   ): Promise<VersionOfSecretSkeleton[]>;
+  /**
+   * Pull the ESV secrets as a file set: one JSON file for each secret, `esvs/secrets/<id>.json`, with `_id`, `description`, `encoding` and `useInPlaceholders` as the tenant has them and `versions`, each with `version`, `status` and `valueBase64`. A file never holds a value, not even an encrypted one: every `valueBase64` is a placeholder, `${ESV_<ID>_<n>}` (the id in capital letters with each `-` written as `_`, and the number of the version), which a push fills from the value that the caller supplies for that name. The versions that are destroyed are left out; the others are numbered from the oldest (`1`) to the newest, and the version that the tenant has active comes last, so that a push writes it last. When the tenant names none of them as active, the newest one that is not disabled comes last and the secret has a `notice` finding. With `activeOnly`, a file has one `valueBase64`, `${ESV_<ID>}`, and no versions. A `${` in a description is escaped, so that a push reads it as text, the keys are in order, and the text ends with a newline. The pull sends one request, the list of the secrets that `readSecrets` reads, and one for the versions of each secret (none with `activeOnly`); it never reads a value. A secret that cannot be written is a finding and not an error, so that one bad secret does not stop the others: an entry that is not an object that holds an id that is a text (`unreadable`), an id that is not one name that a request path can hold (`refused`), a member of the wrong type, a placeholder that is not made of capital letters, digits and underscores, or a secret that has no version that can be written (`refused`), two ids that make one placeholder, or one id twice (`collision`), and a secret whose versions cannot be read (`unreadable`). A list that the tenant cuts, one that says that more results remain or carries a paged results cookie, is one `unreadable` finding. The file set owns the folder `esvs/secrets`, unless a finding says that a secret of the tenant is not in it or the list is cut (a caller that cleans an owned folder would remove its file). An answer that holds no list of secrets is an error and never an empty file set. Nothing is written: the caller writes the file set where it wants it.
+   * @param {boolean} activeOnly Optional. True to give one `valueBase64` for each secret and no versions, with no request for the versions. Default: false
+   * @returns {Promise<PullResult>} the file set, and the findings: what the tenant holds that is not in it, and what the caller should be told
+   * @throws {FrodoError} if the list of the secrets cannot be read, or the answer of the tenant holds no list; the error never holds the request that failed
+   */
+  pullSecretsConfig(activeOnly?: boolean): Promise<PullResult>;
+  /**
+   * Push the ESV secrets from a file set: read the `.json` files of the folder `esvs/secrets` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each secret, one after the other in the order of the ids. A value is the `valueBase64` of the file after the fill, as text, and is encoded on its way out as the encoding of the secret needs it: for `generic` it is written as base64, and for `pem`, `base64hmac` and `base64aes` a value that is encoded already is kept. The id of a secret is the `_id` that its file holds, never the name of the file. The list of the secrets is read once, when there is a file to write: a secret that the tenant does not hold is created with the first version of its file, and with its `description`, `encoding` and `useInPlaceholders`, and each further version is written as a new version, as is each version of a secret that the tenant holds, in the order of the numbers, so that the last one is the active version afterwards. The `status` of a version is not sent (a disabled version is written as a new enabled one), and the description, the encoding and the flags of a secret that the tenant holds are not changed. The tenant makes no new version for a value that equals the newest one, so a second push of a file with one version changes nothing, while a file with several versions writes each of them again. A push never deletes a version or a secret. A file that cannot be used (it is not JSON once its placeholders are filled, a placeholder has no value, the `_id` is no id or is the id of another file, it holds no `_id` of its own, a `description` or an `encoding` that is not a text, a `useInPlaceholders` that is not true or false, or no version with a value: neither `valueBase64` nor `versions`, an empty `valueBase64`, or a version without a number of its own or without a value) is the error of its own outcome, nothing is sent for it, and the other secrets are written. Before a secret is created, its description is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): one that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A value is never read for them, and every usable file of the push counts as held for that check. A list of secrets that is cut does not say whether a secret that it does not hold exists, so that secret is not written and is the error of its outcome. A failed write keeps a copy of its error without the request and without what the tenant answered to it: the bearer token and the value are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say what was done for each secret.
+   * @param {FileSetReader} reader the reader of the file set
+   * @returns {Promise<SecretsPushOutcome[]>} one outcome for each file, in the order of the ids: the id of the secret, or the path of the file when it could not be used, what was done for the secret, and the error
+   * @throws {FrodoError} if the reader cannot list the folder, or the list of the secrets cannot be read or holds no list; nothing is written then, and the error never holds the request that failed
+   */
+  pushSecretsConfig(reader: FileSetReader): Promise<SecretsPushOutcome[]>;
 };
 
 export default (state: State): Secret => {
@@ -439,6 +462,14 @@ export default (state: State): Secret => {
         resultCallback,
         state,
       });
+    },
+    async pullSecretsConfig(activeOnly: boolean = false): Promise<PullResult> {
+      return pullSecretsConfig({ activeOnly, state });
+    },
+    async pushSecretsConfig(
+      reader: FileSetReader
+    ): Promise<SecretsPushOutcome[]> {
+      return pushSecretsConfig({ reader, state });
     },
   };
 };
@@ -1597,13 +1628,33 @@ export async function pruneVersionsOfSecret({
 const SECRETS_FOLDER = 'esvs/secrets';
 
 /**
+ * The ESV secrets in the registry of the configuration types. A type of Cloud only, global, and dynamic (a secret is not static
+ * configuration): its place in the full pull is after the scripts, and in the push after the static types (1000 plus its place,
+ * as every dynamic type has). The type is bounded: a tenant has a few hundred secrets at most.
+ *
+ * It is declared before the spec below, which holds it as its `type`, so that the flag that makes the engine refuse an unbounded
+ * type has one source; the pull and the push are functions of the module, which are known before any line runs.
+ */
+export const secretsConfigType: ConfigTypeDescriptor = {
+  key: 'secrets',
+  scope: 'global',
+  isStatic: false,
+  deployments: ['cloud'],
+  exportOrder: 240,
+  importOrder: 1240,
+  volume: 'bounded',
+  pull: pullSecretsConfig,
+  push: pushSecretsConfig,
+};
+
+/**
  * What the list functions of the engine need to know about the secrets: the folder, what an id looks like (one name, with no
- * prefix), and the type. A tenant has a few hundred secrets at most, so the type is bounded.
+ * prefix), and the type.
  */
 const SECRETS_SPEC: ListSpec = {
   folder: SECRETS_FOLDER,
   idPrefix: '',
-  type: { key: 'secrets', volume: 'bounded' },
+  type: secretsConfigType,
 };
 
 /** The secrets take an id as a selection and nothing else. */
@@ -2157,4 +2208,325 @@ export async function mergeSecretsConfig(options: {
           object: (checked as { secret: Record<string, unknown> }).secret,
         };
   });
+}
+
+/** A secret as the merge gives it: the members of its file, with its versions in the order of their numbers. */
+type MergedSecret = {
+  _id: string;
+  description?: string;
+  encoding?: string;
+  useInPlaceholders?: boolean;
+  versions: SecretFileVersion[];
+};
+
+/**
+ * What became of one secret of a push of a file set: its id (or the path of its file, when the file could not be used) and the
+ * error, as for every push, and what was done for the secret. What was done before a failure stays in the outcome of the secret
+ * that failed.
+ * - `created`: true when the tenant did not hold the secret and it was created, with the first version of its file.
+ * - `versions`: what the tenant answered for each version that was written as a new version, in the order in which they were
+ *   written: its number, and whether it is the number of the version that was the newest before it, which is what a tenant
+ *   answers for a value that it holds as the newest one already. The first version of a secret that was created is not here.
+ * - `changed`: only for a secret that was written without a failure: whether the active version differs from the one that the
+ *   tenant had before the push (true for a secret that was created).
+ */
+export type SecretsPushOutcome = PushOutcome & {
+  created?: boolean;
+  versions?: { version: string; unchanged: boolean }[];
+  changed?: boolean;
+};
+
+/** What a push did for one secret, which is added to its outcome. */
+type SecretReport = Omit<SecretsPushOutcome, keyof PushOutcome>;
+
+/**
+ * The page of the list of the secrets, with one request, the one that `readSecrets` sends, as the tenant has it. An answer that
+ * holds no list is an error: a file set that is made of it would be empty and would own its folder, and a push would take every
+ * secret for one that the tenant does not hold.
+ * @param {State} state the state
+ * @returns {Promise<unknown>} the page
+ * @throws {FrodoError} if the list cannot be read or the answer holds no list; the error never holds the request that failed
+ */
+async function readSecretsPage(state: State): Promise<unknown> {
+  let page: unknown;
+  try {
+    page = await _getSecrets({ state });
+  } catch (error) {
+    // the request that failed holds its headers, which hold the bearer token
+    throw new FrodoError('Error reading secrets', withoutRequest(error));
+  }
+  if (entriesOfList(resultOfPage(page)) === undefined) {
+    throw new FrodoError(
+      'Error reading secrets: the answer of the tenant holds no list'
+    );
+  }
+  return page;
+}
+
+/**
+ * The ids of the secrets of a page whose versions a pull needs, once each and in ordinal order: those that can be put into the
+ * path of a request and make a placeholder. The split refuses the others, whatever their versions are.
+ * @param {unknown} page the page of the list
+ * @returns {string[]} the ids
+ */
+function secretIdsOfPage(page: unknown): string[] {
+  const ids = (entriesOfList(resultOfPage(page))?.entries ?? []).map(
+    (entry) => {
+      const copy = copyOfOwnMembers(entry, ['_id']);
+      return copy === null ? undefined : ownMemberOf(copy, '_id');
+    }
+  );
+  return [
+    ...new Set(
+      ids.filter(
+        (id): id is string =>
+          typeof id === 'string' &&
+          refusalOfListId(id, '') === undefined &&
+          SECRET_PLACEHOLDER_NAME.test(secretPlaceholderName(id))
+      )
+    ),
+  ].sort(compareOrdinal);
+}
+
+/**
+ * Pull the ESV secrets: read the list with one request, the one that `readSecrets` sends, then the versions of each secret, one
+ * request for each, and split them (see `splitSecretsConfig`). A pull never reads a value. A secret whose versions cannot be
+ * read gets a finding and no file, and the others are read.
+ * @param {object} options the options
+ * @param {boolean} options.activeOnly Optional. True to give one `valueBase64` for each secret and no versions, with no request for the versions. Default: false. It counts only when the options hold it themselves
+ * @param {State} options.state the state
+ * @returns {Promise<PullResult>} the file set, and the findings
+ * @throws {FrodoError} if the list of the secrets cannot be read, or the answer of the tenant holds no list; the error never holds the request that failed
+ */
+export async function pullSecretsConfig(options: {
+  activeOnly?: boolean;
+  state: State;
+}): Promise<PullResult> {
+  const { state } = options;
+  const activeOnly = ownMemberOf(options, 'activeOnly') === true;
+  const page = await readSecretsPage(state);
+  const versions = new Map<string, unknown>();
+  for (const id of activeOnly ? [] : secretIdsOfPage(page)) {
+    try {
+      versions.set(id, await _getSecretVersions({ secretId: id, state }));
+    } catch {
+      // the secret has no entry, and the split says that its versions could not be read
+    }
+  }
+  return splitSecretsConfig({ secrets: page, versions, activeOnly });
+}
+
+/**
+ * The secrets that the tenant holds: the version that each one has active, by id, and whether the list is the whole list.
+ * @param {unknown} page the page of the list
+ * @returns {{ activeVersions: Map<string, unknown>; complete: boolean }} what the tenant holds
+ */
+function heldSecretsOf(page: unknown): {
+  activeVersions: Map<string, unknown>;
+  complete: boolean;
+} {
+  const list = entriesOfList(resultOfPage(page));
+  const activeVersions = new Map<string, unknown>();
+  for (const entry of list?.entries ?? []) {
+    const copy = copyOfOwnMembers(entry, ['_id', 'activeVersion']);
+    const id = copy === null ? undefined : ownMemberOf(copy, '_id');
+    if (typeof id === 'string') {
+      activeVersions.set(id, ownMemberOf(copy, 'activeVersion'));
+    }
+  }
+  return {
+    activeVersions,
+    complete: list?.missing === 0 && !isCutAnswer(page),
+  };
+}
+
+/** The value of a member that an answer of the tenant holds itself, when it is a text. */
+function answeredText(answer: unknown, name: string): string | undefined {
+  const held =
+    typeof answer === 'object' && answer !== null
+      ? ownMemberOf(answer, name)
+      : undefined;
+  return typeof held === 'string' ? held : undefined;
+}
+
+/**
+ * Take everything that an answer of the server said out of a copy of an error, and out of the errors that it holds. The status of
+ * the answer and its transaction id stay.
+ * @param {unknown} error a copy of an error, which is changed
+ * @param {Set<unknown>} seen the errors that have been looked at
+ */
+function forgetAnswer(error: unknown, seen: Set<unknown>): void {
+  if (typeof error !== 'object' || error === null || seen.has(error)) return;
+  seen.add(error);
+  const held = error as {
+    response?: {
+      status?: number;
+      headers?: Record<string, unknown>;
+      config?: unknown;
+    };
+    errors?: unknown[];
+  };
+  if (error instanceof FrodoError) {
+    error.httpMessage = null;
+    error.httpDetail = null;
+    error.httpErrorText = null;
+    error.httpErrorReason = null;
+    error.httpDescription = null;
+    error.originalErrors.forEach((original) => forgetAnswer(original, seen));
+  }
+  if (held.response) {
+    const transactionId = held.response.headers?.['x-forgerock-transactionid'];
+    held.response = {
+      status: held.response.status,
+      headers: transactionId
+        ? { 'x-forgerock-transactionid': transactionId }
+        : {},
+      config: held.response.config,
+    };
+  }
+  held.errors?.forEach((original) => forgetAnswer(original, seen));
+}
+
+/**
+ * Send a request that carries the value of a secret. A failure is kept as a copy without the request (see `withoutRequest`: its
+ * headers hold the bearer token and its body holds the value) and without what the server answered, which can hold the value
+ * that was sent.
+ * @param {() => Promise<R>} write sends the request
+ * @returns {Promise<R>} what the server answered
+ */
+async function writeValue<R>(write: () => Promise<R>): Promise<R> {
+  try {
+    return await write();
+  } catch (failure) {
+    const copy = withoutRequest(failure);
+    forgetAnswer(copy, new Set());
+    throw copy;
+  }
+}
+
+/**
+ * Write one secret: a secret that the tenant does not hold is created with its first version, then each version that is left is
+ * written as a new version, in the order of the numbers of the file, so that the last one written is the version that the tenant
+ * has active. What is done is added to the report as it is done.
+ * @param {object} options the options
+ * @param {MergedSecret} options.secret the secret, as the merge gave it
+ * @param {boolean} options.exists whether the tenant holds the secret
+ * @param {unknown} options.activeVersion the version that the tenant has active, when it holds the secret
+ * @param {SecretReport} options.report what was done, which this function adds to
+ * @param {State} options.state the state
+ */
+async function writeSecretVersions({
+  secret,
+  exists,
+  activeVersion,
+  report,
+  state,
+}: {
+  secret: MergedSecret;
+  exists: boolean;
+  activeVersion: unknown;
+  report: SecretReport;
+  state: State;
+}): Promise<void> {
+  const secretId = secret._id;
+  let newest = exists ? activeVersion : undefined;
+  let versions = secret.versions;
+  if (!exists) {
+    const [first, ...rest] = versions;
+    const created = await writeValue(() =>
+      createSecret({
+        secretId,
+        value: first.valueBase64,
+        description: ownMemberOf(secret, 'description') as string,
+        encoding: ownMemberOf(secret, 'encoding') as string,
+        useInPlaceholders: ownMemberOf(secret, 'useInPlaceholders') as boolean,
+        state,
+      })
+    );
+    report.created = true;
+    newest = answeredText(created, 'activeVersion');
+    versions = rest;
+  }
+  for (const { valueBase64 } of versions) {
+    const written = await writeValue(() =>
+      createVersionOfSecret({ secretId, value: valueBase64, state })
+    );
+    const version = answeredText(written, 'version');
+    (report.versions ??= []).push({ version, unchanged: version === newest });
+    newest = version;
+  }
+  report.changed = !exists || newest !== activeVersion;
+}
+
+/**
+ * Push the ESV secrets: merge the files of the folder `esvs/secrets` (see `mergeSecretsConfig`) and write each secret, one after
+ * the other in the order of the ids. The list of the secrets is read once, and only when a file can be written; a secret that the
+ * tenant does not hold is created with the first version of its file, and every other version is written as a new version. Before
+ * a secret is created its description is checked for the ESVs that it names; its values are never looked at, because a value is
+ * not a text that the tenant resolves. Every usable file of the push counts as held for that check for the whole run (see
+ * `declareEsvIds`). The push never deletes a version or a secret.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {State} options.state the state
+ * @returns {Promise<SecretsPushOutcome[]>} one outcome for each file, in the order of the ids
+ * @throws {FrodoError} if the reader cannot list the folder, or the list of the secrets cannot be read or holds no list
+ */
+export async function pushSecretsConfig(options: {
+  reader: FileSetReader;
+  state: State;
+}): Promise<SecretsPushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(options.state);
+  const { reader, state } = options;
+  const reads = (await mergeSecretsConfig({ reader, state })).sort((a, b) =>
+    compareOrdinal(a.id, b.id)
+  );
+  const usable = reads
+    .filter((read) => ownMemberOf(read, 'error') === undefined)
+    .map((read) => read.id);
+  // what the tenant holds is asked once, and only when there is a secret to write
+  const held =
+    usable.length === 0
+      ? undefined
+      : heldSecretsOf(await readSecretsPage(state));
+  const release = declareEsvIds(state, usable);
+  const reports = new Map<number, SecretReport>();
+  const ran = await runPerObject({
+    objects: reads.map((read, place) => ({ id: read.id, place })),
+    work: async ({ object }) => {
+      const read = reads[object.place];
+      const error = ownMemberOf(read, 'error');
+      if (error !== undefined) throw error;
+      const secret = ownMemberOf(read, 'object') as MergedSecret;
+      const exists = held.activeVersions.has(read.id);
+      if (!exists && !held.complete) {
+        throw new FrodoError(
+          'The list of the secrets of the tenant is cut, so it cannot be told whether the secret exists. Nothing was written.'
+        );
+      }
+      try {
+        // the description of a secret that is created is the one text of a secret that the tenant may resolve
+        await assertEsvPlaceholdersInDataBeforeWrite({
+          data: exists
+            ? {}
+            : { description: ownMemberOf(secret, 'description') },
+          fromFiles: true,
+          state,
+        });
+      } catch (failure) {
+        // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+        throw withoutRequest(failure);
+      }
+      const report: SecretReport = {};
+      reports.set(object.place, report);
+      await writeSecretVersions({
+        secret,
+        exists,
+        activeVersion: held.activeVersions.get(read.id),
+        report,
+        state,
+      });
+    },
+  }).finally(release);
+  return ran.map((outcome, place) => ({ ...outcome, ...reports.get(place) }));
 }

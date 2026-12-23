@@ -3477,6 +3477,54 @@ releases missed):
     without the `_refProperties` of the object itself (the `_refProperties` of the
     objects that it refers to stay).
 
+- New in 5.x: `frodo.cloud.secret.pullSecretsConfig` and `pushSecretsConfig` (the
+  ESV secrets, Cloud only). The type `SecretsPushOutcome` is exported as a type.
+  They carry the logic that the config-manager commands of frodo-cli had for the
+  secrets, with the files that the commands wrote, `esvs/secrets/<id>.json`, and
+  the placeholders `${ESV_<ID>_<n>}` and `${ESV_<ID>}`. A file never holds a
+  value. The functions differ from the commands in these ways, so a command line
+  that moves to them changes with them:
+  - The versions of a file are numbered from the oldest (`1`) to the newest, the
+    destroyed ones left out, and the version that the tenant has active comes
+    last. A push writes them in the order of their numbers. The values that a
+    caller holds under the names `ESV_<ID>_<n>` have to be matched to the numbers
+    that a new pull gives. When the tenant names no active version among them, the
+    newest one that is not disabled comes last and the pull gives a `notice`
+    finding.
+  - A secret that has no version that can be written is a finding, and so is one
+    whose placeholder is not made of capital letters, digits and underscores, one
+    that shares a placeholder with another secret, and one that has a member of the
+    wrong type. An id that is not one name (a path separator, `.`, `..`, `${`, a
+    control character) is a finding and no request is sent for it. The file name of
+    a long id is cut and ends with a checksum of the whole id, and a push never
+    reads a name.
+  - A pull writes every `${` as `\${`, so that a push reads it as text and fills
+    only the names that a person wrote there.
+  - A push refuses a file before any request for it when it holds neither
+    `valueBase64` nor `versions`, an empty value, an empty list of versions, a
+    version without a number of its own or with the number of another,
+    `useInPlaceholders` that is not true or false, or an `_id`, a `description` or
+    an `encoding` that is not a text. The command did some of these after it had
+    sent requests.
+  - A push reads only the `.json` files of the folder (`*.JSON` is not read).
+  - A push reads the list of the secrets only when there is a file that can be
+    written. A secret that the list does not hold, while the list is cut or holds
+    an entry that cannot be read, is not written (the command tried to create it).
+  - Before a secret is created, its description is checked for the ESVs that it
+    names, as every push of a file set checks an object. Its values are not
+    checked. The state option that allows unresolved ESV placeholders lifts the
+    refusal.
+  - The value of a placeholder inside a string of a file is taken literally (see
+    the entry about values inside a string above), so a multi-line value works and
+    a value that was escaped by hand arrives with its backslashes.
+  - A push gives one `SecretsPushOutcome` for each file, with `created`,
+    `versions` (the number of each new version and whether it was the newest one
+    already) and `changed`, so that a caller can say what was done. A failed write
+    keeps no request and nothing that the tenant answered to it.
+  - A push still does not send the `status` of a version, does not change the
+    description or the flags of a secret that the tenant holds, and writes every
+    version of a file with several versions again on every push.
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of

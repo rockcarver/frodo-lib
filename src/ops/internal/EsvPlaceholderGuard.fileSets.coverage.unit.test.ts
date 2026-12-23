@@ -107,7 +107,7 @@ const TELLERS: ReadLists['tellers'] = [
   'ops/internal/FileSetEngine.ts#function parseFileSetText',
 ];
 
-/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the thirteen pushes without one */
+/** the sites where a push writes through `runPerObject`, and what writes in each: the engines, and the fourteen pushes without one */
 const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   'ops/cloud/EnvContentSecurityPolicyOps.ts#function pushCspConfig': [
     'updateEnforcedContentSecurityPolicy',
@@ -137,6 +137,9 @@ const PER_OBJECT_SITES: Lists['perObjectSites'] = {
   // push is its own, so that it checks a file by the members that the file holds itself (the engine of the lists takes an `_id` that
   // only `Object.prototype` holds) before it writes
   'ops/cloud/VariablesOps.ts#function pushVariablesConfig': ['updateVariable'],
+  // a secret is created, and each of its versions written, with the functions of the module, and only a secret that is created
+  // sends a text that can name an ESV (its description), so the push is its own
+  'ops/cloud/SecretsOps.ts#function pushSecretsConfig': ['writeSecretVersions'],
   // an exporter of telemetry has an `id` and not an `_id`, so the push is its own, and asks for the ESVs of each exporter before
   // it writes it
   'ops/cloud/TelemetryOps.ts#function pushTelemetryConfig': ['updateTelemetry'],
@@ -222,6 +225,7 @@ const PUSHES: Record<string, string[]> = {
     'mergeAndWriteSingleton',
   ],
   'ops/cloud/VariablesOps.ts#pushVariablesConfig': ['runPerObject'],
+  'ops/cloud/SecretsOps.ts#pushSecretsConfig': ['runPerObject'],
   'ops/cloud/TelemetryOps.ts#pushTelemetryConfig': ['runPerObject'],
   'ops/cloud/iga/IgaWorkflowOps.ts#pushIgaWorkflowsConfig': ['runPerObject'],
   'ops/ConnectorOps.ts#pushConnectorDefinitionsConfig': ['mergeAndWriteList'],
@@ -783,13 +787,13 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.problems).toEqual([]);
   });
 
-  test('2: the sites that write through runPerObject are the eighteen that the list names: the five engines and the thirteen pushes without one', () => {
+  test('2: the sites that write through runPerObject are the nineteen that the list names: the five engines and the fourteen pushes without one', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 41 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 42 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(41);
+    expect(Object.keys(report.pushes)).toHaveLength(42);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {
