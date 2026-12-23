@@ -813,9 +813,9 @@ describe('mergePolicySetsConfig', () => {
   it.each([
     ['a name that a placeholder writes', '{"name":"${N}"}', 'zion'],
     [
-      'a second name that a filled value writes',
-      '{"name":"zion","d":"${N}"}',
-      '","name":"matrix',
+      'a second name that a placeholder makes as the name of a member',
+      '{"name":"zion","${N}":"matrix"}',
+      'name',
     ],
   ])('refuses %s', async (_what, content, value) => {
     const tenant = routedTenant({});

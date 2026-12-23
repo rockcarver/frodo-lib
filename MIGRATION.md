@@ -3144,9 +3144,10 @@ releases missed):
     command read it for each policy).
   - What cannot be read or written is a finding, and the rest is pulled. A policy
     whose resource type cannot be read is not written (the command failed the
-    whole set, after writing some of its files). A list of policies that the
-    tenant cuts (more results remain, or a cookie) is a finding, and none of them
-    is written (the command wrote the first page).
+    whole set, after writing some of its files). A list of policy sets or
+    of the policies of a set that the tenant cuts (more results remain, or a
+    cookie) is a finding, and nothing of that list is written (the command wrote
+    the first page).
   - A set, a policy or a resource type whose name or `uuid` is not one name that a
     request path can hold (a `?`, `#`, `%`, a leading `;`, a blank at either end)
     or holds `${` is a finding of a pull, and no request is sent for it (the
@@ -3186,13 +3187,11 @@ releases missed):
     A push reads the folders of the named sets, and of the resource types writes
     those that the named sets and their policies use. There is no selection of a
     single policy: a caller narrows the result itself.
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value with quotes,
-    backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add a member, or replace one that stands before it in
-    the file, such as the `actionValues` or the `condition` of a policy (the name,
-    the `uuid` and the folder of a set cannot be changed)
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping,
+    so such a value can no longer add or replace a member of an object, such as
+    the `actionValues` of a policy (a breaking change for a value that was escaped
+    by hand, see the entry about values inside a string above).
 
 **Deprecation**:
 
