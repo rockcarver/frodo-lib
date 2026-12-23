@@ -1202,6 +1202,27 @@ describe('pushTelemetryConfig', () => {
     expect(tenant.seen()).toEqual([]);
   });
 
+  it('refuses a file whose id a filled value changed, so that a value cannot send the write to another exporter', async () => {
+    const tenant = pushTenant();
+    tenant.state.setEnv('INJECTED', 'x"}, "id": "zion-other", "q": {"a": "b');
+
+    const outcomes = await pushTelemetryConfig({
+      reader: readerOf({
+        'telemetry/otlp/a.json':
+          '{"id":"zion-a","type":"HTTP","headers":{"api-key":"${INJECTED}"}}',
+      }),
+      state: tenant.state,
+    });
+
+    expect(outcomes.map(({ id }) => id)).toEqual(['telemetry/otlp/a.json']);
+    expect(
+      chainOf(outcomes[0].error).map((e) => (e as Error).message)
+    ).toContain(
+      'The file telemetry/otlp/a.json holds an id that its placeholders changed, which an id never does.'
+    );
+    expect(tenant.seen()).toEqual([]);
+  });
+
   it('writes the exporters of one category only, and refuses another category before it lists or reads', async () => {
     const tenant = pushTenant();
     const files = {

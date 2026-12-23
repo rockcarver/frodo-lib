@@ -155,6 +155,17 @@ describe('a pull of one exporter', () => {
     expect(result.findings).toEqual([]);
   });
 
+  it('owns no folder although every exporter of the answer can be written', () => {
+    const result = splitTelemetryConfig({
+      telemetry: { otlp: [otlp('a'), otlp('b')], splunk: [] },
+      select: { id: 'a' },
+    });
+
+    expect(pathsOf(result)).toEqual(['telemetry/otlp/a.json']);
+    expect(result.fileSet.ownedFolders).toEqual([]);
+    expect(result.findings).toEqual([]);
+  });
+
   it('writes the exporter of the id in each category, or in the one that is given', () => {
     const select = { id: 'both' };
 
