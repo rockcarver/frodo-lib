@@ -653,7 +653,17 @@ function decode(text: string): string {
   }
 }
 
-function redactForm(data: string): RedactedBody {
+/**
+ * Replaces the values of the sensitive names of a form-encoded text (a body, the
+ * query of a URL).
+ * @param {string} data the text
+ * @param {(value: string) => void} onSecret told every value that is replaced, as it is written and decoded
+ * @returns {RedactedBody} the text and whether it held a credential
+ */
+export function redactForm(
+  data: string,
+  onSecret?: (value: string) => void
+): RedactedBody {
   let found = false;
   const redacted = data.replace(
     /(^|&)([^=&]+)=([^&]*)/g,
@@ -668,6 +678,10 @@ function redactForm(data: string): RedactedBody {
           SENSITIVE_FORM_FIELD_NAMES.includes(field))
       ) {
         found = true;
+        if (onSecret) {
+          onSecret(value);
+          onSecret(decode(value.replace(/\+/g, ' ')));
+        }
         return `${separator}${name}=${REDACTED}`;
       }
       return match;
@@ -913,6 +927,57 @@ function redactJsonWebTokens(text: string): string {
     }
     return changed ? written.join('.') : run;
   });
+}
+
+/**
+ * A PEM private key with its content: the begin line is followed by the key, after
+ * line breaks (also written as `\n`) and the headers of an encrypted key. A text
+ * that only names the begin line (a script that takes it off) is none.
+ */
+const PRIVATE_KEY_WITH_CONTENT =
+  /-----BEGIN [A-Z ]{0,32}PRIVATE KEY-----(?=(?:\s|\\[rn]|(?:Proc-Type|DEK-Info):[A-Za-z0-9 ,-]{0,128})*[A-Za-z0-9+/]{16})[\s\S]*?(?:-----END [A-Z ]{0,32}PRIVATE KEY-----|$)/g;
+
+/** The password of the user info of a URL, wherever the URL stands in a text. */
+const URL_PASSWORD =
+  /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s/?#:@'"<>]{0,256}:)([^\s/?#@'"<>]{1,256})@/gi;
+
+/** What stands for a value that is filled in later (`&{esv.name}`, `${NAME}`, `{password}`): no value. */
+const PLACEHOLDER = /^[&$]?\{[^{}]*\}$/;
+
+/**
+ * Replaces what is a credential by its shape alone, whatever it is called and
+ * wherever it stands: a PEM private key, a JSON web token, a `Basic` login and
+ * the password of a URL. A text that holds none of these is returned as it is,
+ * which {@link redactCredentials}, that also reads names, does not promise.
+ * @param {string} text the text
+ * @returns {string} the text with these values replaced
+ */
+export function redactByShape(text: string): string {
+  return redactJsonWebTokens(
+    text
+      .replace(PRIVATE_KEY_WITH_CONTENT, REDACTED)
+      .replace(BASIC_VALUE, replaceBasicValue)
+      .replace(URL_PASSWORD, (match, start: string, password: string) =>
+        PLACEHOLDER.test(password) ? match : `${start}${REDACTED}@`
+      )
+  );
+}
+
+/** A quoted member of a JSON text and the start of its value, also as a text in a string writes it. */
+const QUOTED_MEMBER =
+  /\\?["']([A-Za-z0-9_.-]{1,64})\\?["']\s*:\s*\\?["'](?!\\?["'])/g;
+
+/**
+ * Whether a text holds a member of a JSON text whose name is sensitive and whose
+ * value is a text: `"password":"..."`. A sentence that names a password is none.
+ * @param {string} text the text
+ * @returns {boolean} true if it does
+ */
+export function holdsSecretMember(text: string): boolean {
+  for (const match of text.matchAll(QUOTED_MEMBER)) {
+    if (isSensitiveName(match[1])) return true;
+  }
+  return false;
 }
 
 /**

@@ -397,7 +397,7 @@ function describeText(text: string): string {
  * @param {string} text a message or a stack
  * @returns {string} the text to write
  */
-function describeErrorText(text: string): string {
+export function describeErrorText(text: string): string {
   return looksLikeJson(text) ? describeString(text) : describeText(text);
 }
 
@@ -747,11 +747,36 @@ const VALUE_KEYS = new Set([
 const MAX_KEYS_OF_A_PAIR = 64;
 
 /** Whether a value is the name of a sensitive field or header (a name is short). */
-function isNameOfSecret(value: unknown): boolean {
+export function isNameOfSecret(value: unknown): boolean {
   return (
     typeof value === 'string' && value.length <= 64 && isSensitiveKey(value)
   );
 }
+
+/**
+ * Where the two readers of {@link redactStructure} differ: the view of an error
+ * (the default) and the curl output of a request (`RequestOutputUtils.ts`).
+ */
+export type StructureRules = {
+  /** what is done to the whole value before it is walked */
+  prepare: (value: unknown) => unknown;
+  /** what stands for the value of the sensitive name `name`, or (no name) for a value that a name beside it says is a secret */
+  replace: (value: unknown, name?: string) => unknown;
+  /** whether the member of a list after `previous` is its value */
+  namesNext: (previous: unknown, list: unknown[]) => boolean;
+  /** whether an object holds a name and its value in a way that {@link NAME_KEYS} does not say */
+  alsoNamed: (value: Record<string, unknown>) => boolean;
+  /** what stands for a string that no name says is a secret */
+  text: (value: string) => string;
+};
+
+const VIEW_RULES: StructureRules = {
+  prepare: (value) => redactBody(value).data,
+  replace: () => REDACTED,
+  namesNext: isNameOfSecret,
+  alsoNamed: () => false,
+  text: (value) => value,
+};
 
 /**
  * The structure of a JSON text as it may be written: the value of a sensitive
@@ -761,22 +786,29 @@ function isNameOfSecret(value: unknown): boolean {
  * list that follows one: `["Cookie", "..."]`), and the answer to a password callback (whatever it is, a
  * name of the input of a callback that is a key included).
  * @param {unknown} value a value read from JSON
+ * @param {StructureRules} rules what is done with what is found
  * @param {number} depth how deep in the value this call is
  * @returns {unknown} the value without the sensitive values
  */
-function redactStructure(value: unknown, depth = 0): unknown {
-  const redacted = depth === 0 ? redactBody(value).data : value;
-  if (!isObject(redacted)) return redacted;
+export function redactStructure(
+  value: unknown,
+  rules: StructureRules = VIEW_RULES,
+  depth = 0
+): unknown {
+  const redacted = depth === 0 ? rules.prepare(value) : value;
+  if (!isObject(redacted)) {
+    return typeof redacted === 'string' ? rules.text(redacted) : redacted;
+  }
   if (depth > 64) return TRUNCATED;
   if (Array.isArray(redacted)) {
     // a name of a sensitive field in a list is followed by its value: `["Cookie", "sid=..."]`, also
     // in a longer list (`["Cookie", "sid=...", "Path=/"]`, the flat `rawHeaders` of a request)
     return redacted.map((item, index) =>
-      index > 0 && isSomething(item) && isNameOfSecret(redacted[index - 1])
-        ? REDACTED
-        : isObject(item)
-          ? redactStructure(item, depth + 1)
-          : item
+      index > 0 &&
+      isSomething(item) &&
+      rules.namesNext(redacted[index - 1], redacted)
+        ? rules.replace(item)
+        : redactStructure(item, rules, depth + 1)
     );
   }
   const callback =
@@ -786,36 +818,34 @@ function redactStructure(value: unknown, depth = 0): unknown {
   // an object that names a sensitive field and holds its value: `{"name":"x-api-key","value":"..."}`
   const named =
     keys.length <= MAX_KEYS_OF_A_PAIR &&
-    keys.some(
+    (keys.some(
       (key) =>
         NAME_KEYS.has(normalizeName(key)) && isNameOfSecret(redacted[key])
-    );
+    ) ||
+      rules.alsoNamed(redacted));
   const result: Record<string, unknown> = {};
   for (const key of keys) {
     const item = redacted[key];
-    if (
+    if (isSomething(item) && isSensitiveKey(key)) {
+      setOwn(result, key, rules.replace(item, key));
+    } else if (
       isSomething(item) &&
-      (isSensitiveKey(key) ||
-        (callback && /^idtoken\d+$/i.test(key)) ||
+      ((callback && /^idtoken\d+$/i.test(key)) ||
         (named && VALUE_KEYS.has(normalizeName(key))))
     ) {
-      setOwn(result, key, REDACTED);
+      setOwn(result, key, rules.replace(item));
     } else if (callback && key === 'input' && Array.isArray(item)) {
       setOwn(
         result,
         key,
         item.map((entry) =>
           isObject(entry) && isSomething(entry.value)
-            ? { ...entry, value: REDACTED }
-            : redactStructure(entry, depth + 1)
+            ? { ...entry, value: rules.replace(entry.value) }
+            : redactStructure(entry, rules, depth + 1)
         )
       );
     } else {
-      setOwn(
-        result,
-        key,
-        isObject(item) ? redactStructure(item, depth + 1) : item
-      );
+      setOwn(result, key, redactStructure(item, rules, depth + 1));
     }
   }
   return result;

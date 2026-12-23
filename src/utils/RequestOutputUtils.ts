@@ -1,0 +1,714 @@
+/**
+ * What the curl output of the request layer (`api/BaseApi.ts`) writes of a
+ * request, and of the answer to a request that failed. It is masked by the rules
+ * of the view of an error (`ErrorSerializationUtils.ts`), with one difference:
+ * what holds no credential is written as it is, byte for byte, so that a command
+ * can still be run and an answer can still be read.
+ *
+ * - Masked in a request are the values whose names say that they are
+ *   credentials, in the body and in the URL, what is one by its shape (a private
+ *   key, a token, a `Basic` login, the password of a URL), and, on the
+ *   {@link SECRET_ENDPOINTS}, every member that holds a value.
+ * - A request with a value that is a credential by its name or its place holds
+ *   a credential. Its answer is written as the view of an error writes it, and
+ *   no value of the request is left in it, in any of the ways it may be written
+ *   (as it is, in base64 or decoded, escaped), also not a part of it of at least
+ *   {@link PART_LENGTH} characters.
+ * - In the answer to any other request only what is a credential in itself is
+ *   replaced, and the credentials that the request was sent with.
+ */
+import axios from 'axios';
+import {
+  describeError,
+  describeErrorText,
+  describeResponseHeaders,
+  isNameOfSecret,
+  MAX_STRUCTURED_TEXT,
+  redactStructure,
+  type StructureRules,
+} from './ErrorSerializationUtils';
+import {
+  holdsSecretMember,
+  isSensitiveFieldName,
+  isSensitiveHeaderName,
+  normalizeName,
+  redactByShape,
+  redactCredentials,
+  REDACTED,
+  redactForm,
+  redactHeaderValue,
+  redactUrl,
+  SENSITIVE_HEADER_NAMES,
+} from './SensitiveDataUtils';
+
+/** The endpoints whose requests and answers are read as holding secret values, whatever their members are called. */
+export const SECRET_ENDPOINTS: readonly RegExp[] = [
+  /\/environment\/secrets(?=[/?#]|$)/,
+];
+
+/** How many characters of a longer value are enough to know it in an answer. */
+export const PART_LENGTH = 12;
+
+/** A value of at least this length is known wherever it stands, a shorter one where it stands alone. */
+export const WHOLE_LENGTH = 8;
+
+/** What stands for something that could not be read, and is therefore not written. */
+const NOT_PRINTED = '<not printed>';
+
+/** How many JSON texts inside texts of a body are read. */
+const MAX_TEXTS_IN_TEXTS = 4;
+
+/**
+ * The members that hold the value in an object that stands under a sensitive name:
+ * the wrappers of configuration (`{"inherited":false,"value":"..."}`,
+ * `{"$crypto":{...}}`, `{"$string":"..."}`) and the values of a property of a schema.
+ * The other members of such an object describe something (an attribute mapping, a
+ * section of settings) and are read by their own names.
+ */
+const VALUE_MEMBERS = [
+  'value',
+  'values',
+  '$crypto',
+  '$string',
+  '$base64',
+  'default',
+  'enum',
+  'const',
+  'example',
+  'examples',
+];
+
+/** A value that is filled in later, with or without the scheme of a header: `&{esv.name}`, `Bearer ${token}`. */
+const PLACEHOLDER = /^(?:(?:bearer|basic|token)\s+)?[&$]\{[^{}]*\}$/i;
+
+/** A form of a few short names: `a=1&b=2`. */
+const FORM = /^[\w.[\]%-]{1,64}=(?!=)[^\s&]+(?:&[\w.[\]%-]{1,64}=[^\s&]*)*$/;
+
+/** A text that is one URL. */
+const URL_TEXT = /^[a-z][a-z0-9+.-]*:\/\/\S+$/i;
+
+/** A URL whose password is filled in later. */
+const URL_WITH_PLACEHOLDER = /:[&$]?\{[^{}]*\}@/;
+
+const HEADER_NAMES = new Set(SENSITIVE_HEADER_NAMES.map(normalizeName));
+
+type Walk = {
+  /** whether anything was replaced */
+  found: boolean;
+  /** whether a value was replaced because of its name or its place */
+  named: boolean;
+  /** the values that were replaced */
+  values: Set<string>;
+  secretEndpoint: boolean;
+  /** every text is read for the names of credentials too: the request holds one */
+  thorough: boolean;
+};
+
+/** A request body as it may be written. */
+export type MaskedBody = {
+  /** the body to write, the value that was passed in when nothing in it is a credential */
+  data: unknown;
+  /** whether anything was replaced */
+  found: boolean;
+  /** whether a value was replaced because of its name or its place: the request holds a credential */
+  named: boolean;
+  /** the values that were replaced */
+  values: string[];
+};
+
+/** What a request holds that no output may show. */
+export type RequestSecrets = { secretBearing: boolean; values: string[] };
+
+/** How the answer to a failed request is written. */
+export type AnswerMasking = {
+  /** a `reason`, `message`, `error` or `error_description` of the answer */
+  text: (value: unknown) => string;
+  /** the headers of the answer; the same object when nothing in them is a credential */
+  headers: (headers: unknown) => unknown;
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
+/** Whether there is a text or a number anywhere in a value: `null`, booleans and empty lists hold nothing. */
+function holdsValue(value: unknown, depth = 0): boolean {
+  if (typeof value === 'string') return value !== '';
+  if (typeof value === 'number') return true;
+  if (!isObject(value)) return false;
+  return (
+    depth > 64 ||
+    Object.values(value).some((item) => holdsValue(item, depth + 1))
+  );
+}
+
+/** Adds every text and number of a value that is replaced. */
+function collect(value: unknown, into: Set<string>, depth = 0): void {
+  if (typeof value === 'string' || typeof value === 'number') {
+    if (value !== '' && value !== REDACTED) into.add(String(value));
+  } else if (isObject(value) && depth <= 64) {
+    for (const item of Object.values(value)) collect(item, into, depth + 1);
+  }
+}
+
+/**
+ * Whether a URL is one of the {@link SECRET_ENDPOINTS}.
+ * @param {string} url the URL, with or without host and query
+ * @returns {boolean} true if it is
+ */
+export function isSecretEndpoint(url: string): boolean {
+  return SECRET_ENDPOINTS.some((endpoint) => endpoint.test(url));
+}
+
+/** Whether an object is a patch operation on a sensitive field: `{"op":"replace","path":"/password",...}`. */
+function isPatchOfSecret(value: Record<string, unknown>): boolean {
+  return (
+    (typeof value.op === 'string' || typeof value.operation === 'string') &&
+    (isNameOfSecret(value.path) || isNameOfSecret(value.field))
+  );
+}
+
+/** Whether a value is only the name of a value that is filled in later. */
+function isPlaceholder(value: unknown): boolean {
+  return typeof value === 'string' && PLACEHOLDER.test(value);
+}
+
+/**
+ * What stands for the value of the sensitive name `name`, or, without a name, for
+ * a value that a name beside it says is a secret, which is replaced whole.
+ */
+function replaceValue(
+  walk: Walk,
+  rules: StructureRules,
+  value: unknown,
+  name?: string
+): unknown {
+  if (!holdsValue(value)) return value;
+  if (name === undefined) return hide(walk, value);
+  if (!isObject(value)) {
+    // a header of a request template names the value it is filled with
+    return !isSensitiveFieldName(name) && isPlaceholder(value)
+      ? value
+      : hide(walk, value);
+  }
+  if (Array.isArray(value)) {
+    return value.every((item) => !isObject(item))
+      ? value.map((item) => (holdsValue(item) ? hide(walk, item) : item))
+      : hide(walk, value);
+  }
+  // what `credentials` holds is one, whatever its members are called
+  if (/credentials?$/.test(normalizeName(name))) return hide(walk, value);
+  const written = redactStructure(value, rules, 1) as Record<string, unknown>;
+  for (const member of VALUE_MEMBERS) {
+    if (
+      Object.hasOwn(value, member) &&
+      holdsValue(value[member]) &&
+      !isPlaceholder(value[member])
+    ) {
+      written[member] = hide(walk, value[member]);
+    }
+  }
+  return written;
+}
+
+/** Records that a value is replaced because of its name or its place. */
+function record(walk: Walk, value: unknown): void {
+  collect(value, walk.values);
+  walk.found = true;
+  walk.named = true;
+}
+
+function hide(walk: Walk, value: unknown): string {
+  if (value !== REDACTED) record(walk, value);
+  return REDACTED;
+}
+
+/** The rules of {@link redactStructure} for the body of a request. */
+function rulesOf(walk: Walk, nesting: number): StructureRules {
+  const rules: StructureRules = {
+    prepare: (value) => value,
+    replace: (value, name) => replaceValue(walk, rules, value, name),
+    // a header and its value as a list of two: a list of names of headers is none
+    namesNext: (previous, list) =>
+      list.length === 2 &&
+      typeof previous === 'string' &&
+      HEADER_NAMES.has(normalizeName(previous)) &&
+      !/^[A-Za-z-]*$/.test(String(list[1])),
+    alsoNamed: (value) => walk.secretEndpoint || isPatchOfSecret(value),
+    text: (value) => maskText(value, walk, nesting),
+  };
+  return rules;
+}
+
+/** A JSON text read, `undefined` when it is none. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A string member of a body as it may be written. */
+function maskText(text: string, walk: Walk, nesting: number): string {
+  if (
+    nesting < MAX_TEXTS_IN_TEXTS &&
+    text.length <= MAX_STRUCTURED_TEXT &&
+    /^\s*[{[]/.test(text)
+  ) {
+    const inner = parseJson(text);
+    if (isObject(inner)) {
+      const own: Walk = { ...walk, found: false };
+      const written = redactStructure(inner, rulesOf(own, nesting + 1));
+      if (!own.found) return text;
+      walk.found = true;
+      walk.named ||= own.named;
+      return JSON.stringify(written);
+    }
+  }
+  let written = redactByShape(text);
+  if (FORM.test(written)) {
+    written = redactForm(written, (value) => record(walk, value))
+      .data as string;
+  } else if (URL_TEXT.test(written) && !URL_WITH_PLACEHOLDER.test(written)) {
+    written = redactUrl(written);
+  }
+  if (walk.thorough || holdsSecretMember(written)) {
+    written = redactCredentials(written);
+  }
+  if (written !== text) walk.found = true;
+  return written;
+}
+
+function readBody(data: unknown, walk: Walk): MaskedBody {
+  const done = (written: unknown): MaskedBody => ({
+    // a body without a credential is the very body that was passed in
+    data: walk.found ? written : data,
+    found: walk.found,
+    named: walk.named,
+    values: [...walk.values],
+  });
+  if (typeof data === 'string') {
+    const start = data.trimStart()[0];
+    if (start === '{' || start === '[') {
+      const parsed = parseJson(data);
+      if (parsed !== undefined) {
+        const written = redactStructure(parsed, rulesOf(walk, 0));
+        return done(walk.found ? JSON.stringify(written) : data);
+      }
+    }
+    // a form, or some other text
+    const form = redactForm(data, (value) => record(walk, value));
+    // a secret endpoint takes objects: a text for one that is no form is not read
+    if (walk.secretEndpoint && !FORM.test(data) && data !== '') {
+      return done(hide(walk, data));
+    }
+    const written = redactByShape(form.data as string);
+    if (written !== data) walk.found = true;
+    return done(written);
+  }
+  if (
+    !isObject(data) ||
+    ArrayBuffer.isView(data) ||
+    data instanceof ArrayBuffer ||
+    typeof (data as { pipe?: unknown }).pipe === 'function'
+  ) {
+    return done(data);
+  }
+  // what the command writes of an object is its JSON text
+  let plain: unknown;
+  try {
+    plain = JSON.parse(JSON.stringify(data));
+  } catch {
+    // the command cannot be written from it either
+    return done(data);
+  }
+  return done(redactStructure(plain, rulesOf(walk, 0)));
+}
+
+/**
+ * The body of a request as the curl command may write it.
+ * @param {unknown} data the body, as the client holds it
+ * @param {string} url the URL of the request
+ * @returns {MaskedBody} the body to write and what was replaced in it
+ */
+export function maskRequestBody(data: unknown, url: string = ''): MaskedBody {
+  const secretEndpoint = isSecretEndpoint(url);
+  const walk = (thorough: boolean): Walk => ({
+    found: false,
+    named: false,
+    values: new Set(),
+    secretEndpoint,
+    thorough,
+  });
+  try {
+    const first = readBody(data, walk(secretEndpoint));
+    // a request that holds a credential has every text read for names as well
+    return first.named && !secretEndpoint ? readBody(data, walk(true)) : first;
+  } catch {
+    return { data: NOT_PRINTED, found: true, named: true, values: [] };
+  }
+}
+
+/**
+ * A URL as the curl command may write it, see {@link redactUrl} and {@link redactByShape}.
+ * @param {string} url the URL
+ * @returns {{ url: string, values: string[] }} the URL to write and the values that were replaced
+ */
+export function maskRequestUrl(url: string): {
+  url: string;
+  values: string[];
+} {
+  const values = new Set<string>();
+  // the command writes a base URL and the URL as one text, so the user info may stand inside it
+  const userInfo = /\/\/([^/?#]*)@/.exec(url)?.[1];
+  if (userInfo) {
+    collect(userInfo.slice(userInfo.indexOf(':') + 1), values);
+  }
+  const [beforeFragment, ...fragment] = url.split('#');
+  const question = beforeFragment.indexOf('?');
+  const query = question === -1 ? '' : beforeFragment.slice(question + 1);
+  for (const part of [query, fragment.join('#')]) {
+    redactForm(part, (value) => collect(value, values));
+  }
+  return { url: redactByShape(redactUrl(url)), values: [...values] };
+}
+
+/**
+ * The values of the credential headers that a request was sent with. A password
+ * counts whatever its length; a short value of any other header (an affinity
+ * cookie, a header override) is none of its own.
+ */
+function headerCredentials(
+  headers: unknown,
+  extraNames: readonly string[],
+  into: Set<string>
+): void {
+  if (!isObject(headers)) return;
+  for (const [name, value] of Object.entries(headers)) {
+    if (typeof value !== 'string' || !isSensitiveHeaderName(name, extraNames)) {
+      continue;
+    }
+    const lower = name.toLowerCase();
+    if (normalizeName(name).endsWith('password')) into.add(value);
+    let parts = [value];
+    if (lower === 'cookie') {
+      parts = value
+        .split(';')
+        .map((part) => part.slice(part.indexOf('=') + 1).trim());
+    } else if (lower === 'authorization' || lower === 'proxy-authorization') {
+      const [scheme, ...rest] = value.split(' ');
+      const credential = rest.length ? rest.join(' ').trim() : scheme;
+      parts = [credential];
+      if (/^basic$/i.test(scheme)) {
+        const login = Buffer.from(credential, 'base64').toString('utf8');
+        const password = login.slice(login.indexOf(':') + 1);
+        if (password) into.add(password);
+      }
+    }
+    for (const part of parts) {
+      if (part.length >= WHOLE_LENGTH) into.add(part);
+    }
+  }
+}
+
+/**
+ * What a request holds that its output must not show.
+ * @param {unknown} config the configuration of the request
+ * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
+ * @returns {RequestSecrets} whether its body or URL holds a credential, and the values of its credentials
+ */
+export function requestSecrets(
+  config: unknown,
+  headerNames: readonly string[] = []
+): RequestSecrets {
+  if (!isObject(config)) return { secretBearing: false, values: [] };
+  let url: string;
+  try {
+    url = axios.getUri(config);
+  } catch {
+    url = String(config.url ?? '');
+  }
+  const address = maskRequestUrl(url);
+  const body = maskRequestBody(config.data, url);
+  const values = new Set([...address.values, ...body.values]);
+  headerCredentials(config.headers, headerNames, values);
+  return {
+    secretBearing: body.named || address.values.length > 0,
+    values: [...values],
+  };
+}
+
+/** The ways a value may be written in an answer. */
+function formsOf(values: readonly string[]): Set<string> {
+  const forms = new Set<string>();
+  for (const value of values) {
+    forms.add(value);
+    forms.add(JSON.stringify(value).slice(1, -1));
+    try {
+      const encoded = encodeURIComponent(value);
+      forms.add(encoded);
+      forms.add(encoded.replace(/%20/g, '+'));
+    } catch {
+      // a lone surrogate has no encoded form
+    }
+    forms.add(Buffer.from(value).toString('base64'));
+    // a value that is the base64 of a text is known decoded as well
+    if (/^[A-Za-z0-9+/]{2,}={0,2}$/.test(value)) {
+      const decoded = Buffer.from(value, 'base64').toString('utf8');
+      const again = Buffer.from(decoded).toString('base64');
+      if (again.replace(/=+$/, '') === value.replace(/=+$/, '')) {
+        forms.add(decoded);
+      }
+    }
+  }
+  forms.delete('');
+  return forms;
+}
+
+/** Every part of {@link PART_LENGTH} characters of a text, the one at each place. */
+function partsOf(text: string): string[] {
+  return Array.from(
+    { length: Math.max(0, text.length - PART_LENGTH + 1) },
+    (_item, at) => text.slice(at, at + PART_LENGTH)
+  );
+}
+
+/**
+ * Replaces the values of a request wherever a text holds them, as they are, in
+ * base64 or decoded, and escaped: a value of at least {@link WHOLE_LENGTH}
+ * characters wherever it stands, a shorter one where it stands alone, and of a
+ * longer value also a part of at least {@link PART_LENGTH} characters (an answer
+ * may cut a value). The time grows with the lengths of the text and of the
+ * values.
+ * @param {string} text the text
+ * @param {readonly string[]} values the values
+ * @returns {string} the text without them; the same text when it holds none
+ */
+export function scrubSecrets(text: string, values: readonly string[]): string {
+  if (values.length === 0 || text === '') return text;
+  const hidden = new Uint8Array(text.length);
+  let found = false;
+  const mark = (from: number, length: number) => {
+    hidden.fill(1, from, from + length);
+    found = true;
+  };
+  const forms = [...formsOf(values)];
+  for (const form of forms.filter((item) => item.length <= PART_LENGTH)) {
+    for (
+      let at = text.indexOf(form);
+      at !== -1;
+      at = text.indexOf(form, at + 1)
+    ) {
+      const alone =
+        !/[A-Za-z0-9]/.test(text[at - 1] ?? '') &&
+        !/[A-Za-z0-9]/.test(text[at + form.length] ?? '');
+      if (alone || form.length >= WHOLE_LENGTH) mark(at, form.length);
+    }
+  }
+  // the longer values are found by their parts: the shorter side is indexed and the longer one is read
+  const long = forms.filter((item) => item.length > PART_LENGTH);
+  if (long.reduce((sum, item) => sum + item.length, 0) <= text.length) {
+    const parts = new Set(long.flatMap(partsOf));
+    partsOf(text).forEach((part, at) => {
+      if (parts.has(part)) mark(at, PART_LENGTH);
+    });
+  } else {
+    const places = new Map<string, number[]>();
+    partsOf(text).forEach((part, at) => {
+      const known = places.get(part);
+      if (known) known.push(at);
+      else places.set(part, [at]);
+    });
+    for (const form of long) {
+      for (const part of partsOf(form)) {
+        for (const place of places.get(part) ?? []) mark(place, PART_LENGTH);
+        places.delete(part);
+      }
+    }
+  }
+  if (!found) return text;
+  let result = '';
+  for (let at = 0; at < text.length;) {
+    if (!hidden[at]) {
+      result += text[at++];
+      continue;
+    }
+    result += REDACTED;
+    while (at < text.length && hidden[at]) at++;
+  }
+  return result;
+}
+
+/** {@link scrubSecrets} for every string of a value; the same value when none changed. */
+function scrubDeep(
+  value: unknown,
+  values: readonly string[],
+  depth = 0
+): unknown {
+  if (typeof value === 'string') return scrubSecrets(value, values);
+  if (!isObject(value) || depth > 64) return value;
+  let changed = false;
+  const entries = Object.entries(value).map(([name, item]) => {
+    const written = scrubDeep(item, values, depth + 1);
+    if (written !== item) changed = true;
+    return [name, written] as const;
+  });
+  if (!changed) return value;
+  return Array.isArray(value)
+    ? entries.map(([, item]) => item)
+    : Object.fromEntries(entries);
+}
+
+/** A header that holds URLs with the sensitive values of the URLs replaced, any other as it is. */
+function redactHeaderUrls(name: string, value: string): string {
+  if (name === 'location' || name === 'content-location') {
+    return redactUrl(value);
+  }
+  if (name === 'link') {
+    return value.replace(
+      /<([^<>]*)>/g,
+      (_match, url: string) => `<${redactUrl(url)}>`
+    );
+  }
+  if (name === 'refresh') {
+    return value.replace(
+      /(url\s*=\s*)(.*)$/i,
+      (_match, prefix: string, url: string) => `${prefix}${redactUrl(url)}`
+    );
+  }
+  return value;
+}
+
+/** The headers of the answer to a failed request as they may be written. */
+function maskAnswerHeaders(
+  headers: unknown,
+  request: RequestSecrets,
+  headerNames: readonly string[]
+): unknown {
+  if (!isObject(headers)) return headers;
+  // the answer to a request with a credential: the short list of the view of an error
+  if (request.secretBearing) {
+    return scrubDeep(
+      describeResponseHeaders(headers, headerNames),
+      request.values
+    );
+  }
+  let changed = false;
+  const entries = Object.entries(headers).map(([name, value]) => {
+    const lower = name.toLowerCase();
+    const mask = (item: unknown): unknown => {
+      if (isSensitiveHeaderName(name, headerNames)) {
+        return redactHeaderValue(name, item);
+      }
+      if (typeof item !== 'string') return item;
+      return redactByShape(
+        scrubSecrets(redactHeaderUrls(lower, item), request.values)
+      );
+    };
+    let written: unknown;
+    if (Array.isArray(value)) {
+      const items = value.map(mask);
+      written = items.some((item, index) => item !== value[index])
+        ? items
+        : value;
+    } else {
+      written = mask(value);
+    }
+    if (written !== value) changed = true;
+    return [name, written] as const;
+  });
+  if (!changed) return headers;
+  // with the prototype of the headers that came, so that they are printed the same way
+  return Object.assign(
+    Object.create(Object.getPrototypeOf(headers)),
+    Object.fromEntries(entries)
+  );
+}
+
+/**
+ * How the answer to a failed request may be written.
+ * @param {unknown} config the configuration of the request
+ * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
+ * @returns {AnswerMasking} the functions that write the answer
+ */
+export function maskAnswer(
+  config: unknown,
+  headerNames: readonly string[] = []
+): AnswerMasking {
+  let request: RequestSecrets | undefined;
+  try {
+    request = requestSecrets(config, headerNames);
+  } catch {
+    request = undefined;
+  }
+  return {
+    text: (value) => {
+      try {
+        const text = scrubSecrets(String(value), request.values);
+        return request.secretBearing || holdsSecretMember(text)
+          ? describeErrorText(text)
+          : redactByShape(text);
+      } catch {
+        return NOT_PRINTED;
+      }
+    },
+    headers: (headers) => {
+      try {
+        return maskAnswerHeaders(headers, request, headerNames);
+      } catch {
+        return NOT_PRINTED;
+      }
+    },
+  };
+}
+
+/** The configurations of the requests that an error holds, itself or through its causes. */
+function requestsOf(error: unknown): unknown[] {
+  const configs: unknown[] = [];
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [error];
+  while (queue.length && seen.size < 50) {
+    const link = queue.shift();
+    if (!isObject(link) || seen.has(link)) continue;
+    seen.add(link);
+    if (isObject(link.config)) configs.push(link.config);
+    for (const nested of [link.originalErrors, link.errors]) {
+      if (Array.isArray(nested)) queue.push(...nested);
+    }
+    queue.push(link.cause);
+  }
+  return configs;
+}
+
+/**
+ * An error that is not the error of the request itself, as the curl output may
+ * write it: the error of a login that a request needed, for example.
+ * @param {unknown} error the error
+ * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
+ * @returns {unknown} the error as it is, or its view without the values of the
+ * requests it holds when one of them has a credential to hide
+ */
+export function maskPrintedError(
+  error: unknown,
+  headerNames: readonly string[] = []
+): unknown {
+  try {
+    if (!isObject(error)) {
+      return typeof error === 'string' ? redactByShape(error) : error;
+    }
+    const requests = requestsOf(error).map((config) =>
+      requestSecrets(config, headerNames)
+    );
+    if (requests.length === 0) return error;
+    const view = describeError(error);
+    const written = scrubDeep(view, [
+      ...new Set(requests.flatMap((request) => request.values)),
+    ]);
+    return requests.some((request) => request.secretBearing) || written !== view
+      ? written
+      : error;
+  } catch {
+    return NOT_PRINTED;
+  }
+}

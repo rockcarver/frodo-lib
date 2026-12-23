@@ -389,8 +389,9 @@ export type State = {
    * By default the command shows the name of every header that carries a
    * credential and replaces its value with a placeholder
    * (`-H "Authorization:Bearer <redacted>"`, `-H "Cookie:iPlanetDirectoryPro=<redacted>"`),
-   * and does the same for the password, token and secret fields of a request
-   * body. The header overrides (`setAuthenticationHeaderOverrides`,
+   * and does the same for the password, token and secret values of a request
+   * body and of its URL. The answer of a failed request is printed with the
+   * same masking. The header overrides (`setAuthenticationHeaderOverrides`,
    * `setConfigurationHeaderOverrides`) are all masked. To see the real values,
    * call `setCurlirizeSecrets(true)`.
    * @param {boolean} curlirize true to print the curl commands
