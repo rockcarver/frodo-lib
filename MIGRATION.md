@@ -3312,7 +3312,7 @@ releases missed):
     with a request refused by the library). What is not a list of searches for
     one type is one finding, and the other types are pulled (the command failed
     the whole run). `overrides` that are not an object are refused (the command
-    ignored a number or a text and merged a list).
+    ignored a number and merged a list or a text by position).
   - A second search of a type that has the same file name (also in another case,
     which a file system that ignores case takes for one file) is a `collision`
     and writes no file (the command wrote the later one over the earlier one).
@@ -3328,9 +3328,11 @@ releases missed):
     not one name that a request path can hold (a slash, `?`, `#`, `%`, a control
     character, a blank at either end, a leading `;`), one that holds `${`, one
     that a placeholder changes, a file without `_id`, and the later of two files of
-    one folder with one `_id` (the command sent all of these). A file that is not
-    JSON until its placeholders are filled (`"count": ${COUNT}`, without quotes) is
-    refused (the command filled and sent it).
+    one folder with one `_id`. The command sent these to the request functions of
+    the library, which refuse some of them; it wrote a file without `_id` under
+    the id `undefined`. A file that is not JSON until its placeholders are filled
+    (`"count": ${COUNT}`, without quotes) is refused (the command filled and sent
+    it).
   - A push writes the types in ordinal order and the objects of a type in the order
     of their `_id` (the command wrote them in the order of the folders and files).
   - A push refuses an object that names an ESV that the tenant does not hold
