@@ -2746,6 +2746,18 @@ releases missed):
   journey. In a realm with an Email Suspend node the journeys source reads the
   lookups and the attribute collectors in a last pass, within the same limit of
   one by one reads. The catalogue version is `2026-12-22`.
+  Other findings of journeys with such a link change too, downwards and upwards:
+  - a `review` or `info` finding for a node that cannot be judged, on a path
+    after a bound link, is gone: the link is the gate there;
+  - a journey whose worst path was past the link now shows its next worst one,
+    for example a gate that cannot be verified, an open registration or a gate
+    condition instead of a `critical` finding;
+  - a failed outcome of a gate that only leads into a journey that is gated by a
+    link is no longer `journey.gate-outcome-reaches-success`;
+  - the other outcome of an inner journey that is gated by a link is now the
+    wrong wire of a gate, as for every gated inner journey, so that a journey
+    that wires it to Success can rise to
+    `journey.gate-outcome-reaches-success` (`critical`).
 
 - **The MCP catalog entries are called capabilities, not skills.** What the
   MCP surface of the library called a skill is an entry of the capability

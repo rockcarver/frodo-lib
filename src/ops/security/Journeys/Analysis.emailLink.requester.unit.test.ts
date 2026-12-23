@@ -14,6 +14,7 @@ import {
   evaluates,
   identifies,
   node,
+  page,
   realm,
   suspends,
   withoutLinkRules,
@@ -21,7 +22,11 @@ import {
 } from '../../../test/utils/SecurityEmailLinkKit';
 import { FAILURE, SUCCESS } from '../../../test/utils/SecurityJourneyKit';
 import { seeded } from '../../../test/utils/SecurityScopedJourneysKit';
-import { analyzeSessionGates, type SessionGateSnapshot } from './Analysis';
+import {
+  analyzeSessionGates,
+  type SessionGateNode,
+  type SessionGateSnapshot,
+} from './Analysis';
 
 /** The values that a journey holds: the requester's own (`own`) or those of the account that they are after (`other`). */
 type Shared = Record<string, 'own' | 'other' | 'new'>;
@@ -120,8 +125,33 @@ function reachesOtherAccount(
         go('FALSE');
         break;
       case 'CreateObjectNode':
-        if (shared.userName !== 'other') all({ ...shared, userName: 'new' });
+        // the requester can always make the creation fail, and no account is made under the name of another one
+        go('FAILURE');
+        if (shared.userName !== 'other')
+          go('CREATED', { ...shared, userName: 'new' });
         break;
+      case 'PageNode': {
+        // the nodes of a page run one after the other
+        let typed = [shared];
+        for (const child of configuration.nodes) {
+          const inside = configurations.get(child._id);
+          if (child.nodeType === 'AttributeCollectorNode')
+            for (const attribute of inside.attributesToCollect)
+              typed = typed.flatMap((one) => [
+                { ...one, [attribute]: 'own' as const },
+                { ...one, [attribute]: 'other' as const },
+              ]);
+          else
+            typed = typed.map((one) => {
+              const value = one[inside.identityAttribute];
+              return value === 'other' || (value === 'own' && hasAccount)
+                ? { ...one, userName: value }
+                : one;
+            });
+        }
+        typed.forEach(all);
+        break;
+      }
       default:
         all();
     }
@@ -164,12 +194,26 @@ function world(seed: number): SessionGateSnapshot {
           () => suspends('mail', next(), { objectLookup: random() < 0.3 }),
           ...(others.length ? [inner, inner] : []),
           () => node('MessageNode', { true: next(), false: other() }),
+          () => node('CreateObjectNode', { CREATED: next(), FAILURE: other() }),
+          () => {
+            const asks: [string, Partial<SessionGateNode>] = [
+              'AttributeCollectorNode',
+              { attributesToCollect: ['mail'] },
+            ];
+            const looks: [string, Partial<SessionGateNode>] = [
+              'IdentifyExistingUserNode',
+              { identityAttribute: 'mail' },
+            ];
+            return page(
+              pick([[asks], [asks, looks], [looks, asks], [asks, looks, asks]]),
+              { outcome: next() }
+            );
+          },
           () =>
             node(
               pick([
                 'ValidatedUsernameNode',
                 'ChoiceCollectorNode',
-                'CreateObjectNode',
                 'IdentityStoreDecisionNode',
               ]),
               { TRUE: next(), FALSE: other() }
@@ -202,7 +246,7 @@ describe('the email link rules against a simulated requester', () => {
     }
     expect(holes).toEqual([]);
     // the rules do make journeys gated in these realms, so the check above has something to check
-    expect(newlyGated).toBeGreaterThan(2000);
+    expect(newlyGated).toBeGreaterThan(1500);
   }, 240_000);
 
   it('can tell: the requester completes the journeys that the rules leave as findings for a chosen account', () => {

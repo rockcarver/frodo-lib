@@ -32,6 +32,7 @@ import {
 import { seeded } from '../../../test/utils/SecurityScopedJourneysKit';
 import {
   analyzeSessionGates,
+  type SessionGateNode,
   type SessionGateRecord,
   type SessionGateSnapshot,
 } from './Analysis';
@@ -795,6 +796,537 @@ describe('an account that is chosen after a bound link', () => {
     );
     expect(recordOf(data, 'matrix-middle').verdict).toBe('PROBABLY_GATED');
     expect(recordOf(data, 'j')).toEqual(recordOf(withoutLinkRules(data), 'j'));
+  });
+});
+
+describe('an account that is made after a bound link', () => {
+  /** The registration of the address that no account has: the link, then the parts given from `on`. */
+  const registration = (parts: Record<string, Part>): Built =>
+    after({
+      next: identifies('mail', FAILURE, 'link'),
+      link: suspends('mail', 'on'),
+      ...parts,
+    });
+  const create = (created: string, failed: string = FAILURE): Part =>
+    node('CreateObjectNode', { CREATED: created, FAILURE: failed });
+  const name = (to: string): Part =>
+    node('ValidatedUsernameNode', { outcome: to });
+  const login = built(
+    'matrix-ask',
+    'name',
+    { name: name(SUCCESS) },
+    { innerTreeOnly: true }
+  );
+
+  it.each([
+    [
+      'a user name is asked for after either outcome',
+      [
+        registration({
+          on: create('name', 'name'),
+          name: name(SUCCESS),
+        }),
+      ],
+    ],
+    [
+      'a user name is asked for and looked up after it',
+      [
+        registration({
+          on: create('name'),
+          name: name('find'),
+          find: identifies('userName', SUCCESS),
+        }),
+      ],
+    ],
+    [
+      'the account is found by another typed value after it',
+      [
+        registration({
+          on: create('phone'),
+          phone: collects(['telephoneNumber'], 'find'),
+          find: identifies('telephoneNumber', SUCCESS),
+        }),
+      ],
+    ],
+    [
+      'an inner journey asks for a user name after it',
+      [
+        registration({
+          on: create('ask'),
+          ask: evaluates('matrix-ask', SUCCESS),
+        }),
+        login,
+      ],
+    ],
+    [
+      'the user name was asked before it and its failure reaches Success',
+      [registration({ on: name('make'), make: create(SUCCESS, SUCCESS) })],
+    ],
+  ] as [string, Built[]][])(
+    'keeps the finding that the journey had when %s',
+    async (_name, journeys) => {
+      const data = realm(...journeys);
+      expect(await reportOf(data)).toBe('journey.open-registration-session');
+      // the same record, but for the path: a way that a link now closes is not the one that is shown
+      expect({ ...recordOf(data, 'j'), path: [] }).toEqual({
+        ...recordOf(withoutLinkRules(data), 'j'),
+        path: [],
+      });
+    }
+  );
+
+  it.each([
+    [
+      'the user name is chosen before the account is made',
+      { on: name('make'), make: create(SUCCESS) },
+    ],
+    [
+      'an account is made again after a later user name',
+      {
+        on: create('name'),
+        name: name('make'),
+        make: create(SUCCESS),
+      },
+    ],
+  ] as [string, Record<string, Part>][])(
+    'is as closed as behind a gate when %s',
+    async (_name, parts) => {
+      expect(await reportOf(realm(registration(parts)))).toBe('clean');
+    }
+  );
+});
+
+describe('an inner journey whose link does not cover the journey that evaluates it', () => {
+  const script = (to: string): Part =>
+    node('ScriptedDecisionNode', { true: to, false: FAILURE });
+  /** A reset journey: the account is looked up by the address, then the link, then a script. */
+  const reset = built(
+    'matrix-reset',
+    'form',
+    {
+      form: collects(['mail'], 'lookup'),
+      lookup: identifies('mail', 'link'),
+      link: suspends('mail', 'script'),
+      script: script(SUCCESS),
+    },
+    { innerTreeOnly: true }
+  );
+  const link = built(
+    'matrix-link',
+    'form',
+    {
+      form: collects(['mail'], 'lookup'),
+      lookup: identifies('mail', 'link', 'link'),
+      link: suspends('mail', SUCCESS),
+    },
+    { innerTreeOnly: true }
+  );
+
+  it.each([
+    [
+      'the deny outcome of a gate leads to it',
+      [
+        built('j', 'name', {
+          name: node('ValidatedUsernameNode', { outcome: 'gate' }),
+          gate: node('DataStoreDecisionNode', {
+            TRUE: SUCCESS,
+            FALSE: 'go',
+          }),
+          go: evaluates('matrix-reset', SUCCESS),
+        }),
+        reset,
+      ],
+      'journey.custom-gate-undeclared',
+    ],
+    [
+      'the parent asked for a user name and a script follows the link',
+      [
+        built('j', 'name', {
+          name: node('ValidatedUsernameNode', { outcome: 'go' }),
+          go: evaluates('matrix-reset', SUCCESS),
+        }),
+        reset,
+      ],
+      'journey.custom-gate-undeclared',
+    ],
+    [
+      'a script ran before it',
+      [
+        built('j', 'script', {
+          script: script('go'),
+          go: evaluates('matrix-link', SUCCESS),
+        }),
+        link,
+      ],
+      'journey.custom-gate-undeclared',
+    ],
+  ] as [string, Built[], string][])(
+    'judges it as before the rules when %s, so that nothing rises and nothing is lost',
+    async (_name, journeys, expected) => {
+      const data = realm(...journeys);
+      expect(await reportOf(data)).toBe(expected);
+      expect(recordOf(data, 'j')).toEqual(
+        recordOf(withoutLinkRules(data), 'j')
+      );
+    }
+  );
+});
+
+describe('an address that is asked for again, wherever it is asked', () => {
+  const asks: [string, Partial<SessionGateNode>] = [
+    'AttributeCollectorNode',
+    { attributesToCollect: ['mail'] },
+  ];
+  const looks: [string, Partial<SessionGateNode>] = [
+    'IdentifyExistingUserNode',
+    { identityAttribute: 'mail' },
+  ];
+  const link = suspends('mail', SUCCESS);
+  const find = built(
+    'matrix-find',
+    'form',
+    {
+      form: collects(['mail'], 'lookup'),
+      lookup: identifies('mail', 'again'),
+      again: collects(['mail'], SUCCESS),
+    },
+    { innerTreeOnly: true }
+  );
+  const finds = (name: string, children: (typeof asks)[]): Built =>
+    built(
+      name,
+      'page',
+      { page: page(children, { outcome: SUCCESS }) },
+      { innerTreeOnly: true }
+    );
+
+  it.each([
+    [
+      'in a page after the lookup of the page',
+      [
+        built('j', 'one', {
+          one: page([asks, looks, asks], { outcome: 'link' }),
+          link,
+        }),
+      ],
+    ],
+    [
+      'in a page that looks the account up',
+      [
+        built('j', 'form', {
+          form: collects(['mail'], 'one'),
+          one: page([looks, asks], { outcome: 'link' }),
+          link,
+        }),
+      ],
+    ],
+    [
+      'by an inner journey after its own lookup',
+      [built('j', 'go', { go: evaluates('matrix-find', 'link'), link }), find],
+    ],
+    [
+      'by a page of an inner journey that looks the account up',
+      [
+        built('j', 'go', { go: evaluates('matrix-page', 'link'), link }),
+        finds('matrix-page', [asks, looks, asks]),
+      ],
+    ],
+    [
+      'by an inner journey after its link, and looked up by the parent',
+      [
+        built('j', 'go', {
+          go: evaluates('matrix-twice', 'lookup'),
+          lookup: identifies('mail', SUCCESS),
+        }),
+        built(
+          'matrix-twice',
+          'form',
+          {
+            form: collects(['mail'], 'link'),
+            link: suspends('mail', 'again'),
+            again: collects(['mail'], SUCCESS),
+          },
+          { innerTreeOnly: true }
+        ),
+      ],
+    ],
+  ] as [string, Built[]][])(
+    'keeps the finding when it is asked %s',
+    async (_name, journeys) => {
+      const data = realm(...journeys);
+      expect(await reportOf(data)).not.toBe(UNBOUND);
+      expect(await reportOf(data)).not.toBe('clean');
+      expect(recordOf(data, 'j')).toEqual(
+        recordOf(withoutLinkRules(data), 'j')
+      );
+    }
+  );
+
+  it('keeps the finding when another attribute found the account before the address did', async () => {
+    const data = realm(
+      after(
+        {
+          next: identifies('telephoneNumber', 'byMail'),
+          byMail: identifies('mail', 'link'),
+          link,
+        },
+        ['mail', 'telephoneNumber']
+      )
+    );
+    expect(await reportOf(data)).toBe(NOT_GATED);
+  });
+});
+
+describe('two ways that meet with one thing different', () => {
+  /** A journey that goes to `one` or to `other` from `branch`, in the order given. */
+  const meeting = (
+    entry: string,
+    parts: Record<string, Part>,
+    [first, second]: [string, string]
+  ): SessionGateSnapshot =>
+    realm(
+      built('j', entry, {
+        ...parts,
+        branch: node('AccountActiveDecisionNode', {
+          true: first,
+          false: second,
+        }),
+      })
+    );
+  const message = (to: string): Part => node('MessageNode', { o: to });
+  const create = (created: string, failed: string): Part =>
+    node('CreateObjectNode', { CREATED: created, FAILURE: failed });
+  const link = suspends('mail', SUCCESS);
+
+  it.each([
+    [
+      'an account is named',
+      'branch',
+      {
+        one: collects(['mail', 'userName'], 'lookup'),
+        other: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'link', 'link'),
+        link,
+      },
+      NOT_GATED,
+    ],
+    [
+      'the address may have changed',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'branch'),
+        one: node('ChoiceCollectorNode', { o: 'link' }),
+        other: message('link'),
+        link,
+      },
+      UNBOUND,
+    ],
+    [
+      'the mailed address is typed',
+      'form',
+      {
+        form: collects(['telephoneNumber'], 'branch'),
+        one: collects(['mail'], 'find'),
+        other: collects(['givenName'], 'find'),
+        find: identifies('telephoneNumber', 'link'),
+        link,
+      },
+      NOT_GATED,
+    ],
+    [
+      'the address is typed after the account was found',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'branch'),
+        one: collects(['mail'], 'link'),
+        other: collects(['givenName'], 'link'),
+        link,
+      },
+      NOT_GATED,
+    ],
+    [
+      'another attribute found an account',
+      'form',
+      {
+        form: collects(['mail', 'telephoneNumber'], 'branch'),
+        one: identifies('telephoneNumber', 'byMail', FAILURE),
+        other: identifies('telephoneNumber', FAILURE, 'byMail'),
+        byMail: identifies('mail', 'link'),
+        link,
+      },
+      NOT_GATED,
+    ],
+    [
+      'the last lookup is by another attribute',
+      'form',
+      {
+        form: collects(['mail', 'telephoneNumber'], 'branch'),
+        one: identifies('mail', FAILURE, 'link'),
+        other: identifies('telephoneNumber', FAILURE, 'link'),
+        link,
+      },
+      UNBOUND,
+    ],
+    [
+      'a bound link was passed',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'branch'),
+        one: suspends('mail', 'end'),
+        other: message('end'),
+        end: message(SUCCESS),
+      },
+      NOT_GATED,
+    ],
+    [
+      'the address is typed after the link',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', FAILURE, 'link'),
+        link: suspends('mail', 'branch'),
+        one: collects(['mail'], 'again'),
+        other: collects(['givenName'], 'again'),
+        again: identifies('mail', SUCCESS),
+      },
+      NOT_GATED,
+    ],
+    [
+      'a link that is not bound was passed',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'choice'),
+        choice: node('ChoiceCollectorNode', { o: 'branch' }),
+        one: suspends('mail', 'end'),
+        other: message('end'),
+        end: message(SUCCESS),
+      },
+      NOT_GATED,
+    ],
+    [
+      'an account is named after one was made',
+      'form',
+      {
+        form: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', FAILURE, 'link'),
+        link: suspends('mail', 'name'),
+        name: collects(['userName'], 'create'),
+        create: create('branch', FAILURE),
+        one: collects(['userName'], 'end'),
+        other: message('end'),
+        end: message(SUCCESS),
+      },
+      'journey.open-registration-session',
+    ],
+  ] as [string, string, Record<string, Part>, string][])(
+    'keeps them apart when in one %s, in both orders',
+    async (_name, entry, parts, expected) => {
+      for (const order of [
+        ['one', 'other'],
+        ['other', 'one'],
+      ] as [string, string][])
+        expect([order, await reportOf(meeting(entry, parts, order))]).toEqual([
+          order,
+          expected,
+        ]);
+    }
+  );
+
+  it('keeps apart whether the account was made, when both outcomes of Create Object lead to the same node', async () => {
+    const data = realm(
+      after({
+        next: identifies('mail', FAILURE, 'link'),
+        link: suspends('mail', 'name'),
+        name: collects(['userName'], 'create'),
+        create: create('end', 'end'),
+        end: message(SUCCESS),
+      })
+    );
+    expect(await reportOf(data)).toBe('journey.open-registration-session');
+  });
+
+  it.each([
+    ['one', 'other'],
+    ['other', 'one'],
+  ])(
+    'keeps apart whether a way depends on a link of an inner journey, %s before %s',
+    async (first, second) => {
+      const either = built(
+        'matrix-either',
+        'choice',
+        {
+          choice: node('AccountActiveDecisionNode', {
+            true: 'form',
+            false: 'script',
+          }),
+          form: collects(['mail'], 'lookup'),
+          lookup: identifies('mail', 'link'),
+          link,
+          script: node('ScriptedDecisionNode', {
+            true: SUCCESS,
+            false: FAILURE,
+          }),
+        },
+        { innerTreeOnly: true }
+      );
+      const middle = built('matrix-middle', 'branch', {
+        branch: node('AccountActiveDecisionNode', {
+          true: first,
+          false: second,
+        }),
+        one: evaluates('matrix-either', 'end'),
+        other: node('ScriptedDecisionNode', { true: 'end', false: FAILURE }),
+        end: message(SUCCESS),
+      });
+      const data = realm(
+        built('j', 'name', {
+          name: node('ValidatedUsernameNode', { outcome: 'go' }),
+          go: evaluates('matrix-middle', SUCCESS),
+        }),
+        middle,
+        either
+      );
+      expect(await reportOf(data)).toBe(NOT_GATED);
+    }
+  );
+});
+
+describe('a node configuration that cannot be asked whether it looks the account up', () => {
+  const data = (configuration: (id: string) => SessionGateNode) => {
+    const made = realm(found({ then: suspends('mail', SUCCESS) }));
+    made.nodes = made.nodes.map((one) =>
+      one._id === 'j.then' ? configuration(one._id) : one
+    );
+    return made;
+  };
+
+  it('does not make the analysis fail', () => {
+    const hostile = data(
+      (id) =>
+        new Proxy({ _id: id, emailAttribute: 'mail' } as SessionGateNode, {
+          getOwnPropertyDescriptor: () => {
+            throw new Error('not to be asked');
+          },
+        })
+    );
+    expect(() => analyzeSessionGates(hostile)).not.toThrow();
+  });
+
+  it('is not taken to look the account up from what Object.prototype holds', () => {
+    const silent = data((id) => ({ _id: id }));
+    const prototype = Object.prototype as unknown as Record<string, unknown>;
+    let verdict: string;
+    try {
+      prototype.objectLookup = true;
+      verdict = recordOf(silent, 'j').verdict;
+    } finally {
+      delete prototype.objectLookup;
+    }
+    expect(verdict).toBe('UNGATED_DEFINITE');
   });
 });
 

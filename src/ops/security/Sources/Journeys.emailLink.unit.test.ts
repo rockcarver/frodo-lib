@@ -171,9 +171,29 @@ describe('the last pass of the journeys source', () => {
       full.records.filter((record) => record._id === 'matrix-registration')
     );
     expect(scoped.reads).not.toContain('other.lookup');
-    expect(scoped.coverage.nodeReads + scoped.coverage.nodeReadsSkipped).toBe(
-      full.coverage.nodeReads
+    // what is read and what is left out are counted apart
+    expect(scoped.coverage.nodeReads).toBe(scoped.reads.length);
+    expect(scoped.coverage.nodeReadsSkipped).toBe(
+      full.reads.length - scoped.reads.length
     );
+  });
+
+  it('does not read again a node whose read has failed', async () => {
+    // one id that a journey calls a gate, read in the first pass, and another a lookup
+    const data = snapshot(
+      [
+        journey('gate', 'x', {
+          x: ref('IdentityStoreDecisionNode', { TRUE: SUCCESS }),
+        }),
+        journey('j', 'x', {
+          x: ref('IdentifyExistingUserNode', { true: 's' }),
+          s: ref('EmailSuspendNode', { outcome: SUCCESS }),
+        }),
+      ],
+      [config('s', ['outcome'], { emailAttribute: 'mail' })]
+    );
+    const { reads } = await read({ data, failing: new Set(['x']) });
+    expect(reads.filter((id) => id === 'x')).toHaveLength(1);
   });
 });
 

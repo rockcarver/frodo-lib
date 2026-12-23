@@ -219,6 +219,10 @@ interface LinkState {
   named: boolean;
   /** A node on the path can change the address or the account. */
   spoiled: boolean;
+  /** The path left a Create Object node by the outcome that says an account was made. */
+  made: boolean;
+  /** An account was named or chosen after that. */
+  renamed: boolean;
   /** The mailed attributes of the links that were passed without proof that they reach the subject. */
   unproven: ReadonlySet<string>;
   /** The mailed attributes of the links that were passed and are bound to the account by value. */
@@ -239,6 +243,8 @@ const NO_LINK: Readonly<LinkState> = Object.freeze({
   retyped: NOTHING,
   named: false,
   spoiled: false,
+  made: false,
+  renamed: false,
   unproven: NOTHING,
   proven: NOTHING,
   relied: NOTHING,
@@ -253,6 +259,17 @@ const including = <T>(
   for (const value of values)
     if (!(next ?? set).has(value)) (next ??= new Set(set)).add(value);
   return next ?? set;
+};
+
+/** Whether a node says, as its own data, that it looks the account up; a configuration that cannot be asked does not say so. */
+const looksAccountUp = (
+  configuration: SessionGateNode | undefined
+): boolean => {
+  try {
+    return securityOwnMember(configuration, 'objectLookup') === true;
+  } catch {
+    return false;
+  }
 };
 
 /** The state of a link as one text, for the states that the search has seen: two states that differ never give one text, whatever an attribute is called. */
@@ -270,6 +287,8 @@ const linkKey = (link: LinkState): string =>
     ].map((set) => [...set].sort()),
     link.named,
     link.spoiled,
+    link.made,
+    link.renamed,
   ]);
 
 /** Whether a link to the address in `email` is bound to the account by value: the last lookup was by that attribute, and nothing on the path can have changed the address or chosen another account. */
@@ -353,7 +372,7 @@ interface Analysis {
   opaqueNodes: number;
   /** The mailed attributes of the links that are bound to the account by value and that a path to Success depends on as its gate, here or in an inner journey; empty when no link does. */
   proven: ReadonlySet<string>;
-  /** The mailed attributes that such a path collects again after its link. */
+  /** The mailed attributes that a path behind such a link, or past a link that is not proven, collects again after it. */
   retyped: ReadonlySet<string>;
   /** The mailed attributes of the links that are not proven, on the paths that have nothing else against them. */
   unproven: ReadonlySet<string>;
@@ -470,8 +489,15 @@ export function analyzeSessionGates(
       }
     }
 
-  const memo = new Map<string, Analysis>();
-  const analyze = (name: unknown, stack: string[]): Analysis => {
+  // A journey is judged with the link rules. Where the link of an inner journey does not cover the journey that evaluates
+  // it, the inner journey is judged without them, which is how it was judged before there were any: no less, and no more
+  const ruled = new Map<string, Analysis>();
+  const unruled = new Map<string, Analysis>();
+  const analyze = (
+    name: unknown,
+    stack: string[],
+    rules: boolean = true
+  ): Analysis => {
     const none: Analysis = {
       verdict: 'UNRESOLVED',
       shown: 'UNRESOLVED',
@@ -487,13 +513,14 @@ export function analyzeSessionGates(
       unproven: NOTHING,
     };
     if (typeof name !== 'string') return none;
+    const memo = rules ? ruled : unruled;
     if (memo.has(name)) return memo.get(name);
     const journey = journeys.get(name);
     if (!journey) return none;
     // a journey that comes back to itself is not resolved, but nothing is hidden in it: it is no doubt
     if (stack.includes(name)) return { ...none, doubt: false };
     if (stack.length >= limits.maxNesting) return none;
-    const result = run(journey, [...stack, name]);
+    const result = run(journey, [...stack, name], rules);
     memo.set(name, result);
     return result;
   };
@@ -621,7 +648,7 @@ export function analyzeSessionGates(
     const check = (member: Member, owned: boolean): EdgeClass | null => {
       if (unreadable.has(member.id)) return null;
       if (member.row.nodeClass === 'gate-suspend')
-        return configs.get(member.id)?.objectLookup === true ? 'pass' : 'other';
+        return looksAccountUp(configs.get(member.id)) ? 'pass' : 'other';
       if (member.row.nodeClass !== 'gate') return null;
       const childId = member.id === id ? undefined : member.id;
       if (listed(names, member.row.passOutcomes, childId)) return 'pass';
@@ -656,7 +683,7 @@ export function analyzeSessionGates(
     )
       return undefined;
     const configuration = configs.get(id);
-    return securityOwnMember(configuration, 'objectLookup') === true
+    return looksAccountUp(configuration)
       ? undefined
       : securityOwnText(configuration, 'emailAttribute');
   };
@@ -707,6 +734,10 @@ export function analyzeSessionGates(
     };
   };
 
+  /** Whether one of the nodes looks an account up. In a page the order of its nodes is not relied on: what a page with a lookup collects counts as given after the lookup. */
+  const holdsLookup = (members: Member[]): boolean =>
+    members.some((member) => identityEffect(member).lookup !== undefined);
+
   const factsByName = new Map<string, IdentityFacts>();
   /**
    * What an inner journey, and every journey that it evaluates, can do to who
@@ -750,14 +781,16 @@ export function analyzeSessionGates(
       const reference = nodes.get(id);
       if (!reference) continue;
       const inPage = PAGE_NODE_TYPES.includes(reference.nodeType);
+      const members = membersOf(id, reference);
+      const pageLooks = inPage && holdsLookup(members);
       let after = looked;
       let lookup = false;
-      for (const member of membersOf(id, reference)) {
+      for (const member of members) {
         const effect = identityEffect(member);
         named ||= effect.named;
         for (const attribute of effect.collected) {
           typed.add(attribute);
-          if (looked) stale.add(attribute);
+          if (looked || pageLooks) stale.add(attribute);
         }
         if (effect.lookup !== undefined) {
           holders.add(effect.lookup);
@@ -798,17 +831,21 @@ export function analyzeSessionGates(
     mailed: ReadonlySet<string>
   ): LinkState => {
     const inPage = PAGE_NODE_TYPES.includes(reference?.nodeType);
-    let { named, spoiled, holders, typed, stale, retyped } = link;
+    const pageLooks = inPage && holdsLookup(members);
+    let { spoiled, holders, typed, stale, retyped } = link;
+    // whether a node here lets the requester name or choose an account
+    let naming = false;
     const given = (attributes: Iterable<string>): void => {
       const compared = [...attributes].filter((name) => mailed.has(name));
       typed = including(typed, compared);
-      if (link.holders.size > 0) stale = including(stale, compared);
+      if (link.holders.size > 0 || pageLooks)
+        stale = including(stale, compared);
       if (link.unproven.size > 0 || link.proven.size > 0)
         retyped = including(retyped, compared);
     };
     for (const member of members) {
       const effect = identityEffect(member);
-      named ||= effect.named;
+      naming ||= effect.named;
       spoiled ||=
         member.row.nodeClass === 'opaque' ||
         !LINK_KEEPING_NODE_TYPES.has(member.type) ||
@@ -821,7 +858,7 @@ export function analyzeSessionGates(
         );
         // as for a lookup of this journey: one after a bound link by another value than the link proved, or by an
         // address that is collected again, finds an account that the requester chose
-        named ||=
+        naming ||=
           facts.named ||
           (link.proven.size > 0 &&
             found.some(
@@ -838,10 +875,23 @@ export function analyzeSessionGates(
         );
       }
     }
-    return { ...link, named, spoiled, holders, typed, stale, retyped };
+    return {
+      ...link,
+      named: link.named || naming,
+      renamed: link.renamed || (link.made && naming),
+      spoiled,
+      holders,
+      typed,
+      stale,
+      retyped,
+    };
   };
 
-  function run(journey: SessionGateJourney, stack: string[]): Analysis {
+  function run(
+    journey: SessionGateJourney,
+    stack: string[],
+    rules: boolean
+  ): Analysis {
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
       verdict,
@@ -926,7 +976,7 @@ export function analyzeSessionGates(
         number
       >
     > = {};
-    const mailed = mailedBelow.get(journey._id);
+    const mailed = rules ? mailedBelow.get(journey._id) : undefined;
     const proven = new Set<string>();
     const retyped = new Set<string>();
     const unproven = new Set<string>();
@@ -958,9 +1008,12 @@ export function analyzeSessionGates(
       if (state.id === SUCCESS_NODE_ID) {
         for (const name of state.link.relied) proven.add(name);
         // behind a link that is bound, a path is as closed as behind any gate, unless the requester chose the account after
-        // the link: whoever passes it with the own mailbox must not reach a session of another account. A path that makes an
-        // account chooses no other one
-        if (state.link.proven.size && (!state.link.named || state.creates)) {
+        // the link: whoever passes it with the own mailbox must not reach a session of another account. A choice that was
+        // made before an account was made is no such choice: the session is for the new account
+        if (
+          state.link.proven.size &&
+          (!state.link.named || (state.link.made && !state.link.renamed))
+        ) {
           for (const name of state.link.proven) proven.add(name);
           for (const name of state.link.retyped) retyped.add(name);
           continue;
@@ -980,8 +1033,11 @@ export function analyzeSessionGates(
                   ? 'unbound'
                   : 'definite';
         if (state.doubt) sawDoubt = true;
-        if (category === 'unbound')
+        if (category === 'unbound') {
           for (const email of state.link.unproven) unproven.add(email);
+          // what is collected again after a link that is not proven is a choice for the journey that evaluates this one too
+          for (const name of state.link.retyped) retyped.add(name);
+        }
         const best = found[category];
         if (best === undefined || rank(state) > rank(trail[best]))
           found[category] = index;
@@ -1065,8 +1121,16 @@ export function analyzeSessionGates(
             asked: lookups[lookups.length - 1],
             holders: looked ? including(link.holders, lookups) : link.holders,
             named: link.named || chosen,
+            renamed: link.renamed || (link.made && chosen),
           };
         }
+        // only the outcome that says so tells that an account was made
+        if (
+          mailed &&
+          reference.nodeType === CREATE_OBJECT_NODE_TYPE &&
+          lower(outcome) === 'created'
+        )
+          link = { ...link, made: true, renamed: false };
         if (email !== undefined) {
           // a bound link is followed all the same: what it protects is decided where the path reaches Success
           if (boundByValue(link, email))
@@ -1075,7 +1139,8 @@ export function analyzeSessionGates(
             link = { ...link, unproven: including(link.unproven, [email]) };
         }
         if (isInner) {
-          const child = analyze(configs.get(state.id)?.tree, stack);
+          const tree = configs.get(state.id)?.tree;
+          const child = analyze(tree, stack, rules);
           // a link of the inner journey is bound to what that journey looked up: it says nothing about an account that was
           // named or found before it, or that a node whose effect is not known may have set
           const uncovered =
@@ -1085,38 +1150,38 @@ export function analyzeSessionGates(
               state.oo ||
               state.od ||
               state.doubt);
+          const judged = uncovered ? analyze(tree, stack, false) : child;
           if (lower(outcome) === 'true') {
             // an inner journey that depends on a link but is not gated as a whole: the paths through it depend on it too
             if (
-              child.verdict !== 'GATED' &&
-              child.verdict !== 'UNGATED_DEFINITE'
+              judged.verdict !== 'GATED' &&
+              judged.verdict !== 'UNGATED_DEFINITE'
             )
-              link = { ...link, relied: including(link.relied, child.proven) };
-            if (uncovered) {
-              // the path keeps what it had: the inner journey protects nothing on it
-            } else if (child.verdict === 'GATED') {
-              if (child.proven.size)
+              link = { ...link, relied: including(link.relied, judged.proven) };
+            if (judged.verdict === 'GATED') {
+              if (judged.proven.size)
                 // gated by a link: what the parent does next can still choose another account. Only that counts, and what
                 // the inner journey collects again after its link, not what it collected before it
                 link = {
                   ...state.link,
                   spoiled: true,
-                  proven: including(state.link.proven, child.proven),
-                  retyped: including(state.link.retyped, child.retyped),
+                  proven: including(state.link.proven, judged.proven),
+                  retyped: including(state.link.retyped, judged.retyped),
                 };
               else edge = 'pass';
-            } else if (child.verdict === 'PROBABLY_GATED') nextOd = true;
-            else if (child.verdict === 'EMAIL_LINK_NOT_BOUND')
+            } else if (judged.verdict === 'PROBABLY_GATED') nextOd = true;
+            else if (judged.verdict === 'EMAIL_LINK_NOT_BOUND')
               link = {
                 ...link,
-                unproven: including(link.unproven, child.unproven),
+                unproven: including(link.unproven, judged.unproven),
+                retyped: including(link.retyped, judged.retyped),
               };
-            else if (child.verdict !== 'UNGATED_DEFINITE') {
+            else if (judged.verdict !== 'UNGATED_DEFINITE') {
               nextOo = true;
               // a journey that cannot be resolved, or that rests on a doubt itself, makes the path a doubt
-              if (child.doubt) nextDoubt = true;
+              if (judged.doubt) nextDoubt = true;
             }
-          } else if (child.verdict === 'GATED' && !uncovered) edge = 'deny';
+          } else if (judged.verdict === 'GATED') edge = 'deny';
         }
         if (edge === 'pass') continue;
         if (trail.length >= limits.maxStates) {

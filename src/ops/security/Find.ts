@@ -167,7 +167,7 @@ export interface SecurityFindCoverage {
   checksNotApplicable: SecurityNotApplicableCheck[];
   /** What the read of the journeys did for each realm in which it was read. */
   journeys: SecurityFindJourneysCoverage[];
-  /** Whether a read of the journeys reached its limit on the nodes that are read one by one (the nodes beyond it are opaque, as in a scan). */
+  /** Whether a read of the journeys reached its limit on the nodes that are read one by one (the nodes beyond it are opaque, as in a scan, but for the lookups and collectors that are read last for an email link, whose link is then not shown bound). */
   capReached: boolean;
 }
 
