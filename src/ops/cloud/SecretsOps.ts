@@ -1799,7 +1799,7 @@ function problemOfSecretEntry(
  * `${ESV_<ID>_<n>}` or `${ESV_<ID>}`, and never a value. The versions that are destroyed are left out; the others are numbered
  * from the oldest (`1`) to the newest, and the version that the tenant has active comes last (see `mergeSecretsConfig`, which
  * gives them in this order). When the tenant names none of these versions as active, the newest one that is not disabled comes
- * last and the secret has a finding of the kind `notice`; when every one of them is disabled then, the secret has no file.
+ * last and the secret has a `notice` finding; when every one of them is disabled then, the secret has no file.
  *
  * Pure: it reads no tenant and no file, prints nothing, and what it is given is not changed; only the members that an object holds
  * itself are read, as plain values. What could not be written is a finding and not thrown, so that one bad secret does not stop
