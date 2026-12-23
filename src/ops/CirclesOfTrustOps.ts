@@ -26,6 +26,7 @@ import {
   mergeAndWriteRealmList,
   mergeRealmList,
   ownMemberOf,
+  ownNameOf,
   ownPlainMember,
   readAndSplitRealmList,
   realmOrderOf,
@@ -163,7 +164,7 @@ export type CirclesOfTrust = {
     select?: Record<string, string[]>
   ): Promise<PullResult>;
   /**
-   * Push the circles of trust from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/saml/COT` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each circle of trust. The entity ids of the SAML2 providers of a realm are read once, with `readSaml2EntityIds`, before the first write of the realm: a member (`<entity id>|saml2`) that is not a provider of the realm is left out, so push the providers first. A circle is created with `createCircleOfTrust`, which writes it with an update, members of the file included, when the server answers that it cannot update the circle of trust of a provider (as the import does). When the circle exists (the server answers 409) it is read with `readCircleOfTrust` and the members of the file that it lacks are added with `updateCircleOfTrust`: a member is never removed and nothing else of an existing circle is changed (its description and status stay as they are). `_rev` is not sent. The id of a circle is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file that cannot be used, a file whose `trustedProviders` is not a list of texts, and a circle that the tenant refuses are the error of their outcome, and the others are written; the error holds the status and the answer of the tenant and not the request that was sent. A realm that the deployment does not offer SAML2 providers in receives nothing: one outcome for it says so. The circles are written in the order of their ids, realm by realm. The root realm of a Cloud deployment is not visited. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
+   * Push the circles of trust from a file set: for every realm that the file set has a folder for (or the one that was asked for), list the folder `realms/<realm folder>/realm-config/saml/COT` through the reader, read every file of it whose name ends in `.json` (no other file is read), fill its placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each circle of trust. The entity ids of the SAML2 providers of a realm are read once, with `readSaml2EntityIds`, before the first write of the realm: a member (`<entity id>|saml2`) that is not a provider of the realm is left out, so push the providers first. A circle is created with `createCircleOfTrust`, which writes it with an update, members of the file included, when the server answers that it cannot update the circle of trust of a provider (as the import does). When the circle exists (the server answers 409) it is read with `readCircleOfTrust` and the members of the file that it lacks are added with `updateCircleOfTrust`: a member is never removed and nothing else of an existing circle is changed (its description and status stay as they are). `_rev` is not sent. The id of a circle is the `_id` that its file holds and never the name of the file; it has to be one name and must not hold `${`. A file that cannot be used, a file whose `trustedProviders` is not a list of texts, and a circle that the tenant refuses are the error of their outcome, and the others are written; the error holds the status and the answer of the tenant and not the request that was sent. For the same circles the requests are those of `importCirclesOfTrust`, the import that this push replaces. A realm that the deployment does not offer SAML2 providers in receives nothing: one outcome for it says so. The circles are written in the order of their ids, realm by realm. The root realm of a Cloud deployment is not visited. The id of an outcome is `<realm folder>/<id>`, or the path of the file when it could not be used.
    * @param {FileSetReader} reader the reader of the file set
    * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
    * @param {'realm-name' | 'folder-name'} realmOrder Optional. The order in which the realms of the file set are visited when no one realm was asked for: `realm-name` is the order of the names of the realms (the root realm first), which is the default, and `folder-name` is the order of the names of the folders below `realms`
@@ -1225,7 +1226,9 @@ export async function pullCirclesOfTrustConfig(options: {
   return readAndSplitRealmList({
     realm,
     selectedRealms: ids === undefined ? undefined : [...ids.keys()],
-    realmNames: async () => (await getRealms({ state })).map((r) => r.name),
+    // the name that the realm holds itself: one without a name of its own is a finding, and no request is sent for it
+    realmNames: async () =>
+      (await getRealms({ state })).map((r) => ownNameOf(r) as string),
     readRealm: (visit) =>
       readCirclesOfTrustOfRealm({
         ids: ids === undefined ? undefined : (ids.get(visit) ?? []),
@@ -1339,25 +1342,23 @@ export async function pushCirclesOfTrustConfig(options: {
     }
     const members = trustedProvidersOfFile(object);
     const providers = await providersOf(visit);
+    // what is sent, made once from what the file holds itself: the members of the file that are providers of the realm, or no
+    // member at all for a file without the list. Nothing reads them back from the circle, whose prototype chain is not the file
+    let sent: string[] | undefined;
+    if (members !== undefined) {
+      const wanted = new Set(members);
+      sent = providers.filter((provider) => wanted.has(provider));
+    }
     const circle: CircleOfTrustSkeleton = {
       ...(object as CircleOfTrustSkeleton),
     };
     delete circle._rev;
-    if (members !== undefined) {
-      const wanted = new Set(members);
-      circle.trustedProviders = providers.filter((provider) =>
-        wanted.has(provider)
-      );
-    }
+    if (sent !== undefined) circle.trustedProviders = sent;
     try {
       await createCircleOfTrust({ cotId: id, cotData: circle, state });
     } catch (error) {
       if ((error as FrodoError).httpStatus !== 409) throw error;
-      await addTrustedProviders({
-        cotId: id,
-        members: circle.trustedProviders ?? [],
-        state,
-      });
+      await addTrustedProviders({ cotId: id, members: sent ?? [], state });
     }
   };
   // the engine has one order of realms, so the realms are listed here, in the order that was asked for, and pushed one at a time

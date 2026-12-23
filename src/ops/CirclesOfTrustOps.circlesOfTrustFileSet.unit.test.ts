@@ -43,6 +43,7 @@ import {
 import { serializeExportJson } from '../utils/ExportFileFormatUtils';
 import {
   circlesOfTrustConfigType,
+  importCirclesOfTrust,
   mergeCirclesOfTrustConfig,
   pullCirclesOfTrustConfig,
   pushCirclesOfTrustConfig,
@@ -430,6 +431,25 @@ describe('the pull', () => {
     }
   });
 
+  it('takes no realm name of the prototype chain: a realm that the tenant lists without a name of its own gets no request', async () => {
+    const tenant = routedTenant({
+      [REALMS_ROUTE]: { data: { result: [{ _id: 'x' }] } },
+      [LIST('alpha')]: listAnswer({ _id: 'zion' }),
+    });
+    (Object.prototype as unknown as { name?: string }).name = 'alpha';
+    try {
+      const result = await pullCirclesOfTrustConfig({ state: tenant.state });
+
+      expect(tenant.seen()).toEqual([REALMS_ROUTE]);
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.findings.map((finding) => finding.message)).toEqual([
+        'it is not the name of a realm: a request is never sent for it',
+      ]);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'name');
+    }
+  });
+
   it('names the file of an id of 300 or of 1,000 characters with a cut and a checksum, and keeps the id', () => {
     const long = 'a'.repeat(300);
     const longer = 'a'.repeat(1000);
@@ -697,6 +717,7 @@ describe('the push', () => {
   });
 
   it('writes the file as it is when the create of a new circle is refused because the providers cannot be updated (a second request with the same data)', async () => {
+    // the file names a member that the realm lacks: it is in neither request
     const tenant = routedTenant({
       [PROVIDERS('alpha')]: stubs('urn:zion:sp'),
       [CREATE('alpha')]: {
@@ -712,7 +733,8 @@ describe('the push', () => {
     const outcomes = await pushCirclesOfTrustConfig({
       reader: readerOf({
         [`${FOLDER('alpha')}/zion.json`]: file('zion', {
-          trustedProviders: ['urn:zion:sp|saml2'],
+          _rev: '7',
+          trustedProviders: ['gone|saml2', 'urn:zion:sp|saml2'],
         }),
       }),
       state: tenant.state,
@@ -723,6 +745,91 @@ describe('the push', () => {
       PROVIDERS('alpha'),
       CREATE('alpha'),
       PUT('alpha', 'zion'),
+    ]);
+    const sent = {
+      _id: 'zion',
+      status: 'active',
+      trustedProviders: ['urn:zion:sp|saml2'],
+    };
+    expect(bodiesOf(tenant.requests())).toEqual([sent, sent]);
+  });
+
+  it('sends for the same circles the requests of `importCirclesOfTrust`, the import that the push replaces: a new circle, one that lacks a member and one that lacks none', async () => {
+    const circles = {
+      'a-new': {
+        _id: 'a-new',
+        _rev: '1',
+        _type: { _id: 'circlesoftrust', collection: true },
+        status: 'active',
+        // not in the order of the providers of the realm, which is the order that is sent
+        trustedProviders: [
+          'https://zion.example.com/saml2|saml2',
+          'gone|saml2',
+          'urn:zion:sp|saml2',
+        ],
+      },
+      'b-old': {
+        _id: 'b-old',
+        status: 'active',
+        trustedProviders: ['https://zion.example.com/saml2|saml2'],
+      },
+      'c-same': {
+        _id: 'c-same',
+        status: 'active',
+        trustedProviders: ['urn:zion:sp|saml2'],
+      },
+    };
+    const existing = (id: string) => ({
+      data: { _id: id, _rev: '1', trustedProviders: ['urn:zion:sp|saml2'] },
+    });
+    const routes = (): Record<string, Route> => ({
+      [PROVIDERS('alpha')]: stubs(...ALPHA_PROVIDERS),
+      [CREATE('alpha')]: ({ body }) =>
+        (body as { _id: string })._id === 'a-new'
+          ? { status: 201, data: {} }
+          : { status: 409, data: { code: 409 } },
+      [ONE('alpha', 'b-old')]: existing('b-old'),
+      [ONE('alpha', 'c-same')]: existing('c-same'),
+      [PUT('alpha', 'b-old')]: { data: {} },
+    });
+    const old = routedTenant(routes());
+    old.state.setRealm('alpha');
+    await importCirclesOfTrust({
+      importData: {
+        saml: { cot: structuredClone(circles) },
+      } as never,
+      state: old.state,
+    });
+    const next = routedTenant(routes());
+
+    const outcomes = await pushCirclesOfTrustConfig({
+      reader: readerOf(
+        Object.fromEntries(
+          Object.entries(circles).map(([id, circle]) => [
+            `${FOLDER('alpha')}/${id}.json`,
+            JSON.stringify(circle),
+          ])
+        )
+      ),
+      realm: 'alpha',
+      state: next.state,
+    });
+
+    // every request with its body as it went out, so that a change of one byte shows
+    const sent = (tenant: typeof old) =>
+      tenant
+        .requests()
+        .map(({ method, path, body }) => [method, path, JSON.stringify(body)]);
+    expect(errorsOf(outcomes).every(([, error]) => error === '')).toBe(true);
+    expect(sent(next)).toEqual(sent(old));
+    expect(next.seen()).toEqual([
+      PROVIDERS('alpha'),
+      CREATE('alpha'),
+      CREATE('alpha'),
+      ONE('alpha', 'b-old'),
+      PUT('alpha', 'b-old'),
+      CREATE('alpha'),
+      ONE('alpha', 'c-same'),
     ]);
   });
 
@@ -954,6 +1061,36 @@ describe('the push', () => {
       }
 
       expect(Object.hasOwn(body, 'trustedProviders')).toBe(false);
+    });
+
+    it('takes no `trustedProviders` of the prototype chain for a circle that exists: nothing is added to it', async () => {
+      const tenant = routedTenant({
+        [PROVIDERS('alpha')]: stubs(...ALPHA_PROVIDERS),
+        [CREATE('alpha')]: { status: 409, data: { code: 409 } },
+        [ONE('alpha', 'zion')]: {
+          data: { _id: 'zion', trustedProviders: ['kept|saml2'] },
+        },
+        [PUT('alpha', 'zion')]: { data: {} },
+      });
+      (
+        Object.prototype as unknown as { trustedProviders?: string[] }
+      ).trustedProviders = ['gone|saml2', 'urn:zion:sp|saml2'];
+      let outcomes: PushOutcome[];
+      try {
+        outcomes = await pushCirclesOfTrustConfig({
+          reader: readerOf({ [`${FOLDER('alpha')}/x.json`]: '{"_id":"zion"}' }),
+          state: tenant.state,
+        });
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'trustedProviders');
+      }
+
+      expect(outcomes).toEqual([{ id: 'alpha/zion' }]);
+      expect(tenant.seen()).toEqual([
+        PROVIDERS('alpha'),
+        CREATE('alpha'),
+        ONE('alpha', 'zion'),
+      ]);
     });
   });
 
