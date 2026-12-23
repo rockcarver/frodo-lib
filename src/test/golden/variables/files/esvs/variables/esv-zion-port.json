@@ -1,0 +1,6 @@
+{
+  "_id": "esv-zion-port",
+  "description": "",
+  "expressionType": "int",
+  "valueBase64": "${ESV_ZION_PORT}"
+}

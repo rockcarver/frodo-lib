@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -59,6 +59,7 @@ import {
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
+import { pushVariablesConfig } from './cloud/VariablesOps';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { pushConnectorDefinitionsConfig } from './ConnectorOps';
 import { pushEmailTemplatesConfig } from './EmailTemplateOps';
@@ -291,6 +292,24 @@ const ROWS: Row[] = [
       }),
     },
     push: pushRemoteProxiesConfig,
+  },
+  {
+    // the value is encoded on its way out, so the description holds the two values of the control in the clear, in the body of the request
+    type: 'variables',
+    id: 'esv-zion',
+    files: {
+      'esvs/variables/zion.json': textOf({
+        _id: 'esv-zion',
+        description: `${BODY} \${B1R3_FILLED}`,
+        expressionType: 'string',
+        valueBase64: 'a plain value',
+      }),
+    },
+    // a push that is not forced reads the variable first, and a read that fails is not the write that this table is about
+    push: ({ reader, state }) => {
+      state.setForceUpdate(true);
+      return pushVariablesConfig({ reader, state });
+    },
   },
   {
     // a mapping that is a configuration of its own is one write; a legacy mapping is read first, which fails before its body is sent
@@ -531,7 +550,7 @@ function stateFor(host: string): State {
     access_token: TOKEN,
     token_type: 'Bearer',
     scope:
-      'fr:am:* fr:idm:* fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
+      'fr:am:* fr:idm:* fr:idc:esv:update fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
     expires_in: 3600,
     expires: Date.now() + 60 * 60 * 1000,
   } as never);
@@ -1128,6 +1147,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'connector definitions': 'connector-definitions',
   'remote proxies': 'remote-proxies',
   'connector mappings': 'connector-mappings',
+  variables: 'variables',
   'cookie domains': 'cookie-domains',
   'enforced content security policy': 'csp',
   'report-only content security policy': 'csp',
@@ -1181,6 +1201,7 @@ const TYPES_THAT_LIST = new Set([
   'connector definitions',
   'remote proxies',
   'connector mappings',
+  'variables',
   'trusted JWT issuers',
   'agents',
   'CIMD profiles',
