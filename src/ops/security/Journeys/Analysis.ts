@@ -227,10 +227,6 @@ interface LinkState {
   failed: boolean;
   /** A node on the path can change the address or the account. */
   spoiled: boolean;
-  /** The path left a Create Object node by the outcome that says an account was made. */
-  made: boolean;
-  /** An account was named or chosen after that. */
-  renamed: boolean;
   /** The last bound link had no found account behind it, so that it proves the requester's own mailbox only. */
   unheld: boolean;
   /** A node that cannot be judged came after such a link, and no account has been made since. */
@@ -261,8 +257,6 @@ const NO_LINK: Readonly<LinkState> = Object.freeze({
   left: NOTHING,
   failed: false,
   spoiled: false,
-  made: false,
-  renamed: false,
   unheld: false,
   blind: false,
   unproven: NOTHING,
@@ -310,8 +304,6 @@ const linkKey = (link: LinkState): string =>
     link.chosen,
     link.failed,
     link.spoiled,
-    link.made,
-    link.renamed,
     link.unheld,
     link.blind,
   ]);
@@ -1021,7 +1013,6 @@ export function analyzeSessionGates(
       named: link.named || naming,
       chosen,
       left,
-      renamed: link.renamed || (link.made && naming),
       blind: link.blind || (link.unheld && unjudged),
       spoiled,
       holders,
@@ -1138,14 +1129,10 @@ export function analyzeSessionGates(
       if (state.id === SUCCESS_NODE_ID) {
         for (const name of state.link.relied) proven.add(name);
         // behind a link that is bound, a path is as closed as behind any gate, unless the requester chose the account after
-        // the link: whoever passes it with the own mailbox must not reach a session of another account. A choice that was
-        // made before an account was made is no such choice: the session is for the new account. A link that no found
-        // account stood behind proves the requester's own mailbox only, so what cannot be judged after it still counts
-        if (
-          state.link.proven.size &&
-          !state.link.blind &&
-          (!state.link.named || (state.link.made && !state.link.renamed))
-        ) {
+        // the link: whoever passes it with the own mailbox must not reach a session of another account. An account that is
+        // made afterwards does not undo the choice. A link that no found account stood behind proves the requester's own
+        // mailbox only, so what cannot be judged after it still counts
+        if (state.link.proven.size && !state.link.blind && !state.link.named) {
           for (const name of state.link.proven) proven.add(name);
           for (const name of state.link.retyped) retyped.add(name);
           unheld ||= state.link.unheld;
@@ -1260,16 +1247,16 @@ export function analyzeSessionGates(
             holders: looked ? including(link.holders, lookups) : link.holders,
             chosen: link.chosen || looked,
             named: link.named || chosen,
-            renamed: link.renamed || (link.made && chosen),
           };
         }
-        // only the outcome that says so tells that an account was made
+        // once an account is made, what a node that cannot be judged did before it does not count; only the outcome that
+        // says so tells that one was made
         if (
           mailed &&
           reference.nodeType === CREATE_OBJECT_NODE_TYPE &&
           lower(outcome) === 'created'
         )
-          link = { ...link, made: true, renamed: false, blind: false };
+          link = { ...link, blind: false };
         if (email !== undefined) {
           // a bound link is followed all the same: what it protects is decided where the path reaches Success
           if (boundByValue(link, email))

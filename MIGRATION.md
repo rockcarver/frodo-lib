@@ -2738,20 +2738,22 @@ releases missed):
   security scan (`frodo.security`, experimental) took an Email Suspend node with
   the object lookup off for no gate at all. It is now a gate when its link is
   bound to the account by value: it goes to the address by which Identify
-  Existing User found the account, and nothing on the way can change that address
-  or choose another account. No check of a journey without a gate then reports
-  that journey for this link: `journey.session-not-gated`,
+  Existing User found the account, and nothing on the way can change that
+  address or choose another account. No check of a journey without a gate then
+  reports that journey for this link: `journey.session-not-gated`,
   `journey.session-not-gated-no-subject`, `journey.open-registration-session` (a
-  registration whose address the link verifies), `journey.session-bound-ungated`
-  and `journey.inner-journey-directly-callable` stop reporting it, and the
-  journey that calls it. Where the binding cannot be shown, the journey is
-  reported by the new check `journey.email-link-not-bound` (risk review, verdict
-  `EMAIL_LINK_NOT_BOUND`) instead. A journey on which the
+  registration whose address the link verifies and that asks for no user name),
+  `journey.session-bound-ungated` and `journey.inner-journey-directly-callable`
+  stop reporting it, and the journey that calls it. Where the binding cannot be
+  shown, the journey is reported by the new check `journey.email-link-not-bound`
+  (risk review, verdict `EMAIL_LINK_NOT_BOUND`) instead. A journey on which the
   requester chooses the account or the address (a user name is asked for, the
   address is asked for again after a lookup found an account, or the account is
-  found by another value that was typed) keeps the finding that it had. The new
-  check has ids of its own, so a baseline that accepted one of the old findings
-  does not cover it, and a run that fails from high risk can now pass for such a
+  found by another value that was typed) keeps the finding that it had, also
+  when an account is made afterwards: a registration that asks for a user name
+  between the link and the creation stays an open registration. The new check
+  has ids of its own, so a baseline that accepted one of the old findings does
+  not cover it, and a run that fails from high risk can now pass for such a
   journey. In a realm with an Email Suspend node the journeys source reads the
   lookups and the attribute collectors in a last pass, within the same limit of
   one by one reads. The catalogue version is `2026-12-22`.

@@ -718,13 +718,6 @@ describe('an account that is chosen after a bound link', () => {
         patch: node('PatchObjectNode', { PATCHED: SUCCESS }),
       },
     ],
-    [
-      'a user name is chosen for an account that is made',
-      {
-        on: node('ValidatedUsernameNode', { outcome: 'create' }),
-        create: node('CreateObjectNode', { CREATED: SUCCESS }),
-      },
-    ],
   ] as [string, Record<string, Part>][])(
     'is as closed as behind a gate when %s',
     async (_name, parts) => {
@@ -862,6 +855,51 @@ describe('an account that is made after a bound link', () => {
       'the user name was asked before it and its failure reaches Success',
       [registration({ on: name('make'), make: create(SUCCESS, SUCCESS) })],
     ],
+    [
+      'the user name is chosen before the account is made',
+      [registration({ on: name('make'), make: create(SUCCESS) })],
+    ],
+    [
+      'a user name and a password are asked in a page before it is made',
+      [
+        registration({
+          on: page([['ValidatedUsernameNode'], ['ValidatedPasswordNode']], {
+            outcome: 'make',
+          }),
+          make: create(SUCCESS),
+        }),
+      ],
+    ],
+    [
+      'the account is found by another typed value before it is made',
+      [
+        registration({
+          on: collects(['telephoneNumber'], 'find'),
+          find: identifies('telephoneNumber', 'make'),
+          make: create(SUCCESS),
+        }),
+      ],
+    ],
+    [
+      'an inner journey asks for a user name before it is made',
+      [
+        registration({
+          on: evaluates('matrix-ask', 'make'),
+          make: create(SUCCESS),
+        }),
+        login,
+      ],
+    ],
+    [
+      'an account is made again after a later user name',
+      [
+        registration({
+          on: create('name'),
+          name: name('make'),
+          make: create(SUCCESS),
+        }),
+      ],
+    ],
   ] as [string, Built[]][])(
     'keeps the finding that the journey had when %s',
     async (_name, journeys) => {
@@ -876,20 +914,22 @@ describe('an account that is made after a bound link', () => {
   );
 
   it.each([
+    ['nothing is asked', { on: create(SUCCESS) }],
     [
-      'the user name is chosen before the account is made',
-      { on: name('make'), make: create(SUCCESS) },
-    ],
-    [
-      'an account is made again after a later user name',
+      'the names and a password are asked, and no user name',
       {
-        on: create('name'),
-        name: name('make'),
+        on: page(
+          [
+            ['AttributeCollectorNode', { attributesToCollect: ['givenName'] }],
+            ['ValidatedPasswordNode'],
+          ],
+          { outcome: 'make' }
+        ),
         make: create(SUCCESS),
       },
     ],
   ] as [string, Record<string, Part>][])(
-    'is as closed as behind a gate when %s',
+    'is as closed as behind a gate when %s before the account is made',
     async (_name, parts) => {
       expect(await reportOf(realm(registration(parts)))).toBe('clean');
     }
@@ -1293,6 +1333,20 @@ describe('a retry around a journey that a link gates', () => {
     expect(await reportOf(data)).toBe(NO_SUBJECT);
   });
 
+  it('counts what a journey found when it succeeded for its next run, unlike what a failed attempt of it leaves', async () => {
+    // the first run stands inside a page, so that the path goes on from it with what it found and is not behind its link
+    const data = realm(
+      built('j', 'find', {
+        find: page([['InnerTreeEvaluatorNode', { tree: 'matrix-verify' }]], {
+          outcome: 'go',
+        }),
+        go: evaluates('matrix-verify', SUCCESS),
+      }),
+      mailsFound('matrix-verify')
+    );
+    expect(await reportOf(data)).toBe(NO_SUBJECT);
+  });
+
   /** A journey that fails after it found the account, and goes another way, given here, when it found none. */
   const otherwise = (parts: Record<string, Part>): Built =>
     built(
@@ -1555,21 +1609,6 @@ describe('two ways that meet with one thing different', () => {
       },
       NOT_GATED,
     ],
-    [
-      'an account is named after one was made',
-      'form',
-      {
-        form: collects(['mail'], 'lookup'),
-        lookup: identifies('mail', FAILURE, 'link'),
-        link: suspends('mail', 'name'),
-        name: collects(['userName'], 'create'),
-        create: create('branch', FAILURE),
-        one: collects(['userName'], 'end'),
-        other: message('end'),
-        end: message(SUCCESS),
-      },
-      'journey.open-registration-session',
-    ],
   ] as [string, string, Record<string, Part>, string][])(
     'keeps them apart when in one %s, in both orders',
     async (_name, entry, parts, expected) => {
@@ -1585,16 +1624,17 @@ describe('two ways that meet with one thing different', () => {
   );
 
   it('keeps apart whether the account was made, when both outcomes of Create Object lead to the same node', async () => {
+    // only the made account takes the place of what the script may have chosen
     const data = realm(
       after({
         next: identifies('mail', FAILURE, 'link'),
-        link: suspends('mail', 'name'),
-        name: collects(['userName'], 'create'),
+        link: suspends('mail', 'script'),
+        script: node('ScriptedDecisionNode', { outcome: 'create' }),
         create: create('end', 'end'),
         end: message(SUCCESS),
       })
     );
-    expect(await reportOf(data)).toBe('journey.open-registration-session');
+    expect(await reportOf(data)).toBe('journey.session-gate-unverifiable');
   });
 
   it.each([
