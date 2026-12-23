@@ -40,6 +40,11 @@ import {
   pushAuthenticationSettingsConfig,
 } from './AuthenticationSettingsOps';
 import {
+  circlesOfTrustConfigType,
+  pullCirclesOfTrustConfig,
+  pushCirclesOfTrustConfig,
+} from './CirclesOfTrustOps';
+import {
   cspConfigType,
   pullCspConfig,
   pushCspConfig,
@@ -1052,6 +1057,22 @@ describe('the registry of configuration types', () => {
     );
   });
 
+  it('lists the circles of trust, once, with the fields that their owner gave them: a type of every realm, dynamic, on every deployment, after the connector mappings in a pull', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === circlesOfTrustConfigType)
+    ).toHaveLength(1);
+    expect(circlesOfTrustConfigType).toEqual({
+      key: 'saml-circles-of-trust',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 385,
+      importOrder: 1385,
+      pull: pullCirclesOfTrustConfig,
+      push: pushCirclesOfTrustConfig,
+    });
+  });
+
   it('lists the connector mappings, once, with the fields that their owner gave them: a global type, static, bounded, after the connector definitions in a push', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === connectorMappingsConfigType)
@@ -1072,7 +1093,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the circles of trust and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1114,6 +1135,7 @@ describe('the registry of configuration types', () => {
       ['connector-definitions', 350, 40],
       ['agents', 360, 1360],
       ['connector-mappings', 370, 50],
+      ['saml-circles-of-trust', 385, 1385],
       ['aiagents', 395, 1395],
     ]);
   });
@@ -1301,6 +1323,7 @@ describe('the module stays pure', () => {
     const OWNER_MODULES = [
       './AgentOps',
       './AuthenticationSettingsOps',
+      './CirclesOfTrustOps',
       './ConnectorOps',
       './EmailTemplateOps',
       './IdmConfigOps',
@@ -1325,6 +1348,7 @@ describe('the module stays pure', () => {
 
     expect(imports).toContain('./AgentOps');
     expect(imports).toContain('./AuthenticationSettingsOps');
+    expect(imports).toContain('./CirclesOfTrustOps');
     expect(imports).toContain('./ConnectorOps');
     expect(imports).toContain('./EmailTemplateOps');
     expect(imports).toContain('./IdmConfigOps');

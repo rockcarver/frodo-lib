@@ -2991,6 +2991,47 @@ releases missed):
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
+- New in 5.x: `frodo.saml2.circlesOfTrust.pullCirclesOfTrustConfig` and
+  `pushCirclesOfTrustConfig` (the SAML circles of trust, every realm, every
+  deployment). They carry the logic that the config-manager commands of frodo-cli
+  had for circles of trust, with the files that the commands wrote,
+  `realms/<realm folder>/realm-config/saml/COT/<name>.json`. Nothing is removed,
+  and the functions differ in these ways, so a command line that moves to them
+  changes with them:
+  - A `${` in a text of a circle is written escaped and comes back as typed on a
+    push. The command wrote it raw, and a push tried to fill it.
+  - A circle whose id is no file name (one that holds `C:`) gets an encoded file
+    name (`ABC%3Ax.json`); the command skipped it with a warning when it pulled
+    every circle.
+  - An id that holds `?`, `#` or `%`, or starts with a blank or `;`, is a finding
+    and no request is sent for it; the command put it into the path of a request.
+  - Of two files with one `_id`, or with ids that differ only in case, the first
+    is written and the later one fails; the command wrote one circle for one id
+    and kept the file that it read last.
+  - The circles of a realm are written in the order of their ids; the command
+    wrote them in the order of their files (ids that are whole numbers first).
+  - A file without `_id` now fails; the command asked the tenant to create a
+    circle named `undefined` for it.
+  - A file without `trustedProviders` is written without the member (the command
+    threw for it when the realm had providers), and a file whose
+    `trustedProviders` is not a list of texts fails.
+  - A push reads the SAML2 providers of a realm once, leaves out a member that is
+    no provider of the realm, creates a circle, and only adds to a circle that
+    exists the members that it lacks. Each circle has its own outcome. The realms
+    are visited in the order of their names (the root realm first); the argument
+    `realmOrder` `folder-name` visits them in the order of their folders.
+  - A pull takes an optional `select`, the ids of the circles of trust of each
+    realm: it reads each named circle by its id and lists none.
+  - A known limit, as with the command: the value of a placeholder is filled into
+    the JSON text of a file without escaping, so a value with quotes,
+    backslashes, newlines or JSON can fail, or be pushed changed without an error,
+    and a crafted value can add or replace a property of the circle in its file.
+    So it can put any SAML2 provider of the realm into a circle, also into one
+    that exists, and so widen trust (a provider that the realm lacks is still
+    left out). In a circle that is created it can change other properties too,
+    such as its status. The `_id` of a circle cannot be changed
+    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
