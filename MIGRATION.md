@@ -2636,14 +2636,36 @@ releases missed):
     stands: a text needs its quotes (`"a text"`), and a value such as
     `1, "other": 2`, which added a member, is refused;
   - a member name cannot hold a placeholder, in quotes or not (an escaped `\${`,
-    as a pull writes it, is text and stays);
+    as a pull writes it, is not one);
   - once filled, no object of a file may write a member name twice, also when no
     placeholder wrote it (a parser kept the last one without a word).
-  - Not changed: what a placeholder may do to an id. Where an id that a
-    placeholder writes was refused, it is refused with or without quotes (the
-    `_id` of a variable can be made by one), and where it was taken, it is taken.
-    A reference to a file is never made by a placeholder. A pull writes the files
-    that it wrote.
+  - **A placeholder can make an id, in every type**, in quotes or without
+    (`"_id": "provisioner.openicf/${NAME}"`), as the commands took it. Before,
+    agents, AI agents, software publishers, CIMD profiles, trusted JWT issuers,
+    authorization policies, connector definitions, IGA workflows, internal roles,
+    locales, organization privileges, remote proxies, circles of trust, scripts,
+    secret mappings, service objects and telemetry refused it. The filled id is
+    checked by the rule that checks an id that is written out: one that is not
+    one name of a request path (or what its type asks for), or that holds `${`
+    once filled, fails its file and nothing is written for it, and of two files
+    that fill to one id the first is written and the later one fails. A name that
+    has to match the folder of its file (a policy set, the `applicationName` of a
+    policy) is matched once filled. A push still reads its files by the names
+    that they have: a filled value names no file. A reference to a file is never
+    made by a placeholder. A pull writes the files that it wrote.
+  - These are the rules of the read of a file. The push of an IDM config entity
+    (access, audit, connector servers, email provider, endpoints, KBA, locales,
+    managed objects, organization privileges, password policy, schedules, terms
+    and conditions, UI) imports what it read, and that import fills once more, as
+    it did: a `${NAME}` that is left, written escaped in the file or held by a
+    value, is filled for a name that the state holds, in a value and also in the
+    name of a member ([the issue](https://github.com/rockcarver/frodo-lib/issues/1439)).
+  - **Managed objects in merge mode have a limit that predates this.** The push
+    reads the tenant's configuration with the values of the state put back as
+    placeholders, so a value such as `true`, `5` or a common word that the
+    configuration holds makes that read fail, whatever the files hold, and nothing
+    is written. A placeholder for a boolean or a number of a managed object can
+    meet this ([the issue](https://github.com/rockcarver/frodo-lib/issues/1440)).
   - **What to change:** a value for a placeholder without quotes that is a text
     needs its quotes (or put the placeholder inside quotes in the file), and a
     member name that a file writes twice has to be written once.
@@ -3196,9 +3218,9 @@ releases missed):
     nothing is sent for it (the command sent its files to that path).
   - A push refuses a file that holds no `id` of its own (the command wrote it to
     an exporter named `undefined`), an `id` that is not one name (the command sent
-    a slash or a question mark), and an `id` that a placeholder changed or wrote.
-    The id is the one that the file holds and never the name of the file, and the
-    later of two files of a category with one id fails.
+    a slash or a question mark). The id is the one that the file holds once its
+    placeholders are filled and never the name of the file, and the later of two
+    files of a category with one id fails.
   - A push refuses a file that holds a member named `__proto__` (the command sent
     the file without that member and said nothing).
   - A push refuses an exporter whose text names an ESV that the tenant does not
@@ -3339,8 +3361,8 @@ releases missed):
     cannot be used is the error of its own outcome and counts as such a failure:
     the command wrote nothing for a realm that had such a file, the push still
     writes the objects of the steps before it.
-  - A push refuses a file whose name or `uuid` is not one name, or is written or
-    changed by a placeholder, a set file that does not lie in the folder of its
+  - A push refuses a file whose name or `uuid` is not one name once its
+    placeholders are filled, a set file that does not lie in the folder of its
     name, a policy that does not lie in the folder of the set that its
     `applicationName` names (the command took all of these), and the later of two
     files with one name or `uuid`, also in another case (the command wrote the one
@@ -3408,7 +3430,7 @@ releases missed):
   - A push refuses a folder whose script reference names a file that is not there
     (the command sent the reference object to the tenant), a reference that a
     placeholder makes, a JSON file that is not an object, an id that is not one
-    name or is written or changed by a placeholder, and the later of two folders
+    name once its placeholders are filled, and the later of two folders
     with one id, also in another case (the command wrote both). A pull writes two workflows whose ids differ only in
     case, each into its folder, with no finding, and a push of that file set
     writes the first folder and refuses the second.
@@ -3489,8 +3511,8 @@ releases missed):
     is not the name of a managed object type (it holds a `;`, for example).
   - A push takes the `_id` of a file, as the command did, and refuses one that is
     not one name that a request path can hold (a slash, `?`, `#`, `%`, a control
-    character, a blank at either end, a leading `;`), one that holds `${`, one
-    that a placeholder changes, a file without `_id`, and the later of two files of
+    character, a blank at either end, a leading `;`), one that holds `${` (both
+    once its placeholders are filled), a file without `_id`, and the later of two files of
     one folder with one `_id`. The command sent these to the request functions of
     the library, which refuse some of them; it wrote a file without `_id` under
     the id `undefined`.
