@@ -1,0 +1,13 @@
+{
+  "_id": "Matrix Partners",
+  "_rev": "1091112919",
+  "_type": {
+    "_id": "circlesoftrust",
+    "collection": true,
+    "name": "Circle of Trust"
+  },
+  "status": "active",
+  "trustedProviders": [
+    "https://zion.example.com/saml2|saml2"
+  ]
+}
