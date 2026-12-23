@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { type IdObjectSkeletonInterface } from '../api/ApiTypes';
 import { CircleOfTrustSkeleton } from '../api/CirclesOfTrustApi';
 import {
@@ -31,12 +32,14 @@ import {
 import { getMetadata } from '../utils/ExportImportUtils';
 import {
   assertFileSetPath,
+  isOneSafeSegment,
   sameOnAnyFileSystem,
   underscoredName,
 } from '../utils/FileSetPathUtils';
 import {
   buildFileSet,
   compareOrdinal,
+  type FileSetReader,
   type VirtualFile,
 } from '../utils/FileSetUtils';
 import { getCurrentRealmName } from '../utils/ForgeRockUtils';
@@ -46,6 +49,8 @@ import {
   CirclesOfTrustExportInterface,
   exportCirclesOfTrust,
   importCirclesOfTrust,
+  mergeCirclesOfTrustConfig,
+  pushCirclesOfTrustConfig,
   readCirclesOfTrust,
   splitCirclesOfTrustConfig,
   updateCircleOfTrust,
@@ -79,6 +84,8 @@ import {
   exportConnector,
   importConnector,
   isConnectorEnabled,
+  mergeConnectorDefinitionsConfig,
+  pushConnectorDefinitionsConfig,
   readConnector,
   readConnectorEnabledStates,
   readConnectors,
@@ -86,19 +93,37 @@ import {
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
 import { toPlainShape } from './internal/AgentFileShape';
-import { redactedKeySetNotice, redactKeySets } from './internal/AgentKeySets';
+import {
+  keySetFillValues,
+  redactedKeySetNotice,
+  redactKeySets,
+} from './internal/AgentKeySets';
+import {
+  assertEsvPlaceholdersInDataBeforeWrite,
+  noteEsvNamesWrittenInFile,
+  resetEsvNamesWrittenInFiles,
+} from './internal/EsvPlaceholderPrecondition';
 import { keepExactMatches } from './internal/ExactMatch';
 import {
   inRealm,
   isCloudRootRealm,
+  mergeList,
   ownMemberOf,
   ownNameOf,
   ownPlainMember,
+  readFileSetJson,
   realmFolderIfName,
+  realmOrderOf,
+  realmsOfTree,
   realmsToVisit,
   refusalOfListId,
+  runPerObject,
+  selectionOf,
   selectionOfPull,
+  selectorOrThrow,
   statusWords,
+  withoutRequest,
+  type RealmOrder,
 } from './internal/FileSetEngine';
 import { getManagedApplicationTypeOfRealm } from './internal/ManagedApplicationType';
 import { copyOfPlainData } from './internal/PlainData';
@@ -118,7 +143,10 @@ import {
 } from './ManagedObjectOps';
 import {
   deleteMapping,
+  mappingIdOf,
   MappingSkeleton,
+  mergeConnectorMappingsConfig,
+  pushConnectorMappingsConfig,
   readMappings,
   splitMappingsIntoFolder,
 } from './MappingOps';
@@ -129,6 +157,7 @@ import {
   importOAuth2Client,
   OAuth2ClientExportInterface,
   readOAuth2Client,
+  updateOAuth2Client,
 } from './OAuth2ClientOps';
 import {
   type ConfigTypeDescriptor,
@@ -136,6 +165,7 @@ import {
   type ObjectSelector,
   type PullFinding,
   type PullResult,
+  type PushOutcome,
   type ResultCallback,
 } from './OpsTypes';
 import { getRealms } from './RealmOps';
@@ -144,6 +174,8 @@ import {
   exportSaml2Provider,
   getSaml2ProviderScriptReferences,
   importSaml2Provider,
+  mergeSaml2ProvidersConfig,
+  pushSaml2ProvidersConfig,
   readNamedProvider,
   readSaml2EntityIds,
   readSaml2Provider,
@@ -152,6 +184,8 @@ import {
 } from './Saml2Ops';
 import {
   getLibraryScriptNames,
+  mergeScriptsConfig,
+  pushScriptsConfig,
   readScript,
   readScripts,
   splitScriptsConfig,
@@ -506,6 +540,21 @@ export type Application = {
     realm?: string,
     select?: ObjectSelector
   ): Promise<PullResult>;
+  /**
+   * Push the applications of a file set, in the folders that `pullApplicationsConfig` writes. Each folder `realms/<realm folder>/applications/<name>/` is one application, known by the `name` of its `application.json` and never by the name of its folder. It is matched by that name with the applications of its realm: one that has the name is updated under its id with what the file holds (who has access, the owners, the roles and the glossary are never written), and when none has it the application is created with a new id. Of two folders whose records have one name the later one is not written, and neither is a folder whose name two applications of the realm have. Everything of one application is read and checked before anything of it is written: every file that the record names has to be there (`oauth2-client.json`, `saml/idp.json`, `saml/sp.json` when the service provider is another one than the identity provider, `connector.json` and `mappings/<mapping>/`); every placeholder is filled from the values that the state holds, and one without a value is an error that names it; a file that names another object than the record (the client, an entity id, the connector) refuses the application; and so does an ESV that the record or an object of it names and that the tenant does not hold (the text of a script is checked when the script is written). Then it is written, in this order: the scripts that the client and the providers use, each library that they require first, from `realms/<realm folder>/scripts/` (a script that is in no file is left as the tenant has it); the connector; its mappings (a mapping of the `sync` configuration is put into it without changing the other entries); the OAuth2 client, whose `userpassword` is sent as `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of a client; the SAML2 providers (hosted or remote as the record says, else the identity provider is hosted and the service provider is remote); the circles of trust in the files of the realm that list a provider, which only gain members; and last the record. A step that fails ends the application: its record is not written, and what was written before stays. Nothing is deleted. The root realm of a Cloud deployment has no applications. Each object is written by the write of its own type: the scripts, the connector, the mappings, the providers and the circles of trust as `pushScriptsConfig`, `pushConnectorDefinitionsConfig`, `pushConnectorMappingsConfig`, `pushSaml2ProvidersConfig` and `pushCirclesOfTrustConfig` write them.
+   * @param {FileSetReader} reader the reader of the file set
+   * @param {string} realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+   * @param {ObjectSelector} select Optional. The one application to push, `{ name }`, or `{ id }` of an application of the tenant (the applications of the realm are listed, and the folder with its name is pushed). A folder that cannot be read is left alone when the selected application is in another one
+   * @param {RealmOrder} realmOrder Optional. The order of the realms when no one realm is asked for: `realm-name` (the default) or `folder-name`
+   * @returns {Promise<PushOutcome[]>} one outcome for each folder: `<realm folder>/<name of the application>`, or the path of the record of a folder that cannot be used
+   * @throws {FrodoError} if the reader cannot list the folder `realms`, `realmOrder` is none of the two orders, or the selection is refused
+   */
+  pushApplicationsConfig(
+    reader: FileSetReader,
+    realm?: string,
+    select?: ObjectSelector,
+    realmOrder?: RealmOrder
+  ): Promise<PushOutcome[]>;
 };
 
 export default (state: State): Application => {
@@ -744,6 +793,20 @@ export default (state: State): Application => {
       select?: ObjectSelector
     ): Promise<PullResult> {
       return pullApplicationsConfig({ realm, select, state });
+    },
+    async pushApplicationsConfig(
+      reader: FileSetReader,
+      realm?: string,
+      select?: ObjectSelector,
+      realmOrder?: RealmOrder
+    ): Promise<PushOutcome[]> {
+      return pushApplicationsConfig({
+        reader,
+        realm,
+        select,
+        realmOrder,
+        state,
+      });
     },
   };
 };
@@ -3890,6 +3953,7 @@ export const applicationsConfigType: ConfigTypeDescriptor = {
   exportOrder: 390,
   importOrder: 1390,
   pull: pullApplicationsConfig,
+  push: pushApplicationsConfig,
 };
 
 /** Why something of one application is not in its folder: a sentence that holds no secret. */
@@ -5330,4 +5394,931 @@ export async function pullApplicationsConfig(options: {
     fileSet: result.fileSet,
     findings: [...findings, ...result.findings],
   };
+}
+
+// ── The applications as a file set: the push ────────────────────────────────────────────────────────────────────────
+//
+// A push takes one application at a time. It reads every file of the folder, and the shared scripts and circles of trust that
+// the folder needs, fills their placeholders and checks them before it writes anything of the application, and it writes the
+// record last. The record and the OAuth2 client are written here. Every other object is written by the push of its type, over a
+// reader that holds only the files of the application, so that each object keeps its one writer.
+
+/** Where a provider of an application lives, unless its record says otherwise. */
+const DEFAULT_PROVIDER_LOCATION = { idp: 'hosted', sp: 'remote' } as const;
+
+/** The members of an OAuth2 client that the platform sets, which a push does not send. */
+const CLIENT_MEMBERS_NOT_SENT = [
+  '_id',
+  '_rev',
+  '_pushApiVersion',
+  'createdBy',
+  'creationDate',
+  'lastModifiedBy',
+  'lastModifiedDate',
+] as const;
+
+/** What a push reads of a file set: each folder and each file once, so that what is checked is what is written. */
+type FilesOfPush = {
+  list(path: string): ReturnType<FileSetReader['listDirectory']>;
+  read(path: string): Promise<string | undefined>;
+};
+
+/** One folder of the applications of a realm: the name that its record has, or why the folder cannot be used. */
+type ApplicationFolder = {
+  path: string;
+  folder: string;
+  name?: string;
+  error?: FrodoError;
+  skipped?: string;
+};
+
+/** What a push writes for one application, each object with the files under the paths of the type that pushes it. */
+type ApplicationToPush = {
+  name: string;
+  record: Record<string, unknown>;
+  client?: { id: string; data: Record<string, unknown> };
+  scripts: string[];
+  connector?: Map<string, string>;
+  mappings?: Map<string, string>;
+  providers?: Map<string, string>;
+  circlesOfTrust?: Map<string, string>;
+  /** Every object that is written by the record, client, connector, mapping, provider and circle steps, for the check of the ESVs. */
+  data: unknown[];
+};
+
+/**
+ * Read a file of the caller's reader, telling the check of the ESVs which names it wrote.
+ * @returns {Promise<string | undefined>} the text, or undefined when the file does not exist
+ * @throws {FrodoError} if the file cannot be read, without the request that failed, or the reader gives no text
+ */
+async function readApplicationFileText(
+  reader: FileSetReader,
+  path: string,
+  state: State
+): Promise<string | undefined> {
+  let content: unknown;
+  try {
+    content = await reader.readFile(path);
+  } catch (error) {
+    throw new FrodoError(`Error reading file ${path}`, withoutRequest(error));
+  }
+  if (content === undefined) return undefined;
+  if (typeof content !== 'string') {
+    throw new FrodoError(`The reader did not return text for ${path}.`);
+  }
+  noteEsvNamesWrittenInFile({ text: content, state });
+  return content;
+}
+
+/** The files of the caller's reader, each folder listed once and each file read once. */
+function filesOfPush(reader: FileSetReader, state: State): FilesOfPush {
+  const listings = new Map<
+    string,
+    Awaited<ReturnType<FileSetReader['listDirectory']>>
+  >();
+  const texts = new Map<string, string | undefined>();
+  return {
+    async list(path) {
+      if (!listings.has(path)) {
+        try {
+          listings.set(path, await reader.listDirectory(path));
+        } catch (error) {
+          throw new FrodoError(
+            `Error listing the folder ${path}`,
+            withoutRequest(error)
+          );
+        }
+      }
+      return listings.get(path);
+    },
+    async read(path) {
+      if (!texts.has(path)) {
+        texts.set(path, await readApplicationFileText(reader, path, state));
+      }
+      return texts.get(path);
+    },
+  };
+}
+
+/** A reader that holds the texts given, under their paths. */
+function readerOfTexts(texts: Map<string, string>): FileSetReader {
+  return {
+    async listDirectory(path) {
+      const entries = new Map<string, boolean>();
+      for (const file of texts.keys()) {
+        if (!file.startsWith(`${path}/`)) continue;
+        const [name, ...below] = file.slice(path.length + 1).split('/');
+        entries.set(name, below.length > 0);
+      }
+      return [...entries].map(([name, isDirectory]) => ({ name, isDirectory }));
+    },
+    async readFile(path) {
+      return texts.get(path);
+    },
+  };
+}
+
+/** The files of a push as a reader, in which one folder lists only the files that were chosen. */
+function readerOfChosenFiles(
+  files: FilesOfPush,
+  folder?: string,
+  chosen?: string
+): FileSetReader {
+  return {
+    async listDirectory(path) {
+      const entries = (await files.list(path)) ?? [];
+      return path === folder
+        ? entries.filter(({ name }) => name === chosen)
+        : entries;
+    },
+    readFile: (path) => files.read(path),
+  };
+}
+
+/**
+ * The path of an entry of a folder that the reader listed.
+ * @throws {FrodoError} if the name is not one name of a file, so that the reader is never asked for a path outside the folder
+ */
+function listedPathOf(folder: string, name: string): string {
+  const path = `${folder}/${name}`;
+  try {
+    if (!isOneSafeSegment(name)) throw new FrodoError('not one name');
+    assertFileSetPath(path);
+  } catch {
+    throw new FrodoError(
+      `The reader listed an entry of the folder ${folder} whose name is not one name of a file.`
+    );
+  }
+  return path;
+}
+
+/** An error of the push of a type, with the paths of the application's folder in the place of the paths of the type. */
+function atApplicationPaths(error: Error, paths: [string, string][]): Error {
+  const message = paths.reduce(
+    (text, [typePath, path]) => text.split(typePath).join(path),
+    error.message
+  );
+  if (message === error.message) return error;
+  // an empty list of causes is no cause
+  const causes = error instanceof FrodoError ? error.originalErrors : [];
+  return new FrodoError(message, causes.length > 0 ? causes : undefined);
+}
+
+/** Add every text of a value to a set. */
+function collectTexts(value: unknown, texts: Set<string>): void {
+  if (typeof value === 'string') texts.add(value);
+  else if (typeof value === 'object' && value !== null) {
+    for (const member of Object.values(value)) collectTexts(member, texts);
+  }
+}
+
+/**
+ * The OAuth2 client that is sent for the client of a file: without what the platform sets, and with the secret of the file
+ * (`userpassword`, where a pull writes it) in `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of an
+ * OAuth2 client.
+ * @throws {FrodoError} if the file holds a secret in both places and they differ
+ */
+function clientToSend(
+  client: Record<string, unknown>,
+  path: string
+): Record<string, unknown> {
+  const data = { ...client };
+  for (const member of CLIENT_MEMBERS_NOT_SENT) delete data[member];
+  const secret = ownMemberOf(data, 'userpassword');
+  delete data.userpassword;
+  if (!isHeld(secret)) return data;
+  const core = ownMemberOf(data, 'coreOAuth2ClientConfig') ?? {};
+  if (!isObject(core)) {
+    throw new FrodoError(
+      `The file ${path} holds a coreOAuth2ClientConfig that is not an object.`
+    );
+  }
+  const other = ownMemberOf(core, 'userpassword');
+  if (isHeld(other) && other !== secret) {
+    throw new FrodoError(
+      `The file ${path} holds two different secrets, userpassword and coreOAuth2ClientConfig.userpassword.`
+    );
+  }
+  data.coreOAuth2ClientConfig = { ...core, userpassword: secret };
+  return data;
+}
+
+/**
+ * The record of an `application.json`, checked.
+ * @throws {FrodoError} if the file cannot be used
+ */
+async function recordOfApplicationFile(
+  path: string,
+  text: string,
+  state: State
+): Promise<CheckedApplication> {
+  const record = await readFileSetJson({
+    reader: readerOfTexts(new Map([[path, text]])),
+    path,
+    state,
+  });
+  const checked = checkApplicationRecord(record);
+  if ('refusal' in checked) {
+    throw new FrodoError(
+      `The file ${path} cannot be used: ${checked.refusal}.`
+    );
+  }
+  return checked;
+}
+
+/**
+ * The folders of the applications of a realm, each with the name that its record has. Of two folders whose records have one name,
+ * the later one cannot be used: one application is not pushed twice.
+ */
+async function applicationFoldersOfRealm(
+  files: FilesOfPush,
+  base: string,
+  state: State
+): Promise<ApplicationFolder[]> {
+  const entries = ((await files.list(base)) ?? [])
+    .filter((entry) => entry.isDirectory)
+    .sort((one, other) => compareOrdinal(one.name, other.name));
+  const folders: ApplicationFolder[] = [];
+  const holders = new Map<string, string>();
+  for (const { name: entry } of entries) {
+    let path = base;
+    let folder = base;
+    try {
+      folder = listedPathOf(base, entry);
+      path = `${folder}/application.json`;
+      const text = await files.read(path);
+      if (text === undefined) {
+        throw new FrodoError(`The folder ${folder} has no application.json.`);
+      }
+      const { name } = await recordOfApplicationFile(path, text, state);
+      const earlier = holders.get(name);
+      if (earlier !== undefined) {
+        folders.push({
+          path,
+          folder,
+          name,
+          error: new FrodoError(
+            `The file ${path} holds the name of the application of ${earlier}: one application is not pushed twice.`
+          ),
+        });
+        continue;
+      }
+      holders.set(name, path);
+      folders.push({ path, folder, name });
+    } catch (error) {
+      folders.push({ path, folder, error: error as FrodoError });
+    }
+  }
+  return folders;
+}
+
+/**
+ * The scripts of the realm that the client and the providers of an application use, as the names of their configuration files,
+ * each library before the scripts that require it. A script that is not in the files is not one that the application has to
+ * write (a default script of the platform is in no file).
+ * @throws {FrodoError} if a script that is used has a file that cannot be used
+ */
+async function scriptFilesOfApplication({
+  files,
+  objects,
+  realm,
+  realmFolder,
+  state,
+}: {
+  files: FilesOfPush;
+  objects: unknown[];
+  realm: string;
+  realmFolder: string;
+  state: State;
+}): Promise<string[]> {
+  const texts = new Set<string>();
+  collectTexts(objects, texts);
+  const folder = `realms/${realmFolder}/scripts/scripts-config`;
+  if (texts.size === 0 || ((await files.list(folder)) ?? []).length === 0) {
+    return [];
+  }
+  const merged = await mergeScriptsConfig({
+    reader: readerOfChosenFiles(files),
+    realm,
+    state,
+  });
+  const scripts = new Map<string, { file: string; script: ScriptSkeleton }>();
+  const idByName = new Map<string, string>();
+  for (const { id, path, object, error } of Object.values(merged).flat()) {
+    const file = path.slice(path.lastIndexOf('/') + 1);
+    if (error) {
+      // the file of a script is called after its id when a pull wrote it
+      if (texts.has(file.replace(/\.json$/, ''))) throw error;
+      continue;
+    }
+    const script = object as unknown as ScriptSkeleton;
+    scripts.set(id, { file, script });
+    idByName.set(script.name, id);
+  }
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const { file, script } = scripts.get(id);
+    const lines = [script.script as string];
+    for (const name of getLibraryScriptNames({ ...script, script: lines })) {
+      if (idByName.has(name)) visit(idByName.get(name));
+    }
+    ordered.push(file);
+  };
+  [...texts]
+    .filter((text) => scripts.has(text))
+    .sort(compareOrdinal)
+    .forEach(visit);
+  return ordered;
+}
+
+/**
+ * The files of the circles of trust of the realm that list a provider of an application.
+ * @throws {FrodoError} if a file of a circle of trust of the realm cannot be used, so that the circles of the providers cannot be told
+ */
+async function circleFilesOfProviders({
+  files,
+  entityIds,
+  realm,
+  realmFolder,
+  state,
+}: {
+  files: FilesOfPush;
+  entityIds: string[];
+  realm: string;
+  realmFolder: string;
+  state: State;
+}): Promise<{ texts: Map<string, string>; circles: unknown[] }> {
+  const texts = new Map<string, string>();
+  const circles: unknown[] = [];
+  const members = new Set(
+    entityIds.map((entityId) => `${entityId}|saml2`.toLowerCase())
+  );
+  const folder = `realms/${realmFolder}/realm-config/saml/COT`;
+  if (((await files.list(folder)) ?? []).length === 0) {
+    return { texts, circles };
+  }
+  const merged = await mergeCirclesOfTrustConfig({
+    reader: readerOfChosenFiles(files),
+    realm,
+    state,
+  });
+  for (const { path, object, error } of Object.values(merged).flat()) {
+    if (error) {
+      throw new FrodoError(
+        `A circle of trust of the realm cannot be used, so the circles of the providers cannot be told: ${path}`,
+        error
+      );
+    }
+    const listed = ownMemberOf(object, 'trustedProviders');
+    if (
+      Array.isArray(listed) &&
+      listed.some((member) => members.has(String(member).toLowerCase()))
+    ) {
+      texts.set(path, await files.read(path));
+      circles.push(object);
+    }
+  }
+  return { texts, circles };
+}
+
+/**
+ * Read everything that a push writes for one application, and check it. A file that the record names and that is missing, a file
+ * that cannot be used and a file that names another object than the record refuse the application: nothing of it is written.
+ * @returns {Promise<ApplicationToPush>} what is written
+ * @throws {FrodoError} if the application cannot be pushed; the message names files, never a value of one
+ */
+async function applicationToPush({
+  files,
+  folder,
+  realm,
+  realmFolder,
+  state,
+}: {
+  files: FilesOfPush;
+  folder: string;
+  realm: string;
+  realmFolder: string;
+  state: State;
+}): Promise<ApplicationToPush> {
+  const recordPath = `${folder}/application.json`;
+  const checked = await recordOfApplicationFile(
+    recordPath,
+    await files.read(recordPath),
+    state
+  );
+  const record = Object.fromEntries(
+    Object.entries(checked.record).filter(
+      ([member]) => !RECORD_MEMBERS_NOT_WRITTEN.has(member)
+    )
+  );
+  const application: ApplicationToPush = {
+    name: checked.name,
+    record,
+    scripts: [],
+    data: [record],
+  };
+  const missing: string[] = [];
+  const read = async (file: string) => {
+    const text = await files.read(`${folder}/${file}`);
+    if (text === undefined) missing.push(file);
+    return text;
+  };
+  const anotherObject = (file: string, member: string) =>
+    new FrodoError(
+      `The file ${folder}/${file} is not the object that ${member} of the record names.`
+    );
+
+  if (checked.oidcId !== undefined) {
+    const path = `${folder}/oauth2-client.json`;
+    const text = await read('oauth2-client.json');
+    if (text !== undefined) {
+      const [client] = await mergeList({
+        folder,
+        idPrefix: '',
+        type: applicationsConfigType,
+        reader: readerOfTexts(new Map([[path, text]])),
+        state,
+        fillValuesOf: keySetFillValues,
+      });
+      if (client.error) throw client.error;
+      if (client.id !== checked.oidcId) {
+        throw anotherObject('oauth2-client.json', 'ssoEntities.oidcId');
+      }
+      const data = clientToSend(client.object, path);
+      application.client = { id: client.id, data };
+      application.data.push(data);
+    }
+  }
+
+  const sso = ownMemberOf(checked.record, 'ssoEntities') as object;
+  const providers = new Map<string, string>();
+  const expected = new Map<string, { entityId: string; file: string }>();
+  const roles = [
+    ['idp', checked.idpEntityId],
+    // one provider that both ids name has one file
+    [
+      'sp',
+      checked.spEntityId === checked.idpEntityId
+        ? undefined
+        : checked.spEntityId,
+    ],
+  ] as const;
+  for (const [role, entityId] of roles) {
+    if (entityId === undefined) continue;
+    const file = `saml/${role}.json`;
+    const text = await read(file);
+    if (text === undefined) continue;
+    const stated = ownMemberOf(sso, `${role}Location`);
+    const location =
+      stated === 'hosted' || stated === 'remote'
+        ? stated
+        : DEFAULT_PROVIDER_LOCATION[role];
+    const path = `realms/${realmFolder}/realm-config/saml/${location}/${role}.json`;
+    providers.set(path, text);
+    expected.set(path, { entityId, file });
+  }
+  const providerObjects: unknown[] = [];
+  if (providers.size > 0) {
+    const merged = await mergeSaml2ProvidersConfig({
+      reader: readerOfTexts(providers),
+      realm,
+      state,
+    });
+    for (const { path, object, error } of Object.values(merged).flat()) {
+      if (error) {
+        throw atApplicationPaths(
+          error,
+          [...expected].map(([typePath, { file }]) => [
+            typePath,
+            `${folder}/${file}`,
+          ])
+        );
+      }
+      const { entityId, file } = expected.get(path);
+      const config = object.config as Record<string, unknown>;
+      if (config.entityId !== entityId) {
+        throw anotherObject(file, 'ssoEntities');
+      }
+      providerObjects.push(object);
+    }
+    application.providers = providers;
+    application.data.push(...providerObjects);
+  }
+
+  if (checked.connectorId !== undefined) {
+    const text = await read('connector.json');
+    if (text !== undefined) {
+      const typePath = 'sync/connectors/connector.json';
+      const connector = new Map([[typePath, text]]);
+      const [entry] = await mergeConnectorDefinitionsConfig({
+        reader: readerOfTexts(connector),
+        state,
+      });
+      if (entry.error) {
+        throw atApplicationPaths(entry.error, [
+          [typePath, `${folder}/connector.json`],
+        ]);
+      }
+      if (entry.id !== `${CONNECTOR_TYPE}/${checked.connectorId}`) {
+        throw anotherObject('connector.json', 'connectorId');
+      }
+      application.connector = connector;
+      application.data.push(entry.object);
+    }
+  }
+
+  if (checked.mappingNames.length > 0) {
+    const texts = new Map<string, string>();
+    const mappingsFolder = `${folder}/mappings`;
+    for (const sub of (await files.list(mappingsFolder)) ?? []) {
+      if (!sub.isDirectory) continue;
+      const subFolder = listedPathOf(mappingsFolder, sub.name);
+      for (const file of (await files.list(subFolder)) ?? []) {
+        if (file.isDirectory) continue;
+        const text = await files.read(listedPathOf(subFolder, file.name));
+        if (text !== undefined) {
+          texts.set(`sync/mappings/${sub.name}/${file.name}`, text);
+        }
+      }
+    }
+    const reads = await mergeConnectorMappingsConfig({
+      reader: readerOfTexts(texts),
+      state,
+    });
+    const named = reads.filter(
+      ({ id, error }) => !error && checked.mappingNames.includes(id)
+    );
+    const absent = checked.mappingNames.filter(
+      (name) => !named.some(({ id }) => id === name)
+    );
+    const failed = reads.find(({ error }) => error);
+    if (absent.length > 0 && failed) {
+      const paths: [string, string][] = [['sync/mappings', mappingsFolder]];
+      throw new FrodoError(
+        `The mapping of ${failed.path.replace(...paths[0])} cannot be used`,
+        atApplicationPaths(failed.error, paths)
+      );
+    }
+    missing.push(...absent.map((name) => `the mapping ${name}`));
+    const chosen = new Map<string, string>();
+    for (const { id, path, object } of named) {
+      try {
+        mappingIdOf(object, id);
+      } catch (error) {
+        throw new FrodoError(
+          `The file ${path.replace('sync/mappings', mappingsFolder)} cannot be used: ${(error as Error).message}.`
+        );
+      }
+      const below = path.slice(0, path.lastIndexOf('/') + 1);
+      for (const [file, text] of texts) {
+        if (file.startsWith(below)) chosen.set(file, text);
+      }
+      application.data.push(object);
+    }
+    if (chosen.size > 0) application.mappings = chosen;
+  }
+
+  if (missing.length > 0) {
+    throw new FrodoError(
+      `The folder ${folder} is incomplete: the record names objects whose files are missing (${missing.join(', ')}).`
+    );
+  }
+
+  application.scripts = await scriptFilesOfApplication({
+    files,
+    objects: [application.client?.data, ...providerObjects],
+    realm,
+    realmFolder,
+    state,
+  });
+  const entityIds = roles.flatMap(([, entityId]) => entityId ?? []);
+  if (entityIds.length > 0) {
+    const { texts, circles } = await circleFilesOfProviders({
+      files,
+      entityIds,
+      realm,
+      realmFolder,
+      state,
+    });
+    if (texts.size > 0) application.circlesOfTrust = texts;
+    application.data.push(...circles);
+  }
+  return application;
+}
+
+/**
+ * The folders that a push takes for a selection: the one of the selected name. A folder that cannot be used and whose name cannot
+ * be told is left alone when the selected application is in another folder; when it is in none, such folders are answered, and
+ * when there is none of them either, the answer is that no folder holds it.
+ */
+function selectedFolders(
+  folders: ApplicationFolder[],
+  name: string,
+  id: string
+): ApplicationFolder[] {
+  const matched = folders.filter((folder) => folder.name === name);
+  const unknown = folders.filter((folder) => folder.name === undefined);
+  if (matched.length > 0) {
+    return [
+      ...matched,
+      ...unknown.map(({ path, folder }) => ({
+        path,
+        folder,
+        skipped:
+          'the file cannot be used, and the application that was selected is in another folder, so this one is left alone',
+      })),
+    ];
+  }
+  return unknown.length > 0
+    ? unknown
+    : [
+        {
+          path: id,
+          folder: id,
+          error: new FrodoError(
+            'No folder of the realm holds the application that was selected.'
+          ),
+        },
+      ];
+}
+
+/**
+ * Push the applications (see `Application.pushApplicationsConfig` of the facade): for every realm that the file set has a folder
+ * for, or the one asked for, the folders of its applications, one after the other. For each, everything is read and checked, and
+ * then written: the scripts, the connector, its mappings, the OAuth2 client, the SAML2 providers, the circles of trust and, last,
+ * the record. A step that fails ends the application: the record is not written. Nothing is deleted.
+ * @param {object} options the options
+ * @param {FileSetReader} options.reader the reader of the file set
+ * @param {string} options.realm Optional. The one realm to push; every realm that the file set has a folder for when it is left out
+ * @param {ObjectSelector} options.select Optional. `{ id }` or `{ name }` of the one application to push. It counts only when the options hold it themselves
+ * @param {RealmOrder} options.realmOrder Optional. The order of the realms when no one realm was asked for. It counts only when the options hold it themselves
+ * @param {State} options.state the state
+ * @returns {Promise<PushOutcome[]>} one outcome for each folder
+ * @throws {FrodoError} if the reader cannot list the folder `realms`, `realmOrder` is none of the two orders, or the selection is refused
+ */
+export async function pushApplicationsConfig(options: {
+  reader: FileSetReader;
+  realm?: string;
+  select?: ObjectSelector;
+  realmOrder?: RealmOrder;
+  state: State;
+}): Promise<PushOutcome[]> {
+  // the names that files wrote are those of this push
+  resetEsvNamesWrittenInFiles(options.state);
+  const { reader, realm, state } = options;
+  const order = realmOrderOf(options);
+  const select = selectionOf(options);
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, ['id', 'name']);
+  const selectedId =
+    selector && (ownMemberOf(selector, 'id') as string | undefined);
+  const selectedName =
+    selector && (ownMemberOf(selector, 'name') as string | undefined);
+  if (selectedId !== undefined && !isNameOfRequest(selectedId)) {
+    throw new FrodoError(
+      'The id of the selection is not one name that a request can have.'
+    );
+  }
+  const files = filesOfPush(reader, state);
+  const asked = realm && realm !== constants.DEFAULT_REALM_KEY;
+  const outcomes: PushOutcome[] = [];
+  for (const visit of asked ? [realm] : await realmsOfTree(reader, order)) {
+    const realmFolder =
+      visit === constants.DEFAULT_REALM_KEY
+        ? undefined
+        : realmFolderIfName(visit);
+    if (realmFolder === undefined) {
+      outcomes.push({
+        id: visit,
+        error: new FrodoError(
+          'It is not the name of a realm: a request is never sent for it.'
+        ),
+      });
+      continue;
+    }
+    const base = `realms/${realmFolder}/applications`;
+    // the applications of the realm on the tenant: one list, read before the first write into the realm
+    let list: Promise<unknown[]> | undefined;
+    const applicationsOfTenant = () =>
+      (list ??= inRealm({
+        realm: visit,
+        state,
+        work: async () => {
+          const records: unknown = await readApplications({ state });
+          if (!Array.isArray(records)) {
+            throw new FrodoError(
+              'Error reading the applications: the answer of the tenant holds no list'
+            );
+          }
+          return records;
+        },
+      }).catch((error) => {
+        throw withoutRequest(error);
+      }));
+    let folders: ApplicationFolder[];
+    try {
+      folders = await applicationFoldersOfRealm(files, base, state);
+      if (folders.length === 0 && !(selector && asked)) continue;
+      if (isCloudRootRealm({ realm: visit, state })) {
+        outcomes.push({
+          id: realmFolder,
+          skipped: 'the root realm of a Cloud deployment has no applications',
+        });
+        continue;
+      }
+      if (selectedName !== undefined) {
+        folders = selectedFolders(
+          folders,
+          selectedName,
+          `${realmFolder}/${selectedName}`
+        );
+      } else if (selectedId !== undefined) {
+        const selected = (await applicationsOfTenant()).find(
+          (record) => textMemberOf(record, '_id') === selectedId
+        );
+        if (selected === undefined) {
+          outcomes.push({
+            id: `${realmFolder}/${selectedId}`,
+            error: new FrodoError(
+              'The realm has no application with the id that was selected.'
+            ),
+          });
+          continue;
+        }
+        folders = selectedFolders(
+          folders,
+          textMemberOf(selected, 'name'),
+          `${realmFolder}/${selectedId}`
+        );
+      }
+    } catch (error) {
+      outcomes.push({
+        id: base,
+        error: new FrodoError(
+          `The applications of the realm ${realmFolder} could not be pushed`,
+          error as Error
+        ),
+      });
+      continue;
+    }
+    outcomes.push(
+      ...(await runPerObject({
+        objects: folders
+          .filter((folder) => folder.skipped === undefined)
+          .map((folder) => ({
+            id: folder.error ? folder.path : `${realmFolder}/${folder.name}`,
+            application: folder,
+          })),
+        work: async ({ object: { application: found } }) => {
+          if (found.error) throw found.error;
+          const application = await applicationToPush({
+            files,
+            folder: found.folder,
+            realm: visit,
+            realmFolder,
+            state,
+          });
+          try {
+            await assertEsvPlaceholdersInDataBeforeWrite({
+              data: application.data,
+              fromFiles: true,
+              state,
+            });
+          } catch (error) {
+            // the error of a failed read of the ESVs holds the request that failed, with its headers (the bearer token)
+            throw withoutRequest(error);
+          }
+          const same = (await applicationsOfTenant()).filter(
+            (record) => textMemberOf(record, 'name') === application.name
+          );
+          if (same.length > 1) {
+            throw new FrodoError(
+              'More than one application of the realm has this name, so it is not known which of them the folder is: nothing was written for it.'
+            );
+          }
+          const id =
+            same.length === 1 ? textMemberOf(same[0], '_id') : uuidv4();
+          if (!isNameOfRequest(id)) {
+            throw new FrodoError(
+              'The id of the application of this name is not one name that a request can have: nothing was written for it.'
+            );
+          }
+          const step = async (what: string, push: Promise<PushOutcome[]>) => {
+            const failed = (await push).filter((outcome) => outcome.error);
+            if (failed.length > 0) {
+              throw new FrodoError(
+                `${what} could not be pushed, so the application record was not written`,
+                failed.map((outcome) => outcome.error)
+              );
+            }
+          };
+          const scripts = `realms/${realmFolder}/scripts/scripts-config`;
+          for (const file of application.scripts) {
+            await step(
+              'A script that the application uses',
+              pushScriptsConfig({
+                reader: readerOfChosenFiles(files, scripts, file),
+                realm: visit,
+                state,
+              })
+            );
+          }
+          if (application.connector) {
+            await step(
+              'The connector',
+              pushConnectorDefinitionsConfig({
+                reader: readerOfTexts(application.connector),
+                state,
+              })
+            );
+          }
+          if (application.mappings) {
+            await step(
+              'A mapping',
+              pushConnectorMappingsConfig({
+                reader: readerOfTexts(application.mappings),
+                state,
+              })
+            );
+          }
+          if (application.client) {
+            const { id: clientId, data: clientData } = application.client;
+            try {
+              await inRealm({
+                realm: visit,
+                state,
+                work: () =>
+                  updateOAuth2Client({
+                    clientId,
+                    clientData: clientData as OAuth2ClientSkeleton,
+                    state,
+                  }),
+              });
+            } catch (error) {
+              // the request that failed holds its headers, which hold the bearer token, and its body, which holds the secret
+              throw new FrodoError(
+                'The OAuth2 client could not be written, so the application record was not written',
+                withoutRequest(error)
+              );
+            }
+          }
+          if (application.providers) {
+            await step(
+              'A SAML2 provider',
+              pushSaml2ProvidersConfig({
+                reader: readerOfTexts(application.providers),
+                realm: visit,
+                state,
+              })
+            );
+          }
+          if (application.circlesOfTrust) {
+            await step(
+              'A circle of trust',
+              pushCirclesOfTrustConfig({
+                reader: readerOfTexts(application.circlesOfTrust),
+                realm: visit,
+                state,
+              })
+            );
+          }
+          const applicationData = { ...application.record, _id: id };
+          try {
+            await inRealm({
+              realm: visit,
+              state,
+              work: async () => {
+                if (same.length === 1) {
+                  await updateApplication({
+                    applicationId: id,
+                    applicationData,
+                    state,
+                  });
+                } else {
+                  await createApplication({
+                    applicationId: id,
+                    applicationData:
+                      applicationData as unknown as ApplicationGlossarySkeleton,
+                    state,
+                  });
+                }
+              },
+            });
+          } catch (error) {
+            throw new FrodoError(
+              'The application record could not be written',
+              withoutRequest(error)
+            );
+          }
+        },
+      })),
+      ...folders
+        .filter((folder) => folder.skipped !== undefined)
+        .map(({ path, skipped }) => ({ id: path, skipped }))
+    );
+  }
+  return outcomes;
 }

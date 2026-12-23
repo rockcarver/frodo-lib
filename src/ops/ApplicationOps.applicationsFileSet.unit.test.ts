@@ -43,6 +43,7 @@ import { facadeOf } from '../test/utils/ThemesServicesKit';
 import {
   applicationsConfigType,
   pullApplicationsConfig,
+  pushApplicationsConfig,
   splitApplicationsConfig,
   type ApplicationContents,
 } from './ApplicationOps';
@@ -127,6 +128,7 @@ describe('the applications on the registry', () => {
       exportOrder: 390,
       importOrder: 1390,
       pull: pullApplicationsConfig,
+      push: pushApplicationsConfig,
     });
     expect(ConfigTypeRegistry).toContain(applicationsConfigType);
     const keys = ConfigTypeRegistry.map(({ key }) => key);
@@ -136,12 +138,15 @@ describe('the applications on the registry', () => {
     expect(keys.indexOf('applications')).toBeLessThan(keys.indexOf('aiagents'));
   });
 
-  it('have a pull on the facade, excluded from MCP, and no split or merge there', () => {
-    expect(facadePaths(frodo)).toContain('app.pullApplicationsConfig');
+  it('have a pull and a push on the facade, excluded from MCP, and no split or merge there', () => {
+    for (const path of [
+      'app.pullApplicationsConfig',
+      'app.pushApplicationsConfig',
+    ]) {
+      expect(facadePaths(frodo)).toContain(path);
+      expect(resolveCapabilityMeta(path)).toMatchObject({ excluded: true });
+    }
     expect(facadePaths(frodo)).not.toContain('app.splitApplicationsConfig');
-    expect(resolveCapabilityMeta('app.pullApplicationsConfig')).toMatchObject({
-      excluded: true,
-    });
   });
 });
 

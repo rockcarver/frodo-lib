@@ -473,6 +473,19 @@ const ROWS: Row[] = [
     }),
   },
   {
+    // an application is several objects, known by the name of its record: the push has its own loop
+    key: 'applications',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    realm: 'alpha',
+    make: (name, members) => ({
+      [`realms/alpha/applications/${name}/application.json`]: json({
+        name,
+        ...members,
+      }),
+    }),
+  },
+  {
     // a provider has its entity id in `config` and no `_id` of its own: the push has its own loop, so it is a push without an engine
     key: 'saml-providers',
     engine: 'no engine',

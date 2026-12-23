@@ -3498,7 +3498,7 @@ releases missed):
     objects that it refers to stay).
 
 - New in 5.x: `frodo.app.pullApplicationsConfig` (the applications as a file
-  set, one folder for each application, Cloud and ForgeOps; the push follows).
+  set, one folder for each application, Cloud and ForgeOps).
   It carries the logic that the config-manager pull of applications of frodo-cli
   had, with the folder layout of that command,
   `realms/<realm>/applications/<name>/`, and, for what applications share,
@@ -3549,6 +3549,36 @@ releases missed):
     and the list of the circles of trust if the application uses one. A `select`
     reads the list too, and only the selected application after it, so that
     folders and variables are decided as in a pull of all applications.
+
+- New in 5.x: `frodo.app.pushApplicationsConfig` (the push of the folders that
+  `pullApplicationsConfig` writes). It carries the logic that the
+  config-manager push of applications of frodo-cli had. It takes an optional
+  realm, an optional `select` (the `name` of one application, or the `id` of an
+  application of the tenant) and an optional order of the realms (`realm-name`,
+  or `folder-name`, the order of the command). What it does:
+  - Everything that one application needs is read and checked before anything
+    of it is written: its files, the shared scripts and circles of trust, and
+    the ESVs that its record and objects name. A file that cannot be used, a
+    placeholder without a value and an ESV that the tenant does not hold leave
+    the whole application as it was (the command could fail part way). The
+    text of a script is checked when the script is written.
+  - A file that names another object than its record (another client id, entity
+    id, connector or mapping) refuses the application. A provider that both ids
+    of the record name needs `saml/idp.json` only (the command asked for
+    `saml/sp.json` too).
+  - Of two folders whose records have one name the later one is refused.
+  - The secret of a client is taken from `userpassword` of its file and sent as
+    `coreOAuth2ClientConfig.userpassword`, the member that holds the secret of
+    an OAuth2 client; a file with two different secrets is refused. A client
+    attribute that the server refuses as invalid is left out and the client is
+    sent again, as `importOAuth2Client` does.
+  - A mapping of the `sync` configuration is put into that configuration
+    without writing its other entries anew.
+  - Placeholders are filled as every push of a file set fills them: a value
+    that stands in a string of a file is the content of that string, and a
+    `${` that a pull escaped is text again.
+  - Each script, connector, mapping, provider and circle of trust is written by
+    the push of its type, with the checks of that push.
 
 - `frodo.app.readApplicationReferences`, `validateApplication`,
   `validateApplications` and the pull of the applications no longer send a
