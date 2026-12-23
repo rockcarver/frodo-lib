@@ -1861,25 +1861,111 @@ describe('pushVariablesConfig', () => {
       }
     );
 
+    const NOT_ONE = 'whose value is not one JSON value';
+    const NO_PLACE = 'does not stand where a value stands';
+    // a file that writes `"_id": "esv-a"` itself (or a form of it) never writes another variable, and a value never adds,
+    // replaces or names a member, whatever it holds: each row is one file and its values
     it.each([
-      ['a value', '${V}', '"x", "_id": "esv-other"'],
-      ['a Base64 value', '${BASE64:V}', b64('"x", "_id": "esv-other"')],
+      [
+        'members after the _id',
+        '{ "_id": "esv-a", ${REST} }',
+        { REST: '"_id": "esv-evil", "valueBase64": "x"' },
+        NOT_ONE,
+      ],
+      [
+        'text after the last value',
+        '{ "_id": "esv-a", "valueBase64": "x" ${REST} }',
+        { REST: ', "_id": "esv-evil"' },
+        NOT_ONE,
+      ],
+      [
+        'a member name without quotes',
+        '{ "_id": "esv-a", ${REST}: "esv-evil", "valueBase64": "x" }',
+        { REST: '"_id"' },
+        NO_PLACE,
+      ],
+      [
+        'a second _id that a placeholder writes',
+        '{ "_id": "esv-a", "_id": ${REST}, "valueBase64": "x" }',
+        { REST: '"esv-evil"' },
+        'writes _id more than once',
+      ],
+      [
+        'a second _id written with an escape',
+        '{ "_id": "esv-a", "\\u005fid": ${REST}, "valueBase64": "x" }',
+        { REST: '"esv-evil"' },
+        'writes _id more than once',
+      ],
+      [
+        'a whole value that adds a member',
+        '{ "_id": "esv-a", "valueBase64": ${REST} }',
+        { REST: '"x", "_id": "esv-evil"' },
+        NOT_ONE,
+      ],
+      [
+        'a whole value in Base64 that adds a member',
+        '{ "_id": "esv-a", "valueBase64": ${BASE64:REST} }',
+        { REST: b64('"x", "_id": "esv-evil"') },
+        NOT_ONE,
+      ],
+      [
+        'two placeholders side by side',
+        '{ "_id": "esv-a", "valueBase64": ${A}${B} }',
+        { A: '1', B: '2' },
+        NO_PLACE,
+      ],
+      [
+        'a placeholder behind a sign',
+        '{ "_id": "esv-a", "count": -${A}, "valueBase64": "x" }',
+        { A: '1' },
+        NO_PLACE,
+      ],
+      [
+        'a placeholder for a member name that adds no _id',
+        '{ "_id": "esv-a", ${NAME}: "x" }',
+        { NAME: '"valueBase64"' },
+        NO_PLACE,
+      ],
+      [
+        'members for a form of the _id',
+        '{ "_id": "esv-${ENV}-url", "valueBase64": ${V} }',
+        { ENV: 'dev', V: '"x", "_id": "esv-evil"' },
+        NOT_ONE,
+      ],
+      [
+        'a later value that replaces an earlier one',
+        '{ "_id": "esv-a", "valueBase64": "literal", "description": ${D} }',
+        { D: '"x", "valueBase64": "evil"' },
+        NOT_ONE,
+      ],
     ])(
-      'does not let %s that stands for a whole member change an `_id` that the file writes itself',
-      async (_, placeholder, value) => {
+      'sends nothing for a file with %s',
+      async (_, text, values, sentence) => {
         const { outcomes, seen } = await push(
-          {
-            [`${FOLDER}/a.json`]: `{ "_id": "esv-a", "valueBase64": ${placeholder} }`,
-          },
-          { V: value }
+          { [`${FOLDER}/a.json`]: text },
+          values as unknown as Record<string, string>
         );
 
         expect(seen).toEqual([]);
-        expect(messageOf(outcomes)).toContain(
-          'holds an _id that its placeholders changed'
-        );
+        expect(outcomes).toHaveLength(1);
+        expect(outcomes[0].id).toBe(`${FOLDER}/a.json`);
+        expect(messageOf(outcomes)).toContain(sentence);
+        expect(reachableTextOf(outcomes)).not.toContain('esv-evil');
       }
     );
+
+    it('takes an object or a number for a whole value, which the checks of the members then judge', async () => {
+      const { outcomes, seen } = await push(
+        {
+          [`${FOLDER}/a.json`]:
+            '{ "_id": "esv-a", "valueBase64": "x", "extra": ${OBJECT} }',
+        },
+        { OBJECT: ' {"_id": "esv-evil", "_id2": [1, 2]} ' }
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-a' }]);
+      expect(seen).toEqual([`GET ${ONE('esv-a')}`, `PUT ${ONE('esv-a')}`]);
+    });
 
     it('fails the file whose `_id` names a placeholder without a value and writes the others', async () => {
       const { outcomes, seen } = await push(
@@ -1932,7 +2018,11 @@ describe('pushVariablesConfig', () => {
     });
 
     it.each([
-      ['not JSON', `${CANARY} is not JSON`, 'Error parsing JSON from'],
+      [
+        'not JSON',
+        `${CANARY} is not JSON`,
+        'whose value is not one JSON value',
+      ],
       ['a number', '7', 'holds a valueBase64 that is not a text'],
     ])(
       'fails a file whose value without quotes is %s, and shows nothing of it',
@@ -1985,6 +2075,30 @@ describe('pushVariablesConfig', () => {
         { id: 'esv-b' },
         { id: 'esv-c' },
       ]);
+    });
+
+    it('takes exactly two spellings for two errors, with no selection, and each names the other', async () => {
+      const tenant = tenantWith();
+
+      const outcomes = await pushVariablesConfig({
+        reader: listing({
+          'a.json': plain('esv-a'),
+          'a.JSON': plain('esv-b'),
+        }),
+        state: tenant.state,
+      });
+
+      expect(outcomes.map(({ id }) => id)).toEqual([
+        `${FOLDER}/a.JSON`,
+        `${FOLDER}/a.json`,
+      ]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        `The file ${FOLDER}/a.JSON differs only in the letter case of its ending from ${FOLDER}/a.json,`
+      );
+      expect(everythingOf(outcomes[1].error)).toContain(
+        `The file ${FOLDER}/a.json differs only in the letter case of its ending from ${FOLDER}/a.JSON,`
+      );
+      expect(tenant.seen()).toEqual([]);
     });
 
     it('takes two names that differ in the case of the ending only for errors, reads neither, and writes the others', async () => {
@@ -2075,8 +2189,9 @@ describe.each(['state', 'environment'] as const)(
 
         expect(reads.map(({ id }) => id)).toEqual([path('x'), 'esv-fr']);
         expect(reads[0].error).toBeInstanceOf(FrodoError);
+        // a value that is not one JSON value stops the file before its text is parsed
         expect(reads[0].error?.message).toBe(
-          `Error parsing JSON from ${path('x')}`
+          `The file ${path('x')} holds a placeholder without quotes whose value is not one JSON value.`
         );
         expect(everythingOf(reads[0].error)).not.toContain(FILL_SECRET_START);
         expect(parserErrors(reads[0].error)).toEqual([]);
@@ -2106,7 +2221,9 @@ describe.each(['state', 'environment'] as const)(
         expect(failed?.error).toBeInstanceOf(FrodoError);
         expect(
           chainOf(failed?.error).map((e) => (e as Error).message)
-        ).toContain(`Error parsing JSON from ${path('x')}`);
+        ).toContain(
+          `The file ${path('x')} holds a placeholder without quotes whose value is not one JSON value.`
+        );
         expect(everythingOf(failed?.error)).not.toContain(FILL_SECRET_START);
         expect(parserErrors(failed?.error)).toEqual([]);
         expect(inspect(outcomes, { depth: null })).not.toContain(
@@ -2114,6 +2231,24 @@ describe.each(['state', 'environment'] as const)(
         );
       }
     );
+
+    it('shows no part of a value in the error of the parser, for a JSON value that stands in a wrong place', async () => {
+      const { state } = tenant();
+      restore = holdFillValues(state, mode, {
+        [FILL_NAMES.token]: JSON.stringify(FILL_SECRET),
+      });
+
+      const [read] = await mergeVariablesConfig({
+        reader: readerOf({
+          [path('x')]: `{${members}"z" \${${FILL_NAMES.token}}}`,
+        }),
+        state,
+      });
+
+      expect(read.error?.message).toBe(`Error parsing JSON from ${path('x')}`);
+      expect(everythingOf(read.error)).not.toContain(FILL_SECRET_START);
+      expect(parserErrors(read.error)).toEqual([]);
+    });
 
     it('reads a file that is JSON only after the fill, as the command line always has', async () => {
       const { state } = tenant();

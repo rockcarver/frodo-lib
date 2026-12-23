@@ -953,20 +953,24 @@ function placeholderValue(name: string, state: State): string | undefined {
  * filled from the environment of the process. A name with no value anywhere fails with an error that names it.
  * @param {string} content the raw file content to resolve placeholders in
  * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of a JSON text (see `resolvePlaceholders`), as the pushes of file sets have it. Default: none, and every value is put in as it is, as `readJsonFile` does
+ * @param {(value: string, placeholder: string) => string} formatOutsideString Optional. The same for a placeholder outside a string (see `resolvePlaceholders`). Default: none
  * @returns {string} the content with all placeholders resolved and escaped placeholders unescaped
  */
 export function replaceEnvSpecificValues({
   content,
   state,
   formatInString,
+  formatOutsideString,
 }: {
   content: string;
   state: State;
   formatInString?: (value: string, placeholder: string) => string;
+  formatOutsideString?: (value: string, placeholder: string) => string;
 }): string {
   return resolvePlaceholdersInText({
     content,
     formatInString,
+    formatOutsideString,
     lookup: (name) => {
       const value = placeholderValue(name, state);
       if (value === undefined) {

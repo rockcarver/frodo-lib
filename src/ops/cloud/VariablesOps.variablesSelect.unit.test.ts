@@ -663,6 +663,27 @@ describe('pushVariablesConfig with select', () => {
         'PUT /environment/variables/esv-filled',
       ]);
     });
+
+    it('does not find a variable that only a value would name in a file that writes another id', async () => {
+      const tenant = writing();
+      tenant.state.setEnv(
+        'REST',
+        '"_id": "esv-evil", "valueBase64": "a plain value"'
+      );
+
+      const outcomes = await pushVariablesConfig({
+        reader: readerOf({
+          [`${FOLDER}/esv-a.json`]: '{ "_id": "esv-a", ${REST} }',
+        }),
+        select: { id: 'esv-evil' },
+        state: tenant.state,
+      });
+
+      expect(summaryOf(outcomes)).toEqual([
+        [`${FOLDER}/esv-a.json`, 'error', undefined],
+      ]);
+      expect(tenant.seen()).toEqual([]);
+    });
   });
 
   describe('what is read, and what is not', () => {
