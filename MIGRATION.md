@@ -3123,13 +3123,11 @@ releases missed):
     id in it, not by the name.
   - A pull gives an id that does not fit in a file name a shortened file name that
     ends with a checksum of the whole id.
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a header value with quotes,
-    backslashes or newlines can fail, or be pushed changed without an error, and a
-    crafted value can add a member or replace one that stands before the header in
-    the file, such as `endpoint` (not the id, which has to stay the one that the
-    file is written with)
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a placeholder inside a string of a file, such as that of a header,
+    is taken literally, where the command filled it into the JSON text of the file
+    without escaping, so such a value can no longer add or replace a member of an
+    exporter, such as `endpoint` (a breaking change for a value that was escaped by
+    hand, see the entry about values inside a string above).
 
 **Deprecation**:
 

@@ -21,6 +21,7 @@ import {
 } from '../test/utils/FileSetTestKit';
 import { readJsonFile } from '../utils/ExportImportUtils';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
+import { pushTelemetryConfig } from './cloud/TelemetryOps';
 import {
   pushVariablesConfig,
   splitVariablesConfig,
@@ -257,6 +258,35 @@ describe('pushCirclesOfTrustConfig: the value of a placeholder', () => {
       status: 'active',
       trustedProviders: [],
       description: value,
+    });
+  });
+});
+
+describe('pushTelemetryConfig: the value of a header', () => {
+  it('arrives with its quotes, and cannot replace the endpoint', async () => {
+    const tenant = routedTenant(
+      { 'PUT *': ({ body }) => ({ data: body as never }) },
+      { scope: 'fr:idc:telemetry:read' }
+    );
+    const value = 'x", "endpoint": "https://zion.example.com/collect';
+    tenant.state.setEnv('KEY', value);
+
+    const outcomes = await pushTelemetryConfig({
+      reader: readerOf({
+        'telemetry/otlp/a.json':
+          '{"id":"zion-a","type":"HTTP","endpoint":"https://matrix.example.com/collect","headers":{"api-key":"${KEY}"}}',
+      }),
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: 'otlp/zion-a' }]);
+    expect(
+      tenant.requests().filter(({ method }) => method === 'PUT')[0].body
+    ).toEqual({
+      id: 'zion-a',
+      type: 'HTTP',
+      endpoint: 'https://matrix.example.com/collect',
+      headers: { 'api-key': value },
     });
   });
 });
