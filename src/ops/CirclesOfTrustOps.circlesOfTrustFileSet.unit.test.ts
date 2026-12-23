@@ -688,6 +688,25 @@ describe('the push', () => {
       expect(tenant.seen()).not.toContain(PUT('alpha', 'zion'));
     });
 
+    it('gets no member of the prototype chain when the tenant answers it without a list of its own', async () => {
+      const tenant = tenantWith({ _id: 'zion', status: 'active' });
+      (
+        Object.prototype as unknown as { trustedProviders?: string[] }
+      ).trustedProviders = ['polluted.example.com|saml2'];
+      try {
+        await push(tenant, ['urn:zion:sp|saml2']);
+      } finally {
+        Reflect.deleteProperty(Object.prototype, 'trustedProviders');
+      }
+
+      expect(tenant.seen()).toContain(PUT('alpha', 'zion'));
+      expect(bodiesOf(tenant.requests())[1]).toEqual({
+        _id: 'zion',
+        status: 'active',
+        trustedProviders: ['urn:zion:sp|saml2'],
+      });
+    });
+
     it('gets the members of the file when it holds none', async () => {
       const tenant = tenantWith({ _id: 'zion' });
 
