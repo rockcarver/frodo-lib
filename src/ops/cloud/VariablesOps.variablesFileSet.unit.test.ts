@@ -1954,6 +1954,18 @@ describe('pushVariablesConfig', () => {
       }
     );
 
+    it('counts only the `_id` of the file itself: one of a member below it, or in a text, is not a second one', async () => {
+      const { outcomes } = await push(
+        {
+          [`${FOLDER}/a.json`]:
+            '{ "_id": "esv-a", "extra": [{ "_id": "inner", "text": "\\"_id\\": {" }], "valueBase64": "x" }',
+        },
+        {}
+      );
+
+      expect(outcomes).toEqual([{ id: 'esv-a' }]);
+    });
+
     it('takes an object or a number for a whole value, which the checks of the members then judge', async () => {
       const { outcomes, seen } = await push(
         {
