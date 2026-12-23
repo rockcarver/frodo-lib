@@ -584,10 +584,13 @@ describe('a push with a selection', () => {
   });
 
   it('leaves a resource type file that cannot be used alone when every type that the policies use has a file', async () => {
+    // a policy file that cannot be used names no type, so it needs none
+    const policy = `${AUTHORIZATION('alpha')}/policy-sets/zion-policy-set/policies/x.json`;
     const outcomes = await pushPolicySetsConfig({
       reader: readerOf({
         ...goldenFiles(),
         [TYPE_FILE('alpha', 'broken')]: '{',
+        [policy]: '{',
       }),
       select: { alpha: ['zion-policy-set'] },
       state: emptyTenant().state,
@@ -600,7 +603,9 @@ describe('a push with a selection', () => {
         'the file cannot be used, and every resource type that the selected policies use has a file that can, so this one is left alone',
       ],
     ]);
-    expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    expect(outcomes.filter(({ error }) => error).map(({ id }) => id)).toEqual([
+      policy,
+    ]);
   });
 
   it('keeps the error of a resource type file that cannot be used when a type that a policy uses has no file, and does not push the sets', async () => {
@@ -697,6 +702,29 @@ describe('a push with a selection', () => {
     expect(outcomes).toEqual([]);
     expect(tenant.seen()).toEqual([]);
     expect(asked).toEqual({ read: [], listed: [] });
+  });
+
+  it('reads and writes a folder once when two realms of the selection have it, and gives the second an error', async () => {
+    const tenant = emptyTenant();
+    const { reader, asked } = countingReader({
+      [SET_FILE('root', 'a')]: json({ name: 'a' }),
+    });
+
+    const outcomes = await pushPolicySetsConfig({
+      reader,
+      select: { '/': ['a'], root: ['a'] },
+      state: tenant.state,
+    });
+
+    expect(outcomes.map(({ id, error }) => [id, error?.message])).toEqual([
+      ['root/policy-sets/a', undefined],
+      [
+        'root',
+        'Its folder is the folder of another realm of this push on a file system that ignores case: nothing is read or sent for it.',
+      ],
+    ]);
+    expect(asked.read).toEqual([SET_FILE('root', 'a')]);
+    expect(tenant.seen().join()).not.toContain('/realms/root/realms/');
   });
 
   it('gives a realm of the selection that is not a name its own outcome, and pushes the others', async () => {

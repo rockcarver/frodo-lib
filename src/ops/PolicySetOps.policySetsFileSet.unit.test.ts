@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Constants from '../shared/Constants';
 import {
   amRealm,
   listAnswer,
@@ -312,6 +313,32 @@ describe('splitPolicySetsConfig', () => {
     expect(paths(result).filter((p) => p.includes('resource-types'))).toEqual([
       TYPE_FILE('alpha', 'Zion URL'),
     ]);
+  });
+
+  it('writes no policy of a set whose file another set keeps', () => {
+    const result = splitOf((read) => {
+      read.policySets.push({ ...read.policySets[1], name: 'oauth2scopes' });
+      const lost = { name: 'Lost', applicationName: 'oauth2scopes' };
+      read.policies.push({ ...read.policies[0], ...lost });
+    });
+
+    expect(findingIds(result)).toEqual([
+      'alpha/policies/Lost',
+      'alpha/policy-sets/oauth2scopes',
+    ]);
+    expect(paths(result).filter((path) => path.includes('Lost'))).toEqual([]);
+  });
+
+  it('takes two uuids that differ only in case for one, also under other names', () => {
+    const result = splitOf((read) => {
+      const type = read.resourceTypes[0];
+      read.resourceTypes.push(
+        { ...type, uuid: 'U1', name: 'T 6' },
+        { ...type, uuid: 'u1', name: 'T 7' }
+      );
+    });
+
+    expect(findingIds(result)).toEqual(['alpha/resource-types/u1']);
   });
 
   it('writes no policy whose set is not in the file set, and none whose resource type was not read', () => {
@@ -879,6 +906,9 @@ describe('mergePolicySetsConfig', () => {
       [POLICY_FILE('alpha', 'zion', 'renamed by hand')]: pol('real', 'zion'),
       [`${AUTHORIZATION('alpha')}/policy-sets/zion/notes.json`]: 'x',
       [`${AUTHORIZATION('alpha')}/policy-sets/loose.json`]: 'x',
+      [`${AUTHORIZATION('alpha')}/resource-types/folder.json/x`]: 'x',
+      [`${AUTHORIZATION('alpha')}/policy-sets/zion/policies/folder.json/x`]:
+        'x',
     });
 
     expect(files.resourceTypes.map(({ id }) => id)).toEqual(['u']);
@@ -1031,6 +1061,24 @@ describe('pullPolicySetsConfig', () => {
         GOLDEN
       )
     ).toEqual([]);
+  });
+
+  it('pulls, and pushes, every realm for the key of the default realm', async () => {
+    const realm = Constants.DEFAULT_REALM_KEY;
+    const tenant = routedTenant(goldenRoutes());
+    const pulled = await pullPolicySetsConfig({ realm, state: tenant.state });
+    const outcomes = await pushPolicySetsConfig({
+      reader: readerOf(goldenFiles()),
+      realm,
+      state: routedTenant({ 'GET *': { data: {} }, 'PUT *': { data: {} } })
+        .state,
+    });
+
+    expect(tenant.seen()[0]).toBe(REALMS_ROUTE);
+    expect(pulled.findings).toEqual([]);
+    expect(outcomes.map(({ error }) => error)).toEqual(
+      Array(8).fill(undefined)
+    );
   });
 
   it('gives the same file set when it is run twice', async () => {
@@ -1616,6 +1664,7 @@ describe('pushPolicySetsConfig', () => {
         [POLICY_FILE('alpha', 'constructor', '__proto__')]: json({
           name: '__proto__',
           applicationName: 'constructor',
+          condition: { type: 'Script', scriptId: 'a-script' },
         }),
         [TYPE_FILE('alpha', 'toString')]: json({ uuid: 'toString' }),
       }),
