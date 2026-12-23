@@ -2973,8 +2973,9 @@ releases missed):
   - A push refuses a variable whose description or other text names an ESV that
     the tenant does not hold (`&{esv.<name>}` with no default), as every other
     push of a file set does, unless the state option that allows unresolved ESV
-    placeholders is on. The variables that the same push writes count as held, so
-    one of them may name another.
+    placeholders is on. Every usable variable file of the push counts as held for
+    the whole run, also one whose own write then fails or that the check refuses
+    (a full import follows the same rule), so one variable may name another.
   - A push writes the variables in the order of their ids (the command went in
     the order of the file names).
   - A pull gives an id that does not fit in a file name a shortened file name that
@@ -2983,8 +2984,9 @@ releases missed):
   - A push refuses a file whose `_id` is not one name that a request path can
     hold (the command sent whatever `_id` the file held).
   - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value that holds quotes,
-    backslashes, newlines or JSON cannot be pushed back yet
+    the JSON text of a file without escaping, so a value with quotes,
+    backslashes, newlines or JSON can fail, or be pushed changed without an error,
+    and a crafted value can add a member
     ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
