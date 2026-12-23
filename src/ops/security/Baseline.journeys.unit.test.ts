@@ -291,11 +291,12 @@ describe('a journey that was accepted, scanned again', () => {
 
   it('has the same status when it is looked up by its id', async () => {
     const baseline = await accepted(open());
-    const changed = world(
-      [tree('main', { u: user('m'), m: message() })],
-      [userConfig('u'), messageConfig('m')]
+    // a rename: acknowledged by the ways, where the fingerprint alone would reopen it
+    const renamed = world(
+      [tree('main', { u: user(SUCCESS, 'Who are you') })],
+      [userConfig('u')]
     );
-    const [reported] = (await scan(changed, baseline)).findings;
+    const [reported] = (await scan(renamed, baseline)).findings;
     const found = await findSecurityFinding({
       state,
       realm: 'alpha',
@@ -306,12 +307,14 @@ describe('a journey that was accepted, scanned again', () => {
       readSource: () =>
         readJourneysSecuritySource(
           { state },
-          countingReaders(changed).readers
+          countingReaders(renamed).readers
         ) as Promise<unknown>,
       listers: { journeys: () => ({ ids: ['main'] }) },
       readRealms: async () => ['/alpha'],
     });
-    expect(found.findings).toHaveLength(1);
-    expect(found.findings[0].status).toBe('reopened');
+    expect(found.findings.map((finding) => finding.status)).toEqual([
+      reported.status,
+    ]);
+    expect(reported.status).toBe('acknowledged');
   });
 });

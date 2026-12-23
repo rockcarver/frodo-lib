@@ -1008,7 +1008,6 @@ export function compareSecurityBaseline(
     };
     if (
       !ambiguous &&
-      finding.origin === 'frodo' &&
       JOURNEY_CHECKS.has(finding.check) &&
       (status === 'new' ||
         (returned !== undefined && returned.outcome !== 'withdrawn'))
@@ -1042,14 +1041,17 @@ export function compareSecurityBaseline(
         held: undefined,
         record: remember(entryFromFinding(finding, date), data),
       });
-    else if (untold)
-      planned.push({
-        identity,
-        handle,
-        held: held[0],
-        record: structuredClone(held[1]),
-      });
-    else {
+    else if (untold) {
+      const record = structuredClone(held[1]);
+      // the finding is there, so the record no longer says that it is gone
+      delete record.gone;
+      if (returned !== undefined && returned.outcome !== 'withdrawn') {
+        record.status = 'open';
+        delete record.acknowledgement;
+        delete record.changed;
+      }
+      planned.push({ identity, handle, held: held[0], record });
+    } else {
       const updated: SecurityBaselineFinding = {
         ...structuredClone(held[1]),
         component: securityOwnMember(finding, 'component') as SecurityComponent,

@@ -546,6 +546,41 @@ describe('a record that no finding is about any more', () => {
       expect(recordOf(result.nextBaseline)).not.toHaveProperty('gone');
     });
 
+    it.each([
+      ['resolved', [], 'open'],
+      [
+        'withdrawn',
+        [about(finding(), { read: { 'journey:login': D(10) } })],
+        'acknowledged',
+      ],
+    ])(
+      'while its digest cannot be made, after it was %s, no longer says that it is gone',
+      (_outcome, subjects, status) => {
+        const result = gone(
+          marked(subjects),
+          [about(finding())],
+          { now: LATER },
+          [finding()]
+        );
+        const record = recordOf(result.nextBaseline);
+        expect(record).not.toHaveProperty('gone');
+        expect(record.status).toBe(status);
+        expect(record.read).toEqual({ 'journey:login': D(10) });
+        // what was accepted before it was resolved is not accepted any more
+        expect('acknowledgement' in record).toBe(status === 'acknowledged');
+        // and it can be accepted while the read fails
+        const again = acceptSecurityBaseline(result.nextBaseline, {
+          id: finding().id,
+          reason: 'reviewed',
+          owner: 'owner',
+          now: LATER,
+        });
+        expect(
+          only(compare([finding()], again, [ways(finding())])).status
+        ).toBe('acknowledged');
+      }
+    );
+
     it('is not reopened when an older version has seen it since it was marked', () => {
       const baseline = marked([]);
       recordOf(baseline).lastSeen = '2026-12-24';
