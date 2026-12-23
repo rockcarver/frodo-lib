@@ -78,6 +78,9 @@ import ConnectionProfileOps, {
 } from '../ops/ConnectionProfileOps';
 import ConnectorOps, { Connector } from '../ops/ConnectorOps';
 import EmailTemplateOps, { EmailTemplate } from '../ops/EmailTemplateOps';
+import FileSetPlaceholderOps, {
+  FileSetPlaceholders,
+} from '../ops/FileSetPlaceholderOps';
 import IdmConfigOps, { IdmConfig } from '../ops/IdmConfigOps';
 import IdmCryptoOps, { IdmCrypto } from '../ops/IdmCryptoOps';
 import IdmScriptOps, { IdmScript } from '../ops/IdmScriptOps';
@@ -294,6 +297,7 @@ export type Frodo = {
     ScriptValidation &
     ExportImport &
     FileSetPaths &
+    FileSetPlaceholders &
     Base64 & {
       constants: Constants;
       crypto: FrodoCrypto;
@@ -647,6 +651,7 @@ const FrodoLib = (config: StateInterface = {}): Frodo => {
       ...ScriptValidationUtils(state),
       ...ExportImportUtils(state),
       ...FileSetPathUtils(),
+      ...FileSetPlaceholderOps(state),
       ...Base64Utils(),
       constants: ConstantsImpl,
       crypto: CryptoUtils(),

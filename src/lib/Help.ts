@@ -2099,6 +2099,17 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each folder, in the order of the folder names: the id of the template (the `_id` that its JSON holds, or the text of the file for an `_id` with a placeholder in it), or the path of its JSON when the folder could not be used or its text is JSON only once its placeholders are filled, and the error, if there was one",
   },
   {
+    typeName: "FileSetPlaceholders",
+    methodName: "fillFileSetPlaceholders",
+    signature: "fillFileSetPlaceholders( content: string, options?: { keySets?: boolean } ): string",
+    description: "Fill the placeholders of the text of a file as a push of a file set fills them, without pushing it, for a consumer that decides on what a push will read. `${NAME}` takes the value that the state holds for the name (`setEnv`, `setEnvs`) and, only when the state's switch is on (`setUseProcessEnvironmentForPlaceholders`), the variable of the process; `${BASE64:NAME}` is decoded from Base64; an escaped `\\\\${NAME}` is written as `${NAME}` and not filled. A value whose placeholder stands inside a JSON string is put in as the content of that string, character for character; a value for a whole value, written without quotes, is put in as it is. The pushes of the types with key sets do one thing more: a key set that was escaped by hand for a whole `jwkSet` (`\"jwkSet\": \"${NAME}\"`) is not escaped a second time. Set `keySets` for a file of such a type, and for no other: agents (`pushAgentsConfig`, `pushAiAgentsConfig`, `pushSoftwarePublishersConfig`), CIMD profiles (`pushCimdProfilesConfig`) and trusted JWT issuers (`pushTrustedJwtIssuersConfig`). The text is not parsed, so it need not be JSON. No request is made. `readJsonFile` keeps another rule: it puts every value in as it is.",
+    params: [
+      { name: "content", type: "string", description: "the text of the file, as it is written", required: true },
+      { name: "options", type: "object", description: "Optional. `keySets`: true for a file of a type with key sets. Default: false, the fill of every other push of a file set", required: false },
+    ],
+    returns: "{string} the text with the placeholders filled; it holds the values, so it is as sensitive as they are",
+  },
+  {
     typeName: "IdmConfig",
     methodName: "readManagedObjectTypes",
     signature: "readManagedObjectTypes(): Promise<string[]>",

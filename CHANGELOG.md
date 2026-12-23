@@ -10,6 +10,13 @@ For a per-major summary of breaking changes and how to migrate, see the
 
 ## Unreleased
 
+## [v5.0.0-85] - 2026-12-23
+
+### Added
+- Added support for pulling and pushing authorization policy sets as a library file set, centralizing logic previously managed by frodo-cli commands (#1417).
+- Introduced the ability to pull and push SAML2 providers as a library file set, integrating configuration management into the library (#1416).
+- Implemented `frodo.utils.fillFileSetPlaceholders(content, { keySets? })`, allowing placeholders in file text to be filled as they are during file-set pushes without making any requests (#1421).
+
 ## [v5.0.0-84] - 2026-12-23
 
 ### Added
@@ -3424,6 +3431,7 @@ Frodo supports exporting and importing of ESV secret values. To leave stuartship
 - Fixed problem with adding connection profiles
 - Miscellaneous bug fixes
 
+[v5.0.0-85]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-84...v5.0.0-85
 [v5.0.0-84]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-83...v5.0.0-84
 [v5.0.0-83]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-82...v5.0.0-83
 [v5.0.0-82]: https://github.com/rockcarver/frodo-lib/compare/v5.0.0-81...v5.0.0-82
