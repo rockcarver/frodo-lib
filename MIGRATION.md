@@ -3151,11 +3151,17 @@ releases missed):
   - A set, a policy or a resource type whose name or `uuid` is not one name that a
     request path can hold (a `?`, `#`, `%`, a leading `;`, a blank at either end)
     or holds `${` is a finding of a pull, and no request is sent for it (the
-    command put such a name into the path of a request). A name that holds `C:`
+    command put such a name into the path of a request). A `;` after the start of a
+    name is sent as it is, as by every file-set type. A name that holds `C:`
     gets an encoded file name (the command skipped it with a warning when it
     pulled every set).
   - Of two objects whose files are one file on a file system that ignores case,
     the one whose id sorts first is written and the other is a `collision`.
+  - A realm of a pull, or a realm folder of a push, that is not the name of a
+    realm is a finding or the error of an outcome, and nothing is sent for it (the
+    command failed it in a pull and sent its requests in a push). Of two realms
+    with one folder (`/` and a realm named `root`) only the first is written by a
+    pull, and pushed by a push.
   - A pull owns the folders `policy-sets` and `resource-types` of each realm that
     it read without a finding (the command never removed a file).
   - A push reads all the files before it writes the first object. It writes each
@@ -3186,7 +3192,10 @@ releases missed):
     pull that was given one reads each named set by its name and owns no folder.
     A push reads the folders of the named sets, and of the resource types writes
     those that the named sets and their policies use. There is no selection of a
-    single policy: a caller narrows the result itself.
+    single policy: a caller narrows the result itself. A pull with a selection
+    reads the realms in the order of their folder names and the sets of a realm in
+    the order of their names, each once (the command followed its file and read a
+    repeated name twice).
   - The value of a placeholder inside a string of a file is taken literally,
     where the command filled it into the JSON text of the file without escaping,
     so such a value can no longer add or replace a member of an object, such as
