@@ -2616,6 +2616,10 @@ releases missed):
     `frodo.idm.config.importConfigEntities`, which the command line uses today,
     and `frodo.idm.config.importSubConfigEntity`, still put a value into the text
     as it is (a known limit).
+  - New: `frodo.utils.fillFileSetPlaceholders` fills the text of a file as these
+    pushes fill it, and pushes nothing. A consumer that reads a file itself, to
+    decide what a push of a file set will write or delete, uses it: a copy of the
+    old fill, and `readJsonFile`, can read another file than the push reads.
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret

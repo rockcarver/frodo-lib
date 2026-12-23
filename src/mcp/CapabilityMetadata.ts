@@ -4386,6 +4386,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     excluded: true,
   },
 
+  'utils.fillFileSetPlaceholders': {
+    // What it gives holds the values of the placeholders, which can be secrets
+    // of the server's state (and of its environment, when the switch is on):
+    // a client would ask for `${NAME}` and be answered with the value. It reads
+    // and writes nothing on a tenant; the file-set pushes do the fill themselves.
+    excluded: true,
+  },
+
   'utils.getRealmString': {
     // Converts the current realm path into a TitleCase-concatenated token
     // (e.g. /alpha/beta -> AlphaBeta) purely for Frodo's own
