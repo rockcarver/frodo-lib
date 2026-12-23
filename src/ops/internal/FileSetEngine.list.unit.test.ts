@@ -1698,14 +1698,16 @@ describe('mergeList', () => {
     });
 
     it('refuses an id that a value of the state would change into another: the id of the file is the id that its text holds', async () => {
-      // the value closes the string and adds a second `_id`, which a parse takes for the id of the file
+      // the value makes the name of a member `_id`, which a parse takes for the id of the file. A value cannot add a member
+      // of its own: it is the content of its string
       const given = stateOf();
-      given.setEnv('CANARY_NAME', `${CANARY}","_id":"uilocale/zz-4711`);
+      given.setEnv('MEMBER', '_id');
+      given.setEnv('CANARY_NAME', `uilocale/zz-4711-${CANARY}`);
 
       const [one] = await mergeList({
         ...LOCALES,
         reader: readerOf({
-          'locales/a.json': '{"_id":"uilocale/a","x":"${CANARY_NAME}"}',
+          'locales/a.json': '{"_id":"uilocale/a","${MEMBER}":"${CANARY_NAME}"}',
         }),
         state: given,
       });
