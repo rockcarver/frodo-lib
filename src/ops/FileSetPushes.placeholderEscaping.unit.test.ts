@@ -227,9 +227,11 @@ describe('mergeList: what a value can do to the id of a file', () => {
 });
 
 /**
- * The import of an IDM config object fills the placeholders that are left in the object a second time (a `${NAME}` that a file
- * holds escaped, and the text of a script file, which is read as it is). The pushes of file sets give it the values as the
- * content of the strings they stand in.
+ * The import of an IDM config object fills the placeholders that are left in the object a second time, among them the text of a
+ * script file, which is read as it is. The pushes of file sets give it the values as the content of the strings they stand in.
+ * The values are carried by script files here (and, for the CORS filter, which has none, by a value that names a later one),
+ * so that no test expects an escaped `\\${NAME}` to be filled: that the second fill takes one is a known limit, not wanted
+ * behaviour.
  */
 describe('the second fill of the IDM import, for a file set push', () => {
   const PUT_ANY: Record<string, Route> = {
@@ -242,7 +244,7 @@ describe('the second fill of the IDM import, for a file set push', () => {
 
   const VALUE = `${INJECTION}\n\\n`;
 
-  it('keeps the value literal in the script file of an endpoint and in an escaped placeholder of its JSON', async () => {
+  it('keeps the value literal in the script file of an endpoint', async () => {
     const tenant = routedTenant(PUT_ANY);
     tenant.state.setEnv('NAME', VALUE);
 
@@ -250,7 +252,6 @@ describe('the second fill of the IDM import, for a file set push', () => {
       reader: readerOf({
         'endpoints/zion/zion.json': JSON.stringify({
           _id: 'endpoint/zion',
-          description: '\\${NAME}',
           file: 'zion.js',
           type: 'text/javascript',
         }),
@@ -262,15 +263,16 @@ describe('the second fill of the IDM import, for a file set push', () => {
     expect(outcomes).toEqual([{ id: 'endpoint/zion' }]);
     expect(bodyOfPut(tenant)).toEqual({
       _id: 'endpoint/zion',
-      description: VALUE,
       source: `return "${VALUE}";`,
       type: 'text/javascript',
     });
   });
 
-  it('keeps the value literal in the IDM part of the CORS configuration', async () => {
+  it('lets a value add no member to the IDM part of the CORS configuration', async () => {
     const tenant = routedTenant(PUT_ANY);
-    tenant.state.setEnv('ORIGIN', VALUE);
+    // the second fill takes the names in the order of the state: the value of the first names the second
+    tenant.state.setEnv('ORIGIN', 'see ${LATER}');
+    tenant.state.setEnv('LATER', VALUE);
 
     const outcomes = await pushCorsConfig({
       reader: readerOf({
@@ -279,7 +281,7 @@ describe('the second fill of the IDM import, for a file set push', () => {
           corsServices: [],
           idmCorsConfig: {
             _id: 'servletfilter/cors',
-            initParams: { allowedOrigins: '\\${ORIGIN}' },
+            initParams: { allowedOrigins: '${ORIGIN}' },
           },
         }),
       }),
@@ -287,10 +289,16 @@ describe('the second fill of the IDM import, for a file set push', () => {
     });
 
     expect(outcomes[0]).toEqual({ id: 'servletfilter/cors' });
-    expect(bodyOfPut(tenant)).toEqual({
-      _id: 'servletfilter/cors',
-      initParams: { allowedOrigins: VALUE },
-    });
+    const body = bodyOfPut(tenant) as {
+      initParams: Record<string, string>;
+    };
+    expect(Object.keys(body)).toEqual(['_id', 'initParams']);
+    expect(Object.keys(body.initParams)).toEqual(['allowedOrigins']);
+    // whether the second fill reads the name that a value holds is not what is pinned here: the text stays, or it is filled
+    // literally
+    expect([`see ${VALUE}`, 'see ${LATER}']).toContain(
+      body.initParams.allowedOrigins
+    );
   });
 
   const managedType = (members: Record<string, unknown>) => ({
@@ -298,18 +306,27 @@ describe('the second fill of the IDM import, for a file set push', () => {
     schema: { type: 'object', properties: {} },
     ...members,
   });
+  /** The script of a type as the tenant is sent it. */
+  const script = (source: string) => ({ type: 'text/javascript', source });
   const managedTenant = (objects: unknown[] = []) =>
     routedTenant({
       'GET /openidm/config/managed': { data: { _id: 'managed', objects } },
       'GET /openidm/config/repo.ds': { status: 404, data: { code: 404 } },
       ...PUT_ANY,
     });
+  /** The files of one type, whose script file holds a placeholder for `TITLE`. */
   const managedFiles = () =>
     readerOf({
       'managed-objects/zion_a/zion_a.json': JSON.stringify(
-        managedType({ title: '\\${TITLE}' })
+        managedType({
+          onCreate: { type: 'text/javascript', file: 'zion_a.onCreate.js' },
+        })
       ),
+      'managed-objects/zion_a/zion_a.onCreate.js': 'return "${TITLE}";',
     });
+  /** The type as it is sent when `TITLE` is filled with the value given. */
+  const pushedType = (value: string) =>
+    managedType({ onCreate: script(`return "${value}";`) });
 
   it.each([
     ['a push that merges', false],
@@ -327,11 +344,25 @@ describe('the second fill of the IDM import, for a file set push', () => {
       });
 
       expect(outcomes).toEqual([{ id: 'zion_a' }]);
-      expect(bodyOfPut(tenant).objects).toEqual([
-        managedType({ title: VALUE }),
-      ]);
+      expect(bodyOfPut(tenant).objects).toEqual([pushedType(VALUE)]);
     }
   );
+
+  it('fills the file part of a merging push once: a name that a value holds, and that the fill has passed, adds no member', async () => {
+    const tenant = managedTenant();
+    // the names are taken in the order of the state: `EARLIER` is passed when the value of `TITLE` puts its name into the
+    // script, so a second run over the merged entity would be the one that fills it, as it is, and adds a member
+    tenant.state.setEnv('EARLIER', 'x", "injected": "y');
+    tenant.state.setEnv('TITLE', 'see ${EARLIER}');
+
+    const outcomes = await pushManagedObjectsConfig({
+      reader: managedFiles(),
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: 'zion_a' }]);
+    expect(bodyOfPut(tenant).objects).toEqual([pushedType('see ${EARLIER}')]);
+  });
 
   it('gives the types that the tenant holds back as they are: what the read put a placeholder for is put back', async () => {
     // a value that the read of the tenant finds in the text of another type, written as JSON, is replaced by its name and has
@@ -349,7 +380,7 @@ describe('the second fill of the IDM import, for a file set push', () => {
     expect(outcomes).toEqual([{ id: 'zion_a' }]);
     expect(bodyOfPut(tenant)).toEqual({
       _id: 'managed',
-      objects: [held, managedType({ title: VALUE })],
+      objects: [held, pushedType(VALUE)],
     });
   });
 
@@ -366,14 +397,18 @@ describe('the second fill of the IDM import, for a file set push', () => {
     });
 
     expect(bodyOfPut(tenant).objects).toEqual([
-      managedType({ title: VALUE }),
+      pushedType(VALUE),
       { name: 'zion_b', title: 'kept' },
     ]);
   });
 });
 
-describe('what is not a file set push is unchanged', () => {
-  it('`importConfigEntities` still puts the value into the text as it is', async () => {
+/**
+ * Today's known limit, not wanted behaviour: the paths that are not a push of a file set still put a value into the JSON text
+ * as it is, so a value can add a member there. A follow-up fixes them, and these tests change with it.
+ */
+describe('the known limit of the paths that are not file set pushes', () => {
+  it('`importConfigEntities` does not escape a value yet: a value with a quote fails the import', async () => {
     const state = newState();
     state.setEnv('NAME', 'say "hello"');
 
@@ -386,7 +421,7 @@ describe('what is not a file set push is unchanged', () => {
     ).rejects.toThrow('Error importing idm config entities');
   });
 
-  it('`readJsonFile` still puts the value into the text as it is', () => {
+  it('`readJsonFile` does not escape a value yet: a value can add a member', () => {
     const folder = mkdtempSync(join(tmpdir(), 'frodo-esc-'));
     try {
       const filePath = join(folder, 'a.json');

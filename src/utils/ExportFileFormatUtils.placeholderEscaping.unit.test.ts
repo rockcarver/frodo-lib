@@ -187,6 +187,7 @@ describe('resolvePlaceholders with `formatInString`', () => {
     );
   });
 
+  // the default, which the paths that are not file set pushes use: that a value can add a member there is their known limit
   it('puts every value in as it is without a formatter, as before', () => {
     const filled = resolvePlaceholders({
       content: '{"a": "${A}"}',
