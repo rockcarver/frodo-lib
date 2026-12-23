@@ -3024,6 +3024,17 @@ releases missed):
     never from its name.
   - A push refuses a file whose `_id` is not one name that a request path can
     hold (the command sent whatever `_id` the file held).
+  - A push fills the placeholders of a file before anything of it is read, so a
+    placeholder can stand without quotes for a whole value
+    (`"valueBase64": ${ESV_A}`) and can make the `_id` (`esv-${ENV}-url`), as
+    with the command. The filled `_id` is checked like any other, and an `_id`
+    that the file writes without a placeholder is the one that is written: a
+    value cannot change it. Earlier 5.0.0 prereleases with this push refused
+    both.
+  - A file is read when its name ends in `.json` in any letter case, as the
+    command read it (earlier 5.0.0 prereleases with this push read the lower-case
+    ending only). Two files whose names differ only in the case of the ending are
+    both errors, so that neither is picked without a word.
   - The value of a variable is taken literally, quotes, newlines and JSON text
     included, where the command filled it into the JSON text of the file without
     escaping: a breaking change for a value that was escaped by hand (see the
