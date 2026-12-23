@@ -121,7 +121,7 @@ export function isSecretMemberName(name: string): boolean {
  * @param {number} length how many hexadecimal characters to give
  * @returns {string} the checksum
  */
-function checksumOf(text: string, length: number): string {
+export function checksumOf(text: string, length: number): string {
   return createHash('sha256')
     .update(text, 'utf16le')
     .digest('hex')
@@ -325,6 +325,7 @@ function stepsOf(
  * @param {string} objectName the name of the object, as the tenant has it
  * @param {ReferenceNamer} namer the namer of the pull
  * @param {string} namedMembersBelow Optional. The member of the object below which the names of the members that hold a secret count (a connector keeps its own properties below `configurationProperties`, and its schema has members called like a secret that hold objects); the place of a secret below it is told from there, and a secret elsewhere is told by its whole place. Default: every member counts, and the place is the whole place
+ * @param {(name: string) => boolean} isSecretName Optional. Whether the name of a member is one that holds a secret, for a type in which a name of {@link SECRET_MEMBER_NAMES} means something else. Default: {@link isSecretMemberName}
  * @returns {ReplacedSecret[]} what was replaced, in the order of the walk
  */
 export function replaceSecrets({
@@ -333,12 +334,14 @@ export function replaceSecrets({
   objectName,
   namer,
   namedMembersBelow,
+  isSecretName = isSecretMemberName,
 }: {
   data: Record<string, unknown>;
   typeWord: string;
   objectName: string;
   namer: ReferenceNamer;
   namedMembersBelow?: string;
+  isSecretName?: (name: string) => boolean;
 }): ReplacedSecret[] {
   const replaced: ReplacedSecret[] = [];
   if (!isObject(data)) return replaced;
@@ -354,7 +357,7 @@ export function replaceSecrets({
     const below =
       namedMembersBelow === undefined || path[0] === namedMembersBelow;
     // a secret by the name of the member, or by standing below one
-    const secret = step.secret || (below && isSecretMemberName(key));
+    const secret = step.secret || (below && isSecretName(key));
     const isClearSecret =
       secret &&
       typeof value === 'string' &&
