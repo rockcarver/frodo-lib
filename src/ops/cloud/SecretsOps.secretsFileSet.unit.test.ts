@@ -280,9 +280,10 @@ describe('splitSecretsConfig', () => {
 
     it('leaves out a description, an encoding and `useInPlaceholders` that the entry does not have', () => {
       const { fileSet, findings } = split([
-        { _id: 'esv-a' },
+        { _id: 'esv-a', activeVersion: '1' },
         {
           _id: 'esv-b',
+          activeVersion: '1',
           description: null,
           encoding: null,
           useInPlaceholders: null,
@@ -373,31 +374,16 @@ describe('splitSecretsConfig', () => {
       [
         'numbers of two digits, which are compared as numbers',
         ['10', '9', '2', '1'],
-        '10',
-        ['1', '2', '9', '10'],
+        '2',
+        ['1', '9', '10', '2'],
         [],
       ],
-      [
-        'an active version that is none of them',
-        ['3', '2'],
-        '9',
-        ['2', '3'],
-        [],
-      ],
-      ['no active version', ['3', '2'], undefined, ['2', '3'], []],
       [
         'destroyed versions, which leave no gap in the numbers',
         ['4', '3', '2', '1'],
         '4',
         ['1', '4'],
         ['3', '2'],
-      ],
-      [
-        'an active version that is destroyed',
-        ['3', '2', '1'],
-        '3',
-        ['1', '2'],
-        ['3'],
       ],
     ])(
       'numbers the versions from the oldest to the newest, the active one last: %s',
@@ -417,6 +403,114 @@ describe('splitSecretsConfig', () => {
         );
       }
     );
+  });
+
+  describe('a secret whose tenant names no active version among the versions that are not destroyed', () => {
+    const notice = {
+      kind: 'notice',
+      id: 'esv-a',
+      message:
+        'the tenant names no active version among the versions that are not destroyed, so the newest version that is not disabled is numbered last',
+    };
+    // [tenant number, status], newest first as the tenant answers; the file is read back by the statuses
+    it.each<[string, string | undefined, [string, string][], string[]]>([
+      [
+        'there is none, and the newest is enabled',
+        undefined,
+        [
+          ['3', 'ENABLED'],
+          ['2', 'DISABLED'],
+          ['1', 'ENABLED'],
+        ],
+        ['1', '2', '3'],
+      ],
+      [
+        'there is none, and the newest is disabled',
+        undefined,
+        [
+          ['3', 'DISABLED'],
+          ['2', 'ENABLED'],
+          ['1', 'ENABLED'],
+        ],
+        ['1', '3', '2'],
+      ],
+      [
+        'it is none of the versions, and the two newest are disabled',
+        '9',
+        [
+          ['3', 'DISABLED'],
+          ['2', 'DISABLED'],
+          ['1', 'ENABLED'],
+        ],
+        ['2', '3', '1'],
+      ],
+      [
+        'it is destroyed, and the newest is disabled',
+        '4',
+        [
+          ['4', 'DESTROYED'],
+          ['3', 'DISABLED'],
+          ['2', 'ENABLED'],
+          ['1', 'DISABLED'],
+        ],
+        ['1', '3', '2'],
+      ],
+    ])(
+      'numbers the newest version that is not disabled last, and says so, when %s',
+      (_, activeVersion, tenant, expected) => {
+        const { fileSet, findings } = split(
+          [secret('esv-a', { activeVersion })],
+          {
+            'esv-a': tenant.map(([number, status]) =>
+              version(number, status, {})
+            ),
+          }
+        );
+
+        const statusOf = new Map(tenant);
+        expect(contentOf(fileSet, 'esv-a').versions).toEqual(
+          expected.map((number, index) => ({
+            status: statusOf.get(number),
+            valueBase64: `\${ESV_A_${index + 1}}`,
+            version: String(index + 1),
+          }))
+        );
+        expect(findings).toEqual([notice]);
+        // a notice says nothing is missing: the folder is owned
+        expect(fileSet.ownedFolders).toEqual([FOLDER]);
+      }
+    );
+
+    it('is a finding and no file when every version that is not destroyed is disabled', () => {
+      const { fileSet, findings } = split(
+        [secret('esv-a', { activeVersion: undefined }), secret('esv-b')],
+        { 'esv-a': [version('2', 'DISABLED'), version('1', 'DISABLED')] }
+      );
+
+      expect(pathsOf(fileSet)).toEqual([`${FOLDER}/esv-b.json`]);
+      expect(fileSet.ownedFolders).toEqual([]);
+      expect(findings).toEqual([
+        {
+          kind: 'refused',
+          id: 'esv-a',
+          message:
+            'the tenant names no active version, and every version that is not destroyed is disabled',
+        },
+      ]);
+    });
+
+    it('keeps the version that the tenant has active last when it is disabled, with no finding', () => {
+      const { fileSet, findings } = split(
+        [secret('esv-a', { activeVersion: '2' })],
+        { 'esv-a': [version('2', 'DISABLED'), version('1', 'ENABLED')] }
+      );
+
+      expect(findings).toEqual([]);
+      expect(contentOf(fileSet, 'esv-a').versions).toEqual([
+        { status: 'ENABLED', valueBase64: '${ESV_A_1}', version: '1' },
+        { status: 'DISABLED', valueBase64: '${ESV_A_2}', version: '2' },
+      ]);
+    });
   });
 
   describe('a secret with no version to write', () => {
@@ -680,12 +774,22 @@ describe('splitSecretsConfig', () => {
           const result = splitSecretsConfig({
             secrets: page([{}, { _id: 'esv-own' }]),
             versions: new Map([
-              ['esv-own', [{ version: '2', status: 'ENABLED' }]],
+              [
+                'esv-own',
+                [
+                  { version: '2', status: 'ENABLED' },
+                  { version: '1', status: 'ENABLED' },
+                ],
+              ],
             ]),
           });
 
           expect(pathsOf(result.fileSet)).toEqual([`${FOLDER}/esv-own.json`]);
-          expect(kindsOf(result.findings)).toEqual([['unreadable', undefined]]);
+          // the entry names no active version of its own, so the newest comes last and the split says so
+          expect(kindsOf(result.findings)).toEqual([
+            ['unreadable', undefined],
+            ['notice', 'esv-own'],
+          ]);
           expect(JSON.parse(result.fileSet.files[0].content)).toEqual({
             _id: 'esv-own',
             versions: [
@@ -693,6 +797,11 @@ describe('splitSecretsConfig', () => {
                 status: 'ENABLED',
                 valueBase64: '${ESV_OWN_1}',
                 version: '1',
+              },
+              {
+                status: 'ENABLED',
+                valueBase64: '${ESV_OWN_2}',
+                version: '2',
               },
             ],
           });
@@ -744,6 +853,20 @@ describe('splitSecretsConfig', () => {
         }
       }
     );
+
+    it('refuses an id that is not one name with the message of the engine, not with one about its placeholder', () => {
+      const { findings } = split([secret('../esv-a')]);
+
+      expect(findings).toEqual([
+        {
+          kind: 'refused',
+          id: '../esv-a',
+          message: expect.stringMatching(
+            /^its id is not an id of this type: it is not one name \(/
+          ),
+        },
+      ]);
+    });
 
     it('refuses the id that sorts later of two ids whose placeholder is one, in any order of the answer', () => {
       const ids = ['esv-a', 'esv-A', 'esv-b-c', 'esv-b_c'];

@@ -1590,7 +1590,8 @@ export async function pruneVersionsOfSecret({
 //
 // The versions that a file holds are numbered from the oldest (`1`) to the newest, the destroyed ones left out, and the version
 // that the tenant has active comes last. A push writes the versions in the order of their numbers, so the last one that it writes
-// is the one that was active.
+// is the one that was active. When the tenant names none of those versions as active, the newest one that is not disabled comes
+// last, and the split says so in a finding.
 
 /** The folder of the secrets in a file set. */
 const SECRETS_FOLDER = 'esvs/secrets';
@@ -1682,16 +1683,17 @@ function versionNumberOf(value: unknown): number | undefined {
 
 /**
  * The versions of one secret that its file holds, in the order of their numbers: the destroyed ones are left out, and the version
- * that the tenant has active comes last. Only the members `version` and `status` of an entry are read, as plain values of the
- * entry itself.
+ * that the tenant has active comes last. When the active version is not one of them (there is none, it cannot be read, or it is
+ * destroyed), the newest version that is not disabled comes last, with a notice; a secret that has no such version cannot be
+ * written then. Only the members `version` and `status` of an entry are read, as plain values of the entry itself.
  * @param {unknown} answer what the tenant answered for the versions of the secret
  * @param {unknown} activeVersion the active version of the secret, as the list of the secrets has it
- * @returns {{ versions: SecretVersionRead[] } | SecretVersionsProblem} the versions, or why they cannot be written
+ * @returns {{ versions: SecretVersionRead[]; notice?: string } | SecretVersionsProblem} the versions, with a sentence when the last one is not one that the tenant named, or why they cannot be written
  */
 function versionsOfSecretAnswer(
   answer: unknown,
   activeVersion: unknown
-): { versions: SecretVersionRead[] } | SecretVersionsProblem {
+): { versions: SecretVersionRead[]; notice?: string } | SecretVersionsProblem {
   if (answer === undefined) {
     return { kind: 'unreadable', message: 'its versions could not be read' };
   }
@@ -1741,9 +1743,27 @@ function versionsOfSecretAnswer(
   }
   // the version that the tenant has active goes last: a push writes the versions in the order of their numbers
   const active = versionNumberOf(activeVersion);
-  const place = versions.findIndex(({ number }) => number === active);
-  if (place >= 0) versions.push(...versions.splice(place, 1));
-  return { versions };
+  const named = versions.findIndex(({ number }) => number === active);
+  // when none is named, the newest version that is not disabled goes last
+  const last =
+    named >= 0
+      ? named
+      : versions.map(({ status }) => status !== 'DISABLED').lastIndexOf(true);
+  if (last < 0) {
+    return {
+      kind: 'refused',
+      message:
+        'the tenant names no active version, and every version that is not destroyed is disabled',
+    };
+  }
+  versions.push(...versions.splice(last, 1));
+  return named >= 0
+    ? { versions }
+    : {
+        versions,
+        notice:
+          'the tenant names no active version among the versions that are not destroyed, so the newest version that is not disabled is numbered last',
+      };
 }
 
 /** Whether a copy of an entry of the list holds an id that is a text that is not empty. */
@@ -1778,7 +1798,8 @@ function problemOfSecretEntry(
  * `valueBase64`), or, when only the active version is taken, `valueBase64`. Every `valueBase64` is a placeholder,
  * `${ESV_<ID>_<n>}` or `${ESV_<ID>}`, and never a value. The versions that are destroyed are left out; the others are numbered
  * from the oldest (`1`) to the newest, and the version that the tenant has active comes last (see `mergeSecretsConfig`, which
- * gives them in this order).
+ * gives them in this order). When the tenant names none of these versions as active, the newest one that is not disabled comes
+ * last and the secret has a finding of the kind `notice`; when every one of them is disabled then, the secret has no file.
  *
  * Pure: it reads no tenant and no file, prints nothing, and what it is given is not changed; only the members that an object holds
  * itself are read, as plain values. What could not be written is a finding and not thrown, so that one bad secret does not stop
@@ -1867,6 +1888,14 @@ export function splitSecretsConfig(options: {
         id,
         (read as { versions: SecretVersionRead[] }).versions
       );
+      // the secret is written, and the caller is told that the tenant did not name the version that comes last
+      if (Object.hasOwn(read, 'notice')) {
+        mine.push({
+          kind: 'notice',
+          id,
+          message: (read as { notice: string }).notice,
+        });
+      }
     } else {
       drop(read as SecretVersionsProblem);
     }
