@@ -7,7 +7,7 @@
       "assertionContent": {
         "basicAuthentication": {
           "enabled": true,
-          "password": "&{esv.saml.provider.alpha.urn.matrix.sp.serviceprovider.assertioncontent.basicauthentication.password}",
+          "password": "&{esv.saml.provider.alpha.urn.matrix.sp.serviceprovider.assertioncontent.basicauthentication.f36e8016}",
           "userName": "matrix"
         }
       },

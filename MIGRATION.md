@@ -3143,11 +3143,14 @@ releases missed):
     application of secure attribute exchange
     (`applicationSecurityConfiguration`) or a password of basic authentication,
     is written as a reference to an ESV,
-    `&{esv.saml.provider.<realm>.<entity id>.<place of the value>}` (a long name
-    is cut and ends with a checksum), so that each realm has its own ESVs and the
-    names do not depend on which realms a pull covers, with a `notice` finding
-    that names the place and never the value. The command wrote the value as the
-    tenant answered it. Put the value into the ESV of that name before a push; a
+    `&{esv.saml.provider.<realm>.<entity id>.<place of the value>.<checksum>}`,
+    with a `notice` finding that names the place and never the value. The
+    checksum is made of the realm, the entity id and the place as they are (the
+    first 8 hexadecimal characters of a SHA-256), so two providers or realms
+    never share an ESV (`urn:a-b` and `urn:a.b` give the same words), and a name
+    does not depend on which other providers or realms a pull or a `select`
+    covers. A name of more than 100 characters is cut and ends with a checksum
+    of the whole name. The command wrote the value as the tenant answered it. Put the value into the ESV of that name before a push; a
     push sends what the file holds. A member called `key` is no secret: it names
     an entry of a map. Whether the tenant reads a reference in each of these
     places was not tried on a tenant.

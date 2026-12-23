@@ -121,7 +121,7 @@ export function isSecretMemberName(name: string): boolean {
  * @param {number} length how many hexadecimal characters to give
  * @returns {string} the checksum
  */
-function checksumOf(text: string, length: number): string {
+export function checksumOf(text: string, length: number): string {
   return createHash('sha256')
     .update(text, 'utf16le')
     .digest('hex')

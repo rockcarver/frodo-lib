@@ -8,7 +8,7 @@
         "saeConfiguration": {
           "applicationSecurityConfiguration": [
             {
-              "secret": "&{esv.saml.provider.alpha.https.zion.example.com.saml2.identityprovider.advanced.saeconfigura.5e2836fc}",
+              "secret": "&{esv.saml.provider.alpha.https.zion.example.com.saml2.identityprovider.advanced.saeconfigura.9671944e}",
               "type": "symmetric",
               "url": "https://matrix.example.com/app"
             }

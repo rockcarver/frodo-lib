@@ -85,6 +85,7 @@ import {
   wrapFailure,
 } from './internal/OperationNotAvailable';
 import {
+  checksumOf,
   createReferenceNamer,
   isObject,
   isSecretMemberName,
@@ -216,7 +217,7 @@ export type Saml2 = {
     resultCallback?: ResultCallback<Saml2ProviderSkeleton>
   ): Promise<Saml2ProviderSkeleton[]>;
   /**
-   * Pull the SAML2 entity providers of every realm (or of one realm) as a file set. The file set holds one file for each provider, `realms/<realm folder>/realm-config/saml/hosted/<name>.json` or `.../saml/remote/<name>.json`, where the folder of the root realm is `root`, and owns both folders of every realm that was read, also when the realm has no provider. A file holds `config`, the provider as the tenant answers it, and `metadata`, its metadata as `getSaml2ProviderMetadata` reads it, without the blank lines between markup lines (`removeBlankMarkupLines`) and with every tab as four spaces. The name of a file is the entity id with `_` for every character that a file name cannot hold; a name that does not fit in a file name is shortened and ends with a checksum of the complete entity id. The pull lists the providers of a realm with `readSaml2ProviderStubs`, one request for each realm, and then reads each provider by its location and id, and its metadata, in the order of the entity ids: for one provider the requests are those of `exportSaml2Provider` without its dependencies, the export that this pull replaces, except that a pull of every provider takes the stub of each from the list. The file keeps `_rev`, leaves out the modified properties, has the keys in order and every `${` escaped, so that a push reads it as text. A secret is never written in the clear: a value at a member whose name is that of a secret (`key` is none: it names an entry of a map in a provider), for example the secret of an application of secure attribute exchange (`applicationSecurityConfiguration`) or a password of basic authentication, is written as a reference to an ESV, `&{esv.saml.provider.<realm>.<entity id>.…}`, with a `notice` finding that names the place and the reference and never the value. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a provider that cannot be read, one whose entity id holds `${`, a control character or a lone surrogate (no request is sent for it), and one whose file name another provider of the same folder has (the entity id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read (also because the answer is not a page or is cut) is a finding that names its folder, and the other realms are still pulled; it owns no folder. A realm that the deployment does not offer SAML2 providers in is a `notice` finding and owns no folder, the root realm of a Cloud deployment is never read, and a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The id of a finding is `<realm folder>/<entity id>`, and `<realm folder>` for a finding about the realm. The scripts that a provider names are not in the file set. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the SAML2 entity providers of every realm (or of one realm) as a file set. The file set holds one file for each provider, `realms/<realm folder>/realm-config/saml/hosted/<name>.json` or `.../saml/remote/<name>.json`, where the folder of the root realm is `root`, and owns both folders of every realm that was read, also when the realm has no provider. A file holds `config`, the provider as the tenant answers it, and `metadata`, its metadata as `getSaml2ProviderMetadata` reads it, without the blank lines between markup lines (`removeBlankMarkupLines`) and with every tab as four spaces. The name of a file is the entity id with `_` for every character that a file name cannot hold; a name that does not fit in a file name is shortened and ends with a checksum of the complete entity id. The pull lists the providers of a realm with `readSaml2ProviderStubs`, one request for each realm, and then reads each provider by its location and id, and its metadata, in the order of the entity ids: for one provider the requests are those of `exportSaml2Provider` without its dependencies, the export that this pull replaces, except that a pull of every provider takes the stub of each from the list. The file keeps `_rev`, leaves out the modified properties, has the keys in order and every `${` escaped, so that a push reads it as text. A secret is never written in the clear: a value at a member whose name is that of a secret (`key` is none: it names an entry of a map in a provider), for example the secret of an application of secure attribute exchange (`applicationSecurityConfiguration`) or a password of basic authentication, is written as a reference to an ESV, `&{esv.saml.provider.<realm>.<entity id>.<place>.<checksum>}` (the checksum of the three, so that two providers or realms never share one and a name does not depend on what else is pulled; a long name is cut and ends with a checksum), with a `notice` finding that names the place and the reference and never the value. What cannot be read or written is a finding and not an error, so one bad entry does not stop the others: a provider that cannot be read, one whose entity id holds `${`, a control character or a lone surrogate (no request is sent for it), and one whose file name another provider of the same folder has (the entity id that sorts first keeps it, also on a file system that ignores case). A realm that cannot be read (also because the answer is not a page or is cut) is a finding that names its folder, and the other realms are still pulled; it owns no folder. A realm that the deployment does not offer SAML2 providers in is a `notice` finding and owns no folder, the root realm of a Cloud deployment is never read, and a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The id of a finding is `<realm folder>/<entity id>`, and `<realm folder>` for a finding about the realm. The scripts that a provider names are not in the file set. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {Record<string, string[]>} select Optional. The entity ids of the providers to read, for each realm; the list is not read, each provider is asked for by its entity id and then read, a realm that it does not name is not read, and the set owns no folder, so that a caller that cleans owned folders removes nothing that the selection did not name. A realm of the selection is compared by its folder (`/alpha` is `alpha`). With `realm`, only that realm of the selection is read; a provider that is named in no realm that is read (the selection names none for `realm`, or one is named in the root realm of a Cloud deployment) is an `unreadable` finding. An entity id that no provider of the realm has, that more than one has, or that holds `${` or a control character, is a finding for it. A selection that is not an object of lists of texts (a getter, a list with a hole, a revoked `Proxy`) is one `refused` finding and no request is sent; it counts only as a plain value of its own
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
@@ -1674,26 +1675,36 @@ const saml2ProvidersSpecOf: RealmSpecOf = ({ realmFolder, group }) => ({
 });
 
 /**
+ * The namer of the references of the providers: every name ends with a checksum of the realm, the entity id and the place. The
+ * words of a name cannot be taken apart again (every punctuation mark is a dot and case is lost, so `urn:a-b` and `urn:a.b` have
+ * the same words), and a checksum only where two names meet would be missing in a pull that sees one of the two. So two
+ * providers never share a reference, and the name of one does not depend on what else a pull covers.
+ * @returns {ReferenceNamer} the namer
+ */
+function providerReferenceNamer(): ReferenceNamer {
+  const namer = createReferenceNamer();
+  return {
+    nameOf: (words, original) =>
+      namer.nameOf(`${words}.${checksumOf(original, 8)}`, original),
+  };
+}
+
+/**
  * The step of a pull that takes the `_id` that the engine named and ordered the file by off the data of the file, and replaces the
- * secrets of the provider by references to ESVs, with a notice for each. The name of a reference holds the realm and the entity
- * id, and each realm has its own namer, so that the names of a realm are the same whichever other realms the pull covers. A
- * member called `key` is no secret in a provider: it names an entry of a map (attributes, name id values, authentication
- * contexts). Make one step for each pull and each split.
+ * secrets of the provider by references to ESVs, with a notice for each (see `providerReferenceNamer` for their names). A member
+ * called `key` is no secret in a provider: it names an entry of a map (attributes, name id values, authentication contexts).
+ * Make one step for each pull and each split.
  * @returns {AfterOverrides} the step
  */
 function providerAfterOverrides(): AfterOverrides {
-  const namers = new Map<string, ReferenceNamer>();
+  const namer = providerReferenceNamer();
   return ({ id, data, realm }) => {
     delete data._id;
-    let namer = namers.get(realm);
-    if (namer === undefined) {
-      namer = createReferenceNamer();
-      namers.set(realm, namer);
-    }
     return replaceSecrets({
       data,
       typeWord: 'saml.provider',
-      objectName: `${realm}/${id}`,
+      // the words of both are in the name; the character between them is in neither, so the checksum tells them apart
+      objectName: `${realm}\u0000${id}`,
       namer,
       namedMembersBelow: 'config',
       isSecretName: (name) => name !== 'key' && isSecretMemberName(name),

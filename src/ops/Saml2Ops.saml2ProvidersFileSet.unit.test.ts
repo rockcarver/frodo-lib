@@ -859,12 +859,12 @@ describe('the secrets of a provider', () => {
       applicationSecurityConfiguration: [
         {
           secret:
-            '&{esv.saml.provider.alpha.urn.a.advanced.saeconfiguration.applicationsecurityconfiguration.0.secret}',
+            '&{esv.saml.provider.alpha.urn.a.advanced.saeconfiguration.applicationsecurityconfiguration.0.df534764}',
         },
       ],
     });
     expect(written(result).basicAuthentication.password).toBe(
-      '&{esv.saml.provider.alpha.urn.a.basicauthentication.password}'
+      '&{esv.saml.provider.alpha.urn.a.basicauthentication.password.88c72b09}'
     );
     expect(result.findings.map(({ kind }) => kind)).toEqual([
       'notice',
@@ -918,33 +918,41 @@ describe('the secrets of a provider', () => {
 });
 
 describe('the names of the references of a secret', () => {
-  const secretOf = (entityId: string) => ({
+  const secretOf = (
+    entityId: string,
+    config: Record<string, unknown> = {}
+  ) => ({
     location: 'hosted',
-    config: { entityId, password: 'sample-value' },
+    config: {
+      entityId,
+      ...(Object.keys(config).length ? config : { password: 'sample-value' }),
+    },
     metadata: ['<a/>'],
   });
+  /** The reference of the first secret of each file of a split, by the file. */
   const textsOf = (providers: Record<string, unknown[]>) =>
     splitSaml2ProvidersConfig({ providers }).fileSet.files.map(
-      ({ path, content }) => [
-        path,
-        JSON.parse(content).config.password as string,
-      ]
+      ({ path, content }) => [path, /&\{esv\.[^}]+\}/.exec(content)[0]]
     );
+  const nameAlone = (realm: string, provider: object): string =>
+    textsOf({ [realm]: [provider] })[0][1];
 
-  it('hold the realm, and are the same whichever realms a pull covers', () => {
+  // the checksums are those of an independent implementation (Python 3, hashlib): SHA-256 of the realm, the entity id and the
+  // place as UTF-16LE
+  it('hold the realm and end with a checksum, and are the same whichever realms a pull covers', () => {
     const alpha = textsOf({ alpha: [secretOf('urn:x')] });
     const bravo = textsOf({ bravo: [secretOf('urn:x')] });
 
     expect(alpha).toEqual([
       [
         `${FOLDER('alpha', 'hosted')}/urn_x.json`,
-        '&{esv.saml.provider.alpha.urn.x.password}',
+        '&{esv.saml.provider.alpha.urn.x.password.0cb4b4cc}',
       ],
     ]);
     expect(bravo).toEqual([
       [
         `${FOLDER('bravo', 'hosted')}/urn_x.json`,
-        '&{esv.saml.provider.bravo.urn.x.password}',
+        '&{esv.saml.provider.bravo.urn.x.password.91d64f15}',
       ],
     ]);
     expect(
@@ -956,34 +964,106 @@ describe('the names of the references of a secret', () => {
   });
 
   it('are given to one entity id in four realms, one each', () => {
-    const realms = ['alpha', 'bravo', 'charlie', 'delta'];
-
     const result = textsOf(
-      Object.fromEntries(realms.map((realm) => [realm, [secretOf('urn:x')]]))
+      Object.fromEntries(
+        ['alpha', 'bravo', 'charlie', 'delta'].map((realm) => [
+          realm,
+          [secretOf('urn:x')],
+        ])
+      )
     );
 
-    expect(result.map(([, name]) => name)).toEqual(
-      realms.map((realm) => `&{esv.saml.provider.${realm}.urn.x.password}`)
-    );
+    expect(result.map(([, name]) => name)).toEqual([
+      '&{esv.saml.provider.alpha.urn.x.password.0cb4b4cc}',
+      '&{esv.saml.provider.bravo.urn.x.password.91d64f15}',
+      '&{esv.saml.provider.charlie.urn.x.password.17edd5a9}',
+      '&{esv.saml.provider.delta.urn.x.password.a85c84d6}',
+    ]);
   });
 
-  it('do not depend on the other realms even when the words of a realm and an entity id cross', () => {
-    const alone = textsOf({ 'alpha-x': [secretOf('y')] });
+  const long = `urn:${'z'.repeat(150)}`;
 
-    expect(
-      textsOf({ alpha: [secretOf('x:y')], 'alpha-x': [secretOf('y')] })
-    ).toContainEqual(alone[0]);
+  it.each([
+    ['punctuation', ['alpha', 'urn:x-sp'], ['alpha', 'urn:x.sp'], 2],
+    ['their case', ['alpha', 'urn:X'], ['alpha', 'urn:x'], 1],
+    [
+      'what a long name cuts off',
+      ['alpha', `${long}a`],
+      ['alpha', `${long}b`],
+      2,
+    ],
+    [
+      'punctuation that a long name cuts off',
+      ['alpha', `${long}-a`],
+      ['alpha', `${long}.a`],
+      2,
+    ],
+    [
+      'where the realm ends and the entity id starts',
+      ['alpha', 'x:y'],
+      ['alpha-x', 'y'],
+      2,
+    ],
+    [
+      'where a realm path ends and the entity id starts',
+      ['a/b', 'c'],
+      ['a', 'b/c'],
+      2,
+    ],
+  ] as const)(
+    'are not shared by two providers that differ only in %s, and each is the same alone as with the other',
+    (_what, one, two, files) => {
+      const names = [one, two].map(([realm, entityId]) =>
+        nameAlone(realm, secretOf(entityId))
+      );
+      const providers: Record<string, unknown[]> = {};
+      for (const [realm, entityId] of [one, two]) {
+        (providers[realm] ??= []).push(secretOf(entityId));
+      }
+
+      const together = textsOf(providers).map(([, name]) => name);
+
+      expect(names[0]).not.toBe(names[1]);
+      // two ids that differ only in case are one file, which holds the name of the one that is kept
+      expect(together).toHaveLength(files);
+      for (const name of together) expect(names).toContain(name);
+      // `&{`, a name of at most 100 characters and `}`
+      for (const name of names) expect(name.length).toBeLessThanOrEqual(103);
+    }
+  );
+
+  it('are not shared by two places that read as the same words after their entity ids', () => {
+    const one = nameAlone('alpha', secretOf('urn:a', { x: { password: 'v' } }));
+    const two = nameAlone('alpha', secretOf('urn:a:x', { password: 'v' }));
+
+    expect(one).not.toBe(two);
   });
 
-  it('are not shared by two providers of one realm whose entity ids have the same words', () => {
-    const names = textsOf({
-      alpha: [secretOf('urn:x-sp'), secretOf('urn:x.sp')],
-    }).map(([, name]) => name);
+  it('are the same in a pull that `select` narrows to one of two providers with the same words as in a pull of both', async () => {
+    const provider = (entityId: string): Provider => ({
+      location: 'hosted',
+      config: { _id: b64u(entityId), entityId, password: 'sample-value' },
+      metadata: ['<a/>'],
+    });
+    const providers = { alpha: [provider('urn:x-sp'), provider('urn:x.sp')] };
+    const both = await pullSaml2ProvidersConfig({
+      realm: 'alpha',
+      state: routedTenant(readRoutes(providers)).state,
+    });
 
-    expect(names[0]).toBe('&{esv.saml.provider.alpha.urn.x.sp.password}');
-    expect(names[1]).toMatch(
-      /^&\{esv\.saml\.provider\.alpha\.urn\.x\.sp\.password\.[0-9a-f]{8}\}$/
-    );
+    for (const one of providers.alpha) {
+      const named = await pullSaml2ProvidersConfig({
+        select: { alpha: [one.config.entityId] },
+        state: routedTenant({
+          ...readRoutes(providers),
+          [`GET ${amRealm('alpha')}/realm-config/saml2?_queryFilter=entityId*`]:
+            listAnswer(stubOf(one)),
+        }).state,
+      });
+
+      expect(named.fileSet.files).toHaveLength(1);
+      expect(both.fileSet.files).toContainEqual(named.fileSet.files[0]);
+    }
   });
 
   it('are the same for a pull of the tenant of one realm, of the other, of both and of named providers, and a push writes only those of the realm that it pushes', async () => {
@@ -1030,7 +1110,7 @@ describe('the names of the references of a secret', () => {
     const tenant = routedTenant(
       {
         [CREATE_HOSTED('bravo')]: { status: 201, data: {} },
-        ...esvListRoutes(['esv-saml-provider-bravo-urn-x-password']),
+        ...esvListRoutes(['esv-saml-provider-bravo-urn-x-password-91d64f15']),
       },
       { scope: SCOPE_WITH_ESV_READ }
     );
@@ -1048,7 +1128,7 @@ describe('the names of the references of a secret', () => {
       {
         _id: b64u('urn:x'),
         entityId: 'urn:x',
-        password: '&{esv.saml.provider.bravo.urn.x.password}',
+        password: '&{esv.saml.provider.bravo.urn.x.password.91d64f15}',
       },
     ]);
   });
