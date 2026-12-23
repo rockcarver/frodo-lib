@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the telemetry exporters, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -59,6 +59,7 @@ import {
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
+import { pushTelemetryConfig } from './cloud/TelemetryOps';
 import { pushVariablesConfig } from './cloud/VariablesOps';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { pushConnectorDefinitionsConfig } from './ConnectorOps';
@@ -312,6 +313,17 @@ const ROWS: Row[] = [
     },
   },
   {
+    type: 'telemetry',
+    id: 'otlp/zion',
+    files: {
+      'telemetry/otlp/zion.json': textOf({
+        id: 'zion',
+        note: `${BODY} \${B1R3_FILLED}`,
+      }),
+    },
+    push: ({ reader, state }) => pushTelemetryConfig({ reader, state }),
+  },
+  {
     // a mapping that is a configuration of its own is one write; a legacy mapping is read first, which fails before its body is sent
     type: 'connector mappings',
     id: 'zion',
@@ -550,7 +562,7 @@ function stateFor(host: string): State {
     access_token: TOKEN,
     token_type: 'Bearer',
     scope:
-      'fr:am:* fr:idm:* fr:idc:esv:update fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
+      'fr:am:* fr:idm:* fr:idc:esv:update fr:idc:telemetry:read fr:idc:cookie-domain:* fr:idc:content-security-policy:*',
     expires_in: 3600,
     expires: Date.now() + 60 * 60 * 1000,
   } as never);
@@ -1148,6 +1160,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'remote proxies': 'remote-proxies',
   'connector mappings': 'connector-mappings',
   variables: 'variables',
+  telemetry: 'telemetry',
   'cookie domains': 'cookie-domains',
   'enforced content security policy': 'csp',
   'report-only content security policy': 'csp',
@@ -1202,6 +1215,7 @@ const TYPES_THAT_LIST = new Set([
   'remote proxies',
   'connector mappings',
   'variables',
+  'telemetry',
   'trusted JWT issuers',
   'agents',
   'CIMD profiles',
