@@ -3582,8 +3582,9 @@ releases missed):
     sent requests.
   - A push refuses, as a pull gives no file for them, an `_id` whose placeholder is
     not made of capital letters, digits and underscores, and the later of two
-    files whose ids make one placeholder. A secret that the tenant does not hold
-    is not created when another secret of the tenant has its placeholder.
+    files whose ids make one placeholder, also when only one of the two is
+    selected. A secret that the tenant does not hold is not created when another
+    secret of the tenant has its placeholder.
   - A write that fails partway through a secret with several versions leaves what
     was written: a version of the file that is not its last one, which can be one
     that was disabled when the file was pulled, can be the active version until a
@@ -3613,8 +3614,10 @@ releases missed):
     version of a file with several versions again on every push.
   - A push takes an optional `prune`, as the command's option to prune did: the
     old versions of a secret that the tenant holds are deleted before its versions
-    are written, all but the active one, the disabled ones and the destroyed ones.
-    A file that cannot be used deletes nothing. Unlike the command, the push
+    are written, all but the active one, the loaded one, the disabled ones and the
+    destroyed ones. The command also deleted a loaded version that was not the
+    active one: the push keeps it, so a second prune after the secret was applied
+    deletes it. A file that cannot be used deletes nothing. Unlike the command, the push
     deletes nothing for a secret whose versions cannot all be read, or whose read
     names no active version that is one of them.
     `findSecretsConfigVersionsToPrune` lists what that would delete.

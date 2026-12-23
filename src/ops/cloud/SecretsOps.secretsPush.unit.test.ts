@@ -59,6 +59,7 @@ type Held = {
   encoding?: string;
   useInPlaceholders?: boolean;
   activeVersion?: string;
+  loadedVersion?: string;
   versions: Version[];
 };
 
@@ -87,6 +88,7 @@ function secretsTenant(
     encoding: held[id].encoding,
     useInPlaceholders: held[id].useInPlaceholders,
     activeVersion: held[id].activeVersion,
+    loadedVersion: held[id].loadedVersion,
     loaded: true,
   });
   const list = (result: unknown) => ({
@@ -1237,23 +1239,27 @@ describe('what a tenant answers to a request that carries a value never reaches 
   );
 });
 
-/** A secret with a disabled, a destroyed, two old enabled versions and the active one, the second of which is loaded. */
+/**
+ * A secret with a destroyed version, a disabled one, two old enabled ones, an enabled one that is loaded, and the active one.
+ */
 const oldVersions = (): Held => ({
   description: 'kept by the tenant',
   encoding: 'generic',
   useInPlaceholders: true,
-  activeVersion: '5',
+  activeVersion: '6',
+  loadedVersion: '5',
   versions: [
     { version: '1', status: 'DESTROYED' },
     { version: '2', status: 'DISABLED' },
     { version: '3', status: 'ENABLED', valueBase64: b64('three') },
+    { version: '4', status: 'ENABLED', valueBase64: b64('four') },
     {
-      version: '4',
+      version: '5',
       status: 'ENABLED',
       loaded: true,
-      valueBase64: b64('four'),
+      valueBase64: b64('five'),
     },
-    { version: '5', status: 'ENABLED', valueBase64: b64('five') },
+    { version: '6', status: 'ENABLED', valueBase64: b64('six') },
   ],
 });
 
@@ -1280,7 +1286,7 @@ describe('pushSecretsConfig with prune', () => {
 
     const outcomes = await pruned(
       tenant,
-      filesOf(['a', fileOf('esv-a', 'six')])
+      filesOf(['a', fileOf('esv-a', 'seven')])
     );
 
     // the versions are asked for newest first, and deleted in that order
@@ -1297,7 +1303,7 @@ describe('pushSecretsConfig with prune', () => {
       {
         id: 'esv-a',
         pruned: ['4', '3'],
-        versions: [{ version: '6', unchanged: false }],
+        versions: [{ version: '7', unchanged: false }],
         changed: true,
         failed: false,
       },
@@ -1313,7 +1319,7 @@ describe('pushSecretsConfig with prune', () => {
     const outcomes = await pruned(
       tenant,
       filesOf(
-        ['a', fileOf('esv-a', 'six')],
+        ['a', fileOf('esv-a', 'seven')],
         ['b', fileOf('esv-new', 'one')],
         ['c', fileOf('esv-c', '')]
       )
@@ -1345,7 +1351,7 @@ describe('pushSecretsConfig with prune', () => {
 
     const outcomes = await pruned(
       tenant,
-      filesOf(['a', fileOf('esv-a', 'six')], ['b', fileOf('esv-b', 'two')])
+      filesOf(['a', fileOf('esv-a', 'seven')], ['b', fileOf('esv-b', 'two')])
     );
 
     expect(told(outcomes)).toEqual([
@@ -1366,25 +1372,92 @@ describe('pushSecretsConfig with prune', () => {
     expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
   });
 
-  it('deletes exactly what the prune of one secret deletes when it keeps the disabled versions and not the loaded ones', async () => {
-    const deletes = (tenant: RoutedTenant) =>
-      tenant.seen().filter((line) => line.startsWith('DELETE'));
-    const alone = secretsTenant({ 'esv-a': oldVersions() }).tenant;
-    // what `config push secrets --prune` of the command line calls
+  const deletes = (tenant: RoutedTenant) =>
+    tenant.seen().filter((line) => line.startsWith('DELETE'));
+  /** What the prune of one secret deletes, the disabled versions kept, on the same secret. */
+  const pruneOfOne = async (keepLoaded: boolean) => {
+    const { tenant } = secretsTenant({ 'esv-a': oldVersions() });
     await pruneVersionsOfSecret({
       secretId: 'esv-a',
-      keepLoaded: false,
+      keepLoaded,
       keepDeactivated: true,
-      state: alone.state,
+      state: tenant.state,
     });
-    const expected = deletes(alone);
+    return deletes(tenant);
+  };
+
+  it('deletes exactly what the prune of one secret deletes when it keeps the disabled and the loaded versions', async () => {
+    const expected = await pruneOfOne(true);
     const { tenant } = secretsTenant({ 'esv-a': oldVersions() });
 
-    await pruned(tenant, filesOf(['a', fileOf('esv-a', 'six')]));
+    await pruned(tenant, filesOf(['a', fileOf('esv-a', 'seven')]));
 
     expect(expected.length).toBeGreaterThan(0);
     expect(deletes(tenant)).toEqual(expected);
   });
+
+  it('keeps a loaded version that is not the active one, which the prune of one secret deletes unless it is told to keep it', async () => {
+    // the command calls the prune of one secret with keepLoaded false
+    const command = await pruneOfOne(false);
+    const { tenant, held } = secretsTenant({ 'esv-a': oldVersions() });
+
+    await pruned(tenant, filesOf(['a', fileOf('esv-a', 'seven')]));
+
+    expect(command).toContain('DELETE /environment/secrets/esv-a/versions/5');
+    expect(deletes(tenant)).not.toContain(
+      'DELETE /environment/secrets/esv-a/versions/5'
+    );
+    expect(held['esv-a'].versions[4].status).toBe('ENABLED');
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['its entry says so', {}, { loaded: true }],
+    [
+      'its entry says so and the secret names none',
+      { loadedVersion: '' },
+      { loaded: true },
+    ],
+    ['its entry says so in a text', {}, { loaded: 'true' }],
+    ['the read of the secret names it', { loadedVersion: '4' }, {}],
+    ['the read of the secret names it as a number', { loadedVersion: 4 }, {}],
+  ])(
+    'neither lists nor deletes a version that is loaded because %s',
+    async (_title, secret, entry) => {
+      const { tenant } = secretsTenant(
+        { 'esv-a': oldVersions() },
+        {
+          'GET /environment/secrets/esv-a': {
+            data: {
+              _id: 'esv-a',
+              encoding: 'generic',
+              activeVersion: '6',
+              ...secret,
+            },
+          },
+          'GET /environment/secrets/esv-a/versions': {
+            data: [
+              { version: '6', status: 'ENABLED' },
+              { version: '4', status: 'ENABLED', ...entry },
+              { version: '3', status: 'ENABLED' },
+            ],
+          },
+        }
+      );
+      const files = filesOf(['a', fileOf('esv-a', 'seven')]);
+
+      const found = await findSecretsConfigVersionsToPrune({
+        reader: readerOf(files),
+        state: tenant.state,
+      });
+      const outcomes = await pruned(tenant, files);
+
+      expect(found.keepLoaded).toBe(true);
+      expect(found.plan[0].versions.map(({ version }) => version)).toEqual([
+        '3',
+      ]);
+      expect(outcomes[0].pruned).toEqual(['3']);
+    }
+  );
 
   const versionsOfA = 'GET /environment/secrets/esv-a/versions';
 
@@ -1403,7 +1476,7 @@ describe('pushSecretsConfig with prune', () => {
         [versionsOfA]: {
           data: {
             result: [
-              { version: '5', status: 'ENABLED' },
+              { version: '6', status: 'ENABLED' },
               { version: '3', status: 'ENABLED' },
             ],
             pagedResultsCookie: 'next',
@@ -1420,7 +1493,7 @@ describe('pushSecretsConfig with prune', () => {
       {
         [versionsOfA]: {
           data: [
-            { version: '5', status: 'ENABLED' },
+            { version: '6', status: 'ENABLED' },
             { version: '3', status: 'ENABLED' },
             null,
           ],
@@ -1439,7 +1512,7 @@ describe('pushSecretsConfig with prune', () => {
         [versionsOfA]: {
           data: [
             // the active version is there, so that only the check of the entry can refuse the list
-            { version: '5', status: 'ENABLED' },
+            { version: '6', status: 'ENABLED' },
             { version: '4', status: 'ENABLED' },
             { version: '3', status: 'ENABLED' },
             entry,
@@ -1472,8 +1545,8 @@ describe('pushSecretsConfig with prune', () => {
         override
       );
       const files = filesOf(
-        ['a', fileOf('esv-a', 'six')],
-        ['b', fileOf('esv-b', 'six')]
+        ['a', fileOf('esv-a', 'seven')],
+        ['b', fileOf('esv-b', 'seven')]
       );
 
       const found = await findSecretsConfigVersionsToPrune({
@@ -1507,7 +1580,7 @@ describe('pushSecretsConfig with prune', () => {
     );
 
     await expect(
-      pruned(tenant, filesOf(['a', fileOf('esv-a', 'six')]))
+      pruned(tenant, filesOf(['a', fileOf('esv-a', 'seven')]))
     ).rejects.toThrow('Error reading secrets');
     expect(tenant.seen()).toEqual([LIST]);
   });
@@ -1518,15 +1591,15 @@ describe('pushSecretsConfig with prune', () => {
       {
         [LIST]: {
           data: {
-            result: [{ _id: 'esv-b', activeVersion: '5' }],
+            result: [{ _id: 'esv-b', activeVersion: '6' }],
             remainingPagedResults: 1,
           },
         },
       }
     );
     const files = filesOf(
-      ['a', fileOf('esv-a', 'six')],
-      ['b', fileOf('esv-b', 'six')]
+      ['a', fileOf('esv-a', 'seven')],
+      ['b', fileOf('esv-b', 'seven')]
     );
 
     const found = await findSecretsConfigVersionsToPrune({
@@ -1555,7 +1628,7 @@ describe('pushSecretsConfig with prune', () => {
         [versionsOfA]: {
           data: [
             {
-              version: '5',
+              version: '6',
               status: 'ENABLED',
               valueBase64: b64(sentinel),
               value: sentinel,
@@ -1563,7 +1636,6 @@ describe('pushSecretsConfig with prune', () => {
             {
               version: 4,
               status: 'ENABLED',
-              loaded: true,
               valueBase64: b64(sentinel),
               createDate: sentinel,
             },
@@ -1571,7 +1643,7 @@ describe('pushSecretsConfig with prune', () => {
         },
       }
     );
-    const files = filesOf(['a', fileOf('esv-a', 'six')]);
+    const files = filesOf(['a', fileOf('esv-a', 'seven')]);
 
     const found = await findSecretsConfigVersionsToPrune({
       reader: readerOf(files),
@@ -1582,7 +1654,7 @@ describe('pushSecretsConfig with prune', () => {
     expect(found.plan).toEqual([
       {
         secretId: 'esv-a',
-        versions: [{ version: '4', status: 'ENABLED', loaded: true }],
+        versions: [{ version: '4', status: 'ENABLED', loaded: false }],
       },
     ]);
     expect(outcomes[0].pruned).toEqual(['4']);
@@ -1608,14 +1680,14 @@ describe('pushSecretsConfig with prune', () => {
 
     const outcomes = await pruned(
       tenant,
-      filesOf(['a', fileOf('esv-a', 'six')])
+      filesOf(['a', fileOf('esv-a', 'seven')])
     );
 
     expect(told(outcomes)).toEqual([
       {
         id: 'esv-a',
         pruned: ['3'],
-        versions: [{ version: '6', unchanged: false }],
+        versions: [{ version: '7', unchanged: false }],
         changed: true,
         failed: false,
       },
@@ -1636,7 +1708,7 @@ describe('pushSecretsConfig with prune', () => {
   ])('deletes nothing when prune is %s', async (_title, options) => {
     const { tenant } = secretsTenant({ 'esv-a': oldVersions() });
 
-    await pruned(tenant, filesOf(['a', fileOf('esv-a', 'six')]), options);
+    await pruned(tenant, filesOf(['a', fileOf('esv-a', 'seven')]), options);
 
     expect(lines(tenant)).toEqual([
       'POST /environment/secrets/esv-a/versions?_action=create',
@@ -1648,7 +1720,7 @@ describe('pushSecretsConfig with prune', () => {
     const prototype = Object.prototype as { prune?: boolean };
     prototype.prune = true;
     try {
-      await push(tenant, filesOf(['a', fileOf('esv-a', 'six')]));
+      await push(tenant, filesOf(['a', fileOf('esv-a', 'seven')]));
     } finally {
       delete prototype.prune;
     }
@@ -1671,7 +1743,7 @@ describe('findSecretsConfigVersionsToPrune', () => {
       state: tenant.state,
     });
   const FILES = filesOf(
-    ['a', fileOf('esv-a', 'six')],
+    ['a', fileOf('esv-a', 'seven')],
     ['b', fileOf('esv-new', 'one')],
     ['c', fileOf('esv-c', '')],
     ['d', fileOf('esv-d', 'two')]
@@ -1695,7 +1767,7 @@ describe('findSecretsConfigVersionsToPrune', () => {
       'GET /environment/secrets/esv-d',
       'GET /environment/secrets/esv-d/versions',
     ]);
-    expect(found.keepLoaded).toBe(false);
+    expect(found.keepLoaded).toBe(true);
     expect(found.keepDeactivated).toBe(true);
     expect(
       found.plan.map(({ secretId, versions }) => [
@@ -1754,7 +1826,7 @@ describe('findSecretsConfigVersionsToPrune', () => {
   it('gives the outcome that no file holds the selection, and sends nothing', async () => {
     const { tenant } = tenantOfTheFiles();
 
-    const found = await find(tenant, filesOf(['a', fileOf('esv-a', 'six')]), {
+    const found = await find(tenant, filesOf(['a', fileOf('esv-a', 'seven')]), {
       id: 'esv-none',
     });
 
@@ -1795,7 +1867,7 @@ describe('findSecretsConfigVersionsToPrune', () => {
   it('cannot tell of a secret that a cut list does not hold', async () => {
     const { tenant } = secretsTenant({}, {}, { remainingPagedResults: 2 });
 
-    const found = await find(tenant, filesOf(['a', fileOf('esv-a', 'six')]));
+    const found = await find(tenant, filesOf(['a', fileOf('esv-a', 'seven')]));
 
     expect(found.plan).toEqual([]);
     expect(found.outcomes[0].error?.originalErrors[0].message).toContain(

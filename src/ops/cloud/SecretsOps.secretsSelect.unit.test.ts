@@ -392,6 +392,60 @@ describe('pushSecretsConfig with a selection', () => {
   });
 });
 
+describe('a selection and two files whose ids make one placeholder', () => {
+  const files = {
+    'esvs/secrets/a.json': file('esv-new_x'),
+    'esvs/secrets/b.json': file('esv-new-x'),
+  };
+
+  it('refuses the selected secret when the other id sorts first, and sends nothing', async () => {
+    const tenant = tenantOfTwo();
+
+    const outcomes = await pushSecretsConfig({
+      reader: readerOf(files),
+      select: { id: 'esv-new_x' },
+      state: tenant.state,
+    });
+
+    expect(outcomes.map(({ id, error }) => [id, Boolean(error)])).toEqual([
+      ['esvs/secrets/a.json', true],
+    ]);
+    expect(outcomes[0].error?.originalErrors[0].message).toBe(
+      'The file esvs/secrets/a.json holds an _id whose placeholder is the placeholder of the secret of the file esvs/secrets/b.json.'
+    );
+    expect(tenant.seen()).toEqual([]);
+  });
+
+  it('writes the selected secret when its id sorts first', async () => {
+    const tenant = tenantOfTwo();
+
+    const outcomes = await pushSecretsConfig({
+      reader: readerOf(files),
+      select: { id: 'esv-new-x' },
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([
+      { id: 'esv-new-x', created: true, changed: true },
+    ]);
+    expect(tenant.seen()).toEqual([LIST, 'PUT /environment/secrets/esv-new-x']);
+  });
+
+  it('asks the reader once for the folder and once for each file', async () => {
+    const tenant = tenantOfTwo();
+    const { reader, asked } = countingReader(FILES);
+
+    await pushSecretsConfig({
+      reader,
+      select: { id: 'esv-new' },
+      state: tenant.state,
+    });
+
+    expect(asked.listed).toEqual(['esvs/secrets']);
+    expect(asked.read).toEqual(Object.keys(FILES).sort());
+  });
+});
+
 describe('the methods of the facade', () => {
   /** An instance of the library, with its own state and the tenant of the test. */
   const instance = (tenant: RoutedTenant) => {
