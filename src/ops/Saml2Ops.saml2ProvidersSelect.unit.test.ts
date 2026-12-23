@@ -616,6 +616,7 @@ describe('a selection that is refused', () => {
     ['is a text', () => CALLER_SECRET],
     ['is a number', () => 7],
     ['is a list', () => ['urn:zion:idp']],
+    ['is a list of lists', () => [['urn:zion:idp']]],
     ['holds a list that is a text', () => ({ alpha: 'urn:zion:idp' })],
     [
       'holds a list that is an object',

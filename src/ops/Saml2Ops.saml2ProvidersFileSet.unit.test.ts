@@ -697,26 +697,28 @@ describe('the pull', () => {
     }
   });
 
-  it('takes no place and no id of the prototype chain', async () => {
-    (Object.prototype as Record<string, unknown>).location = 'hosted';
-    (Object.prototype as Record<string, unknown>)._id = 'abc';
-    try {
-      const tenant = routedTenant({
-        [STUBS('alpha')]: listAnswer({ entityId: 'urn:a' }),
-      });
+  it.each([
+    ['place', 'location', 'hosted', { entityId: 'urn:a', _id: 'abc' }],
+    ['id', '_id', 'abc', { entityId: 'urn:a', location: 'hosted' }],
+  ])(
+    'takes no %s of the prototype chain',
+    async (_what, name, value, entry) => {
+      (Object.prototype as unknown as Record<string, unknown>)[name] = value;
+      try {
+        const tenant = routedTenant({ [STUBS('alpha')]: listAnswer(entry) });
 
-      const result = await pullSaml2ProvidersConfig({
-        realm: 'alpha',
-        state: tenant.state,
-      });
+        const result = await pullSaml2ProvidersConfig({
+          realm: 'alpha',
+          state: tenant.state,
+        });
 
-      expect(tenant.seen()).toEqual([STUBS('alpha')]);
-      expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
-    } finally {
-      delete (Object.prototype as Record<string, unknown>).location;
-      delete (Object.prototype as Record<string, unknown>)._id;
+        expect(tenant.seen()).toEqual([STUBS('alpha')]);
+        expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
+      } finally {
+        Reflect.deleteProperty(Object.prototype, name);
+      }
     }
-  });
+  );
 
   it.each([['..'], ['a%2fb'], ['${x}'], [';x']])(
     'sends no request for the realm %s',
@@ -940,6 +942,29 @@ describe('the split', () => {
       delete prototype.metadata;
       delete prototype.entityId;
     }
+  });
+
+  it('refuses a provider that is neither hosted nor remote, whatever else it holds', () => {
+    const result = splitSaml2ProvidersConfig({
+      providers: {
+        alpha: [
+          {
+            location: 'elsewhere',
+            config: { entityId: 'urn:a' },
+            metadata: ['<a/>'],
+          },
+        ],
+      },
+    });
+
+    expect(result.fileSet.files).toEqual([]);
+    expect(result.findings).toEqual([
+      {
+        kind: 'refused',
+        id: 'alpha/urn:a',
+        message: 'it is neither a hosted nor a remote provider',
+      },
+    ]);
   });
 
   it.each([
@@ -1275,6 +1300,25 @@ describe('the push', () => {
     expect(writesOf(tenant.requests())).toHaveLength(1);
   });
 
+  it('writes no script of a provider that names one, and succeeds', async () => {
+    const { outcomes, tenant } = await pushOne(
+      file('urn:a', {
+        config: {
+          identityProvider: {
+            assertionProcessing: {
+              attributeMapper: {
+                attributeMapperScript: 'c4f22465-2368-4e27-8013-e6399974fd48',
+              },
+            },
+          },
+        },
+      })
+    );
+
+    expect(errorsOf(outcomes)).toEqual([['alpha/urn:a', '']]);
+    expect(tenant.seen()).toEqual([CREATE_HOSTED('alpha')]);
+  });
+
   it('checks the metadata of a remote provider for the ESVs that it names, which the create sends', async () => {
     const { outcomes, tenant } = await pushOne(
       file('urn:a', { metadata: '<a b="&{esv.zion}"/>' }),
@@ -1430,14 +1474,18 @@ describe('the push', () => {
     prototype.metadata = '<a/>';
     prototype.entityId = 'urn:evil';
     try {
-      for (const [text, location] of [
-        ['{}', 'hosted'],
-        ['{"config": {}}', 'hosted'],
-        ['{"config": {"entityId": "urn:a"}}', 'remote'],
+      for (const [text, location, why] of [
+        ['{}', 'hosted', 'holds no config.entityId'],
+        ['{"config": {}}', 'hosted', 'holds no config.entityId'],
+        [
+          '{"config": {"entityId": "urn:a"}}',
+          'remote',
+          'holds no metadata that is a text',
+        ],
       ]) {
         const { outcomes, tenant } = await pushOne(text, { location });
 
-        expect(outcomes[0].error).toBeDefined();
+        expect(everythingOf(outcomes[0].error)).toContain(why);
         expect(tenant.seen()).toEqual([]);
       }
     } finally {
