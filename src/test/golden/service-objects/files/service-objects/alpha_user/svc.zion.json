@@ -1,0 +1,19 @@
+{
+  "_id": "8c1d2e3f-0000-4000-8000-000000000001",
+  "_rev": "sample-rev-1",
+  "authzRoles": [
+    {
+      "_ref": "internal/role/openidm-authorized",
+      "_refProperties": {
+        "_id": "sample-ref-1",
+        "_rev": "sample-ref-rev"
+      }
+    }
+  ],
+  "description": "Written by hand: \\${NOT_A_PLACEHOLDER} is text of the tenant",
+  "givenName": "Zoë",
+  "mail": "zion@example.com",
+  "password": "${ZION_SERVICE_PASSWORD}",
+  "sn": "Matrix",
+  "userName": "svc.zion"
+}

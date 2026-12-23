@@ -39,6 +39,7 @@ import {
 } from './IdmConfigOps';
 import { internalRolesConfigType } from './InternalRoleOps';
 import { journeysConfigType } from './JourneyOps';
+import { serviceObjectsConfigType } from './ManagedObjectOps';
 import { managedObjectsConfigType } from './ManagedObjectSchemaOps';
 import { connectorMappingsConfigType } from './MappingOps';
 import { customNodesConfigType } from './NodeOps';
@@ -83,6 +84,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   schedulesConfigType,
   scriptsConfigType,
   secretMappingsConfigType,
+  serviceObjectsConfigType,
   servicesConfigType,
   termsAndConditionsConfigType,
   themesConfigType,

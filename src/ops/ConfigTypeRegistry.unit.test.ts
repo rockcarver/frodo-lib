@@ -131,6 +131,11 @@ import {
 } from './InternalRoleOps';
 import { journeysConfigType, pullJourneys, pushJourneys } from './JourneyOps';
 import {
+  pullServiceObjectsConfig,
+  pushServiceObjectsConfig,
+  serviceObjectsConfigType,
+} from './ManagedObjectOps';
+import {
   managedObjectsConfigType,
   pullManagedObjectsConfig,
   pushManagedObjectsConfig,
@@ -1077,6 +1082,28 @@ describe('the registry of configuration types', () => {
     );
   });
 
+  it('lists the service objects, once, with the fields that their owner gave them: a global type, dynamic, bounded, on Cloud and ForgeOps, whose pull needs a selection', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === serviceObjectsConfigType)
+    ).toHaveLength(1);
+    expect(serviceObjectsConfigType).toEqual({
+      key: 'service-objects',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops'],
+      exportOrder: 260,
+      importOrder: 1260,
+      volume: 'bounded',
+      needsInput: true,
+      pull: pullServiceObjectsConfig,
+      push: pushServiceObjectsConfig,
+    });
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(serviceObjectsConfigType.importOrder).toBe(
+      1000 + serviceObjectsConfigType.exportOrder
+    );
+  });
+
   it('lists the telemetry exporters, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === telemetryConfigType)
@@ -1206,7 +1233,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the AI agents, the telemetry exporters and the IGA workflows', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the AI agents, the telemetry exporters and the IGA workflows', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1238,6 +1265,7 @@ describe('the registry of configuration types', () => {
       ['schedules', 220, 200],
       ['scripts', 230, 250],
       ['secret-mappings', 250, 240],
+      ['service-objects', 260, 1260],
       ['services', 270, 270],
       ['terms-and-conditions', 280, 210],
       ['themes', 290, 220],
@@ -1335,6 +1363,8 @@ describe('the registry of configuration types', () => {
         'pushConnectorMappingsConfig',
         'pullPolicySetsConfig',
         'pushPolicySetsConfig',
+        'pullServiceObjectsConfig',
+        'pushServiceObjectsConfig',
       ])
     );
   });
@@ -1452,6 +1482,7 @@ describe('the module stays pure', () => {
       './IdmConfigOps',
       './InternalRoleOps',
       './JourneyOps',
+      './ManagedObjectOps',
       './ManagedObjectSchemaOps',
       './MappingOps',
       './NodeOps',
@@ -1481,6 +1512,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./IdmConfigOps');
     expect(imports).toContain('./InternalRoleOps');
     expect(imports).toContain('./JourneyOps');
+    expect(imports).toContain('./ManagedObjectOps');
     expect(imports).toContain('./ManagedObjectSchemaOps');
     expect(imports).toContain('./MappingOps');
     expect(imports).toContain('./NodeOps');

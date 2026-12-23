@@ -31,6 +31,7 @@ jest.unstable_mockModule('../api/ManagedObjectApi', () => ({
 }));
 jest.unstable_mockModule('../api/ManagedSystemObjectApi', () => ({
   getManagedSystemObject,
+  MANAGED_SYSTEM_OBJECT_TYPES: ['svcacct', 'teammember'],
 }));
 
 const {
