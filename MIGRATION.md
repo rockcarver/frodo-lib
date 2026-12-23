@@ -2751,12 +2751,15 @@ releases missed):
   address is asked for again after a lookup found an account, or the account is
   found by another value that was typed) keeps the finding that it had, also
   when an account is made afterwards: a registration that asks for a user name
-  between the link and the creation stays an open registration. The new check
-  has ids of its own, so a baseline that accepted one of the old findings does
-  not cover it, and a run that fails from high risk can now pass for such a
-  journey. In a realm with an Email Suspend node the journeys source reads the
-  lookups and the attribute collectors in a last pass, within the same limit of
-  one by one reads. The catalogue version is `2026-12-22`.
+  between the link and the creation stays an open registration. A finding that
+  stays keeps its path and verdict, and so its fingerprint, where that path is
+  still open; where the link closes it, the finding shows another path and a
+  baseline reports it as `reopened`. The new check has ids of its own, so a
+  baseline that accepted one of the old findings does not cover it, and a run
+  that fails from high risk can now pass for such a journey. In a realm with an
+  Email Suspend node the journeys source reads the lookups and the attribute
+  collectors in a last pass, within the same limit of one by one reads. The
+  catalogue version is `2026-12-22`.
   Other findings of journeys with such a link change too, downwards and upwards:
   - a `review` or `info` finding for a node that cannot be judged, on a path
     after a bound link that a found account stands behind, is gone: the link is

@@ -359,6 +359,9 @@ interface Step {
   link: LinkState;
   parent: number;
   label: string;
+  /** The outcome that led here from the parent, and how many outcomes that is from the entry. */
+  outcome: string;
+  steps: number;
 }
 
 interface Member {
@@ -395,6 +398,16 @@ interface Analysis {
   unheld: boolean;
   /** The mailed attributes of the links that are not proven, on the paths that have nothing else against them. */
   unproven: ReadonlySet<string>;
+  /** The outcomes, from the entry on, of the path that the search rated; absent when it rated none. */
+  way?: string[];
+  /** What the search was answered for each inner journey, so that a path can be walked again as it was searched. */
+  children?: ReadonlyMap<string, Analysis>;
+}
+
+/** A path to walk again, and what its inner journeys were answered when they were searched. */
+interface Held {
+  way: readonly string[];
+  children: ReadonlyMap<string, Analysis> | undefined;
 }
 
 /** What an unreadable or unresolvable node is: opaque, whatever the classification says. */
@@ -457,7 +470,10 @@ const MEDIUM_RATING = 3;
  * follows it. A link that cannot be shown bound gives the verdict `EMAIL_LINK_NOT_BOUND`,
  * and a requester who chooses the account or the address keeps the finding
  * that the path has without the link. A journey with no such node, itself or
- * below it, is searched as if there were no such rules.
+ * below it, is searched as if there were no such rules. A journey with one is
+ * searched without the rules as well, and its record keeps the path and the
+ * verdict found so where that path is still open under the rules and rated the
+ * same, so that a finding that did not change keeps its evidence.
  *
  * @param snapshot - The journeys and the node configurations that were read.
  * @param options - The classification and limits to use; the defaults for a scan.
@@ -1024,7 +1040,9 @@ export function analyzeSessionGates(
   function run(
     journey: SessionGateJourney,
     stack: string[],
-    rules: boolean
+    rules: boolean,
+    // search one path only: the answer is what that path alone makes of the journey
+    held?: Held
   ): Analysis {
     const references = new Map(Object.entries(journey.nodes ?? {}));
     const bare = (verdict: SessionGateVerdict, path: string[]): Analysis => ({
@@ -1101,6 +1119,7 @@ export function analyzeSessionGates(
     let unheld = false;
     const unproven = new Set<string>();
     const seen = new Set<string>();
+    const children = new Map<string, Analysis>();
     let sawDoubt = false;
     const pending: number[] = [];
     const push = (step: Step): void => {
@@ -1120,6 +1139,8 @@ export function analyzeSessionGates(
       link: NO_LINK,
       parent: -1,
       label: '',
+      outcome: '',
+      steps: 0,
     });
     let truncated = false;
     while (pending.length) {
@@ -1225,6 +1246,7 @@ export function analyzeSessionGates(
         ([left], [right]) => (left < right ? 1 : left > right ? -1 : 0)
       );
       for (const [outcome, target] of edges) {
+        if (held && outcome !== held.way[state.steps]) continue;
         let edge = edgeClass(state.id, reference, outcome);
         let nextOo = oo;
         let nextOd = od;
@@ -1269,7 +1291,11 @@ export function analyzeSessionGates(
         }
         if (isInner) {
           const tree = configs.get(state.id)?.tree;
-          const child = analyze(tree, stack, rules);
+          // only a name that is text can be a journey; what a path was answered before is answered again when it is walked
+          const inner = typeof tree === 'string' ? tree : undefined;
+          const child =
+            held?.children?.get(inner) ?? analyze(tree, stack, rules);
+          if (inner !== undefined) children.set(inner, child);
           // a link of the inner journey is bound to what that journey looked up: it says nothing about an account that was
           // named or found before it, or that a node whose effect is not known may have set
           // what a failed attempt of the same journey left counts only when that journey can succeed with it still there
@@ -1354,10 +1380,19 @@ export function analyzeSessionGates(
           link,
           parent: index,
           label: `${text(reference.displayName)}[${text(reference.nodeType)}]${text(outcome)}`,
+          outcome,
+          steps: state.steps + 1,
         });
       }
       if (truncated) break;
     }
+
+    const wayOf = (index: number): string[] => {
+      const outcomes: string[] = [];
+      for (let at = index; at > 0; at = trail[at].parent)
+        outcomes.push(trail[at].outcome);
+      return outcomes.reverse();
+    };
 
     const pathOf = (index: number): string[] => {
       const labels: string[] = [];
@@ -1407,12 +1442,9 @@ export function analyzeSessionGates(
         rating(trail[found.definite]) < MEDIUM_RATING);
     const shownAt = conditionFirst ? found.condition : chosen;
     let shown: SessionGateVerdict = conditionFirst ? 'GATE_CONDITION' : verdict;
-    let path =
-      found.deny !== undefined
-        ? pathOf(found.deny)
-        : shownAt !== undefined
-          ? pathOf(shownAt)
-          : [];
+    const pathAt = found.deny ?? shownAt;
+    let path = pathAt !== undefined ? pathOf(pathAt) : [];
+    const way = pathAt !== undefined ? wayOf(pathAt) : undefined;
     if (truncated && verdict !== 'UNGATED_DEFINITE') {
       // the search was cut short: that is never an answer that the journey is gated
       verdict = 'UNGATED_POSSIBLE';
@@ -1435,12 +1467,51 @@ export function analyzeSessionGates(
       retyped,
       unheld,
       unproven,
+      way,
+      children,
     };
   }
 
-  return [...journeys.keys()].sort().map((name) => {
+  /**
+   * What the record says of a journey with a mailed link below it. A finding that the link rules did not change must not
+   * look changed, because a baseline tells by its evidence whether it did: the record is the one that the journey has
+   * without the rules where its path, walked again under them, is still open, a wrong wire or not as before, and still
+   * rated so.
+   */
+  const standing = (
+    journey: SessionGateJourney,
+    plain: Analysis,
+    judged: Analysis
+  ): Analysis => {
+    // a wrong wire that only the rules claim is a finding of its own
+    if (judged.denyReachesSuccess && !plain.denyReachesSuccess) return judged;
+    if (!plain.way) return judged;
+    const again = run(journey, [journey._id], true, {
+      way: plain.way,
+      children: judged.children,
+    });
+    if (again.denyReachesSuccess !== plain.denyReachesSuccess) return judged;
+    // the path gives the verdict that it gave; beside a wrong wire the verdict stands also where another open path gives
+    // it, or where all that came after the failed gate is a link that is not proven, which takes nothing from that
+    const stands =
+      again.shown === plain.shown ||
+      (plain.denyReachesSuccess &&
+        (judged.shown === plain.shown ||
+          (plain.shown === 'UNGATED_DEFINITE' &&
+            again.shown === 'EMAIL_LINK_NOT_BOUND')));
+    return stands ? plain : judged;
+  };
+
+  const names = [...journeys.keys()].sort();
+  // the answers without the link rules come first, for every journey and in one order, so that they are exactly the
+  // answers that there were before the rules; then every answer with them, before a path is walked again
+  if (mailedBelow.size) for (const name of names) analyze(name, [], false);
+  for (const name of names) analyze(name, []);
+  return names.map((name) => {
     const journey = journeys.get(name);
-    const result = analyze(name, []);
+    const result = mailedBelow.has(name)
+      ? standing(journey, analyze(name, [], false), analyze(name, []))
+      : analyze(name, []);
     return {
       _id: name,
       enabled: journey.enabled !== false,

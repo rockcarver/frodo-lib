@@ -263,10 +263,7 @@ describe('the state that a path carries to a link', () => {
     const data = between(
       node('IdentityStoreDecisionNode', { TRUE: SUCCESS, FALSE: 'link' })
     );
-    expect(recordOf(data, 'j')).toMatchObject({
-      verdict: 'EMAIL_LINK_NOT_BOUND',
-      denyReachesSuccess: true,
-    });
+    expect(recordOf(data, 'j')).toEqual(recordOf(withoutLinkRules(data), 'j'));
     expect(await reportOf(data)).toBe('journey.gate-outcome-reaches-success');
   });
 
@@ -1477,6 +1474,220 @@ describe('a retry around a journey that a link gates', () => {
       expect(await reportOf(data)).toBe(WRONG_WIRE);
     }
   );
+});
+
+describe('a finding that the rules leave as it was', () => {
+  const WRONG_WIRE = 'journey.gate-outcome-reaches-success';
+  /** The record of a journey, which a baseline compares, is the one that there was before the rules. */
+  const unchanged = (
+    data: SessionGateSnapshot,
+    limits = {},
+    name: string = 'j'
+  ): void => {
+    const [now, before] = [data, withoutLinkRules(data)].map((one) =>
+      analyzeSessionGates(one, { limits }).find((record) => record._id === name)
+    );
+    expect(now).toEqual(before);
+  };
+
+  it('keeps its path, though a link on another way lets the search follow a loop once more', async () => {
+    const data = realm(
+      built('j', 'choose', {
+        choose: node('ChoiceCollectorNode', {
+          a: 'choose',
+          b: SUCCESS,
+          m: 'collect',
+        }),
+        collect: collects(['mail'], 'link'),
+        link: suspends('mail', FAILURE),
+      })
+    );
+    expect(await reportOf(data)).toBe(NO_SUBJECT);
+    unchanged(data);
+  });
+
+  it('keeps its verdict, when a link that is not bound follows a failed gate', async () => {
+    const data = realm(
+      built('j', 'gate', {
+        gate: node('DataStoreDecisionNode', { TRUE: SUCCESS, FALSE: 'link' }),
+        link: suspends('mail', SUCCESS),
+      })
+    );
+    expect(await reportOf(data)).toBe(WRONG_WIRE);
+    unchanged(data);
+  });
+
+  it('keeps the path of a wrong wire, though the way that was rated worst is closed by its link', async () => {
+    // the failed gate leads on to Success by itself, and the other way is behind a bound link
+    const data = realm(
+      found({
+        then: node('AccountActiveDecisionNode', {
+          true: 'link',
+          false: 'gate',
+        }),
+        link: suspends('mail', SUCCESS),
+        gate: node('DataStoreDecisionNode', { TRUE: FAILURE, FALSE: SUCCESS }),
+      })
+    );
+    expect(await reportOf(data)).toBe(WRONG_WIRE);
+    unchanged(data);
+  });
+
+  it('gives a wrong wire its verdict of now, when what made it so before is closed by a link', async () => {
+    // the failed gate leads to Success only past the condition of another gate
+    const data = realm(
+      found({
+        then: node('AccountActiveDecisionNode', {
+          true: 'link',
+          false: 'gate',
+        }),
+        link: suspends('mail', SUCCESS),
+        gate: node('DataStoreDecisionNode', { TRUE: FAILURE, FALSE: 'store' }),
+        store: node('IdentityStoreDecisionNode', {
+          TRUE: FAILURE,
+          FALSE: FAILURE,
+          Expired: SUCCESS,
+        }),
+      })
+    );
+    expect(await reportOf(data)).toBe(WRONG_WIRE);
+    expect(recordOf(withoutLinkRules(data), 'j').verdict).toBe(
+      'UNGATED_DEFINITE'
+    );
+    expect(recordOf(data, 'j').verdict).toBe('GATE_CONDITION');
+  });
+
+  it('does not take a wrong wire that its link closes, though another way is rated the same', async () => {
+    const data = realm(
+      found({
+        then: node('AccountActiveDecisionNode', {
+          true: SUCCESS,
+          false: 'link',
+        }),
+        link: suspends('mail', 'gate'),
+        gate: node('DataStoreDecisionNode', { TRUE: FAILURE, FALSE: SUCCESS }),
+      })
+    );
+    expect(await reportOf(withoutLinkRules(data))).toBe(WRONG_WIRE);
+    expect(await reportOf(data)).toBe(NOT_GATED);
+    expect(recordOf(data, 'j').denyReachesSuccess).toBe(false);
+  });
+
+  it('does not take a path that its link closes, though another way is rated the same', async () => {
+    // of two ways of one rating the one by the outcome that comes first by name is shown: the one with the link
+    const data = realm(
+      found({
+        then: node('AccountActiveDecisionNode', {
+          true: SUCCESS,
+          false: 'link',
+        }),
+        link: suspends('mail', SUCCESS),
+      })
+    );
+    expect(await reportOf(data)).toBe(NOT_GATED);
+    expect(recordOf(data, 'j').path.slice(-1)).toEqual([
+      expect.stringContaining('true'),
+    ]);
+  });
+
+  it('keeps the path of a wrong wire past a condition, whose verdict another way gives', async () => {
+    // the loop is followed once more under the rules, so that their own wrong wire is a longer path
+    const data = realm(
+      built('j', 'choose', {
+        choose: node('ChoiceCollectorNode', {
+          a: 'choose',
+          b: SUCCESS,
+          c: 'gate',
+          m: 'collect',
+        }),
+        gate: node('DataStoreDecisionNode', { TRUE: FAILURE, FALSE: 'store' }),
+        store: node('IdentityStoreDecisionNode', {
+          TRUE: FAILURE,
+          FALSE: FAILURE,
+          Expired: SUCCESS,
+        }),
+        collect: collects(['mail'], 'link'),
+        link: suspends('mail', FAILURE),
+      })
+    );
+    expect(await reportOf(data)).toBe(WRONG_WIRE);
+    unchanged(data);
+  });
+
+  it('keeps the path of journeys that evaluate each other, which are answered as they were before the rules', () => {
+    // what each of the three says depends on which of them was asked for first, and one of them loops past a link
+    const data = realm(
+      built('matrix-a', 'go', {
+        go: evaluates('matrix-b', 'name', 'name'),
+        name: node('ValidatedUsernameNode', { outcome: 'last' }),
+        last: evaluates('matrix-c', SUCCESS),
+      }),
+      built('matrix-b', 'pick', {
+        pick: node('AccountActiveDecisionNode', {
+          true: 'on',
+          false: SUCCESS,
+        }),
+        on: evaluates('matrix-c', SUCCESS),
+      }),
+      built('matrix-c', 'start', {
+        start: node('AccountActiveDecisionNode', {
+          true: 'collect',
+          false: 'choose',
+        }),
+        collect: collects(['mail'], 'lookup'),
+        lookup: identifies('mail', 'link'),
+        link: suspends('mail', 'script'),
+        script: node('ScriptedDecisionNode', { outcome: SUCCESS }),
+        choose: node('ChoiceCollectorNode', { a: 'choose', b: 'who' }),
+        who: identifies('mail', 'back'),
+        back: evaluates('matrix-b', SUCCESS),
+      })
+    );
+    unchanged(data, {}, 'matrix-c');
+  });
+
+  it('reads an inner journey whose name is no text', () => {
+    const data = realm(
+      found({
+        then: suspends('mail', 'go'),
+        go: node(
+          'InnerTreeEvaluatorNode',
+          { true: SUCCESS, false: FAILURE },
+          { tree: Object.create(null) }
+        ),
+      })
+    );
+    expect(() => analyzeSessionGates(data)).not.toThrow();
+  });
+
+  it('keeps what a search that was cut short earlier says, where the search before the rules was cut too', () => {
+    // the collected address makes the chain of messages two chains, so that the search is cut before it reaches the script
+    const chain = Object.fromEntries(
+      Array.from({ length: 6 }, (_, index) => [
+        `m${index}`,
+        node('MessageNode', { o: index < 5 ? `m${index + 1}` : FAILURE }),
+      ])
+    );
+    const data = realm(
+      built('j', 'choose', {
+        choose: node('ChoiceCollectorNode', {
+          a: 'collect',
+          b: 'say',
+          m: 'link',
+          z: 'name',
+        }),
+        collect: collects(['mail'], 'm0'),
+        say: node('MessageNode', { o: 'm0' }),
+        ...chain,
+        link: suspends('mail', FAILURE),
+        name: node('ValidatedUsernameNode', { outcome: 'script' }),
+        script: node('ScriptedDecisionNode', { outcome: SUCCESS }),
+      })
+    );
+    const limits = { maxStates: 18 };
+    expect(analyzeSessionGates(data, { limits })[0].identitySource).toBe(true);
+    unchanged(data, limits);
+  });
 });
 
 describe('two ways that meet with one thing different', () => {
