@@ -950,14 +950,15 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
       expect(reads.every((read) => read.error === undefined)).toBe(true);
     });
 
-    it('refuses a file whose id a placeholder changes: a value that closes the string and adds another `_id` does not retarget the push', async () => {
+    it('refuses a file whose id a placeholder changes: a member name that is filled with `_id` does not retarget the push', async () => {
       const state = newState();
-      state.setEnv('INJECTED', `","_id":"${row.idOf('other')}","y":"`);
+      state.setEnv('MEMBER', '_id');
+      state.setEnv('INJECTED', row.idOf('other'));
 
       const reads = await merge(
         {
           [path('x')]:
-            `{"_id":${JSON.stringify(row.idOf('a'))},"x":"\${INJECTED}"}`,
+            `{"_id":${JSON.stringify(row.idOf('a'))},"\${MEMBER}":"\${INJECTED}"}`,
         },
         state
       );
@@ -1460,13 +1461,14 @@ describe.each(ROWS)('the type with a list of objects $key', (row) => {
 
       it('sends nothing for a file whose id a placeholder changes to the id of another object, and the others are sent', async () => {
         const state = newState();
-        state.setEnv('INJECTED', `","_id":"${row.idOf('other')}","y":"`);
+        state.setEnv('MEMBER', '_id');
+        state.setEnv('INJECTED', row.idOf('other'));
         const requests = answer({ data: {} });
 
         const outcomes = await fns.push({
           reader: readerOf({
             [path('a')]:
-              `{"_id":${JSON.stringify(row.idOf('a'))},"x":"\${INJECTED}"}`,
+              `{"_id":${JSON.stringify(row.idOf('a'))},"\${MEMBER}":"\${INJECTED}"}`,
             [path('b')]: fileOf(row.idOf('ko')),
           }),
           state,

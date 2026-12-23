@@ -1,6 +1,7 @@
 import Constants from '../../shared/Constants';
 import { type State } from '../../shared/State';
 import {
+  asJsonStringContent,
   escapePlaceholders,
   parseExportJson,
   serializeExportJson,
@@ -305,9 +306,11 @@ function textOfContent(content: unknown, path: string): string {
 }
 
 /**
- * Fill the placeholders of a text from the state. The names in `fillValues` have the values that it gives for the fill of this one
- * text, in the place of the values of the state: the state holds its own values again as soon as the fill is done, whatever
- * happens, and a value of `fillValues` is never kept.
+ * Fill the placeholders of a text from the state. A value whose placeholder stands inside a string of the JSON text is put in as
+ * the content of that string, character for character; a value that stands for a whole value (no quotes around it) is put in as
+ * it is. The names in `fillValues` have the values that it gives for the fill of this one text, in the place of the values of the
+ * state, and they are already in the form that the text needs, so they are put in as they are: the state holds its own values
+ * again as soon as the fill is done, whatever happens, and a value of `fillValues` is never kept.
  * @param {string} content the text
  * @param {State} state the state, which holds the values of the placeholders
  * @param {Record<string, string>} fillValues Optional. The values for the names that the text of this file needs in a form of their own
@@ -320,13 +323,16 @@ function replaceWithValues(
   fillValues?: Record<string, string>
 ): string {
   const names = fillValues === undefined ? [] : Object.keys(fillValues);
+  const asGiven = new Set(names.map((name) => `\${${name}}`));
+  const formatInString = (value: string, placeholder: string): string =>
+    asGiven.has(placeholder) ? value : asJsonStringContent(value);
   if (fillValues === undefined || names.length === 0) {
-    return replaceEnvSpecificValues({ content, state });
+    return replaceEnvSpecificValues({ content, state, formatInString });
   }
   const before = { ...state.getEnvs() };
   try {
     for (const name of names) state.setEnv(name, fillValues[name]);
-    return replaceEnvSpecificValues({ content, state });
+    return replaceEnvSpecificValues({ content, state, formatInString });
   } finally {
     state.setEnvs(before, true);
   }
@@ -361,7 +367,10 @@ function parseFileSetText(
 /**
  * Read a JSON file of a file set and fill its placeholders: the values that the state holds (and, only when the state's
  * switch is on, the variables of the process) and `BASE64:` values, and the escaped `\\${` stays as it was written. A
- * placeholder that has no value fails with an error that names the placeholder and never shows a value.
+ * placeholder that stands inside a string of the file is filled with the value as the content of that string, so a quote, a
+ * backslash, a newline or JSON text in a value arrive as they are and cannot add a member to the file; a placeholder that
+ * stands for a whole value, written without quotes, is replaced by the value as it is. A value is not read again for
+ * placeholders. A placeholder that has no value fails with an error that names the placeholder and never shows a value.
  * @param {FileSetReader} reader the reader of the file set
  * @param {string} path the path of the file
  * @param {State} state the state, which holds the values of the placeholders
@@ -426,9 +435,9 @@ export type AfterOverrides = (parameters: {
 }) => string[];
 
 /**
- * A step of a push that gives the values for placeholders of a file before they are filled, for the names that stand for more
- * than a plain value: a name that stands for a whole key set holds JSON text, which has to be put into a string of the file in
- * its escaped form. The values are used for the fill of this one text and never kept.
+ * A step of a push that gives the values for placeholders of a file before they are filled, for the names whose value is already
+ * in the form that the text needs and must not be made into the content of a string again (a key set that a person escaped by
+ * hand). Each value is put in as it is. The values are used for the fill of this one text and never kept.
  * @param {string} text the text of the file, as it is written, with its placeholders
  * @param {State} state the state, which holds the values that the placeholders are filled from
  * @returns {Record<string, string>} the value to fill for each name, none for a name that takes the value of the state

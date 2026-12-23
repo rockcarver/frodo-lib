@@ -3658,6 +3658,7 @@ export async function pushManagedObjectsConfig({
             entityId: 'managed',
             updatedSubConfigEntity: object.object as IdObjectSkeletonInterface,
             options: { validate: false },
+            fromFiles: true,
             state,
           });
         } catch (error) {
@@ -3732,6 +3733,7 @@ export async function pushManagedObjectsConfig({
                   },
                 },
                 options: { validate: false },
+                placeholders: 'inStrings',
                 state,
               });
               for (const read of reads) {

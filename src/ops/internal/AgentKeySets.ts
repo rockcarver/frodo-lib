@@ -366,23 +366,37 @@ function valueOfName(name: string, state: State): string | undefined {
 }
 
 /**
- * The step of a push before the placeholders of a file are filled. A placeholder is filled into the text of the file before it is
- * parsed, so a key set (JSON text, with quotes) in a variable would break the string it is put into. For the names that stand
- * for a whole `jwkSet`, and only for them, the value to fill is the JSON-escaped form of the key set, so that the variable holds the
- * key set as it is, as the pull asks. A value that is not a JSON object (one that was already escaped by hand, or a name that has no
- * value) is left to the fill: it is filled as it is, or the fill fails and names the variable.
+ * Whether a value is a key set that a person escaped by hand: the content of a JSON string that reads as a JSON object. Such a
+ * value cannot close the string that it is put into.
+ */
+function isEscapedJsonObject(value: string): boolean {
+  try {
+    const read: unknown = JSON.parse(`"${value}"`);
+    return typeof read === 'string' && isJsonObject(read);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The step of a push before the placeholders of a file are filled. A value is put into a string of the file as the content of
+ * that string, so a key set (JSON text, with quotes) in a variable is held as it is, as the pull asks. For the names that stand
+ * for a whole `jwkSet`, and only for them, the value to fill is given here, in the form that the text needs: the content of a
+ * string for a key set, and a key set that was already escaped by hand as it is, so that it is not escaped a second time. A value
+ * that is neither, or a name that has no value, is left to the fill: it is put in as the content of the string like any other, or
+ * the fill fails and names the variable.
  * @param {string} text the text of the file, as it is written
  * @param {State} state the state, which holds the values of the placeholders
- * @returns {Record<string, string>} the escaped key set for each name that stands for a whole key set and whose value is one
+ * @returns {Record<string, string>} the value to put into the file for each name that stands for a whole key set and whose value is one
  */
 export const keySetFillValues: FillValuesOf = ({ text, state }) => {
   // a name such as `__proto__` is a key like any other
   const values: Record<string, string> = Object.create(null);
   for (const [, name] of text.matchAll(KEY_SET_PLACEHOLDER)) {
     const value = valueOfName(name, state);
-    if (value !== undefined && isJsonObject(value)) {
-      values[name] = JSON.stringify(value).slice(1, -1);
-    }
+    if (value === undefined) continue;
+    if (isJsonObject(value)) values[name] = JSON.stringify(value).slice(1, -1);
+    else if (isEscapedJsonObject(value)) values[name] = value;
   }
   return values;
 };
