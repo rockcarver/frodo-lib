@@ -24,8 +24,10 @@ export interface JourneyScope {
  * follows them: only a node of the journey itself (never one inside a page)
  * whose configuration names a journey that exists. The analysis follows the
  * journeys that it reaches from the entry node, so these are a superset.
+ *
+ * @internal
  */
-function calleesOf(
+export function journeyCallees(
   journey: SessionGateJourney,
   known: Map<string, SessionGateNode>,
   byName: Map<string, SessionGateJourney>
@@ -171,7 +173,7 @@ export function scopeOfJourneys(
   const calleesByName = (name: string): string[] => {
     let found = callees.get(name);
     if (!found) {
-      found = calleesOf(byName.get(name), known, byName);
+      found = journeyCallees(byName.get(name), known, byName);
       callees.set(name, found);
     }
     return found;

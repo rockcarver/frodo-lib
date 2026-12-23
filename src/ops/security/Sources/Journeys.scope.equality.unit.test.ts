@@ -22,7 +22,10 @@ import {
   type JourneysWorld,
 } from '../../../test/utils/SecurityScopedJourneysKit';
 import { runSecurityChecks } from '../Evaluate';
-import type { SessionGateRecord } from '../Journeys/Analysis';
+import {
+  SESSION_GATE_READ_TYPES,
+  type SessionGateRecord,
+} from '../Journeys/Analysis';
 import { classifyNodeType } from '../Journeys/NodeClassification';
 import {
   MAX_SECURITY_NODE_READS,
@@ -225,8 +228,11 @@ describe('the scoped read of the journeys source equals the full read', () => {
     let fewer = 0;
     for (const name of namesOf(world)) {
       const scoped = await read(world, { subjects: [name] });
-      // every node that is not a gate is read, so that the callers are found
-      const others = full.reads.filter((id) => !gates([id]).length);
+      // every page and inner evaluator is read, so that the callers are found
+      const others = full.reads.filter((id) =>
+        SESSION_GATE_READ_TYPES.includes(types.get(id) ?? '')
+      );
+      expect(others.length).toBeGreaterThan(0);
       expect(others.every((id) => scoped.reads.includes(id))).toBe(true);
       if (scoped.reads.length < full.reads.length) fewer++;
     }

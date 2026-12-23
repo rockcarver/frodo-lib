@@ -36,6 +36,8 @@ function readers(
     readJourneys: jest.fn(async () => journeys),
     readNodes: jest.fn(async () => bulk),
     readNode,
+    readScripts: jest.fn(async () => []),
+    readCustomNodes: jest.fn(async () => []),
   } as unknown as SecurityJourneyReaders & {
     readJourneys: jest.Mock;
     readNodes: jest.Mock;
@@ -81,7 +83,7 @@ describe('the journeys source', () => {
     );
   });
 
-  it('does not read a node that the bulk read has, nor one whose type the analysis does not need', async () => {
+  it('does not read a node that the bulk read has, and reads one whose type the analysis does not need only after the others, for its digest', async () => {
     const reader = readers(
       [
         journey('j', 'u', {
@@ -94,8 +96,12 @@ describe('the journeys source', () => {
       { g: config('g', ['TRUE', 'FALSE']) }
     );
     await readJourneysSecuritySource({ state }, reader);
-    // the user name node is a plain step and the suspend node was in the bulk read: only the gate is fetched
-    expect(reader.readNode).toHaveBeenCalledTimes(1);
+    // the suspend node was in the bulk read; the gate is fetched, and the user name node, a plain step, after it
+    expect(
+      reader.readNode.mock.calls.map(
+        ([call]) => (call as { nodeId: string }).nodeId
+      )
+    ).toEqual(['g', 'u']);
     expect(reader.readNode).toHaveBeenCalledWith(
       expect.objectContaining({ nodeId: 'g', nodeType: GATE })
     );
@@ -333,6 +339,8 @@ describe('the journeys source', () => {
         'noSession',
         'opaqueNodes',
         'path',
+        // digests of what was read: nothing of a configuration
+        'read',
         'sessionBound',
         'transactionalOnly',
         'verdict',
