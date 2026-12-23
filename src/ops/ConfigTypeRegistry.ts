@@ -17,6 +17,7 @@ import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { circlesOfTrustConfigType } from './CirclesOfTrustOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
 import { cookieDomainsConfigType } from './cloud/EnvCookieDomainsOps';
+import { variablesConfigType } from './cloud/VariablesOps';
 import { connectorDefinitionsConfigType } from './ConnectorOps';
 import { emailTemplatesConfigType } from './EmailTemplateOps';
 import {
@@ -81,6 +82,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   termsAndConditionsConfigType,
   themesConfigType,
   uiConfigType,
+  variablesConfigType,
   cimdProfilesConfigType,
   trustedJwtIssuersConfigType,
   softwarePublishersConfigType,

@@ -55,6 +55,11 @@ import {
   pushCookieDomainsConfig,
 } from './cloud/EnvCookieDomainsOps';
 import {
+  pullVariablesConfig,
+  pushVariablesConfig,
+  variablesConfigType,
+} from './cloud/VariablesOps';
+import {
   ConfigTypeRegistry,
   type ConfigTypeDescriptor,
 } from './ConfigTypeRegistry';
@@ -1028,6 +1033,30 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the variables, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only, after the UI configuration', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === variablesConfigType)
+    ).toHaveLength(1);
+    expect(variablesConfigType).toEqual({
+      key: 'variables',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud'],
+      exportOrder: 310,
+      importOrder: 1310,
+      volume: 'bounded',
+      pull: pullVariablesConfig,
+      push: pushVariablesConfig,
+    });
+    expect(variablesConfigType.exportOrder).toBeGreaterThan(
+      uiConfigType.exportOrder
+    );
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(variablesConfigType.importOrder).toBe(
+      1000 + variablesConfigType.exportOrder
+    );
+  });
+
   it('lists the circles of trust, once, with the fields that their owner gave them: a type of every realm, dynamic, on every deployment, after the connector mappings in a pull', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === circlesOfTrustConfigType)
@@ -1064,7 +1093,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the circles of trust and the AI agents', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the circles of trust and the AI agents', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1099,6 +1128,7 @@ describe('the registry of configuration types', () => {
       ['terms-and-conditions', 280, 210],
       ['themes', 290, 220],
       ['ui-config', 300, 230],
+      ['variables', 310, 1310],
       ['oauth-cimd-profiles', 320, 1320],
       ['oauth-issuers', 330, 1330],
       ['oauth-software-publishers', 340, 1340],
@@ -1150,6 +1180,8 @@ describe('the registry of configuration types', () => {
         'pushIdmAuthenticationConfig',
         'pullCookieDomainsConfig',
         'pushCookieDomainsConfig',
+        'pullVariablesConfig',
+        'pushVariablesConfig',
         'pullCspConfig',
         'pushCspConfig',
         'pullTermsAndConditionsConfig',
@@ -1309,6 +1341,7 @@ describe('the module stays pure', () => {
       './ThemeOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
+      './cloud/VariablesOps',
     ];
     // and the module that declares what a descriptor is, which holds types only and imports no module of the ops
     const TYPES_MODULE = './OpsTypes';
@@ -1333,6 +1366,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./ThemeOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
+    expect(imports).toContain('./cloud/VariablesOps');
     expect(
       imports.filter((s) => !OWNER_MODULES.includes(s) && s !== TYPES_MODULE)
     ).toEqual([]);
