@@ -1,0 +1,10 @@
+{
+  "authoritative": false,
+  "description": "",
+  "icon": "",
+  "name": "Zion Bookmark",
+  "templateName": "bookmark",
+  "templateVersion": "1.0",
+  "uiConfig": {},
+  "url": "https://zion.example.com/help"
+}

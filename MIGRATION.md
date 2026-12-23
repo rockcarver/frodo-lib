@@ -2314,7 +2314,7 @@ releases missed):
   - Every `${` of a value is written escaped by a pull and read as text by a push (as
     for every file set); `_rev` and the modified properties of the tree and of each
     node are kept in the files, as the commands kept them; a secret that a node holds
-    is written as the tenant holds it, as the commands wrote it.
+    is written as the tenant holds it.
   - The export and the import print what they print (a count of the journeys with
     validation findings, a progress indicator, the warnings of the validation)
     through the console of the library, as they do for every caller; `pullJourneys`
@@ -3143,7 +3143,7 @@ releases missed):
   - A secret is never written: an exporter whose `token`, `basicAuth.password` or
     another member whose name holds a secret is in the clear (not empty, and not a
     reference `&{name}` or an encrypted value), or whose endpoint holds a user name
-    or a password, gets no file and one finding (the command wrote it as it was).
+    or a password, gets no file and one finding.
     The header values are placeholders, as before. A push sends what the file
     holds, secrets included.
   - A pull writes every other `${` of an exporter, in a text or in a member name,
@@ -3219,7 +3219,7 @@ releases missed):
     never share an ESV (`urn:a-b` and `urn:a.b` give the same words), and a name
     does not depend on which other providers or realms a pull or a `select`
     covers. A name of more than 100 characters is cut and ends with a checksum
-    of the whole name. The command wrote the value as the tenant answered it. Put the value into the ESV of that name before a push; a
+    of the whole name. Put the value into the ESV of that name before a push; a
     push sends what the file holds. A member called `key` is no secret: it names
     an entry of a map. Whether the tenant reads a reference in each of these
     places was not tried on a tenant.
@@ -3452,8 +3452,7 @@ releases missed):
     is a later search that found an object that an earlier search of its type
     found, so that the pull writes one file for an object (the command wrote one
     for each search and pushed the object once for each).
-  - A pull writes no file for an object that holds a secret in the clear (the
-    command wrote it). A property whose name holds a secret (`password`,
+  - A pull writes no file for an object that holds a secret in the clear. A property whose name holds a secret (`password`,
     `secret`, `clientSecret`, `apiKey`, `token` and the other names that the
     library takes for secrets, in any case and with or without `_` and `-`), at
     any depth, has to be absent, `null`, empty or exactly one placeholder
@@ -3497,6 +3496,59 @@ releases missed):
   - What a push writes is what the command wrote: the object without `_rev` and
     without the `_refProperties` of the object itself (the `_refProperties` of the
     objects that it refers to stay).
+
+- New in 5.x: `frodo.app.pullApplicationsConfig` (the applications as a file
+  set, one folder for each application, Cloud and ForgeOps; the push follows).
+  It carries the logic that the config-manager pull of applications of frodo-cli
+  had, with the folder layout of that command,
+  `realms/<realm>/applications/<name>/`, and, for what applications share,
+  `scripts` and `realm-config/saml/COT`. It takes an optional realm and an
+  optional `select`, the `id` or the `name` of one application. What it does:
+  - The secret of a confidential OAuth2 client and a key set with private key
+    material are variables with the folder of the realm and the name of the
+    application: `APP_<REALM>_<NAME>_CLIENT_SECRET` and
+    `APP_<REALM>_<NAME>_JWKSET`. A realm of letters and digits and a name of
+    letters, digits and hyphens are written in upper case with each hyphen as
+    an underscore; any other realm or name, and a variable longer than 100
+    characters, ends with a checksum of the exact realm and name. Two
+    applications of a realm whose names differ only in case get no variable:
+    the client that would need one is not written, and a finding says so.
+  - The secrets of a connector and of a SAML2 provider are references to ESVs,
+    named as the pulls of the connector definitions and of the SAML2 providers
+    name them. A push needs those ESVs.
+  - A password that an OAuth2 client holds, also in
+    `coreOAuth2ClientConfig`, is not written.
+  - A `${` in a mapping or in a circle of trust is written escaped and comes back
+    as typed.
+  - A script that is referenced is pulled whatever its language (the command
+    skipped a Groovy script with a warning). The scripts and the circles of
+    trust are named over every one of the realm, as their own pulls name them:
+    one whose file would be that of another is not written and is a finding.
+  - A name that does not fit in a file name is shortened and ends with a checksum
+    of the complete name (the command cut it). A name that is `.` or `..` is
+    refused (the command wrote a folder `_`).
+  - Applications are taken in the ordinal order of their names, which decides
+    which of two names that are one folder keeps it (the command ordered by the
+    locale). The later one is a `collision`, and the folder is owned for neither.
+  - An object that is not the one the record names (another client id, entity id
+    or connector id) is not written, and a record that holds an id that a request
+    cannot have, or is not plain data, is refused and its objects are not read.
+    Of a mapping of the `sync` configuration and a mapping configuration with one
+    name the first is written and a finding says so.
+  - What cannot be read, or does not exist, is a finding and the rest is pulled
+    (the command failed the application after it wrote what it could). The set
+    owns the folder of an application only when everything that the record names
+    is in it, and the folder `realms/<realm>/applications` of a realm only when
+    every application of the realm was pulled completely, so that a caller that
+    cleans owned folders removes nothing that was not read.
+  - The requests, in order, for each realm: the list of the applications; for
+    each application that is read, its record again and the reads of
+    `readApplicationReferences`, then the objects that it owns (the client, each
+    provider and its metadata, every connector definition once for the pull, the
+    mappings once for the pull) and, once for the realm, the list of the scripts
+    and the list of the circles of trust if the application uses one. A `select`
+    reads the list too, and only the selected application after it, so that
+    folders and variables are decided as in a pull of all applications.
 
 **Deprecation**:
 

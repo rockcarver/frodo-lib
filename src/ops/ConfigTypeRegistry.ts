@@ -13,6 +13,7 @@ import {
   aiAgentsConfigType,
   softwarePublishersConfigType,
 } from './AgentOps';
+import { applicationsConfigType } from './ApplicationOps';
 import { authenticationSettingsConfigType } from './AuthenticationSettingsOps';
 import { circlesOfTrustConfigType } from './CirclesOfTrustOps';
 import { cspConfigType } from './cloud/EnvContentSecurityPolicyOps';
@@ -98,6 +99,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   connectorMappingsConfigType,
   saml2ProvidersConfigType,
   circlesOfTrustConfigType,
+  applicationsConfigType,
   aiAgentsConfigType,
   telemetryConfigType,
   igaWorkflowsConfigType,

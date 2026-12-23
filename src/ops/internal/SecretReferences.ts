@@ -447,7 +447,7 @@ const HIDDEN_IN_NOTICE = /[\p{Cf}\p{Zl}\p{Zp}]/gu;
  * @param {string} text the text
  * @returns {string} the text for a notice
  */
-function shownInNotice(text: string): string {
+export function shownInNotice(text: string): string {
   return shownInMessage(
     text.replace(HIDDEN_IN_NOTICE, (character) => {
       const code = character.codePointAt(0) as number;

@@ -28,6 +28,7 @@ import {
   mergeList,
   splitList,
   withoutRequest,
+  type AfterOverrides,
   type ListRead,
   type ListSpec,
 } from './internal/FileSetEngine';
@@ -1767,6 +1768,52 @@ const MISSING_CONNECTOR_FINDINGS: PullFinding['kind'][] = [
 ];
 
 /**
+ * The step of a pull and of a split that replaces the secrets of each connector by references to ESVs, with one namer for all the
+ * connectors of the step, so that two of them never share a reference.
+ * @returns {AfterOverrides} the step
+ */
+function replaceConnectorSecrets(): AfterOverrides {
+  return replaceSecretsAfterOverrides({
+    typeWord: 'connector',
+    nameOf: (id) => id.slice(CONNECTOR_ID_PREFIX.length),
+    namedMembersBelow: 'configurationProperties',
+  });
+}
+
+/**
+ * The text of the file of each connector definition of a list, as `splitConnectorDefinitionsConfig` writes it, for a type that
+ * keeps a connector in a folder of its own (an application, see `pullApplicationsConfig`). The secrets are references to ESVs
+ * with the names that the pull of the connector definitions gives (one namer for the list, in the order of the ids), and each
+ * reference is a notice. Two connectors whose names differ only in case both get a text: a folder of its own holds each of them.
+ * What could not be written is a finding, as for `splitConnectorDefinitionsConfig`. Pure: it reads no tenant and no file. It is
+ * not on the facade.
+ * @param {unknown[]} connectors what the tenant answered, one entry for each connector definition; they are not changed
+ * @returns {{ texts: Map<string, string>; findings: PullFinding[] }} the text of the file of each connector by its `_id`, and the findings
+ */
+export function splitConnectorFileTexts(connectors: unknown[]): {
+  texts: Map<string, string>;
+  findings: PullFinding[];
+} {
+  // the file of a connector is called after its place, so that two names that one file system takes for one do not collide
+  const names: string[] = [];
+  const { fileSet, findings } = splitList({
+    ...CONNECTOR_DEFINITIONS_SPEC,
+    nameOf: (name) => String(names.push(name) - 1),
+    objects: connectors,
+    keepRev: true,
+    keepModifiedProperties: false,
+    afterOverrides: replaceConnectorSecrets(),
+  });
+  const texts = new Map(
+    fileSet.files.map(({ path, content }) => {
+      const place = Number(path.slice(path.lastIndexOf('/') + 1, -5));
+      return [`${CONNECTOR_ID_PREFIX}${names[place]}`, content];
+    })
+  );
+  return { texts, findings };
+}
+
+/**
  * Split the connector definitions into a file set: one file for each connector, `sync/connectors/<name>.json`. A file keeps
  * `_rev` and leaves out the modified properties. The secrets of each connector are replaced by references to ESVs, and each
  * reference is a `notice` finding of the connector (see `pullConnectorDefinitionsConfig`). Pure: it reads no tenant and no file.
@@ -1786,11 +1833,7 @@ export function splitConnectorDefinitionsConfig(
     objects: connectors,
     keepRev: true,
     keepModifiedProperties: false,
-    afterOverrides: replaceSecretsAfterOverrides({
-      typeWord: 'connector',
-      nameOf: (id) => id.slice(CONNECTOR_ID_PREFIX.length),
-      namedMembersBelow: 'configurationProperties',
-    }),
+    afterOverrides: replaceConnectorSecrets(),
   });
   const complete = !findings.some(({ kind }) =>
     MISSING_CONNECTOR_FINDINGS.includes(kind)

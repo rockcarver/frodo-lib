@@ -1936,6 +1936,48 @@ const CONNECTOR_MAPPINGS_SPEC: ObjectFolderSpec = {
 };
 
 /**
+ * The mappings without the mapping configurations that have the name of a mapping of the `sync` configuration: the legacy one is
+ * written, and each one that is left out is a `collision` finding. What is not a list is given back as it is, for the split to
+ * refuse.
+ * @param {unknown[]} mappings the mappings, as `readMappings` gives them or as the `sync` configuration stores them
+ * @returns {{ entries: unknown[]; shadowed: PullFinding[] }} the mappings to write, and the findings for the ones left out
+ */
+function withoutShadowedMappings(mappings: unknown[]): {
+  entries: unknown[];
+  shadowed: PullFinding[];
+} {
+  const shadowed: PullFinding[] = [];
+  if (!Array.isArray(mappings)) return { entries: mappings, shadowed };
+  const legacyNames = new Set<unknown>(
+    mappings
+      .filter(
+        (entry): entry is Record<string, unknown> =>
+          isJsonObject(entry) && !isNewMappingEntry(entry)
+      )
+      .map((entry) => entry.name)
+  );
+  const entries = mappings.filter((entry) => {
+    if (
+      isJsonObject(entry) &&
+      isNewMappingEntry(entry) &&
+      typeof entry.name === 'string' &&
+      legacyNames.has(entry.name)
+    ) {
+      shadowed.push({
+        kind: 'collision',
+        id: entry.name,
+        firstId: entry.name,
+        message:
+          'a mapping of the sync configuration has the same name: it is written, and the mapping configuration is not',
+      });
+      return false;
+    }
+    return true;
+  });
+  return { entries, shadowed };
+}
+
+/**
  * Split the mappings that a tenant answered into a file set: a folder for each mapping with its JSON and its scripts. Pure: it
  * reads no tenant and no file. See `pullConnectorMappingsConfig` for what the folders hold and what a finding is.
  *
@@ -1946,36 +1988,7 @@ const CONNECTOR_MAPPINGS_SPEC: ObjectFolderSpec = {
  * @throws {FrodoError} if the mappings are not a list
  */
 export function splitConnectorMappingsConfig(mappings: unknown[]): PullResult {
-  const shadowed: PullFinding[] = [];
-  let entries = mappings;
-  if (Array.isArray(mappings)) {
-    const legacyNames = new Set<unknown>(
-      mappings
-        .filter(
-          (entry): entry is Record<string, unknown> =>
-            isJsonObject(entry) && !isNewMappingEntry(entry)
-        )
-        .map((entry) => entry.name)
-    );
-    entries = mappings.filter((entry) => {
-      if (
-        isJsonObject(entry) &&
-        isNewMappingEntry(entry) &&
-        typeof entry.name === 'string' &&
-        legacyNames.has(entry.name)
-      ) {
-        shadowed.push({
-          kind: 'collision',
-          id: entry.name,
-          firstId: entry.name,
-          message:
-            'a mapping of the sync configuration has the same name: it is written, and the mapping configuration is not',
-        });
-        return false;
-      }
-      return true;
-    });
-  }
+  const { entries, shadowed } = withoutShadowedMappings(mappings);
   const { fileSet, findings } = splitObjectFolders({
     spec: CONNECTOR_MAPPINGS_SPEC,
     entries,
@@ -1988,6 +2001,33 @@ export function splitConnectorMappingsConfig(mappings: unknown[]): PullResult {
   return {
     fileSet: shadowed.length > 0 ? { ...fileSet, ownedFolders: [] } : fileSet,
     findings: [...unreadable, ...others],
+  };
+}
+
+/**
+ * The folders of a list of mappings below a folder of the caller: for each mapping `<folder>/<name>/<name>.json` and the files of
+ * its scripts, as `splitConnectorMappingsConfig` writes them, for a type that keeps its mappings in a folder of its own (an
+ * application, see `pullApplicationsConfig`). Of a legacy mapping and a mapping configuration with one name the legacy one is
+ * written, as there. Pure: it reads no tenant and no file. It is not on the facade.
+ * @param {unknown[]} mappings the mappings, each known by its `name`; they are not changed
+ * @param {string} folder the folder that holds the folders of the mappings
+ * @returns {PullResult} the file set and the findings
+ */
+export function splitMappingsIntoFolder({
+  mappings,
+  folder,
+}: {
+  mappings: unknown[];
+  folder: string;
+}): PullResult {
+  const { entries, shadowed } = withoutShadowedMappings(mappings);
+  const split = splitObjectFolders({
+    spec: { ...CONNECTOR_MAPPINGS_SPEC, folder },
+    entries,
+  });
+  return {
+    fileSet: split.fileSet,
+    findings: [...split.findings, ...shadowed],
   };
 }
 

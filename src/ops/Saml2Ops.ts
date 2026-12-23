@@ -1882,12 +1882,13 @@ async function readProviderOfStub({
 
 /**
  * Read one provider that was named: the stub with exactly its entity id is asked for, and then the provider and its metadata.
- * An entity id that cannot be put into a request is refused before any.
+ * An entity id that cannot be put into a request is refused before any. The pull of the applications reads the providers that
+ * an application names with it (`pullApplicationsConfig`); it is not on the facade.
  * @param {string} entityId the entity id that was named
  * @param {State} state the state, which is set to the realm
  * @returns {Promise<{ provider: unknown } | { failure: RealmObjectFailure }>} the provider as the split takes it, or why it is not read
  */
-async function readNamedProvider({
+export async function readNamedProvider({
   entityId,
   state,
 }: {

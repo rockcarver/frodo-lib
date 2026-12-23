@@ -28,6 +28,9 @@ jest.unstable_mockModule('./OAuth2ClientOps', () => ({
 const importSaml2Provider = jest.fn(async (_args?: any): Promise<any> => ({}));
 const exportSaml2Provider = jest.fn(async (_args?: any): Promise<any> => ({}));
 jest.unstable_mockModule('./Saml2Ops', () => ({
+  // imported by the module under test and not used by these tests
+  readNamedProvider: jest.fn(),
+  splitSaml2ProvidersConfig: jest.fn(),
   deleteSaml2Provider: jest.fn(),
   exportSaml2Provider,
   getSaml2ProviderScriptReferences: jest.fn(() => []),
@@ -39,6 +42,9 @@ jest.unstable_mockModule('./Saml2Ops', () => ({
 const importCirclesOfTrust = jest.fn(async (_args?: any): Promise<any> => []);
 const exportCirclesOfTrust = jest.fn(async (_args?: any): Promise<any> => ({}));
 jest.unstable_mockModule('./CirclesOfTrustOps', () => ({
+  // imported by the module under test and not used by these tests
+  readCircleOfTrust: jest.fn(),
+  splitCirclesOfTrustConfig: jest.fn(),
   exportCirclesOfTrust,
   importCirclesOfTrust,
   readCirclesOfTrust: jest.fn(),
@@ -48,6 +54,10 @@ jest.unstable_mockModule('./CirclesOfTrustOps', () => ({
 const importConnector = jest.fn(async (_args?: any): Promise<any> => ({}));
 const exportConnector = jest.fn(async (_args?: any): Promise<any> => ({}));
 jest.unstable_mockModule('./ConnectorOps', () => ({
+  // imported by the module under test and not used by these tests
+  CONNECTOR_TYPE: 'provisioner.openicf',
+  readConnectors: jest.fn(),
+  splitConnectorFileTexts: jest.fn(),
   deleteConnector: jest.fn(),
   disableConnector: jest.fn(),
   enableConnector: jest.fn(),
@@ -63,6 +73,8 @@ const updateManagedObject = jest.fn(
   async (args?: any): Promise<any> => args.moData
 );
 jest.unstable_mockModule('./ManagedObjectOps', () => ({
+  // imported by the module under test and not used by these tests
+  resolveIdentity: jest.fn(),
   createManagedObject: jest.fn(),
   deleteManagedObject: jest.fn(),
   queryManagedObjects: jest.fn(),

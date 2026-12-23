@@ -26,6 +26,8 @@ const updateManagedObject = jest.fn(async (args?: any): Promise<any> => ({
   ...args?.moData,
 }));
 jest.unstable_mockModule('./ManagedObjectOps', () => ({
+  // imported by the module under test and not used by these tests
+  resolveIdentity: jest.fn(),
   createManagedObject: jest.fn(),
   deleteManagedObject: jest.fn(),
   queryManagedObjects: jest.fn(),

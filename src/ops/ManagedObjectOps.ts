@@ -51,6 +51,7 @@ import {
   type ListSpec,
 } from './internal/FileSetEngine';
 import { deleteEveryId, readEveryId } from './internal/PagedResults';
+import { copyOfPlainData, entriesOfWholeList } from './internal/PlainData';
 import {
   addRelationshipImpl,
   readRelationshipImpl,
@@ -1370,61 +1371,6 @@ function ownTextMember(holder: object, name: string): string | undefined {
   return held && typeof held.value === 'string' ? held.value : undefined;
 }
 
-/**
- * The entries of a list that holds a plain value in every place of its own, or undefined: a hole, a getter and what is not a
- * list give none. Only the places are read, never the prototype chain, and the first place without a value ends the reading.
- */
-function entriesOfWholeList(value: unknown): unknown[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const entries: unknown[] = [];
-  for (let index = 0; index < value.length; index++) {
-    const held = ownPlainMember(value, String(index));
-    if (!held) return undefined;
-    entries.push(held.value);
-  }
-  return entries;
-}
-
-/**
- * A copy of plain data (texts, numbers, booleans, `null`, lists without holes and plain objects) by its own members. A member
- * that is `undefined` is left out, as JSON leaves it out.
- * @param {unknown} value the value
- * @param {number} depth how deep the value is
- * @returns {unknown} the copy
- * @throws {Error} if the value is not such data, or is too deep
- */
-function copyOfPlainData(value: unknown, depth = 0): unknown {
-  if (
-    value === null ||
-    typeof value === 'string' ||
-    typeof value === 'boolean' ||
-    (typeof value === 'number' && Number.isFinite(value))
-  ) {
-    return value;
-  }
-  if (typeof value !== 'object' || depth > MAX_OVERRIDES_DEPTH) {
-    throw new Error('not plain data');
-  }
-  if (Array.isArray(value)) {
-    const entries = entriesOfWholeList(value);
-    if (entries === undefined) throw new Error('not plain data');
-    return entries.map((entry) => copyOfPlainData(entry, depth + 1));
-  }
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error('not plain data');
-  }
-  return Object.fromEntries(
-    Object.keys(value).flatMap((key) => {
-      const held = ownPlainMember(value, key);
-      if (!held) throw new Error('not plain data');
-      return held.value === undefined
-        ? []
-        : [[key, copyOfPlainData(held.value, depth + 1)]];
-    })
-  );
-}
-
 /** Whether a value can name a folder or a file without being changed or refused. */
 function fileNameOrNone(value: string): string | undefined {
   try {
@@ -1494,7 +1440,7 @@ function checkSearch(
   const heldOverrides = ownPlainMember(search, 'overrides');
   if (heldOverrides === null || (heldOverrides?.value ?? null) !== null) {
     try {
-      const copy = copyOfPlainData(heldOverrides?.value);
+      const copy = copyOfPlainData(heldOverrides?.value, MAX_OVERRIDES_DEPTH);
       if (!isObjectOfMembers(copy)) throw new Error('not an object');
       overrides = copy;
     } catch {
