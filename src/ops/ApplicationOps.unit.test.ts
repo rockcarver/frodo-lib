@@ -56,6 +56,7 @@ const exportConnector = jest.fn(async (_args?: any): Promise<any> => ({}));
 jest.unstable_mockModule('./ConnectorOps', () => ({
   // imported by the module under test and not used by these tests
   CONNECTOR_TYPE: 'provisioner.openicf',
+  readConnectors: jest.fn(),
   splitConnectorFileTexts: jest.fn(),
   deleteConnector: jest.fn(),
   disableConnector: jest.fn(),

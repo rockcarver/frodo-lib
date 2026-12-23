@@ -80,6 +80,9 @@ export const CIRCLES = (realm: string) =>
 /** The route of the read of one circle of trust. */
 export const CIRCLE = (realm: string, id: string) =>
   `GET ${amRealm(realm)}/realm-config/federation/circlesoftrust/${id}`;
+/** The route of the query of every connector definition. */
+export const CONNECTORS =
+  "GET /openidm/config?_queryFilter=_id%20sw%20'provisioner.openicf'";
 /** The route of the read of one connector definition. */
 export const CONNECTOR = (name: string) =>
   `GET /openidm/config/provisioner.openicf/${name}`;
@@ -104,6 +107,7 @@ export function readRoutes(
     [REALMS_ROUTE]: realmsAnswer('/', ...Object.keys(input.applications)),
   };
   const mappings: any[] = [];
+  const connectors = new Map<string, unknown>();
   for (const [realm, contents] of Object.entries(input.applications)) {
     const apps = contents as any[];
     routes[APPLICATIONS(realm)] = listAnswer(
@@ -132,6 +136,7 @@ export function readRoutes(
       }
       if (connector) {
         routes[CONNECTOR(connector._id.split('/')[1])] = { data: connector };
+        connectors.set(connector._id, connector);
       }
       mappings.push(...(ofApplication ?? []));
     }
@@ -170,6 +175,7 @@ export function readRoutes(
         }),
     },
   };
+  routes[CONNECTORS] = listAnswer(...connectors.values());
   routes[NEW_MAPPINGS] = listAnswer(
     ...mappings
       .filter((m) => m._id.startsWith('mapping/'))

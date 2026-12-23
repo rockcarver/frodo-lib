@@ -12,14 +12,20 @@
  */
 import { frodo } from '../lib/FrodoLib';
 import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
-import { routedTenant, type Route } from '../test/utils/AgentFamilyKit';
+import {
+  listAnswer,
+  routedTenant,
+  type Route,
+} from '../test/utils/AgentFamilyKit';
 import {
   APPLICATION,
+  APPLICATION_BY_NAME,
   APPLICATIONS,
   APPLICATIONS_GOLDEN,
   CIRCLE,
   CLIENT,
   CONNECTOR,
+  CONNECTORS,
   METADATA,
   PROVIDER,
   readRoutes,
@@ -704,14 +710,14 @@ describe('the pull of the applications', () => {
       'GET /openidm/config/provisioner.openicf/zionhr',
       'GET /openidm/config/sync',
       'GET /openidm/config',
-      // the objects that it owns
-      'GET /openidm/config/provisioner.openicf/zionhr',
+      // the objects that it owns: every connector definition is read, so that the references have the names of their own pull
+      'GET /openidm/config',
       'GET /openidm/config/sync',
       'GET /openidm/config',
     ]);
   });
 
-  it('reads a connector, the mappings and a script once for the applications that name them', async () => {
+  it('reads the connectors, the mappings and a script once for the applications that name them', async () => {
     const [oidc, , hr] = sampleInput().applications.alpha as any[];
     const tenant = tenantOf([
       oidc,
@@ -732,13 +738,44 @@ describe('the pull of the applications', () => {
       tenant.seen().filter((line) => line === route).length;
     // one read by the references of each of the two applications, and one for what they share
     expect(count(SCRIPT('alpha', sampleInput().scripts.alpha[0]._id))).toBe(3);
-    expect(count(CONNECTOR('zionhr'))).toBe(3);
+    expect(count(CONNECTOR('zionhr'))).toBe(2);
+    expect(count(CONNECTORS)).toBe(1);
     expect(count(SYNC)).toBe(3);
     expect(failures(result)).toEqual([]);
     const texts = textsOf(result);
     expect(texts[`${ALPHA}/Zion HR 2/connector.json`]).toBe(
       texts[`${ALPHA}/Zion HR/connector.json`]
     );
+  });
+
+  it('names the references of a connector as the pull of the connector definitions does, whatever is selected', async () => {
+    // the two names give the same words, so the later one in the order of the ids has a checksum
+    const definitions = ['a-b', 'a.b'].map((name) => ({
+      _id: `provisioner.openicf/${name}`,
+      configurationProperties: { password: 'sample-held-value' },
+    }));
+    const named = {
+      record: record('Zion', { connectorId: 'a.b' }),
+      connector: definitions[1],
+    };
+    const tenant = tenantOf([named], {
+      [CONNECTORS]: listAnswer(...definitions),
+      [APPLICATION_BY_NAME('alpha')]: listAnswer(named.record),
+    });
+
+    const result = await pullApplicationsConfig({
+      realm: 'alpha',
+      select: { name: 'Zion' },
+      state: tenant.state,
+    });
+
+    const [, later] =
+      splitConnectorDefinitionsConfig(definitions).fileSet.files;
+    expect(textsOf(result)[`${ALPHA}/Zion/connector.json`]).toBe(later.content);
+    expect(later.content).toMatch(
+      /&\{esv\.connector\.a\.b\.password\.[0-9a-f]{8}\}/
+    );
+    expect(failures(result)).toEqual([]);
   });
 
   it('sends no request for the root realm of a Cloud deployment', async () => {
@@ -803,6 +840,7 @@ describe('the pull of the applications', () => {
     ],
     ['a circle of trust', CIRCLE('alpha', 'zion-circle'), 'Matrix SSO'],
     ['a connector', CONNECTOR('zionhr'), 'Zion HR'],
+    ['the connector definitions', CONNECTORS, 'Zion HR'],
     ['the mappings', SYNC, 'Zion HR'],
     [
       'a script',

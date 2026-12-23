@@ -83,6 +83,7 @@ import {
   isConnectorEnabled,
   readConnector,
   readConnectorEnabledStates,
+  readConnectors,
   splitConnectorFileTexts,
 } from './ConnectorOps';
 import { FrodoError, isNotFoundError } from './FrodoError';
@@ -492,7 +493,7 @@ export type Application = {
     applicationName: string
   ): Promise<ApplicationStatusChangeResult>;
   /**
-   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, and the folders of those types are not owned. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<NAME>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<NAME>_JWKSET}`, where `<REALM>` is the folder of the realm and `<NAME>` the name of the application, in upper case with each run of other characters than letters and digits as one underscore. Two applications that give one variable are told by a `notice` finding. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, a connector is read once, a script and a circle of trust once for each realm, and the mappings are listed once, however many applications use them. Nothing is written: the caller writes the file set where it wants it.
+   * Pull the applications as a file set: one folder for each application, `realms/<realm folder>/applications/<name>/` (the folder of the root realm is `root`), that holds everything that the application owns: `application.json` (the record without its ids and revisions, members, owners, roles and glossary), `oauth2-client.json` (the OAuth2 client in the plain shape), `saml/idp.json` and `saml/sp.json` (the SAML2 providers, `{ config, metadata }`; when both ids name one provider there is `saml/idp.json` only), `connector.json` (the connector definition) and `mappings/<mapping>/` (the mapping and its scripts). The scripts that the client and the providers use, with the libraries that they require, and the circles of trust of the providers are shared by applications: they are written where `pullScriptsConfig` and `pullCirclesOfTrustConfig` write them, each once, and the folders of those types are not owned. Default scripts are not written; glossary values, request forms and request types are not pulled. A secret is never written: a secret of a connector and of a SAML2 provider is a reference to an ESV, named as `pullConnectorDefinitionsConfig` and `pullSaml2ProvidersConfig` name it; the secret of the client of a confidential application is the placeholder `${APP_<REALM>_<NAME>_CLIENT_SECRET}`, and a key set that holds private or secret key material is `${APP_<REALM>_<NAME>_JWKSET}`, where `<REALM>` is the folder of the realm and `<NAME>` the name of the application, in upper case with each run of other characters than letters and digits as one underscore. Two applications that give one variable are told by a `notice` finding. The name of a folder is the name of the application with `_` for every character that a file name cannot hold, shortened with a checksum of the complete name when it does not fit; two applications whose folders are one on a file system that ignores case or Unicode form are a `collision` finding for the later one, which gets no files. An application record that holds an id that a request cannot have (or is not plain data) is a `refused` finding, has no files, and no request is sent for its objects. What an application names and cannot be read, or does not exist, is a finding `<realm folder>/<name>`: the rest of the application is written and its folder is not owned. A realm that cannot be read is a finding that names its folder, and the other realms are still pulled; a list of realms that cannot be read is one `unreadable` finding that names the list (`realms`). The set owns the folder `realms/<realm folder>/applications` of a realm whose applications were all pulled completely, so that a caller that cleans owned folders removes the folders of applications that the tenant no longer has; otherwise it owns the folder of each application that was pulled completely. The root realm of a Cloud deployment has no applications and no request is sent for it. The requests are one list of the applications of each realm; for each application the reads of `readApplicationReferences`, and the reads of the objects that it owns and shares. Besides the reads of the references, every connector definition is read once (the request of `pullConnectorDefinitionsConfig`, so that the references of the secrets have the names that it gives them), a script and a circle of trust once for each realm, and the mappings are listed once, however many applications use them. Nothing is written: the caller writes the file set where it wants it.
    * @param {string} realm Optional. The one realm to pull; every realm of the deployment when it is left out
    * @param {ObjectSelector} select Optional. The one application to pull, `{ id }` or `{ name }`: the list of the applications is not read, the application is read by its id (`readApplication`) or found by its name. The set owns the folder of the application only, and a realm that was read and has no such application is an `unreadable` finding. A selection that is not one of the two is one `refused` finding and no request
    * @returns {Promise<PullResult>} the file set, and the findings
@@ -4559,6 +4560,7 @@ function connectorsOf(applications: Record<string, unknown>): unknown[] {
  * @param {Record<string, ApplicationContents[]>} applications what was read of the applications of each realm, by the name of the realm
  * @param {Record<string, unknown[]>} scripts Optional. The scripts that the applications of each realm use, as `readScript` gives them
  * @param {Record<string, unknown[]>} circlesOfTrust Optional. The circles of trust of the providers of the applications of each realm
+ * @param {unknown[]} connectorDefinitions Optional. Every connector definition of the tenant: the references of the secrets of the connectors are named over all of them, as `pullConnectorDefinitionsConfig` names them, so that the names do not depend on which applications are split. Default: the definitions of the applications that are given
  * @param {boolean} partial Optional. True when the read was narrowed to some applications: the set then owns no folder of a realm, only folders of applications. Default: false
  * @returns {PullResult} the file set, and the findings (the ids are `<realm folder>/<name of the application>`, `<realm folder>/<id>` for a script or a circle of trust)
  */
@@ -4566,17 +4568,21 @@ export function splitApplicationsConfig({
   applications,
   scripts = {},
   circlesOfTrust = {},
+  connectorDefinitions,
   partial = false,
 }: {
   applications: Record<string, ApplicationContents[]>;
   scripts?: Record<string, unknown[]>;
   circlesOfTrust?: Record<string, unknown[]>;
+  connectorDefinitions?: unknown[];
   partial?: boolean;
 }): PullResult {
   const files: VirtualFile[] = [];
   const ownedFolders: string[] = [];
   const findings: PullFinding[] = [];
-  const connectors = splitConnectorFileTexts(connectorsOf(applications));
+  const connectors = splitConnectorFileTexts(
+    connectorDefinitions ?? connectorsOf(applications)
+  );
   const variables = new Map<string, string>();
   const takenFolders = new Map<string, string>();
   const realms: string[] = [];
@@ -4675,7 +4681,7 @@ function readingOnce(
 
 /** The reads of objects that the applications of a tenant can share, and what was read of the objects that a realm shares. */
 type SharedReads = {
-  connector: (id: string) => Promise<ReadAnswer>;
+  connectors: (id: string) => Promise<ReadAnswer>;
   mappings: (id: string) => Promise<ReadAnswer>;
   script: (id: string) => Promise<ReadAnswer>;
   circleOfTrust: (id: string) => Promise<ReadAnswer>;
@@ -4824,11 +4830,15 @@ async function readApplicationContents({
         contents.serviceProvider = read.provider;
       }
     } else if (reference.kind === 'connector') {
-      const answer = await reads.connector(reference.id);
+      // every definition is read, because the references of the secrets are named over all of them
+      const answer = await reads.connectors('');
       if ('reason' in answer) {
         unreadable(reference, `connector: it ${answer.reason}`);
       } else {
-        contents.connector = answer.value;
+        contents.connector = (answer.value as unknown[]).find(
+          (entry) =>
+            textMemberOf(entry, '_id') === `${CONNECTOR_TYPE}/${reference.id}`
+        );
       }
     } else if (reference.kind === 'mapping') {
       const answer = await reads.mappings('');
@@ -4995,9 +5005,11 @@ export async function pullApplicationsConfig(options: {
     });
   }
 
-  const connector = readingOnce((connectorId) =>
-    readConnector({ connectorId, state })
-  );
+  let connectorDefinitions: unknown[] | undefined;
+  const connectors = readingOnce(async () => {
+    connectorDefinitions = await readConnectors({ state });
+    return connectorDefinitions;
+  });
   const mappings = readingOnce(() => readMappings({ state }));
   const applications: [string, ApplicationContents[]][] = [];
   const scripts: [string, unknown[]][] = [];
@@ -5011,7 +5023,7 @@ export async function pullApplicationsConfig(options: {
       continue;
     }
     const reads: SharedReads = {
-      connector,
+      connectors,
       mappings,
       script: readingOnce((scriptId) => readScript({ scriptId, state })),
       circleOfTrust: readingOnce((cotId) =>
@@ -5063,6 +5075,7 @@ export async function pullApplicationsConfig(options: {
     applications: Object.fromEntries(applications),
     scripts: Object.fromEntries(scripts),
     circlesOfTrust: Object.fromEntries(circlesOfTrust),
+    connectorDefinitions,
     partial: selector !== undefined,
   });
   return {

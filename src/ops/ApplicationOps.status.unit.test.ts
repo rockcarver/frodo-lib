@@ -99,6 +99,7 @@ jest.unstable_mockModule('./cloud/iga/IgaRequestTypeOps', () => ({
 jest.unstable_mockModule('./ConnectorOps', () => ({
   // imported by the module under test and not used by these tests
   CONNECTOR_TYPE: 'provisioner.openicf',
+  readConnectors: jest.fn(),
   splitConnectorFileTexts: jest.fn(),
   deleteConnector: unused,
   disableConnector,
