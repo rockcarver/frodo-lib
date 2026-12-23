@@ -2670,6 +2670,7 @@ export async function pushCorsConfig({
                 idm: { [CORS_IDM_ID]: filter as IdObjectSkeletonInterface },
               },
               options: { validate: false },
+              placeholders: 'inStrings',
               state,
             });
           }

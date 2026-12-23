@@ -1237,14 +1237,38 @@ describe('pushTelemetryConfig', () => {
     expect(tenant.seen()).toEqual([]);
   });
 
-  it('refuses a file whose id a filled value changed, so that a value cannot send the write to another exporter', async () => {
+  it('writes a value that looks like a second id as the value of its header, so that it cannot send the write to another exporter', async () => {
     const tenant = pushTenant();
-    tenant.state.setEnv('INJECTED', 'x"}, "id": "zion-other", "q": {"a": "b');
+    const value = 'x"}, "id": "zion-other", "q": {"a": "b';
+    tenant.state.setEnv('INJECTED', value);
 
     const outcomes = await pushTelemetryConfig({
       reader: readerOf({
         'telemetry/otlp/a.json':
           '{"id":"zion-a","type":"HTTP","headers":{"api-key":"${INJECTED}"}}',
+      }),
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([{ id: 'otlp/zion-a' }]);
+    expect(sent(tenant)).toEqual([
+      {
+        method: 'PUT',
+        path: '/environment/telemetry/otlp/zion-a',
+        body: { id: 'zion-a', type: 'HTTP', headers: { 'api-key': value } },
+      },
+    ]);
+  });
+
+  it('refuses a file whose id a filled member name changed, so that a value cannot send the write to another exporter', async () => {
+    const tenant = pushTenant();
+    tenant.state.setEnv('MEMBER', 'id');
+    tenant.state.setEnv('OTHER', 'zion-other');
+
+    const outcomes = await pushTelemetryConfig({
+      reader: readerOf({
+        'telemetry/otlp/a.json':
+          '{"id":"zion-a","type":"HTTP","${MEMBER}":"${OTHER}"}',
       }),
       state: tenant.state,
     });

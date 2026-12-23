@@ -1145,11 +1145,27 @@ describe('keySetFillValues: the values for the names that stand for a whole key 
     expect(JSON.parse(`"${values.ZION_ISSUER_JWKSET}"`)).toBe(keySet);
   });
 
-  it('gives nothing for a value that is not a JSON object: one that somebody already escaped by hand is filled as it is', () => {
+  it('gives a key set that somebody already escaped by hand as it is, so that it is not escaped a second time', () => {
     const state = stateWith({ ZION_ISSUER_JWKSET: '{\\"keys\\":[]}' });
 
-    expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
+    expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({
+      ZION_ISSUER_JWKSET: '{\\"keys\\":[]}',
+    });
   });
+
+  it.each([
+    ['text that is no JSON', 'not a key set'],
+    ['a key set with a member added after it', '{"keys":[]}", "x": "y'],
+    ['an escaped text that is no object', 'a\\"b'],
+    ['an escaped key set with a line break of its own', '{\\"keys\\":[]}\n'],
+  ])(
+    'gives nothing for %s, which is put into the string like any other value',
+    (_what, value) => {
+      const state = stateWith({ ZION_ISSUER_JWKSET: value });
+
+      expect({ ...keySetFillValues({ text: FILE, state }) }).toEqual({});
+    }
+  );
 
   it('gives nothing for a name that has no value, so that the fill fails and names the variable', () => {
     const state = stateWith({ OTHER: 'plain' });

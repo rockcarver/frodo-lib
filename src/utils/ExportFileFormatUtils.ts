@@ -196,6 +196,34 @@ function valueOfPlaceholder(
 }
 
 /**
+ * A value as the content of a JSON string: what has to stand between the quotes of a string so that the JSON reads as the value,
+ * character for character. A quote, a backslash, a control character and a lone surrogate are escaped, everything else stands
+ * as it is. A value that a JavaScript caller gave that is not a text (a number, a boolean) is taken as its text, as a fill
+ * takes it.
+ * @param {string} value the value
+ * @returns {string} the content of the string, without its quotes
+ */
+export function asJsonStringContent(value: string): string {
+  return JSON.stringify(String(value)).slice(1, -1);
+}
+
+/**
+ * Whether a JSON text is inside a string after a piece of it: a `"` opens or closes a string, and inside a string a backslash
+ * takes the character behind it with it. Nothing else is checked, so the piece need not be JSON.
+ * @param {string} piece the piece of the text
+ * @param {boolean} inString true if the text before the piece is inside a string
+ * @returns {boolean} true if the text is inside a string after the piece
+ */
+function isInStringAfter(piece: string, inString: boolean): boolean {
+  let inside = inString;
+  for (let at = 0; at < piece.length; at++) {
+    if (inside && piece[at] === '\\') at++;
+    else if (piece[at] === '"') inside = !inside;
+  }
+  return inside;
+}
+
+/**
  * Fill the placeholders of a text. A placeholder is `${NAME}`: it is replaced by the value that the lookup gives for NAME. For
  * `${BASE64:NAME}` the lookup is asked for NAME and the value it gives is decoded from Base64 (UTF-8) before it is used. A
  * placeholder that is escaped with two backslashes in front (`\\${NAME}`) is not filled and is written without them (`${NAME}`). The
@@ -207,29 +235,49 @@ function valueOfPlaceholder(
  * both `${NAME}` and the escaped `\\${NAME}` gets the value in the first and the text `${NAME}` in the second. A value is put in
  * as it is: it is not read again (a value that holds `${OTHER}` stays that text), the `$` in it is not a pattern of a text
  * replacement (`$&` and `$$` stay), and its backslashes are not unescaped.
+ *
+ * With `formatInString` the text is read as JSON: a placeholder that stands inside a string of the text, as the text is written,
+ * gets what that function makes of its value (a filled value is not looked at, so it cannot open or close a string; an escaped
+ * placeholder is text of the file like any other). A placeholder outside a string, one that stands for a whole value, gets the
+ * value as it is. The function is not asked about a text that is not filled, and the text need not be JSON before it is filled.
  * @param {string} content the text
  * @param {(name: string) => string | undefined} lookup gives the value for a name, or undefined if there is none (an empty string is a value)
+ * @param {(value: string, placeholder: string) => string} formatInString Optional. What a value becomes where its placeholder stands inside a string of the JSON text; it is told the placeholder as it is written. Default: none, and every value is put in as it is
  * @returns {string} the text with the placeholders filled and the escaped placeholders unescaped
  * @throws {Error} if the lookup gives no value for a name; the message names the placeholder, never a value
  */
 export function resolvePlaceholders({
   content,
   lookup,
+  formatInString,
 }: {
   content: string;
   lookup: (name: string) => string | undefined;
+  formatInString?: (value: string, placeholder: string) => string;
 }): string {
   // an escaped `${` is text all the same, whether or not a complete placeholder is anywhere in the text: a file that a pull wrote
   // holds `\\${` for every `${`, and one that is never closed on its line (every line of an indented file is `"key": "value"`)
   // is no placeholder, so the text between the placeholders is unescaped too
   let resolved = '';
   let from = 0;
+  // whether the text of the file, up to `from`, is inside a string; read only for a caller that formats the values in strings
+  let inString = false;
+  const readOn = (piece: string): void => {
+    if (formatInString) inString = isInStringAfter(piece, inString);
+  };
   for (const found of content.matchAll(PLACEHOLDER_IN_TEXT)) {
     const placeholder = found[0];
-    resolved += unescapePlaceholders(content.slice(from, found.index));
-    resolved += placeholder.startsWith('\\\\')
-      ? unescapePlaceholders(placeholder)
-      : valueOfPlaceholder(placeholder, lookup);
+    const before = content.slice(from, found.index);
+    readOn(before);
+    resolved += unescapePlaceholders(before);
+    if (placeholder.startsWith('\\\\')) {
+      readOn(placeholder);
+      resolved += unescapePlaceholders(placeholder);
+    } else {
+      const value = valueOfPlaceholder(placeholder, lookup);
+      resolved +=
+        inString && formatInString ? formatInString(value, placeholder) : value;
+    }
     from = found.index + placeholder.length;
   }
   return resolved + unescapePlaceholders(content.slice(from));

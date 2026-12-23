@@ -2581,6 +2581,41 @@ releases missed):
   changed: `unSubstituteEnvParams` and the import of IDM config
   objects replace the names one after the other, so a value that holds `${B}` is
   still read again when the name `B` comes later.
+- **Breaking change: a push of a file set takes a value inside a string
+  literally.** A placeholder `${NAME}` that stands inside a JSON string of a file
+  is now filled with the value as the content of that string, by every
+  `push…Config` function of the facade. Quotes, backslashes, newlines, control
+  characters and JSON text arrive as they are, and a value can no longer add a
+  member to the file or change its shape. Up to 5.0.0-83 the value was put into
+  the text as it is, so such a value failed the file with `not valid JSON`, was
+  pushed changed with no error (a typed `\n` became a line break), or added a
+  member. The commands of the command line that push file sets behave this way
+  from its next release
+  ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - **What breaks:** a value that somebody escaped by hand to make the old
+    insertion work (a backslash before a quote or before a backslash, a typed
+    `\n`) now arrives with its backslashes, and nothing reports it. Give such a
+    value as the text itself (a key set, `jwkSet`, that was escaped by hand is
+    still read as before). Look for these in particular:
+    - a certificate or a PEM key that is kept on one line with a typed `\n`
+      between its lines: it now arrives as one line that holds `\n`;
+    - a password or a secret whose backslash was doubled by hand: it now arrives
+      with both backslashes.
+  - Only the JSON of the file itself is protected. JSON text or a script that a
+    string of the file holds is the content of that string, so a value can still
+    change that inner text, for example the `X` of
+    `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
+  - A placeholder that stands for a whole value, written without quotes
+    (`"count": ${COUNT}`), is filled as before: the value is put in as it is.
+  - The import of an IDM config object fills a `${NAME}` that is left a second
+    time, for a name that the state holds, as before: one in a script file, and
+    (a known limit) one that the file holds escaped or that a value holds. For
+    the pushes of file sets the value goes in as the content of its string there
+    too.
+  - Not changed: `frodo.utils.readJsonFile` and
+    `frodo.idm.config.importConfigEntities`, which the command line uses today,
+    and `frodo.idm.config.importSubConfigEntity`, still put a value into the text
+    as it is (a known limit).
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret
@@ -2983,11 +3018,10 @@ releases missed):
     never from its name.
   - A push refuses a file whose `_id` is not one name that a request path can
     hold (the command sent whatever `_id` the file held).
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value with quotes,
-    backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add a member
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a variable is taken literally, quotes, newlines and JSON text
+    included, where the command filled it into the JSON text of the file without
+    escaping: a breaking change for a value that was escaped by hand (see the
+    entry about values inside a string above).
   - Both functions take an optional `select`, `{ id }`, to narrow the file set or
     the push to one variable; a name or prefixes are refused.
 
@@ -3022,15 +3056,11 @@ releases missed):
     `realmOrder` `folder-name` visits them in the order of their folders.
   - A pull takes an optional `select`, the ids of the circles of trust of each
     realm: it reads each named circle by its id and lists none.
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a value with quotes,
-    backslashes, newlines or JSON can fail, or be pushed changed without an error,
-    and a crafted value can add or replace a property of the circle in its file.
-    So it can put any SAML2 provider of the realm into a circle, also into one
-    that exists, and so widen trust (a provider that the realm lacks is still
-    left out). In a circle that is created it can change other properties too,
-    such as its status. The `_id` of a circle cannot be changed
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping,
+    so such a value can no longer add or replace a property of a circle (a
+    breaking change for a value that was escaped by hand, see the entry about
+    values inside a string above).
 
 - New in 5.x: `frodo.cloud.telemetry.pullTelemetryConfig` and
   `pushTelemetryConfig` (the telemetry log exporters, Cloud only). They carry the
@@ -3093,13 +3123,11 @@ releases missed):
     id in it, not by the name.
   - A pull gives an id that does not fit in a file name a shortened file name that
     ends with a checksum of the whole id.
-  - A known limit, as with the command: the value of a placeholder is filled into
-    the JSON text of a file without escaping, so a header value with quotes,
-    backslashes or newlines can fail, or be pushed changed without an error, and a
-    crafted value can add a member or replace one that stands before the header in
-    the file, such as `endpoint` (not the id, which has to stay the one that the
-    file is written with)
-    ([the issue](https://github.com/rockcarver/frodo-lib/issues/1408)).
+  - The value of a placeholder inside a string of a file, such as that of a header,
+    is taken literally, where the command filled it into the JSON text of the file
+    without escaping, so such a value can no longer add or replace a member of an
+    exporter, such as `endpoint` (a breaking change for a value that was escaped by
+    hand, see the entry about values inside a string above).
 
 **Deprecation**:
 
