@@ -1992,6 +1992,27 @@ export function splitConnectorMappingsConfig(mappings: unknown[]): PullResult {
 }
 
 /**
+ * The folders of a list of mappings below a folder of the caller: for each mapping `<folder>/<name>/<name>.json` and the files of
+ * its scripts, as `splitConnectorMappingsConfig` writes them, for a type that keeps its mappings in a folder of its own (an
+ * application, see `pullApplicationsConfig`). Pure: it reads no tenant and no file. It is not on the facade.
+ * @param {unknown[]} mappings the mappings, each known by its `name`; they are not changed
+ * @param {string} folder the folder that holds the folders of the mappings
+ * @returns {PullResult} the file set and the findings
+ */
+export function splitMappingsIntoFolder({
+  mappings,
+  folder,
+}: {
+  mappings: unknown[];
+  folder: string;
+}): PullResult {
+  return splitObjectFolders({
+    spec: { ...CONNECTOR_MAPPINGS_SPEC, folder },
+    entries: mappings,
+  });
+}
+
+/**
  * Read the folders of the connector mappings of a file set for a push: the JSON of each mapping with its scripts in the place of
  * the references. Pure but for what the reader reads. See `pushConnectorMappingsConfig` for what is refused.
  * @param {FileSetReader} reader the reader of the file set
