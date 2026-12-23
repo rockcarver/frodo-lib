@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frodo } from '../lib/FrodoLib';
+import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
 import {
   amRealm,
   listAnswer,
@@ -46,6 +47,7 @@ import {
 import { facadeOf } from '../test/utils/ThemesServicesKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
+import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { type PushOutcome } from './OpsTypes';
 import {
   exportSaml2Provider,
@@ -267,6 +269,23 @@ describe('the descriptor and the facade', () => {
     expect(
       paths.filter((path) => /(split|merge)Saml2ProvidersConfig$/.test(path))
     ).toEqual([]);
+  });
+
+  it('is not offered on MCP, neither the pull nor the push', () => {
+    for (const name of [
+      'pullSaml2ProvidersConfig',
+      'pushSaml2ProvidersConfig',
+    ]) {
+      expect(
+        resolveCapabilityMeta(`saml2.entityProvider.${name}`)?.excluded
+      ).toBe(true);
+    }
+  });
+
+  it('is in the registry of the configuration types once', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === saml2ProvidersConfigType)
+    ).toHaveLength(1);
   });
 
   it('passes the realm, the reader and the order of the realms from the facade to the functions of the module', async () => {

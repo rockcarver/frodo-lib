@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the telemetry exporters, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the telemetry exporters, the SAML2 providers and circles of trust, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -90,6 +90,7 @@ import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
+import { pushSaml2ProvidersConfig } from './Saml2Ops';
 import { pushScriptsConfig } from './ScriptOps';
 import { pushSecretMappingsConfig } from './SecretStoreOps';
 import { pushCorsConfig, pushServicesConfig } from './ServiceOps';
@@ -539,6 +540,19 @@ const ROWS: Row[] = [
     // a merge reads the managed configuration and writes it back with the type of the files
     reads: { '/config/managed': { _id: 'managed', objects: [] } },
     push: pushManagedObjectsConfig,
+  },
+  {
+    // a hosted provider: the create fails, then the update
+    type: 'SAML providers',
+    id: 'alpha/urn:zion',
+    files: {
+      'realms/alpha/realm-config/saml/hosted/zion.json': textOf({
+        config: { entityId: 'urn:zion', note: `${BODY} \${B1R3_FILLED}` },
+        metadata: '<EntityDescriptor/>',
+      }),
+    },
+    push: ({ reader, state }) =>
+      pushSaml2ProvidersConfig({ reader, realm: 'alpha', state }),
   },
   {
     type: 'circles of trust',
@@ -1156,6 +1170,7 @@ const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
 /** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
 const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'circles of trust': 'saml-circles-of-trust',
+  'SAML providers': 'saml-providers',
   'secret mappings': 'secret-mappings',
   scripts: 'scripts',
   'organization privileges': 'org-privileges',
@@ -1220,6 +1235,7 @@ const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
 const TYPES_THAT_LIST = new Set([
   'circles of trust',
+  'SAML providers',
   'secret mappings',
   'scripts',
   'organization privileges',
@@ -1472,9 +1488,10 @@ describe.each(ALL_ROWS)(
           expect(request?.code).toBe(failure.code);
           expect(request?.response?.status).toBe(failure.status);
         } else {
-          // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it was)
+          // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it
+          // was). A push that lists more than one folder fails once for each, in order: the last copy is of the last error
           expect(chain).not.toContain(thrown[0]);
-          expect(namedAs(chain.at(-1), thrown[0])).toBe(true);
+          expect(namedAs(chain.at(-1), thrown.at(-1))).toBe(true);
         }
       }
     );
