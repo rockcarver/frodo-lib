@@ -267,6 +267,61 @@ describe('pushSecretsConfig with a selection', () => {
     expect(outcomes.filter(({ error }) => error)).toEqual([]);
   });
 
+  it('gives the selected secret its own outcome when a file that is left alone sorts before it', async () => {
+    const tenant = tenantOfTwo();
+
+    // the outcome of a file that cannot be used has its path for an id, which sorts before the id of this secret
+    const outcomes = await push(
+      tenant,
+      { id: 'zion' },
+      {
+        'esvs/secrets/broken.json': '{',
+        'esvs/secrets/zion.json': file('zion'),
+      }
+    );
+
+    expect(
+      outcomes.map(
+        ({ id, error, skipped, created }: Record<string, unknown>) => [
+          id,
+          Boolean(error),
+          Boolean(skipped),
+          created,
+        ]
+      )
+    ).toEqual([
+      ['esvs/secrets/broken.json', false, true, undefined],
+      ['zion', false, false, true],
+    ]);
+  });
+
+  it('reads the selection once: what it says later changes nothing', async () => {
+    const tenant = tenantOfTwo();
+    // the selection answers another id after the first two questions, which are one reading of it
+    let asked = 0;
+    const select = new Proxy(
+      { id: 'esv-none' },
+      {
+        getOwnPropertyDescriptor: (target, key) =>
+          key === 'id'
+            ? {
+                configurable: true,
+                enumerable: true,
+                writable: true,
+                value: ++asked > 2 ? 'esv-a' : 'esv-none',
+              }
+            : Reflect.getOwnPropertyDescriptor(target, key),
+        get: (target, key) =>
+          key === 'id' && asked > 2 ? 'esv-a' : Reflect.get(target, key),
+      }
+    );
+
+    const outcomes = await push(tenant, select);
+
+    expect(outcomes.map(({ id }) => id)).toEqual(['esv-none']);
+    expect(tenant.seen()).toEqual([]);
+  });
+
   it('says that no file holds the selected secret, and sends nothing', async () => {
     const tenant = tenantOfTwo();
 
