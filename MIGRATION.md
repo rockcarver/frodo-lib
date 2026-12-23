@@ -3282,6 +3282,73 @@ releases missed):
     the `actionValues` of a policy (a breaking change for a value that was escaped
     by hand, see the entry about values inside a string above).
 
+- New in 5.x: `frodo.idm.managed.pullServiceObjectsConfig` and
+  `pushServiceObjectsConfig` (service objects: single managed objects, such as
+  service accounts or roles, that a search finds; Cloud and ForgeOps). The types
+  `ServiceObjectsSelection` and `ServiceObjectSearch` are exported as types. They
+  carry the logic that the config-manager commands of frodo-cli had for service
+  objects, with the files that the commands wrote,
+  `service-objects/<managed object type>/<search value>.json`. The pull takes
+  what the file of searches of the command held (the selection); the push takes a
+  reader and every file of the file set. Nothing is removed, and the functions
+  differ in these ways, so a command line that moves to them changes with them:
+  - The search value is escaped in the query filter, so a quote or a backslash in
+    it is part of the value (the command put it into the filter as it was, which
+    broke the filter or changed what it searched for).
+  - `searchField` and every entry of `fields` have to be names of properties
+    (`fields` can hold `*`), and a search that has another text is refused with no
+    request (the command put them into the request as they were). A search that
+    names no `fields` asks for every property (`*`); the command sent an empty
+    `_fields`.
+  - A search is one request, the first page: a page that holds one entry and says
+    that more remain is a failure, as is no entry or more than one (the command
+    read every page before it counted). The message is
+    `N entries found, expected 1`, or `N or more entries found, expected 1`; a
+    failed request is `the search failed (HTTP <status>)`, without the text of
+    the answer of the tenant, which the command printed.
+  - An empty search value, or one that leaves no file name, is refused before the
+    request. So is a managed object type that is not one name, is `svcacct` or
+    `teammember`, or cannot be the name of a folder (the command failed the type
+    with a request refused by the library). What is not a list of searches for
+    one type is one finding, and the other types are pulled (the command failed
+    the whole run). `overrides` that are not an object are refused (the command
+    ignored a number or a text and merged a list).
+  - A second search of a type that has the same file name (also in another case,
+    which a file system that ignores case takes for one file) is a `collision`
+    and writes no file (the command wrote the later one over the earlier one).
+    Two searches whose file names differ and that find one object give two files
+    with one `_id`: the push writes the first and fails the later (the command
+    wrote both).
+  - The pull gives a file set and findings; it owns no folder, so a caller that
+    cleans owned folders removes nothing.
+  - A push reads only the `.json` files that lie directly in the folder of a type.
+    Other files and folders are ignored (the command failed for each). A `.json`
+    file directly in `service-objects` is an error.
+  - A push takes the `_id` of a file, as the command did, and refuses one that is
+    not one name that a request path can hold (a slash, `?`, `#`, `%`, a control
+    character, a blank at either end, a leading `;`), one that holds `${`, one
+    that a placeholder changes, a file without `_id`, and the later of two files of
+    one folder with one `_id` (the command sent all of these). A file that is not
+    JSON until its placeholders are filled (`"count": ${COUNT}`, without quotes) is
+    refused (the command filled and sent it).
+  - A push writes the types in ordinal order and the objects of a type in the order
+    of their `_id` (the command wrote them in the order of the folders and files).
+  - A push refuses an object that names an ESV that the tenant does not hold
+    (`&{esv.<name>}` with no default), as every other push of a file set does,
+    unless the state option that allows unresolved ESV placeholders is on.
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping, so
+    such a value can no longer add or replace a property of an object (a breaking
+    change for a value that was escaped by hand, see the entry about values inside
+    a string above).
+  - A push gives one `PushOutcome` for each file, `<managed object type>/<_id>`,
+    or the path of a file that could not be used. A file set without the folder
+    `service-objects` is one outcome with an error (the command failed too), and a
+    folder of a type that cannot be listed is one outcome, the others are pushed.
+  - What a push writes is what the command wrote: the object without `_rev` and
+    without the `_refProperties` of the object itself (the `_refProperties` of the
+    objects that it refers to stay).
+
 **Deprecation**:
 
 The `options` parameter of the export and import functions of
