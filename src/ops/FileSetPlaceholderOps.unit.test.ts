@@ -10,6 +10,7 @@
  */
 import { frodo } from '../lib/FrodoLib';
 import { buildCapabilityInventory } from '../mcp/CapabilityRegistry';
+import { type State } from '../shared/State';
 import { routedTenant } from '../test/utils/AgentFamilyKit';
 import {
   newState,
@@ -108,67 +109,110 @@ describe('fillFileSetPlaceholders: it reads as what a push reads', () => {
       'PUT *': ({ body }) => ({ data: body as never }),
     });
     tenant.state.setEnv('DESC', INJECTION);
-    const text = JSON.stringify({
-      _id: 'endpoint/zion',
-      description: '${DESC}',
-      file: 'zion.js',
-    });
-    const filled = JSON.parse(
+    tenant.state.setEnv('N', '{"x":1}');
+    // no script file: a JSON that refers to one has to be JSON before it is filled
+    const text =
+      '{"_id": "endpoint/zion", "description": "${DESC}", "jwkSet": "${N}", "w": ${N}}';
+    const { description, jwkSet, w } = JSON.parse(
       FileSetPlaceholderOps(tenant.state).fillFileSetPlaceholders(text)
     );
-
     // the fill made no request
     expect(tenant.requests()).toEqual([]);
 
     await pushEndpointsConfig({
-      reader: readerOf({
-        'endpoints/zion/zion.json': text,
-        'endpoints/zion/zion.js': 'return 1;',
-      }),
+      reader: readerOf({ 'endpoints/zion/zion.json': text }),
       state: tenant.state,
     });
 
     const [put] = tenant.requests().filter(({ method }) => method === 'PUT');
-    expect((put.body as { description: string }).description).toBe(
-      filled.description
-    );
-    expect(filled.description).toBe(INJECTION);
+    expect(put.body).toMatchObject({ description, jwkSet, w });
+    expect({ description, jwkSet, w }).toEqual({
+      description: INJECTION,
+      jwkSet: '{"x":1}',
+      w: { x: 1 },
+    });
   });
 });
 
 describe('fillFileSetPlaceholders: a whole jwkSet', () => {
-  const TEXT = '{"_id": "a", "jwkSet": "${NAME}"}';
+  const TEXTS = [
+    '{"_id": "a", "jwkSet": "${N}"}',
+    '{"_id": "a", "jwkSet": "${N}", "w": "in ${N}"}',
+    '{"_id": "a", "jwkSet": "${N}", "w": ${N}}',
+  ];
+  const SETS = [
+    '{"keys":[]}',
+    '{\\"keys\\":[]}',
+    '[1]',
+    ...VALUES.map(([, v]) => v),
+  ];
 
-  it.each([
-    ['as it is', '{"keys":[]}', '{"keys":[]}'],
-    ['escaped by hand', '{\\"keys\\":[]}', '{"keys":[]}'],
-    ['that is none', 'x", "injected": "y', 'x", "injected": "y'],
-    ['followed by a member', '{}", "injected": "y', '{}", "injected": "y'],
-  ])(
-    'takes a key set %s, as the pushes of the types with key sets do',
-    async (_what, value, expected) => {
-      const { state, fill } = fillOn({ NAME: value });
-      const [read] = await mergeList({
-        folder: 'things',
-        idPrefix: '',
-        type: { key: 'zion', volume: 'bounded' },
-        reader: readerOf({ 'things/a.json': TEXT }),
-        state,
-        fillValuesOf: keySetFillValues,
-      });
+  /** The read of one file by the list read of a type with key sets. */
+  const keySetRead = async (text: string, state: State) => {
+    const [read] = await mergeList({
+      folder: 'things',
+      idPrefix: '',
+      type: { key: 'zion', volume: 'bounded' },
+      reader: readerOf({ 'things/a.json': text }),
+      state,
+      fillValuesOf: keySetFillValues,
+    });
+    return read;
+  };
 
-      expect(JSON.parse(fill(TEXT))).toEqual(read.object);
-      expect(read.object).toEqual({ _id: 'a', jwkSet: expected });
+  it.each(TEXTS)(
+    'fills %s as the read of a type with key sets and of a type without',
+    async (text) => {
+      for (const value of SETS) {
+        const { state, fill } = fillOn({ N: value });
+
+        const plain = await outcomeOf(() => JSON.parse(fill(text)));
+        const pushedPlain = await outcomeOf(() =>
+          readFileSetJson({
+            reader: readerOf({ 'a.json': text }),
+            path: 'a.json',
+            state,
+          })
+        );
+        expect([value, 'data' in plain]).toEqual([
+          value,
+          'data' in pushedPlain,
+        ]);
+        if ('data' in pushedPlain) expect(plain).toEqual(pushedPlain);
+
+        const keyed = await outcomeOf(() =>
+          JSON.parse(fill(text, { keySets: true }))
+        );
+        const read = await keySetRead(text, state);
+        // the list read also refuses a file that is no JSON before its fill; only what the parse says is the fill's
+        const parses = !String(read.error).includes('Error parsing JSON');
+        expect([value, 'data' in keyed]).toEqual([value, parses]);
+        if (read.object) expect(keyed).toEqual({ data: read.object });
+      }
     }
   );
 
+  it('takes a key set that was escaped by hand only with `keySets`', () => {
+    const { fill } = fillOn({ N: '{\\"keys\\":[]}' });
+    const jwkSetOf = (filled: string) => JSON.parse(filled).jwkSet;
+
+    expect(jwkSetOf(fill(TEXTS[0], { keySets: true }))).toBe('{"keys":[]}');
+    expect(jwkSetOf(fill(TEXTS[0]))).toBe('{\\"keys\\":[]}');
+    expect(jwkSetOf(fill(TEXTS[0], { keySets: false }))).toBe(
+      '{\\"keys\\":[]}'
+    );
+  });
+
   it('leaves the values of the state as they were, also when the fill fails', () => {
-    const env = { NAME: '{\\"keys\\":[]}', OTHER: 'o' };
+    // a key set that is not escaped yet: the fill holds another form of it while it runs
+    const env = { N: '{"keys":[]}', OTHER: 'o' };
     const { state, fill } = fillOn(env);
 
-    fill(TEXT);
+    fill(TEXTS[0], { keySets: true });
     expect(state.getEnvs()).toEqual(env);
-    expect(() => fill('{"jwkSet": "${NAME}", "x": "${GONE}"}')).toThrow('GONE');
+    expect(() =>
+      fill('{"jwkSet": "${N}", "x": "${GONE}"}', { keySets: true })
+    ).toThrow('GONE');
     expect(state.getEnvs()).toEqual(env);
   });
 });
@@ -200,7 +244,9 @@ describe('fillFileSetPlaceholders: where the values come from and what fails', (
       state.setUseProcessEnvironmentForPlaceholders(true);
 
       expect(() => fill(`{"a": "\${${name}}"}`)).toThrow(FrodoError);
-      expect(() => fill(`{"jwkSet": "\${${name}}"}`)).toThrow(FrodoError);
+      expect(() =>
+        fill(`{"jwkSet": "\${${name}}"}`, { keySets: true })
+      ).toThrow(FrodoError);
     }
   );
 
@@ -221,9 +267,10 @@ describe('fillFileSetPlaceholders: where the values come from and what fails', (
     (content) => {
       const { fill } = fillOn({});
 
-      expect(() => fill(content as unknown as string)).toThrow(
-        'The content to fill is not a string.'
-      );
+      const call = () => fill(content as unknown as string);
+
+      expect(call).toThrow(FrodoError);
+      expect(call).toThrow('The content to fill is not a string.');
     }
   );
 });
