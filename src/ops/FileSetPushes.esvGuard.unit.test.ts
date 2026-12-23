@@ -9,9 +9,9 @@
  * request writes it, and the other objects of the push are written. A push whose objects name no such ESV sends no request for
  * the ESVs. The pushes are the real ones, through the registry of the configuration types, against a tenant that answers each
  * request by its verb and path and keeps the requests: the five engines of the file-set pushes (a type with one object, a list
- * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the eight pushes that
+ * of objects, a list of objects in every realm, a folder for each object, one object in every realm) and the nine pushes that
  * write without an engine (the organization privileges, the content security policies, the managed objects, the services, the themes,
- * the journeys, the CORS configuration and the variables). The scripts are the one type whose push checks the text of the script and no other member (as the
+ * the journeys, the CORS configuration, the variables and the telemetry exporters). The scripts are the one type whose push checks the text of the script and no other member (as the
  * commands did): their row is in the table that proves that every push is covered, and their cases are the block of their own below.
  *
  * Unit test: made-up files, a made-up tenant, no recordings. The names are made up, and so is the ESV, `esv.example.name`.
@@ -48,7 +48,7 @@ afterEach(restoreAdapter);
 
 /** The scope of the token: every api that the pushes below write to, and the one that reads the ESVs. */
 const SCOPE =
-  'fr:am:* fr:idm:* fr:idc:esv:read fr:idc:esv:update fr:idc:cookie-domain:* fr:idc:content-security-policy:*';
+  'fr:am:* fr:idm:* fr:idc:esv:read fr:idc:esv:update fr:idc:telemetry:read fr:idc:cookie-domain:* fr:idc:content-security-policy:*';
 /** The same without the one that reads the ESVs. */
 const SCOPE_WITHOUT_ESV = SCOPE.replace(' fr:idc:esv:read', '');
 
@@ -381,6 +381,19 @@ const ROWS: Row[] = [
         description: 'a sample description',
         expressionType: 'string',
         valueBase64: 'a plain value',
+        ...members,
+      }),
+    }),
+  },
+  {
+    // an exporter has an `id` and not an `_id`: the push has its own loop, so it is a push without an engine
+    key: 'telemetry',
+    engine: 'no engine',
+    names: ['a', 'b'],
+    make: (name, members) => ({
+      [`telemetry/otlp/${name}.json`]: json({
+        id: name,
+        type: 'HTTP',
         ...members,
       }),
     }),

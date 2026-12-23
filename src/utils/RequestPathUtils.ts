@@ -52,8 +52,9 @@ export function isRequestSegment(value: string): boolean {
  * character are refused as `isRequestSegment` refuses them, and so is a value that is not text: it is never turned into text.
  *
  * It is the rule of the functions that delete by an id that a list gave, of the internal role functions and of the service
- * functions. It is not the rule of an id that a push reads from a file (`isRequestSegment` and `assertOneName`, which take a `;` after
- * a name, as the tests of those pushes say), and the length of an id is not part of it: the request layer and the server limit it.
+ * functions, and of the pull and the push of the telemetry exporters. It is not the rule of an id that the other pushes read from
+ * a file (`isRequestSegment` and `assertOneName`, which take a `;` after a name, as the tests of those pushes say), and the length
+ * of an id is not part of it: the request layer and the server limit it.
  * @param {unknown} value the id, as it was listed or given
  * @returns {boolean} true if the value is text that is one segment of a request path and holds no `;`
  */
