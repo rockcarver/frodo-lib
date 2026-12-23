@@ -9,6 +9,7 @@ import {
   securityMitigationEntries,
   securityMitigationEntriesOf,
 } from './Levels';
+import { securityReadHash, securityReadMap, securityReadOf } from './ReadHash';
 import {
   boundedSecurityText,
   compileSecurityRegex,
@@ -16,6 +17,8 @@ import {
   safeSecurityPlanValue,
   securityHasOwn,
   securityOwnMember,
+  securityOwnText,
+  securityOwnTexts,
   securityPathProblem,
   securityRegexTest,
 } from './Safety';
@@ -38,6 +41,7 @@ import type {
   SecuritySourceFailure,
   SecuritySourceName,
   SecuritySourceReader,
+  SecuritySubjectData,
 } from './SecurityTypes';
 
 const RISK_ORDER: SecurityRisk[] = [
@@ -695,6 +699,8 @@ export interface RunSecurityChecksOptions {
   params?: Record<string, Record<string, unknown>>;
   /** Called for every finding as it is made. It must not change the data it is given. */
   onFinding?: (capture: SecurityFindingCapture) => void;
+  /** Whether the result says what each check read about the subject of each of its findings. Nothing else of the result depends on it. */
+  subjects?: boolean;
 }
 
 export interface RunSecurityChecksResult {
@@ -705,6 +711,8 @@ export interface RunSecurityChecksResult {
   unreadable: SecuritySourceFailure[];
   /** Checks that could not run because their source is not offered here. */
   notApplicable: SecurityNotApplicableCheck[];
+  /** What was read about the subject of each finding, by the finding; present only when it was asked for. A finding about whose subject nothing can be said has no entry. */
+  subjects?: Map<SecurityFinding, SecuritySubjectData>;
 }
 
 /**
@@ -946,6 +954,118 @@ export function securityCheckSubject({
   };
 }
 
+/** The form of a digest, so that nothing else is ever taken for one. */
+const DIGEST = /^[0-9a-f]{16}$/;
+
+/** The paths that a predicate reads. */
+function predicatePaths(predicate: SecurityPredicate | undefined): string[] {
+  if (!predicate) return [];
+  const nested =
+    predicate.all ??
+    predicate.any ??
+    (predicate.not ? [predicate.not] : undefined);
+  return nested ? nested.flatMap(predicatePaths) : [predicate.path ?? '.'];
+}
+
+/**
+ * A digest of each path of the data that a check names, in what it evaluates and
+ * in its evidence: of an element for a check that takes one at a time, of the
+ * list that it looks through, of the source otherwise. A list of scalar values
+ * counts as a set, as it does for the fingerprint of a finding.
+ */
+function securityDataRead(
+  check: SecurityCheck,
+  data: unknown,
+  sourceData: unknown
+): Record<string, string> {
+  const evaluation = check.evaluate;
+  const evidence = check.evidence.map((entry) =>
+    typeof entry === 'string'
+      ? entry
+      : securityHasOwn(entry, 'list')
+        ? (entry as SecurityEvidenceList).list
+        : (entry as SecurityEvidenceMatching).path
+  );
+  // the paths of a check that looks through a list are those of the list and those of its elements
+  const through =
+    evaluation.type === 'lacks' || evaluation.type === 'select'
+      ? [evaluation.from ?? '.']
+      : [];
+  const inside =
+    evaluation.type === 'property'
+      ? predicatePaths(evaluation)
+      : evaluation.type === 'each'
+        ? predicatePaths(evaluation.where)
+        : predicatePaths(evaluation.then);
+  const values = new Map<string, unknown[]>();
+  const take = (from: unknown, path: string): void => {
+    let held = values.get(path);
+    if (!held) values.set(path, (held = []));
+    // absent and null are one value to every predicate
+    held.push(securityGet(from, path) ?? null);
+  };
+  for (const path of through) take(sourceData, path);
+  for (const path of new Set([...inside, ...evidence])) take(data, path);
+  return securityReadMap(
+    [...values].map(([path, held]) => [
+      path,
+      securityReadHash(held.length === 1 ? held[0] : held, {
+        without: ['_rev', '_type'],
+        unordered: true,
+        configuration: true,
+      }),
+    ])
+  );
+}
+
+/** What the record of a journey says of what was read: digests only, so that a reader of a caller cannot put anything else into it. */
+function securityJourneyRead(record: unknown): SecuritySubjectData {
+  const data: SecuritySubjectData = {};
+  const wires = securityOwnTexts(record, 'wires');
+  if (wires?.length && wires.every((wire) => DIGEST.test(wire))) {
+    data.wires = [...wires];
+    const labels = securityOwnMember(record, 'labels');
+    data.labels = Object.fromEntries(
+      wires.map((wire) => [
+        wire,
+        boundedSecurityText(securityOwnText(labels, wire) ?? ''),
+      ])
+    );
+  }
+  const read = securityReadOf(record);
+  if (isObject(read)) {
+    const entries = Object.keys(read).map((key): [string, unknown] => [
+      key,
+      securityOwnMember(read, key),
+    ]);
+    if (
+      entries.length &&
+      entries.every(
+        ([, digest]) => typeof digest === 'string' && DIGEST.test(digest)
+      )
+    )
+      data.read = Object.fromEntries(entries) as Record<string, string>;
+  }
+  return data;
+}
+
+/** What a check read about the subject of a finding; nothing when it cannot be said, and never a failure of the check. */
+function securitySubjectData(
+  check: SecurityCheck,
+  data: unknown,
+  sourceData: unknown
+): SecuritySubjectData | undefined {
+  try {
+    const found =
+      check.read === 'journeys'
+        ? securityJourneyRead(data)
+        : { read: securityDataRead(check, data, sourceData) };
+    return Object.keys(found).length ? found : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Evaluate checks against caller-supplied source data, reading each source once. */
 export async function runSecurityChecks({
   checks,
@@ -957,6 +1077,7 @@ export async function runSecurityChecks({
   only = null,
   params = {},
   onFinding,
+  subjects: saysSubjects = false,
 }: RunSecurityChecksOptions): Promise<RunSecurityChecksResult> {
   // The realm is part of every finding id, so a realm that cannot be hashed is
   // refused before any source is read.
@@ -1063,6 +1184,9 @@ export async function runSecurityChecks({
   };
 
   const findings: SecurityFinding[] = [];
+  const subjects = saysSubjects
+    ? new Map<SecurityFinding, SecuritySubjectData>()
+    : undefined;
   /** The whole subject id of each finding: the report shows it cut, the identity of the finding does not. */
   const wholeSubjectIds = new Map<SecurityFinding, string>();
   let skipped = 0;
@@ -1156,6 +1280,10 @@ export async function runSecurityChecks({
     };
     wholeSubjectIds.set(finding, subject.id);
     findings.push(finding);
+    if (subjects) {
+      const said = securitySubjectData(check, data, planData);
+      if (said) subjects.set(finding, said);
+    }
     onFinding?.({
       finding,
       check,
@@ -1223,7 +1351,10 @@ export async function runSecurityChecks({
     } catch (error) {
       failedChecks.add(check);
       for (let index = findings.length - 1; index >= 0; index--)
-        if (findings[index].check === check.id) findings.splice(index, 1);
+        if (findings[index].check === check.id) {
+          subjects?.delete(findings[index]);
+          findings.splice(index, 1);
+        }
       unreadable.push({
         source: check.read,
         check: check.id,
@@ -1367,6 +1498,7 @@ export async function runSecurityChecks({
     evaluatedChecks,
     unreadable,
     notApplicable,
+    ...(subjects ? { subjects } : {}),
   };
 }
 

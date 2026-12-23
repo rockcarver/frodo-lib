@@ -6,7 +6,9 @@
  * A read of the journeys source that is not scoped is the read that the library made before the scope existed: the same
  * requests, in the same order, and the same records. The logs and the digests below were taken from the source as it was
  * on the main branch before the scope was added (the log of every request that the readers saw, in the order in which the
- * calls started, and the records), and they must not change.
+ * calls started, and the records), and they must not change. The source has since come to read more, for the digests of
+ * what a record says was read: those requests come after the others, and they and the members that they make are left
+ * out of what is compared.
  */
 import { createHash } from 'node:crypto';
 import type { State } from '../../../shared/State';
@@ -18,9 +20,39 @@ import {
   synthesizedWorld,
   type JourneysWorld,
 } from '../../../test/utils/SecurityScopedJourneysKit';
+import { SESSION_GATE_READ_TYPES } from '../Journeys/Analysis';
+import { classifyNodeType } from '../Journeys/NodeClassification';
 import { readJourneysSecuritySource } from './Journeys';
 
 const state = {} as State;
+
+/** Whether a request of the log is one that a verdict can depend on: the lists, and the reads of the nodes of the types that the analysis reads. */
+function forTheAnalysis(world: JourneysWorld): (line: string) => boolean {
+  type Listed = { _id: string; nodeType: string };
+  const types = new Map<string, string>();
+  for (const tree of world.trees as {
+    nodes?: Record<string, { nodeType: string }>;
+  }[])
+    for (const [id, reference] of Object.entries(tree.nodes ?? {}))
+      types.set(id, reference.nodeType);
+  const linked = [...types.values()].some(
+    (type) => classifyNodeType(type).nodeClass === 'gate-suspend'
+  );
+  for (const page of [...world.bulk, ...world.singles.values()])
+    for (const child of (page as { nodes?: Listed[] }).nodes ?? [])
+      types.set(child._id, child.nodeType);
+  return (line) => {
+    if (line === 'trees' || line === 'nodes') return true;
+    if (!line.startsWith('node:')) return false;
+    const type = types.get(line.slice(5)) ?? '';
+    return (
+      SESSION_GATE_READ_TYPES.includes(type) ||
+      ['gate', 'gate-suspend'].includes(classifyNodeType(type).nodeClass) ||
+      (linked &&
+        ['IdentifyExistingUserNode', 'AttributeCollectorNode'].includes(type))
+    );
+  };
+}
 
 /** The log of the requests of an unscoped read of a world, and the digest of the log and the records. */
 async function readLogged(
@@ -32,11 +64,21 @@ async function readLogged(
     { state, scope },
     counting.readers
   );
+  const log = counting.log.filter(forTheAnalysis(world));
+  // what was read for a digest came after everything else
+  expect(counting.log.slice(0, log.length)).toEqual(log);
   const digest = createHash('sha256')
-    .update(JSON.stringify({ log: counting.log, records }))
+    .update(
+      JSON.stringify({
+        log,
+        records: records.map(
+          ({ wires: _wires, labels: _labels, read: _read, ...record }) => record
+        ),
+      })
+    )
     .digest('hex')
     .slice(0, 16);
-  return { log: counting.log, digest, most: counting.most() };
+  return { log, digest, most: counting.most() };
 }
 
 const RECORDED_LOGS = [
