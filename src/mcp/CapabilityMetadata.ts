@@ -919,6 +919,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
   'authz.policySet.pullPolicySetsConfig': { excluded: true },
   'authz.policySet.pushPolicySetsConfig': { excluded: true },
+  'cloud.iga.workflow.pullIgaWorkflowsConfig': { excluded: true },
+  'cloud.iga.workflow.pushIgaWorkflowsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',

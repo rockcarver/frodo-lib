@@ -1,0 +1,26 @@
+{
+  "approvalMode": "any",
+  "approvalTask": {
+    "actors": [
+      {
+        "id": {
+          "isExpression": true,
+          "value": "\"managed/user/\\${owner}\""
+        },
+        "type": "applicationOwner"
+      }
+    ],
+    "approvalMode": "any",
+    "events": {},
+    "nextStep": [
+      {
+        "condition": null,
+        "outcome": "APPROVE",
+        "step": null
+      }
+    ]
+  },
+  "displayName": "Approve",
+  "name": "approvalTask-1",
+  "type": "approvalTask"
+}
