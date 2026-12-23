@@ -32,6 +32,7 @@ import { attachNameResolutionDiagnosis } from '../utils/NetworkDiagnosisUtils';
 import { ProxyAgent } from '../utils/ProxyAgentUtils';
 import { attachProxyFailure } from '../utils/ProxyFailureUtils';
 import {
+  answerWithoutRequestValues,
   maskAnswer,
   maskPrintedError,
   maskRequestBody,
@@ -239,8 +240,19 @@ function createAxiosInstance(
       // interceptor that is registered later can hand it on (axios-retry is
       // registered ahead of it and only rejects the same error or sends the
       // request again through the instance): it writes itself as a view and not
-      // as the configuration of the request, see ErrorSerializationUtils
-      attachSafeSerialization(error, headerOverrideNames(state));
+      // as the configuration of the request, see ErrorSerializationUtils. A
+      // message that says the answer leaves out the values of the request that
+      // it repeats, see RequestOutputUtils
+      const headerNames = headerOverrideNames(state);
+      let answer: { body: unknown } | undefined;
+      attachSafeSerialization(
+        error,
+        headerNames,
+        () =>
+          (answer ??= {
+            body: answerWithoutRequestValues(error, headerNames),
+          }).body
+      );
       // the proxy the agent chose for this very request, see ProxyFailureUtils
       attachProxyFailure(error);
       await attachNameResolutionDiagnosis(error);

@@ -1,9 +1,10 @@
 /**
- * What the curl output of the request layer (`api/BaseApi.ts`) writes of a
- * request, and of the answer to a request that failed. It is masked by the rules
- * of the view of an error (`ErrorSerializationUtils.ts`), with one difference:
- * what holds no credential is written as it is, byte for byte, so that a command
- * can still be run and an answer can still be read.
+ * What is written of a request and of the answer to a request that failed: by
+ * the curl output of the request layer (`api/BaseApi.ts`), and, for the values
+ * that an answer repeats, by the messages of the errors of the library. It is
+ * masked by the rules of the view of an error (`ErrorSerializationUtils.ts`),
+ * with one difference: what holds no credential is written as it is, byte for
+ * byte, so that a command can still be run and an answer can still be read.
  *
  * - Masked in a request are the values whose names say that they are
  *   credentials, in the body and in the URL, what is one by its shape (a private
@@ -540,17 +541,32 @@ export function scrubSecrets(text: string, values: readonly string[]): string {
   return result;
 }
 
-/** {@link scrubSecrets} for every string of a value; the same value when none changed. */
-function scrubDeep(
+/**
+ * A value with `write` applied to every text and number in its lists and plain
+ * objects; the same value when none changed.
+ */
+function mapLeaves(
   value: unknown,
-  values: readonly string[],
+  write: (leaf: string | number) => string | number,
   depth = 0
 ): unknown {
-  if (typeof value === 'string') return scrubSecrets(value, values);
-  if (!isObject(value) || depth > 64) return value;
+  if (typeof value === 'string' || typeof value === 'number') {
+    return write(value);
+  }
+  const prototype = isObject(value) ? Object.getPrototypeOf(value) : undefined;
+  if (
+    depth > 64 ||
+    !(
+      Array.isArray(value) ||
+      prototype === Object.prototype ||
+      prototype === null
+    )
+  ) {
+    return value;
+  }
   let changed = false;
   const entries = Object.entries(value).map(([name, item]) => {
-    const written = scrubDeep(item, values, depth + 1);
+    const written = mapLeaves(item, write, depth + 1);
     if (written !== item) changed = true;
     return [name, written] as const;
   });
@@ -558,6 +574,47 @@ function scrubDeep(
   return Array.isArray(value)
     ? entries.map(([, item]) => item)
     : Object.fromEntries(entries);
+}
+
+/** {@link scrubSecrets} for every string of a value; the same value when none changed. */
+function scrubDeep(value: unknown, values: readonly string[]): unknown {
+  return mapLeaves(value, (leaf) =>
+    typeof leaf === 'string' ? scrubSecrets(leaf, values) : leaf
+  );
+}
+
+/**
+ * The body of the answer to a failed request as a message of the library may say
+ * it: every value of the request that the server repeats in it is replaced, in
+ * any of the ways {@link scrubSecrets} knows it, and, for a request that holds a
+ * credential, a sensitive member of a JSON text in it. Nothing else changes.
+ * @param {unknown} error the error of the request
+ * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
+ * @returns {unknown} the body, the same value when nothing in it is replaced
+ */
+export function answerWithoutRequestValues(
+  error: unknown,
+  headerNames: readonly string[] = []
+): unknown {
+  try {
+    const { config, response } = error as {
+      config?: unknown;
+      response?: { data?: unknown };
+    };
+    const request = requestSecrets(config, headerNames);
+    const numbers = new Set(request.secretBearing ? request.values : []);
+    return mapLeaves(response?.data, (leaf) => {
+      if (typeof leaf === 'number') {
+        return numbers.has(String(leaf)) ? REDACTED : leaf;
+      }
+      const written = scrubSecrets(leaf, request.values);
+      return request.secretBearing && holdsSecretMember(written)
+        ? redactCredentials(written)
+        : written;
+    });
+  } catch {
+    return { message: NOT_PRINTED };
+  }
 }
 
 /** A header that holds URLs with the sensitive values of the URLs replaced, any other as it is. */

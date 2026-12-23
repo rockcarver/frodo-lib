@@ -315,6 +315,23 @@ const knownHeaderNames = new Set<string>();
 /** The most names that the registry keeps. */
 const MAX_KNOWN_HEADER_NAMES = 256;
 
+/** What reads the answer to a failed request for a message, for the errors of the request layer. */
+const answerReaders = new WeakMap<object, () => unknown>();
+
+/**
+ * The body of the answer to a failed request as a message of the library may say
+ * it: for an error of the request layer, without the values of the request that
+ * the server repeats in it; otherwise the body as it is. Whatever writes the
+ * answer reads it here; code that decides on the answer reads
+ * `error.response.data`, which stays as the server sent it.
+ * @param {unknown} error the error of a request
+ * @returns {unknown} the body, the same value when nothing is left out of it
+ */
+export function answerBodyOf(error: unknown): unknown {
+  const reader = isObject(error) ? answerReaders.get(error) : undefined;
+  return reader ? reader() : read(read(error, 'response'), 'data');
+}
+
 type Context = {
   /** The errors on the way from the top to the error that is written now. */
   path: WeakSet<object>;
@@ -1022,14 +1039,15 @@ function describeUrl(config: unknown): string | undefined {
 
 function describeResponse(
   response: unknown,
-  names: readonly string[]
+  names: readonly string[],
+  body: unknown
 ): Record<string, unknown> | undefined {
   if (!isObject(response)) return undefined;
   return compact({
     status: read(response, 'status'),
     statusText: read(response, 'statusText'),
     headers: describeResponseHeaders(read(response, 'headers'), names),
-    data: describeBody(read(response, 'data')),
+    data: describeBody(body),
   });
 }
 
@@ -1070,7 +1088,7 @@ function describeAxiosError(
     url: describeUrl(config),
     headers: describeHeaders(read(config, 'headers'), names),
     data: describeBody(read(config, 'data')),
-    response: describeResponse(response, names),
+    response: describeResponse(response, names, answerBodyOf(error)),
     proxyFailure: describeFact(read(error, 'proxyFailure')),
     nameResolutionDiagnosis: describeFact(
       read(error, 'nameResolutionDiagnosis')
@@ -1244,12 +1262,15 @@ const REQUEST_PROPERTIES = ['config', 'request', 'response'];
  * again.
  * @param {unknown} error the error that a request of the library failed with
  * @param {readonly string[]} headerNames the names of the headers that are sensitive besides the shared list
+ * @param {() => unknown} answerBody reads the answer for a message, see {@link answerBodyOf}
  */
 export function attachSafeSerialization(
   error: unknown,
-  headerNames: readonly string[] = []
+  headerNames: readonly string[] = [],
+  answerBody?: () => unknown
 ): void {
   if (!isObject(error) || !Object.isExtensible(error)) return;
+  if (answerBody) answerReaders.set(error, answerBody);
   extraHeaderNames.set(error, headerNames);
   for (const name of headerNames) {
     if (knownHeaderNames.size >= MAX_KNOWN_HEADER_NAMES) break;
