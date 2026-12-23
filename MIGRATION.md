@@ -2606,7 +2606,7 @@ releases missed):
     change that inner text, for example the `X` of
     `"note": "{\"a\": \"${X}\"}"` or of a script that holds `"${X}"`.
   - A placeholder that stands for a whole value, written without quotes
-    (`"count": ${COUNT}`), is filled as before: the value is put in as it is.
+    (`"count": ${COUNT}`), has rules of its own: see the next entry.
   - The import of an IDM config object fills a `${NAME}` that is left a second
     time, for a name that the state holds, as before: one in a script file, and
     (a known limit) one that the file holds escaped or that a value holds. For
@@ -2622,6 +2622,31 @@ releases missed):
     old fill, and `readJsonFile`, can read another file than the push reads. For a
     file of agents, CIMD profiles or trusted JWT issuers it takes
     `{ keySets: true }`, as the pushes of those types treat a `jwkSet`.
+- **Breaking change: every push of a file set takes a placeholder without quotes,
+  as one JSON value.** A placeholder can stand without quotes for a whole value
+  (`"count": ${COUNT}`, `"enabled": ${FLAG}`, `"list": ${LIST}`) in a file of
+  every type that is pushed from a file set, as the commands took it. Before,
+  most types refused such a file as not JSON until its placeholders are filled,
+  and the others put the value into the text as it was. The `push…Config`
+  functions, `pushJourneys` and their `merge…` functions now have the rules that
+  `pushVariablesConfig` has (below), and the file that breaks one is an error of
+  its own, for which nothing is sent. The message names the file, never a name or
+  a value:
+  - a value without quotes has to be one JSON value and stand where a value
+    stands: a text needs its quotes (`"a text"`), and a value such as
+    `1, "other": 2`, which added a member, is refused;
+  - a member name cannot hold a placeholder, in quotes or not (an escaped `\${`,
+    as a pull writes it, is text and stays);
+  - once filled, no object of a file may write a member name twice, also when no
+    placeholder wrote it (a parser kept the last one without a word).
+  - Not changed: what a placeholder may do to an id. Where an id that a
+    placeholder writes was refused, it is refused with or without quotes (the
+    `_id` of a variable can be made by one), and where it was taken, it is taken.
+    A reference to a file is never made by a placeholder. A pull writes the files
+    that it wrote.
+  - **What to change:** a value for a placeholder without quotes that is a text
+    needs its quotes (or put the placeholder inside quotes in the file), and a
+    member name that a file writes twice has to be written once.
 - **The error of a text that is not JSON after its placeholders are filled holds no
   part of the text.** The parser of JSON puts a window of the text into its message,
   and the text holds the values that the placeholders were filled with, so a secret
@@ -3174,9 +3199,6 @@ releases missed):
     a slash or a question mark), and an `id` that a placeholder changed or wrote.
     The id is the one that the file holds and never the name of the file, and the
     later of two files of a category with one id fails.
-  - A push needs a file to be JSON as it is written: a placeholder outside a
-    text, such as `"port": ${PORT}`, is refused (the command filled the file first
-    and read it after).
   - A push refuses a file that holds a member named `__proto__` (the command sent
     the file without that member and said nothing).
   - A push refuses an exporter whose text names an ESV that the tenant does not
@@ -3235,9 +3257,7 @@ releases missed):
   - An entity id that holds `${`, a control character or a lone surrogate is not
     written: a pull leaves such a provider out with a `refused` finding and sends
     no request for it (the command wrote its file), and a push refuses a file
-    whose entity id is like that once it is filled. A file that is not JSON until
-    its placeholders are filled (a placeholder for a whole value, without quotes)
-    is refused too, as by the other file sets; the command filled and pushed it.
+    whose entity id is like that once it is filled.
   - A remote provider without metadata is refused; the command updated it with
     its configuration alone. A `metadata` that is not a text is refused.
   - Of two files of one realm with one entity id once it is filled (also one
@@ -3320,13 +3340,12 @@ releases missed):
     the command wrote nothing for a realm that had such a file, the push still
     writes the objects of the steps before it.
   - A push refuses a file whose name or `uuid` is not one name, or is written or
-    changed by a placeholder, a file that is not JSON until its placeholders are
-    filled, a set file that does not lie in the folder of its name, a policy that
-    does not lie in the folder of the set that its `applicationName` names (the
-    command took all of these), and the later of two files with one name or
-    `uuid`, also in another case (the command wrote the one that it read last).
-    An entry of `policy-sets` that is no folder is ignored (the command failed the
-    realm).
+    changed by a placeholder, a set file that does not lie in the folder of its
+    name, a policy that does not lie in the folder of the set that its
+    `applicationName` names (the command took all of these), and the later of two
+    files with one name or `uuid`, also in another case (the command wrote the one
+    that it read last). An entry of `policy-sets` that is no folder is ignored
+    (the command failed the realm).
   - A push refuses an object whose text names an ESV that the tenant does not hold
     (`&{esv.<name>}` with no default), as every other push of a file set does,
     unless the state option that allows unresolved ESV placeholders is on.
@@ -3388,11 +3407,9 @@ releases missed):
     besides a published workflow is not read, kept or written again.
   - A push refuses a folder whose script reference names a file that is not there
     (the command sent the reference object to the tenant), a reference that a
-    placeholder makes, a JSON file that is not an object, a workflow file (and the
-    file of a step that refers to a script) that is not JSON until its
-    placeholders are filled, an id that is not one name or is written or changed by
-    a placeholder, and the later of two folders with one id, also in another case
-    (the command wrote both). A pull writes two workflows whose ids differ only in
+    placeholder makes, a JSON file that is not an object, an id that is not one
+    name or is written or changed by a placeholder, and the later of two folders
+    with one id, also in another case (the command wrote both). A pull writes two workflows whose ids differ only in
     case, each into its folder, with no finding, and a push of that file set
     writes the first folder and refuses the second.
   - A push refuses a workflow whose text names an ESV that the tenant does not
@@ -3476,9 +3493,7 @@ releases missed):
     that a placeholder changes, a file without `_id`, and the later of two files of
     one folder with one `_id`. The command sent these to the request functions of
     the library, which refuse some of them; it wrote a file without `_id` under
-    the id `undefined`. A file that is not JSON until its placeholders are filled
-    (`"count": ${COUNT}`, without quotes) is refused (the command filled and sent
-    it).
+    the id `undefined`.
   - A push writes the types in ordinal order and the objects of a type in the order
     of their `_id` (the command wrote them in the order of the folders and files).
   - A push refuses an object that names an ESV that the tenant does not hold
