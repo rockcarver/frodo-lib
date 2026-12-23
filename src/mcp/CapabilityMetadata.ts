@@ -913,6 +913,7 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'cloud.variable.pushVariablesConfig': { excluded: true },
   'cloud.secret.pullSecretsConfig': { excluded: true },
   'cloud.secret.pushSecretsConfig': { excluded: true },
+  'cloud.secret.findSecretsConfigVersionsToPrune': { excluded: true },
   'saml2.circlesOfTrust.pullCirclesOfTrustConfig': { excluded: true },
   'saml2.circlesOfTrust.pushCirclesOfTrustConfig': { excluded: true },
   'saml2.entityProvider.pullSaml2ProvidersConfig': { excluded: true },

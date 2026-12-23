@@ -3550,8 +3550,9 @@ releases missed):
     reads the list too, and only the selected application after it, so that
     folders and variables are decided as in a pull of all applications.
 
-- New in 5.x: `frodo.cloud.secret.pullSecretsConfig` and `pushSecretsConfig` (the
-  ESV secrets, Cloud only). The type `SecretsPushOutcome` is exported as a type.
+- New in 5.x: `frodo.cloud.secret.pullSecretsConfig`, `pushSecretsConfig` and
+  `findSecretsConfigVersionsToPrune` (the ESV secrets, Cloud only). The types
+  `SecretsPushOutcome` and `SecretsPrunePlan` are exported as types.
   They carry the logic that the config-manager commands of frodo-cli had for the
   secrets, with the files that the commands wrote, `esvs/secrets/<id>.json`, and
   the placeholders `${ESV_<ID>_<n>}` and `${ESV_<ID>}`. A file never holds a
@@ -3600,6 +3601,11 @@ releases missed):
   - A push still does not send the `status` of a version, does not change the
     description or the flags of a secret that the tenant holds, and writes every
     version of a file with several versions again on every push.
+  - A push takes an optional `prune`, as the command's option to prune did: the
+    old versions of a secret that the tenant holds are deleted before its versions
+    are written, all but the active one, the disabled ones and the destroyed ones.
+    A file that cannot be used deletes nothing.
+    `findSecretsConfigVersionsToPrune` lists what that would delete.
 
 **Deprecation**:
 

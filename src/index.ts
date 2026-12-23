@@ -462,6 +462,7 @@ export type { LogTailStream } from './ops/cloud/LogOps';
 
 export type {
   SecretsExportInterface,
+  SecretsPrunePlan,
   SecretsPushOutcome,
 } from './ops/cloud/SecretsOps';
 

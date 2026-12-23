@@ -426,6 +426,38 @@ describe('the methods of the facade', () => {
     expect(tenant.seen()).toEqual([LIST, VERSIONS('esv-a'), VERSIONS('esv-b')]);
   });
 
+  it('push the reader, the selection and prune, in that order, and find what a prune would delete', async () => {
+    const tenant = tenantOfTwo();
+    tenant.route({
+      'GET /environment/secrets/esv-a/versions': {
+        data: [
+          { version: '2', status: 'ENABLED' },
+          { version: '1', status: 'ENABLED' },
+        ],
+      },
+      'DELETE /environment/secrets/esv-a/versions/2': {
+        data: { version: '2', status: 'DESTROYED' },
+      },
+    });
+    const library = instance(tenant);
+
+    const found = await library.cloud.secret.findSecretsConfigVersionsToPrune(
+      readerOf(FILES),
+      { id: 'esv-a' }
+    );
+    const outcomes = await library.cloud.secret.pushSecretsConfig(
+      readerOf(FILES),
+      { id: 'esv-a' },
+      true
+    );
+
+    expect(found.plan.map(({ secretId }) => secretId)).toEqual(['esv-a']);
+    expect(outcomes.map(({ id }) => id)).toEqual(['esv-a']);
+    expect(tenant.seen()).toContain(
+      'DELETE /environment/secrets/esv-a/versions/2'
+    );
+  });
+
   it('push the reader and the selection', async () => {
     const tenant = tenantOfTwo();
 
