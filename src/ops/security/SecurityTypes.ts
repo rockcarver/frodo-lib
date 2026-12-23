@@ -583,6 +583,24 @@ export interface SecurityScanResult {
   problems: string[];
 }
 
+/**
+ * What a check read about the subject of one finding, as digests only: what a
+ * later comparison needs to tell whether anything changed, and nothing of the
+ * configuration itself. Of a journey it is what the journeys source says in its
+ * record; of anything else it is a digest of each path of the data that the
+ * check names.
+ *
+ * @internal
+ */
+export interface SecuritySubjectData {
+  /** The wires of the ways of a journey to Success that no gate stops, each as a digest. */
+  wires?: string[];
+  /** What each of the wires is called, by its digest. */
+  labels?: Record<string, string>;
+  /** A digest of each thing that was read, by what it is. */
+  read?: Record<string, string>;
+}
+
 export type SecurityBaselineStatus =
   'open' | 'acknowledged' | 'accepted-risk' | 'mitigated' | 'false-positive';
 
