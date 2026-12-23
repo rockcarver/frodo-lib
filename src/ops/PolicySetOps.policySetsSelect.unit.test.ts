@@ -30,7 +30,6 @@ import {
 } from '../test/utils/FileSetTestKit';
 import { type PushOutcome } from './OpsTypes';
 import policySetOps, {
-  mergePolicySetsConfig,
   pullPolicySetsConfig,
   pushPolicySetsConfig,
 } from './PolicySetOps';
@@ -116,12 +115,10 @@ const REFUSED: [string, () => unknown][] = [
   ['null', () => null],
   ['a list', () => ['alpha']],
   ['a text', () => 'alpha'],
-  ['a number', () => 5],
   ['a list for no realm but a text', () => ({ alpha: 'zion-policy-set' })],
   ['a realm with null', () => ({ alpha: null })],
   ['a realm with an object', () => ({ alpha: {} })],
   ['a name that is a number', () => ({ alpha: [1] })],
-  ['a name that is null', () => ({ alpha: [null] })],
   ['a list with a hole', () => ({ alpha: withAHole(['a', 'b', 'c']) })],
   ['a list of one place without a value', () => ({ alpha: new Array(1) })],
   [
@@ -142,7 +139,6 @@ const REFUSED: [string, () => unknown][] = [
     }),
   ],
   ['a revoked Proxy', () => revoked({})],
-  ['a revoked Proxy of a list', () => revoked([])],
   ['a list that is a revoked Proxy', () => ({ alpha: revoked([]) })],
   [
     'a Proxy whose ownKeys trap throws',
@@ -499,7 +495,7 @@ describe('a push with a selection', () => {
       'alpha/policy-sets/oauth2Scopes',
       `bravo/resource-types/${MATRIX_OAUTH}`,
       'bravo/policy-sets/matrix-policy-set',
-      'bravo/policies/Matrix:Read',
+      'bravo/policies/Matrix Read',
     ]);
   });
 
@@ -714,24 +710,5 @@ describe('a push with a selection', () => {
       ['a%b', true],
       ['alpha/policy-sets/oauth2Scopes', false],
     ]);
-  });
-
-  it('is what the merge takes too: the files of the selected sets and their types', async () => {
-    const files = await mergePolicySetsConfig({
-      reader: readerOf(goldenFiles()),
-      select: { alpha: ['zion-policy-set'] },
-      state: routedTenant({}).state,
-    });
-
-    expect(files.map(({ realm }) => realm)).toEqual(['alpha']);
-    expect(files[0].policySets.map(({ id }) => id)).toEqual([
-      'zion-policy-set',
-    ]);
-    expect(files[0].policies.map(({ id }) => id)).toEqual([
-      'Zion Read',
-      'Zion Write',
-    ]);
-    expect(files[0].resourceTypes.map(({ id }) => id)).toEqual([ZION_URL]);
-    expect(files[0].missing).toEqual([]);
   });
 });

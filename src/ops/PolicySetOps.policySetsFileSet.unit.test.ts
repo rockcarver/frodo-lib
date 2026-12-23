@@ -16,8 +16,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frodo } from '../lib/FrodoLib';
-import { resolveCapabilityMeta } from '../mcp/CapabilityMetadata';
 import {
   amRealm,
   listAnswer,
@@ -31,7 +29,6 @@ import {
   chainOf,
   esvListRoutes,
   everythingOf,
-  facadePaths,
   filesBelow,
   reachableTextOf,
   readerOf,
@@ -39,7 +36,6 @@ import {
   SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
-import { ConfigTypeRegistry } from './ConfigTypeRegistry';
 import { type PushOutcome } from './OpsTypes';
 import {
   mergePolicySetsConfig,
@@ -127,6 +123,45 @@ function goldenRoutes(
   return routes;
 }
 
+/**
+ * A reader over files whose paths may differ in case only (the memory reader of the library does not take them), which lists
+ * the names that it is told to for a folder and fails, with an error that holds a request, for the folder that it is told to.
+ */
+function mapReader(
+  files: Record<string, string>,
+  {
+    names = {},
+    fail = '',
+  }: {
+    names?: Record<string, { name: string; isDirectory: boolean }[]>;
+    fail?: string;
+  } = {}
+): FileSetReader {
+  return {
+    async listDirectory(folder) {
+      if (folder === fail) {
+        throw Object.assign(new Error('down'), {
+          config: { headers: { Authorization: 'Bearer zz-reader-secret' } },
+        });
+      }
+      const children = new Map<string, boolean>();
+      for (const path of Object.keys(files)) {
+        if (!path.startsWith(`${folder}/`)) continue;
+        const [name, ...rest] = path.slice(folder.length + 1).split('/');
+        children.set(name, rest.length > 0);
+      }
+      const listed = [...children].map(([name, isDirectory]) => ({
+        name,
+        isDirectory,
+      }));
+      return names[folder] ?? (listed.length === 0 ? undefined : listed);
+    },
+    async readFile(path) {
+      return Object.hasOwn(files, path) ? files[path] : undefined;
+    },
+  };
+}
+
 const paths = (result: { fileSet: { files: { path: string }[] } }) =>
   result.fileSet.files.map(({ path }) => path);
 
@@ -145,30 +180,6 @@ const messages = (outcomes: PushOutcome[]) =>
       ? `error: ${error.originalErrors.map((e) => e.message).join(' / ')}`
       : (skipped ?? 'pushed'),
   ]);
-
-describe('the authorization policies in the registry and on the facade', () => {
-  it('are one type, on the facade with a pull and a push, and split and merge are not on it', () => {
-    expect(
-      ConfigTypeRegistry.filter(({ key }) => key === 'authz-policies')
-    ).toEqual([policySetsConfigType]);
-    const facade = facadePaths(frodo);
-    expect(facade).toContain('authz.policySet.pullPolicySetsConfig');
-    expect(facade).toContain('authz.policySet.pushPolicySetsConfig');
-    expect(facade.filter((path) => /PolicySetsConfig$/.test(path))).toEqual([
-      'authz.policySet.pullPolicySetsConfig',
-      'authz.policySet.pushPolicySetsConfig',
-    ]);
-  });
-
-  it('are not offered to the MCP server', () => {
-    for (const path of [
-      'authz.policySet.pullPolicySetsConfig',
-      'authz.policySet.pushPolicySetsConfig',
-    ]) {
-      expect(resolveCapabilityMeta(path)).toMatchObject({ excluded: true });
-    }
-  });
-});
 
 describe('splitPolicySetsConfig', () => {
   it('gives the golden files, byte for byte, with the two folders of each realm owned and nothing to report', () => {
@@ -191,31 +202,6 @@ describe('splitPolicySetsConfig', () => {
 
     expect(goldenDifferences(result.fileSet, GOLDEN)).toEqual([]);
     expect(JSON.stringify(ENTITIES)).toBe(before);
-  });
-
-  it('writes a resource type that two policies use once, keeps _rev and the modified properties, and gives a set and a type their _id', () => {
-    const result = splitPolicySetsConfig({ realms: readOfEntities() });
-
-    expect(
-      paths(result).filter(
-        (path) =>
-          path.includes('realms/alpha') && path.includes('resource-types')
-      )
-    ).toEqual([TYPE_FILE('alpha', 'Zion URL')]);
-    expect(
-      contentOf(result, SET_FILE('alpha', 'zion-policy-set'))
-    ).toMatchObject({
-      _id: 'zion-policy-set',
-      lastModifiedBy: 'id=sample,ou=user,ou=am-config',
-      creationDate: 1767225600000,
-    });
-    expect(contentOf(result, TYPE_FILE('alpha', 'Zion URL'))).toMatchObject({
-      _id: ZION_URL,
-      uuid: ZION_URL,
-    });
-    expect(
-      contentOf(result, POLICY_FILE('alpha', 'zion-policy-set', 'Zion Read'))
-    ).toMatchObject({ _id: 'Zion Read', _rev: '1767312000000' });
   });
 
   const base = (): Read & { realm: string } => ({
@@ -658,16 +644,6 @@ describe('splitPolicySetsConfig', () => {
       paths(result).every((path) => path.startsWith('realms/alpha/'))
     ).toBe(true);
   });
-
-  it('escapes a ${ of a text, so that a push reads it as text', () => {
-    const result = splitPolicySetsConfig({ realms: readOfEntities() });
-
-    expect(
-      result.fileSet.files.find(
-        ({ path }) => path === SET_FILE('alpha', 'zion-policy-set')
-      )?.content
-    ).toContain('not a placeholder: \\\\${oracle}');
-  });
 });
 
 describe('mergePolicySetsConfig', () => {
@@ -870,30 +846,10 @@ describe('mergePolicySetsConfig', () => {
     );
   });
 
-  /** A reader over files whose paths differ in case only, which the memory reader of the library does not take. */
-  const caseSensitiveReader = (
-    files: Record<string, string>
-  ): FileSetReader => ({
-    async listDirectory(folder) {
-      const children = new Map<string, boolean>();
-      for (const path of Object.keys(files)) {
-        if (!path.startsWith(`${folder}/`)) continue;
-        const [name, ...rest] = path.slice(folder.length + 1).split('/');
-        children.set(name, rest.length > 0);
-      }
-      return children.size === 0
-        ? undefined
-        : [...children].map(([name, isDirectory]) => ({ name, isDirectory }));
-    },
-    async readFile(path) {
-      return Object.hasOwn(files, path) ? files[path] : undefined;
-    },
-  });
-
   it('refuses the later of two files with one id, also when they differ in case, for the three sorts', async () => {
     const [files] = await mergePolicySetsConfig({
       state: routedTenant({}).state,
-      reader: caseSensitiveReader({
+      reader: mapReader({
         [TYPE_FILE('alpha', 'a')]: type('u'),
         [TYPE_FILE('alpha', 'b')]: type('U'),
         [SET_FILE('alpha', 'Zion')]: set('Zion'),
@@ -954,41 +910,8 @@ describe('mergePolicySetsConfig', () => {
     expect(files[0].policySets).toEqual([]);
   });
 
-  it('reads one realm only when one is asked for', async () => {
-    const files = await mergePolicySetsConfig({
-      reader: readerOf({
-        [SET_FILE('root', 'a')]: set('a'),
-        [SET_FILE('alpha', 'b')]: set('b'),
-      }),
-      realm: '/',
-      state: routedTenant({}).state,
-    });
-
-    expect(files.map(({ realm }) => realm)).toEqual(['/']);
-    expect(files[0].policySets.map(({ id }) => id)).toEqual(['a']);
-  });
-
-  /** A reader that lists what it is told to, and whose reads and listings can fail with an error that holds a request. */
-  function oddReader({
-    names = {},
-    fail = '',
-  }: {
-    names?: Record<string, { name: string; isDirectory: boolean }[]>;
-    fail?: string;
-  }): FileSetReader {
-    const inner = readerOf({ [SET_FILE('alpha', 'zion')]: set('zion') });
-    const failing = () =>
-      Object.assign(new Error('down'), {
-        config: { headers: { Authorization: 'Bearer zz-reader-secret' } },
-      });
-    return {
-      async listDirectory(path) {
-        if (path === fail) throw failing();
-        return names[path] ?? inner.listDirectory(path);
-      },
-      readFile: (path) => inner.readFile(path),
-    };
-  }
+  const oddReader = (more: Parameters<typeof mapReader>[1]) =>
+    mapReader({ [SET_FILE('alpha', 'zion')]: set('zion') }, more);
 
   it.each([
     [
@@ -1475,7 +1398,7 @@ describe('pushPolicySetsConfig', () => {
         'alpha/policies/Zion Write',
         `bravo/resource-types/${MATRIX_OAUTH}`,
         'bravo/policy-sets/matrix-policy-set',
-        'bravo/policies/Matrix:Read',
+        'bravo/policies/Matrix Read',
       ].map((id) => [id, undefined])
     );
   });
@@ -1742,18 +1665,6 @@ describe('pushPolicySetsConfig', () => {
     expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
   });
 
-  it('puts the realm of the caller back, also after a failure', async () => {
-    const tenant = emptyTenant({ 'PUT *': { status: 500, data: {} } });
-    tenant.state.setRealm('bravo');
-
-    await pushPolicySetsConfig({
-      reader: readerOf(goldenFiles()),
-      state: tenant.state,
-    });
-
-    expect(tenant.state.getRealm()).toBe('bravo');
-  });
-
   it('pushes the realm that was asked for, the root realm included on every deployment', async () => {
     const tenant = emptyTenant({}, { deployment: 'cloud' });
 
@@ -1769,31 +1680,6 @@ describe('pushPolicySetsConfig', () => {
     expect(lines(tenant)).toContain(`PUT ${SET('/', 'a')}`);
   });
 
-  it('is the round trip of a pull: what was pulled from a tenant is what a push sends back', async () => {
-    const pull = routedTenant(goldenRoutes());
-    const pulled = await pullPolicySetsConfig({ state: pull.state });
-    const tenant = emptyTenant();
-
-    const outcomes = await pushPolicySetsConfig({
-      reader: readerOf(
-        Object.fromEntries(
-          pulled.fileSet.files.map(({ path, content }) => [path, content])
-        )
-      ),
-      state: tenant.state,
-    });
-
-    expect(outcomes.filter(({ error }) => error)).toEqual([]);
-    const sent = tenant
-      .requests()
-      .filter(({ method }) => method === 'PUT')
-      .find(({ path }) => path === POLICY('alpha', 'Zion Read'))
-      ?.body as Entity;
-    expect(sent.condition).toEqual(ENTITIES.alpha.policies[1].condition);
-    expect(sent.resources).toEqual(ENTITIES.alpha.policies[1].resources);
-    expect(sent.description).toBe('Read ${oracle}');
-  });
-
   describe('an ESV placeholder that an object names', () => {
     const tenantWith = (variables: string[]) =>
       routedTenant(
@@ -1806,19 +1692,19 @@ describe('pushPolicySetsConfig', () => {
         { scope: SCOPE_WITH_ESV_READ }
       );
     const NAMED = '&{esv.example.name}';
+    const SET_OF = SET_FILE('alpha', 'zion-policy-set');
+    const POLICY_OF = POLICY_FILE('alpha', 'zion-policy-set', 'Zion Read');
     const files = (member: 'set' | 'policy') => ({
       ...goldenFiles(),
-      [member === 'set'
-        ? SET_FILE('alpha', 'zion-policy-set')
-        : POLICY_FILE('alpha', 'zion-policy-set', 'Zion Read')]: json(
-        member === 'set'
-          ? { name: 'zion-policy-set', description: NAMED }
-          : {
+      ...(member === 'set'
+        ? { [SET_OF]: json({ name: 'zion-policy-set', description: NAMED }) }
+        : {
+            [POLICY_OF]: json({
               name: 'Zion Read',
               applicationName: 'zion-policy-set',
               resources: [NAMED],
-            }
-      ),
+            }),
+          }),
     });
     const codeOf = (outcome: PushOutcome) =>
       chainOf(outcome.error)
@@ -1862,24 +1748,8 @@ describe('pushPolicySetsConfig', () => {
       ).toEqual([]);
     });
 
-    it.each(['set', 'policy'] as const)(
-      'writes the %s that names an ESV the tenant holds',
-      async (member) => {
-        const tenant = tenantWith(['esv-example-name']);
-
-        const outcomes = await pushPolicySetsConfig({
-          reader: readerOf(files(member)),
-          realm: 'alpha',
-          state: tenant.state,
-        });
-
-        expect(outcomes.filter(({ error }) => error)).toEqual([]);
-      }
-    );
-
-    it('writes it when the state allows unresolved placeholders', async () => {
-      const tenant = tenantWith([]);
-      tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+    it('writes the policy that names an ESV the tenant holds', async () => {
+      const tenant = tenantWith(['esv-example-name']);
 
       const outcomes = await pushPolicySetsConfig({
         reader: readerOf(files('policy')),

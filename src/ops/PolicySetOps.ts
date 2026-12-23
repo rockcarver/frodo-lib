@@ -1232,8 +1232,6 @@ const SELECTION_REFUSED =
  * The names of the policy sets that a pull or a push was asked for, for each realm, copied once from the selection of the
  * caller. Only what the selection holds as plain values of its own is read: a getter, a list with a hole, an entry that is no
  * text and a value that cannot be read are refused. A realm whose list is `undefined` is left out.
- * @param {unknown} select what the caller gave
- * @returns {Map<string, string[]> | undefined} the names of each realm, without repeats and in order, or undefined when the selection is refused
  */
 function namesOfSelection(select: unknown): Map<string, string[]> | undefined {
   try {
@@ -1300,10 +1298,6 @@ function isEntryObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * A text that an object holds as a plain value of its own.
- * @param {unknown} holder the object
- * @param {string} member the name of the member
- * @returns {string | undefined} the text; undefined when the value is no object, the member is not there, is empty, is no text, is only
- * held by the prototype chain or by a getter, or cannot be read
  */
 function ownTextOf(holder: unknown, member: string): string | undefined {
   try {
@@ -1321,8 +1315,6 @@ function ownTextOf(holder: unknown, member: string): string | undefined {
  * The entries of a list, each as the plain value of its own place. Only the places that exist are visited, so a list that claims
  * billions of places is not walked. A place without a value, and a value that is no list or cannot be read, give one entry that
  * is `undefined`, which the split reports: nothing is left out without a word.
- * @param {unknown} list the list
- * @returns {unknown[]} the entries
  */
 function entriesOf(list: unknown): unknown[] {
   try {
@@ -1353,9 +1345,6 @@ function fileNameIfAny(name: string): string | undefined {
  * of each sort are taken in the order of their ids, so that the same objects give the same files whatever order the tenant
  * answered in, and of two objects with one id, or with one file, the first keeps it. A policy is written when its set is in the
  * file set and its resource type was read.
- * @param {string} realmFolder the folder of the realm below `realms`
- * @param {PolicySetsOfRealm} read what was read
- * @returns {{ files: VirtualFile[]; findings: PullFinding[] }} the files, and the findings, by id (those without one first)
  */
 function splitPolicySetsOfRealm(
   realmFolder: string,
@@ -1402,7 +1391,6 @@ function splitPolicySetsOfRealm(
 
   /**
    * Write one object, unless an earlier object has its id or its file.
-   * @returns {boolean} true if the file was written
    */
   const write = ({
     id,
@@ -1618,11 +1606,6 @@ function notARealm(realm: unknown): PullFinding {
 /**
  * Read the policy sets of one realm, their policies and the resource types that the policies use (see `pullPolicySetsConfig`).
  * The state is set to the realm.
- * @param {string} realm the realm
- * @param {string[]} names Optional. The names of the sets to read, in order; the sets of the realm are listed when it is left out
- * @param {State} state the state
- * @returns {Promise<PolicySetsOfRealm>} what was read, and what could not be
- * @throws {FrodoError} if the policy sets of the realm cannot be listed
  */
 async function readPolicySetsOfRealm({
   realm,
@@ -1830,10 +1813,6 @@ async function listedIn(
 /**
  * The path of a file or a folder that a reader listed, or an error when its name is not one name: a name such as `../x.json`
  * would lead the reader out of the folder, and it is never asked for it.
- * @param {string} folder the folder that was listed
- * @param {string} name the name that was listed
- * @returns {string} the path
- * @throws {FrodoError} if the name is not one name
  */
 function listedPath(folder: string, name: string): string {
   const path = `${folder}/${name}`;
@@ -1853,12 +1832,6 @@ function listedPath(folder: string, name: string): string {
  * of the file as it is written, without a placeholder, and be the same after the fill: a value is filled into the text as it is,
  * so it can close a text and write the member a second time, and a push would write another object than the file names. No
  * message holds a value of the file.
- * @param {FileSetReader} reader the reader of the file set
- * @param {string} path the path of the file
- * @param {'uuid' | 'name'} member the member that names the object, which is put into the path of a request
- * @param {State} state the state, which holds the values of the placeholders
- * @returns {Promise<{ id: string; data: Record<string, unknown> }>} the id and the object
- * @throws {FrodoError} if the file holds no object that can be written
  */
 async function objectOfFile({
   reader,
@@ -1996,10 +1969,6 @@ async function readsOfFolder({
  * The files of the resource types that a push with a selection uses: those that the policies of the selected sets use and those
  * that the selected sets list. A file that cannot be used may hold any of them: it is left alone when every type that a policy
  * uses has a file that can be used.
- * @param {ListRead[]} reads the files of the resource types of the realm
- * @param {ListRead[]} policySets the files of the selected sets
- * @param {ListRead[]} policies the files of their policies
- * @returns {ListRead[]} the files to push, and those that are left alone
  */
 function typesOfSelection(
   reads: ListRead[],

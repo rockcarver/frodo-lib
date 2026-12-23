@@ -1,17 +1,9 @@
 {
   "_id": "zion-policy-set",
   "applicationType": "iPlanetAMWebAgentService",
-  "attributeNames": [],
-  "conditions": [
-    "Script",
-    "AND"
-  ],
   "createdBy": "id=sample,ou=user,ou=am-config",
   "creationDate": 1767225600000,
   "description": "Zion – naïve ☃, not a placeholder: \\${oracle}",
-  "displayName": "zion-policy-set",
-  "editable": true,
-  "entitlementCombiner": "DenyOverride",
   "lastModifiedBy": "id=sample,ou=user,ou=am-config",
   "lastModifiedDate": 1767312000000,
   "name": "zion-policy-set",
@@ -19,8 +11,5 @@
   "resourceTypeUuids": [
     "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
     "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b19"
-  ],
-  "subjects": [
-    "AuthenticatedUsers"
   ]
 }

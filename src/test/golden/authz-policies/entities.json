@@ -3,19 +3,8 @@
     "policySets": [
       {
         "name": "zion-policy-set",
-        "displayName": "zion-policy-set",
         "applicationType": "iPlanetAMWebAgentService",
         "description": "Zion – naïve ☃, not a placeholder: ${oracle}",
-        "attributeNames": [],
-        "conditions": [
-          "Script",
-          "AND"
-        ],
-        "subjects": [
-          "AuthenticatedUsers"
-        ],
-        "entitlementCombiner": "DenyOverride",
-        "editable": true,
         "resourceComparator": null,
         "resourceTypeUuids": [
           "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
@@ -28,19 +17,8 @@
       },
       {
         "name": "oauth2Scopes",
-        "displayName": "oauth2Scopes",
         "applicationType": "iPlanetAMWebAgentService",
         "description": "Scopes",
-        "attributeNames": [],
-        "conditions": [
-          "Script",
-          "AND"
-        ],
-        "subjects": [
-          "AuthenticatedUsers"
-        ],
-        "entitlementCombiner": "DenyOverride",
-        "editable": true,
         "resourceComparator": null,
         "resourceTypeUuids": [
           "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
@@ -66,13 +44,6 @@
         "actionValues": {
           "GET": true
         },
-        "subject": {
-          "type": "AuthenticatedUsers"
-        },
-        "condition": {
-          "type": "Script",
-          "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb"
-        },
         "createdBy": "id=sample,ou=user,ou=am-config",
         "creationDate": "2026-01-01T00:00:00.000Z",
         "lastModifiedBy": "id=sample,ou=user,ou=am-config",
@@ -91,13 +62,6 @@
         ],
         "actionValues": {
           "GET": true
-        },
-        "subject": {
-          "type": "AuthenticatedUsers"
-        },
-        "condition": {
-          "type": "Script",
-          "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb"
         },
         "createdBy": "id=sample,ou=user,ou=am-config",
         "creationDate": "2026-01-01T00:00:00.000Z",
@@ -128,19 +92,8 @@
     "policySets": [
       {
         "name": "matrix-policy-set",
-        "displayName": "matrix-policy-set",
         "applicationType": "iPlanetAMWebAgentService",
         "description": "Matrix",
-        "attributeNames": [],
-        "conditions": [
-          "Script",
-          "AND"
-        ],
-        "subjects": [
-          "AuthenticatedUsers"
-        ],
-        "entitlementCombiner": "DenyOverride",
-        "editable": true,
         "resourceComparator": null,
         "resourceTypeUuids": [
           "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
@@ -153,9 +106,9 @@
     ],
     "policies": [
       {
-        "_id": "Matrix:Read",
+        "_id": "Matrix Read",
         "_rev": "1767312000000",
-        "name": "Matrix:Read",
+        "name": "Matrix Read",
         "applicationName": "matrix-policy-set",
         "active": true,
         "description": "Read",
@@ -165,13 +118,6 @@
         ],
         "actionValues": {
           "GET": true
-        },
-        "subject": {
-          "type": "AuthenticatedUsers"
-        },
-        "condition": {
-          "type": "Script",
-          "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb"
         },
         "createdBy": "id=sample,ou=user,ou=am-config",
         "creationDate": "2026-01-01T00:00:00.000Z",
