@@ -2018,6 +2018,18 @@ describe('pushVariablesConfig', () => {
         { D: '"x", "valueBase64": "evil"' },
         NOT_ONE,
       ],
+      [
+        '_id written again after an empty object',
+        '{ "_id": "esv-a", "o": {}, "_id": ${ID}, "valueBase64": "x" }',
+        { ID: '"esv-evil"' },
+        TWICE,
+      ],
+      [
+        '_id written again after an object with members',
+        '{ "_id": "esv-a", "o": { "y": 1 }, "_id": ${ID}, "valueBase64": "x" }',
+        { ID: '"esv-evil"' },
+        TWICE,
+      ],
     ])(
       'sends nothing for a file with %s',
       async (_, text, values, sentence) => {
@@ -2039,11 +2051,13 @@ describe('pushVariablesConfig', () => {
         {
           [`${FOLDER}/a.json`]:
             '{ "_id": "esv-a", "extra": [{ "_id": "inner", "text": "\\"_id\\": {" }, { "_id": "inner" }], "valueBase64": "x" }',
+          [`${FOLDER}/b.json`]:
+            '{ "_id": "esv-b", "o": { "x": 1, "valueBase64": 1 }, "x": 2, "valueBase64": "x" }',
         },
         {}
       );
 
-      expect(outcomes).toEqual([{ id: 'esv-a' }]);
+      expect(outcomes).toEqual([{ id: 'esv-a' }, { id: 'esv-b' }]);
     });
 
     it('takes an object or a number for a whole value, which the checks of the members then judge', async () => {
