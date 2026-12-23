@@ -2324,10 +2324,10 @@ function selectProviderFiles(
   const found = new Set(kept.map((file) => file.entityId));
   const missing = wanted.filter((entityId) => !found.has(entityId));
   const unknown = kept.filter((file) => file.entityId === undefined);
+  const complete = missing.length === 0;
   return {
-    files:
-      missing.length === 0 ? kept.filter((f) => !unknown.includes(f)) : kept,
-    skipped: missing.length === 0 ? unknown : [],
+    files: complete ? kept.filter((file) => file.entityId !== undefined) : kept,
+    skipped: complete ? unknown : [],
     missing: unknown.length === 0 ? missing : [],
   };
 }

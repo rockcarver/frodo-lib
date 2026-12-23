@@ -1303,93 +1303,126 @@ describe('the push', () => {
   });
 
   it.each([
-    ['is not JSON', '{ "config": ', 'hosted'],
+    ['is not JSON', '{ "config": ', 'hosted', 'Error parsing JSON from'],
     [
       'is not JSON until its placeholders are filled',
       '{"config": ${CONFIG}}',
       'hosted',
+      'is not JSON until its placeholders are filled',
     ],
-    ['is a list', '[]', 'hosted'],
-    ['has no config', '{"metadata": "<a/>"}', 'hosted'],
+    ['is a list', '[]', 'hosted', 'holds no config.entityId'],
+    [
+      'has no config',
+      '{"metadata": "<a/>"}',
+      'hosted',
+      'holds no config.entityId',
+    ],
     [
       'has a config that is no object',
       '{"config": "urn:a", "metadata": "<a/>"}',
       'hosted',
+      'holds no config.entityId',
     ],
-    ['has a config without an entity id', '{"config": {"_id": "x"}}', 'hosted'],
+    [
+      'has a config without an entity id',
+      '{"config": {"_id": "x"}}',
+      'hosted',
+      'holds no config.entityId',
+    ],
     [
       'has an entity id that is no text',
       '{"config": {"entityId": 7}}',
       'hosted',
+      'holds no config.entityId',
     ],
-    ['has an empty entity id', '{"config": {"entityId": ""}}', 'hosted'],
+    [
+      'has an empty entity id',
+      '{"config": {"entityId": ""}}',
+      'hosted',
+      'holds no config.entityId',
+    ],
     [
       'has an entity id that a placeholder makes',
       '{"config": {"entityId": "${ID}"}}',
       'hosted',
+      'placeholders changed',
     ],
     [
       'has an entity id with a `${` that is not closed',
-      '{"config": {"entityId": "urn:${a"}}',
+      // the closing braces are on the next line, so this is no placeholder
+      '{"config": {"entityId": "urn:${a"\n}}',
       'hosted',
+      'placeholder opener',
     ],
     [
       'has an entity id with a control character',
       '{"config": {"entityId": "urn:a\\u0001"}}',
       'hosted',
+      'a control character',
     ],
     [
       'has an entity id with a lone surrogate',
       '{"config": {"entityId": "urn:a\\ud800"}}',
       'hosted',
+      'a control character',
     ],
     [
       'has a `config._id` of another entity id',
       file('urn:a', { config: { _id: b64u('urn:b') } }),
       'hosted',
+      'not the one of its config.entityId',
     ],
     [
       'has a `config._id` that is no text',
       file('urn:a', { config: { _id: 7 } }),
       'hosted',
+      'not the one of its config.entityId',
     ],
     [
       'has a `config._id` that leaves the route',
       file('urn:a', { config: { _id: '../x' } }),
       'hosted',
+      'not the one of its config.entityId',
     ],
     [
       'is a remote provider without metadata',
       '{"config": {"entityId": "urn:a"}}',
       'remote',
+      'holds no metadata that is a text',
     ],
     [
       'is a remote provider with empty metadata',
       file('urn:a', { metadata: '' }),
       'remote',
+      'holds no metadata that is a text',
     ],
     [
       'is a remote provider with metadata that is a list',
       file('urn:a', { metadata: ['<a/>'] }),
       'remote',
+      'holds no metadata that is a text',
     ],
     [
       'is a hosted provider with metadata that is no text',
       file('urn:a', { metadata: {} }),
       'hosted',
+      'holds no metadata that is a text',
     ],
-  ])('writes nothing for a file that %s', async (_what, text, location) => {
-    const { outcomes, tenant } = await pushOne(text, {
-      location,
-      envs: { ID: 'urn:secret', CONFIG: '{"entityId":"urn:a"}' },
-    });
+  ])(
+    'writes nothing for a file that %s',
+    async (_what, text, location, why) => {
+      const { outcomes, tenant } = await pushOne(text, {
+        location,
+        envs: { ID: 'urn:secret', CONFIG: '{"entityId":"urn:a"}' },
+      });
 
-    expect(outcomes).toHaveLength(1);
-    expect(outcomes[0].id).toBe(`${FOLDER('alpha', location)}/a.json`);
-    expect(outcomes[0].error).toBeDefined();
-    expect(everythingOf(outcomes[0].error)).not.toContain('urn:secret');
-    expect(tenant.seen()).toEqual([]);
-  });
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0].id).toBe(`${FOLDER('alpha', location)}/a.json`);
+      expect(everythingOf(outcomes[0].error)).toContain(why);
+      expect(everythingOf(outcomes[0].error)).not.toContain('urn:secret');
+      expect(tenant.seen()).toEqual([]);
+    }
+  );
 
   it('takes no `config`, no `metadata` and no entity id of the prototype chain', async () => {
     const prototype = Object.prototype as Record<string, unknown>;
@@ -1477,6 +1510,8 @@ describe('the push', () => {
             'a\\b.json',
             'a\u0001.json',
             'C:x.json',
+            'a\ud800.json',
+            `${'x'.repeat(300)}.json`,
             'a.txt',
           ].map((name) => ({ name, isDirectory: false }));
         }
@@ -1494,8 +1529,14 @@ describe('the push', () => {
     });
 
     expect(read).toEqual([]);
-    expect(outcomes).toHaveLength(5);
-    expect(outcomes.every(({ error }) => error)).toBe(true);
+    const said = outcomes.map(({ error }) => everythingOf(error));
+    expect(said).toHaveLength(7);
+    expect(
+      said.filter((text) => text.includes('not one name of a file'))
+    ).toHaveLength(5);
+    expect(
+      said.filter((text) => text.includes('not a path inside a file set'))
+    ).toHaveLength(2);
   });
 
   it('reports a folder that cannot be listed, a file that is not there and a reader that gives no text, and writes the others', async () => {
@@ -1539,6 +1580,11 @@ describe('the push', () => {
       [`${FOLDER('alpha', 'remote')}/odd.json`, true],
       ['alpha/urn:a', false],
     ]);
+    expect(everythingOf(outcomes[0].error)).toContain(
+      'Error listing the folder'
+    );
+    expect(everythingOf(outcomes[1].error)).toContain('does not exist');
+    expect(everythingOf(outcomes[2].error)).toContain('did not return text');
     expect(writesOf(tenant.requests())).toHaveLength(2);
   });
 
