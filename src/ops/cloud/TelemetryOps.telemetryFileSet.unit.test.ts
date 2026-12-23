@@ -457,6 +457,21 @@ describe('splitTelemetryConfig', () => {
     }
   );
 
+  it('refuses an id with `${` also for an exporter without headers, where no placeholder name is made of the id', () => {
+    const result = splitTelemetryConfig({
+      telemetry: { otlp: [], splunk: [splunk('zion-${x}'), splunk('matrix')] },
+    });
+
+    expect(result.findings).toEqual([
+      {
+        kind: 'refused',
+        id: 'splunk/zion-${x}',
+        message: 'its id holds a placeholder',
+      },
+    ]);
+    expect(pathsOf(result)).toEqual(['telemetry/splunk/matrix.json']);
+  });
+
   it('takes `__proto__`, `constructor` and `toString` for ids like any other, writes a long id under a cut name with a checksum, and keeps the whole id in the file', () => {
     const long = 'n'.repeat(300);
 
@@ -634,6 +649,7 @@ describe('splitTelemetryConfig', () => {
     it.each<[string, () => Record<string, unknown>]>([
       ['a token', () => ({ token: CLEAR })],
       ['a password of basicAuth', () => ({ basicAuth: { password: CLEAR } })],
+      ['a token of blanks only', () => ({ token: '   ' })],
       ['a token that is a number', () => ({ token: 1234 })],
       ['a token that is an object', () => ({ token: { v: CLEAR } })],
       ['a reference with a default', () => ({ token: `&{a.b|${CLEAR}}` })],
@@ -1199,6 +1215,25 @@ describe('pushTelemetryConfig', () => {
     expect(
       await pushTelemetryConfig({ reader: readerOf({}), state: tenant.state })
     ).toEqual([]);
+    expect(tenant.seen()).toEqual([]);
+  });
+
+  it('refuses a file that is not JSON until its placeholders are filled, also when the fill would make it JSON', async () => {
+    const tenant = pushTenant();
+    tenant.state.setEnv('PORT', '4317');
+
+    const outcomes = await pushTelemetryConfig({
+      reader: readerOf({
+        'telemetry/otlp/a.json': '{"id":"zion-a","type":"HTTP","port":${PORT}}',
+      }),
+      state: tenant.state,
+    });
+
+    expect(
+      chainOf(outcomes[0].error).map((e) => (e as Error).message)
+    ).toContain(
+      'The file telemetry/otlp/a.json is not JSON until its placeholders are filled, so its id cannot be checked.'
+    );
     expect(tenant.seen()).toEqual([]);
   });
 
