@@ -161,6 +161,11 @@ import {
   type PushOutcome,
 } from './OpsTypes';
 import {
+  policySetsConfigType,
+  pullPolicySetsConfig,
+  pushPolicySetsConfig,
+} from './PolicySetOps';
+import {
   pullRemoteProxiesConfig,
   pushRemoteProxiesConfig,
   remoteProxiesConfigType,
@@ -1157,6 +1162,30 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the authorization policies, once, with the fields that their owner gave them: a type of every realm, dynamic, bounded, on every deployment, after the authentication settings in a pull', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === policySetsConfigType)
+    ).toHaveLength(1);
+    expect(policySetsConfigType).toEqual({
+      key: 'authz-policies',
+      scope: 'realm',
+      isStatic: false,
+      deployments: ['cloud', 'forgeops', 'classic'],
+      exportOrder: 40,
+      importOrder: 1040,
+      volume: 'bounded',
+      pull: pullPolicySetsConfig,
+      push: pushPolicySetsConfig,
+    });
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(policySetsConfigType.importOrder).toBe(
+      1000 + policySetsConfigType.exportOrder
+    );
+    // no export and no import of its own: the full export of a realm holds the three sorts of object
+    expect(policySetsConfigType.export).toBeUndefined();
+    expect(policySetsConfigType.import).toBeUndefined();
+  });
+
   it('lists the connector mappings, once, with the fields that their owner gave them: a global type, static, bounded, after the connector definitions in a push', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === connectorMappingsConfigType)
@@ -1177,7 +1206,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the AI agents, the telemetry exporters and the IGA workflows', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the AI agents, the telemetry exporters and the IGA workflows', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1188,6 +1217,7 @@ describe('the registry of configuration types', () => {
       ['access-config', 10, 10],
       ['audit', 20, 20],
       ['authn', 30, 260],
+      ['authz-policies', 40, 1040],
       ['cookie-domains', 50, 60],
       ['cors', 60, 70],
       ['csp', 70, 80],
@@ -1303,6 +1333,8 @@ describe('the registry of configuration types', () => {
         'pushRemoteProxiesConfig',
         'pullConnectorMappingsConfig',
         'pushConnectorMappingsConfig',
+        'pullPolicySetsConfig',
+        'pushPolicySetsConfig',
       ])
     );
   });
@@ -1425,6 +1457,7 @@ describe('the module stays pure', () => {
       './NodeOps',
       './OAuth2CIMDProfileOps',
       './OAuth2TrustedJwtIssuerOps',
+      './PolicySetOps',
       './RemoteProxyOps',
       './Saml2Ops',
       './ScriptOps',
@@ -1453,6 +1486,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./NodeOps');
     expect(imports).toContain('./OAuth2CIMDProfileOps');
     expect(imports).toContain('./OAuth2TrustedJwtIssuerOps');
+    expect(imports).toContain('./PolicySetOps');
     expect(imports).toContain('./RemoteProxyOps');
     expect(imports).toContain('./Saml2Ops');
     expect(imports).toContain('./ScriptOps');

@@ -915,6 +915,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'saml2.entityProvider.pushSaml2ProvidersConfig': { excluded: true },
   'cloud.telemetry.pullTelemetryConfig': { excluded: true },
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
+  'authz.policySet.pullPolicySetsConfig': { excluded: true },
+  'authz.policySet.pushPolicySetsConfig': { excluded: true },
   'cloud.iga.workflow.pullIgaWorkflowsConfig': { excluded: true },
   'cloud.iga.workflow.pushIgaWorkflowsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {

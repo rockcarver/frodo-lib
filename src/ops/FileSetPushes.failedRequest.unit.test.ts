@@ -7,7 +7,7 @@
  * secret mappings, the scripts, the organization privileges, the password policy, the authentication settings, the custom nodes, the email
  * templates, the endpoints, the schedules, the config entities of the IDM (the KBA, audit, email provider, UI, access, connector
  * servers, terms and conditions, IDM authentication and locales configurations), the internal roles, the cookie domains and the
- * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the telemetry exporters, the SAML2 providers and circles of trust, the IGA workflows, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
+ * two content security policies, the connector definitions, the remote proxies, the connector mappings, the variables, the telemetry exporters, the authorization policies, the SAML2 providers and circles of trust, the IGA workflows, the services, the themes, the journeys, the managed objects and the CORS configuration. The error of a failed
  * request holds the request, with its headers (the bearer token of the state) and its body (the file, with the values that its
  * placeholders were filled with), and a caller that keeps the outcome, logs it or serializes it must never find either. A write
  * can fail with an answer of the server (HTTP 4xx and 5xx) and without one (the connection is refused, the name does not resolve,
@@ -90,6 +90,7 @@ import { pushCustomNodesConfig } from './NodeOps';
 import { pushCimdProfilesConfig } from './OAuth2CIMDProfileOps';
 import { pushTrustedJwtIssuersConfig } from './OAuth2TrustedJwtIssuerOps';
 import { type PushOutcome } from './OpsTypes';
+import { pushPolicySetsConfig } from './PolicySetOps';
 import { pushRemoteProxiesConfig } from './RemoteProxyOps';
 import { pushSaml2ProvidersConfig } from './Saml2Ops';
 import { pushScriptsConfig } from './ScriptOps';
@@ -325,6 +326,19 @@ const ROWS: Row[] = [
       }),
     },
     push: ({ reader, state }) => pushTelemetryConfig({ reader, state }),
+  },
+  {
+    // one resource type: it is read first, which the push needs an answer to before it writes
+    type: 'authorization policies',
+    id: 'alpha/resource-types/zion',
+    files: {
+      'realms/alpha/authorization/resource-types/zion.json': textOf({
+        uuid: 'zion',
+        name: 'zion',
+      }),
+    },
+    reads: { '/resourcetypes/zion': {} },
+    push: ({ reader, state }) => pushPolicySetsConfig({ reader, state }),
   },
   {
     // one workflow that can be changed, published with one request
@@ -1212,6 +1226,7 @@ const REGISTRY_KEY_OF_ROW: Record<string, string> = {
   'connector mappings': 'connector-mappings',
   variables: 'variables',
   telemetry: 'telemetry',
+  'authorization policies': 'authz-policies',
   'IGA workflows': 'iga-workflows',
   'cookie domains': 'cookie-domains',
   'enforced content security policy': 'csp',
@@ -1248,6 +1263,7 @@ describe('the rows of the tests of a reader that fails', () => {
 const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
   'password policy',
   'authentication settings',
+  'authorization policies',
 ]);
 
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
@@ -1270,6 +1286,7 @@ const TYPES_THAT_LIST = new Set([
   'connector mappings',
   'variables',
   'telemetry',
+  'authorization policies',
   'IGA workflows',
   'trusted JWT issuers',
   'agents',
