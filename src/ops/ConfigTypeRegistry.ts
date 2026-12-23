@@ -46,6 +46,7 @@ import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
 import { remoteProxiesConfigType } from './RemoteProxyOps';
+import { saml2ProvidersConfigType } from './Saml2Ops';
 import { scriptsConfigType } from './ScriptOps';
 import { secretMappingsConfigType } from './SecretStoreOps';
 import { corsConfigType, servicesConfigType } from './ServiceOps';
@@ -91,6 +92,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   connectorDefinitionsConfigType,
   agentsConfigType,
   connectorMappingsConfigType,
+  saml2ProvidersConfigType,
   circlesOfTrustConfigType,
   aiAgentsConfigType,
   telemetryConfigType,

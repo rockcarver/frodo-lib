@@ -59,6 +59,7 @@ import FileSetPathUtils, {
   safeFileNameUnderscore,
   sameOnAnyFileSystem,
   shownInMessage,
+  underscoredName,
 } from './FileSetPathUtils';
 
 const FOLDER = '/work/set/sync/connectors';
@@ -1133,6 +1134,58 @@ describe('safeFileNameUnderscore', () => {
   it('gives the same name for two ids that differ only in a character that a file name cannot hold', () => {
     expect(safeFileNameUnderscore('a/b')).toBe(safeFileNameUnderscore('a:b'));
     expect(safeFileName('a/b')).not.toBe(safeFileName('a:b'));
+  });
+});
+
+describe('underscoredName', () => {
+  it.each([
+    'plain',
+    'urn:federation:MicrosoftOnline',
+    'https://sp.example.com/saml/metadata',
+    'con',
+    '..',
+    'a.',
+    'é ü 日本語',
+    rep('a', 250),
+    `urn:${rep('é', 123)}`,
+  ])(
+    'keeps the name that safeFileNameUnderscore gives %j, which is a file name with the extension',
+    (id) => {
+      expect(underscoredName(id)).toBe(safeFileNameUnderscore(id));
+    }
+  );
+
+  // the checksums are those of an independent implementation (Python 3, hashlib): SHA-256 of the complete id as UTF-16LE
+  it.each([
+    [rep('x', 251), `${rep('x', 241)}~c911fd09`],
+    [`urn:${rep('z', 300)}`, `urn_${rep('z', 237)}~7d145e79`],
+    [`urn:${rep('z', 1000)}`, `urn_${rep('z', 237)}~43448087`],
+    [`urn:${rep('é', 130)}`, `urn_${rep('é', 118)}~f7ce32c3`],
+    [
+      `https://sp.example.com/${rep('a', 240)}/one`,
+      `https___sp.example.com_${rep('a', 218)}~4e369a9c`,
+    ],
+    [
+      `https://sp.example.com/${rep('a', 240)}/two`,
+      `https___sp.example.com_${rep('a', 218)}~b8dde6a2`,
+    ],
+    // the sanitizer cuts this one and then takes its dots out, so that what is left would fit: it was cut, so it is shortened
+    [`${rep('a', 10)}${rep('.', 300)}b`, `${rep('a', 10)}~64c2522a`],
+  ])(
+    'shortens a name that does not fit with the checksum of the complete id (row %#)',
+    (id, expected) => {
+      expect(underscoredName(id)).toBe(expected);
+    }
+  );
+
+  it('leaves room for the suffix that it is given', () => {
+    expect(underscoredName(rep('x', 244), '.onCreate.js')).toBe(
+      `${rep('x', 234)}~${createHash('sha256')
+        .update(rep('x', 244), 'utf16le')
+        .digest('hex')
+        .slice(0, 8)}`
+    );
+    expect(underscoredName(rep('x', 243), '.onCreate.js')).toBe(rep('x', 243));
   });
 });
 

@@ -27,7 +27,6 @@ import {
   mergeRealmList,
   ownMemberOf,
   ownNameOf,
-  ownPlainMember,
   readAndSplitRealmList,
   realmOrderOf,
   realmsOfTree,
@@ -55,7 +54,7 @@ import {
   type ResultCallback,
 } from './OpsTypes';
 import { getRealms } from './RealmOps';
-import { readSaml2EntityIds } from './Saml2Ops';
+import { idsOfRealmSelection, readSaml2EntityIds } from './Saml2Ops';
 
 export type CirclesOfTrust = {
   /**
@@ -1101,48 +1100,6 @@ export async function mergeCirclesOfTrustConfig({
 }
 
 /**
- * The ids of the circles of trust that a pull was asked for, for each realm, copied once from the selection of the caller. Only
- * what the selection holds as plain values of its own is read: a getter, a list with a hole, an entry that is no text and a
- * value that cannot be read are refused. A realm whose list is `undefined` is left out.
- * @param {unknown} select what the caller gave
- * @returns {Map<string, string[]> | undefined} the ids of each realm without repeats, or undefined when the selection is refused
- */
-function circleIdsOfSelection(
-  select: unknown
-): Map<string, string[]> | undefined {
-  try {
-    if (
-      typeof select !== 'object' ||
-      select === null ||
-      Array.isArray(select)
-    ) {
-      return undefined;
-    }
-    const ids = new Map<string, string[]>();
-    for (const realm of Object.keys(select)) {
-      const held = ownPlainMember(select, realm);
-      if (held === null || held === undefined) return undefined;
-      if (held.value === undefined) continue;
-      const list = held.value;
-      if (!Array.isArray(list)) return undefined;
-      const length = Object.getOwnPropertyDescriptor(list, 'length')
-        ?.value as number;
-      const copy: string[] = [];
-      for (let index = 0; index < length; index++) {
-        const entry = ownPlainMember(list, String(index));
-        if (!entry || typeof entry.value !== 'string') return undefined;
-        copy.push(entry.value);
-      }
-      ids.set(realm, [...new Set(copy)]);
-    }
-    return ids;
-  } catch {
-    // a getter or a trap of the selection threw, or a revoked `Proxy` was given: what it said is not repeated
-    return undefined;
-  }
-}
-
-/**
  * What a read of the circles of trust of one realm gives the engine: the list of the realm, or each of the named circles by its
  * id. An id that is not one name is refused before any request; a circle that cannot be read is one that is reported, and the
  * others are read. A realm that the deployment does not offer circles of trust in (its list fails with the code
@@ -1210,7 +1167,7 @@ export async function pullCirclesOfTrustConfig(options: {
 }): Promise<PullResult> {
   const { realm, state } = options;
   const select = selectionOf(options);
-  const ids = select === undefined ? undefined : circleIdsOfSelection(select);
+  const ids = select === undefined ? undefined : idsOfRealmSelection(select);
   if (select !== undefined && ids === undefined) {
     return {
       fileSet: buildFileSet({ files: [], ownedFolders: [] }),

@@ -1,0 +1,6 @@
+[
+  "realms/alpha/realm-config/saml/hosted",
+  "realms/alpha/realm-config/saml/remote",
+  "realms/bravo/realm-config/saml/hosted",
+  "realms/bravo/realm-config/saml/remote"
+]

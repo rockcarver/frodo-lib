@@ -911,6 +911,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'cloud.variable.pushVariablesConfig': { excluded: true },
   'saml2.circlesOfTrust.pullCirclesOfTrustConfig': { excluded: true },
   'saml2.circlesOfTrust.pushCirclesOfTrustConfig': { excluded: true },
+  'saml2.entityProvider.pullSaml2ProvidersConfig': { excluded: true },
+  'saml2.entityProvider.pushSaml2ProvidersConfig': { excluded: true },
   'cloud.telemetry.pullTelemetryConfig': { excluded: true },
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
   'cloud.iga.workflow.pullIgaWorkflowsConfig': { excluded: true },

@@ -3129,6 +3129,85 @@ releases missed):
     exporter, such as `endpoint` (a breaking change for a value that was escaped by
     hand, see the entry about values inside a string above).
 
+- New in 5.x: `frodo.saml2.entityProvider.pullSaml2ProvidersConfig` and
+  `pushSaml2ProvidersConfig` (the SAML2 entity providers, every realm, every
+  deployment). They carry the logic that the config-manager commands of frodo-cli
+  had for the providers, with the files that the commands wrote,
+  `realms/<realm folder>/realm-config/saml/hosted/<name>.json` and
+  `.../saml/remote/<name>.json`, each with `config` and `metadata`. Nothing is
+  removed, and the functions differ in these ways, so a command line that moves to
+  them changes with them:
+  - A secret is never written in the clear
+    ([secrets are never exported in the clear](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0013-secrets-are-never-exported-in-the-clear.md)):
+    a value at a member whose name holds a secret, such as the secret of an
+    application of secure attribute exchange
+    (`applicationSecurityConfiguration`) or a password of basic authentication,
+    is written as a reference to an ESV,
+    `&{esv.saml.provider.<realm>.<entity id>.<place of the value>.<checksum>}`,
+    with a `notice` finding that names the place and never the value. The
+    checksum is made of the realm, the entity id and the place as they are (the
+    first 8 hexadecimal characters of a SHA-256), so two providers or realms
+    never share an ESV (`urn:a-b` and `urn:a.b` give the same words), and a name
+    does not depend on which other providers or realms a pull or a `select`
+    covers. A name of more than 100 characters is cut and ends with a checksum
+    of the whole name. The command wrote the value as the tenant answered it. Put the value into the ESV of that name before a push; a
+    push sends what the file holds. A member called `key` is no secret: it names
+    an entry of a map. Whether the tenant reads a reference in each of these
+    places was not tried on a tenant.
+  - A push checks each provider for the ESVs that it names, and writes none that
+    names one that the tenant does not hold.
+  - The id of a provider is `config.entityId` once its placeholders are filled, so
+    an entity id can be a value of the environment, as with the command. The
+    request is made for its base64url and a file without `config._id` is written
+    for its entity id. A file whose `config._id` is another one is refused, unless
+    a placeholder made the entity id: that `_id` is the one of the environment
+    that the file was pulled from, and is not sent. The command sent the update of
+    a provider to the `_id` of its file.
+  - An entity id that holds `${`, a control character or a lone surrogate is not
+    written: a pull leaves such a provider out with a `refused` finding and sends
+    no request for it (the command wrote its file), and a push refuses a file
+    whose entity id is like that once it is filled. A file that is not JSON until
+    its placeholders are filled (a placeholder for a whole value, without quotes)
+    is refused too, as by the other file sets; the command filled and pushed it.
+  - A remote provider without metadata is refused; the command updated it with
+    its configuration alone. A `metadata` that is not a text is refused.
+  - Of two files of one realm with one entity id once it is filled (also one
+    hosted and one remote, or ids that differ only in case), the first is written
+    and the later fails; the command wrote both and kept the one that it wrote
+    last.
+  - Two providers whose files would have one name (entity ids that the file name
+    makes alike, such as `urn:a:b` and `urn_a_b`, or that differ only in case)
+    give one file and a `collision` finding for the later, where the command
+    failed the later one.
+  - A file name that does not fit is shortened and ends with a checksum of the
+    complete entity id
+    ([a name that does not fit is shortened](https://github.com/rockcarver/frodo-lib/blob/main/decisions/core/0027-a-name-that-does-not-fit-in-a-file-name-is-shortened-and-ends-with-a-checksum.md));
+    the command cut it first and took the checksum of the cut, so two long ids
+    that start alike had one name. Such a file gets a new name at the next pull.
+  - A push writes the providers of a realm hosted before remote, each in the
+    order of their entity ids; the command wrote each folder in the order of its
+    file names. The realms are visited in the order of their names (the root
+    realm first); the argument `realmOrder` `folder-name` visits them in the
+    order of their folders.
+  - A pull of every provider lists a realm once and reads each provider by that
+    list; the command asked for each provider again by its entity id. A pull
+    takes an optional `select`, the entity ids for each realm: it asks for each
+    named provider, lists none, and the file set owns no folder. A push takes
+    `select` too and writes only the files of those providers. A realm of a
+    selection is compared by its folder (`/alpha` is `alpha`), and a provider
+    that is named in a realm that is not read (the root realm of a Cloud
+    deployment, or a realm that the realm argument leaves out while the selection
+    names none for that one) is reported.
+  - The read of the entity ids of the providers of a realm, which the push and
+    the import of circles of trust use, now fails for a list with an entry that
+    holds no entity id of its own.
+  - The value of a placeholder inside a string of a file is taken literally,
+    where the command filled it into the JSON text of the file without escaping,
+    so such a value can no longer add or replace a property of a provider (a
+    breaking change for a value that was escaped by hand, see the entry about
+    values inside a string above). The XML of `metadata` is the content of a
+    string, so a value that is put into it can still change the XML.
+
 - New in 5.x: `frodo.cloud.iga.workflow.pullIgaWorkflowsConfig` and
   `pushIgaWorkflowsConfig` (the IGA workflows, Cloud with IGA only). They carry
   the logic that the config-manager commands of frodo-cli had for IGA workflows,
