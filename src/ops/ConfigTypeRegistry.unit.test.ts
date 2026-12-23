@@ -60,6 +60,11 @@ import {
   pushIgaWorkflowsConfig,
 } from './cloud/iga/IgaWorkflowOps';
 import {
+  pullSecretsConfig,
+  pushSecretsConfig,
+  secretsConfigType,
+} from './cloud/SecretsOps';
+import {
   pullTelemetryConfig,
   pushTelemetryConfig,
   telemetryConfigType,
@@ -1058,6 +1063,30 @@ describe('the registry of configuration types', () => {
     });
   });
 
+  it('lists the secrets, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only, after the scripts', () => {
+    expect(
+      ConfigTypeRegistry.filter((type) => type === secretsConfigType)
+    ).toHaveLength(1);
+    expect(secretsConfigType).toEqual({
+      key: 'secrets',
+      scope: 'global',
+      isStatic: false,
+      deployments: ['cloud'],
+      exportOrder: 240,
+      importOrder: 1240,
+      volume: 'bounded',
+      pull: pullSecretsConfig,
+      push: pushSecretsConfig,
+    });
+    expect(secretsConfigType.exportOrder).toBeGreaterThan(
+      scriptsConfigType.exportOrder
+    );
+    // a dynamic type is imported after every static one, at 1000 plus its place in an export
+    expect(secretsConfigType.importOrder).toBe(
+      1000 + secretsConfigType.exportOrder
+    );
+  });
+
   it('lists the variables, once, with the fields that their owner gave them: a global type, dynamic, bounded, and Cloud only, after the UI configuration', () => {
     expect(
       ConfigTypeRegistry.filter((type) => type === variablesConfigType)
@@ -1233,7 +1262,7 @@ describe('the registry of configuration types', () => {
     );
   });
 
-  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the applications, the AI agents, the telemetry exporters and the IGA workflows', () => {
+  it('lists the types in the order of a pull, with the order numbers of the lists of the command line: the access and audit configurations, the authentication settings, the authorization policies, the e-mail provider, IDM authentication, KBA, locales and UI configurations, the managed objects, the cookie domains, the CORS configuration, the content security policies, the custom nodes, the e-mail templates, the endpoints, the internal roles, the journeys, the organization privileges, the password policy, the remote proxies, the connector servers, the schedules, the scripts, the secrets, the secret mappings, the service objects, the services, the terms and conditions, the themes, the variables, the CIMD profiles, the trusted JWT issuers, the software publishers, the connector definitions, the agents, the connector mappings, the SAML2 providers, the circles of trust, the applications, the AI agents, the telemetry exporters and the IGA workflows', () => {
     expect(
       ConfigTypeRegistry.map((type) => [
         type.key,
@@ -1264,6 +1293,7 @@ describe('the registry of configuration types', () => {
       ['connector-servers', 210, 190],
       ['schedules', 220, 200],
       ['scripts', 230, 250],
+      ['secrets', 240, 1240],
       ['secret-mappings', 250, 240],
       ['service-objects', 260, 1260],
       ['services', 270, 270],
@@ -1499,6 +1529,7 @@ describe('the module stays pure', () => {
       './ThemeOps',
       './cloud/EnvContentSecurityPolicyOps',
       './cloud/EnvCookieDomainsOps',
+      './cloud/SecretsOps',
       './cloud/VariablesOps',
       './cloud/TelemetryOps',
       './cloud/iga/IgaWorkflowOps',
@@ -1530,6 +1561,7 @@ describe('the module stays pure', () => {
     expect(imports).toContain('./ThemeOps');
     expect(imports).toContain('./cloud/EnvContentSecurityPolicyOps');
     expect(imports).toContain('./cloud/EnvCookieDomainsOps');
+    expect(imports).toContain('./cloud/SecretsOps');
     expect(imports).toContain('./cloud/VariablesOps');
     expect(imports).toContain('./cloud/TelemetryOps');
     expect(imports).toContain('./cloud/iga/IgaWorkflowOps');
