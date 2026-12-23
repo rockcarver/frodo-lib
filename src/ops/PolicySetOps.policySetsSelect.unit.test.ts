@@ -688,6 +688,21 @@ describe('a push with a selection', () => {
     expect(asked).toEqual({ read: [], listed: [] });
   });
 
+  it('lists and reads nothing for a realm whose list of names is empty, and gives it no outcome', async () => {
+    const tenant = emptyTenant();
+    const { reader, asked } = countingReader(goldenFiles());
+
+    const outcomes = await pushPolicySetsConfig({
+      reader,
+      select: { alpha: [], '..': [] },
+      state: tenant.state,
+    });
+
+    expect(outcomes).toEqual([]);
+    expect(tenant.seen()).toEqual([]);
+    expect(asked).toEqual({ read: [], listed: [] });
+  });
+
   it('gives a realm of the selection that is not a name its own outcome, and pushes the others', async () => {
     const outcomes = await pushPolicySetsConfig({
       reader: readerOf(goldenFiles()),

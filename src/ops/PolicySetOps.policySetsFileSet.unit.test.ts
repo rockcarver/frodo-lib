@@ -308,6 +308,26 @@ describe('splitPolicySetsConfig', () => {
     expect(result.findings[0].kind).toBe('collision');
   });
 
+  it('writes one file for a resource type whose uuid the answer holds twice, under other names too', () => {
+    const result = splitOf((read) => {
+      read.resourceTypes.push({
+        ...read.resourceTypes[0],
+        name: 'Zion URL again',
+      });
+    });
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        kind: 'collision',
+        id: `alpha/resource-types/${ZION_URL}`,
+        firstId: `alpha/resource-types/${ZION_URL}`,
+      }),
+    ]);
+    expect(paths(result).filter((p) => p.includes('resource-types'))).toEqual([
+      TYPE_FILE('alpha', 'Zion URL'),
+    ]);
+  });
+
   it('writes no policy whose set is not in the file set, and none whose resource type was not read', () => {
     const result = splitOf((read) => {
       read.policies.push(

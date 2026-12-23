@@ -2319,7 +2319,7 @@ export async function pushPolicySetsConfig(options: {
                   await importResourceType({
                     resourceTypeUuid: read.id,
                     importData: {
-                      resourcetype: { [read.id]: { ...data } },
+                      resourcetype: { [read.id]: data },
                     } as unknown as ResourceTypeExportInterface,
                     state,
                   });
@@ -2327,7 +2327,7 @@ export async function pushPolicySetsConfig(options: {
                   await importPolicySet({
                     policySetName: read.id,
                     importData: {
-                      policyset: { [read.id]: { ...data } },
+                      policyset: { [read.id]: data },
                     } as unknown as PolicySetExportInterface,
                     options: { deps: false, prereqs: false },
                     state,
@@ -2336,7 +2336,7 @@ export async function pushPolicySetsConfig(options: {
                   await importPolicy({
                     policyId: read.id,
                     importData: {
-                      policy: { [read.id]: { ...data } },
+                      policy: { [read.id]: data },
                     } as unknown as PolicyExportInterface,
                     options: { deps: false, prereqs: false },
                     state,
