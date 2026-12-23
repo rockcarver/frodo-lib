@@ -3507,6 +3507,9 @@ releases missed):
     an `encoding` that is not a text. The command did some of these after it had
     sent requests.
   - A push reads only the `.json` files of the folder (`*.JSON` is not read).
+  - Both take an optional `select`, `{ id }`. A selected push uses the file that
+    holds that `_id`, whatever it is called (the command chose the file
+    `<id>.json`), and a selection that no file holds is one outcome with an error.
   - A push reads the list of the secrets only when there is a file that can be
     written. A secret that the list does not hold, while the list is cut or holds
     an entry that cannot be read, is not written (the command tried to create it).
