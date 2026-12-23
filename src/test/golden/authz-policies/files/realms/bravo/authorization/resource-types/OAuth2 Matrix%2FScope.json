@@ -1,0 +1,17 @@
+{
+  "_id": "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42",
+  "actions": {
+    "GET": true,
+    "POST": false
+  },
+  "createdBy": "id=sample,ou=user,ou=am-config",
+  "creationDate": 1767225600000,
+  "description": "Scopes of the Matrix",
+  "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+  "lastModifiedDate": 1767312000000,
+  "name": "OAuth2 Matrix/Scope",
+  "patterns": [
+    "https://zion.example.com/*"
+  ],
+  "uuid": "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
+}

@@ -310,14 +310,15 @@ function textOfContent(content: unknown, path: string): string {
  * the content of that string, character for character; a value that stands for a whole value (no quotes around it) is put in as
  * it is. The names in `fillValues` have the values that it gives for the fill of this one text, in the place of the values of the
  * state, and they are already in the form that the text needs, so they are put in as they are: the state holds its own values
- * again as soon as the fill is done, whatever happens, and a value of `fillValues` is never kept.
+ * again as soon as the fill is done, whatever happens, and a value of `fillValues` is never kept. This is the one fill of the
+ * file-set pushes; `frodo.utils.fillFileSetPlaceholders` is it for a consumer.
  * @param {string} content the text
  * @param {State} state the state, which holds the values of the placeholders
  * @param {Record<string, string>} fillValues Optional. The values for the names that the text of this file needs in a form of their own
  * @returns {string} the text with the placeholders filled
  * @throws {FrodoError} if a placeholder has no value
  */
-function replaceWithValues(
+export function replaceWithValues(
   content: string,
   state: State,
   fillValues?: Record<string, string>

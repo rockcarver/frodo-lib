@@ -915,6 +915,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'saml2.entityProvider.pushSaml2ProvidersConfig': { excluded: true },
   'cloud.telemetry.pullTelemetryConfig': { excluded: true },
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
+  'authz.policySet.pullPolicySetsConfig': { excluded: true },
+  'authz.policySet.pushPolicySetsConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {
     argumentMode: 'named',
     scope: 'bulk',
@@ -4383,6 +4385,14 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
     // a file system or reads one from it: it makes no request, reads and
     // changes nothing, and an MCP client has no file system of its own to
     // protect with it.
+    excluded: true,
+  },
+
+  'utils.fillFileSetPlaceholders': {
+    // What it gives holds the values of the placeholders, which can be secrets
+    // of the server's state (and of its environment, when the switch is on):
+    // a client would ask for `${NAME}` and be answered with the value. It reads
+    // and writes nothing on a tenant; the file-set pushes do the fill themselves.
     excluded: true,
   },
 

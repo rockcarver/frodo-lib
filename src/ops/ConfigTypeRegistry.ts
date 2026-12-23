@@ -44,6 +44,7 @@ import { customNodesConfigType } from './NodeOps';
 import { cimdProfilesConfigType } from './OAuth2CIMDProfileOps';
 import { trustedJwtIssuersConfigType } from './OAuth2TrustedJwtIssuerOps';
 import type { ConfigTypeDescriptor } from './OpsTypes';
+import { policySetsConfigType } from './PolicySetOps';
 import { remoteProxiesConfigType } from './RemoteProxyOps';
 import { saml2ProvidersConfigType } from './Saml2Ops';
 import { scriptsConfigType } from './ScriptOps';
@@ -60,6 +61,7 @@ export const ConfigTypeRegistry: ConfigTypeDescriptor[] = [
   accessConfigType,
   auditConfigType,
   authenticationSettingsConfigType,
+  policySetsConfigType,
   cookieDomainsConfigType,
   corsConfigType,
   cspConfigType,
