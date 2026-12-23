@@ -39,10 +39,16 @@ import {
 import {
   assignFileNames,
   fileOfObject,
+  isSelected,
   ownMemberOf,
   ownPlainMember,
   readFileSetJson,
   runPerObject,
+  selectionOf,
+  selectionOfPull,
+  selectorOrThrow,
+  settleSelectionOfRealm,
+  skippedOf,
   withoutRequest,
   type ListRead,
 } from '../internal/FileSetEngine';
@@ -55,6 +61,7 @@ import {
 import {
   ConfigTypeDescriptor,
   ExportMetaData,
+  ObjectSelector,
   PullFinding,
   PullResult,
   PushOutcome,
@@ -114,22 +121,26 @@ export type Telemetry = {
   /**
    * Pull the telemetry log exporters as a file set: one JSON file for each exporter, `telemetry/<category>/<name>.json`, where the category is `otlp` or `splunk` and the name is the id of the exporter as a file name (an id that is not one file name is written with `%XX`, a long one is cut and ends with a checksum). The file holds the exporter as the tenant has it, without `_rev` and the modified properties, with the keys in order, every `${` escaped and a newline at the end. The value of every header is replaced by the placeholder `${TELEMETRY_HEADER_<CATEGORY>_<ID>_<HEADER>}` (capital letters, each `-` written as `_`), so that a file never holds the value of a header and a push fills it from the value that the caller supplies for that name. The exporters are read once, with `readTelemetry`, and nothing is written: the caller writes the file set where it wants it. An exporter that cannot be written is a finding and not an error, so that one bad entry does not stop the others. An entry that is not an object that holds an id that is a text, and a category whose list cannot be read, are `unreadable`. `refused` are: an id that is not one name that a request path can hold (a slash, `..`, `?`, `;` or a blank at an end, say) or that holds `${`; an exporter that holds a member named `__proto__` or a value that is not plain data; headers that are not an object, or a header name whose placeholder a file cannot hold (a `}`, a `${`, a quote, a backslash, a control character or a line separator); two headers that have one placeholder name; and a secret in the clear: a member whose name holds a secret (`token`, `basicAuth.password` and the other names that the library takes for secrets; the headers are replaced and not looked at) has to be absent, empty, a reference `&{name}` or an encrypted value, and the endpoint may hold no user name or password. A second exporter with the id of another, one whose file is the file of another on a file system that ignores case, and one whose header has the placeholder of a header of an earlier exporter are a `collision`. A category that the answer holds and that is neither `otlp` nor `splunk` is a `notice`. The id of a finding is `<category>/<id>`, or the category. The file set owns the folder `telemetry/<category>` of each category that the answer holds a list for and whose every exporter was written (a caller that cleans an owned folder would remove the file of an exporter that was refused, so none is owned then).
    * @param {TelemetryExporterCategory} category Optional. Pull only the exporters of this category, `otlp` or `splunk`; both when it is left out (`null` is left out too). Another value is one `refused` finding, and no request is sent
+   * @param {ObjectSelector} select Optional. Pull only the exporter whose `id` is the id (`{ id }`); every exporter when it is left out. The exporters take an id only, so a selection by name or by prefix is refused. The pull sends the same one request and splits the whole answer, so that the files and the findings are those that the pull of every exporter gives for that exporter, and keeps only the file and the findings of the selected one (and the findings about a category that could not be read). When no exporter has the id, one `unreadable` finding has the id of the selection. The file set owns no folder, so that a caller that cleans owned folders removes nothing. A selection that is refused (not an object, none of the members, more than one, a text that is empty, a member that is not `id`, or a member that is not a plain value of the object itself: a getter, one that is not enumerable) is one `refused` finding that holds neither an id nor a name, and no request is sent. Only the members that the selection holds itself count, and the selection is read once and copied.
    * @returns {Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and what the caller should be told
    * @throws {FrodoError} if the exporters cannot be read (the error never holds the request that failed) or the answer of the tenant is not an object
    */
   pullTelemetryConfig(
-    category?: TelemetryExporterCategory
+    category?: TelemetryExporterCategory,
+    select?: ObjectSelector
   ): Promise<PullResult>;
   /**
    * Push the telemetry log exporters from a file set: read the `.json` files (the ending in any letter case) of the folders `telemetry/otlp` and `telemetry/splunk` through the reader, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each exporter with `updateTelemetry`, the update that the import of an exporter uses, one request each, the exporters of `otlp` before those of `splunk`, and in the order of the ids. The exporter is what the filled file holds, as it is, secrets included: a secret may be given to the tenant in a file (usually as a placeholder). A value is put into the text of the file as it is and is not escaped, so a value that holds a quote, a backslash or a line break can make a file that is not JSON or change what the file says. The category of an exporter is the folder of its file and its id is the `id` that the file holds, never the name of the file: it has to be one name that a request path can hold (no slash, `?`, `;` or blank at an end) and hold no `${`, and the later of two files of one category that hold one id fails. Nothing is deleted. A tenant may allow one exporter only: the refusal of another is the error of its outcome, and the others are written. A file that cannot be used (it is not a JSON object once its placeholders are filled, it holds a member named `__proto__`, no `id` of its own that is a text or an id that is not one name, or a placeholder has no value) is the error of its own outcome and sends no request. A folder below `telemetry` that is neither `otlp` nor `splunk` and holds a `.json` file is the error of one outcome, and nothing is sent for it; when a category is given only its folder is looked at. Before an exporter is written, every string and every member name of it, with its placeholders filled, is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): an exporter that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A failed write is kept as a copy of its error without the request: the bearer token and the body of the request, which holds the values, are not in it. A folder `telemetry` that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say how it ended.
    * @param {FileSetReader} reader the reader of the file set
    * @param {TelemetryExporterCategory} category Optional. Push only the exporters of this category, `otlp` or `splunk`; both when it is left out (`null` is left out too). Another value throws before a file is listed or read
+   * @param {ObjectSelector} select Optional. Push only the exporter whose `id` is the id (`{ id }`); every exporter when it is left out. The exporters take an id only, so a selection by name or by prefix is refused. The files are listed and read as they are for every exporter, and the exporter that a filled file holds is matched. The file of an exporter that was not selected is not used: it has no outcome, nothing is sent for it, and its ESVs are not checked. A file that cannot be used has its error as its outcome, unless a selected exporter was found in another file: then its outcome is `skipped` and has no error, because the file is not the one that was asked for. When no file holds the selected exporter and no file failed, there is one outcome with an error whose id is the selected id. A selection that is refused throws before a file is listed or read, with a message that holds nothing of what the caller gave.
    * @returns {Promise<PushOutcome[]>} a promise resolving to one outcome for each file: the id of the exporter as `<category>/<id>` (the path of the file when the file could not be used) and the error, if there was one
-   * @throws {FrodoError} if the reader cannot list the folder `telemetry` or a folder of a category, the category is not `otlp` or `splunk`
+   * @throws {FrodoError} if the reader cannot list the folder `telemetry` or a folder of a category, the category is not `otlp` or `splunk`, or the selection is refused
    */
   pushTelemetryConfig(
     reader: FileSetReader,
-    category?: TelemetryExporterCategory
+    category?: TelemetryExporterCategory,
+    select?: ObjectSelector
   ): Promise<PushOutcome[]>;
 };
 
@@ -174,15 +185,17 @@ export default (state: State): Telemetry => {
       });
     },
     async pullTelemetryConfig(
-      category?: TelemetryExporterCategory
+      category?: TelemetryExporterCategory,
+      select?: ObjectSelector
     ): Promise<PullResult> {
-      return pullTelemetryConfig({ category, state });
+      return pullTelemetryConfig({ category, select, state });
     },
     async pushTelemetryConfig(
       reader: FileSetReader,
-      category?: TelemetryExporterCategory
+      category?: TelemetryExporterCategory,
+      select?: ObjectSelector
     ): Promise<PushOutcome[]> {
-      return pushTelemetryConfig({ reader, category, state });
+      return pushTelemetryConfig({ reader, category, select, state });
     },
   };
 };
@@ -429,6 +442,9 @@ const TELEMETRY_CATEGORIES: readonly TelemetryExporterCategory[] = [
   'otlp',
   'splunk',
 ];
+
+/** The exporters take an id as a selection and nothing else. */
+const ID_ONLY = ['id'] as const;
 
 /**
  * What the name of a placeholder may not hold: a character that would end the placeholder early (`}`), that a file writes
@@ -728,14 +744,19 @@ function readExporter(entry: unknown): ReadExporter {
   }
 }
 
-/** A finding, and the id of the exporter that it is about (none for a finding about a category). */
-type Noted = { finding: PullFinding; exporter: string | undefined };
+/** A finding, the id of the exporter that it is about (none for one that names none), and whether it is about a whole list. */
+type Noted = {
+  finding: PullFinding;
+  exporter: string | undefined;
+  list: boolean;
+};
 
 /** What the split of one category gives. */
 type CategorySplit = {
-  files: { file: VirtualFile }[];
+  files: { id: string; file: VirtualFile }[];
   noted: Noted[];
   owned: boolean;
+  ids: Set<string>;
 };
 
 /** Split the entries of one category: a file for each exporter that can be written, and a finding for each that cannot. */
@@ -753,6 +774,7 @@ function splitCategory(
   ) =>
     noted.push({
       exporter,
+      list: false,
       finding: {
         kind,
         id: exporter === undefined ? category : `${category}/${exporter}`,
@@ -834,6 +856,7 @@ function splitCategory(
     }
     for (const placeholder of placeholders) owners.set(placeholder, id);
     files.push({
+      id,
       file: fileOfObject({
         path: `${TELEMETRY_FOLDER}/${category}/${name}.json`,
         object,
@@ -842,7 +865,7 @@ function splitCategory(
       }),
     });
   }
-  return { files, noted, owned: noted.length === 0 };
+  return { files, noted, owned: noted.length === 0, ids: seen };
 }
 
 /**
@@ -853,24 +876,34 @@ function splitCategory(
  * @param {object} options the options
  * @param {unknown} options.telemetry what the tenant answered: the lists of the exporters by category
  * @param {TelemetryExporterCategory} options.category Optional. The category to put into the file set (see the facade method `pullTelemetryConfig`). It counts only when the options hold it themselves
+ * @param {ObjectSelector} options.select Optional. The exporter to put into the file set (see the facade method). It counts only when the options hold it themselves
  * @returns {PullResult} the file set, and the findings
  * @throws {FrodoError} if `telemetry` is not an object
  */
 export function splitTelemetryConfig(options: {
   telemetry: unknown;
   category?: TelemetryExporterCategory;
+  select?: ObjectSelector;
 }): PullResult {
   const { category, refusal } = categoryOf(options);
   if (refusal !== undefined) return refusedPull(refusal);
+  // a selection that is refused is the whole answer: one finding, and no file
+  const { selector, refused } = selectionOfPull(options, ID_ONLY);
+  if (refused !== undefined) return refused;
   const answer = options.telemetry;
   if (!isReadableObject(answer)) {
     throw new FrodoError(
       'The answer of the tenant holds no telemetry exporters.'
     );
   }
+  const wanted =
+    selector === undefined
+      ? undefined
+      : (ownMemberOf(selector, 'id') as string);
   const files: VirtualFile[] = [];
   const noted: Noted[] = [];
   const ownedFolders: string[] = [];
+  let found = false;
   for (const each of category === undefined
     ? TELEMETRY_CATEGORIES
     : [category]) {
@@ -879,6 +912,7 @@ export function splitTelemetryConfig(options: {
     if (held === 'unreadable') {
       noted.push({
         exporter: undefined,
+        list: true,
         finding: {
           kind: 'unreadable',
           id: each,
@@ -888,16 +922,22 @@ export function splitTelemetryConfig(options: {
       continue;
     }
     const split = splitCategory(each, held.entries, held.missing);
-    files.push(...split.files.map(({ file }) => file));
+    found ||= wanted !== undefined && split.ids.has(wanted);
+    files.push(
+      ...split.files
+        .filter(({ id }) => wanted === undefined || id === wanted)
+        .map(({ file }) => file)
+    );
     noted.push(...split.noted);
-    if (split.owned) {
+    if (split.owned && wanted === undefined) {
       ownedFolders.push(`${TELEMETRY_FOLDER}/${each}`);
     }
   }
-  if (category === undefined) {
+  if (wanted === undefined && category === undefined) {
     for (const name of Object.keys(answer).filter((key) => !isCategory(key))) {
       noted.push({
         exporter: undefined,
+        list: false,
         finding: {
           kind: 'notice',
           id: name,
@@ -907,7 +947,19 @@ export function splitTelemetryConfig(options: {
       });
     }
   }
-  const findings = noted.map(({ finding }) => finding);
+  const findings = noted
+    .filter(
+      ({ exporter, list }) =>
+        wanted === undefined || exporter === wanted || list
+    )
+    .map(({ finding }) => finding);
+  if (wanted !== undefined && !found) {
+    findings.push({
+      kind: 'unreadable',
+      id: category === undefined ? wanted : `${category}/${wanted}`,
+      message: 'no exporter has this id',
+    });
+  }
   findings.sort((a, b) => compareOrdinal(a.id as string, b.id as string));
   return { fileSet: buildFileSet({ files, ownedFolders }), findings };
 }
@@ -1053,13 +1105,15 @@ async function exporterOfFile({
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {TelemetryExporterCategory} options.category Optional. The category to use (see the facade method `pushTelemetryConfig`). It counts only when the options hold it themselves
+ * @param {ObjectSelector} options.select Optional. The exporter to use (see the facade method); every file when it is left out. It counts only when the options hold it themselves
  * @param {State} options.state the state, which holds the values of the placeholders
- * @returns {Promise<ListRead[]>} one result for each file, by category (`otlp` first) and then by id, with `<category>/<id>` for the id of an exporter
- * @throws {FrodoError} if the reader cannot list a folder, the category is not `otlp` or `splunk`
+ * @returns {Promise<ListRead[]>} one result for each file, by category (`otlp` first) and then by id, with `<category>/<id>` for the id of an exporter; a file of an exporter that was not selected has none
+ * @throws {FrodoError} if the reader cannot list a folder, the category is not `otlp` or `splunk`, or the selection is refused
  */
 export async function mergeTelemetryConfig(options: {
   reader: FileSetReader;
   category?: TelemetryExporterCategory;
+  select?: ObjectSelector;
   state: State;
 }): Promise<ListRead[]> {
   const { reader, state } = options;
@@ -1067,6 +1121,9 @@ export async function mergeTelemetryConfig(options: {
   if (refusal !== undefined) {
     throw new FrodoError('The category is not otlp or splunk.');
   }
+  const select = selectionOf(options);
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, ID_ONLY);
   const folders = (await listFolder(reader, TELEMETRY_FOLDER))
     .filter((entry) => entry.isDirectory)
     .map((entry) => entry.name)
@@ -1082,9 +1139,15 @@ export async function mergeTelemetryConfig(options: {
     const ofCategory: ListRead[] = [];
     for (const name of jsonFilesOf(await listFolder(reader, folder))) {
       let path = `${folder}/${name}`;
+      let selected = false;
       try {
         path = listedPath(folder, name);
         const { id, data } = await exporterOfFile({ reader, path, state });
+        if (selector !== undefined) {
+          // a file that holds an exporter that is not selected is read as every file is, and then left out
+          if (!isSelected(selector, { id })) continue;
+          selected = true;
+        }
         const earlier = holders.get(id);
         if (earlier !== undefined) {
           throw new FrodoError(
@@ -1092,9 +1155,19 @@ export async function mergeTelemetryConfig(options: {
           );
         }
         holders.set(id, path);
-        ofCategory.push({ id: `${each}/${id}`, path, object: data });
+        ofCategory.push({
+          id: `${each}/${id}`,
+          path,
+          object: data,
+          ...(selected ? { selected } : {}),
+        });
       } catch (error) {
-        ofCategory.push({ id: path, path, error: error as Error });
+        ofCategory.push({
+          id: path,
+          path,
+          error: error as Error,
+          ...(selected ? { selected } : {}),
+        });
       }
     }
     reads.push(...ofCategory.sort((a, b) => compareOrdinal(a.id, b.id)));
@@ -1120,18 +1193,22 @@ export async function mergeTelemetryConfig(options: {
  * is not an object is an error and gives no file set.
  * @param {object} options the options
  * @param {TelemetryExporterCategory} options.category Optional. The category to pull (see the facade method `pullTelemetryConfig`). It counts only when the options hold it themselves
+ * @param {ObjectSelector} options.select Optional. The exporter to pull (see the facade method). It counts only when the options hold it themselves
  * @param {State} options.state the state
  * @returns {Promise<PullResult>} the file set, and the findings: what the tenant answered with that is not in it
  * @throws {FrodoError} if the exporters cannot be read, or the answer of the tenant is not an object; the error never holds the request that failed
  */
 export async function pullTelemetryConfig(options: {
   category?: TelemetryExporterCategory;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PullResult> {
   const { state } = options;
   // what is refused is the whole answer: nothing is sent
   const { category, refusal } = categoryOf(options);
   if (refusal !== undefined) return refusedPull(refusal);
+  const { selector, refused } = selectionOfPull(options, ID_ONLY);
+  if (refused !== undefined) return refused;
   let telemetry: unknown;
   try {
     telemetry = await readTelemetry({ state });
@@ -1139,7 +1216,7 @@ export async function pullTelemetryConfig(options: {
     // the request that failed holds its headers, which hold the bearer token
     throw withoutRequest(error);
   }
-  return splitTelemetryConfig({ telemetry, category });
+  return splitTelemetryConfig({ telemetry, category, select: selector });
 }
 
 /**
@@ -1150,25 +1227,60 @@ export async function pullTelemetryConfig(options: {
  * @param {object} options the options
  * @param {FileSetReader} options.reader the reader of the file set
  * @param {TelemetryExporterCategory} options.category Optional. The category to push (see the facade method `pushTelemetryConfig`). It counts only when the options hold it themselves
+ * @param {ObjectSelector} options.select Optional. The exporter to push (see the facade method); every exporter when it is left out. It counts only when the options hold it themselves
  * @param {State} options.state the state
  * @returns {Promise<PushOutcome[]>} one outcome for each file
- * @throws {FrodoError} if the reader cannot list a folder, the category is not `otlp` or `splunk`
+ * @throws {FrodoError} if the reader cannot list a folder, the category is not `otlp` or `splunk`, or the selection is refused
  */
 export async function pushTelemetryConfig(options: {
   reader: FileSetReader;
   category?: TelemetryExporterCategory;
+  select?: ObjectSelector;
   state: State;
 }): Promise<PushOutcome[]> {
   // the names that files wrote are those of this push
   resetEsvNamesWrittenInFiles(options.state);
   const { reader, state } = options;
-  // a category that is refused throws before a file is listed or read
+  // a category or a selection that is refused throws before a file is listed or read
   const { category, refusal } = categoryOf(options);
   if (refusal !== undefined) {
     throw new FrodoError('The category is not otlp or splunk.');
   }
-  const reads = await mergeTelemetryConfig({ reader, category, state });
-  const objects = reads.map((read, place) => ({ id: read.id, place }));
+  const select = selectionOf(options);
+  const selector =
+    select === undefined ? undefined : selectorOrThrow(select, ID_ONLY);
+  const lists = [
+    {
+      reads: await mergeTelemetryConfig({
+        reader,
+        category,
+        select: selector,
+        state,
+      }),
+    },
+  ];
+  if (
+    selector !== undefined &&
+    settleSelectionOfRealm(lists, selector) !== undefined
+  ) {
+    // no file holds the selected exporter, and none failed: the folders have no outcome of their own to say so
+    const id = ownMemberOf(selector, 'id') as string;
+    return [
+      {
+        id: category === undefined ? id : `${category}/${id}`,
+        error: new FrodoError(
+          `No file of the folder ${TELEMETRY_FOLDER} holds the exporter that was selected.`
+        ),
+      },
+    ];
+  }
+  const reads = lists[0].reads;
+  // a file that is left alone (a selection found the exporter in another file) has its outcome here, in its place, and
+  // nothing is done for it
+  const objects = reads
+    .map((read, place) => ({ read, place }))
+    .filter(({ read }) => skippedOf(read) === undefined)
+    .map(({ read, place }) => ({ id: read.id, place }));
   const ran = await runPerObject({
     objects,
     work: async ({ object }) => {
@@ -1196,5 +1308,9 @@ export async function pushTelemetryConfig(options: {
       }
     },
   });
-  return ran;
+  let next = 0;
+  return reads.map((read) => {
+    const skipped = skippedOf(read);
+    return skipped === undefined ? ran[next++] : { id: read.path, skipped };
+  });
 }
