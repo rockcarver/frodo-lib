@@ -57,6 +57,7 @@ import {
   pushSoftwarePublishersConfig,
 } from './AgentOps';
 import { pushAuthenticationSettingsConfig } from './AuthenticationSettingsOps';
+import { pushCirclesOfTrustConfig } from './CirclesOfTrustOps';
 import { pushCspConfig } from './cloud/EnvContentSecurityPolicyOps';
 import { pushCookieDomainsConfig } from './cloud/EnvCookieDomainsOps';
 import { pushTelemetryConfig } from './cloud/TelemetryOps';
@@ -538,6 +539,23 @@ const ROWS: Row[] = [
     // a merge reads the managed configuration and writes it back with the type of the files
     reads: { '/config/managed': { _id: 'managed', objects: [] } },
     push: pushManagedObjectsConfig,
+  },
+  {
+    type: 'circles of trust',
+    id: 'alpha/zion',
+    files: {
+      'realms/alpha/realm-config/saml/COT/zion.json': textOf({ _id: 'zion' }),
+    },
+    // the providers of the realm are read once, before the first write of it
+    reads: {
+      '/realm-config/saml2?_queryFilter=true': {
+        result: [],
+        resultCount: 0,
+        pagedResultsCookie: null,
+      },
+    },
+    push: ({ reader, state }) =>
+      pushCirclesOfTrustConfig({ reader, realm: 'alpha', state }),
   },
   ...(['enforced', 'report-only'] as const).map((policy): Row => ({
     type: `${policy} content security policy`,
@@ -1137,6 +1155,7 @@ const ALL_ROWS: Row[] = [...ROWS, ...REALM_ROWS, ...MORE_ROWS];
 
 /** The key that the registry of the configuration types gives the type of each row (the content security policy has three rows). */
 const REGISTRY_KEY_OF_ROW: Record<string, string> = {
+  'circles of trust': 'saml-circles-of-trust',
   'secret mappings': 'secret-mappings',
   scripts: 'scripts',
   'organization privileges': 'org-privileges',
@@ -1200,6 +1219,7 @@ const TYPES_THAT_REJECT_WITH_THE_READER_ERROR = new Set([
 
 /** The pushes that ask the reader to list a folder before they read a file, in one of their forms. The others read the files by name. */
 const TYPES_THAT_LIST = new Set([
+  'circles of trust',
   'secret mappings',
   'scripts',
   'organization privileges',

@@ -909,6 +909,8 @@ export const CAPABILITY_META: Record<string, OperationCapabilityMeta> = {
   'authn.journey.pushJourneys': { excluded: true },
   'cloud.variable.pullVariablesConfig': { excluded: true },
   'cloud.variable.pushVariablesConfig': { excluded: true },
+  'saml2.circlesOfTrust.pullCirclesOfTrustConfig': { excluded: true },
+  'saml2.circlesOfTrust.pushCirclesOfTrustConfig': { excluded: true },
   'cloud.telemetry.pullTelemetryConfig': { excluded: true },
   'cloud.telemetry.pushTelemetryConfig': { excluded: true },
   'idm.config.readConfigEntitiesByType': {

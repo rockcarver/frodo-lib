@@ -194,6 +194,9 @@ const PUSHES: Record<string, string[]> = {
   'ops/AuthenticationSettingsOps.ts#pushAuthenticationSettingsConfig': [
     'mergeAndWriteRealmSingletons',
   ],
+  'ops/CirclesOfTrustOps.ts#pushCirclesOfTrustConfig': [
+    'mergeAndWriteRealmList',
+  ],
   'ops/cloud/EnvContentSecurityPolicyOps.ts#pushCspConfig': ['runPerObject'],
   'ops/cloud/EnvCookieDomainsOps.ts#pushCookieDomainsConfig': [
     'mergeAndWriteSingleton',
@@ -760,9 +763,9 @@ describe('the pushes of a file set, in the sources of the library', () => {
     expect(report.perObjectSites).toEqual(Object.keys(PER_OBJECT_SITES).sort());
   });
 
-  test('3: the pushes are the 36 that the list names, each with the engine that it reaches', () => {
+  test('3: the pushes are the 37 that the list names, each with the engine that it reaches', () => {
     expect(report.pushes).toEqual(PUSHES);
-    expect(Object.keys(report.pushes)).toHaveLength(36);
+    expect(Object.keys(report.pushes)).toHaveLength(37);
   });
 
   test('4: the engines that the sources declare are the five that the walk looks for', () => {
