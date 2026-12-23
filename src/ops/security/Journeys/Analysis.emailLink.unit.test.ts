@@ -1295,6 +1295,163 @@ describe('two ways that meet with one thing different', () => {
   );
 });
 
+describe('a node that cannot be judged after a link that no found account stood behind', () => {
+  const script = (to: string): Part =>
+    node('ScriptedDecisionNode', { outcome: to });
+  const unknown = (to: string): Part =>
+    node('NodeTypeOfTomorrow', { outcome: to });
+  const create = (to: string): Part =>
+    node('CreateObjectNode', { CREATED: to, FAILURE });
+  /** The address that no account has, then the link, then the parts given from `on`. */
+  const registration = (parts: Record<string, Part>): Built =>
+    after({
+      next: identifies('mail', FAILURE, 'link'),
+      link: suspends('mail', 'on'),
+      ...parts,
+    });
+  const UNVERIFIABLE = 'journey.session-gate-unverifiable';
+
+  it.each([
+    ['an unknown node', { on: unknown(SUCCESS) }, UNVERIFIABLE],
+    ['a script that does not decide', { on: script(SUCCESS) }, UNVERIFIABLE],
+    [
+      'a script that decides',
+      {
+        on: node('ScriptedDecisionNode', { true: SUCCESS, false: FAILURE }),
+      },
+      'journey.custom-gate-undeclared',
+    ],
+    [
+      'a node after the account was made',
+      { on: create('then'), then: unknown(SUCCESS) },
+      UNVERIFIABLE,
+    ],
+  ] as [string, Record<string, Part>, string][])(
+    'keeps the finding for %s',
+    async (_name, parts, expected) => {
+      const data = realm(registration(parts));
+      expect(await reportOf(data)).toBe(expected);
+    }
+  );
+
+  it('is clean when the account is made after the node, as in a registration', async () => {
+    const data = realm(
+      registration({ on: script('create'), create: create(SUCCESS) })
+    );
+    expect(await reportOf(data)).toBe('clean');
+  });
+
+  it('is clean when the lookup had found the account that the link goes to, as behind any gate', async () => {
+    const data = realm(
+      found({ then: suspends('mail', 'on'), on: unknown(SUCCESS) })
+    );
+    expect(await reportOf(data)).toBe('clean');
+  });
+
+  it.each([
+    [
+      'the link is in an inner journey and the node in the parent',
+      [
+        built('j', 'go', {
+          go: evaluates('matrix-fresh', 'then'),
+          then: unknown(SUCCESS),
+        }),
+        built(
+          'matrix-fresh',
+          'form',
+          {
+            form: collects(['mail'], 'lookup'),
+            lookup: identifies('mail', FAILURE, 'link'),
+            link: suspends('mail', SUCCESS),
+          },
+          { innerTreeOnly: true }
+        ),
+      ],
+    ],
+    [
+      'the node is an inner journey that is only probably gated',
+      [
+        registration({ on: evaluates('matrix-check', SUCCESS) }),
+        built(
+          'matrix-check',
+          'check',
+          {
+            check: node('ScriptedDecisionNode', {
+              true: SUCCESS,
+              false: FAILURE,
+            }),
+          },
+          { innerTreeOnly: true }
+        ),
+      ],
+      'journey.custom-gate-undeclared',
+    ],
+    [
+      'the node is in an inner journey after the link',
+      [
+        registration({ on: evaluates('matrix-custom', SUCCESS) }),
+        built(
+          'matrix-custom',
+          'custom',
+          { custom: unknown(SUCCESS) },
+          { innerTreeOnly: true }
+        ),
+      ],
+    ],
+  ] as [string, Built[], string?][])(
+    'keeps the finding when %s',
+    async (_name, all, expected = UNVERIFIABLE) => {
+      expect(await reportOf(realm(...all))).toBe(expected);
+    }
+  );
+
+  it.each([
+    ['one', 'other'],
+    ['other', 'one'],
+  ])(
+    'keeps apart whether an account stood behind the link, %s before %s',
+    async (first, second) => {
+      const data = realm(
+        after({
+          next: node('AccountActiveDecisionNode', {
+            true: first,
+            false: second,
+          }),
+          one: identifies('mail', 'link', FAILURE),
+          other: identifies('mail', FAILURE, 'link'),
+          link: suspends('mail', 'again'),
+          again: identifies('mail', 'custom', FAILURE),
+          custom: unknown(SUCCESS),
+        })
+      );
+      expect(await reportOf(data)).toBe(UNVERIFIABLE);
+    }
+  );
+
+  it.each([
+    ['one', 'other'],
+    ['other', 'one'],
+  ])(
+    'keeps apart whether a node came after it since the last account was made, %s before %s',
+    async (first, second) => {
+      const data = realm(
+        registration({
+          on: unknown('make'),
+          make: create('branch'),
+          branch: node('AccountActiveDecisionNode', {
+            true: first,
+            false: second,
+          }),
+          one: unknown('end'),
+          other: node('MessageNode', { o: 'end' }),
+          end: node('MessageNode', { o: SUCCESS }),
+        })
+      );
+      expect(await reportOf(data)).toBe(UNVERIFIABLE);
+    }
+  );
+});
+
 describe('a node configuration that cannot be asked whether it looks the account up', () => {
   const data = (configuration: (id: string) => SessionGateNode) => {
     const made = realm(found({ then: suspends('mail', SUCCESS) }));

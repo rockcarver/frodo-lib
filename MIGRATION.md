@@ -2748,7 +2748,9 @@ releases missed):
   one by one reads. The catalogue version is `2026-12-22`.
   Other findings of journeys with such a link change too, downwards and upwards:
   - a `review` or `info` finding for a node that cannot be judged, on a path
-    after a bound link, is gone: the link is the gate there;
+    after a bound link that a found account stands behind, is gone: the link is
+    the gate there. After a link whose lookup found no account it stays, unless
+    an account is made after that node;
   - a journey whose worst path was past the link now shows its next worst one,
     for example a gate that cannot be verified, an open registration or a gate
     condition instead of a `critical` finding;

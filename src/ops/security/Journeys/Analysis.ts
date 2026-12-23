@@ -223,6 +223,10 @@ interface LinkState {
   made: boolean;
   /** An account was named or chosen after that. */
   renamed: boolean;
+  /** The last bound link had no found account behind it, so that it proves the requester's own mailbox only. */
+  unheld: boolean;
+  /** A node that cannot be judged came after such a link, and no account has been made since. */
+  blind: boolean;
   /** The mailed attributes of the links that were passed without proof that they reach the subject. */
   unproven: ReadonlySet<string>;
   /** The mailed attributes of the links that were passed and are bound to the account by value. */
@@ -245,6 +249,8 @@ const NO_LINK: Readonly<LinkState> = Object.freeze({
   spoiled: false,
   made: false,
   renamed: false,
+  unheld: false,
+  blind: false,
   unproven: NOTHING,
   proven: NOTHING,
   relied: NOTHING,
@@ -289,6 +295,8 @@ const linkKey = (link: LinkState): string =>
     link.spoiled,
     link.made,
     link.renamed,
+    link.unheld,
+    link.blind,
   ]);
 
 /** Whether a link to the address in `email` is bound to the account by value: the last lookup was by that attribute, and nothing on the path can have changed the address or chosen another account. */
@@ -374,6 +382,8 @@ interface Analysis {
   proven: ReadonlySet<string>;
   /** The mailed attributes that a path behind such a link, or past a link that is not proven, collects again after it. */
   retyped: ReadonlySet<string>;
+  /** Such a path depends on a link that had no found account behind it. */
+  unheld: boolean;
   /** The mailed attributes of the links that are not proven, on the paths that have nothing else against them. */
   unproven: ReadonlySet<string>;
 }
@@ -433,8 +443,9 @@ const MEDIUM_RATING = 3;
  * the attribute that the node mails and nothing on the way can change that
  * address or choose another account. A bound link does not end a path as other
  * gates do, because a requester can pass it with an own mailbox: the path is
- * followed, and it is no finding unless an account is chosen after the link. A
- * link that cannot be shown bound gives the verdict `EMAIL_LINK_NOT_BOUND`,
+ * followed, and it is no finding unless an account is chosen after the link, or
+ * the lookup before the link found no account and a node that cannot be judged
+ * follows it. A link that cannot be shown bound gives the verdict `EMAIL_LINK_NOT_BOUND`,
  * and a requester who chooses the account or the address keeps the finding
  * that the path has without the link. A journey with no such node, itself or
  * below it, is searched as if there were no such rules.
@@ -510,6 +521,7 @@ export function analyzeSessionGates(
       opaqueNodes: 0,
       proven: NOTHING,
       retyped: NOTHING,
+      unheld: false,
       unproven: NOTHING,
     };
     if (typeof name !== 'string') return none;
@@ -833,8 +845,9 @@ export function analyzeSessionGates(
     const inPage = PAGE_NODE_TYPES.includes(reference?.nodeType);
     const pageLooks = inPage && holdsLookup(members);
     let { spoiled, holders, typed, stale, retyped } = link;
-    // whether a node here lets the requester name or choose an account
+    // whether a node here lets the requester name or choose an account, and whether one cannot be judged
     let naming = false;
+    const unjudged = members.some(({ row }) => row.nodeClass === 'opaque');
     const given = (attributes: Iterable<string>): void => {
       const compared = [...attributes].filter((name) => mailed.has(name));
       typed = including(typed, compared);
@@ -879,6 +892,7 @@ export function analyzeSessionGates(
       ...link,
       named: link.named || naming,
       renamed: link.renamed || (link.made && naming),
+      blind: link.blind || (link.unheld && unjudged),
       spoiled,
       holders,
       typed,
@@ -905,6 +919,7 @@ export function analyzeSessionGates(
       opaqueNodes: 0,
       proven: NOTHING,
       retyped: NOTHING,
+      unheld: false,
       unproven: NOTHING,
     });
     if (references.size > limits.maxNodes)
@@ -979,6 +994,7 @@ export function analyzeSessionGates(
     const mailed = rules ? mailedBelow.get(journey._id) : undefined;
     const proven = new Set<string>();
     const retyped = new Set<string>();
+    let unheld = false;
     const unproven = new Set<string>();
     const seen = new Set<string>();
     let sawDoubt = false;
@@ -1009,13 +1025,16 @@ export function analyzeSessionGates(
         for (const name of state.link.relied) proven.add(name);
         // behind a link that is bound, a path is as closed as behind any gate, unless the requester chose the account after
         // the link: whoever passes it with the own mailbox must not reach a session of another account. A choice that was
-        // made before an account was made is no such choice: the session is for the new account
+        // made before an account was made is no such choice: the session is for the new account. A link that no found
+        // account stood behind proves the requester's own mailbox only, so what cannot be judged after it still counts
         if (
           state.link.proven.size &&
+          !state.link.blind &&
           (!state.link.named || (state.link.made && !state.link.renamed))
         ) {
           for (const name of state.link.proven) proven.add(name);
           for (const name of state.link.retyped) retyped.add(name);
+          unheld ||= state.link.unheld;
           continue;
         }
         // a doubt anywhere on the path wins over a custom gate: the path is possible (review), never probably gated (info)
@@ -1130,11 +1149,15 @@ export function analyzeSessionGates(
           reference.nodeType === CREATE_OBJECT_NODE_TYPE &&
           lower(outcome) === 'created'
         )
-          link = { ...link, made: true, renamed: false };
+          link = { ...link, made: true, renamed: false, blind: false };
         if (email !== undefined) {
           // a bound link is followed all the same: what it protects is decided where the path reaches Success
           if (boundByValue(link, email))
-            link = { ...link, proven: including(link.proven, [email]) };
+            link = {
+              ...link,
+              proven: including(link.proven, [email]),
+              unheld: link.holders.size === 0,
+            };
           else if (!requesterChose(link, email))
             link = { ...link, unproven: including(link.unproven, [email]) };
         }
@@ -1167,10 +1190,14 @@ export function analyzeSessionGates(
                   spoiled: true,
                   proven: including(state.link.proven, judged.proven),
                   retyped: including(state.link.retyped, judged.retyped),
+                  unheld: judged.unheld,
                 };
               else edge = 'pass';
-            } else if (judged.verdict === 'PROBABLY_GATED') nextOd = true;
-            else if (judged.verdict === 'EMAIL_LINK_NOT_BOUND')
+            } else if (judged.verdict === 'PROBABLY_GATED') {
+              nextOd = true;
+              // an inner journey that cannot be judged counts as such a node does
+              link = { ...link, blind: link.blind || link.unheld };
+            } else if (judged.verdict === 'EMAIL_LINK_NOT_BOUND')
               link = {
                 ...link,
                 unproven: including(link.unproven, judged.unproven),
@@ -1180,6 +1207,7 @@ export function analyzeSessionGates(
               nextOo = true;
               // a journey that cannot be resolved, or that rests on a doubt itself, makes the path a doubt
               if (judged.doubt) nextDoubt = true;
+              link = { ...link, blind: link.blind || link.unheld };
             }
           } else if (judged.verdict === 'GATED') edge = 'deny';
         }
@@ -1280,6 +1308,7 @@ export function analyzeSessionGates(
       opaqueNodes,
       proven,
       retyped,
+      unheld,
       unproven,
     };
   }
