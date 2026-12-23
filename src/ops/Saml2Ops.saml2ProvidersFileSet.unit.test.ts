@@ -1300,6 +1300,20 @@ describe('the push', () => {
     expect(writesOf(tenant.requests())).toHaveLength(1);
   });
 
+  it('takes the value of a placeholder inside a string literally, so it adds no member to the provider', async () => {
+    const injection = 'x", "password": "injected';
+
+    const { outcomes, tenant } = await pushOne(
+      file('urn:a', { config: { note: '${NOTE}' } }),
+      { envs: { NOTE: injection } }
+    );
+
+    expect(errorsOf(outcomes)).toEqual([['alpha/urn:a', '']]);
+    expect(writesOf(tenant.requests()).map(({ body }: never) => body)).toEqual([
+      { _id: b64u('urn:a'), entityId: 'urn:a', note: injection },
+    ]);
+  });
+
   it('writes no script of a provider that names one, and succeeds', async () => {
     const { outcomes, tenant } = await pushOne(
       file('urn:a', {
