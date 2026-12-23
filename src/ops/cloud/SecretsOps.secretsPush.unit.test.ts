@@ -1482,6 +1482,7 @@ describe('pushSecretsConfig with prune', () => {
           data: {
             result: [
               { version: '6', status: 'ENABLED' },
+              { version: '5', status: 'ENABLED' },
               { version: '3', status: 'ENABLED' },
             ],
             pagedResultsCookie: 'next',
@@ -1499,6 +1500,7 @@ describe('pushSecretsConfig with prune', () => {
         [versionsOfA]: {
           data: [
             { version: '6', status: 'ENABLED' },
+            { version: '5', status: 'ENABLED' },
             { version: '3', status: 'ENABLED' },
             null,
           ],
@@ -1518,6 +1520,7 @@ describe('pushSecretsConfig with prune', () => {
           data: [
             // the active version is there, so that only the check of the entry can refuse the list
             { version: '6', status: 'ENABLED' },
+            { version: '5', status: 'ENABLED' },
             { version: '4', status: 'ENABLED' },
             { version: '3', status: 'ENABLED' },
             entry,
@@ -1537,6 +1540,8 @@ describe('pushSecretsConfig with prune', () => {
           data: {
             _id: 'esv-a',
             encoding: 'generic',
+            loadedVersion: '5',
+            loaded: true,
             ...(more as Record<string, unknown>),
           },
         },
