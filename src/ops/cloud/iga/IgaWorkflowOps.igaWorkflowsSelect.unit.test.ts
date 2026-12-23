@@ -382,14 +382,15 @@ describe('a selection that is refused', () => {
       select: selection,
       state: tenant.state,
     });
-    const pushed = pushIgaWorkflowsConfig({
-      reader: countingReader(goldenFiles()).reader,
-      select: selection,
-      state: tenant.state,
-    });
-
     expect(pulled.findings.map(({ kind }) => kind)).toEqual(['refused']);
-    await expect(pushed).rejects.toThrow('this type does not take');
+
+    await expect(
+      pushIgaWorkflowsConfig({
+        reader: countingReader(goldenFiles()).reader,
+        select: selection,
+        state: tenant.state,
+      })
+    ).rejects.toThrow('this type does not take');
   });
 
   const PREFIXES = [['prefixes', () => ({ prefixes: ['a'] })]] as const;
