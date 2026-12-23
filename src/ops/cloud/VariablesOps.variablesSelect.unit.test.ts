@@ -641,7 +641,7 @@ describe('pushVariablesConfig with select', () => {
       expect(tenant.seen()).toEqual([]);
     });
 
-    it('refuses a file whose id holds a placeholder, so that no id is made by a value of the state: it is not matched by the id that it would make', async () => {
+    it('matches a file whose id is made by a value of the state by the id that it makes', async () => {
       const tenant = writing();
       tenant.state.setEnv('PART', 'filled');
 
@@ -657,9 +657,11 @@ describe('pushVariablesConfig with select', () => {
       });
 
       expect(summaryOf(outcomes)).toEqual([
-        [`${FOLDER}/a.json`, 'error', undefined],
+        ['esv-filled', undefined, undefined],
       ]);
-      expect(tenant.seen()).toEqual([]);
+      expect(writesOf(tenant)).toEqual([
+        'PUT /environment/variables/esv-filled',
+      ]);
     });
   });
 

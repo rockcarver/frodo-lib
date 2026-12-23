@@ -4,6 +4,7 @@ import {
   asJsonStringContent,
   escapePlaceholders,
   parseExportJson,
+  resolvePlaceholders,
   serializeExportJson,
 } from '../../utils/ExportFileFormatUtils';
 import {
@@ -1287,6 +1288,8 @@ export function settleSelectionOfRealm<R extends SelectionRead>(
  * @property {string | null} idPrefix what the id of an object of the type looks like, which is checked on a pull and on a push, because a push reads the id from the content of a file and puts it into the path of a request, and nothing else says which object the file is for. A prefix, such as `a/`, means the id is that prefix and one name, as `isRequestSegment` says what a name is (the type decides which entries of a tenant are its objects by the prefix). The empty text means the id is one name and has no prefix. `null` means the id never reaches a request, so any text that is not empty will do, if it holds no control character and no lone surrogate. In every case an id that holds `${` is refused, and an id that is accepted is still text from a file or a tenant: in the mode `null` it can hold characters that change what a terminal shows (a bidirectional control, a zero-width character), and it is the `id` of the outcome of a push and is in the text of the error that the run of a push gives for the object, so a caller shows it in the form that is safe for its output
  * @property {Pick<ConfigTypeDescriptor, 'key' | 'volume'>} type the type itself: its descriptor, so that the flag that makes the engine refuse an unbounded type has one source
  * @property {(name: string) => string} nameOf gives the file name of an object, without the extension, from its id without the prefix. Default: `nameInFolder`, which keeps the name as it is when it is one name of a file (`Login:SSO` keeps its colon), and writes every other name with the characters of a path as `%XX`: a name that holds `C:` anywhere is written so, and its colon is `%3A` (`ABC:x` is `ABC%3Ax`), because the library removes `C:` from a path
+ * @property {boolean} fillBeforeRead Optional. For a push of a type whose files may hold placeholders anywhere: the placeholders of a file are filled before anything of it is looked at, so that a placeholder can stand without quotes for a whole value and can make the `_id`. The filled `_id` is checked as any id is (one that holds `${` once it is filled is refused), and an `_id` that the file writes without a placeholder has to be the filled one. Default: false: a file has to be JSON as it is written, and its `_id` is never filled from a placeholder
+ * @property {boolean} anyCaseJsonEnding Optional. For a push of a type whose files are read whatever the letter case of the ending `.json`: two names of one folder that differ in the letter case of the ending only are both errors, so that neither is picked without a word. Default: false: only names that end in `.json`
  * @property {ListCompanions} companions Optional. For a type whose objects hold a text that a person edits (a script, a page), which is taken out of the object into a file of its own, next to the folder of the objects. Default: none, and an object is its one file
  */
 export type ListSpec = {
@@ -1295,6 +1298,8 @@ export type ListSpec = {
   type: Pick<ConfigTypeDescriptor, 'key' | 'volume'>;
   nameOf?: (name: string) => string;
   companions?: ListCompanions;
+  fillBeforeRead?: boolean;
+  anyCaseJsonEnding?: boolean;
 };
 
 /**
@@ -1780,6 +1785,55 @@ export function splitList(
 }
 
 /**
+ * The `_id` that the text of a file writes itself, for a type whose placeholders are filled before the file is read: the text
+ * with every placeholder that stands for a whole value read as `null`, and every placeholder inside a string left as it is
+ * written. No value of the state reaches it.
+ * @param {string} text the text of the file
+ * @returns {string | undefined} the `_id` as the file writes it, or undefined when the file writes none without a placeholder, or cannot be read this way
+ */
+function writtenIdOf(text: string): string | undefined {
+  try {
+    const view = resolvePlaceholders({
+      // a `BASE64:` value would be decoded from the `null` that stands for it, so it is read as any other placeholder
+      content: text.replaceAll('${BASE64:', PLACEHOLDER_OPENER),
+      lookup: () => 'null',
+      formatInString: (_value, placeholder) => placeholder,
+    });
+    const raw = parseExportJson(view) as unknown;
+    const id = isJsonObject(raw) ? raw._id : undefined;
+    return typeof id === 'string' && !id.includes(PLACEHOLDER_OPENER)
+      ? id
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The names of a listing that differ from another one of it in the letter case of the ending `.json` only.
+ * @param {string[]} names the names that end in `.json` in any letter case
+ * @returns {Map<string, string[]>} for each such name, the other names of its group
+ */
+function otherSpellingsOf(names: string[]): Map<string, string[]> {
+  const groups = new Map<string, Set<string>>();
+  for (const name of names) {
+    const stem = name.slice(0, -'.json'.length);
+    groups.set(stem, (groups.get(stem) ?? new Set()).add(name));
+  }
+  const others = new Map<string, string[]>();
+  for (const group of groups.values()) {
+    if (group.size < 2) continue;
+    for (const name of group) {
+      others.set(
+        name,
+        [...group].filter((other) => other !== name).sort(compareOrdinal)
+      );
+    }
+  }
+  return others;
+}
+
+/**
  * Read one file of a type with a list of objects, and check the id that it holds, before anything is sent for it. The text is
  * read once and checked in this order, so that a value of the state or of the process never reaches an id, an error or a request:
  * 1. The id as the text of the file holds it, parsed as it is written, before any placeholder is filled: an `_id` that holds `${`
@@ -1789,11 +1843,14 @@ export function splitList(
  * 3. The text has to be JSON as it is written, and the id that it holds after the placeholders are filled has to be the id that it
  *    held before (a value that closes the string and adds another `_id` would otherwise make the id of the file).
  * 4. The id is a text that is not empty, and is an id of the type (see {@link ListSpec}).
+ * With `fillBeforeRead` (see {@link ListSpec}) steps 1 and 3 are not taken: the placeholders are filled first, so that they can
+ * stand anywhere, and only an `_id` that the file writes without a placeholder is compared with the filled one ({@link writtenIdOf}).
  * @param {string} text the text of the file
  * @param {string} path the path of the file
  * @param {string | null} idPrefix what the id of the type looks like
  * @param {State} state the state, which holds the values of the placeholders
  * @param {FillValuesOf} fillValuesOf Optional. Gives the values for the names that need a form of their own (see {@link FillValuesOf}); asked once, with the text as it is written
+ * @param {boolean} fillBeforeRead Optional. See {@link ListSpec}. Default: false
  * @returns {Record<string, unknown>} the object with its placeholders filled
  * @throws {FrodoError} if the file cannot be used; the message names the path and never an id
  */
@@ -1802,20 +1859,23 @@ function objectOfListFile(
   path: string,
   idPrefix: string | null,
   state: State,
-  fillValuesOf?: FillValuesOf
+  fillValuesOf?: FillValuesOf,
+  fillBeforeRead = false
 ): Record<string, unknown> {
   let rawId: unknown;
   let isRawJson = true;
-  try {
-    const raw = parseExportJson(text) as unknown;
-    rawId = isJsonObject(raw) ? raw._id : undefined;
-  } catch {
-    isRawJson = false;
-  }
-  if (typeof rawId === 'string' && rawId.includes(PLACEHOLDER_OPENER)) {
-    throw new FrodoError(
-      `The file ${path} holds an _id with a placeholder opener, which an id never holds.`
-    );
+  if (!fillBeforeRead) {
+    try {
+      const raw = parseExportJson(text) as unknown;
+      rawId = isJsonObject(raw) ? raw._id : undefined;
+    } catch {
+      isRawJson = false;
+    }
+    if (typeof rawId === 'string' && rawId.includes(PLACEHOLDER_OPENER)) {
+      throw new FrodoError(
+        `The file ${path} holds an _id with a placeholder opener, which an id never holds.`
+      );
+    }
   }
   const object = parseFileSetText(
     text,
@@ -1837,7 +1897,11 @@ function objectOfListFile(
       `The file ${path} holds an _id that is empty or not a text.`
     );
   }
-  if (id !== rawId) {
+  // a type that fills first has no id before the fill to compare with, unless the file writes its id without a placeholder
+  const writtenId = fillBeforeRead ? writtenIdOf(text) : rawId;
+  if (
+    fillBeforeRead ? writtenId !== undefined && id !== writtenId : id !== rawId
+  ) {
     throw new FrodoError(
       `The file ${path} holds an _id that its placeholders changed, which an id never does.`
     );
@@ -1848,7 +1912,12 @@ function objectOfListFile(
       `The file ${path} holds an _id with a control character or a character that is not text.`
     );
   }
-  // the verdict `placeholder` cannot come here: an id that holds `${` was refused on the raw text, and the filled id is the raw id
+  // only a type that fills first gets here with a `${`: a value of the state that holds one is put into the id
+  if (verdict === 'placeholder') {
+    throw new FrodoError(
+      `The file ${path} holds an _id with a placeholder opener, which an id never holds.`
+    );
+  }
   if (verdict !== 'ok') {
     throw new FrodoError(
       `The file ${path} does not hold an id of this type: it is not ${shapeOfId(idPrefix)}.`
@@ -1889,7 +1958,8 @@ function assertListedName(folder: string, name: string, path: string): void {
 
 /**
  * Read the files of a type with a list of objects, and check every id, for a push. Only the `.json` files that lie in the folder
- * are read, in the order of their paths; a folder that does not exist has no file, and nothing else is listed or read. The id
+ * are read (in any letter case of the ending with `anyCaseJsonEnding` of the spec, where two names that differ only in that are
+ * both results with an error), in the order of their paths; a folder that does not exist has no file, and nothing else is listed or read. The id
  * of an object is the `_id` that its file holds and never the name of the file: files can be renamed, or shortened because their
  * id is long, and the object is the same object. A file that cannot be used is a result of its own with its path for an id and
  * the error, and the other files are read: the reader cannot read the file, the text is not JSON, a placeholder has no value, the
@@ -1921,6 +1991,7 @@ export async function mergeList(
 ): Promise<ListRead[]> {
   const { folder, idPrefix, type, reader, state, fillValuesOf, companions } =
     options;
+  const { fillBeforeRead, anyCaseJsonEnding } = options;
   // a selection counts only when the options hold it themselves: a changed `Object.prototype` is none
   const select = selectionOf(options) as ObjectSelector | undefined;
   assertBounded(type);
@@ -1935,9 +2006,18 @@ export async function mergeList(
     );
   }
   const listed = (entries ?? [])
-    .filter((entry) => !entry.isDirectory && entry.name.endsWith('.json'))
+    .filter(
+      (entry) =>
+        !entry.isDirectory &&
+        (anyCaseJsonEnding
+          ? /\.json$/i.test(entry.name)
+          : entry.name.endsWith('.json'))
+    )
     .map((entry) => ({ name: entry.name, path: `${folder}/${entry.name}` }))
     .sort((a, b) => compareOrdinal(a.path, b.path));
+  const otherSpellings = anyCaseJsonEnding
+    ? otherSpellingsOf(listed.map(({ name }) => name))
+    : new Map<string, string[]>();
   const reads: ListRead[] = [];
   // the id of each object that was read, and the file it was read from
   const holders = new Map<string, string>();
@@ -1948,6 +2028,12 @@ export async function mergeList(
       // a name that is not one name of a file would lead the reader out of the folder (`../x.json`) or into another one
       // (`a/b.json`): it is a file that cannot be used, and the reader is never asked for it
       assertListedName(folder, name, path);
+      const others = otherSpellings.get(name);
+      if (others !== undefined) {
+        throw new FrodoError(
+          `The file ${path} differs only in the letter case of its ending from ${others.map((other) => `${folder}/${other}`).join(' and ')}, so none of them is read.`
+        );
+      }
       // a reader that cannot read this file is one failed object, as a file that cannot be used: the others are read
       const content = await readFileSetContent(reader, path);
       if (content === undefined) {
@@ -1959,7 +2045,8 @@ export async function mergeList(
         path,
         idPrefix,
         state,
-        fillValuesOf
+        fillValuesOf,
+        fillBeforeRead
       );
       const id = object._id as string;
       if (select !== undefined) {
@@ -2023,6 +2110,8 @@ export async function mergeAndWriteList<R>({
   write,
   fillValuesOf,
   companions,
+  fillBeforeRead,
+  anyCaseJsonEnding,
 }: ListSpec & {
   reader: FileSetReader;
   state: State;
@@ -2040,6 +2129,8 @@ export async function mergeAndWriteList<R>({
     state,
     fillValuesOf,
     companions,
+    fillBeforeRead,
+    anyCaseJsonEnding,
   });
   reads.sort((a, b) => compareOrdinal(a.id, b.id));
   return runPerObject({
