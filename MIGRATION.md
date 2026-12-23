@@ -3008,6 +3008,10 @@ releases missed):
   - Of two files with one `_id`, or with ids that differ only in case, the first
     is written and the later one fails; the command wrote one circle for one id
     and kept the file that it read last.
+  - The circles of a realm are written in the order of their ids; the command
+    wrote them in the order of their files (ids that are whole numbers first).
+  - A file without `_id` now fails; the command asked the tenant to create a
+    circle named `undefined` for it.
   - A file without `trustedProviders` is written without the member (the command
     threw for it when the realm had providers), and a file whose
     `trustedProviders` is not a list of texts fails.
