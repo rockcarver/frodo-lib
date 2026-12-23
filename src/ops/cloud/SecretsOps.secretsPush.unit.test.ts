@@ -32,6 +32,7 @@ import { type StubAnswer } from '../../test/utils/StubAdapter';
 import { FrodoError } from '../FrodoError';
 import {
   findSecretsConfigVersionsToPrune,
+  pruneVersionsOfSecret,
   pullSecretsConfig,
   pushSecretsConfig,
 } from './SecretsOps';
@@ -1172,25 +1173,141 @@ describe('pushSecretsConfig with prune', () => {
     expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
   });
 
-  it('keeps no token when the versions cannot be read, and writes nothing for that secret', async () => {
+  it('deletes exactly what the prune of one secret deletes when it keeps the disabled versions and not the loaded ones', async () => {
+    const deletes = (tenant: RoutedTenant) =>
+      tenant.seen().filter((line) => line.startsWith('DELETE'));
+    const alone = secretsTenant({ 'esv-a': oldVersions() }).tenant;
+    // what `config push secrets --prune` of the command line calls
+    await pruneVersionsOfSecret({
+      secretId: 'esv-a',
+      keepLoaded: false,
+      keepDeactivated: true,
+      state: alone.state,
+    });
+    const expected = deletes(alone);
+    const { tenant } = secretsTenant({ 'esv-a': oldVersions() });
+
+    await pruned(tenant, filesOf(['a', fileOf('esv-a', 'six')]));
+
+    expect(expected.length).toBeGreaterThan(0);
+    expect(deletes(tenant)).toEqual(expected);
+  });
+
+  const versionsOfA = 'GET /environment/secrets/esv-a/versions';
+
+  it.each<[string, Record<string, StubAnswer>]>([
+    [
+      'the secret cannot be read',
+      { 'GET /environment/secrets/esv-a': { status: 500, data: {} } },
+    ],
+    [
+      'its versions cannot be read',
+      { [versionsOfA]: { status: 500, data: {} } },
+    ],
+    [
+      'its versions come as a page of a list that is cut',
+      {
+        [versionsOfA]: {
+          data: {
+            result: [{ version: '3', status: 'ENABLED' }],
+            pagedResultsCookie: 'next',
+          },
+        },
+      },
+    ],
+    [
+      'the answer for its versions holds no list',
+      { [versionsOfA]: { data: {} } },
+    ],
+    [
+      'the list of its versions holds an entry that cannot be read',
+      {
+        [versionsOfA]: {
+          data: [{ version: '3', status: 'ENABLED' }, null],
+        },
+      },
+    ],
+  ])(
+    'deletes and writes nothing for a secret when %s, and the preview lists nothing for it',
+    async (_title, override) => {
+      const { tenant } = secretsTenant(
+        { 'esv-a': oldVersions(), 'esv-b': oldVersions() },
+        override
+      );
+      const files = filesOf(
+        ['a', fileOf('esv-a', 'six')],
+        ['b', fileOf('esv-b', 'six')]
+      );
+
+      const found = await findSecretsConfigVersionsToPrune({
+        reader: readerOf(files),
+        state: tenant.state,
+      });
+      const outcomes = await pruned(tenant, files);
+
+      expect(found.plan.map(({ secretId }) => secretId)).toEqual(['esv-b']);
+      expect(found.outcomes[0].error?.message).toBe('Error processing esv-a');
+      expect(told(outcomes)[0]).toEqual({
+        id: 'esv-a',
+        pruned: [],
+        failed: true,
+      });
+      expect(lines(tenant)).toEqual([
+        'DELETE /environment/secrets/esv-b/versions/4',
+        'DELETE /environment/secrets/esv-b/versions/3',
+        'POST /environment/secrets/esv-b/versions?_action=create',
+      ]);
+      expect(reachableTextOf([outcomes, found])).not.toContain(
+        'sample-bearer-token'
+      );
+    }
+  );
+
+  it('deletes and writes nothing when the list of the secrets cannot be read', async () => {
     const { tenant } = secretsTenant(
       { 'esv-a': oldVersions() },
+      { [LIST]: { status: 500, data: {} } }
+    );
+
+    await expect(
+      pruned(tenant, filesOf(['a', fileOf('esv-a', 'six')]))
+    ).rejects.toThrow('Error reading secrets');
+    expect(tenant.seen()).toEqual([LIST]);
+  });
+
+  it('deletes nothing for a secret that a cut list of secrets does not hold, and prunes one that it holds', async () => {
+    const { tenant } = secretsTenant(
+      { 'esv-a': oldVersions(), 'esv-b': oldVersions() },
       {
-        'GET /environment/secrets/esv-a/versions': {
-          status: 500,
-          data: { message: 'broken' },
+        [LIST]: {
+          data: {
+            result: [{ _id: 'esv-b', activeVersion: '5' }],
+            remainingPagedResults: 1,
+          },
         },
       }
     );
-
-    const outcomes = await pruned(
-      tenant,
-      filesOf(['a', fileOf('esv-a', 'six')])
+    const files = filesOf(
+      ['a', fileOf('esv-a', 'six')],
+      ['b', fileOf('esv-b', 'six')]
     );
 
-    expect(told(outcomes)).toEqual([{ id: 'esv-a', pruned: [], failed: true }]);
-    expect(lines(tenant)).toEqual([]);
-    expect(reachableTextOf(outcomes)).not.toContain('sample-bearer-token');
+    const found = await findSecretsConfigVersionsToPrune({
+      reader: readerOf(files),
+      state: tenant.state,
+    });
+    const outcomes = await pruned(tenant, files);
+
+    expect(found.plan.map(({ secretId }) => secretId)).toEqual(['esv-b']);
+    expect(told(outcomes).map(({ id, pruned }) => [id, pruned])).toEqual([
+      ['esv-a', undefined],
+      ['esv-b', ['4', '3']],
+    ]);
+    expect(lines(tenant)).toEqual([
+      'DELETE /environment/secrets/esv-b/versions/4',
+      'DELETE /environment/secrets/esv-b/versions/3',
+      'POST /environment/secrets/esv-b/versions?_action=create',
+    ]);
   });
 
   it.each<[string, object]>([
