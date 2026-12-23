@@ -1452,7 +1452,8 @@ describe('two ways that meet with one thing different', () => {
       {
         one: collects(['mail', 'userName'], 'lookup'),
         other: collects(['mail'], 'lookup'),
-        lookup: identifies('mail', 'link', 'link'),
+        // only the found outcome goes on, so that the two ways differ in the name alone where they meet at the link
+        lookup: identifies('mail', 'link'),
         link,
       },
       NOT_GATED,
