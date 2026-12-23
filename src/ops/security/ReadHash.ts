@@ -173,7 +173,7 @@ export function securityReadMap(
 }
 
 /** The `read` that was put off for a record. */
-const putOff = new WeakMap<object, () => Record<string, string>>();
+const putOff = new WeakMap<object, () => Record<string, string> | undefined>();
 
 /**
  * Give a record the member `read`, worked out when it is first asked for and
@@ -186,10 +186,11 @@ const putOff = new WeakMap<object, () => Record<string, string>>();
  */
 export function securityReadLater(
   record: object,
-  make: () => Record<string, string>
+  make: () => Record<string, string> | undefined
 ): void {
-  let made: Record<string, string> | undefined;
-  const read = (): Record<string, string> => (made ??= make());
+  let made: { read: Record<string, string> | undefined } | undefined;
+  const read = (): Record<string, string> | undefined =>
+    (made ??= { read: make() }).read;
   Object.defineProperty(record, 'read', {
     enumerable: true,
     configurable: true,

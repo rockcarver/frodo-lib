@@ -344,16 +344,16 @@ describe('what a record says was read', () => {
     );
   });
 
-  it('never calls a getter of what a reader answers, and has no key for what it cannot read', async () => {
+  it('never calls a getter of what a reader answers, and says nothing of a record that holds what it cannot read', async () => {
     let called = 0;
     const made = sample();
     Object.defineProperty(made.nodes.kid, 'message', {
       enumerable: true,
       get: () => ++called,
     });
-    const keys = Object.keys(await readOf(made));
-    expect(keys).not.toContain('node:kid');
-    expect(keys).toContain('node:pg');
+    const { byName } = await read(worldOf(made));
+    expect(byName.main.read).toBeUndefined();
+    expect(byName.child.read).toBeDefined();
     expect(called).toBe(0);
   });
 });
@@ -591,6 +591,9 @@ describe('a secret in a configuration', () => {
       (made.trees[2] as { nodes: Record<string, unknown> }).nodes[
         'login.password'
       ] = ref('MessageNode', { true: to });
+      made.nodes['login.password'] = config('login.password', [
+        'true',
+      ]) as never;
       return (await readOf(made, 'other'))['journey:other'];
     };
     expect(await wired(SUCCESS)).not.toBe(await wired(FAILURE));
@@ -639,25 +642,50 @@ describe('the reads made for digests only', () => {
     expect(verdicts(capped.records as never)).toEqual(
       verdicts(full.records as never)
     );
-    // the nodes of `main` that are read for their digests only have none
-    expect(differing(full.byName.main.read, capped.byName.main.read)).toEqual([
-      'node:designed',
-      'node:kid',
-      'node:user',
-    ]);
+    // a record that holds a node past the limit says nothing of what was read; `child` holds the gate only
+    expect(capped.byName.main).not.toHaveProperty('read');
+    expect(capped.byName.other).not.toHaveProperty('read');
+    expect(capped.byName.child.read).toEqual(full.byName.child.read);
   });
 
-  it('leave a node that cannot be read without a key, and no more', async () => {
+  /** Records without what they say was read. */
+  const rest = (records: object[]) =>
+    records.map((record) => {
+      const { read: _read, ...others } = record as { read?: unknown };
+      return others;
+    });
+
+  it.each([
+    ['a node of the journey', ['user'], ['main']],
+    ['a node inside one of its pages', ['kid'], ['main']],
+    ['a node of an inner journey', ['check'], ['main', 'child']],
+    ['a node of another journey', ['o'], ['other']],
+  ])(
+    'leave a record without `read` when %s has no digest because its read failed',
+    async (_what, failing, without) => {
+      const world = worldOf(sample());
+      world.failing = new Set(failing);
+      const failed = await read(world);
+      const whole = await read(worldOf(sample()));
+      for (const name of ['main', 'child', 'other'])
+        if (without.includes(name))
+          expect(failed.byName[name]).not.toHaveProperty('read');
+        else expect(failed.byName[name].read).toEqual(whole.byName[name].read);
+    }
+  );
+
+  it('change no verdict, path or way when the read of a node that is read for its digest only fails', async () => {
     const world = worldOf(sample());
     world.failing = new Set(['user', 'kid']);
     const failed = await read(world);
     const whole = await read(worldOf(sample()));
-    expect(failed.byName.main.opaqueNodes).toBe(whole.byName.main.opaqueNodes);
-    expect(failed.byName.main.verdict).toBe(whole.byName.main.verdict);
-    expect(differing(whole.byName.main.read, failed.byName.main.read)).toEqual([
-      'node:kid',
-      'node:user',
-    ]);
+    expect(rest(failed.records)).toEqual(rest(whole.records));
+  });
+
+  it('leave every record that holds a node without `read` when the limit leaves no read for one', async () => {
+    const none = await read(worldOf(sample()), { maxNodeReads: 0 });
+    for (const record of none.records)
+      expect(record).not.toHaveProperty('read');
   });
 
   it('make a scoped record the record of the full read, for every journey', async () => {
@@ -738,8 +766,32 @@ describe('the bounds of what a record says was read', () => {
     expect(beyond.byName['to-i0'].read).toBeDefined();
   });
 
-  it('holds the digest of the sorted names of the callers', async () => {
+  it('holds the digest of the sorted names of the callers, whatever the order in which the journeys are listed', async () => {
     const [record] = (await read(long(1))).records;
     expect(record.read['callers:long']).toBe(securityReadHash([]));
+    const called = (order: string[]): JourneysWorld => ({
+      trees: order.map((name) =>
+        name === 'shared'
+          ? journey(name, 'm', { m: ref('MessageNode', { true: FAILURE }) })
+          : journey(name, `${name}.i`, {
+              [`${name}.i`]: ref('InnerTreeEvaluatorNode', { true: SUCCESS }),
+            })
+      ),
+      bulk: [
+        config('m', ['true']),
+        { ...config('zulu.i', ['true']), tree: 'shared' },
+        { ...config('alpha.i', ['true']), tree: 'shared' },
+      ],
+      singles: new Map(),
+    });
+    for (const order of [
+      ['shared', 'zulu', 'alpha'],
+      ['alpha', 'zulu', 'shared'],
+    ]) {
+      const { byName } = await read(called(order));
+      expect(byName.shared.read['callers:shared']).toBe(
+        securityReadHash(['alpha', 'zulu'])
+      );
+    }
   });
 });

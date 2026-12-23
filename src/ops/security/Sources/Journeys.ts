@@ -320,7 +320,8 @@ export interface JourneysReadCoverage {
    * not say that a subject has such a node, and a record counts a node beyond
    * the limit and a node whose read failed alike, in `opaqueNodes`. The nodes
    * that are read for their digests only come after all these and do not count
-   * here: one beyond the limit has no digest, and no verdict depends on it.
+   * here: one beyond the limit changes no verdict, and a record that holds it
+   * has no `read`.
    */
   capReached: boolean;
 }
@@ -405,14 +406,17 @@ function evaluatedBy(
  * its revision and type), `script:<id>` for each script that a node names,
  * `nodeType:<type>` for the script of a Node Designer node type, and
  * `callers:<name>` for the names of the journeys that evaluate the journey
- * itself. What was not read has no key, and no secret of a configuration is
- * part of a digest. The lists of the scripts and the node types are read here;
- * the digests of a record are worked out when its `read` is first asked for.
+ * itself. No secret of a configuration is part of a digest. The lists of the
+ * scripts and the node types are read here; the digests of a record are worked
+ * out when its `read` is first asked for.
  *
- * A list that cannot be read, a refusal included, is not a failure of the
- * source: a record that needs it gets no `read` at all, so that no later
- * comparison can take what it was made of for unchanged, and a debug line names
- * the read.
+ * A record has its `read` whole or not at all, so that no later comparison can
+ * take what is missing for unchanged: it has none when a node of its journey,
+ * or of one that it evaluates, has no digest (the read failed, the limit of
+ * reads left none for it, or the answer is not data), and none when it needs a
+ * list that cannot be read. Such a list, a refusal included, is not a failure
+ * of the source, and a debug line names the read. A script or a node type that
+ * its list does not hold has no key.
  */
 async function addReadDigests(
   records: SessionGateRecord[],
@@ -496,13 +500,22 @@ async function addReadDigests(
         readers.readCustomNodes({ state })
       )
     : new Map<string, string>();
-  /** Whether what was read of a journey cannot be said, for a list that it needs and that could not be read. */
-  const lacks = (name: string): boolean =>
-    nodesOf(name).some(
-      ({ id, nodeType }) =>
-        (!scripts && scriptNamedBy(answered.get(id)) !== undefined) ||
-        (!nodeTypes && nodeType.startsWith(DESIGNER_NODE_TYPE))
-    );
+  /** Whether what was read of a journey cannot be said whole: a node of it was not answered (its read failed, or the limit of reads left none for it), or a list that it needs could not be read. */
+  const lacking = new Map<string, boolean>();
+  const lacks = (name: string): boolean => {
+    let found = lacking.get(name);
+    if (found === undefined)
+      lacking.set(
+        name,
+        (found = nodesOf(name).some(
+          ({ id, nodeType }) =>
+            !answered.has(id) ||
+            (!scripts && scriptNamedBy(answered.get(id)) !== undefined) ||
+            (!nodeTypes && nodeType.startsWith(DESIGNER_NODE_TYPE))
+        ))
+      );
+    return found;
+  };
 
   const digests = new Map<string, [string, string | undefined][]>();
   /** The digests of one journey alone. */
@@ -546,13 +559,22 @@ async function addReadDigests(
     ].sort();
   for (const record of records) {
     const closure = evaluatedBy(record._id, calleesByName);
-    if (!closure || ((!scripts || !nodeTypes) && closure.some(lacks))) continue;
-    securityReadLater(record, () =>
-      securityReadMap([
-        ...closure.flatMap(digestsOf),
-        [`callers:${record._id}`, securityReadHash(callersOf(record._id))],
-      ])
-    );
+    // a map with a gap would let a later comparison take what is in the gap for unchanged: then there is no map at all
+    if (!closure || closure.some(lacks)) continue;
+    securityReadLater(record, () => {
+      const entries = closure.flatMap(digestsOf);
+      // an answer that is not data has no digest either
+      return entries.some(
+        ([key, digest]) =>
+          digest === undefined &&
+          (key.startsWith('node:') || key.startsWith('journey:'))
+      )
+        ? undefined
+        : securityReadMap([
+            ...entries,
+            [`callers:${record._id}`, securityReadHash(callersOf(record._id))],
+          ]);
+    });
   }
 }
 
@@ -573,7 +595,8 @@ async function addReadDigests(
  * the analysis does not see it. Then the list of the scripts is read, when a
  * node of a record names a script, and the list of the Node Designer node
  * types, when a node of a record is of one; a list that cannot be read does not
- * fail the source, and the records that need it have no `read`. Each record says
+ * fail the source, and the records that need it have no `read`, as have those
+ * that hold a node with no digest. Each record says
  * which wires lie on a way to Success that no gate stops (`wires`, `labels`)
  * and a digest of each thing that was read of its journey and of those that it
  * evaluates (`read`), with no secret in any of them.
