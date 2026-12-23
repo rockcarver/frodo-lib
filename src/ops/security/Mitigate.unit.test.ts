@@ -1688,11 +1688,13 @@ describe('what a plan can reach', () => {
         'getService',
         'readAuthenticationSettings',
         'readConfigEntity',
+        'readCustomNodes',
         'readJourneys',
         'readNode',
         'readNodes',
         'readOAuth2Clients',
         'readOAuth2Provider',
+        'readScripts',
       ].sort()
     );
     for (const name of names)

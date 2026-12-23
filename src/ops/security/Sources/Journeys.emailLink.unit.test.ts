@@ -107,7 +107,16 @@ describe('the last pass of the journeys source', () => {
       'matrix-registration': 'GATED',
     });
     expect(await journeyFindings(records)).toEqual({});
-    expect(reads.slice(-2).sort()).toEqual([...ASKED].sort());
+    // after every other read that a verdict depends on, and before the reads that are made for a digest only: a limit
+    // that stops after them gives the same verdicts
+    const at = reads.findIndex((id) => ASKED.includes(id));
+    expect(reads.slice(at, at + 2).sort()).toEqual([...ASKED].sort());
+    const stopped = await read(
+      { data: registration },
+      { maxNodeReads: at + 2 }
+    );
+    expect(verdicts(stopped.records)).toEqual(verdicts(records));
+    expect(stopped.coverage.capReached).toBe(false);
     expect(coverage.nodeReads).toBe(reads.length);
     expect(coverage.capReached).toBe(false);
   });
@@ -128,8 +137,12 @@ describe('the last pass of the journeys source', () => {
         lookup: identifies('mail', SUCCESS),
       })
     );
+    // nothing that a verdict depends on is wanted, so a limit of none is not reached; the two nodes are read for their
+    // digests only
+    const none = await read({ data }, { maxNodeReads: 0 });
+    expect(none.coverage.capReached).toBe(false);
     const { reads } = await read({ data });
-    expect(reads).toEqual([]);
+    expect(reads).toEqual(['j.form', 'j.lookup']);
   });
 
   it.each(ASKED)(
@@ -147,7 +160,7 @@ describe('the last pass of the journeys source', () => {
 
   it('takes its reads from what the others leave, and says when that was not enough', async () => {
     const full = await read({ data: registration });
-    const others = full.reads.length - ASKED.length;
+    const others = full.reads.findIndex((id) => ASKED.includes(id));
     const capped = await read({ data: registration }, { maxNodeReads: others });
     expect(capped.reads).toEqual(full.reads.slice(0, others));
     expect(capped.coverage.capReached).toBe(true);

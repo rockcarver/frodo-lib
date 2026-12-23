@@ -24,12 +24,16 @@ export interface JourneysWorld {
   singles: Map<string, unknown>;
   /** Node ids whose read fails, though `singles` holds them. */
   failing?: ReadonlySet<string>;
+  /** The answer to the read of the scripts; none when left out. */
+  scripts?: unknown[];
+  /** The answer to the read of the Node Designer node types; none when left out. */
+  customNodes?: unknown[];
 }
 
 /** Readers over a world, and the calls that they saw, in the order in which they started. */
 export interface CountingReaders {
   readers: SecurityJourneyReaders;
-  /** `trees`, `nodes`, and `node:<id>` for each single read. */
+  /** `trees`, `nodes`, `node:<id>` for each single read, `scripts` and `nodeTypes`. */
   log: string[];
   /** The most single reads that ran at the same time. */
   most: () => number;
@@ -48,6 +52,14 @@ export function countingReaders(world: JourneysWorld): CountingReaders {
     readNodes: async () => {
       log.push('nodes');
       return world.bulk;
+    },
+    readScripts: async () => {
+      log.push('scripts');
+      return world.scripts ?? [];
+    },
+    readCustomNodes: async () => {
+      log.push('nodeTypes');
+      return world.customNodes ?? [];
     },
     readNode: async ({ nodeId }: { nodeId: string }) => {
       log.push(`node:${nodeId}`);

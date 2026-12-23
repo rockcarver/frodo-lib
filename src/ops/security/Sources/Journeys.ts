@@ -3,12 +3,15 @@ import { FrodoError } from '../../FrodoError';
 import { readJourneys as readTrees } from '../../JourneyOps';
 import {
   readNodes as readAllNodes,
+  readCustomNodes as readNodeTypes,
   readNode as readOneNode,
 } from '../../NodeOps';
+import { readScripts as readAllScripts } from '../../ScriptOps';
 import {
   analyzeSessionGates,
   ATTRIBUTE_COLLECTOR_NODE_TYPE,
   IDENTIFY_USER_NODE_TYPE,
+  securityJourneyCallers,
   SESSION_GATE_READ_TYPES,
   type SessionGateJourney,
   type SessionGateNode,
@@ -16,19 +19,34 @@ import {
 } from '../Journeys/Analysis';
 import { classifyNodeType } from '../Journeys/NodeClassification';
 import {
+  securityReadHash,
+  securityReadLater,
+  securityReadMap,
+} from '../ReadHash';
+import {
   securityOwnMember,
   securityOwnText,
   securityOwnTexts,
 } from '../Safety';
 import type { SecurityScope } from '../SecurityTypes';
 import { securityReadFailure } from './Cause';
-import { nodesOfClosure, scopeOfJourneys } from './JourneyClosure';
+import {
+  journeyCallees,
+  nodesOfClosure,
+  scopeOfJourneys,
+} from './JourneyClosure';
 import { securityNotApplicable } from './NotApplicable';
 
 /** The most nodes one scan reads one by one; the nodes beyond it are treated as opaque, and the records count them. */
 export const MAX_SECURITY_NODE_READS = 2000;
 /** How many nodes are read at the same time. */
 const NODE_READ_CONCURRENCY = 8;
+/** The most journeys that the digests of one record cover: a record of a journey that evaluates more of them has none. */
+const MAX_SECURITY_READ_JOURNEYS = 1_000;
+/** What a node names when it runs no script. */
+const NO_SCRIPT = '[Empty]';
+/** The start of the type of a node of Node Designer, whose script is the script of its type. */
+const DESIGNER_NODE_TYPE = 'designer-';
 /** The most subjects that a scope may name; a longer list is refused before anything is read. */
 export const MAX_SECURITY_SCOPE_SUBJECTS = 10_000;
 /** The refusals of a scope that cannot be read, one fixed sentence for each cause; none repeats what was given. */
@@ -48,6 +66,8 @@ export interface SecurityJourneyReaders {
   readJourneys: typeof readTrees;
   readNodes: typeof readAllNodes;
   readNode: typeof readOneNode;
+  readScripts: typeof readAllScripts;
+  readCustomNodes: typeof readNodeTypes;
 }
 
 type NodeToRead = { id: string; nodeType: string; version: string };
@@ -285,7 +305,7 @@ export interface JourneysReadCoverage {
   widened: boolean;
   /** The nodes that were read one by one. */
   nodeReads: number;
-  /** The reads that a full read of the realm makes and this one did not: the gates of journeys outside the closure. */
+  /** The reads that a full read of the realm makes and this one did not: the gates of journeys outside the closure, and the other nodes of those journeys that are read for their digests. */
   nodeReadsSkipped: number;
   /**
    * Whether the plan of the reads went beyond `maxNodeReads` (2,000 unless it is
@@ -297,9 +317,213 @@ export interface JourneysReadCoverage {
    * journey is not proven. The plan is the one of the full read, whether the read is scoped
    * or not, so a scoped record is the one the full read makes also then. It does
    * not say that a subject has such a node, and a record counts a node beyond
-   * the limit and a node whose read failed alike, in `opaqueNodes`.
+   * the limit and a node whose read failed alike, in `opaqueNodes`. The nodes
+   * that are read for their digests only come after all these and do not count
+   * here: one beyond the limit has no digest, and no verdict depends on it.
    */
   capReached: boolean;
+}
+
+/**
+ * The digest of what a journey says that decides what it does: the node it
+ * starts at, the type, version and connections of each node, and the flags
+ * about the session. Never its revision, description, display names, positions,
+ * static nodes or anything else of its editor.
+ */
+function journeyDigest(
+  tree: unknown,
+  journey: SessionGateJourney
+): string | undefined {
+  const nodes = securityOwnMember(tree, 'nodes');
+  return securityReadHash({
+    entryNodeId: journey.entryNodeId,
+    nodes: Object.fromEntries(
+      Object.entries(journey.nodes ?? {}).map(([id, reference]) => [
+        id,
+        {
+          nodeType: reference.nodeType,
+          version: securityOwnMember(securityOwnMember(nodes, id), 'version'),
+          connections: reference.connections,
+        },
+      ])
+    ),
+    enabled: journey.enabled !== false,
+    innerTreeOnly: journey.innerTreeOnly === true,
+    transactionalOnly: journey.transactionalOnly === true,
+    noSession: journey.noSession === true,
+    mustRun: journey.mustRun === true,
+    identityResource: securityOwnMember(tree, 'identityResource'),
+  });
+}
+
+/** The script that a node runs, as its configuration names it; none for a node that is set to run none. */
+function scriptNamedBy(configuration: unknown): string | undefined {
+  const script = securityOwnText(configuration, 'script');
+  if (
+    script === NO_SCRIPT ||
+    securityOwnMember(configuration, 'useScript') === false ||
+    securityOwnMember(configuration, 'useFilterScript') === false
+  )
+    return undefined;
+  return script;
+}
+
+/** The digest of the script of each object of a list, by its id. */
+function scriptDigests(list: unknown): Map<string, string> {
+  if (!Array.isArray(list))
+    throw new FrodoError('The answer is not a list of scripts');
+  const digests = new Map<string, string>();
+  for (const entry of list) {
+    const id = securityOwnText(entry, '_id');
+    const digest = securityReadHash(securityOwnMember(entry, 'script'));
+    if (id !== undefined && digest !== undefined) digests.set(id, digest);
+  }
+  return digests;
+}
+
+/** The journeys that a journey evaluates, itself first, recursively; none when there are more than a record covers. */
+function evaluatedBy(
+  name: string,
+  calleesByName: (name: string) => string[]
+): string[] | undefined {
+  const found = [name];
+  const seen = new Set(found);
+  for (let at = 0; at < found.length; at++)
+    for (const callee of calleesByName(found[at]))
+      if (!seen.has(callee)) {
+        if (found.length >= MAX_SECURITY_READ_JOURNEYS) return undefined;
+        seen.add(callee);
+        found.push(callee);
+      }
+  return found;
+}
+
+/**
+ * Give each record the digests of what was read of its journey and of those
+ * that it evaluates: `journey:<name>`, `node:<id>` (the whole configuration but
+ * its revision and type), `script:<id>` for each script that a node names,
+ * `nodeType:<type>` for the script of a Node Designer node type, and
+ * `callers:<name>` for the names of the journeys that evaluate the journey
+ * itself. What was not read has no key. The lists of the scripts and the node
+ * types are read here; the digests of a record are worked out when its `read`
+ * is first asked for.
+ */
+async function addReadDigests(
+  records: SessionGateRecord[],
+  {
+    trees,
+    journeys,
+    known,
+    answered,
+    readers,
+    state,
+  }: {
+    trees: unknown[];
+    journeys: SessionGateJourney[];
+    known: Map<string, SessionGateNode>;
+    answered: Map<string, unknown>;
+    readers: SecurityJourneyReaders;
+    state: State;
+  }
+): Promise<void> {
+  // of a journey that is listed twice, the last counts, as in the analysis
+  const byName = new Map(journeys.map((journey) => [journey._id, journey]));
+  const treeByName = new Map(
+    trees.map((tree) => [securityOwnMember(tree, '_id'), tree])
+  );
+  const callees = new Map<string, string[]>();
+  const calleesByName = (name: string): string[] => {
+    let found = callees.get(name);
+    if (!found)
+      callees.set(
+        name,
+        (found = journeyCallees(byName.get(name), known, byName))
+      );
+    return found;
+  };
+
+  /** The nodes of a journey, those inside its pages included. */
+  const nodesOf = (name: string): { id: string; nodeType: string }[] =>
+    Object.entries(byName.get(name).nodes ?? {}).flatMap(([id, reference]) => [
+      { id, nodeType: reference.nodeType },
+      ...(known.get(id)?.nodes ?? []).map((child) => ({
+        id: child._id,
+        nodeType: child.nodeType,
+      })),
+    ]);
+  // every journey that one of the records evaluates, found at once: a set that is added to while it is walked
+  const covered = new Set(records.map((record) => record._id));
+  for (const name of covered)
+    for (const callee of calleesByName(name)) covered.add(callee);
+  // whether a list has to be read at all
+  let namesScript = false;
+  let designed = false;
+  for (const name of covered)
+    for (const { id, nodeType } of nodesOf(name)) {
+      namesScript ||= scriptNamedBy(answered.get(id)) !== undefined;
+      designed ||= nodeType.startsWith(DESIGNER_NODE_TYPE);
+    }
+  let scripts = new Map<string, string>();
+  let nodeTypes = new Map<string, string>();
+  try {
+    if (namesScript)
+      scripts = scriptDigests(await readers.readScripts({ state }));
+    if (designed)
+      nodeTypes = scriptDigests(await readers.readCustomNodes({ state }));
+  } catch (error) {
+    throw (
+      securityNotApplicable(error, state) ??
+      securityReadFailure('Error reading security journeys', error)
+    );
+  }
+
+  const digests = new Map<string, [string, string | undefined][]>();
+  /** The digests of one journey alone. */
+  const digestsOf = (name: string): [string, string | undefined][] => {
+    let found = digests.get(name);
+    if (found) return found;
+    found = [
+      [
+        `journey:${name}`,
+        journeyDigest(treeByName.get(name), byName.get(name)),
+      ],
+    ];
+    for (const { id, nodeType } of nodesOf(name)) {
+      const configuration = answered.get(id);
+      found.push([
+        `node:${id}`,
+        securityReadHash(configuration, { without: ['_rev', '_type'] }),
+      ]);
+      const script = scriptNamedBy(configuration);
+      if (script !== undefined)
+        found.push([`script:${script}`, scripts.get(script)]);
+      // the id of a node type of Node Designer is its name without the prefix, and `-1`
+      if (nodeType.startsWith(DESIGNER_NODE_TYPE))
+        found.push([
+          `nodeType:${nodeType}`,
+          nodeTypes.get(`${nodeType.slice(DESIGNER_NODE_TYPE.length)}-1`),
+        ]);
+    }
+    digests.set(name, found);
+    return found;
+  };
+
+  let callers: Map<string, Set<string>> | undefined;
+  /** The names of the journeys that evaluate a journey, in order. */
+  const callersOf = (name: string): string[] =>
+    [
+      ...((callers ??= securityJourneyCallers(byName, known)).get(name) ?? []),
+    ].sort();
+  for (const record of records) {
+    const closure = evaluatedBy(record._id, calleesByName);
+    if (!closure) continue;
+    securityReadLater(record, () =>
+      securityReadMap([
+        ...closure.flatMap(digestsOf),
+        [`callers:${record._id}`, securityReadHash(callersOf(record._id))],
+      ])
+    );
+  }
 }
 
 /**
@@ -314,9 +538,16 @@ export interface JourneysReadCoverage {
  * In a realm with an Email Suspend node a last pass reads the lookups and the
  * attribute collectors that are still lacking, within what is left of the limit:
  * they decide whether the email link is bound to the account, and one that is
- * not read only leaves a link unproven.
+ * not read only leaves a link unproven. After all these, every other node that a
+ * journey names is read within what is left of the limit, for its digest only:
+ * the analysis does not see it. Then the list of the scripts is read, when a
+ * node of a record names a script, and the list of the Node Designer node
+ * types, when a node of a record is of one; a list that cannot be read makes
+ * the source unreadable. Each record says which wires lie on a way to Success
+ * that no gate stops (`wires`, `labels`) and a digest of each thing that was
+ * read of its journey and of those that it evaluates (`read`).
  * The result is derived: configuration of nodes (scripts, secrets) does not
- * leave this function.
+ * leave this function, only digests of it.
  *
  * With a scope that names subjects the read answers with the records of those
  * journeys, and the same record that the full read makes of each. It reads the
@@ -342,6 +573,8 @@ export async function readJourneysSecuritySourceWithCoverage(
     readJourneys: readTrees,
     readNodes: readAllNodes,
     readNode: readOneNode,
+    readScripts: readAllScripts,
+    readCustomNodes: readNodeTypes,
   }
 ): Promise<{ records: SessionGateRecord[]; coverage: JourneysReadCoverage }> {
   // a scope that cannot be read is refused before the first request
@@ -377,10 +610,15 @@ export async function readJourneysSecuritySourceWithCoverage(
   if (subjects && !journeys.some((journey) => subjects.has(journey._id)))
     return { records: [], coverage };
   const known = new Map<string, SessionGateNode>();
+  // the configurations as they were answered, for their digests: nothing of them leaves this function
+  const answered = new Map<string, unknown>();
   const versions = new Map<string, string>();
   for (const node of bulk) {
     const kept = toNode(node);
-    if (kept) known.set(kept._id, kept);
+    if (kept) {
+      known.set(kept._id, kept);
+      answered.set(kept._id, node);
+    }
   }
   for (const tree of trees) {
     for (const [id, reference] of Object.entries(
@@ -392,10 +630,11 @@ export async function readJourneysSecuritySourceWithCoverage(
   }
 
   const unreadable = new Set<string>();
-  /** Read nodes one by one, a few at a time; a node that cannot be read is noted in `failed`, which makes it opaque when it is `unreadable`. */
+  /** Read nodes one by one, a few at a time; a node that cannot be read is noted in `failed`, which makes it opaque when it is `unreadable`, and one that is read is for the analysis unless it is read for its digest only. */
   const readAll = async (
     nodes: NodeToRead[],
-    failed: Set<string> = unreadable
+    failed: Set<string> = unreadable,
+    forAnalysis: boolean = true
   ): Promise<void> => {
     for (let at = 0; at < nodes.length; at += NODE_READ_CONCURRENCY) {
       const batch = nodes.slice(at, at + NODE_READ_CONCURRENCY);
@@ -412,8 +651,13 @@ export async function readJourneysSecuritySourceWithCoverage(
       settled.forEach((result, index) => {
         const kept =
           result.status === 'fulfilled' ? toNode(result.value) : undefined;
-        if (kept && kept._id === batch[index].id) known.set(kept._id, kept);
-        else failed.add(batch[index].id);
+        if (kept && kept._id === batch[index].id) {
+          if (forAnalysis) known.set(kept._id, kept);
+          answered.set(
+            kept._id,
+            (result as PromiseFulfilledResult<unknown>).value
+          );
+        } else failed.add(batch[index].id);
       });
     }
   };
@@ -451,9 +695,11 @@ export async function readJourneysSecuritySourceWithCoverage(
     coverage.nodeReadsSkipped = later.length - wanted.length;
     await readAll(wanted);
   }
-  // a last pass, only in a realm that sends an email link: the lookups and the collectors decide whether a link is bound to
-  // the account. It comes after every other read, so that it never takes one from the gates, and a node that it does not
-  // read is not opaque: the link of its journey is then not proven, and the journey keeps the verdict it would have
+  // a pass only in a realm that sends an email link: the lookups and the collectors decide whether a link is bound to
+  // the account. It comes after every other read that a verdict depends on, so that it never takes one from the gates, and a
+  // node that it does not read is not opaque: the link of its journey is then not proven, and the journey keeps the verdict
+  // it would have
+  const asked = new Set<string>();
   if (journeys.some(hasEmailLink)) {
     const wanted = lackingNodes(
       journeys,
@@ -465,22 +711,46 @@ export async function readJourneysSecuritySourceWithCoverage(
     const allowed = wanted.slice(0, Math.max(0, maxNodeReads - reads));
     if (allowed.length < wanted.length) coverage.capReached = true;
     reads += allowed.length;
+    for (const { id } of allowed) asked.add(id);
     const now = allowed.filter(({ id }) => !inside || inside.has(id));
     coverage.nodeReadsSkipped += allowed.length - now.length;
     await readAll(now, new Set());
   }
-  coverage.nodeReads = reads - coverage.nodeReadsSkipped;
-  const records = analyzeSessionGates({
+  // every other node that a journey names is read for its digest only: last, so that it takes no read from a verdict, and
+  // never for the analysis, so that no verdict depends on it
+  const rest = lackingNodes(
     journeys,
-    nodes: [...known.values()],
-    unreadable: [...unreadable],
+    known,
+    versions,
+    asked,
+    () => true
+  ).filter(({ id }) => !unreadable.has(id));
+  const others = rest.slice(0, Math.max(0, maxNodeReads - reads));
+  reads += others.length;
+  const wantedNow = others.filter(({ id }) => !inside || inside.has(id));
+  coverage.nodeReadsSkipped += others.length - wantedNow.length;
+  await readAll(wantedNow, new Set(), false);
+  coverage.nodeReads = reads - coverage.nodeReadsSkipped;
+  const all = analyzeSessionGates(
+    {
+      journeys,
+      nodes: [...known.values()],
+      unreadable: [...unreadable],
+    },
+    { ways: true }
+  );
+  const records = subjects
+    ? all.filter((record) => subjects.has(record._id))
+    : all;
+  await addReadDigests(records, {
+    trees,
+    journeys,
+    known,
+    answered,
+    readers,
+    state,
   });
-  return {
-    records: subjects
-      ? records.filter((record) => subjects.has(record._id))
-      : records,
-    coverage,
-  };
+  return { records, coverage };
 }
 
 /**
