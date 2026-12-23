@@ -88,8 +88,9 @@ function secretsTenant(
     encoding: held[id].encoding,
     useInPlaceholders: held[id].useInPlaceholders,
     activeVersion: held[id].activeVersion,
-    loadedVersion: held[id].loadedVersion,
-    loaded: true,
+    // as a tenant answers: a secret that is not loaded has an empty text and `loaded` false
+    loadedVersion: held[id].loadedVersion ?? '',
+    loaded: Boolean(held[id].loadedVersion),
   });
   const list = (result: unknown) => ({
     result,
@@ -1417,7 +1418,11 @@ describe('pushSecretsConfig with prune', () => {
       { loadedVersion: '' },
       { loaded: true },
     ],
-    ['its entry says so in a text', {}, { loaded: 'true' }],
+    [
+      'its entry says so in a text',
+      { loadedVersion: '', loaded: false },
+      { loaded: 'true' },
+    ],
     ['the read of the secret names it', { loadedVersion: '4' }, {}],
     ['the read of the secret names it as a number', { loadedVersion: 4 }, {}],
   ])(
@@ -1633,6 +1638,7 @@ describe('pushSecretsConfig with prune', () => {
               valueBase64: b64(sentinel),
               value: sentinel,
             },
+            { version: '5', status: 'ENABLED' },
             {
               version: 4,
               status: 'ENABLED',
@@ -1729,6 +1735,163 @@ describe('pushSecretsConfig with prune', () => {
       'POST /environment/secrets/esv-a/versions?_action=create',
     ]);
   });
+});
+
+describe('a prune and what the read of a secret says of the loaded version', () => {
+  /** The versions of the secret, none of them flagged as loaded: 6 is active, 2 disabled, 1 destroyed. */
+  const unflagged = ['6', '5', '4', '3', '2', '1'].map((version) => ({
+    version,
+    status:
+      version === '2' ? 'DISABLED' : version === '1' ? 'DESTROYED' : 'ENABLED',
+  }));
+
+  /** The preview and then the push with prune of a secret whose read holds the members given. */
+  const prune = async (
+    members: Record<string, unknown>,
+    versions: Record<string, unknown>[] = unflagged
+  ) => {
+    const { tenant } = secretsTenant(
+      { 'esv-a': oldVersions() },
+      {
+        'GET /environment/secrets/esv-a': {
+          data: {
+            _id: 'esv-a',
+            encoding: 'generic',
+            activeVersion: '6',
+            ...members,
+          },
+        },
+        'GET /environment/secrets/esv-a/versions': { data: versions },
+      }
+    );
+    const files = filesOf(['a', fileOf('esv-a', 'seven')]);
+    const found = await findSecretsConfigVersionsToPrune({
+      reader: readerOf(files),
+      state: tenant.state,
+    });
+    const outcomes = await pushSecretsConfig({
+      reader: readerOf(files),
+      prune: true,
+      state: tenant.state,
+    });
+    return {
+      planned: found.plan.flatMap((entry) =>
+        entry.versions.map(({ version }) => version)
+      ),
+      found,
+      outcomes,
+      tenant,
+    };
+  };
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    [
+      'an empty text and loaded false, as the tenant answers for a secret that was never loaded',
+      { loadedVersion: '', loaded: false },
+      ['5', '4', '3'],
+    ],
+    ['a version', { loadedVersion: '4', loaded: true }, ['5', '3']],
+    ['a version as a number', { loadedVersion: 4 }, ['5', '3']],
+    ['a version with a leading zero', { loadedVersion: '05' }, ['4', '3']],
+    ['a destroyed version', { loadedVersion: '1' }, ['5', '4', '3']],
+    ['the active version', { loadedVersion: '6' }, ['5', '4', '3']],
+  ])(
+    'lists and deletes the old versions but the loaded one when the read says %s',
+    async (_title, members, deleted) => {
+      const { planned, outcomes } = await prune(members);
+
+      expect(planned).toEqual(deleted);
+      expect(outcomes[0].pruned).toEqual(deleted);
+      expect(outcomes[0].error).toBeUndefined();
+    }
+  );
+
+  /** The same versions, the entry of one of them holding the given `loaded`. */
+  const flagged = (version: string, loaded: unknown) =>
+    unflagged.map((entry) =>
+      entry.version === version ? { ...entry, loaded } : entry
+    );
+
+  it.each<[string, Record<string, unknown>]>([
+    ['nothing of a loaded version', {}],
+    ['a null loadedVersion', { loadedVersion: null, loaded: false }],
+    ['an empty loadedVersion alone', { loadedVersion: '' }],
+    [
+      'an empty loadedVersion and that it is loaded',
+      { loadedVersion: '', loaded: true },
+    ],
+  ])(
+    'keeps the version whose entry says it is loaded when the read says %s',
+    async (_title, members) => {
+      const { planned, outcomes } = await prune(members, flagged('4', true));
+
+      expect(planned).toEqual(['5', '3']);
+      expect(outcomes[0].pruned).toEqual(['5', '3']);
+    }
+  );
+
+  it.each<[string, unknown]>([
+    ['false as a text', 'false'],
+    ['true as a text', 'true'],
+    ['the number 1', 1],
+    ['false', false],
+  ])(
+    'deletes nothing when the read names none and an entry holds %s for loaded',
+    async (_title, loaded) => {
+      const { planned, tenant } = await prune({}, flagged('4', loaded));
+
+      expect(planned).toEqual([]);
+      expect(writes(tenant)).toEqual([]);
+    }
+  );
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a version with a blank after it', { loadedVersion: '4 ' }],
+    ['a version with a blank before it', { loadedVersion: ' 4' }],
+    ['a blank', { loadedVersion: ' ' }],
+    ['a text that is no number', { loadedVersion: 'v4' }],
+    ['a number with a point', { loadedVersion: '4.0' }],
+    ['a number that is not whole', { loadedVersion: 4.5 }],
+    ['a negative number', { loadedVersion: -1 }],
+    ['true', { loadedVersion: true }],
+    ['false', { loadedVersion: false }],
+    ['an object', { loadedVersion: { version: '4' } }],
+    ['a list', { loadedVersion: ['4'] }],
+    ['a version that the list does not hold', { loadedVersion: '9' }],
+    ['a number that the list does not hold', { loadedVersion: 0 }],
+    ['nothing of a loaded version', {}],
+    ['only that it is not loaded', { loaded: false }],
+    ['that it is loaded and no version', { loaded: true }],
+    ['a null version', { loadedVersion: null }],
+    [
+      'a null version and that it is not loaded',
+      { loadedVersion: null, loaded: false },
+    ],
+    ['an empty version alone', { loadedVersion: '' }],
+    [
+      'an empty version and that it is loaded',
+      { loadedVersion: '', loaded: true },
+    ],
+    [
+      'an empty version and false as a text',
+      { loadedVersion: '', loaded: 'false' },
+    ],
+  ])(
+    'lists, deletes and writes nothing when the read says %s',
+    async (_title, members) => {
+      const { found, planned, outcomes, tenant } = await prune(members);
+
+      expect(planned).toEqual([]);
+      expect(found.outcomes[0].error?.message).toBe('Error processing esv-a');
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'do not say which of its versions is loaded'
+      );
+      expect(told(outcomes)).toEqual([
+        { id: 'esv-a', pruned: [], failed: true },
+      ]);
+      expect(writes(tenant)).toEqual([]);
+    }
+  );
 });
 
 describe('findSecretsConfigVersionsToPrune', () => {

@@ -35,6 +35,9 @@ const entry = (id: string) => ({
   description: 'a sample description',
   encoding: 'generic',
   useInPlaceholders: true,
+  // as a tenant answers for a secret that is not loaded
+  loadedVersion: '',
+  loaded: false,
 });
 
 /** A tenant that holds `esv-a` and `esv-b`, one version each, and answers every write. */

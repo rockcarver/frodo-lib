@@ -302,7 +302,7 @@ export type Secret = {
     activeOnly?: boolean
   ): Promise<PullResult>;
   /**
-   * Push the ESV secrets from a file set: read the `.json` files of the folder `esvs/secrets` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each secret, one after the other in the order of the ids. A value is the `valueBase64` of the file after the fill, as text, and is encoded on its way out as the encoding of the secret needs it: for `generic` it is written as base64, and for `pem`, `base64hmac` and `base64aes` a value that is encoded already is kept. The id of a secret is the `_id` that its file holds, never the name of the file. The list of the secrets is read once, when there is a file to write: a secret that the tenant does not hold is created with the first version of its file, and with its `description`, `encoding` and `useInPlaceholders`, and each further version is written as a new version, as is each version of a secret that the tenant holds, in the order of the numbers, so that the last one is the active version afterwards. A secret is created with `createSecret` and every other version is written with `createVersionOfSecret`. When a write fails after another version of the same secret was written, what was written stays: a version of the file that is not its last one, which can be one that the tenant had disabled when the file was pulled, can be the active version until a push succeeds; the error of the outcome says that the secret was partly written, `created` and `versions` say what was written, and pushing again writes every version and ends with the last one. A request that got no answer may have been carried out all the same. The `status` of a version is not sent (a disabled version is written as a new enabled one), and the description, the encoding and the flags of a secret that the tenant holds are not changed. The tenant makes no new version for a value that equals the newest one, so a second push of a file with one version changes nothing, while a file with several versions writes each of them again. A push never deletes a secret, and deletes versions only with `prune`: before anything is written for a secret that the tenant holds, its old versions are deleted for good with `deleteVersionOfSecret`, those that `pruneVersionsOfSecret` with `keepLoaded` true and `keepDeactivated` true deletes: every version but the active one, the loaded one (also when it is not the active one), the disabled ones and those destroyed already (`findSecretsConfigVersionsToPrune` lists them beforehand). The versions are read with the checks of a pull, and nothing is deleted or written for a secret whose versions cannot be read, or whose read (`readSecret`) names no active version that is a text and one of the versions that are not destroyed. A delete that fails is the error of that secret, nothing is written for it, and its outcome says which versions were deleted. A file that cannot be used (it is not JSON once its placeholders are filled, a placeholder has no value, the `_id` is no id, is the id of another file, or makes a placeholder that is not made of capital letters, digits and underscores or that the `_id` of another file makes too, it holds no `_id` of its own, a `description` or an `encoding` that is not a text, a `useInPlaceholders` that is not true or false, or no version with a value: neither `valueBase64` nor `versions`, an empty `valueBase64`, or a version without a number of its own or without a value) is the error of its own outcome, nothing is sent for it, and the other secrets are written. Before a secret is created, its description is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): one that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A value is never read for them, and every usable file of the push counts as held for that check. A list of secrets that is cut does not say whether a secret that it does not hold exists, so that secret is not written and is the error of its outcome. A secret that the tenant does not hold is not created either when another secret of the tenant has its placeholder, as a pull gives a file for one of the two only. A failed write keeps a copy of its error without the request and without what the tenant answered to it: the bearer token and the value are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say what was done for each secret. Given a selection (`{ id }`), only the file that holds that `_id` is used, whatever it is called: nothing is read, checked or written for another secret, and a file that cannot be used is left alone (`skipped`) when the selected secret is in another file. When no file holds it and none failed, the push gives one outcome with an error.
+   * Push the ESV secrets from a file set: read the `.json` files of the folder `esvs/secrets` through the reader, in the order of their paths, fill their placeholders (`${NAME}`) with the values that the state holds (and, when the switch of the state for it is on, with the variables of the process), and write each secret, one after the other in the order of the ids. A value is the `valueBase64` of the file after the fill, as text, and is encoded on its way out as the encoding of the secret needs it: for `generic` it is written as base64, and for `pem`, `base64hmac` and `base64aes` a value that is encoded already is kept. The id of a secret is the `_id` that its file holds, never the name of the file. The list of the secrets is read once, when there is a file to write: a secret that the tenant does not hold is created with the first version of its file, and with its `description`, `encoding` and `useInPlaceholders`, and each further version is written as a new version, as is each version of a secret that the tenant holds, in the order of the numbers, so that the last one is the active version afterwards. A secret is created with `createSecret` and every other version is written with `createVersionOfSecret`. When a write fails after another version of the same secret was written, what was written stays: a version of the file that is not its last one, which can be one that the tenant had disabled when the file was pulled, can be the active version until a push succeeds; the error of the outcome says that the secret was partly written, `created` and `versions` say what was written, and pushing again writes every version and ends with the last one. A request that got no answer may have been carried out all the same. The `status` of a version is not sent (a disabled version is written as a new enabled one), and the description, the encoding and the flags of a secret that the tenant holds are not changed. The tenant makes no new version for a value that equals the newest one, so a second push of a file with one version changes nothing, while a file with several versions writes each of them again. A push never deletes a secret, and deletes versions only with `prune`: before anything is written for a secret that the tenant holds, its old versions are deleted for good with `deleteVersionOfSecret`, those that `pruneVersionsOfSecret` with `keepLoaded` true and `keepDeactivated` true deletes: every version but the active one, the loaded one (also when it is not the active one), the disabled ones and those destroyed already (`findSecretsConfigVersionsToPrune` lists them beforehand). The versions are read with the checks of a pull, and nothing is deleted or written for a secret whose versions cannot be read, whose read (`readSecret`) names no active version that is a text and one of the versions that are not destroyed, or whose answers do not say which version is loaded. The read says it with a `loadedVersion` that is the number of one of the versions, or with an empty `loadedVersion` and `loaded` false, as for a secret that is not loaded. A `loadedVersion` that is left out, `null`, or empty without `loaded` false needs the entry of a version to say `loaded` true, and a `loadedVersion` of any other shape always deletes nothing. A delete that fails is the error of that secret, nothing is written for it, and its outcome says which versions were deleted. A file that cannot be used (it is not JSON once its placeholders are filled, a placeholder has no value, the `_id` is no id, is the id of another file, or makes a placeholder that is not made of capital letters, digits and underscores or that the `_id` of another file makes too, it holds no `_id` of its own, a `description` or an `encoding` that is not a text, a `useInPlaceholders` that is not true or false, or no version with a value: neither `valueBase64` nor `versions`, an empty `valueBase64`, or a version without a number of its own or without a value) is the error of its own outcome, nothing is sent for it, and the other secrets are written. Before a secret is created, its description is read for the ESV placeholders that it names (`&{esv.<name>}` with no default): one that names an ESV that the tenant does not hold is the error of its outcome, and no request writes it; the state option that allows unresolved ESV placeholders lifts the refusal. A value is never read for them, and every usable file of the push counts as held for that check. A list of secrets that is cut does not say whether a secret that it does not hold exists, so that secret is not written and is the error of its outcome. A secret that the tenant does not hold is not created either when another secret of the tenant has its placeholder, as a pull gives a file for one of the two only. A failed write keeps a copy of its error without the request and without what the tenant answered to it: the bearer token and the value are not in it. A folder that does not exist is nothing to push: the result is empty. The push takes no result callback: the outcomes say what was done for each secret. Given a selection (`{ id }`), only the file that holds that `_id` is used, whatever it is called: the files of the other secrets are read only for their `_id` and its placeholder, nothing is asked of the tenant or written for them, and a file that cannot be used is left alone (`skipped`) when the selected secret is in another file. When no file holds it and none failed, the push gives one outcome with an error.
    * @param {FileSetReader} reader the reader of the file set
    * @param {ObjectSelector} select Optional. The secret to push, as `{ id }`; every secret when it is left out
    * @param {boolean} prune Optional. True to delete the old versions of each secret that the tenant holds before its versions are written. Default: false
@@ -315,7 +315,7 @@ export type Secret = {
     prune?: boolean
   ): Promise<SecretsPushOutcome[]>;
   /**
-   * Find the versions that `pushSecretsConfig` with `prune` would delete, without deleting or writing anything: read the files of the folder `esvs/secrets` as the push reads them (with their placeholders filled, so that a file the push cannot use is not one of the plan), read the list of the secrets once, and then, for each file of a secret that the tenant holds, the secret (`readSecret`) and its versions (`readVersionsOfSecret`). The versions are those that the push would delete: every version but the active one, the loaded one, the disabled ones and those destroyed already, each with its number, `status` and `loaded` only. A file that cannot be used, a secret whose versions cannot be read with the checks of a pull, and a secret whose read names no active version that is one of them, is the error of its outcome, has nothing in the plan and does not stop the others.
+   * Find the versions that `pushSecretsConfig` with `prune` would delete, without deleting or writing anything: read the files of the folder `esvs/secrets` as the push reads them (with their placeholders filled, so that a file the push cannot use is not one of the plan), read the list of the secrets once, and then, for each file of a secret that the tenant holds, the secret (`readSecret`) and its versions (`readVersionsOfSecret`). The versions are those that the push would delete: every version but the active one, the loaded one, the disabled ones and those destroyed already, each with its number, `status` and `loaded` only. A file that cannot be used, a secret whose versions cannot be read with the checks of a pull, a secret whose read names no active version that is one of them, and a secret whose answers do not say which version is loaded (as for `pushSecretsConfig`), is the error of its outcome, has nothing in the plan and does not stop the others.
    * @param {FileSetReader} reader the reader of the file set
    * @param {ObjectSelector} select Optional. The secret to look at, as `{ id }`; every secret when it is left out
    * @returns {Promise<SecretsPrunePlan>} what the prune keeps, the versions that it would delete for each secret, and one outcome for each file
@@ -1750,13 +1750,15 @@ const VERSION_MEMBERS = ['version', 'status', 'loaded'] as const;
 
 /**
  * A version of a secret as it is read from the answer of the tenant: its number, the number as the tenant wrote it (a text, which
- * goes into the path of a delete), its status, and whether it is loaded.
+ * goes into the path of a delete), its status, whether it may be loaded (whatever its entry holds as `loaded` that is not false),
+ * and whether its entry says so (`loaded` is true).
  */
 type SecretVersionRead = {
   number: number;
   version: string;
   status: string;
   loaded: boolean;
+  saysLoaded: boolean;
 };
 
 /** Why the versions of a secret cannot be written to its file. */
@@ -1852,6 +1854,7 @@ function readVersionsAnswer(
       status,
       // whatever says that a version may be loaded keeps it from a prune
       loaded: Boolean(ownMemberOf(copy, 'loaded')),
+      saysLoaded: ownMemberOf(copy, 'loaded') === true,
     });
   }
   if (new Set(read.map(({ number }) => number)).size !== read.length) {
@@ -2548,11 +2551,47 @@ function heldSecretsOf(page: unknown): {
 }
 
 /**
+ * The number of the version that the read of a secret names as loaded, when it names one. A prune keeps the loaded version, so
+ * answers that do not say which version that is delete nothing. They do say it when
+ * - the read holds a `loadedVersion` that is the number of one of the versions (a text of digits or a whole number);
+ * - or the read holds an empty `loadedVersion` and `loaded` false, which is what the tenant answers for a secret that is not
+ *   loaded, one that was never loaded among them;
+ * - or the read holds no `loadedVersion`, `null`, or an empty one, and the entry of a version says that it is loaded.
+ * A `loadedVersion` of any other shape says nothing, whatever the entries hold.
+ * @param {object} secret what the tenant answered for the secret
+ * @param {SecretVersionRead[]} versions the versions of the secret
+ * @returns {number | undefined} the number, or undefined when the read names none
+ * @throws {FrodoError} if the answers do not say which version is loaded
+ */
+function loadedVersionOfSecret(
+  secret: object,
+  versions: SecretVersionRead[]
+): number | undefined {
+  const held = ownPlainMember(secret, 'loadedVersion');
+  if (
+    held === undefined ||
+    (held !== null && [undefined, null, ''].includes(held.value as string))
+  ) {
+    if (held?.value === '' && ownMemberOf(secret, 'loaded') === false) {
+      return undefined;
+    }
+    if (versions.some(({ saysLoaded }) => saysLoaded)) return undefined;
+  } else {
+    const number = versionNumberOf(held?.value);
+    if (versions.some((version) => version.number === number)) return number;
+  }
+  throw new FrodoError(
+    'Nothing was deleted: the answers for the secret do not say which of its versions is loaded.'
+  );
+}
+
+/**
  * The versions that a push with `prune` deletes of one secret, from one read of the secret and one of its versions. The push and
  * the preview of its prune both take them from here. The versions are read with the checks of a pull, and nothing is selected
  * unless the answers say which version is the active one: the read of the secret has to name an active version that is a text and
- * is one of the versions that are not destroyed. A version is loaded, and is not selected, when its entry says so or when the read
- * of the secret names it as `loadedVersion`. Of each version only its number, its status and whether it is loaded are kept.
+ * is one of the versions that are not destroyed. A version is not selected when its entry holds a `loaded` that is not false or
+ * when the read of the secret names it as `loadedVersion`, and nothing is selected when the answers do not say which version is
+ * loaded (see `loadedVersionOfSecret`). Of each version only its number, its status and whether it is loaded are kept.
  * @param {object} options the options
  * @param {string} options.secretId the id of the secret
  * @param {State} options.state the state
@@ -2587,10 +2626,7 @@ async function versionsToPruneOfSecret({
       'Nothing was deleted: the read of the secret names no active version that is one of its versions.'
     );
   }
-  // an empty `loadedVersion` is what the tenant answers for a secret that is not loaded
-  const loadedNumber = versionNumberOf(
-    ownMemberOf(secret as object, 'loadedVersion')
-  );
+  const loadedNumber = loadedVersionOfSecret(secret as object, versions);
   return selectVersionsToPrune({
     secret: { activeVersion },
     versions: versions.map(

@@ -3618,8 +3618,12 @@ releases missed):
     destroyed ones. The command also deleted a loaded version that was not the
     active one: the push keeps it, so a second prune after the secret was applied
     deletes it. A file that cannot be used deletes nothing. Unlike the command, the push
-    deletes nothing for a secret whose versions cannot all be read, or whose read
-    names no active version that is one of them.
+    deletes nothing for a secret whose versions cannot all be read, whose read
+    names no active version that is one of them, or whose answers do not say which
+    version is loaded: the read has to name it as `loadedVersion`, or answer an
+    empty `loadedVersion` with `loaded` false (a secret that is not loaded), or
+    the entry of a version has to say `loaded` true. A `loadedVersion` of any
+    other shape deletes nothing.
     `findSecretsConfigVersionsToPrune` lists what that would delete.
 
 **Deprecation**:
