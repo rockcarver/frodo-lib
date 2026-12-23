@@ -5292,6 +5292,27 @@ export const helpMetadata: MethodHelpDoc[] = [
     returns: "{Promise<PolicySetSkeleton[]>} The imported policy sets",
   },
   {
+    typeName: "PolicySet",
+    methodName: "pullPolicySetsConfig",
+    signature: "pullPolicySetsConfig(realm?: string): Promise<PullResult>",
+    description: "Pull the authorization policies of every realm (or of one realm) as a file set: the policy sets, their policies and the resource types that the policies use. The files are below `realms/<realm folder>/authorization`, where the folder of the root realm is `root`: one for each policy set, `policy-sets/<set name>/<set name>.json` (with `_id`, the name of the set), one for each policy of a set, `policy-sets/<set name>/policies/<policy name>.json`, and one for each resource type, `resource-types/<resource type name>.json` (with `_id`, its `uuid`). The files hold the objects as the tenant answers them, with their `_rev` and modified properties, with the keys in order and every `${` escaped, so that a push reads it as text. For each realm the pull lists the policy sets (`readPolicySets`), reads each set (`readPolicySet`) and its policies (one query of the policies of the set), and reads each resource type that a policy uses once (`readResourceType`); a resource type that no policy uses is not read. The root realm is visited on every deployment type, also on Cloud. What cannot be read or written is a finding and not an error, so that one bad entry does not stop the others: a set whose name is not one name or holds `${` (no request is sent for it), a set or the policies of a set that cannot be read, a list of policies that is cut, a policy whose resource type cannot be read (the other policies are written), two objects whose files are one file on a file system that ignores case (the id that sorts first keeps it). A realm whose policy sets cannot be listed is one finding, and the other realms are still pulled. The file set owns the folders `policy-sets` and `resource-types` of each realm that was read without a finding, so that a caller that cleans owned folders removes only what the tenant no longer has. The id of a finding is `<realm folder>/policy-sets/<set name>`, `<realm folder>/policies/<policy name>` or `<realm folder>/resource-types/<uuid>`, and `<realm folder>` for a finding about a realm. Nothing is written: the caller writes the file set where it wants it.",
+    params: [
+      { name: "realm", type: "string", description: "Optional. The one realm to pull; every realm of the deployment when it is left out", required: false },
+    ],
+    returns: "{Promise<PullResult>} a promise resolving to the file set and the findings of the pull: what was not put into it, and why",
+  },
+  {
+    typeName: "PolicySet",
+    methodName: "pushPolicySetsConfig",
+    signature: "pushPolicySetsConfig( reader: FileSetReader, realm?: string ): Promise<PushOutcome[]>",
+    description: "Push the authorization policies from a file set: for every realm that the file set has a folder for (or the one that was asked for), in the order of the names of the folders, read the files below `realms/<realm folder>/authorization` and write the resource types, then the policy sets, then the policies. Each file is filled from the placeholders of the state (and, when the switch of the state for it is on, from the variables of the process). A resource type is the `uuid` that its file holds, a policy set and a policy are the `name` that their file holds, and the file of a set lies in the folder of its name, as the file of a policy lies in the folder of the set that its `applicationName` names; neither the name of a file nor `_id` of a resource type or a set is read. The members `_id`, `_rev`, `_pushApiVersion`, `createdBy`, `creationDate`, `lastModifiedBy` and `lastModifiedDate` are not sent (a policy is sent with `_id`, its name). Each object is written by the function that imports one object of its sort (`importResourceType`, `importPolicySet` without its dependencies, `importPolicy` without its dependencies): it reads the object first and writes only when it differs, and always writes when the state forces updates. No script is written. When an object of a realm fails in one of the three steps, the later steps of that realm are not tried: each object of theirs is an error that says so, and the other realms are pushed as usual. A file that cannot be used, an object that names an ESV that the tenant does not hold, and an object that the tenant refuses are the error of their outcome; the error holds the status and the answer of the tenant and not the request that was sent. The id of an outcome is `<realm folder>/resource-types/<uuid>`, `<realm folder>/policy-sets/<set name>` or `<realm folder>/policies/<policy name>`, the path of a file that could not be used, and `<realm folder>` for a realm that is not a name.",
+    params: [
+      { name: "reader", type: "FileSetReader", description: "the reader of the file set", required: true },
+      { name: "realm", type: "string", description: "Optional. The one realm to push; every realm that the file set has a folder for when it is left out", required: false },
+    ],
+    returns: "{Promise<PushOutcome[]>} a promise resolving to one outcome for each file, realm by realm",
+  },
+  {
     typeName: "RawConfig",
     methodName: "exportRawConfig",
     signature: "exportRawConfig( options: RawExportOptions ): Promise<IdObjectSkeletonInterface>",

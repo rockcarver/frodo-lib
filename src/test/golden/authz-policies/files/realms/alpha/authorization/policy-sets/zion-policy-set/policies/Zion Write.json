@@ -1,0 +1,26 @@
+{
+  "_id": "Zion Write",
+  "_rev": "1767312000000",
+  "actionValues": {
+    "GET": true
+  },
+  "active": true,
+  "applicationName": "zion-policy-set",
+  "condition": {
+    "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb",
+    "type": "Script"
+  },
+  "createdBy": "id=sample,ou=user,ou=am-config",
+  "creationDate": "2026-01-01T00:00:00.000Z",
+  "description": "Write",
+  "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+  "lastModifiedDate": "2026-01-02T00:00:00.000Z",
+  "name": "Zion Write",
+  "resourceTypeUuid": "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
+  "resources": [
+    "https://zion.example.com/*"
+  ],
+  "subject": {
+    "type": "AuthenticatedUsers"
+  }
+}

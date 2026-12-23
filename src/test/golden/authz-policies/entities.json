@@ -1,0 +1,201 @@
+{
+  "alpha": {
+    "policySets": [
+      {
+        "name": "zion-policy-set",
+        "displayName": "zion-policy-set",
+        "applicationType": "iPlanetAMWebAgentService",
+        "description": "Zion – naïve ☃, not a placeholder: ${oracle}",
+        "attributeNames": [],
+        "conditions": [
+          "Script",
+          "AND"
+        ],
+        "subjects": [
+          "AuthenticatedUsers"
+        ],
+        "entitlementCombiner": "DenyOverride",
+        "editable": true,
+        "resourceComparator": null,
+        "resourceTypeUuids": [
+          "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
+          "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b19"
+        ],
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": 1767225600000,
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": 1767312000000
+      },
+      {
+        "name": "oauth2Scopes",
+        "displayName": "oauth2Scopes",
+        "applicationType": "iPlanetAMWebAgentService",
+        "description": "Scopes",
+        "attributeNames": [],
+        "conditions": [
+          "Script",
+          "AND"
+        ],
+        "subjects": [
+          "AuthenticatedUsers"
+        ],
+        "entitlementCombiner": "DenyOverride",
+        "editable": true,
+        "resourceComparator": null,
+        "resourceTypeUuids": [
+          "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
+        ],
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": 1767225600000,
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": 1767312000000
+      }
+    ],
+    "policies": [
+      {
+        "_id": "Zion Write",
+        "_rev": "1767312000000",
+        "name": "Zion Write",
+        "applicationName": "zion-policy-set",
+        "active": true,
+        "description": "Write",
+        "resourceTypeUuid": "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
+        "resources": [
+          "https://zion.example.com/*"
+        ],
+        "actionValues": {
+          "GET": true
+        },
+        "subject": {
+          "type": "AuthenticatedUsers"
+        },
+        "condition": {
+          "type": "Script",
+          "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb"
+        },
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": "2026-01-01T00:00:00.000Z",
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": "2026-01-02T00:00:00.000Z"
+      },
+      {
+        "_id": "Zion Read",
+        "_rev": "1767312000000",
+        "name": "Zion Read",
+        "applicationName": "zion-policy-set",
+        "active": true,
+        "description": "Read ${oracle}",
+        "resourceTypeUuid": "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
+        "resources": [
+          "https://zion.example.com/*"
+        ],
+        "actionValues": {
+          "GET": true
+        },
+        "subject": {
+          "type": "AuthenticatedUsers"
+        },
+        "condition": {
+          "type": "Script",
+          "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb"
+        },
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": "2026-01-01T00:00:00.000Z",
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": "2026-01-02T00:00:00.000Z"
+      }
+    ],
+    "resourceTypes": [
+      {
+        "uuid": "0f7b2a51-1c1e-4a5e-9a58-7a0a3f6a2b10",
+        "name": "Zion URL",
+        "description": "The URL type of Zion",
+        "patterns": [
+          "https://zion.example.com/*"
+        ],
+        "actions": {
+          "GET": true,
+          "POST": false
+        },
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": 1767225600000,
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": 1767312000000
+      }
+    ]
+  },
+  "bravo": {
+    "policySets": [
+      {
+        "name": "matrix-policy-set",
+        "displayName": "matrix-policy-set",
+        "applicationType": "iPlanetAMWebAgentService",
+        "description": "Matrix",
+        "attributeNames": [],
+        "conditions": [
+          "Script",
+          "AND"
+        ],
+        "subjects": [
+          "AuthenticatedUsers"
+        ],
+        "entitlementCombiner": "DenyOverride",
+        "editable": true,
+        "resourceComparator": null,
+        "resourceTypeUuids": [
+          "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
+        ],
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": 1767225600000,
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": 1767312000000
+      }
+    ],
+    "policies": [
+      {
+        "_id": "Matrix:Read",
+        "_rev": "1767312000000",
+        "name": "Matrix:Read",
+        "applicationName": "matrix-policy-set",
+        "active": true,
+        "description": "Read",
+        "resourceTypeUuid": "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42",
+        "resources": [
+          "https://zion.example.com/*"
+        ],
+        "actionValues": {
+          "GET": true
+        },
+        "subject": {
+          "type": "AuthenticatedUsers"
+        },
+        "condition": {
+          "type": "Script",
+          "scriptId": "9de3eb62-f131-4fac-a294-7bd170fd4acb"
+        },
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": "2026-01-01T00:00:00.000Z",
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": "2026-01-02T00:00:00.000Z"
+      }
+    ],
+    "resourceTypes": [
+      {
+        "uuid": "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42",
+        "name": "OAuth2 Matrix/Scope",
+        "description": "Scopes of the Matrix",
+        "patterns": [
+          "https://zion.example.com/*"
+        ],
+        "actions": {
+          "GET": true,
+          "POST": false
+        },
+        "createdBy": "id=sample,ou=user,ou=am-config",
+        "creationDate": 1767225600000,
+        "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+        "lastModifiedDate": 1767312000000
+      }
+    ]
+  }
+}

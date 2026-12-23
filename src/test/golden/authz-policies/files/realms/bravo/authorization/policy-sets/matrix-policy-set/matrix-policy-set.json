@@ -1,0 +1,25 @@
+{
+  "_id": "matrix-policy-set",
+  "applicationType": "iPlanetAMWebAgentService",
+  "attributeNames": [],
+  "conditions": [
+    "Script",
+    "AND"
+  ],
+  "createdBy": "id=sample,ou=user,ou=am-config",
+  "creationDate": 1767225600000,
+  "description": "Matrix",
+  "displayName": "matrix-policy-set",
+  "editable": true,
+  "entitlementCombiner": "DenyOverride",
+  "lastModifiedBy": "id=sample,ou=user,ou=am-config",
+  "lastModifiedDate": 1767312000000,
+  "name": "matrix-policy-set",
+  "resourceComparator": null,
+  "resourceTypeUuids": [
+    "4c2d9e77-6b0a-4f3c-8f1d-2a9b7c5e1d42"
+  ],
+  "subjects": [
+    "AuthenticatedUsers"
+  ]
+}
