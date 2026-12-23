@@ -28,12 +28,15 @@ import {
 } from '../test/utils/AgentFamilyKit';
 import { goldenDifferences } from '../test/utils/FileSetGolden';
 import {
+  chainOf,
+  esvListRoutes,
   everythingOf,
   facadePaths,
   filesBelow,
   reachableTextOf,
   readerOf,
   restoreAdapter,
+  SCOPE_WITH_ESV_READ,
 } from '../test/utils/FileSetTestKit';
 import { type FileSetReader } from '../utils/FileSetUtils';
 import { ConfigTypeRegistry } from './ConfigTypeRegistry';
@@ -1769,5 +1772,102 @@ describe('pushPolicySetsConfig', () => {
     expect(sent.condition).toEqual(ENTITIES.alpha.policies[1].condition);
     expect(sent.resources).toEqual(ENTITIES.alpha.policies[1].resources);
     expect(sent.description).toBe('Read ${oracle}');
+  });
+
+  describe('an ESV placeholder that an object names', () => {
+    const tenantWith = (variables: string[]) =>
+      routedTenant(
+        {
+          ...esvListRoutes(variables),
+          'GET *': { status: 404, data: { message: 'none' } },
+          'PUT *': { data: {} },
+          'POST *': { data: {} },
+        },
+        { scope: SCOPE_WITH_ESV_READ }
+      );
+    const NAMED = '&{esv.example.name}';
+    const files = (member: 'set' | 'policy') => ({
+      ...goldenFiles(),
+      [member === 'set'
+        ? SET_FILE('alpha', 'zion-policy-set')
+        : POLICY_FILE('alpha', 'zion-policy-set', 'Zion Read')]: json(
+        member === 'set'
+          ? { name: 'zion-policy-set', description: NAMED }
+          : {
+              name: 'Zion Read',
+              applicationName: 'zion-policy-set',
+              resources: [NAMED],
+            }
+      ),
+    });
+    const codeOf = (outcome: PushOutcome) =>
+      chainOf(outcome.error)
+        .map((error) => (error as { code?: string }).code)
+        .find((code) => code?.startsWith('ESV_'));
+
+    it('refuses the policy that names an ESV the tenant does not hold, and writes the others', async () => {
+      const tenant = tenantWith([]);
+
+      const outcomes = await pushPolicySetsConfig({
+        reader: readerOf(files('policy')),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(
+        outcomes.filter(({ error }) => error).map((o) => [o.id, codeOf(o)])
+      ).toEqual([['alpha/policies/Zion Read', 'ESV_PLACEHOLDER_UNRESOLVED']]);
+      expect(tenant.seen()).not.toContain(
+        `PUT ${POLICY('alpha', 'Zion Read')}`
+      );
+      expect(tenant.seen()).toContain(`PUT ${POLICY('alpha', 'Zion Write')}`);
+    });
+
+    it('refuses the set that names one, and does not write the policies of the realm', async () => {
+      const tenant = tenantWith([]);
+
+      const outcomes = await pushPolicySetsConfig({
+        reader: readerOf(files('set')),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(codeOf(outcomes[2])).toBe('ESV_PLACEHOLDER_UNRESOLVED');
+      expect(outcomes[2].id).toBe('alpha/policy-sets/zion-policy-set');
+      expect(tenant.seen()).not.toContain(
+        `PUT ${SET('alpha', 'zion-policy-set')}`
+      );
+      expect(
+        tenant.seen().filter((line) => line.includes('/policies/'))
+      ).toEqual([]);
+    });
+
+    it.each(['set', 'policy'] as const)(
+      'writes the %s that names an ESV the tenant holds',
+      async (member) => {
+        const tenant = tenantWith(['esv-example-name']);
+
+        const outcomes = await pushPolicySetsConfig({
+          reader: readerOf(files(member)),
+          realm: 'alpha',
+          state: tenant.state,
+        });
+
+        expect(outcomes.filter(({ error }) => error)).toEqual([]);
+      }
+    );
+
+    it('writes it when the state allows unresolved placeholders', async () => {
+      const tenant = tenantWith([]);
+      tenant.state.setAllowUnresolvedEsvPlaceholders(true);
+
+      const outcomes = await pushPolicySetsConfig({
+        reader: readerOf(files('policy')),
+        realm: 'alpha',
+        state: tenant.state,
+      });
+
+      expect(outcomes.filter(({ error }) => error)).toEqual([]);
+    });
   });
 });
