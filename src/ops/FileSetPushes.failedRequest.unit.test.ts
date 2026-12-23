@@ -1489,8 +1489,9 @@ describe.each(ALL_ROWS)(
           expect(request?.response?.status).toBe(failure.status);
         } else {
           // an error that is not the error of a request is kept as a copy that has its name and its message (it was kept as it
-          // was). A push that lists more than one folder fails once for each, in order: the last copy is of the last error
-          expect(chain).not.toContain(thrown[0]);
+          // was). A push that lists more than one folder fails once for each, in order: no error that was thrown is in the chain,
+          // and the last copy is of the last one
+          for (const error of thrown) expect(chain).not.toContain(error);
           expect(namedAs(chain.at(-1), thrown.at(-1))).toBe(true);
         }
       }

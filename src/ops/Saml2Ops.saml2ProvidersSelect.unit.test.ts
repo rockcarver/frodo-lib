@@ -198,7 +198,7 @@ describe('the pull of named providers', () => {
   it('asks for an id once however often it is named, and reads only the realm that was asked for', async () => {
     const held = tenant();
 
-    await pullSaml2ProvidersConfig({
+    const result = await pullSaml2ProvidersConfig({
       realm: 'alpha',
       select: {
         alpha: ['urn:zion:idp', 'urn:zion:idp'],
@@ -212,14 +212,11 @@ describe('the pull of named providers', () => {
       GET('alpha', 'hosted', 'urn:zion:idp'),
       META('alpha', 'urn:zion:idp'),
     ]);
+    // the other realm is narrowed out, and nothing is said of it
+    expect(result.findings).toEqual([]);
   });
 
   it.each([
-    [
-      'the realm that was asked for and is not named',
-      'alpha',
-      { bravo: ['urn:neo:sp'] },
-    ],
     ['a selection with no realm', undefined, {}],
     ['realms with no id', undefined, { alpha: [], bravo: undefined }],
   ])('reads nothing for %s', async (_what, realm, select) => {
@@ -236,6 +233,55 @@ describe('the pull of named providers', () => {
       fileSet: { files: [], ownedFolders: [] },
       findings: [],
     });
+  });
+
+  const NOT_VISITED =
+    'the provider was named in a realm that is not read: the root realm of a Cloud deployment, or a realm other than the one that was asked for';
+
+  it('says of each provider that is named that it was not read, when the realm that was asked for is named by none', async () => {
+    for (const select of [
+      { bravo: ['urn:neo:sp'] },
+      { alpha: [], bravo: ['urn:neo:sp'] },
+    ]) {
+      const held = tenant();
+
+      const result = await pullSaml2ProvidersConfig({
+        realm: 'alpha',
+        select,
+        state: held.state,
+      });
+
+      expect(held.seen()).toEqual([]);
+      expect(result).toEqual({
+        fileSet: { files: [], ownedFolders: [] },
+        findings: [
+          { kind: 'unreadable', id: 'bravo/urn:neo:sp', message: NOT_VISITED },
+        ],
+      });
+    }
+  });
+
+  it('compares a realm by its folder: `/alpha` is `alpha`, for the realm that is asked for and for the selection', async () => {
+    for (const [realm, select] of [
+      ['/alpha', { alpha: ['urn:zion:idp'] }],
+      ['alpha', { '/alpha': ['urn:zion:idp'] }],
+      [undefined, { alpha: ['urn:zion:idp'], '/alpha': ['urn:zion:idp'] }],
+    ] as const) {
+      const held = tenant();
+
+      const result = await pullSaml2ProvidersConfig({
+        realm,
+        select: select as unknown as Record<string, string[]>,
+        state: held.state,
+      });
+
+      expect(held.seen()).toEqual([
+        queryLine('alpha', 'urn:zion:idp'),
+        GET('alpha', 'hosted', 'urn:zion:idp'),
+        META('alpha', 'urn:zion:idp'),
+      ]);
+      expect(result.findings).toEqual([]);
+    }
   });
 
   it.each([
@@ -336,16 +382,25 @@ describe('the pull of named providers', () => {
     ]);
   });
 
-  it('leaves out the root realm of a Cloud deployment', async () => {
-    const held = tenant();
+  it('reads nothing of the root realm of a Cloud deployment, and says of a provider that is named in it that it was not read', async () => {
+    for (const realm of [undefined, '/']) {
+      const held = tenant();
 
-    const result = await pullSaml2ProvidersConfig({
-      select: { '/': ['urn:zion:idp'] },
-      state: held.state,
-    });
+      const result = await pullSaml2ProvidersConfig({
+        realm,
+        select: { '/': ['urn:zion:idp'] },
+        state: held.state,
+      });
 
-    expect(held.seen()).toEqual([]);
-    expect(result.findings).toEqual([]);
+      expect(held.seen()).toEqual([]);
+      expect(result.findings).toEqual([
+        {
+          kind: 'unreadable',
+          id: 'root/urn:zion:idp',
+          message: NOT_VISITED,
+        },
+      ]);
+    }
   });
 
   it('is copied once: what the caller changes while the tenant is asked changes nothing', async () => {
@@ -544,7 +599,6 @@ describe('the push of named providers', () => {
   it.each([
     ['holds no realm', {}],
     ['holds realms with no id', { alpha: [] }],
-    ['names the root realm of a Cloud deployment', { '/': ['urn:a'] }],
   ])('that %s lists and reads nothing', async (_what, select) => {
     const { reader, asked } = countingReader(FILES);
     const held = writeTenant();
@@ -558,6 +612,110 @@ describe('the push of named providers', () => {
     expect(outcomes).toEqual([]);
     expect(asked).toEqual({ listed: [], read: [] });
     expect(held.seen()).toEqual([]);
+  });
+
+  it.each([
+    [
+      'the root realm of a Cloud deployment',
+      undefined,
+      { '/': ['urn:a'] },
+      'root/urn:a',
+    ],
+    [
+      'the root realm of a Cloud deployment that is asked for',
+      '/',
+      { '/': ['urn:a'] },
+      'root/urn:a',
+    ],
+    [
+      'a realm when another one was asked for, which is named by none',
+      'alpha',
+      { bravo: ['urn:neo:sp'] },
+      'bravo/urn:neo:sp',
+    ],
+    [
+      'a realm when the one that was asked for is named with no provider',
+      'alpha',
+      { alpha: [], bravo: ['urn:neo:sp'] },
+      'bravo/urn:neo:sp',
+    ],
+  ])(
+    'says of a provider that is named in %s that it was not pushed, and lists and reads nothing',
+    async (_what, realm, select, id) => {
+      const { reader, asked } = countingReader(FILES);
+      const held = writeTenant();
+
+      const outcomes = await pushSaml2ProvidersConfig({
+        reader,
+        realm,
+        select,
+        state: held.state,
+      });
+
+      expect(summary(outcomes)).toEqual([[id, 'error']]);
+      expect(everythingOf(outcomes[0].error)).toContain(
+        'The provider was not pushed'
+      );
+      expect(asked).toEqual({ listed: [], read: [] });
+      expect(held.seen()).toEqual([]);
+    }
+  );
+
+  it('compares a realm by its folder, and writes a provider once that two spellings of a realm name', async () => {
+    for (const [realm, select] of [
+      ['/alpha', { alpha: ['urn:zion:idp'] }],
+      ['alpha', { '/alpha': ['urn:zion:idp'] }],
+      [undefined, { alpha: ['urn:zion:idp'], '/alpha': ['urn:zion:idp'] }],
+    ] as const) {
+      const held = writeTenant();
+
+      const outcomes = await pushSaml2ProvidersConfig({
+        reader: readerOf(FILES),
+        realm,
+        select: select as unknown as Record<string, string[]>,
+        state: held.state,
+      });
+
+      expect(summary(outcomes)).toEqual([['alpha/urn:zion:idp', 'written']]);
+      expect(held.requests()).toHaveLength(1);
+    }
+  });
+
+  it('takes the key of the default realm for every realm that is named', async () => {
+    const outcomes = await pushSaml2ProvidersConfig({
+      reader: readerOf(FILES),
+      realm: '__default__realm__',
+      select: { bravo: ['urn:neo:sp'] },
+      state: writeTenant().state,
+    });
+
+    expect(summary(outcomes)).toEqual([['bravo/urn:neo:sp', 'written']]);
+  });
+
+  it('takes the entity id that a placeholder makes for the id of a file', async () => {
+    const files = {
+      [`${FOLDER('alpha', 'hosted')}/a.json`]: JSON.stringify({
+        config: { entityId: '${SP_ENTITY_ID}' },
+      }),
+    };
+    const named = async (entityId: string) => {
+      const held = writeTenant();
+      held.state.setEnv('SP_ENTITY_ID', 'urn:target:sp');
+      return summary(
+        await pushSaml2ProvidersConfig({
+          reader: readerOf(files),
+          select: { alpha: [entityId] },
+          state: held.state,
+        })
+      );
+    };
+
+    expect(await named('urn:target:sp')).toEqual([
+      ['alpha/urn:target:sp', 'written'],
+    ]);
+    expect(await named('${SP_ENTITY_ID}')).toEqual([
+      ['alpha/${SP_ENTITY_ID}', 'error'],
+    ]);
   });
 
   it('gives an outcome for a named realm that is not a name, and reads nothing of it', async () => {

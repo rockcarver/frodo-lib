@@ -720,6 +720,22 @@ describe('the pull', () => {
     }
   );
 
+  it('takes no name of the prototype chain for a realm that the list of realms gives without one', async () => {
+    (Object.prototype as unknown as Record<string, unknown>).name = 'evil';
+    try {
+      const tenant = routedTenant({
+        [REALMS_ROUTE]: { data: { result: [{ _id: 'x', parentPath: '/' }] } },
+      });
+
+      const result = await pullSaml2ProvidersConfig({ state: tenant.state });
+
+      expect(tenant.seen()).toEqual([REALMS_ROUTE]);
+      expect(result.findings.map(({ kind }) => kind)).toEqual(['refused']);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'name');
+    }
+  });
+
   it.each([['..'], ['a%2fb'], ['${x}'], [';x']])(
     'sends no request for the realm %s',
     async (realm) => {
@@ -761,40 +777,33 @@ describe('the pull', () => {
     expect(names('..')).toEqual(['_.json']);
   });
 
-  it('shortens a long name with a checksum, the same for the same id, and reports two ids that agree on their first 255 bytes as a collision', () => {
-    const long = `urn:${'z'.repeat(300)}`;
-    const longer = `urn:${'z'.repeat(1000)}`;
-    const other = `urn:${'m'.repeat(300)}`;
+  // the checksums are those of an independent implementation (Python 3, hashlib): SHA-256 of the complete entity id as UTF-16LE
+  it('shortens a long name with the checksum of the complete entity id, so ids that start alike have their own files, and keeps a name that fits', () => {
     const entry = (entityId: string) => ({
       location: 'hosted',
       config: { entityId },
       metadata: ['<a/>'],
     });
-    const cut = (id: string): string => {
-      // the name of the command: sanitize cuts at 255 bytes, then the folder name is shortened with the checksum of that
-      const sanitized = id.replaceAll(':', '_').slice(0, 255);
-      const checksum = createHash('sha256')
-        .update(sanitized, 'utf16le')
-        .digest('hex')
-        .slice(0, 8);
-      return `${sanitized.slice(0, 255 - '.json'.length - 9)}~${checksum}.json`;
-    };
+    const fits = `urn:${'z'.repeat(246)}`;
 
     const result = splitSaml2ProvidersConfig({
-      providers: { alpha: [entry(long), entry(longer), entry(other)] },
+      providers: {
+        alpha: [
+          entry(`urn:${'z'.repeat(300)}`),
+          entry(`urn:${'z'.repeat(1000)}`),
+          entry(fits),
+        ],
+      },
     });
 
     expect(
       result.fileSet.files.map(({ path }) => path.split('/').at(-1))
-    ).toEqual([cut(other), cut(long)]);
-    expect(result.findings).toEqual([
-      {
-        kind: 'collision',
-        id: `alpha/${longer}`,
-        firstId: `alpha/${long}`,
-        message: 'another object has the same file name',
-      },
+    ).toEqual([
+      `urn_${'z'.repeat(246)}.json`,
+      `urn_${'z'.repeat(237)}~43448087.json`,
+      `urn_${'z'.repeat(237)}~7d145e79.json`,
     ]);
+    expect(result.findings).toEqual([]);
   });
 
   it('writes one file for two ids that differ only in case, and reports the later', () => {
@@ -850,12 +859,12 @@ describe('the secrets of a provider', () => {
       applicationSecurityConfiguration: [
         {
           secret:
-            '&{esv.saml.provider.urn.a.advanced.saeconfiguration.applicationsecurityconfiguration.0.secret}',
+            '&{esv.saml.provider.alpha.urn.a.advanced.saeconfiguration.applicationsecurityconfiguration.0.secret}',
         },
       ],
     });
     expect(written(result).basicAuthentication.password).toBe(
-      '&{esv.saml.provider.urn.a.basicauthentication.password}'
+      '&{esv.saml.provider.alpha.urn.a.basicauthentication.password}'
     );
     expect(result.findings.map(({ kind }) => kind)).toEqual([
       'notice',
@@ -908,7 +917,170 @@ describe('the secrets of a provider', () => {
   });
 });
 
+describe('the names of the references of a secret', () => {
+  const secretOf = (entityId: string) => ({
+    location: 'hosted',
+    config: { entityId, password: 'sample-value' },
+    metadata: ['<a/>'],
+  });
+  const textsOf = (providers: Record<string, unknown[]>) =>
+    splitSaml2ProvidersConfig({ providers }).fileSet.files.map(
+      ({ path, content }) => [
+        path,
+        JSON.parse(content).config.password as string,
+      ]
+    );
+
+  it('hold the realm, and are the same whichever realms a pull covers', () => {
+    const alpha = textsOf({ alpha: [secretOf('urn:x')] });
+    const bravo = textsOf({ bravo: [secretOf('urn:x')] });
+
+    expect(alpha).toEqual([
+      [
+        `${FOLDER('alpha', 'hosted')}/urn_x.json`,
+        '&{esv.saml.provider.alpha.urn.x.password}',
+      ],
+    ]);
+    expect(bravo).toEqual([
+      [
+        `${FOLDER('bravo', 'hosted')}/urn_x.json`,
+        '&{esv.saml.provider.bravo.urn.x.password}',
+      ],
+    ]);
+    expect(
+      textsOf({ alpha: [secretOf('urn:x')], bravo: [secretOf('urn:x')] })
+    ).toEqual([...alpha, ...bravo]);
+    expect(
+      textsOf({ bravo: [secretOf('urn:x')], alpha: [secretOf('urn:x')] })
+    ).toEqual([...alpha, ...bravo]);
+  });
+
+  it('are given to one entity id in four realms, one each', () => {
+    const realms = ['alpha', 'bravo', 'charlie', 'delta'];
+
+    const result = textsOf(
+      Object.fromEntries(realms.map((realm) => [realm, [secretOf('urn:x')]]))
+    );
+
+    expect(result.map(([, name]) => name)).toEqual(
+      realms.map((realm) => `&{esv.saml.provider.${realm}.urn.x.password}`)
+    );
+  });
+
+  it('do not depend on the other realms even when the words of a realm and an entity id cross', () => {
+    const alone = textsOf({ 'alpha-x': [secretOf('y')] });
+
+    expect(
+      textsOf({ alpha: [secretOf('x:y')], 'alpha-x': [secretOf('y')] })
+    ).toContainEqual(alone[0]);
+  });
+
+  it('are not shared by two providers of one realm whose entity ids have the same words', () => {
+    const names = textsOf({
+      alpha: [secretOf('urn:x-sp'), secretOf('urn:x.sp')],
+    }).map(([, name]) => name);
+
+    expect(names[0]).toBe('&{esv.saml.provider.alpha.urn.x.sp.password}');
+    expect(names[1]).toMatch(
+      /^&\{esv\.saml\.provider\.alpha\.urn\.x\.sp\.password\.[0-9a-f]{8}\}$/
+    );
+  });
+
+  it('are the same for a pull of the tenant of one realm, of the other, of both and of named providers, and a push writes only those of the realm that it pushes', async () => {
+    const provider = (realm: string): Provider => ({
+      location: 'hosted',
+      config: {
+        _id: b64u('urn:x'),
+        entityId: 'urn:x',
+        password: `sample-value-of-${realm}`,
+      },
+      metadata: ['<a/>'],
+    });
+    const providers = {
+      alpha: [provider('alpha')],
+      bravo: [provider('bravo')],
+    };
+    const routes = () => readRoutes(providers);
+    const both = await pullSaml2ProvidersConfig({
+      state: routedTenant(routes()).state,
+    });
+    const alpha = await pullSaml2ProvidersConfig({
+      realm: 'alpha',
+      state: routedTenant(routes()).state,
+    });
+    const bravo = await pullSaml2ProvidersConfig({
+      realm: 'bravo',
+      state: routedTenant(routes()).state,
+    });
+    const named = await pullSaml2ProvidersConfig({
+      select: { bravo: ['urn:x'] },
+      state: routedTenant({
+        ...routes(),
+        [`GET ${amRealm('bravo')}/realm-config/saml2?_queryFilter=entityId*`]:
+          listAnswer(stubOf(providers.bravo[0])),
+      }).state,
+    });
+
+    expect(both.fileSet.files).toEqual([
+      ...alpha.fileSet.files,
+      ...bravo.fileSet.files,
+    ]);
+    expect(named.fileSet.files).toEqual(bravo.fileSet.files);
+
+    const tenant = routedTenant(
+      {
+        [CREATE_HOSTED('bravo')]: { status: 201, data: {} },
+        ...esvListRoutes(['esv-saml-provider-bravo-urn-x-password']),
+      },
+      { scope: SCOPE_WITH_ESV_READ }
+    );
+    const outcomes = await pushSaml2ProvidersConfig({
+      reader: readerOf(
+        Object.fromEntries(
+          bravo.fileSet.files.map(({ path, content }) => [path, content])
+        )
+      ),
+      state: tenant.state,
+    });
+
+    expect(errorsOf(outcomes)).toEqual([['bravo/urn:x', '']]);
+    expect(writesOf(tenant.requests()).map(({ body }: never) => body)).toEqual([
+      {
+        _id: b64u('urn:x'),
+        entityId: 'urn:x',
+        password: '&{esv.saml.provider.bravo.urn.x.password}',
+      },
+    ]);
+  });
+});
+
 describe('the split', () => {
+  it('refuses metadata with a hole, and takes nothing of the prototype chain for it', () => {
+    const lines = ['<a>', '', '</a>'];
+    delete lines[1];
+    (Object.prototype as unknown as Record<string, unknown>)['1'] = 'POLLUTED';
+    try {
+      const result = splitSaml2ProvidersConfig({
+        providers: {
+          alpha: [
+            {
+              location: 'hosted',
+              config: { entityId: 'urn:a' },
+              metadata: lines,
+            },
+          ],
+        },
+      });
+
+      expect(result.fileSet.files).toEqual([]);
+      expect(result.findings).toEqual([
+        expect.objectContaining({ kind: 'refused', id: 'alpha/urn:a' }),
+      ]);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, '1');
+    }
+  });
+
   it('reports an entry without its parts, and takes no part of the prototype chain', () => {
     const prototype = Object.prototype as Record<string, unknown>;
     prototype.config = { entityId: 'urn:evil' };
@@ -1400,10 +1572,28 @@ describe('the push', () => {
       'holds no config.entityId',
     ],
     [
-      'has an entity id that a placeholder makes',
-      '{"config": {"entityId": "${ID}"}}',
+      'has an entity id that a placeholder fills with a control character',
+      '{"config": {"entityId": "${CONTROL}"}}',
       'hosted',
-      'placeholders changed',
+      'a control character',
+    ],
+    [
+      'has an entity id that a placeholder fills with a lone surrogate',
+      '{"config": {"entityId": "${LONE}"}}',
+      'hosted',
+      'a control character',
+    ],
+    [
+      'has an entity id that a placeholder fills with a `${`',
+      '{"config": {"entityId": "${OPEN}"}}',
+      'hosted',
+      'placeholder opener',
+    ],
+    [
+      'has an entity id that a placeholder fills with nothing',
+      '{"config": {"entityId": "${EMPTY}"}}',
+      'hosted',
+      'holds no config.entityId',
     ],
     [
       'has an entity id with a `${` that is not closed',
@@ -1464,14 +1654,20 @@ describe('the push', () => {
       'is a hosted provider with metadata that is no text',
       file('urn:a', { metadata: {} }),
       'hosted',
-      'holds no metadata that is a text',
+      'holds a metadata that is not a text',
     ],
   ])(
     'writes nothing for a file that %s',
     async (_what, text, location, why) => {
       const { outcomes, tenant } = await pushOne(text, {
         location,
-        envs: { ID: 'urn:secret', CONFIG: '{"entityId":"urn:a"}' },
+        envs: {
+          CONTROL: 'urn:secret\u0001',
+          LONE: 'urn:secret\ud800',
+          OPEN: 'urn:secret${x',
+          EMPTY: '',
+          CONFIG: '{"entityId":"urn:a"}',
+        },
       });
 
       expect(outcomes).toHaveLength(1);
@@ -1513,6 +1709,13 @@ describe('the push', () => {
     ['two files of one folder', 'hosted', 'hosted', 'urn:a', 'urn:a'],
     ['a hosted and a remote file', 'hosted', 'remote', 'urn:a', 'urn:a'],
     ['ids that differ only in case', 'hosted', 'hosted', 'urn:a', 'urn:A'],
+    [
+      'ids that differ only in case, the upper case first',
+      'hosted',
+      'hosted',
+      'URN:A',
+      'urn:a',
+    ],
   ])(
     'writes one provider for %s with one entity id, and names the earlier file in the error of the later',
     async (_what, first, second, one, two) => {
@@ -1537,6 +1740,142 @@ describe('the push', () => {
       );
     }
   );
+
+  it('reads no folder that is named like a file', async () => {
+    const inner = readerOf({
+      [`${FOLDER('alpha', 'hosted')}/a.json`]: file('urn:a'),
+    });
+    const read: string[] = [];
+    const reader: FileSetReader = {
+      async listDirectory(path) {
+        const entries = await inner.listDirectory(path);
+        return path === FOLDER('alpha', 'hosted')
+          ? [...entries, { name: 'dir.json', isDirectory: true }]
+          : entries;
+      },
+      async readFile(path) {
+        read.push(path);
+        return inner.readFile(path);
+      },
+    };
+
+    const outcomes = await pushSaml2ProvidersConfig({
+      reader,
+      state: routedTenant({ [CREATE_HOSTED('alpha')]: { status: 201 } }).state,
+    });
+
+    expect(errorsOf(outcomes)).toEqual([['alpha/urn:a', '']]);
+    expect(read).toEqual([`${FOLDER('alpha', 'hosted')}/a.json`]);
+  });
+
+  describe('an entity id that a placeholder makes', () => {
+    /** A file as a pull of another environment leaves it, whose entity id a command has turned into a placeholder. */
+    const templated = (entityId: string, metadata?: string): string =>
+      `${JSON.stringify({
+        config: { _id: b64u('urn:source:sp'), entityId },
+        ...(metadata === undefined ? {} : { metadata }),
+      })}\n`;
+
+    it('is written for the filled value, with the `_id` of it and not the one of the file, for a hosted provider', async () => {
+      const { outcomes, tenant } = await pushOne(templated('${SP_ENTITY_ID}'), {
+        envs: { SP_ENTITY_ID: 'urn:target:sp' },
+      });
+
+      expect(errorsOf(outcomes)).toEqual([['alpha/urn:target:sp', '']]);
+      expect(tenant.requests().map(({ body }) => body)).toEqual([
+        { _id: b64u('urn:target:sp'), entityId: 'urn:target:sp' },
+      ]);
+    });
+
+    it('is written for the filled value for a remote provider, the metadata filled and the update for the id of it', async () => {
+      const tenant = routedTenant({
+        [CREATE_REMOTE('alpha')]: { status: 400, data: {} },
+        [PUT('alpha', 'remote', 'urn:target:sp')]: { data: {} },
+      });
+      tenant.state.setEnv('SP_ENTITY_ID', 'urn:target:sp');
+
+      const outcomes = await pushSaml2ProvidersConfig({
+        reader: readerOf({
+          [`${FOLDER('alpha', 'remote')}/a.json`]: templated(
+            '${SP_ENTITY_ID}',
+            '<EntityDescriptor entityID="${SP_ENTITY_ID}"/>'
+          ),
+        }),
+        state: tenant.state,
+      });
+
+      expect(errorsOf(outcomes)).toEqual([['alpha/urn:target:sp', '']]);
+      expect(tenant.requests().map(({ body }) => body)).toEqual([
+        {
+          standardMetadata: b64u(
+            '<EntityDescriptor entityID="urn:target:sp"/>'
+          ),
+        },
+        { _id: b64u('urn:target:sp'), entityId: 'urn:target:sp' },
+      ]);
+    });
+
+    it('is also a text of which only a part is a placeholder, and may hold what a path may not', async () => {
+      const { outcomes, tenant } = await pushOne(
+        templated('https://${HOST_NAME}/sp/../x'),
+        { envs: { HOST_NAME: 'matrix.example.com' } }
+      );
+
+      const entityId = 'https://matrix.example.com/sp/../x';
+      expect(errorsOf(outcomes)).toEqual([[`alpha/${entityId}`, '']]);
+      expect(tenant.requests().map(({ body }) => body)).toEqual([
+        { _id: b64u(entityId), entityId },
+      ]);
+    });
+
+    it('is one provider with another file that holds the same entity id once it is filled', async () => {
+      const tenant = routedTenant({
+        [CREATE_HOSTED('alpha')]: { status: 201, data: {} },
+      });
+      tenant.state.setEnv('SP_ENTITY_ID', 'urn:target:sp');
+
+      const outcomes = await pushSaml2ProvidersConfig({
+        reader: readerOf({
+          [`${FOLDER('alpha', 'hosted')}/a.json`]: templated('${SP_ENTITY_ID}'),
+          [`${FOLDER('alpha', 'remote')}/b.json`]: file('urn:target:sp'),
+        }),
+        state: tenant.state,
+      });
+
+      expect(writesOf(tenant.requests())).toHaveLength(1);
+      expect(
+        outcomes.map(({ id, error }) => [id, error !== undefined])
+      ).toEqual([
+        ['alpha/urn:target:sp', false],
+        [`${FOLDER('alpha', 'remote')}/b.json`, true],
+      ]);
+    });
+
+    it('is given as it is filled by a merge', async () => {
+      const state = routedTenant({}).state;
+      state.setEnv('SP_ENTITY_ID', 'urn:target:sp');
+
+      const merged = await mergeSaml2ProvidersConfig({
+        reader: readerOf({
+          [`${FOLDER('alpha', 'hosted')}/a.json`]: templated('${SP_ENTITY_ID}'),
+        }),
+        state,
+      });
+
+      expect(merged.alpha).toEqual([
+        {
+          id: 'urn:target:sp',
+          path: `${FOLDER('alpha', 'hosted')}/a.json`,
+          object: {
+            config: {
+              _id: b64u('urn:target:sp'),
+              entityId: 'urn:target:sp',
+            },
+          },
+        },
+      ]);
+    });
+  });
 
   it('writes the providers of two realms with one entity id', async () => {
     const tenant = routedTenant({
