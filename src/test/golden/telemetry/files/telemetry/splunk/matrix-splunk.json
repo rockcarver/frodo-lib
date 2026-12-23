@@ -1,0 +1,9 @@
+{
+  "endpoint": "https://splunk.matrix.example.com:8088",
+  "id": "matrix-splunk",
+  "index": "Grüße \\${INDEX} main",
+  "sources": [
+    "am-access"
+  ],
+  "token": "&{esv.matrix.splunk.token}"
+}
