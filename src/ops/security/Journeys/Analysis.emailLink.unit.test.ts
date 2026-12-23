@@ -1273,14 +1273,17 @@ describe('two ways that meet with one thing different', () => {
         },
         { innerTreeOnly: true }
       );
-      const middle = built('matrix-middle', 'branch', {
+      // the two ways differ in nothing else where they meet again: both have collected the address and looked it up
+      const middle = built('matrix-middle', 'form', {
+        form: collects(['mail'], 'branch'),
         branch: node('AccountActiveDecisionNode', {
           true: first,
           false: second,
         }),
         one: evaluates('matrix-either', 'end'),
         other: node('ScriptedDecisionNode', { true: 'end', false: FAILURE }),
-        end: message(SUCCESS),
+        end: identifies('mail', 'done'),
+        done: message(SUCCESS),
       });
       const data = realm(
         built('j', 'name', {
