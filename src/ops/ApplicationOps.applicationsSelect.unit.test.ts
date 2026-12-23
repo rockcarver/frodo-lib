@@ -25,7 +25,11 @@ import {
   sampleInput,
 } from '../test/utils/ApplicationFileSetKit';
 import { restoreAdapter } from '../test/utils/FileSetTestKit';
-import { pullApplicationsConfig } from './ApplicationOps';
+import {
+  applicationVariableName,
+  pullApplicationsConfig,
+  splitApplicationsConfig,
+} from './ApplicationOps';
 import { type ObjectSelector, type PullResult } from './OpsTypes';
 
 const ALPHA = 'realms/alpha/applications';
@@ -342,5 +346,130 @@ describe('a selection that the pull does not take', () => {
 
     expect(listRead(tenant.seen(), 'alpha')).toHaveLength(1);
     expect(paths(result)).toContain(`${ALPHA}/Zion HR/application.json`);
+  });
+});
+
+describe('a variable that two applications of different names share', () => {
+  // two names whose checksums meet: found by a search over names of the same words
+  const [ONE, OTHER] = ['Zion ~++@HR', 'Zion,,(+!HR'];
+  const VARIABLE = 'APP_ALPHA_ZION_HR_CLIENT_SECRET_95238026';
+
+  const application = (name: string, id: string) => ({
+    record: { _id: `record-${id}`, name, ssoEntities: { oidcId: id } },
+    client: {
+      _id: id,
+      coreOAuth2ClientConfig: { clientType: 'Confidential' },
+    },
+  });
+
+  const sharedNotices = (result: PullResult) =>
+    result.findings.filter(({ message }) =>
+      message.includes('is also the variable of another application')
+    );
+
+  it('is what the two names give', () => {
+    expect(
+      [ONE, OTHER].map((name) =>
+        applicationVariableName('alpha', name, 'CLIENT_SECRET')
+      )
+    ).toEqual([VARIABLE, VARIABLE]);
+  });
+
+  it.each([
+    [ONE, OTHER],
+    [OTHER, ONE],
+  ])(
+    'is said of the selected %j although %j was not read',
+    (selected, other) => {
+      const result = splitApplicationsConfig({
+        applications: {
+          alpha: [
+            application(selected, 'selected'),
+            { record: application(other, 'other').record, notSelected: true },
+          ],
+        },
+        partial: true,
+      });
+
+      expect(sharedNotices(result)).toMatchObject([
+        { kind: 'notice', id: `alpha/${selected}`, name: selected },
+      ]);
+    }
+  );
+
+  it('is said when the one that was not read is of a realm that comes later', () => {
+    const [first, second] = [
+      ['alpha_eu', 'HR@!(@=@'],
+      ['alpha', 'EU..+,@HR'],
+    ];
+    const result = splitApplicationsConfig({
+      applications: {
+        [first[0]]: [application(first[1], 'selected')],
+        [second[0]]: [
+          {
+            record: application(second[1], 'other').record,
+            notSelected: true,
+          },
+        ],
+      },
+      partial: true,
+    });
+
+    expect(sharedNotices(result)).toMatchObject([
+      { kind: 'notice', id: `${first[0]}/${first[1]}` },
+    ]);
+  });
+
+  it.each(['JWKSET', 'JWKSET_2'])(
+    'counts the %s of the one that was not read',
+    (suffix) => {
+      // every name ends with one checksum here, so that the key set variables of two names meet
+      const checksum = () => 'aaaaaaaa';
+      const jwkSet = JSON.stringify({ keys: [{ kty: 'oct', k: 'c2FtcGxl' }] });
+      const mine = application(ONE, 'selected');
+      const result = splitApplicationsConfig({
+        applications: {
+          alpha: [
+            {
+              ...mine,
+              client: {
+                ...mine.client,
+                coreOAuth2ClientConfig: { clientType: 'Public' },
+                signEncOAuth2ClientConfig: { jwkSet },
+                ...(suffix === 'JWKSET_2' ? { jwkSet } : {}),
+              },
+            },
+            {
+              record: application(OTHER, 'other').record,
+              notSelected: true,
+            },
+          ],
+        },
+        partial: true,
+        checksum,
+      });
+
+      expect(
+        sharedNotices(result).map(({ message }) => message.split(' ')[2])
+      ).toContain(
+        suffix === 'JWKSET'
+          ? 'APP_ALPHA_ZION_HR_JWKSET_AAAAAAAA'
+          : 'APP_ALPHA_ZION_HR_JWKSET_AAAAAAAA_2'
+      );
+    }
+  );
+
+  it('is not said of an application that was not read and has no OAuth2 client', () => {
+    const result = splitApplicationsConfig({
+      applications: {
+        alpha: [
+          application(ONE, 'selected'),
+          { record: { _id: 'other', name: OTHER }, notSelected: true },
+        ],
+      },
+      partial: true,
+    });
+
+    expect(sharedNotices(result)).toEqual([]);
   });
 });

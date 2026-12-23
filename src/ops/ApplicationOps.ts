@@ -4631,6 +4631,36 @@ function splitApplicationsOfRealm({
   };
 }
 
+/**
+ * The variables that the applications of a narrowed read that were not selected would have, each with the id of its
+ * application. Only their records were read, so each one with an OAuth2 client counts with every variable that its client file
+ * could name: the secret, the key set and a second key set.
+ */
+function variablesOfNotSelected(
+  applications: Record<string, unknown>,
+  checksum?: (text: string, length: number) => string
+): [string, string][] {
+  return Object.entries(applications).flatMap(([realm, contents]) => {
+    const realmFolder = realmFolderIfName(realm);
+    if (realmFolder === undefined || !Array.isArray(contents)) return [];
+    return contents.flatMap((content): [string, string][] => {
+      if (partOf(content, 'notSelected').value !== true) return [];
+      const record = partOf(content, 'record');
+      const checked = record.hostile
+        ? undefined
+        : checkApplicationRecord(record.value);
+      if (checked === undefined || 'refusal' in checked) return [];
+      if (checked.oidcId === undefined) return [];
+      const variableOf = (suffix: 'CLIENT_SECRET' | 'JWKSET') =>
+        applicationVariableName(realmFolder, checked.name, suffix, checksum);
+      const keySet = variableOf('JWKSET');
+      return [variableOf('CLIENT_SECRET'), keySet, `${keySet}_2`].map(
+        (variable) => [variable, `${realmFolder}/${checked.name}`]
+      );
+    });
+  });
+}
+
 /** The name that a record holds itself, for the finding about a record that cannot be read as plain data. */
 function nameOfRecord(content: unknown): string | undefined {
   try {
@@ -4757,7 +4787,10 @@ export function splitApplicationsConfig({
   const connectors = splitConnectorFileTexts(
     connectorDefinitions ?? connectorsOf(applications)
   );
-  const variables = new Map<string, string>();
+  // a selected application that shares a variable with one that was not selected says so, as in a pull of all of them
+  const variables = new Map<string, string>(
+    variablesOfNotSelected(applications, checksum)
+  );
   const takenFolders = new Map<string, string>();
   const realms: string[] = [];
   for (const [realm, contents] of Object.entries(applications)) {
